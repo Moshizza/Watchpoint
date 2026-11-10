@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Integration tests with real infrastructure, one folder per module (Architecture/README.md §9.1). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Watchpoint.IntegrationTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="NATS.Net" />
+    <PackageReference Include="Npgsql" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/service/Watchpoint.Hosting/Watchpoint.Hosting.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Host/Watchpoint.Host.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Storage/Watchpoint.Storage.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Model/Watchpoint.Model.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Storage.Postgres/Watchpoint.Storage.Postgres.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage.Certification/Watchpoint.Storage.Certification.csproj" />
+    <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
+    <ProjectReference Include="../Watchpoint.Testing.Containers/Watchpoint.Testing.Containers.csproj" />
+  </ItemGroup>
+
+</Project>
