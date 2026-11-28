@@ -24,7 +24,7 @@ public static class IntrusionBehaviour
                     var zoneState = site.GetDeviceState(dev.NativeId);
                     if (zoneState != null && !zoneState.IsBypassed)
                     {
-                        string stateVal = zoneState.Properties.TryGetValue("zone.state", out var s) ? s?.ToString() ?? "normal" : "normal";
+                        string stateVal = zoneState.Properties.TryGetValue("zoneInput.state", out var s) ? s?.ToString() ?? "normal" : "normal";
                         if (stateVal != "normal")
                         {
                             openZones.Add(dev.NativeId);
@@ -51,11 +51,11 @@ public static class IntrusionBehaviour
             {
                 state.ExitDelayTimer = null;
                 state.AreaState = "full";
-                state.Properties["armable.state"] = "full";
+                state.Properties["armable.armState"] = "full";
 
                 site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
                 {
-                    ["armable.state"] = "full",
+                    ["armable.armState"] = "full",
                 }, now);
                 site.EmitEvent(state.Device.NativeId, "armable.armed", new Dictionary<string, object?>
                 {
@@ -79,11 +79,11 @@ public static class IntrusionBehaviour
             if (state.ZoneActiveTimer <= TimeSpan.Zero)
             {
                 state.ZoneActiveTimer = null;
-                state.Properties["zone.state"] = "normal";
+                state.Properties["zoneInput.state"] = "normal";
 
                 site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
                 {
-                    ["zone.state"] = "normal",
+                    ["zoneInput.state"] = "normal",
                 }, now);
             }
             return;
@@ -95,11 +95,11 @@ public static class IntrusionBehaviour
             if (state.ZoneFaultTimer <= TimeSpan.Zero)
             {
                 state.ZoneFaultTimer = null;
-                state.Properties["zone.state"] = "normal";
+                state.Properties["zoneInput.state"] = "normal";
 
                 site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
                 {
-                    ["zone.state"] = "normal",
+                    ["zoneInput.state"] = "normal",
                 }, now);
             }
             return;
@@ -111,11 +111,11 @@ public static class IntrusionBehaviour
         {
             int activeSec = state.Random.Next(2, 11);
             state.ZoneActiveTimer = TimeSpan.FromSeconds(activeSec);
-            state.Properties["zone.state"] = "active";
+            state.Properties["zoneInput.state"] = "active";
 
             site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
             {
-                ["zone.state"] = "active",
+                ["zoneInput.state"] = "active",
             }, now);
             site.EmitEvent(state.Device.NativeId, "zone.active", new Dictionary<string, object?>(), now);
 
@@ -135,11 +135,11 @@ public static class IntrusionBehaviour
                 if (areaState != null && (areaState.AreaState == "full" || areaState.AreaState == "partial"))
                 {
                     areaState.AreaState = "alarm";
-                    areaState.Properties["armable.state"] = "alarm";
+                    areaState.Properties["armable.armState"] = "alarm";
 
                     site.EmitChange(areaId, new Dictionary<string, object?>
                     {
-                        ["armable.state"] = "alarm",
+                        ["armable.armState"] = "alarm",
                     }, now);
                     site.EmitEvent(areaId, "armable.alarm", new Dictionary<string, object?>
                     {
@@ -156,11 +156,11 @@ public static class IntrusionBehaviour
             string faultKind = state.Random.Next(2) == 0 ? "tamper" : "masked";
             int faultMin = state.Random.Next(1, 6);
             state.ZoneFaultTimer = TimeSpan.FromMinutes(faultMin);
-            state.Properties["zone.state"] = faultKind;
+            state.Properties["zoneInput.state"] = faultKind;
 
             site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
             {
-                ["zone.state"] = faultKind,
+                ["zoneInput.state"] = faultKind,
             }, now);
         }
     }

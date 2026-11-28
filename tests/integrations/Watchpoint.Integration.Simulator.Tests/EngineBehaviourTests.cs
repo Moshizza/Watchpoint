@@ -145,7 +145,7 @@ public sealed class EngineBehaviourTests
         IntrusionBehaviour.TickArea(areaState, TimeSpan.FromSeconds(31), DateTimeOffset.UtcNow, ActivityRates.ForActivity(SiteActivity.Calm), 1.0, site);
 
         areaState.AreaState.ShouldBe("full");
-        areaState.Properties["armable.state"].ShouldBe("full");
+        areaState.Properties["armable.armState"].ShouldBe("full");
     }
 
     [Fact]
@@ -156,19 +156,19 @@ public sealed class EngineBehaviourTests
 
         var areaState = site.GetDeviceState("area-001")!;
         areaState.AreaState = "full";
-        areaState.Properties["armable.state"] = "full";
+        areaState.Properties["armable.armState"] = "full";
 
         var zoneState = site.GetDeviceState("zone-001-01")!;
         var time = TestTime.CreateProvider();
 
         zoneState.ZoneActiveTimer = TimeSpan.FromSeconds(5);
-        zoneState.Properties["zone.state"] = "active";
+        zoneState.Properties["zoneInput.state"] = "active";
         areaState.AreaState = "alarm";
-        areaState.Properties["armable.state"] = "alarm";
+        areaState.Properties["armable.armState"] = "alarm";
         site.EmitEvent(areaState.Device.NativeId, "armable.alarm", new Dictionary<string, object?> { ["causeZone"] = zoneState.Device.NativeId }, time.GetUtcNow());
 
         areaState.AreaState.ShouldBe("alarm");
-        areaState.Properties["armable.state"].ShouldBe("alarm");
+        areaState.Properties["armable.armState"].ShouldBe("alarm");
     }
 
     [Fact]
