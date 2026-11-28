@@ -99,6 +99,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-pavo` | Mohcine (Moshizza) | 2026-11-27 |
 | `claude-corvus` | Mohcine (Moshizza) | 2026-11-27 |
 | `claude-vesta` | Mohcine (Moshizza) | 2026-11-28 |
+| `claude-electra` | Mohcine (Moshizza) | 2026-11-28 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -138,6 +139,7 @@ spec that must exist and pass.
 | T0.19 | Agent ↔ architect coordination protocol: status files on the `coordination` branch (`ongoing/<TASKS>__<STATUS>.md`), rules in CLAUDE.md, AGENTS.md and Architecture/coordination.md | — | — | — | — | claude-architect/T0.19-coordination-protocol | done |
 | T0.20 | Fix recurring CI flakes: `OutboxPublisherTests.PIP_U_060` (record-limit size not deterministic) and concurrent-run contention in `Watchpoint.IntegrationTests` (Testcontainers, child host processes) | PIP §7, TST §4 | — | (fix) PIP-U-060; HST-I-001…008, PIP-I-016, STA-I-001…003 | — | claude-spica/T0.20-ci-flakes | done |
 | T0.20b | Fix more intermittent tests: `QuotaAndSideEffectTests.PIP_U_041` (asserts before the concurrent ingests settle), `RegistryOutboxIntegrationTests.PIP_I_017`; triage one-off IRT-U-032 and TST-I-010 | PIP §7, REG §14, TST §4 | T0.20 | (fix) PIP-U-041, PIP-I-017, IRT-U-032 | — | claude-vesta/T0.20b-ci-flakes-2 | done |
+| T0.20c | Fix recurring CI flake: `CommandIntegrationTests.CMD_I_001` times out waiting for a command to leave `Queued`, with `RegistryOutboxPublisher` repeatedly logging 1614 (`wp_registry.outbox` does not exist) — the publisher's `BackgroundService` starts with the other hosted services, before storage migrations (an `IStartupTask`) run | PIP §5.5, HST §5.3 | T0.20b | (fix) CMD-I-001 | — | claude-electra/T0.20c-ci-outbox-publisher-race | in progress |
 
 ### M1 — First device on screen
 
