@@ -46,7 +46,7 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
     [Fact]
     public async Task CMD_I_001_Open_door_on_the_simulator_succeeds_then_verifies_with_its_records_in_the_log()
     {
-        await using var node = await StartAsync("i001");
+        await using var node = await StartAsync("i001", new StateModule());
         await Diagnosed(node, async () =>
         {
             var (_, doors) = await SimulatorAsync(node, new { profile = "office", doors = 2, areas = 1, zonesPerArea = 1, seed = 3, activity = "calm" });
