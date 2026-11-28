@@ -337,8 +337,17 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
     private static async Task<Command> UntilAsync(ConnectionNode node, CommandId id, Func<Command, bool> done)
     {
         var service = node.Services.GetRequiredService<ICommandService>();
-        return await Eventually.UntilAsync(() => service.Get(id) is { IsSuccess: true } found && done(found.Value) ? found.Value : null,
-            _wait, $"command {id} state {service.Get(id).Value.State}", ct: Ct);
+        try
+        {
+            return await Eventually.UntilAsync(() => service.Get(id) is { IsSuccess: true } found && done(found.Value) ? found.Value : null,
+                _wait, $"command {id}", ct: Ct);
+        }
+        catch (Watchpoint.Testing.TestAssertionException ex)
+        {
+            // The "because" text is captured when the wait starts (Eventually.UntilAsync takes a plain string, not a
+            // lazy one): re-read the state now, at the actual timeout, instead of reporting what it was at the start.
+            throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} Now in state {service.Get(id).Value.State}.", ex);
+        }
     }
 
     private static async Task PollAsync(Func<Task<bool>> condition, string because)

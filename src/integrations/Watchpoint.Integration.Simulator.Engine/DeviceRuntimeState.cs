@@ -42,7 +42,7 @@ public sealed class DeviceRuntimeState
         {
             case "ac.door":
                 Properties["doorPosition.position"] = "closed";
-                Properties["lockable.state"] = "locked";
+                Properties["lockable.lockState"] = "locked";
                 Properties["doorMode.mode"] = "normal";
                 break;
             case "ac.reader":
@@ -128,14 +128,14 @@ public sealed class DeviceRuntimeState
                         else if (int.TryParse(durObj?.ToString(), out var dParsed)) durationSec = dParsed;
                     }
 
-                    Properties["lockable.state"] = "unlocked";
+                    Properties["lockable.lockState"] = "unlocked";
                     Properties["doorPosition.position"] = "open";
                     DoorCloseTimer = TimeSpan.FromSeconds(durationSec);
 
                     site.EmitEvent(Device.NativeId, "openable.opened", new Dictionary<string, object?>(), now);
                     site.EmitChange(Device.NativeId, new Dictionary<string, object?>
                     {
-                        ["lockable.state"] = "unlocked",
+                        ["lockable.lockState"] = "unlocked",
                         ["doorPosition.position"] = "open",
                     }, now);
 
@@ -144,15 +144,15 @@ public sealed class DeviceRuntimeState
 
             case "lockable.lock":
                 {
-                    Properties["lockable.state"] = "locked";
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["lockable.state"] = "locked" }, now);
+                    Properties["lockable.lockState"] = "locked";
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["lockable.lockState"] = "locked" }, now);
                     return new CommandExecutionResult(true);
                 }
 
             case "lockable.unlock":
                 {
-                    Properties["lockable.state"] = "unlocked";
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["lockable.state"] = "unlocked" }, now);
+                    Properties["lockable.lockState"] = "unlocked";
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["lockable.lockState"] = "unlocked" }, now);
                     return new CommandExecutionResult(true);
                 }
 
@@ -164,9 +164,9 @@ public sealed class DeviceRuntimeState
 
                     if (string.Equals(newMode, "emergencyOpen", StringComparison.OrdinalIgnoreCase))
                     {
-                        Properties["lockable.state"] = "unlocked";
+                        Properties["lockable.lockState"] = "unlocked";
                         Properties["doorPosition.position"] = "open";
-                        changes["lockable.state"] = "unlocked";
+                        changes["lockable.lockState"] = "unlocked";
                         changes["doorPosition.position"] = "open";
                     }
 
