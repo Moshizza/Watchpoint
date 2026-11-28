@@ -39,7 +39,9 @@ public sealed class PipelineModule : IWatchpointModule
         services.AddStartupTask<EventLogSetupStartupTask>();
         services.AddStartupTask<PipelineRecoveryStartupTask>();
         services.AddStartupTask<PipelineRuntimeStartupTask>();
+        services.AddStartupTask<RegistryOutboxStartupTask>();
         services.AddShutdownTask<PipelineShutdownTask>();
+        services.AddShutdownTask<RegistryOutboxShutdownTask>();
     }
 }
 
@@ -106,4 +108,39 @@ public sealed class PipelineShutdownTask(IPipelineLifecycle pipeline) : IShutdow
 
     /// <inheritdoc />
     public Task ExecuteAsync(CancellationToken ct) => pipeline.StopAsync(ct);
+}
+
+/// <summary>
+/// Phase <c>Runtime</c>, order 10: starts the registry outbox publisher (PIP §5.5), after the partition workers
+/// (order 0) and, crucially, after storage migrations (phase <c>Schema</c>) have created <c>wp_registry.outbox</c> —
+/// started as a plain hosted service it would poll before the table exists (1614) until the first retry succeeds.
+/// </summary>
+/// <param name="outbox">The registry outbox publisher's lifecycle.</param>
+public sealed class RegistryOutboxStartupTask(IRegistryOutboxLifecycle outbox) : IStartupTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Runtime;
+
+    /// <inheritdoc />
+    public int Order => 10;
+
+    /// <inheritdoc />
+    public string Name => "RegistryOutboxPublisher";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) => outbox.StartAsync(ct);
+}
+
+/// <summary>Phase <c>Runtime</c> at shutdown: stops the registry outbox publisher.</summary>
+/// <param name="outbox">The registry outbox publisher's lifecycle.</param>
+public sealed class RegistryOutboxShutdownTask(IRegistryOutboxLifecycle outbox) : IShutdownTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Runtime;
+
+    /// <inheritdoc />
+    public string Name => "RegistryOutboxPublisherStop";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) => outbox.StopAsync(ct);
 }
