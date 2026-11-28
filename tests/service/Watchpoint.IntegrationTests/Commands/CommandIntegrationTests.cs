@@ -46,7 +46,7 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
     [Fact]
     public async Task CMD_I_001_Open_door_on_the_simulator_succeeds_then_verifies_with_its_records_in_the_log()
     {
-        await using var node = await StartAsync("i001");
+        await using var node = await StartAsync("i001", new StateModule());
         await Diagnosed(node, async () =>
         {
             var (_, doors) = await SimulatorAsync(node, new { profile = "office", doors = 2, areas = 1, zonesPerArea = 1, seed = 3, activity = "calm" });
@@ -337,8 +337,17 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
     private static async Task<Command> UntilAsync(ConnectionNode node, CommandId id, Func<Command, bool> done)
     {
         var service = node.Services.GetRequiredService<ICommandService>();
-        return await Eventually.UntilAsync(() => service.Get(id) is { IsSuccess: true } found && done(found.Value) ? found.Value : null,
-            _wait, $"command {id} state {service.Get(id).Value.State}", ct: Ct);
+        try
+        {
+            return await Eventually.UntilAsync(() => service.Get(id) is { IsSuccess: true } found && done(found.Value) ? found.Value : null,
+                _wait, $"command {id}", ct: Ct);
+        }
+        catch (Watchpoint.Testing.TestAssertionException ex)
+        {
+            // The "because" text is captured when the wait starts (Eventually.UntilAsync takes a plain string, not a
+            // lazy one): re-read the state now, at the actual timeout, instead of reporting what it was at the start.
+            throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} Now in state {service.Get(id).Value.State}.", ex);
+        }
     }
 
     private static async Task PollAsync(Func<Task<bool>> condition, string because)

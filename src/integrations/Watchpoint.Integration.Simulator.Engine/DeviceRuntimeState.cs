@@ -42,28 +42,29 @@ public sealed class DeviceRuntimeState
         {
             case "ac.door":
                 Properties["doorPosition.position"] = "closed";
-                Properties["lockable.state"] = "locked";
+                Properties["lockable.lockState"] = "locked";
                 Properties["doorMode.mode"] = "normal";
                 break;
             case "ac.reader":
-                Properties["health.status"] = "online";
+                // Device health is reported through HealthBehaviour/ReportDeviceHealth (IRT §8), not a property.
                 if (Random.NextDouble() < 0.02)
                 {
                     Properties["battery.low"] = true;
                 }
                 break;
             case "intrusion.area":
-                Properties["armable.state"] = "disarmed";
+                Properties["armable.armState"] = "disarmed";
                 break;
             case "intrusion.zone":
-                Properties["zone.state"] = "normal";
+                Properties["zoneInput.state"] = "normal";
                 Properties["bypassable.bypassed"] = false;
                 break;
             case "generic.binary-input":
-                Properties["binaryInput.state"] = false;
+                Properties["binaryValue.value"] = false;
                 break;
             case "generic.binary-output":
-                Properties["binaryOutput.state"] = false;
+                Properties["binaryValue.value"] = false;
+                Properties["switchable.on"] = false;
                 break;
             case "generic.analog-input":
                 Properties["measurement.value"] = AnalogValue;
@@ -128,14 +129,14 @@ public sealed class DeviceRuntimeState
                         else if (int.TryParse(durObj?.ToString(), out var dParsed)) durationSec = dParsed;
                     }
 
-                    Properties["lockable.state"] = "unlocked";
+                    Properties["lockable.lockState"] = "unlocked";
                     Properties["doorPosition.position"] = "open";
                     DoorCloseTimer = TimeSpan.FromSeconds(durationSec);
 
                     site.EmitEvent(Device.NativeId, "openable.opened", new Dictionary<string, object?>(), now);
                     site.EmitChange(Device.NativeId, new Dictionary<string, object?>
                     {
-                        ["lockable.state"] = "unlocked",
+                        ["lockable.lockState"] = "unlocked",
                         ["doorPosition.position"] = "open",
                     }, now);
 
@@ -144,15 +145,15 @@ public sealed class DeviceRuntimeState
 
             case "lockable.lock":
                 {
-                    Properties["lockable.state"] = "locked";
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["lockable.state"] = "locked" }, now);
+                    Properties["lockable.lockState"] = "locked";
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["lockable.lockState"] = "locked" }, now);
                     return new CommandExecutionResult(true);
                 }
 
             case "lockable.unlock":
                 {
-                    Properties["lockable.state"] = "unlocked";
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["lockable.state"] = "unlocked" }, now);
+                    Properties["lockable.lockState"] = "unlocked";
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["lockable.lockState"] = "unlocked" }, now);
                     return new CommandExecutionResult(true);
                 }
 
@@ -164,9 +165,9 @@ public sealed class DeviceRuntimeState
 
                     if (string.Equals(newMode, "emergencyOpen", StringComparison.OrdinalIgnoreCase))
                     {
-                        Properties["lockable.state"] = "unlocked";
+                        Properties["lockable.lockState"] = "unlocked";
                         Properties["doorPosition.position"] = "open";
-                        changes["lockable.state"] = "unlocked";
+                        changes["lockable.lockState"] = "unlocked";
                         changes["doorPosition.position"] = "open";
                     }
 
@@ -193,8 +194,8 @@ public sealed class DeviceRuntimeState
 
                     AreaState = "arming";
                     ExitDelayTimer = TimeSpan.FromSeconds(30);
-                    Properties["armable.state"] = "arming";
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["armable.state"] = "arming" }, now);
+                    Properties["armable.armState"] = "arming";
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["armable.armState"] = "arming" }, now);
                     return new CommandExecutionResult(true);
                 }
 
@@ -202,8 +203,8 @@ public sealed class DeviceRuntimeState
                 {
                     AreaState = "disarmed";
                     ExitDelayTimer = null;
-                    Properties["armable.state"] = "disarmed";
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["armable.state"] = "disarmed" }, now);
+                    Properties["armable.armState"] = "disarmed";
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["armable.armState"] = "disarmed" }, now);
                     site.EmitEvent(Device.NativeId, "armable.disarmed", new Dictionary<string, object?>(), now);
                     return new CommandExecutionResult(true);
                 }
@@ -217,8 +218,8 @@ public sealed class DeviceRuntimeState
 
                     AreaState = "disarmed";
                     ExitDelayTimer = null;
-                    Properties["armable.state"] = "disarmed";
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["armable.state"] = "disarmed" }, now);
+                    Properties["armable.armState"] = "disarmed";
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["armable.armState"] = "disarmed" }, now);
                     return new CommandExecutionResult(true);
                 }
 
@@ -240,32 +241,37 @@ public sealed class DeviceRuntimeState
 
             case "switchable.switchOn":
                 {
-                    Properties["binaryOutput.state"] = true;
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryOutput.state"] = true }, now);
+                    Properties["binaryValue.value"] = true;
+                    Properties["switchable.on"] = true;
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryValue.value"] = true, ["switchable.on"] = true }, now);
                     return new CommandExecutionResult(true);
                 }
 
             case "switchable.switchOff":
                 {
-                    Properties["binaryOutput.state"] = false;
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryOutput.state"] = false }, now);
+                    Properties["binaryValue.value"] = false;
+                    Properties["switchable.on"] = false;
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryValue.value"] = false, ["switchable.on"] = false }, now);
                     return new CommandExecutionResult(true);
                 }
 
             case "switchable.toggle":
                 {
-                    bool cur = Properties.TryGetValue("binaryOutput.state", out var b) && b is true;
-                    Properties["binaryOutput.state"] = !cur;
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryOutput.state"] = !cur }, now);
+                    bool cur = Properties.TryGetValue("switchable.on", out var b) && b is true;
+                    Properties["binaryValue.value"] = !cur;
+                    Properties["switchable.on"] = !cur;
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryValue.value"] = !cur, ["switchable.on"] = !cur }, now);
                     return new CommandExecutionResult(true);
                 }
 
             case "pulse.pulse":
                 {
-                    Properties["binaryOutput.state"] = true;
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryOutput.state"] = true }, now);
-                    Properties["binaryOutput.state"] = false;
-                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryOutput.state"] = false }, now);
+                    Properties["binaryValue.value"] = true;
+                    Properties["switchable.on"] = true;
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryValue.value"] = true, ["switchable.on"] = true }, now);
+                    Properties["binaryValue.value"] = false;
+                    Properties["switchable.on"] = false;
+                    site.EmitChange(Device.NativeId, new Dictionary<string, object?> { ["binaryValue.value"] = false, ["switchable.on"] = false }, now);
                     return new CommandExecutionResult(true);
                 }
 

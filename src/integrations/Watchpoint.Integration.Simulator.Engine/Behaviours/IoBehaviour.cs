@@ -14,13 +14,13 @@ public static class IoBehaviour
         double actP = rates.ZoneActivationsPerHour * rateMultiplier * hours;
         if (state.Random.NextDouble() < actP)
         {
-            bool cur = state.Properties.TryGetValue("binaryInput.state", out var b) && b is true;
+            bool cur = state.Properties.TryGetValue("binaryValue.value", out var b) && b is true;
             bool nextVal = !cur;
-            state.Properties["binaryInput.state"] = nextVal;
+            state.Properties["binaryValue.value"] = nextVal;
 
             site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
             {
-                ["binaryInput.state"] = nextVal,
+                ["binaryValue.value"] = nextVal,
             }, now);
         }
     }
