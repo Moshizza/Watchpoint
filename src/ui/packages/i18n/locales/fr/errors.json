@@ -145,7 +145,8 @@
       "too_far": "Une commande peut être planifiée au plus {maxHours} heures à l'avance."
     },
     "group": {
-      "too_large": "Une commande groupée peut viser au plus {max} équipements ({count} sélectionnés)."
+      "too_large": "Une commande groupée peut viser au plus {max} équipements ({count} sélectionnés).",
+      "nothing_to_retry": "Aucune commande du groupe n'a échoué, expiré ou dépassé son délai ; il n'y a rien à relancer."
     },
     "cancel": {
       "too_late": "La commande ne peut plus être annulée ({state})."
@@ -181,11 +182,14 @@
     "publish": {
       "invalid": "Le brouillon contient {errors} erreurs et ne peut pas être publié.",
       "conflict": "D'autres modifications ont été publiées depuis votre début ; résolvez d'abord les conflits.",
-      "in_progress": "Une autre publication est en cours ; réessayez dans un instant."
+      "in_progress": "Une autre publication est en cours ; réessayez dans un instant.",
+      "not_supported": "Les objets de type {type} ne peuvent pas encore être publiés.",
+      "failed": "La publication a échoué et rien n'a été modifié ({reason})."
     },
     "approval": {
       "required": "Ces modifications doivent être approuvées avant d'être publiées.",
-      "self_forbidden": "Vous ne pouvez pas approuver vos propres modifications."
+      "self_forbidden": "Vous ne pouvez pas approuver vos propres modifications.",
+      "rejected": "L'approbation a été refusée : {reason}"
     },
     "lock": {
       "held_by": "Cet objet est en cours de modification par {user}.",
@@ -225,6 +229,20 @@
     "request": {
       "invalid": "La requête n'a pas pu être lue.",
       "too_large": "La requête est trop volumineuse (au plus {max} octets)."
+    }
+  },
+  "audit": {
+    "query": {
+      "range_too_large": "La période de la requête d’audit ne doit pas dépasser {maxDays} jours."
+    },
+    "entry": {
+      "not_found": "L’entrée d’audit {id} est introuvable."
+    },
+    "verification": {
+      "chain_not_found": "La chaîne d’audit {chainId} est introuvable."
+    },
+    "action": {
+      "invalid": "L’action d’audit n’est pas valide."
     }
   },
   "expr": {
@@ -478,5 +496,24 @@
       "batch_too_large": "Trop de changements d'état à la fois ({count}, {max} au plus)."
     },
     "unavailable": "La base de données est indisponible ({store}) ; réessayez plus tard."
+  },
+  "rights": {
+    "client_kind": "Vous n'avez pas le droit de faire cela depuis cette application.",
+    "grant": {
+      "constraint_not_allowed": "La contrainte {constraint} ne peut pas être utilisée avec la permission {permission}.",
+      "duplicate": "La permission {permission} est déjà accordée ici.",
+      "invalid_scope": "La portée de la permission {permission} n'est pas valide ({reason}).",
+      "group_target": "Les permissions ne peuvent être accordées qu'à des groupes d'utilisateurs.",
+      "invalid_document": "L'attribution de permission ne peut pas être lue ({reason}).",
+      "calendar_unknown": "Le calendrier {calendar} n'existe pas."
+    },
+    "group": {
+      "not_found": "Le groupe d'utilisateurs {id} est introuvable.",
+      "bulk_not_supported": "Cette action ne peut pas être appliquée à tout un groupe ({action})."
+    },
+    "outside_schedule": "Vous ne pouvez pas faire cela à ce moment.",
+    "permission": {
+      "unknown": "La permission {permission} n'existe pas."
+    }
   }
 }

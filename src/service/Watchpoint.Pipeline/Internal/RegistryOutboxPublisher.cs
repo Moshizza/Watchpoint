@@ -30,7 +30,7 @@ internal sealed class RegistryOutboxPublisher(
     TimeProvider timeProvider,
     PipelineMetrics metrics,
     ILeaseGate leaseGate,
-    ILogger<RegistryOutboxPublisher> logger) : BackgroundService
+    ILogger<RegistryOutboxPublisher> logger) : BackgroundService, IRegistryOutboxLifecycle
 {
     /// <summary>The lease the publisher holds while it runs (spec PIP §5.5, K §6.1).</summary>
     public const string LeaseName = "registry-outbox";

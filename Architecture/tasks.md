@@ -98,6 +98,10 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-pollux` | Mohcine (Moshizza) | 2026-11-26 |
 | `claude-pavo` | Mohcine (Moshizza) | 2026-11-27 |
 | `claude-corvus` | Mohcine (Moshizza) | 2026-11-27 |
+| `claude-canopus` | Mohcine (Moshizza) | 2026-11-28 |
+| `claude-vesta` | Mohcine (Moshizza) | 2026-11-28 |
+| `claude-antares` | Mohcine (Moshizza) | 2026-11-28 |
+| `claude-electra` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-capella` | Mohcine (Moshizza) | 2026-11-27 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
@@ -137,6 +141,8 @@ spec that must exist and pass.
 | T0.18 | `tools/next-task.py`: read task ids with a letter suffix (`T1.07c`, `T0.16a`) in the ID and Deps columns (today the row regex skips them and `T1.07c` in Deps reads as T1.07); a started branch `*/T1.07c-*` counts for T1.07c only; after merge set T1.11 back to `todo` (its T1.07c dependency is then enforced). Code only in `tools/`; no CI change | CLAUDE.md §1 | — | `tests/tools`: `--list` on the current tasks.md lists every row id once (lettered ids included, no duplicates); `T1.07c` in Deps resolves to T1.07c; T1.11 not available while T1.07c is not `done`; branch `x/T1.07c-y` marks T1.07c started, not T1.07 | — | claude-deneb/T0.18-next-task-suffix-ids | done |
 | T0.19 | Agent ↔ architect coordination protocol: status files on the `coordination` branch (`ongoing/<TASKS>__<STATUS>.md`), rules in CLAUDE.md, AGENTS.md and Architecture/coordination.md | — | — | — | — | claude-architect/T0.19-coordination-protocol | done |
 | T0.20 | Fix recurring CI flakes: `OutboxPublisherTests.PIP_U_060` (record-limit size not deterministic) and concurrent-run contention in `Watchpoint.IntegrationTests` (Testcontainers, child host processes) | PIP §7, TST §4 | — | (fix) PIP-U-060; HST-I-001…008, PIP-I-016, STA-I-001…003 | — | claude-spica/T0.20-ci-flakes | done |
+| T0.20b | Fix more intermittent tests: `QuotaAndSideEffectTests.PIP_U_041` (asserts before the concurrent ingests settle), `RegistryOutboxIntegrationTests.PIP_I_017`; triage one-off IRT-U-032 and TST-I-010 | PIP §7, REG §14, TST §4 | T0.20 | (fix) PIP-U-041, PIP-I-017, IRT-U-032 | — | claude-vesta/T0.20b-ci-flakes-2 | done |
+| T0.20c | Fix recurring CI flake: `CommandIntegrationTests.CMD_I_001` times out waiting for a command to leave `Queued`, with `RegistryOutboxPublisher` repeatedly logging 1614 (`wp_registry.outbox` does not exist) — the publisher's `BackgroundService` starts with the other hosted services, before storage migrations (an `IStartupTask`) run | PIP §5.5, HST §5.3 | T0.20b | (fix) CMD-I-001 | — | claude-electra/T0.20c-ci-outbox-publisher-race | done |
 
 ### M1 — First device on screen
 
@@ -188,7 +194,7 @@ spec that must exist and pass.
 |---|---|---|---|---|---|---|---|
 | T2.01 | Commands: model, validation (schema, rights hook, state), lifecycle state machine, log records | CMD §4–§6 | T1.16 | CMD-U-001…CMD-U-030 | [#37](https://github.com/Moshizza/Watchpoint/issues/37) | claude-lynx/T2.01-commands-model-validation-lifecycle | done |
 | T2.02 | Commands: per-connection priority queues, per-device serialisation, idempotency, timeouts, failover-safe queue | CMD §7–§8 | T2.01 | CMD-U-031…CMD-U-050, CMD-I-001 (to Succeeded), CMD-I-002, CMD-I-003, CMD-I-004, CMD-I-006, CMD-I-008 (CMD-I-007 in T1.12) | [#38](https://github.com/Moshizza/Watchpoint/issues/38) | claude-maia/T2.02-command-queues | done |
-| T2.03 | Commands: verification and group commands | CMD §9–§10 | T2.02 | CMD-U-051…CMD-U-065, CMD-I-001 (Verified), CMD-I-005 | [#39](https://github.com/Moshizza/Watchpoint/issues/39) | — | todo |
+| T2.03 | Commands: verification and group commands | CMD §9–§10 | T2.02 | CMD-U-051…CMD-U-065, CMD-I-001 (Verified), CMD-I-005 | [#39](https://github.com/Moshizza/Watchpoint/issues/39) | claude-maia/T2.03-verification-group-commands | done |
 | T2.04 | Commands: REST + live messages, command journal queries | CMD §11 | T2.03, T1.20 | CMD-I-009…CMD-I-015 | [#40](https://github.com/Moshizza/Watchpoint/issues/40) | — | todo |
 | T2.05 | Events: model, event type registry, operator notes, journal query API | EVT | T1.10, T1.19 | EVT-U-001…EVT-U-020, EVT-I-001…EVT-I-008 | [#41](https://github.com/Moshizza/Watchpoint/issues/41) | — | todo |
 | T2.06 | Expressions: CEL subset in C# (parser, type checker against the model, cost-limited evaluator) | EXP §4–§7 | T1.06 | EXP-U-001…EXP-U-040 | [#42](https://github.com/Moshizza/Watchpoint/issues/42) | jules-1/T2.06-expressions-cel-subset-9548461993034351337 | done |
@@ -209,11 +215,13 @@ spec that must exist and pass.
 | ID | Task | Spec | Deps | Tests | Issue | Owner | Status |
 |---|---|---|---|---|---|---|---|
 | T3.01 | Configuration: drafts, change sets, validation framework (plain-language problems) | CFG §4–§6 | T1.07 | CFG-U-001…CFG-U-030 | [#54](https://github.com/Moshizza/Watchpoint/issues/54) | claude-orion/T3.01-configuration-drafts-validation | done |
-| T3.02 | Configuration: publish, versions, rollback, propagation through the log | CFG §7–§8 | T3.01, T1.09 | CFG-U-031…CFG-U-050, CFG-I-001…CFG-I-008 | [#55](https://github.com/Moshizza/Watchpoint/issues/55) | — | todo |
+| T3.02 | Configuration: publish, versions, rollback, propagation through the log | CFG §7–§8 | T3.01, T1.09 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 (CFG-I-007 in T3.02b) | [#55](https://github.com/Moshizza/Watchpoint/issues/55) | claude-maia/T3.02-configuration-publish | done |
+| T3.02b | Configuration: live documents and `IConfigApplier` of IRT, SCH, IDN, HIS (their write paths into the publish transaction); quick edits through the module endpoints (`PATCH /devices/{id}` → `IQuickEdit`) | CFG §4, §6.4, §7.1 | T3.02, T1.19 | CFG-I-007, CFG-I-001 (IRT part) | — | — | todo |
+| T3.02c | Configuration: ALM object types (`alarms.rule`, `override`, `procedure`, `settings`): live documents and applier | CFG §4, ALM §14 | T3.02, T2.11 | CFG-I-001 (ALM part), CFG-I-005 (rule part) | — | — | todo |
 | T3.03 | Configuration: import/export (JSON, CSV/XLSX), soft locks, optimistic merge | CFG §9–§10 | T3.02 | CFG-U-051…CFG-U-070 | [#56](https://github.com/Moshizza/Watchpoint/issues/56) | — | todo |
-| T3.04 | Rights: permission catalogue, grants, scopes, schedules, constraints, evaluator, visible-set cache, API filtering | RGT §4–§7 | T1.18, T1.07, T2.08, T3.01 | RGT-U-001…RGT-U-050, RGT-I-001…RGT-I-004, RGT-I-008 | [#57](https://github.com/Moshizza/Watchpoint/issues/57) | — | todo |
+| T3.04 | Rights: permission catalogue, grants, scopes, schedules, constraints, evaluator, visible-set cache, API filtering | RGT §4–§7 | T1.18, T1.07, T2.08, T3.01 | RGT-U-001…RGT-U-050, RGT-I-001…RGT-I-004, RGT-I-008 | [#57](https://github.com/Moshizza/Watchpoint/issues/57) | claude-antares/T3.04-rights-catalogue-evaluator | done |
 | T3.05 | Rights: user groups, template users, rights-copy (preview, apply, undo, re-apply), drift indicator, escalation protection | RGT §8–§10 | T3.04, T3.02 | RGT-U-051…RGT-U-090, RGT-I-005…RGT-I-007 | [#58](https://github.com/Moshizza/Watchpoint/issues/58) | — | todo |
-| T3.06 | Audit trail: writer, hash chain, verification, query API | AUD | T2.13 | AUD-U-001…AUD-U-020, AUD-I-001…AUD-I-005 | [#59](https://github.com/Moshizza/Watchpoint/issues/59) | — | todo |
+| T3.06 | Audit trail: writer, hash chain, verification, query API | AUD | T2.13 | AUD-U-001…AUD-U-020, AUD-I-001…AUD-I-005 | [#59](https://github.com/Moshizza/Watchpoint/issues/59) | claude-canopus/T3.06-audit-trail | done |
 | T3.07 | Identity: LDAP/AD, OIDC sign-in, directory group → template mapping | IDN §8–§9 | T3.05 | IDN-U-031…IDN-U-050, IDN-I-007…IDN-I-012 | [#60](https://github.com/Moshizza/Watchpoint/issues/60) | — | todo |
 | T3.08 | Identity: MFA (TOTP, WebAuthn), lockout, session management, break-glass, client kind binding | IDN §10–§12 | T1.18, T1.18s | IDN-U-051…IDN-U-080, IDN-U-130…IDN-U-134 | [#61](https://github.com/Moshizza/Watchpoint/issues/61) | claude-polaris/T3.08-identity-mfa-lockout | done |
 | T3.09 | Maintenance mode (site and location scope, session gate, auto-end, notifications hook) | MNT | T3.08, T3.04 | MNT-U-001…MNT-U-020, MNT-I-001…MNT-I-004 | [#62](https://github.com/Moshizza/Watchpoint/issues/62) | — | todo |

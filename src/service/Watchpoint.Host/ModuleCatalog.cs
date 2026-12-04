@@ -21,14 +21,17 @@ public static class ModuleCatalog
         new PipelineModule(),
         new StateModule(),
         new HistoryModule(),
+        new AuditModule(),
         new IdentityModule(),
         new IntegrationRuntimeModule(),
         new CommandsModule(),
+        new RightsModule(),
+        new ConfigurationModule(),
         new ApiModule(),
 
         // Other modules are added by their tasks, in this order (HST §5.2):
         // new KernelModule(), [SecretsModule], [StorageModule], [ModelModule],
-        // [RegistryModule], [PipelineModule], [StateModule], [HistoryModule], [IdentityModule],
+        // [RegistryModule], [PipelineModule], [StateModule], [HistoryModule], [AuditModule], [IdentityModule],
         // [IntegrationRuntimeModule], [CommandsModule], [ApiModule],
     ];
 }

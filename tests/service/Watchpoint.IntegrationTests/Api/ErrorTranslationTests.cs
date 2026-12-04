@@ -17,7 +17,7 @@ public sealed partial class ErrorTranslationTests
 
     /// <summary>Modules whose <c>*Errors</c> classes must be found; guards against an assembly silently dropping out of the scan.</summary>
     private static readonly string[] _expectedPrefixes =
-        ["api.", "commands.", "common.", "config.", "expr.", "history.", "host.", "identity.", "irt.", "model.", "pipeline.", "registry.", "scheduling.", "secrets.", "state.", "storage."];
+        ["api.", "audit.", "commands.", "common.", "config.", "expr.", "history.", "host.", "identity.", "irt.", "model.", "pipeline.", "registry.", "rights.", "scheduling.", "secrets.", "state.", "storage."];
 
     [Fact]
     public void API_I_014_Error_codes_have_errors_keys_in_en_fr_ar_bundles()

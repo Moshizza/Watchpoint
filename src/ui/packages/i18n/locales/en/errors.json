@@ -145,7 +145,8 @@
       "too_far": "A command can be scheduled at most {maxHours} hours ahead."
     },
     "group": {
-      "too_large": "A group command can target at most {max} devices ({count} selected)."
+      "too_large": "A group command can target at most {max} devices ({count} selected).",
+      "nothing_to_retry": "No command of the group failed, timed out or expired; there is nothing to retry."
     },
     "cancel": {
       "too_late": "The command can no longer be cancelled ({state})."
@@ -181,11 +182,14 @@
     "publish": {
       "invalid": "The draft has {errors} errors and cannot be published.",
       "conflict": "Other changes were published since you started; resolve the conflicts first.",
-      "in_progress": "Another publish is in progress; try again in a moment."
+      "in_progress": "Another publish is in progress; try again in a moment.",
+      "not_supported": "Objects of type {type} cannot be published yet.",
+      "failed": "The publish failed and nothing was changed ({reason})."
     },
     "approval": {
       "required": "These changes need approval before they are published.",
-      "self_forbidden": "You cannot approve your own changes."
+      "self_forbidden": "You cannot approve your own changes.",
+      "rejected": "The approval was refused: {reason}"
     },
     "lock": {
       "held_by": "This object is being edited by {user}.",
@@ -225,6 +229,20 @@
     "request": {
       "invalid": "The request could not be read.",
       "too_large": "The request is too large (at most {max} bytes)."
+    }
+  },
+  "audit": {
+    "query": {
+      "range_too_large": "The audit query range must not exceed {maxDays} days."
+    },
+    "entry": {
+      "not_found": "Audit entry {id} was not found."
+    },
+    "verification": {
+      "chain_not_found": "Audit chain {chainId} was not found."
+    },
+    "action": {
+      "invalid": "The audit action is not valid."
     }
   },
   "expr": {
@@ -478,5 +496,24 @@
       "batch_too_large": "Too many state changes at once ({count}, at most {max})."
     },
     "unavailable": "The database is unavailable ({store}); try again later."
+  },
+  "rights": {
+    "client_kind": "You are not allowed to do this from this application.",
+    "grant": {
+      "constraint_not_allowed": "The constraint {constraint} cannot be used with the permission {permission}.",
+      "duplicate": "The permission {permission} is already granted here.",
+      "invalid_scope": "The scope of the permission {permission} is not valid ({reason}).",
+      "group_target": "Permissions can only be granted to user groups.",
+      "invalid_document": "The permission grant cannot be read ({reason}).",
+      "calendar_unknown": "The calendar {calendar} does not exist."
+    },
+    "group": {
+      "not_found": "User group {id} was not found.",
+      "bulk_not_supported": "This action cannot be applied to a whole group ({action})."
+    },
+    "outside_schedule": "You may not do this at this time.",
+    "permission": {
+      "unknown": "The permission {permission} does not exist."
+    }
   }
 }

@@ -124,7 +124,7 @@ public sealed class CommandExecutorTests
         await connector.StartAsync(CancellationToken.None);
 
         var zoneState = connector.EmbeddedSite!.GetDeviceState("zone-001-01")!;
-        zoneState.Properties["zone.state"] = "active";
+        zoneState.Properties["zoneInput.state"] = "active";
 
         var cmd = new ConnectorCommand(
             Guid.NewGuid(),
@@ -157,7 +157,7 @@ public sealed class CommandExecutorTests
         await connector.StartAsync(CancellationToken.None);
 
         var zoneState = connector.EmbeddedSite!.GetDeviceState("zone-001-01")!;
-        zoneState.Properties["zone.state"] = "active";
+        zoneState.Properties["zoneInput.state"] = "active";
         zoneState.IsBypassed = true;
 
         var cmd = new ConnectorCommand(
