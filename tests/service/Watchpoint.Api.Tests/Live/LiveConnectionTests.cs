@@ -1,0 +1,424 @@
+using Shouldly;
+using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Api.Internal.Live;
+using Watchpoint.Api.Internal.Live.Topics;
+using Watchpoint.Kernel.Ids;
+using Xunit;
+
+namespace Watchpoint.Api.Tests.Live;
+
+public sealed class LiveConnectionTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task API_U_034_Unknown_topic_gives_an_error_result()
+    {
+        await using var h = new LiveHarness([new ScriptTopic("devices", true)]);
+
+        var result = await h.SubscribeAsync("nope");
+
+        result.Error.ShouldNotBeNull().Code.ShouldBe("api.live.topic_unknown");
+        result.SubscriptionId.ShouldBe("s1");
+    }
+
+    [Fact]
+    public async Task API_U_035_Invalid_filter_gives_field_errors()
+    {
+        var topic = new ScriptTopic("devices", true)
+        {
+            Validate = f => f.TryGetProperty("ids", out _) ? null : Watchpoint.Api.Contracts.ApiErrors.LiveFilterInvalid([Watchpoint.Kernel.Results.FieldError.Create("/ids", Watchpoint.Kernel.Results.CommonErrorCodes.ValueRequired)]),
+        };
+        await using var h = new LiveHarness([topic]);
+
+        var malformed = await h.SubscribeAsync("devices", "{ not json");
+        var missing = await h.SubscribeAsync("devices", "{}");
+        var ok = await h.SubscribeAsync("devices", """{"ids":[]}""");
+
+        malformed.Error.ShouldNotBeNull().Code.ShouldBe("api.live.filter_invalid");
+        malformed.Error.Fields.ShouldContain(f => f.Path == "/");
+        missing.Error.ShouldNotBeNull().Fields.ShouldContain(f => f.Path == "/ids");
+        ok.Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task API_U_036_Fifty_subscriptions_per_connection()
+    {
+        await using var h = new LiveHarness([new ScriptTopic("devices", true)]);
+        for (var i = 0; i < 50; i++)
+        {
+            (await h.SubscribeAsync("devices", id: "s" + i)).Error.ShouldBeNull();
+        }
+
+        var result = await h.SubscribeAsync("devices", id: "s50");
+
+        result.Error.ShouldNotBeNull().Code.ShouldBe("api.live.too_many_subscriptions");
+        result.Error.Args["max"].ShouldBe("50");
+        await h.Connection.UnsubscribeAsync("s0");
+        (await h.SubscribeAsync("devices", id: "again")).Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task API_U_036_Topic_limit_per_connection_is_enforced()
+    {
+        await using var h = new LiveHarness([new ScriptTopic("devices", true, maxPerConnection: 2)]);
+        (await h.SubscribeAsync("devices", id: "a")).Error.ShouldBeNull();
+        (await h.SubscribeAsync("devices", id: "b")).Error.ShouldBeNull();
+
+        (await h.SubscribeAsync("devices", id: "c")).Error.ShouldNotBeNull().Code.ShouldBe("api.live.too_many_subscriptions");
+    }
+
+    [Fact]
+    public async Task API_U_052_Permission_of_the_topic_is_required()
+    {
+        var topic = new ScriptTopic("connections", true, PermissionCode.FromTrusted("config.connections.view"));
+        await using var user = new LiveHarness([topic]);
+        await using var admin = new LiveHarness([topic], admin: true);
+
+        (await user.SubscribeAsync("connections")).Error.ShouldNotBeNull().Code.ShouldBe("common.forbidden");
+        (await admin.SubscribeAsync("connections")).Error.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task API_U_036_Snapshot_chunks_carry_the_sequence()
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic]);
+        var result = await h.SubscribeAsync("devices");
+        result.Resumed.ShouldBeFalse();
+        result.Sequence.ShouldBe(1);
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
+        topic.Subscriptions[0].Sink.SendSnapshot(9, [.. Enumerable.Range(0, 1200).Select(i => (object)new TestDelta("d" + i, []))]);
+
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Count() == 4, "three more chunks");
+
+        var chunks = h.Client.Of<SnapshotMessage>().Skip(1).ToList();
+        chunks.Select(c => (c.Chunk, c.ChunkCount, c.Sequence)).ShouldBe([(0, 3, 9L), (1, 3, 9L), (2, 3, 9L)]);
+        chunks.Sum(c => LiveSerializer.Deserialize<TestDelta>(c.ItemsMsgPack).Length).ShouldBe(1200);
+    }
+
+    [Fact]
+    public async Task API_U_041_Resume_is_reported_without_a_snapshot_at_connection_level()
+    {
+        await using var h = new LiveHarness([new ScriptTopic("devices", true)]);
+
+        var result = await h.SubscribeAsync("devices", resumeFrom: 41);
+
+        result.Resumed.ShouldBeTrue();
+        result.Sequence.ShouldBe(41);
+        h.Client.Of<SnapshotMessage>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task API_U_040_UpdateSubscription_reaches_the_subscription_and_unknown_ids_fail()
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic]);
+        await h.SubscribeAsync("devices", """{"ids":[]}""");
+
+        var ok = await h.Connection.UpdateAsync("s1", new SubscriptionRequest("devices", """{"ids":["x"]}""", null, null), Ct);
+        var unknown = await h.Connection.UpdateAsync("zz", new SubscriptionRequest("devices", "{}", null, null), Ct);
+
+        ok.Error.ShouldBeNull();
+        topic.Subscriptions[0].Filter.GetProperty("ids").GetArrayLength().ShouldBe(1);
+        unknown.Error.ShouldNotBeNull().Code.ShouldBe("api.live.subscription_unknown");
+    }
+
+    [Fact]
+    public async Task API_U_036_Unsubscribe_disposes_the_subscription()
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic]);
+        await h.SubscribeAsync("devices");
+
+        await h.Connection.UnsubscribeAsync("s1");
+
+        topic.Subscriptions[0].Disposed.ShouldBeTrue();
+        h.Connection.SubscriptionCount.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task API_U_043_Coalescing_merges_deltas_of_the_same_key_and_keeps_sequence_order()
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic], o => o.MessagesPerSecond = 1);
+        await h.SubscribeAsync("devices");
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "the snapshot used the first second");
+        var sub = topic.Subscriptions[0];
+
+        sub.Push(2, "A", "t", 1);
+        sub.Push(3, "B", "t", 5);
+        sub.Push(4, "A", "p", 2);
+        sub.Push(5, "A", "t", 9);
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Messages is var m && m.OfType<DeltaMessage>().Any());
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Messages is var m && m.OfType<DeltaMessage>().Count() == 2);
+
+        var deltas = h.Client.Of<DeltaMessage>().ToList();
+        deltas.Select(d => d.Sequence).ShouldBe([3L, 5L]);
+        var items = h.Client.Deltas("s1");
+        items[0].Id.ShouldBe("B");
+        items[1].Id.ShouldBe("A");
+        items[1].Changed.ShouldBe(new Dictionary<string, int> { ["t"] = 9, ["p"] = 2 });
+    }
+
+    [Fact]
+    public async Task API_U_044_Non_coalescable_messages_stay_in_order()
+    {
+        var topic = new ScriptTopic("events", false);
+        await using var h = new LiveHarness([topic], o => o.MessagesPerSecond = 1);
+        await h.SubscribeAsync("events");
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
+        var sub = topic.Subscriptions[0];
+
+        sub.Push(2, "A", 1);
+        sub.Push(3, "A", 2);
+        sub.Push(4, "A", 3);
+        for (var i = 0; i < 3; i++)
+        {
+            var expected = i + 1;
+            await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Of<DeltaMessage>().Count() == expected);
+            await h.Client.WaitForAsync(m => m.OfType<DeltaMessage>().Count() == expected, "delta " + expected);
+        }
+
+        h.Client.Of<DeltaMessage>().Select(d => d.Sequence).ShouldBe([2L, 3L, 4L]);
+        h.Client.Deltas("s1").Select(d => d.Changed["v"]).ShouldBe([1, 2, 3]);
+    }
+
+    [Fact]
+    public async Task API_U_045_Overflow_resyncs_coalescable_subscriptions()
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic], o =>
+        {
+            o.MessagesPerSecond = 1;
+            o.OutboundQueueMax = 5;
+        });
+        await h.SubscribeAsync("devices");
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
+        var sub = topic.Subscriptions[0];
+
+        for (var i = 0; i < 8; i++)
+        {
+            sub.Push(10 + i, "k" + i, i);
+        }
+
+        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => sub.Resyncs.Count == 1, because: "resync requested", ct: Ct);
+        sub.Resyncs.ShouldBe(["overflow"]);
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Messages is var m && m.OfType<ResyncMessage>().Any());
+        h.Client.Of<ResyncMessage>().Single().ShouldBe(new ResyncMessage("s1", "overflow"));
+        h.Client.Of<DeltaMessage>().ShouldBeEmpty();
+        h.Aborted.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task API_U_046_Non_coalescable_overflow_closes_as_overloaded()
+    {
+        var topic = new ScriptTopic("events", false);
+        await using var h = new LiveHarness([topic], o =>
+        {
+            o.MessagesPerSecond = 1;
+            o.OutboundQueueMax = 5;
+        });
+        await h.SubscribeAsync("events");
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
+
+        for (var i = 0; i < 8; i++)
+        {
+            topic.Subscriptions[0].Push(10 + i, "k", i);
+        }
+
+        await h.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing");
+        h.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("overloaded");
+        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => h.Aborted, because: "aborted", ct: Ct);
+        h.Client.Of<DeltaMessage>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task API_U_047_Message_rate_holds_the_excess_and_coalesces_it()
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic], o => o.MessagesPerSecond = 500);
+        await h.SubscribeAsync("devices");
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
+        var sub = topic.Subscriptions[0];
+
+        for (var i = 0; i < 700; i++)
+        {
+            sub.Push(10 + i, "k" + i, "a", i);
+        }
+
+        await h.Client.WaitForAsync(m => m.OfType<DeltaMessage>().Count() == 499, "499 deltas in the first second (the snapshot took one slot)");
+        await Real.PauseAsync(50);
+        h.Client.Of<DeltaMessage>().Count().ShouldBe(499);
+
+        // The 201 held deltas absorb later updates of the same key instead of growing the queue.
+        for (var i = 499; i < 700; i++)
+        {
+            sub.Push(1000 + i, "k" + i, "b", i);
+        }
+
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Messages is var m && m.OfType<DeltaMessage>().Count() == 700);
+        await Real.PauseAsync(50);
+        h.Client.Of<DeltaMessage>().Count().ShouldBe(700);
+        var merged = h.Client.Deltas("s1").Last();
+        merged.Changed.Keys.OrderBy(k => k).ShouldBe(["a", "b"]);
+    }
+
+    [Fact]
+    public async Task API_U_048_Rights_changed_resyncs_every_subscription_of_the_user()
+    {
+        var devices = new ScriptTopic("devices", true);
+        var user = UserId.New();
+        await using var h = new LiveHarness([devices], user: user);
+        await h.SubscribeAsync("devices", id: "a");
+        await h.SubscribeAsync("devices", id: "b");
+        var connections = new LiveConnections(h.Options, h.Metrics);
+        connections.TryAdd(h.Connection).ShouldBeTrue();
+
+        connections.RightsChanged(user);
+        connections.RightsChanged(UserId.New());
+
+        await h.Client.WaitForAsync(m => m.OfType<ResyncMessage>().Count() == 2, "two resyncs");
+        h.Client.Of<ResyncMessage>().Select(r => (r.SubscriptionId, r.Reason)).OrderBy(r => r.SubscriptionId)
+            .ShouldBe([("a", "rightsChanged"), ("b", "rightsChanged")]);
+        devices.Subscriptions.ShouldAllBe(s => s.Resyncs.Count == 1);
+    }
+
+    [Fact]
+    public async Task API_U_049_Revoked_session_closes_the_connection()
+    {
+        await using var h = new LiveHarness([new ScriptTopic("devices", true)]);
+
+        h.Sessions.Revoked.Add(h.User.SessionId);
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Messages is var m && m.OfType<ClosingMessage>().Any());
+        h.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("sessionRevoked");
+        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => h.Aborted, because: "aborted", ct: Ct);
+    }
+
+    [Fact]
+    public async Task API_U_049_Session_revoked_event_closes_only_that_session()
+    {
+        var session = SessionId.New();
+        await using var mine = new LiveHarness([], session: session);
+        await using var other = new LiveHarness([]);
+        var connections = new LiveConnections(mine.Options, mine.Metrics);
+        connections.TryAdd(mine.Connection).ShouldBeTrue();
+        connections.TryAdd(new LiveConnection("c2", other.User, DateTimeOffset.MaxValue, other.Client, () => { }, new LiveDependencies(new Dictionary<string, ILiveTopic>(), other.Options, other.Time, other.Sessions, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, other.Metrics))).ShouldBeTrue();
+
+        connections.SessionRevoked(session);
+
+        await mine.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing");
+        mine.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("sessionRevoked");
+        other.Client.Of<ClosingMessage>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task API_U_050_Shutdown_sends_closing_to_every_connection()
+    {
+        await using var a = new LiveHarness([]);
+        await using var b = new LiveHarness([]);
+        var connections = new LiveConnections(a.Options, a.Metrics);
+        connections.TryAdd(a.Connection).ShouldBeTrue();
+        connections.TryAdd(new LiveConnection("c2", b.User, DateTimeOffset.MaxValue, b.Client, () => { }, new LiveDependencies(new Dictionary<string, ILiveTopic>(), b.Options, b.Time, b.Sessions, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, b.Metrics))).ShouldBeTrue();
+
+        connections.CloseAll("shutdown");
+
+        await a.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing a");
+        a.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("shutdown");
+    }
+
+    [Fact]
+    public async Task API_U_033_Token_expiry_closes_after_the_grace_and_renewal_extends_the_connection()
+    {
+        await using var expiring = new LiveHarness([]);
+        await using var renewed = new LiveHarness([]);
+        renewed.Connection.RenewToken(renewed.Time.GetUtcNow().AddHours(1));
+
+        var start = expiring.Time.GetUtcNow();
+        for (var i = 0; i < 700 && !expiring.Client.Of<ClosingMessage>().Any(); i++)
+        {
+            expiring.Time.Advance(TimeSpan.FromSeconds(1));
+            renewed.Time.Advance(TimeSpan.FromSeconds(1));
+            await Real.PauseAsync(2);
+        }
+
+        await expiring.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing");
+        expiring.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("tokenExpired");
+        (expiring.Time.GetUtcNow() - start).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(11), "token lifetime 10 min plus the 60 s grace");
+        await Real.PauseAsync();
+        renewed.Client.Of<ClosingMessage>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task API_U_054_System_topic_delivers_state_changes_and_notices()
+    {
+        var info = new Watchpoint.Api.Contracts.SystemInfo(Guid.NewGuid(), "node", "development", "1.0", [], []);
+        await using var h = new LiveHarness([]);
+        var connections = new LiveConnections(h.Options, h.Metrics);
+        var system = new LiveSystemState(info, connections);
+        await using var h2 = new LiveHarness([new SystemTopic(system)]);
+        connections.TryAdd(h2.Connection).ShouldBeTrue();
+
+        var result = await h2.SubscribeAsync("system");
+        system.SetMaintenance(true);
+        system.PublishNotice(new NoticeMessage("maintenance.soon", new Dictionary<string, string> { ["in"] = "5" }, "warning"));
+
+        result.Error.ShouldBeNull();
+        await h2.Client.WaitForAsync(m => m.OfType<NoticeMessage>().Any() && m.OfType<DeltaMessage>().Any(), "notice and delta");
+        var snapshot = LiveSerializer.Deserialize<SystemStateDto>(h2.Client.Of<SnapshotMessage>().Single().ItemsMsgPack).Single();
+        snapshot.ShouldBe(new SystemStateDto(info.NodeId, "node", "1.0", false, null));
+        LiveSerializer.Deserialize<SystemStateDto>(h2.Client.Of<DeltaMessage>().Single().ItemsMsgPack).Single().Maintenance.ShouldBeTrue();
+        h2.Client.Of<NoticeMessage>().Single().Code.ShouldBe("maintenance.soon");
+    }
+
+    [Fact]
+    public async Task API_U_053_Jobs_topic_pushes_progress_of_own_jobs_only()
+    {
+        using var registry = new Watchpoint.Api.Internal.Jobs.JobRegistry(TimeProvider.System);
+        var gate = new TaskCompletionSource();
+        await using var h = new LiveHarness([new JobsTopic(registry)]);
+        var job = registry.Start("test.job", h.User.UserId, async (progress, ct) =>
+        {
+            await gate.Task.WaitAsync(ct);
+            progress.Report(40, "test.half");
+            return Watchpoint.Kernel.Results.Result.Success<System.Text.Json.JsonElement?>(null);
+        });
+        var foreign = registry.Start("test.other", UserId.New(), (_, _) => gate.Task.ContinueWith(_ => Watchpoint.Kernel.Results.Result.Success<System.Text.Json.JsonElement?>(null), Ct));
+
+        var result = await h.SubscribeAsync("jobs", $$"""{"ids":["{{job.Id}}","{{foreign.Id}}"]}""");
+        gate.SetResult();
+
+        result.Error.ShouldBeNull();
+        await h.Client.WaitForAsync(m => m.OfType<DeltaMessage>().Any(d => LiveSerializer.Deserialize<JobStatusDto>(d.ItemsMsgPack).Any(j => j.Status == "succeeded")), "job finished");
+        var snapshot = LiveSerializer.Deserialize<JobStatusDto>(h.Client.Of<SnapshotMessage>().Single().ItemsMsgPack);
+        snapshot.Select(j => j.Id).ShouldBe([job.Id]);
+        var all = h.Client.Of<DeltaMessage>().SelectMany(d => LiveSerializer.Deserialize<JobStatusDto>(d.ItemsMsgPack)).ToList();
+        all.ShouldAllBe(j => j.Id == job.Id);
+        all.ShouldContain(j => j.Progress == 40 && j.ProgressMessageKey == "test.half");
+    }
+
+    [Fact]
+    public async Task API_U_053_Jobs_topic_rejects_a_filter_without_ids()
+    {
+        using var registry = new Watchpoint.Api.Internal.Jobs.JobRegistry(TimeProvider.System);
+        await using var h = new LiveHarness([new JobsTopic(registry)]);
+
+        (await h.SubscribeAsync("jobs", "{}")).Error.ShouldNotBeNull().Code.ShouldBe("api.live.filter_invalid");
+        (await h.SubscribeAsync("jobs", """{"ids":["x"]}""")).Error.ShouldNotBeNull().Fields.ShouldContain(f => f.Path == "/ids");
+    }
+
+    [Fact]
+    public void API_U_055_MessagePack_round_trip_of_the_API_item_types()
+    {
+        var system = new SystemStateDto(Guid.NewGuid(), "n", "1.2.3", true, "licence.expiring");
+        var job = new JobStatusDto(Guid.NewGuid(), "irt.discovery", "failed", 80, "key", "irt.fail", DateTimeOffset.Parse("2026-01-02T03:04:05+00:00", System.Globalization.CultureInfo.InvariantCulture));
+
+        LiveSerializer.Deserialize<SystemStateDto>(LiveSerializer.SerializeItems([system])).ShouldBe([system]);
+        LiveSerializer.Deserialize<JobStatusDto>(LiveSerializer.SerializeItems([job])).ShouldBe([job]);
+        // Schema snapshot: the positional keys are the wire contract.
+        MessagePack.MessagePackSerializer.ConvertToJson(LiveSerializer.SerializeItems([system with { NodeId = Guid.Empty }]), LiveSerializer.Options, TestContext.Current.CancellationToken)
+            .ShouldBe("""[["00000000-0000-0000-0000-000000000000","n","1.2.3",true,"licence.expiring"]]""");
+        MessagePack.MessagePackSerializer.ConvertToJson(LiveSerializer.SerializeItems([job with { Id = Guid.Empty, FinishedAt = null }]), LiveSerializer.Options, TestContext.Current.CancellationToken)
+            .ShouldBe("""[["00000000-0000-0000-0000-000000000000","irt.discovery","failed",80,"key","irt.fail",null]]""");
+    }
+}

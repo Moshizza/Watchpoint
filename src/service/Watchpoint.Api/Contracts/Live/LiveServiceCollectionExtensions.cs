@@ -28,6 +28,7 @@ public static class LiveServiceCollectionExtensions
     {
         var options = new LiveOptions { AllowJsonProtocol = !isProduction };
         configuration.GetSection("Live").Bind(options);
+        services.AddSingleton(options);
         services.AddSingleton(Options.Create(options));
         services.AddSingleton<LiveMetrics>();
         services.AddSingleton<LiveConnections>();
