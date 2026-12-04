@@ -335,6 +335,14 @@ public interface ILiveSink
 | Unknown topic | — | `api.live.topic_unknown` |
 | Invalid filter | — | `api.live.filter_invalid` (field errors) |
 
+### 8.8 Implementation notes (T1.20)
+
+- Topics are contributed by the module that owns the data through `ILiveTopic` (registered with `AddLiveTopic<T>`); the API never references domain modules. `system` and `jobs` live in the API; `devices` and `aggregates` in State; `connections` (permission `config.integrations.view`) in Integrations.
+- A merged (coalesced) delta moves to the tail of the outbound queue so sequence order is preserved. When only non-coalescable messages overflow the queue the connection is closed with `Closing("overloaded")`; otherwise the subscription gets `Resync("overflow")`.
+- Resume uses the State change feed (`IStateChangeFeed.GetChangesSince`); when the ring no longer covers `ResumeFrom` the server sends a fresh snapshot (`Resumed = false`).
+- Rights changes and session revocation reach the hub through `IRightsChangedSink` / `ISessionEventSink` (`Closing("sessionRevoked")`).
+- Integration tests API-I-016…025 run against the dev seed (20 doors) with scaled loads and durations (50 connections for 20 s, token renewal repeated every 5 s); they need Docker and run in CI only.
+
 ## 9. Settings
 
 | Key | Default |
