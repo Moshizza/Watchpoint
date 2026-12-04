@@ -217,10 +217,13 @@
       "watchpoint.configuration": {
         "type": "Project",
         "dependencies": {
+          "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Pipeline": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
-          "Watchpoint.Secrets": "[1.0.0, )"
+          "Watchpoint.Secrets": "[1.0.0, )",
+          "Watchpoint.Storage": "[1.0.0, )"
         }
       },
       "watchpoint.hosting": {
@@ -316,15 +319,6 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
-      "watchpoint.scheduling": {
-        "type": "Project",
-        "dependencies": {
-          "Cronos": "[0.13.0, )",
-          "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
-          "Watchpoint.Kernel": "[1.0.0, )",
-          "Watchpoint.Storage": "[1.0.0, )"
-        }
-      },
       "watchpoint.secrets": {
         "type": "Project",
         "dependencies": {
@@ -352,12 +346,6 @@
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
           "Watchpoint.Kernel": "[1.0.0, )"
         }
-      },
-      "Cronos": {
-        "type": "CentralTransitive",
-        "requested": "[0.13.0, )",
-        "resolved": "0.13.0",
-        "contentHash": "Nkve+Yi0+ol3ntSBRHeW0ka9cJQ8vndSUvvkXqF9LVqwpoqWueyxu/HS275r98RDOmF7/mzRnZW5XXUBXob+TA=="
       },
       "EFCore.NamingConventions": {
         "type": "CentralTransitive",

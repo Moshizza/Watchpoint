@@ -18,12 +18,12 @@ public static class DoorBehaviour
                 state.IsInPassage = false;
                 state.DoorCloseTimer = null;
                 state.Properties["doorPosition.position"] = "closed";
-                state.Properties["lockable.state"] = "locked";
+                state.Properties["lockable.lockState"] = "locked";
 
                 site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
                 {
                     ["doorPosition.position"] = "closed",
-                    ["lockable.state"] = "locked",
+                    ["lockable.lockState"] = "locked",
                 }, now);
             }
             return;
@@ -37,12 +37,12 @@ public static class DoorBehaviour
                 state.IsHeldOpen = false;
                 state.HeldOpenTimer = null;
                 state.Properties["doorPosition.position"] = "closed";
-                state.Properties["lockable.state"] = "locked";
+                state.Properties["lockable.lockState"] = "locked";
 
                 site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
                 {
                     ["doorPosition.position"] = "closed",
-                    ["lockable.state"] = "locked",
+                    ["lockable.lockState"] = "locked",
                 }, now);
             }
             return;
@@ -72,12 +72,12 @@ public static class DoorBehaviour
             {
                 state.DoorCloseTimer = null;
                 state.Properties["doorPosition.position"] = "closed";
-                state.Properties["lockable.state"] = "locked";
+                state.Properties["lockable.lockState"] = "locked";
 
                 site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
                 {
                     ["doorPosition.position"] = "closed",
-                    ["lockable.state"] = "locked",
+                    ["lockable.lockState"] = "locked",
                 }, now);
             }
             return;
@@ -142,7 +142,7 @@ public static class DoorBehaviour
             var (hRef, hName) = HolderCatalog.GetHolder(state.Random.Next(HolderCatalog.Names.Count));
 
             state.Properties["doorPosition.position"] = "open";
-            state.Properties["lockable.state"] = "unlocked";
+            state.Properties["lockable.lockState"] = "unlocked";
 
             site.EmitEvent(readerId, "accessEvents.granted", new Dictionary<string, object?>
             {
@@ -153,7 +153,7 @@ public static class DoorBehaviour
             site.EmitChange(state.Device.NativeId, new Dictionary<string, object?>
             {
                 ["doorPosition.position"] = "open",
-                ["lockable.state"] = "unlocked",
+                ["lockable.lockState"] = "unlocked",
             }, now);
         }
     }

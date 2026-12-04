@@ -26,7 +26,8 @@ public static class PipelineModule
     /// <summary>
     /// Adds the event log: record kind registry, log writer and reader, durable consumers, stream provisioning
     /// (<see cref="IEventLogSetup"/>, run by the host at start-up), the readiness health check and the registry outbox
-    /// publisher (a hosted service appending the registry's <c>registry.changed</c> records, PIP §5.5). Adds the ingest
+    /// publisher (<see cref="IRegistryOutboxLifecycle"/>, started by the host at start-up phase <c>Runtime</c>, after
+    /// storage migrations; appends the registry's <c>registry.changed</c> records, PIP §5.5). Adds the ingest
     /// (<see cref="IObservationIngest"/>, validated against the registry and the type catalogue), the partition
     /// workers (<see cref="IPartitionDispatcher"/>; modules register <see cref="IPartitionSubscriber"/>s), the
     /// side-effect queue and <see cref="IPipelineLifecycle"/>, which the host runs at start-up and shutdown. The host
@@ -62,7 +63,7 @@ public static class PipelineModule
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
         services.TryAddSingleton<IRegistryRecordLimit, RegistryRecordLimit>();
         services.AddSingleton<RegistryOutboxPublisher>();
-        services.AddHostedService(sp => sp.GetRequiredService<RegistryOutboxPublisher>());
+        services.AddSingleton<IRegistryOutboxLifecycle>(sp => sp.GetRequiredService<RegistryOutboxPublisher>());
 
         // Ingest (spec PIP §7–§9).
         services.AddSingleton(ingest ?? new IngestOptions());

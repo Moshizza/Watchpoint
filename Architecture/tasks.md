@@ -98,8 +98,10 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-pollux` | Mohcine (Moshizza) | 2026-11-26 |
 | `claude-pavo` | Mohcine (Moshizza) | 2026-11-27 |
 | `claude-corvus` | Mohcine (Moshizza) | 2026-11-27 |
+| `claude-canopus` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-vesta` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-antares` | Mohcine (Moshizza) | 2026-11-28 |
+| `claude-electra` | Mohcine (Moshizza) | 2026-11-28 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -139,6 +141,7 @@ spec that must exist and pass.
 | T0.19 | Agent ↔ architect coordination protocol: status files on the `coordination` branch (`ongoing/<TASKS>__<STATUS>.md`), rules in CLAUDE.md, AGENTS.md and Architecture/coordination.md | — | — | — | — | claude-architect/T0.19-coordination-protocol | done |
 | T0.20 | Fix recurring CI flakes: `OutboxPublisherTests.PIP_U_060` (record-limit size not deterministic) and concurrent-run contention in `Watchpoint.IntegrationTests` (Testcontainers, child host processes) | PIP §7, TST §4 | — | (fix) PIP-U-060; HST-I-001…008, PIP-I-016, STA-I-001…003 | — | claude-spica/T0.20-ci-flakes | done |
 | T0.20b | Fix more intermittent tests: `QuotaAndSideEffectTests.PIP_U_041` (asserts before the concurrent ingests settle), `RegistryOutboxIntegrationTests.PIP_I_017`; triage one-off IRT-U-032 and TST-I-010 | PIP §7, REG §14, TST §4 | T0.20 | (fix) PIP-U-041, PIP-I-017, IRT-U-032 | — | claude-vesta/T0.20b-ci-flakes-2 | done |
+| T0.20c | Fix recurring CI flake: `CommandIntegrationTests.CMD_I_001` times out waiting for a command to leave `Queued`, with `RegistryOutboxPublisher` repeatedly logging 1614 (`wp_registry.outbox` does not exist) — the publisher's `BackgroundService` starts with the other hosted services, before storage migrations (an `IStartupTask`) run | PIP §5.5, HST §5.3 | T0.20b | (fix) CMD-I-001 | — | claude-electra/T0.20c-ci-outbox-publisher-race | done |
 
 ### M1 — First device on screen
 
@@ -210,11 +213,13 @@ spec that must exist and pass.
 | ID | Task | Spec | Deps | Tests | Issue | Owner | Status |
 |---|---|---|---|---|---|---|---|
 | T3.01 | Configuration: drafts, change sets, validation framework (plain-language problems) | CFG §4–§6 | T1.07 | CFG-U-001…CFG-U-030 | [#54](https://github.com/Moshizza/Watchpoint/issues/54) | claude-orion/T3.01-configuration-drafts-validation | done |
-| T3.02 | Configuration: publish, versions, rollback, propagation through the log | CFG §7–§8 | T3.01, T1.09 | CFG-U-031…CFG-U-050, CFG-I-001…CFG-I-008 | [#55](https://github.com/Moshizza/Watchpoint/issues/55) | — | todo |
+| T3.02 | Configuration: publish, versions, rollback, propagation through the log | CFG §7–§8 | T3.01, T1.09 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 (CFG-I-007 in T3.02b) | [#55](https://github.com/Moshizza/Watchpoint/issues/55) | claude-maia/T3.02-configuration-publish | done |
+| T3.02b | Configuration: live documents and `IConfigApplier` of IRT, SCH, IDN, HIS (their write paths into the publish transaction); quick edits through the module endpoints (`PATCH /devices/{id}` → `IQuickEdit`) | CFG §4, §6.4, §7.1 | T3.02, T1.19 | CFG-I-007, CFG-I-001 (IRT part) | — | — | todo |
+| T3.02c | Configuration: ALM object types (`alarms.rule`, `override`, `procedure`, `settings`): live documents and applier | CFG §4, ALM §14 | T3.02, T2.11 | CFG-I-001 (ALM part), CFG-I-005 (rule part) | — | — | todo |
 | T3.03 | Configuration: import/export (JSON, CSV/XLSX), soft locks, optimistic merge | CFG §9–§10 | T3.02 | CFG-U-051…CFG-U-070 | [#56](https://github.com/Moshizza/Watchpoint/issues/56) | — | todo |
 | T3.04 | Rights: permission catalogue, grants, scopes, schedules, constraints, evaluator, visible-set cache, API filtering | RGT §4–§7 | T1.18, T1.07, T2.08, T3.01 | RGT-U-001…RGT-U-050, RGT-I-001…RGT-I-004, RGT-I-008 | [#57](https://github.com/Moshizza/Watchpoint/issues/57) | claude-antares/T3.04-rights-catalogue-evaluator | in review |
 | T3.05 | Rights: user groups, template users, rights-copy (preview, apply, undo, re-apply), drift indicator, escalation protection | RGT §8–§10 | T3.04, T3.02 | RGT-U-051…RGT-U-090, RGT-I-005…RGT-I-007 | [#58](https://github.com/Moshizza/Watchpoint/issues/58) | — | todo |
-| T3.06 | Audit trail: writer, hash chain, verification, query API | AUD | T2.13 | AUD-U-001…AUD-U-020, AUD-I-001…AUD-I-005 | [#59](https://github.com/Moshizza/Watchpoint/issues/59) | — | todo |
+| T3.06 | Audit trail: writer, hash chain, verification, query API | AUD | T2.13 | AUD-U-001…AUD-U-020, AUD-I-001…AUD-I-005 | [#59](https://github.com/Moshizza/Watchpoint/issues/59) | claude-canopus/T3.06-audit-trail | done |
 | T3.07 | Identity: LDAP/AD, OIDC sign-in, directory group → template mapping | IDN §8–§9 | T3.05 | IDN-U-031…IDN-U-050, IDN-I-007…IDN-I-012 | [#60](https://github.com/Moshizza/Watchpoint/issues/60) | — | todo |
 | T3.08 | Identity: MFA (TOTP, WebAuthn), lockout, session management, break-glass, client kind binding | IDN §10–§12 | T1.18, T1.18s | IDN-U-051…IDN-U-080, IDN-U-130…IDN-U-134 | [#61](https://github.com/Moshizza/Watchpoint/issues/61) | claude-polaris/T3.08-identity-mfa-lockout | done |
 | T3.09 | Maintenance mode (site and location scope, session gate, auto-end, notifications hook) | MNT | T3.08, T3.04 | MNT-U-001…MNT-U-020, MNT-I-001…MNT-I-004 | [#62](https://github.com/Moshizza/Watchpoint/issues/62) | — | todo |

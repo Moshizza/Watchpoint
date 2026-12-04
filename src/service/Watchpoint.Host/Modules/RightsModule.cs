@@ -21,10 +21,21 @@ public sealed class RightsModule : IWatchpointModule
             ? new SchedulingCalendars(calendars)
             : Watchpoint.Rights.RightsModule.NoCalendarsInstance);
         Watchpoint.Rights.RightsModule.AddWatchpointRights(services);
+        services.AddStartupTask<RightsStartupTask>();
     }
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => Watchpoint.Rights.RightsEndpoints.MapRightsEndpoints(endpoints);
+
+    /// <summary>Phase <c>Configuration</c>: loads grants and groups once the schema migrations have run.</summary>
+    private sealed class RightsStartupTask(IServiceProvider services) : IStartupTask
+    {
+        public StartupPhase Phase => StartupPhase.Configuration;
+
+        public string Name => "Rights: load grants and groups";
+
+        public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Rights.RightsModule.LoadAsync(services, ct);
+    }
 
     private sealed class SchedulingCalendars : IRightsCalendars
     {

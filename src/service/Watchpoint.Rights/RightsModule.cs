@@ -11,7 +11,6 @@ using Watchpoint.Rights.Internal.Catalogue;
 using Watchpoint.Rights.Internal.Configuration;
 using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Rights.Internal.Groups;
-using Watchpoint.Hosting;
 using Watchpoint.Rights.Internal.Storage;
 using Watchpoint.Storage.Contracts;
 
@@ -55,7 +54,6 @@ public static class RightsModule
         services.TryAddSingleton(sp => new GrantsObjectType(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<IPermissionCatalogue>(),
             key => sp.GetRequiredService<IRightsCalendars>().Exists(key),
             id => sp.GetRequiredService<IUserGroupService>().Get(UserGroupId.From(id)).IsSuccess));
-        services.AddStartupTask<RightsStartup>();
 
         // These replace the fallbacks the API and CMD register with TryAdd.
         services.Replace(ServiceDescriptor.Singleton<IPermissionEvaluator, PermissionEvaluatorAdapter>());
@@ -63,27 +61,25 @@ public static class RightsModule
         return services;
     }
 
-    private sealed class RightsStartup(GrantStore grants, UserGroupService groups, IServiceProvider services) : IStartupTask
+    /// <summary>Loads grants and groups from storage and registers the configuration object type; the host calls it after the schema migrations.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
-        public StartupPhase Phase => StartupPhase.Configuration;
+        ArgumentNullException.ThrowIfNull(services);
+        await services.GetRequiredService<GrantStore>().LoadAsync(cancellationToken).ConfigureAwait(false);
+        await services.GetRequiredService<UserGroupService>().LoadAsync(cancellationToken).ConfigureAwait(false);
+        _ = services.GetService<CommandPermissionGenerator>();
+        Register(services);
+    }
 
-        public string Name => "Rights: load grants and groups";
-
-        public async Task ExecuteAsync(CancellationToken cancellationToken)
+    private static void Register(IServiceProvider sp)
+    {
+        var registry = sp.GetService<IConfigObjectTypeRegistry>();
+        if (registry is not null && registry.Find(GrantsObjectType.TypeName) is null)
         {
-            await grants.LoadAsync(cancellationToken).ConfigureAwait(false);
-            await groups.LoadAsync(cancellationToken).ConfigureAwait(false);
-            _ = services.GetService<CommandPermissionGenerator>();
-            Register(services);
-        }
-
-        private static void Register(IServiceProvider sp)
-        {
-            var registry = sp.GetService<IConfigObjectTypeRegistry>();
-            if (registry is not null && registry.Find(GrantsObjectType.TypeName) is null)
-            {
-                registry.Register(sp.GetRequiredService<GrantsObjectType>());
-            }
+            registry.Register(sp.GetRequiredService<GrantsObjectType>());
         }
     }
 }
