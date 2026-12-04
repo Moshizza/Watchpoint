@@ -103,11 +103,11 @@ closes only when the architect says so.
 2. On `needs-help` or `blocked`: read the file, answer in a log entry, rename to
    `architect-replied`. Decisions that belong to the person (Mohcine) are asked in the
    architect's chat first; the answer is then written to the file.
-3. On `waiting-approval`: check the merge gate yourself (architect.md §2.2). If it passes and
-   you have no doubts, merge it and write the result in the file (no need to ask Mohcine for
-   every merge). If something gives you pause — a judgement call, a scope or policy question,
-   anything a person should weigh in on — ask in the architect's chat first, then act on the
-   answer.
+3. On `waiting-approval`: check the merge gate yourself (architect.md §2.2). If it passes, merge
+   it and write the result in the file — Mohcine's confirmation is not needed for a routine merge.
+   Only ask in the architect's chat first when there's an actual problem (architect.md §2.1): a
+   real bug, an unattributed CI failure, or a scope/policy question the task's prompt doesn't
+   already answer.
 4. On `done`: check every merged PR (no deleted files, scope, CI). If it's a standing session
    (§4a), expect it to rename itself to `idle` next — leave the file; otherwise close the session
    (archive it directly if reachable, otherwise tell it to close itself in the file), then delete
