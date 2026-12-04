@@ -437,3 +437,29 @@ public sealed class ExportTests
         sheet.Cell(2, 2).GetString().ShouldBe("doorPosition.forced");
     }
 }
+
+public sealed class IdentitySinkTests
+{
+    [Fact]
+    public async Task EVT_U_026_Identity_events_are_published_as_system_events_with_the_catalogue_kept_in_step()
+    {
+        var catalogue = new SystemEventCatalogue();
+        InitialCatalogue.Register(catalogue);
+        var log = new RecordingLog();
+        var sink = new IdentitySystemEventSink(catalogue, new SystemEventPublisher(catalogue, log, T.Registry(), new TestClock()));
+
+        await sink.PublishAsync(
+            new Watchpoint.Identity.Contracts.IdentitySystemEvent(
+                "identity.signInFailed", Watchpoint.Identity.Contracts.IdentitySystemEventSeverity.Warning,
+                new Dictionary<string, string?> { ["login"] = "ana", ["clientKind"] = "web", ["until"] = null }, T.Now),
+            CancellationToken.None);
+        await sink.PublishAsync(
+            new Watchpoint.Identity.Contracts.IdentitySystemEvent(
+                "rights.changed", Watchpoint.Identity.Contracts.IdentitySystemEventSeverity.Info, new Dictionary<string, string?> { ["userIds"] = "1,2" }, T.Now),
+            CancellationToken.None);
+
+        log.Global.Count.ShouldBe(2);
+        catalogue.Find("identity.signInFailed")!.PersonalDataFields.ShouldContain("login");
+        catalogue.Find("rights.changed")!.Severity.ShouldBe(Severity.Normal);
+    }
+}
