@@ -2,9 +2,12 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Watchpoint.Api.Internal.Live;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Api.Internal.Live.Topics;
 
 namespace Watchpoint.Api.Contracts.Live;
@@ -38,6 +41,7 @@ public static class LiveServiceCollectionExtensions
         services.AddLiveTopic<SystemTopic>();
         services.AddLiveTopic<JobsTopic>();
         services.AddHostedService<LiveShutdownService>();
+        services.TryAddSingleton<ISessionEventSink, LiveSessionEventSink>();
         services.AddSignalR(o =>
         {
             o.KeepAliveInterval = TimeSpan.FromSeconds(15);
@@ -67,5 +71,15 @@ internal sealed class LiveShutdownService(LiveConnections connections) : IHosted
         {
             await Task.Delay(50, CancellationToken.None).ConfigureAwait(false);
         }
+    }
+}
+
+/// <summary>Closes the live connections of a revoked session at once (the connection also polls, so a missed event costs at most a second).</summary>
+internal sealed class LiveSessionEventSink(ILiveHubControl control) : ISessionEventSink
+{
+    public ValueTask PublishSessionRevokedAsync(SessionId sessionId, UserId userId, string reason, CancellationToken ct)
+    {
+        control.SessionRevoked(sessionId);
+        return ValueTask.CompletedTask;
     }
 }

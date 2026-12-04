@@ -13,8 +13,10 @@ namespace Watchpoint.IntegrationTests.Api;
 /// A real host (process) with the development seed and the simulator connection, shared by the tests of one class
 /// (they run one after the other). MFA is not required so the seeded administrator signs in with a password.
 /// </summary>
-public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
+public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
 {
+    private readonly List<HostProcess> _previousHosts = [];
+    private Dictionary<string, JsonNode>? _sections;
     private PostgresDatabase? _db;
     private HostProcess? _host;
     private string? _data;
@@ -41,13 +43,15 @@ public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLi
             SimulatorPackage.Stage(AppContext.BaseDirectory, Path.Combine(_data, "builtin", "simulator"), key);
         }
 
-        _host = await HostProcess.StartWithNatsAsync("api", new Dictionary<string, JsonNode>
+        _sections = new Dictionary<string, JsonNode>
         {
             ["Database"] = HostProcess.DatabaseSection(_db.ConnectionString),
             ["Dev"] = new JsonObject { ["SeedFile"] = Path.Combine(RepositoryRoot(), "deploy", "dev", "seed", "sample-site.json") },
             ["Integrations"] = new JsonObject { ["BuiltinPath"] = Path.Combine(_data, "builtin") },
             ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
-        }, ct, dataDirectory: _data);
+        };
+        Configure(_sections);
+        _host = await HostProcess.StartWithNatsAsync("api", _sections, ct, dataDirectory: _data);
 
         using var anonymous = Client();
         await PollAsync(async () =>
@@ -68,6 +72,37 @@ public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLi
         await PollAsync(async () =>
             JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?limit=1", ct))!["items"]!.AsArray().Count > 0,
             TestTimeouts.Container * 3, "the simulator devices are imported", ct);
+    }
+
+    /// <summary>Lets a derived fixture add or change settings sections of the host before it starts (e.g. <c>Live</c>, <c>Identity</c>).</summary>
+    /// <param name="sections">The sections of the generated settings file.</param>
+    protected virtual void Configure(Dictionary<string, JsonNode> sections)
+    {
+    }
+
+    /// <summary>
+    /// Kills the host process only (a crash) and starts a new one on the same data folder, database and NATS server;
+    /// the address changes (<see cref="BaseAddress"/>) and the administrator signs in again.
+    /// </summary>
+    internal async Task RestartHostAsync(CancellationToken ct)
+    {
+        await _host!.KillHostOnlyAsync(ct);
+        _previousHosts.Add(_host); // keeps the NATS container alive until the fixture is disposed
+        _host = HostProcess.Start("api", _sections!, null, _data);
+        using var anonymous = Client();
+        await PollAsync(async () =>
+        {
+            try
+            {
+                using var ready = await anonymous.GetAsync("health/ready", ct);
+                return ready.IsSuccessStatusCode;
+            }
+            catch (HttpRequestException)
+            {
+                return false;
+            }
+        }, TestTimeouts.Container * 3, "the restarted host is ready", ct);
+        AdminToken = await SignInAsync("desktop", ct);
     }
 
     internal HttpClient Client(string? token = null)
@@ -99,6 +134,11 @@ public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLi
             await _host.DisposeAsync();
         }
 
+        foreach (var previous in _previousHosts)
+        {
+            await previous.DisposeAsync();
+        }
+
         if (_db is not null)
         {
             await _db.DisposeAsync();
@@ -115,6 +155,8 @@ public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLi
         {
             // Best effort.
         }
+
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Polls <paramref name="condition"/> every 200 ms until it holds or <paramref name="timeout"/> elapses.</summary>

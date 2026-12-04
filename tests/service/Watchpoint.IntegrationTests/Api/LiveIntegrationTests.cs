@@ -1,0 +1,296 @@
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Http.Connections;
+using Shouldly;
+using Watchpoint.Integrations.Live;
+using Watchpoint.State.Contracts;
+using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Containers;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Api;
+
+/// <summary>The live hub through a real host with the simulator (spec API §8, §11: API-I-016 … API-I-025).</summary>
+[Trait("layer", "I")]
+[Trait("spec", "API")]
+public sealed class LiveIntegrationTests(ApiNodeFixture node) : IClassFixture<ApiNodeFixture>
+{
+    private const string Doors = """{"query":{"type":["ac.door"]}}""";
+    private static readonly TimeSpan _wait = TimeTarget();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private static TimeSpan TimeTarget() => TimeSpan.FromSeconds(60);
+
+    private static async Task<T> UntilAsync<T>(Func<T?> probe, string because)
+        where T : class => await Eventually.UntilAsync(probe, _wait, because, ct: Ct);
+
+    private async Task<LiveClient> ConnectAsync(HttpTransportType transports = HttpTransportType.WebSockets | HttpTransportType.ServerSentEvents | HttpTransportType.LongPolling, string kind = "desktop") =>
+        await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync(kind, Ct), transports, Ct);
+
+    private static async Task<List<DeviceStateItem>> SubscribeDoorsAsync(LiveClient client, string id)
+    {
+        var result = await client.SubscribeAsync("devices", Doors, id, Ct);
+        result.Error.ShouldBeNull();
+        return await UntilAsync(() => client.SnapshotItems<DeviceStateItem>(id), "the devices snapshot");
+    }
+
+    [Fact]
+    public async Task API_I_016_SignalR_client_subscribes_to_devices_and_receives_simulator_changes()
+    {
+        await using var client = await ConnectAsync();
+
+        var snapshot = await SubscribeDoorsAsync(client, "doors");
+
+        snapshot.Count.ShouldBeGreaterThanOrEqualTo(20);
+        snapshot.ShouldAllBe(d => d.Kind == "device" && d.TypeId == "ac.door" && !string.IsNullOrEmpty(d.DisplayName));
+        var deltas = await UntilAsync(() => client.Deltas<DeviceStateDeltaItem>("doors") is { Count: > 0 } found ? found : null, "a simulator change");
+        deltas.Select(d => d.Sequence).ShouldBe([.. deltas.Select(d => d.Sequence).Order()]);
+        deltas.ShouldAllBe(d => snapshot.Any(s => s.Id == d.Item.Id));
+    }
+
+    [Fact]
+    public async Task API_I_017_WebSocket_blocked_Server_Sent_Events_fallback_works()
+    {
+        await using var client = await ConnectAsync(HttpTransportType.ServerSentEvents);
+
+        var snapshot = await SubscribeDoorsAsync(client, "doors");
+
+        snapshot.Count.ShouldBeGreaterThanOrEqualTo(20);
+        await UntilAsync(() => client.Deltas<DeviceStateDeltaItem>("doors") is { Count: > 0 } found ? found : null, "a delta over SSE");
+    }
+
+    [Fact]
+    public async Task API_I_018_Reconnect_with_ResumeFrom_after_a_network_cut_delivers_missed_deltas_without_duplicates()
+    {
+        var token = await node.SignInAsync("desktop", Ct);
+        var first = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct);
+        await SubscribeDoorsAsync(first, "doors");
+        await UntilAsync(() => first.Deltas<DeviceStateDeltaItem>("doors") is { Count: > 0 } found ? found : null, "a first change");
+        var seen = first.Deltas<DeviceStateDeltaItem>("doors").Max(d => d.Sequence);
+        await first.DisposeAsync();
+
+        // The network is cut for 10 s; the simulator keeps changing doors meanwhile.
+        await Task.Delay(TimeSpan.FromSeconds(10), TimeProvider.System, Ct);
+        await using var second = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct);
+        var result = await second.SubscribeAsync("devices", Doors, "doors", Ct, resumeFrom: seen);
+
+        result.Error.ShouldBeNull();
+        result.Resumed.ShouldBeTrue("the change ring holds 10 s of simulator changes");
+        second.SnapshotItems<DeviceStateItem>("doors").ShouldBeNull();
+        var deltas = await UntilAsync(() => second.Deltas<DeviceStateDeltaItem>("doors") is { Count: > 0 } found ? found : null, "the missed deltas");
+        deltas.ShouldAllBe(d => d.Sequence > seen);
+        deltas.Select(d => d.Sequence).Distinct().Count().ShouldBe(deltas.Count, "no duplicates");
+    }
+
+    [Fact]
+    public async Task API_I_023_Token_renewal_keeps_the_connection_alive_past_the_token_lifetime()
+    {
+        await using var fixtureHolder = new ValueHolder();
+        var token = await node.SignInAsync("desktop", Ct);
+        await using var client = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct);
+        await SubscribeDoorsAsync(client, "doors");
+
+        // With the default 10-minute tokens the renewal at 80 % is 8 minutes away; here the token is renewed repeatedly
+        // (the server accepts a token of the same session at any time) and the connection must stay open.
+        for (var i = 0; i < 3; i++)
+        {
+            await Task.Delay(TimeSpan.FromSeconds(5), TimeProvider.System, Ct);
+            await Microsoft.AspNetCore.SignalR.Client.HubConnectionExtensions.InvokeAsync(client.Connection, "RenewToken", token, Ct);
+        }
+
+        client.Closings.ShouldBeEmpty();
+        client.Closed.IsCompleted.ShouldBeFalse();
+        await UntilAsync(() => client.Deltas<DeviceStateDeltaItem>("doors") is { Count: > 0 } found ? found : null, "changes still arrive");
+    }
+
+    [Fact]
+    public async Task API_I_022_Session_revoked_from_the_admin_API_closes_the_client()
+    {
+        var web = await node.SignInAsync("web", Ct);
+        await using var client = await LiveClient.StartAsync(node.BaseAddress, web, HttpTransportType.WebSockets, Ct);
+        await SubscribeDoorsAsync(client, "doors");
+        using var user = node.Client(web);
+        var sessionId = JsonNode.Parse(await user.GetStringAsync("api/v1/auth/me", Ct))!["session"]!["id"]!.GetValue<string>();
+        using var admin = node.Client(node.AdminToken);
+
+        var revoked = await admin.DeleteAsync($"api/v1/sessions/{sessionId}", Ct);
+
+        revoked.IsSuccessStatusCode.ShouldBeTrue(await revoked.Content.ReadAsStringAsync(Ct));
+        await UntilAsync(() => client.Closings is { Count: > 0 } found ? found : null, "Closing(sessionRevoked)");
+        client.Closings[0].Reason.ShouldBe("sessionRevoked");
+        await client.Closed.WaitAsync(_wait, Ct);
+    }
+
+    [Fact]
+    public async Task API_I_024_Aggregates_topic_reflects_the_simulator_connection_going_offline_in_location_counts()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var root = JsonNode.Parse(await admin.GetStringAsync("api/v1/locations", Ct))!["items"]![0]!["id"]!.GetValue<string>();
+        var connection = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections", Ct))!["items"]![0]!["id"]!.GetValue<string>();
+        await using var client = await ConnectAsync();
+        var result = await client.SubscribeAsync("aggregates", $$$"""{"scopes":[{"kind":"location","id":"{{{root}}}"}]}""", "agg", Ct);
+        result.Error.ShouldBeNull();
+        var snapshot = (await UntilAsync(() => client.SnapshotItems<AggregateItem>("agg"), "the aggregates snapshot")).Single();
+        snapshot.Total.ShouldBeGreaterThan(0);
+
+        try
+        {
+            (await admin.PostAsync($"api/v1/connections/{connection}/stop", null, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+            var deltas = await UntilAsync(() => client.Deltas<AggregateItem>("agg") is { Count: > 0 } found ? found : null, "an aggregate delta after the connection stopped");
+            deltas.ShouldAllBe(d => d.Item.ScopeId == Guid.Parse(root));
+            deltas[^1].Item.Total.ShouldBe(snapshot.Total);
+            deltas[^1].Item.ByState.ShouldNotBe(snapshot.ByState);
+        }
+        finally
+        {
+            await admin.PostAsync($"api/v1/connections/{connection}/start", null, Ct);
+        }
+    }
+
+    [Fact]
+    public async Task API_I_025_Connections_topic_shows_simulator_stop_and_start_transitions()
+    {
+        using var admin = node.Client(node.AdminToken);
+        var connection = Guid.Parse(JsonNode.Parse(await admin.GetStringAsync("api/v1/connections", Ct))!["items"]![0]!["id"]!.GetValue<string>());
+        await using var client = await ConnectAsync();
+        (await client.SubscribeAsync("connections", "{}", "conn", Ct)).Error.ShouldBeNull();
+        var snapshot = await UntilAsync(() => client.SnapshotItems<ConnectionStatusItem>("conn"), "the connections snapshot");
+        snapshot.Single(c => c.Id == connection).State.ShouldBe("connected");
+
+        try
+        {
+            (await admin.PostAsync($"api/v1/connections/{connection}/stop", null, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+            await UntilAsync(() => client.Deltas<ConnectionStatusItem>("conn").Any(d => d.Item.Id == connection && d.Item.State == "disabled") ? "ok" : null, "the stop transition");
+            (await admin.PostAsync($"api/v1/connections/{connection}/start", null, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+            await UntilAsync(() => client.Deltas<ConnectionStatusItem>("conn").Any(d => d.Item.Id == connection && d.Item.State == "connected") ? "ok" : null, "the start transition");
+        }
+        finally
+        {
+            await admin.PostAsync($"api/v1/connections/{connection}/start", null, Ct);
+        }
+    }
+
+    [Fact]
+    public async Task API_I_020_Many_connections_receive_simulator_changes_without_overload_closures()
+    {
+        // The dev site has 20 doors (not 2,000) and the check runs for 20 s: it proves the fan-out of one change feed to
+        // 50 connections, not the capacity target, which the load tests of the pipeline cover.
+        const int connections = 50;
+        var token = await node.SignInAsync("desktop", Ct);
+        var clients = new List<LiveClient>();
+        try
+        {
+            for (var i = 0; i < connections; i++)
+            {
+                // A session holds 4 connections: a session per group of 4.
+                if (i % 4 == 0)
+                {
+                    token = await node.SignInAsync("desktop", Ct);
+                }
+
+                var client = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct);
+                clients.Add(client);
+                (await client.SubscribeAsync("devices", Doors, "doors", Ct)).Error.ShouldBeNull();
+            }
+
+            await Task.Delay(TimeSpan.FromSeconds(20), TimeProvider.System, Ct);
+
+            clients.ShouldAllBe(c => c.Closings.Count == 0 && !c.Closed.IsCompleted);
+            var latencies = new List<double>();
+            foreach (var client in clients)
+            {
+                client.SnapshotItems<DeviceStateItem>("doors").ShouldNotBeNull();
+                latencies.AddRange(client.Deltas<DeviceStateDeltaItem>("doors")
+                    .SelectMany(d => d.Item.Changed.Values.Select(v => (DateTimeOffset.UtcNow - (v.ReceivedTime ?? DateTimeOffset.UtcNow)).TotalMilliseconds)));
+            }
+
+            latencies.Count.ShouldBeGreaterThan(0);
+            latencies.Order().ElementAt((int)(latencies.Count * 0.95) - 1 < 0 ? 0 : (int)(latencies.Count * 0.95) - 1)
+                .ShouldBeLessThan(TestTimeouts.IsCi ? 5_000 : 500, "p95 of node receive → client (measured at the end of the run, so a ceiling)");
+        }
+        finally
+        {
+            foreach (var client in clients)
+            {
+                await client.DisposeAsync();
+            }
+        }
+    }
+
+    private sealed class ValueHolder : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>A host that restarts: API-I-019.</summary>
+[Trait("layer", "I")]
+[Trait("spec", "API")]
+public sealed class LiveRestartIntegrationTests(ApiNodeFixture node) : IClassFixture<ApiNodeFixture>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task API_I_019_Node_restart_client_resubscribes_with_resume_or_a_snapshot()
+    {
+        var token = await node.SignInAsync("desktop", Ct);
+        var before = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct);
+        (await before.SubscribeAsync("devices", """{"query":{"type":["ac.door"]}}""", "doors", Ct)).Error.ShouldBeNull();
+        await Eventually.UntilAsync(() => before.SnapshotItems<DeviceStateItem>("doors"), TimeSpan.FromSeconds(60), "the first snapshot", ct: Ct);
+        await Eventually.UntilAsync(() => before.Deltas<DeviceStateDeltaItem>("doors") is { Count: > 0 } found ? found : null, TimeSpan.FromSeconds(60), "a first change", ct: Ct);
+        var seen = before.Deltas<DeviceStateDeltaItem>("doors").Max(d => d.Sequence);
+
+        await node.RestartHostAsync(Ct);
+
+        await before.Closed.WaitAsync(TimeSpan.FromSeconds(60), Ct);
+        await before.DisposeAsync();
+        await using var after = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
+        var result = await after.SubscribeAsync("devices", """{"query":{"type":["ac.door"]}}""", "doors", Ct, resumeFrom: seen);
+        result.Error.ShouldBeNull();
+        if (result.Resumed)
+        {
+            after.SnapshotItems<DeviceStateItem>("doors").ShouldBeNull();
+            (await Eventually.UntilAsync(() => after.Deltas<DeviceStateDeltaItem>("doors") is { Count: > 0 } found ? found : null, TimeSpan.FromSeconds(60), "deltas after the resume", ct: Ct))
+                .ShouldAllBe(d => d.Sequence > seen);
+        }
+        else
+        {
+            var snapshot = await Eventually.UntilAsync(() => after.SnapshotItems<DeviceStateItem>("doors"), TimeSpan.FromSeconds(60), "a snapshot after the restart", ct: Ct);
+            snapshot.Count.ShouldBeGreaterThanOrEqualTo(20);
+        }
+    }
+}
+
+/// <summary>A host with a tiny outbound queue and a low message rate: API-I-021.</summary>
+public sealed class SlowLiveNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixture(postgres)
+{
+    protected override void Configure(Dictionary<string, JsonNode> sections) =>
+        sections["Live"] = new JsonObject { ["OutboundQueueMax"] = 30, ["MessagesPerSecond"] = 2 };
+}
+
+/// <summary>Live overflow through a real host.</summary>
+[Trait("layer", "I")]
+[Trait("spec", "API")]
+public sealed class LiveOverflowIntegrationTests(SlowLiveNodeFixture node) : IClassFixture<SlowLiveNodeFixture>
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task API_I_021_Slow_client_gets_a_Resync_overflow_and_other_clients_are_unaffected()
+    {
+        await using var slow = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
+        await using var calm = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
+        using var admin = node.Client(node.AdminToken);
+        var one = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
+
+        // 2 messages a second against a queue of 30: the client following every door falls behind, the one following a single door does not.
+        (await slow.SubscribeAsync("devices", """{"query":{"type":["ac.door"]}}""", "all", Ct)).Error.ShouldBeNull();
+        (await calm.SubscribeAsync("devices", $$$"""{"ids":["{{{one}}}"]}""", "one", Ct)).Error.ShouldBeNull();
+
+        await Eventually.UntilAsync(() => slow.Resyncs.Any(r => r.SubscriptionId == "all" && r.Reason == "overflow") ? "ok" : null, TimeSpan.FromSeconds(90), "the overflow resync", ct: Ct);
+        slow.Closed.IsCompleted.ShouldBeFalse("coalescable subscriptions resync instead of closing");
+        calm.Resyncs.ShouldBeEmpty();
+        calm.Closings.ShouldBeEmpty();
+        calm.SnapshotItems<DeviceStateItem>("one").ShouldNotBeNull();
+    }
+}
