@@ -17,6 +17,14 @@ public static class EventErrors
     /// <summary>The export has too many rows.</summary>
     public const string TooManyRowsCode = "events.export.too_many_rows";
 
+    /// <summary>The requested resume point is older than the log retention.</summary>
+    public const string ResumeExpiredCode = "events.live.resume_expired";
+
+    /// <summary>Creates <c>events.live.resume_expired</c>.</summary>
+    /// <param name="firstAvailable">The first sequence still in the log.</param>
+    /// <returns>The error.</returns>
+    public static Error ResumeExpired(long firstAvailable) => Error.Create(ErrorKind.Unprocessable, ResumeExpiredCode, ("firstAvailable", firstAvailable));
+
     /// <summary>Creates <c>events.query.range_too_large</c>.</summary>
     /// <param name="maxDays">The limit in days.</param>
     /// <returns>The error.</returns>

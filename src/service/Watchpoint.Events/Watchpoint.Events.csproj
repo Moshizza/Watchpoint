@@ -18,6 +18,7 @@
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
     <ProjectReference Include="../Watchpoint.State/Watchpoint.State.csproj" />
     <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
   </ItemGroup>
 

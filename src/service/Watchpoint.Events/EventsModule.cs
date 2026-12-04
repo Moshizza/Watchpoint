@@ -30,6 +30,7 @@ public static class EventsModule
             return catalogue;
         });
         services.AddSingleton<ISystemEventPublisher, SystemEventPublisher>();
+        services.AddSingleton<Watchpoint.Identity.Contracts.ISystemEventSink, IdentitySystemEventSink>();
         services.AddSingleton<IEventTypeLister, EventTypeLister>();
         services.AddSingleton<IServerAvailability, StateServerAvailability>();
         services.AddSingleton<IPartitionSubscriber, HealthEventDeriver>();

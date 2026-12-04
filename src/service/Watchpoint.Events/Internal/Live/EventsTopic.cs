@@ -188,6 +188,47 @@ internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, Even
         return Result.Success<IReadOnlyList<JournalEvent>>([.. events.Items.Where(f.Matches).Take(EventJournalLimits.LiveSnapshotSize)]);
     }
 
+    /// <summary>
+    /// Replays the partition records after <paramref name="afterSequence"/> that match the subscription, for a client that reconnects
+    /// within the log retention (spec EVT §8). Records of the system stream carry no resumable sequence and are not replayed.
+    /// </summary>
+    /// <param name="subscription">The subscription.</param>
+    /// <param name="reader">The event log reader.</param>
+    /// <param name="projector">The record projector.</param>
+    /// <param name="afterSequence">The last log sequence the client received.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The missed events in log order, or <c>events.live.resume_expired</c>.</returns>
+    public static async Task<Result<IReadOnlyList<JournalEvent>>> ResumeAsync(
+        EventsSubscription subscription, Watchpoint.Pipeline.Contracts.IEventLogReader reader, RecordProjector projector, long afterSequence, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(subscription);
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(projector);
+        var first = await reader.GetFirstAvailableSequenceAsync(ct).ConfigureAwait(false);
+        if (afterSequence + 1 < first)
+        {
+            return EventErrors.ResumeExpired(first);
+        }
+
+        var last = await reader.GetLastSequenceAsync(ct).ConfigureAwait(false);
+        HashSet<int> partitions = [.. Enumerable.Range(0, Watchpoint.Pipeline.Contracts.Partitioning.PartitionCount)];
+        List<JournalEvent> missed = [];
+        await foreach (var record in reader.ReadPartitionsAsync(partitions, afterSequence + 1, ct).ConfigureAwait(false))
+        {
+            if (record.Sequence > last)
+            {
+                break;
+            }
+
+            if (RecordProjector.IsJournalKind(record.Envelope.Kind) && projector.Project(record) is { } e && subscription.Filter.Matches(e) && subscription.Visible(e))
+            {
+                missed.Add(e);
+            }
+        }
+
+        return Result.Success<IReadOnlyList<JournalEvent>>(missed);
+    }
+
     internal void Remove(EventsSubscription subscription)
     {
         lock (_gate)
