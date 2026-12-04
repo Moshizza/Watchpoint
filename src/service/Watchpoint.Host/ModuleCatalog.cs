@@ -25,6 +25,7 @@ public static class ModuleCatalog
         new IdentityModule(),
         new IntegrationRuntimeModule(),
         new CommandsModule(),
+        new RightsModule(),
         new ConfigurationModule(),
         new ApiModule(),
 
