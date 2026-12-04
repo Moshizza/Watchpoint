@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Microsoft.Extensions.Hosting;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
@@ -12,6 +11,7 @@ using Watchpoint.Rights.Internal.Catalogue;
 using Watchpoint.Rights.Internal.Configuration;
 using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Rights.Internal.Groups;
+using Watchpoint.Hosting;
 using Watchpoint.Rights.Internal.Storage;
 using Watchpoint.Storage.Contracts;
 
@@ -55,7 +55,7 @@ public static class RightsModule
         services.TryAddSingleton(sp => new GrantsObjectType(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<IPermissionCatalogue>(),
             key => sp.GetRequiredService<IRightsCalendars>().Exists(key),
             id => sp.GetRequiredService<IUserGroupService>().Get(UserGroupId.From(id)).IsSuccess));
-        services.AddHostedService<RightsStartup>();
+        services.AddStartupTask<RightsStartup>();
 
         // These replace the fallbacks the API and CMD register with TryAdd.
         services.Replace(ServiceDescriptor.Singleton<IPermissionEvaluator, PermissionEvaluatorAdapter>());
@@ -63,17 +63,19 @@ public static class RightsModule
         return services;
     }
 
-    private sealed class RightsStartup(GrantStore grants, UserGroupService groups, IServiceProvider services) : IHostedService
+    private sealed class RightsStartup(GrantStore grants, UserGroupService groups, IServiceProvider services) : IStartupTask
     {
-        public async Task StartAsync(CancellationToken cancellationToken)
+        public StartupPhase Phase => StartupPhase.Configuration;
+
+        public string Name => "Rights: load grants and groups";
+
+        public async Task ExecuteAsync(CancellationToken cancellationToken)
         {
             await grants.LoadAsync(cancellationToken).ConfigureAwait(false);
             await groups.LoadAsync(cancellationToken).ConfigureAwait(false);
             _ = services.GetService<CommandPermissionGenerator>();
             Register(services);
         }
-
-        public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 
         private static void Register(IServiceProvider sp)
         {
