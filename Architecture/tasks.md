@@ -103,6 +103,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-vesta` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-antares` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-electra` | Mohcine (Moshizza) | 2026-11-28 |
+| `claude-ezza2` | Mohcine (Moshizza) | 2026-12-04 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -216,7 +217,7 @@ spec that must exist and pass.
 |---|---|---|---|---|---|---|---|
 | T3.01 | Configuration: drafts, change sets, validation framework (plain-language problems) | CFG §4–§6 | T1.07 | CFG-U-001…CFG-U-030 | [#54](https://github.com/Moshizza/Watchpoint/issues/54) | claude-orion/T3.01-configuration-drafts-validation | done |
 | T3.02 | Configuration: publish, versions, rollback, propagation through the log | CFG §7–§8 | T3.01, T1.09 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 (CFG-I-007 in T3.02b) | [#55](https://github.com/Moshizza/Watchpoint/issues/55) | claude-maia/T3.02-configuration-publish | done |
-| T3.02b | Configuration: live documents and `IConfigApplier` of IRT, SCH, IDN, HIS (their write paths into the publish transaction); quick edits through the module endpoints (`PATCH /devices/{id}` → `IQuickEdit`) | CFG §4, §6.4, §7.1 | T3.02, T1.19 | CFG-I-007, CFG-I-001 (IRT part) | — | — | todo |
+| T3.02b | Configuration: live documents and `IConfigApplier` of IRT, SCH, IDN, HIS (their write paths into the publish transaction); quick edits through the module endpoints (`PATCH /devices/{id}` → `IQuickEdit`) | CFG §4, §6.4, §7.1 | T3.02, T1.19 | CFG-I-007, CFG-I-001 (IRT part) | — | claude-ezza2/T3.02b-live-documents | in progress |
 | T3.02c | Configuration: ALM object types (`alarms.rule`, `override`, `procedure`, `settings`): live documents and applier | CFG §4, ALM §14 | T3.02, T2.11 | CFG-I-001 (ALM part), CFG-I-005 (rule part) | — | — | todo |
 | T3.03 | Configuration: import/export (JSON, CSV/XLSX), soft locks, optimistic merge | CFG §9–§10 | T3.02 | CFG-U-051…CFG-U-070 | [#56](https://github.com/Moshizza/Watchpoint/issues/56) | — | todo |
 | T3.04 | Rights: permission catalogue, grants, scopes, schedules, constraints, evaluator, visible-set cache, API filtering | RGT §4–§7 | T1.18, T1.07, T2.08, T3.01 | RGT-U-001…RGT-U-050, RGT-I-001…RGT-I-004, RGT-I-008 | [#57](https://github.com/Moshizza/Watchpoint/issues/57) | claude-antares/T3.04-rights-catalogue-evaluator | done |
