@@ -29,6 +29,7 @@ ongoing/<TASKS>__<STATUS>.md
 | `waiting-approval` | agent | Work finished but the task was not pre-approved for merging: the architect reviews and asks the person. |
 | `architect-replied` | architect | The architect wrote an answer in the file; the agent reads it and sets the status back. |
 | `done` | agent | Every task of the session is merged (or abandoned, with the reason). |
+| `idle` | agent | A standing session (§4a) has nothing queued; it is alive and polling for the architect's next assignment. |
 
 Example: `ongoing/T2.02+T2.03__needs-help.md`.
 
@@ -79,6 +80,22 @@ PIP wins; fix CMD §6.2 in your PR (docs-mismatch).
 5. The file is not a substitute for the pull request: PR descriptions keep the full decisions and
    follow-ups.
 
+### 4a. Standing sessions (stay alive between tasks)
+
+A session whose prompt says so is a **standing session**: it never closes on its own. When every
+task it currently has is merged, it does not stop — it renames its file to `idle` (keeping the
+same `<TASKS>` so its history stays attached) with a one-line log entry, then watches
+`coordination` for the architect to assign it more work, the same way it already watches for
+`architect-replied` (rule 3): a background loop, no foreground sleep, polling at least every 30
+minutes. Nothing else changes: it still talks only to the architect, never to Mohcine, and the
+merge gate (architect.md §2.1) still applies to whatever it picks up next.
+
+When the architect appends a new task — renaming the file to
+`ongoing/<TASKS>+<NEW_TASK>__ongoing.md` with the assignment written in the log — the session
+reads it, claims `<NEW_TASK>` per CLAUDE.md §2, and continues exactly as it would for a task it
+had claimed itself. A session not told to stand down keeps looping this way indefinitely; it
+closes only when the architect says so.
+
 ## 5. Architect rules
 
 1. Watch the file names on `origin/coordination` (for example, every few minutes:
@@ -86,14 +103,20 @@ PIP wins; fix CMD §6.2 in your PR (docs-mismatch).
 2. On `needs-help` or `blocked`: read the file, answer in a log entry, rename to
    `architect-replied`. Decisions that belong to the person (Mohcine) are asked in the
    architect's chat first; the answer is then written to the file.
-3. On `waiting-approval`: check the merge gate yourself (architect.md §2.2). If it passes and
-   you have no doubts, merge it and write the result in the file (no need to ask Mohcine for
-   every merge). If something gives you pause — a judgement call, a scope or policy question,
-   anything a person should weigh in on — ask in the architect's chat first, then act on the
-   answer.
-4. On `done`: check every merged PR (no deleted files, scope, CI), close the session (archive it
-   directly if reachable, otherwise tell it to close itself in the file), then delete the file
-   (its history stays on the branch).
+3. On `waiting-approval`: check the merge gate yourself (architect.md §2.2). If it passes, merge
+   it and write the result in the file — Mohcine's confirmation is not needed for a routine merge.
+   Only ask in the architect's chat first when there's an actual problem (architect.md §2.1): a
+   real bug, an unattributed CI failure, or a scope/policy question the task's prompt doesn't
+   already answer.
+4. On `done`: check every merged PR (no deleted files, scope, CI). If it's a standing session
+   (§4a), expect it to rename itself to `idle` next — leave the file; otherwise close the session
+   (archive it directly if reachable, otherwise tell it to close itself in the file), then delete
+   the file (its history stays on the branch).
+5. On `idle`: when you have a task for it, rename to `ongoing/<TASKS>+<NEW_TASK>__ongoing.md` and
+   write the assignment (task id, what to read, anything task-specific) in a log entry — the same
+   way you'd answer `needs-help`. Pick idle sessions before suggesting a brand new one for
+   available work. An idle session with nothing coming for a while is not a problem; leave it
+   idle rather than closing it unless Mohcine asks you to stand it down.
 
 ## 6. Security
 
