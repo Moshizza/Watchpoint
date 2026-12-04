@@ -98,11 +98,11 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-pollux` | Mohcine (Moshizza) | 2026-11-26 |
 | `claude-pavo` | Mohcine (Moshizza) | 2026-11-27 |
 | `claude-corvus` | Mohcine (Moshizza) | 2026-11-27 |
+| `claude-capella` | Mohcine (Moshizza) | 2026-11-27 |
 | `claude-canopus` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-vesta` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-antares` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-electra` | Mohcine (Moshizza) | 2026-11-28 |
-| `claude-capella` | Mohcine (Moshizza) | 2026-11-27 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
