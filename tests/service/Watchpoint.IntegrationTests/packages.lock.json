@@ -562,6 +562,14 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "watchpoint.expressions": {
+        "type": "Project",
+        "dependencies": {
+          "NodaTime": "[3.3.7, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )"
+        }
+      },
       "watchpoint.history": {
         "type": "Project",
         "dependencies": {
@@ -737,7 +745,6 @@
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Commands": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
-          "Watchpoint.Hosting": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
