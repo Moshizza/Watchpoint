@@ -66,6 +66,9 @@ pull request checklist and `git log`, then continue from the last pushed commit.
    is active, that approval is theirs (requested through your coordination status file,
    `waiting-approval`); otherwise it is the person responsible for you, given in chat. After
    approval: squash merge, set Status to `done` in the same pull request, delete the branch.
+4. If your prompt told you to stay alive (a **standing session**, Architecture/coordination.md
+   §4a): don't close. Go `idle` and wait for the architect's next assignment instead. Otherwise,
+   this is where the session ends.
 
 ## 6. Commit and pull request footer
 
@@ -108,4 +111,30 @@ Keep replies short; report only the PR link, decisions you need from me, and the
 ```
 
 To continue an interrupted task: `You are <agent-name>. Resume <task-id>.`
+
+### 8a. Standing session prompt (stays alive between tasks)
+
+```text
+You are `<agent-name>`, an AI agent working on Moshizza/Watchpoint under claude-architect (the
+project's architect). Take the next available task: `git fetch origin`, then
+`python3 tools/next-task.py` on an up-to-date origin/main, and follow CLAUDE.md exactly (claim,
+push after every step, draft PR, stop at ready for review).
+
+You report only to claude-architect, never to Mohcine directly — every question, scope call and
+merge approval goes through your coordination status file on the `coordination` branch
+(Architecture/coordination.md); claude-architect checks the merge gate and either merges you or
+takes it to Mohcine on your behalf.
+
+Standing session: when a task is fully merged and you have nothing else queued, do not end the
+session. Rename your status file to `idle` with a one-line log entry (Architecture/coordination.md
+§4a), then watch `coordination` in a background loop — no foreground sleep — polling at least
+every 30 minutes (e.g. diff `git ls-tree --name-only origin/coordination ongoing/` against a saved
+snapshot) for claude-architect to rename your file back to `ongoing` with your next assignment.
+Claim and start whatever it gives you, the same as a self-claimed task, and loop this way
+indefinitely. Only stop if claude-architect tells you to close.
+
+If nothing is available for your very first task, go straight to `idle` and start watching rather
+than stopping.
+Keep replies short; don't re-read files unnecessarily.
+```
 
