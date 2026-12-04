@@ -33,6 +33,15 @@ internal sealed class HealthEventDeriver(ILogRecordTypeRegistry registry, IServe
 
     public void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records)
     {
+        ArgumentNullException.ThrowIfNull(context);
+        Process(records, context.Emit);
+    }
+
+    /// <summary>Derives the follow-up events of a batch of records (the pure part of <see cref="OnRecords"/>).</summary>
+    /// <param name="records">The records of one partition, in order.</param>
+    /// <param name="emit">Receives each derived <c>event</c> record.</param>
+    internal void Process(IReadOnlyList<LogRecord> records, Action<LogEnvelope> emit)
+    {
         foreach (var record in records)
         {
             var e = record.Envelope;
@@ -54,7 +63,7 @@ internal sealed class HealthEventDeriver(ILogRecordTypeRegistry registry, IServe
 
             if (!suppress)
             {
-                Derive(context, record, previous, body);
+                Derive(emit, record, previous, body);
             }
 
             _known[entity.Value] = new Known(
@@ -66,7 +75,7 @@ internal sealed class HealthEventDeriver(ILogRecordTypeRegistry registry, IServe
         }
     }
 
-    private void Derive(PartitionContext context, LogRecord record, Known previous, HealthRecordBody body)
+    private void Derive(Action<LogEnvelope> emit, LogRecord record, Known previous, HealthRecordBody body)
     {
         if (body.Connectivity == Connectivity.Offline && previous.Connectivity != Connectivity.Offline)
         {
@@ -76,7 +85,7 @@ internal sealed class HealthEventDeriver(ILogRecordTypeRegistry registry, IServe
                 payload["reason"] = WpValue.String(reason);
             }
 
-            Emit(context, record, WentOffline, Severity.Offline, payload, null);
+            Emit(emit, record, WentOffline, Severity.Offline, payload, null);
         }
         else if (body.Connectivity is Connectivity.Online or Connectivity.Degraded && previous.Connectivity is Connectivity.Offline or Connectivity.Unknown)
         {
@@ -86,26 +95,26 @@ internal sealed class HealthEventDeriver(ILogRecordTypeRegistry registry, IServe
                 payload["downtime"] = WpValue.Duration(record.Envelope.Ts - since);
             }
 
-            Emit(context, record, CameOnline, Severity.Normal, payload, null);
+            Emit(emit, record, CameOnline, Severity.Normal, payload, null);
         }
 
         foreach (var fault in body.Faults.Except(previous.Faults, StringComparer.Ordinal))
         {
-            Emit(context, record, FaultRaised, Severity.Fault, new Dictionary<string, WpValue> { ["fault"] = WpValue.String(fault) }, fault);
+            Emit(emit, record, FaultRaised, Severity.Fault, new Dictionary<string, WpValue> { ["fault"] = WpValue.String(fault) }, fault);
         }
 
         foreach (var fault in previous.Faults.Except(body.Faults, StringComparer.Ordinal))
         {
-            Emit(context, record, FaultCleared, Severity.Normal, new Dictionary<string, WpValue> { ["fault"] = WpValue.String(fault) }, fault);
+            Emit(emit, record, FaultCleared, Severity.Normal, new Dictionary<string, WpValue> { ["fault"] = WpValue.String(fault) }, fault);
         }
     }
 
-    private void Emit(PartitionContext context, LogRecord source, string path, Severity severity, Dictionary<string, WpValue> payload, string? detail)
+    private void Emit(Action<LogEnvelope> emit, LogRecord source, string path, Severity severity, Dictionary<string, WpValue> payload, string? detail)
     {
         var e = source.Envelope;
         var body = new EventRecordBody(path, payload, severity);
         var id = DeterministicId.From(e.Id, detail is null ? path : $"{path}:{detail}");
-        context.Emit(new LogEnvelope(
+        emit(new LogEnvelope(
             id, RecordKinds.Event, e.Ts, e.Src, e.P, e.Dev, e.Srv, RecordOrigin.System, e.Corr, registry.SerializeBody(RecordKinds.Event, body)));
         metrics?.Recorded("health", severity);
     }

@@ -29,7 +29,7 @@ public static class EventsEndpoints
         g.MapPost("/notes", AddNoteAsync).RequirePermission(EventPermissions.CreateNotes).WithName("Events_AddNote").WithSummary("Add an operator note");
         g.MapPost("/export", StartExportAsync).RequirePermission(EventPermissions.Export).Heavy().WithName("Events_Export").WithSummary("Export the journal (job)");
         g.MapGet("/export/{jobId:guid}/file", DownloadAsync).RequirePermission(EventPermissions.Export).WithName("Events_ExportFile").WithSummary("Download an export file");
-        endpoints.MapGet("/api/v1/event-types", ListTypes).WithTags("Events").WithName("Events_Types").WithSummary("Event definitions and system event catalogue");
+        endpoints.MapGet("/api/v1/event-types", ListTypes).RequireAuthentication().WithTags("Events").WithName("Events_Types").WithSummary("Event definitions and system event catalogue");
         return endpoints;
     }
 

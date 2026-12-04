@@ -1,0 +1,439 @@
+using System.Text;
+using Shouldly;
+using Watchpoint.Events.Contracts;
+using Watchpoint.Events.Internal;
+using Watchpoint.Events.Internal.Export;
+using Watchpoint.Events.Internal.Live;
+using Watchpoint.History.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Ids;
+using Watchpoint.Testing.Time;
+using Xunit;
+using EventCategory = Watchpoint.History.Contracts.EventCategory;
+using EventQuery = Watchpoint.Events.Contracts.EventQuery;
+
+namespace Watchpoint.Events.Tests;
+
+public sealed class HealthDerivationTests
+{
+    private readonly ILogRecordTypeRegistry _registry = T.Registry();
+    private readonly FakeServers _servers = new();
+
+    private static List<LogEnvelope> Run(HealthEventDeriver deriver, params LogRecord[] records)
+    {
+        List<LogEnvelope> emitted = [];
+        deriver.Process(records, emitted.Add);
+        return emitted;
+    }
+
+    private HealthEventDeriver Deriver() => new(_registry, _servers);
+
+    [Fact]
+    public void EVT_U_001_Device_event_record_is_projected_with_source_snapshot_and_title()
+    {
+        var sources = new FakeSources();
+        sources.Devices[T.Door] = new ResolvedSource(T.Source(), T.DoorType);
+        var projector = new RecordProjector(_registry, sources, new FakeCatalog());
+        var body = new EventRecordBody("doorPosition.forced", new Dictionary<string, WpValue> { ["zone"] = WpValue.String("A") }, Severity.Warning);
+        var envelope = new LogEnvelope(
+            Guid.CreateVersion7(), RecordKinds.Event, T.Now, null, Partitioning.Of(T.Door), T.Door, null, RecordOrigin.System, RecordCorrelation.None,
+            _registry.SerializeBody(RecordKinds.Event, body));
+
+        var e = projector.Project(new LogRecord(7, envelope))!;
+
+        e.Kind.ShouldBe("doorPosition.forced");
+        e.Category.ShouldBe(EventCategory.Device);
+        e.Source!.DisplayName.ShouldBe("Main door");
+        e.Source.LocationNames.ShouldBe(["Site", "Floor 1"]);
+        e.Title.Key.ShouldBe("capabilities.doorPosition.events.forced.title");
+        e.Title.Args["device"].ShouldBe("Main door");
+        e.Title.Args["zone"].ShouldBe("A");
+    }
+
+    [Fact]
+    public void EVT_U_002_Offline_transition_derives_wentOffline_once()
+    {
+        var deriver = Deriver();
+        var emitted = Run(deriver,
+            T.Health(_registry, T.Door, null, Connectivity.Online, minute: 0),
+            T.Health(_registry, T.Door, null, Connectivity.Offline, reason: "timeout", minute: 1),
+            T.Health(_registry, T.Door, null, Connectivity.Offline, reason: "timeout", minute: 2));
+
+        var paths = emitted.Select(e => T.Derived(_registry, e).Path).ToList();
+        paths.Count(p => p == "health.wentOffline").ShouldBe(1);
+        var offline = emitted.Single(e => T.Derived(_registry, e).Path == "health.wentOffline");
+        T.Derived(_registry, offline).Body.Severity.ShouldBe(Severity.Offline);
+        T.Derived(_registry, offline).Body.Payload["reason"].AsString().ShouldBe("timeout");
+        offline.Dev.ShouldBe(T.Door);
+    }
+
+    [Fact]
+    public void EVT_U_003_Coming_back_online_derives_cameOnline_with_downtime()
+    {
+        var deriver = Deriver();
+        var emitted = Run(deriver,
+            T.Health(_registry, T.Door, null, Connectivity.Offline, minute: 0),
+            T.Health(_registry, T.Door, null, Connectivity.Online, minute: 5));
+
+        var online = emitted.Single(e => T.Derived(_registry, e).Path == "health.cameOnline");
+        T.Derived(_registry, online).Body.Payload["downtime"].AsDuration().ShouldBe(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public void EVT_U_004_Faults_added_and_removed_derive_raised_and_cleared_per_code()
+    {
+        var deriver = Deriver();
+        var emitted = Run(deriver,
+            T.Health(_registry, T.Door, null, Connectivity.Online, ["tamper"], minute: 0),
+            T.Health(_registry, T.Door, null, Connectivity.Online, ["tamper", "battery"], minute: 1),
+            T.Health(_registry, T.Door, null, Connectivity.Online, ["battery"], minute: 2));
+
+        var faults = emitted.Select(e => T.Derived(_registry, e)).Where(d => d.Path.StartsWith("health.fault", StringComparison.Ordinal))
+            .Select(d => (d.Path, d.Body.Payload["fault"].AsString())).ToList();
+        faults.ShouldBe([("health.faultRaised", "tamper"), ("health.faultRaised", "battery"), ("health.faultCleared", "tamper")], ignoreOrder: false);
+    }
+
+    [Fact]
+    public void EVT_U_005_Server_offline_gives_a_single_server_event_and_none_per_device()
+    {
+        var deriver = Deriver();
+        _servers.Unavailable.Add(T.Door);
+        var emitted = Run(deriver,
+            T.Health(_registry, null, T.Server, Connectivity.Offline, minute: 0),
+            T.Health(_registry, T.Door, null, Connectivity.Offline, minute: 0));
+
+        emitted.Count.ShouldBe(1);
+        emitted[0].Srv.ShouldBe(T.Server);
+        emitted[0].Dev.ShouldBeNull();
+    }
+
+    [Fact]
+    public void EVT_U_021_Derived_ids_are_deterministic_so_a_replay_does_not_duplicate()
+    {
+        var record = T.Health(_registry, T.Door, null, Connectivity.Offline);
+        var first = Run(Deriver(), record).Single();
+        var second = Run(Deriver(), record).Single();
+        second.Id.ShouldBe(first.Id);
+    }
+}
+
+public sealed class SystemEventTests
+{
+    private readonly ILogRecordTypeRegistry _registry = T.Registry();
+    private readonly RecordingLog _log = new();
+    private readonly SystemEventCatalogue _catalogue = new();
+
+    private SystemEventPublisher Publisher() => new(_catalogue, _log, _registry, new TestClock());
+
+    private static SystemEventDefinition Def(string kind, bool deviceBound = false) =>
+        new(kind, Severity.Warning, T.TextSchema, $"events.{kind}.title", ["user"], deviceBound);
+
+    [Fact]
+    public async Task EVT_U_006_Registration_and_publishing_goes_to_WP_SYS_or_the_device_partition()
+    {
+        _catalogue.Register(Def("identity.signInFailed"));
+        _catalogue.Register(Def("door.tamper", deviceBound: true));
+        var payload = new Dictionary<string, WpValue> { ["user"] = WpValue.String("ana") };
+
+        await Publisher().PublishAsync("identity.signInFailed", payload, null, RecordOrigin.System, CancellationToken.None);
+        await Publisher().PublishAsync("door.tamper", payload, T.Door.Value, RecordOrigin.System, CancellationToken.None);
+
+        _catalogue.All.Select(d => d.Kind).ShouldBe(["door.tamper", "identity.signInFailed"]);
+        _log.Global.Single().Stream.ShouldBe(LogStream.Sys);
+        _log.Device.Single().Dev.ShouldBe(T.Door);
+        _log.Device.Single().P.ShouldBe(Partitioning.Of(T.Door));
+        var body = _registry.DeserializeBody<SysEventBody>(HistoryRecordKinds.SysEvent, _log.Global.Single().Record.Body);
+        body.PersonalFields.ShouldBe(["user"]);
+        body.Severity.ShouldBe(Severity.Warning);
+    }
+
+    [Fact]
+    public async Task EVT_U_007_Unknown_kind_throws_ArgumentException()
+    {
+        await Should.ThrowAsync<ArgumentException>(async () =>
+            await Publisher().PublishAsync("nope.unknown", new Dictionary<string, WpValue>(), null, RecordOrigin.System, CancellationToken.None));
+        _log.Global.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task EVT_U_008_Payload_is_validated_against_the_definition()
+    {
+        _catalogue.Register(Def("identity.signInFailed"));
+        await Should.ThrowAsync<ArgumentException>(async () =>
+            await Publisher().PublishAsync("identity.signInFailed", new Dictionary<string, WpValue>(), null, RecordOrigin.System, CancellationToken.None));
+        await Should.ThrowAsync<ArgumentException>(async () =>
+            await Publisher().PublishAsync(
+                "identity.signInFailed", new Dictionary<string, WpValue> { ["user"] = WpValue.String("a"), ["extra"] = WpValue.Int(1) }, null, RecordOrigin.System, CancellationToken.None));
+    }
+
+    [Fact]
+    public void EVT_U_022_Initial_catalogue_registers_the_m2_kinds()
+    {
+        InitialCatalogue.Register(_catalogue);
+        _catalogue.Find("identity.accountLocked")!.Severity.ShouldBe(Severity.Warning);
+        _catalogue.Find("pipeline.flooding").ShouldNotBeNull();
+        _catalogue.Find("host.childProcessFailed")!.Severity.ShouldBe(Severity.Fault);
+    }
+
+    [Fact]
+    public void EVT_U_020_Event_types_lists_device_and_system_definitions()
+    {
+        InitialCatalogue.Register(_catalogue);
+        var catalog = new FakeCatalog();
+        var noFields = T.Schema("""{"type":"object","properties":{}}""");
+        var path = EventPath.FromTrusted("credential.rejected");
+        catalog.Types[T.DoorType] = new DeviceTypeDefinition
+        {
+            Ref = T.DoorType, Role = TypeRole.Device, Category = Category.Generic, Source = "standard", Lineage = [T.DoorType],
+            Capabilities = new Dictionary<CapabilityId, CapabilityUseDefinition>(), Properties = new Dictionary<PropertyPath, PropertyDefinition>(),
+            Commands = new Dictionary<CommandPath, CommandDefinition>(),
+            Events = new Dictionary<EventPath, EventDefinition> { [path] = new(path, Severity.Warning, noFields, []) },
+            Attributes = noFields, AllowedChildTypes = [], LicenceClass = LicenceClass.Full, Display = new TypeDisplay("door", "ac.door", "health.connectivity"),
+            StateOverrides = [], DefaultAlarmRules = [], DefaultLinks = [],
+        };
+
+        var list = new EventTypeLister(catalog, _catalogue).List();
+
+        list.ShouldContain(i => i.Kind == "credential.rejected" && i.Source == "device" && i.Severity == "warning"
+            && i.TitleKey == "capabilities.credential.events.rejected.title" && i.TypeId == "ac.door");
+        list.ShouldContain(i => i.Kind == "identity.signedIn" && i.Source == "system" && i.TitleKey == "events.identity.signedIn.title");
+    }
+}
+
+public sealed class JournalTests
+{
+    private readonly FakeHistory _history = new();
+    private readonly RecordingLog _log = new();
+    private readonly ILogRecordTypeRegistry _registry = T.Registry();
+    private readonly TestClock _clock = new();
+
+    private EventJournal Journal() => new(_history, new OperatorNotes(_log, _registry, _clock));
+
+    private static EventQuery Query(DateTimeOffset? from = null, DateTimeOffset? to = null) =>
+        new(from ?? T.Now.AddDays(-1), to ?? T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = true };
+
+    [Fact]
+    public async Task EVT_U_009_Operator_note_goes_to_the_device_partition_or_to_WP_SYS()
+    {
+        var author = TestIds.User(9);
+        var withDevice = await Journal().AddOperatorNoteAsync(new OperatorNoteRequest(author, "checked the lock", T.Door, T.Floor), CancellationToken.None);
+        var without = await Journal().AddOperatorNoteAsync(new OperatorNoteRequest(author, "site walk done", null, null), CancellationToken.None);
+
+        withDevice.IsSuccess.ShouldBeTrue();
+        without.IsSuccess.ShouldBeTrue();
+        _log.Device.Single().Dev.ShouldBe(T.Door);
+        _log.Device.Single().Origin.Id.ShouldBe(author.Value);
+        _log.Global.Single().Stream.ShouldBe(LogStream.Sys);
+        var body = _registry.DeserializeBody<OperatorNoteBody>(HistoryRecordKinds.OperatorNote, _log.Device.Single().Body);
+        body.Text.ShouldBe("checked the lock");
+        body.Location.ShouldBe(T.Floor.Value);
+    }
+
+    [Fact]
+    public async Task EVT_U_010_Note_length_is_limited_to_2000()
+    {
+        var ok = await Journal().AddOperatorNoteAsync(new OperatorNoteRequest(TestIds.User(1), new string('x', 2000), null, null), CancellationToken.None);
+        var tooLong = await Journal().AddOperatorNoteAsync(new OperatorNoteRequest(TestIds.User(1), new string('x', 2001), null, null), CancellationToken.None);
+        var empty = await Journal().AddOperatorNoteAsync(new OperatorNoteRequest(TestIds.User(1), "  ", null, null), CancellationToken.None);
+
+        ok.IsSuccess.ShouldBeTrue();
+        tooLong.Error.Code.Value.ShouldBe(EventErrors.NoteTooLongCode);
+        empty.IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task EVT_U_011_Query_range_is_limited_to_31_days()
+    {
+        var ok = await Journal().QueryAsync(Query(T.Now, T.Now.AddDays(31)), new PageRequest(), CancellationToken.None);
+        var tooLarge = await Journal().QueryAsync(Query(T.Now, T.Now.AddDays(31).AddSeconds(1)), new PageRequest(), CancellationToken.None);
+
+        ok.IsSuccess.ShouldBeTrue();
+        tooLarge.Error.Code.Value.ShouldBe(EventErrors.RangeTooLargeCode);
+        _history.Calls.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task EVT_U_012_Query_filters_map_to_the_history_query()
+    {
+        var q = Query() with
+        {
+            Categories = [EventCategory.Device, EventCategory.Operator], Kinds = ["doorPosition.*"], MinSeverity = Severity.Warning,
+            LocationsSubtree = [T.Floor], Servers = [T.Server], Entities = [T.Door.Value], Text = "forced", IncludeAlarmActivity = true, Descending = false,
+        };
+
+        await Journal().QueryAsync(q, new PageRequest(), CancellationToken.None);
+
+        var mapped = _history.LastQuery!;
+        mapped.Categories.ShouldBe([EventCategory.Device, EventCategory.Operator]);
+        mapped.Kinds.ShouldBe(["doorPosition.*"]);
+        mapped.MinSeverity.ShouldBe(Severity.Warning);
+        mapped.LocationsSubtree.ShouldBe([T.Floor]);
+        mapped.Servers.ShouldBe([T.Server]);
+        mapped.Entities.ShouldBe([T.Door.Value]);
+        mapped.Text.ShouldBe("forced");
+        mapped.IncludeAlarmActivity.ShouldBeTrue();
+        mapped.IncludeCommandActivity.ShouldBeFalse();
+        mapped.Descending.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task EVT_U_013_Scope_filtering_and_system_events_require_permission()
+    {
+        _history.Events.Add(T.Row("doorPosition.forced"));
+        _history.Events.Add(T.Row("identity.accountLocked", EventCategory.System, source: false));
+
+        var scoped = Query() with { Scope = new FakeScope(false, T.Door), CanViewSystemEvents = false };
+        var result = await Journal().QueryAsync(scoped, new PageRequest(), CancellationToken.None);
+        var admin = await Journal().QueryAsync(Query(), new PageRequest(), CancellationToken.None);
+
+        _history.Calls.ShouldBe(2);
+        result.Value.Items.Select(e => e.Kind).ShouldBe(["doorPosition.forced"]);
+        admin.Value.Items.Select(e => e.Kind).ShouldBe(["doorPosition.forced", "identity.accountLocked"]);
+        EventJournal.Map(scoped).Scope!.VisibleDevices.ShouldBe([T.Door]);
+        EventJournal.Map(scoped).Categories!.ShouldNotContain(EventCategory.System);
+    }
+
+    [Fact]
+    public void EVT_U_014_Personal_data_is_masked_without_permission_and_visible_with_it()
+    {
+        var e = JournalProjector.Project(T.Row("credential.rejected", payload: """{"reason":{"k":"str","v":"expired"}}""", personal: """{"name":{"k":"str","v":"Ana"}}"""));
+
+        e.PersonalDataFields.ShouldBe(["name"]);
+        var masked = PersonalDataMasker.Apply(e, canViewPersonalData: false);
+        masked.Masked.ShouldBeTrue();
+        masked.Payload["name"].AsString().ShouldBe("•••");
+        masked.Payload["reason"].AsString().ShouldBe("expired");
+        var visible = PersonalDataMasker.Apply(e, canViewPersonalData: true);
+        visible.Masked.ShouldBeFalse();
+        visible.Payload["name"].AsString().ShouldBe("Ana");
+    }
+
+    [Fact]
+    public async Task EVT_U_015_Person_filter_requires_personal_data_permission()
+    {
+        var denied = await Journal().QueryAsync(Query() with { PersonRef = "holder-1", CanViewPersonalData = false }, new PageRequest(), CancellationToken.None);
+        var allowed = await Journal().QueryAsync(Query() with { PersonRef = "holder-1" }, new PageRequest(), CancellationToken.None);
+
+        denied.Error.Kind.ShouldBe(Watchpoint.Kernel.Results.ErrorKind.Forbidden);
+        _history.Calls.ShouldBe(1);
+        allowed.IsSuccess.ShouldBeTrue();
+        _history.LastQuery!.PersonRef.ShouldBe("holder-1");
+    }
+
+    [Fact]
+    public async Task EVT_U_018_Alarm_and_command_activity_is_included_only_when_requested()
+    {
+        await Journal().QueryAsync(Query(), new PageRequest(), CancellationToken.None);
+        _history.LastQuery!.IncludeAlarmActivity.ShouldBeFalse();
+        _history.LastQuery.IncludeCommandActivity.ShouldBeFalse();
+
+        await Journal().QueryAsync(Query() with { IncludeCommandActivity = true }, new PageRequest(), CancellationToken.None);
+        _history.LastQuery.IncludeCommandActivity.ShouldBeTrue();
+
+        var topic = new EventsTopic(Journal(), _clock);
+        using var plain = topic.Subscribe(new EventFilter());
+        using var alarms = topic.Subscribe(new EventFilter(IncludeAlarmActivity: true));
+        topic.Publish(T.Event("alarm.raised", EventCategory.Alarm, source: T.Source())).ShouldBe(1);
+        alarms.Channel.Reader.Count.ShouldBe(1);
+        plain.Channel.Reader.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task EVT_U_023_Get_finds_an_event_by_its_version_7_id_and_reports_not_found_otherwise()
+    {
+        var row = T.Row();
+        _history.Events.Add(row);
+        (await Journal().GetAsync(row.Id, null, CancellationToken.None)).Value.Id.ShouldBe(row.Id);
+        (await Journal().GetAsync(Guid.CreateVersion7(T.Now), null, CancellationToken.None)).Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
+        (await Journal().GetAsync(Guid.NewGuid(), null, CancellationToken.None)).Error.Code.Value.ShouldBe(EventErrors.NotFoundCode);
+    }
+
+    [Fact]
+    public void EVT_U_019_Title_carries_key_and_arguments_for_the_ui_to_format_with_bidi_isolation()
+    {
+        var row = T.Row() with { TitleArgs = System.Text.Json.JsonDocument.Parse("""{"device":{"k":"str","v":"باب رئيسي"}}""").RootElement };
+        var e = JournalProjector.Project(row);
+
+        e.Title.Key.ShouldBe("capabilities.doorPosition.events.forced.title");
+        e.Title.Args["device"].ShouldBe("باب رئيسي");
+    }
+
+    [Fact]
+    public void EVT_U_016_Live_matching_by_kind_prefix_and_location_subtree()
+    {
+        var inFloor = T.Event("doorPosition.forced", source: T.Source());
+        var elsewhere = T.Event("doorPosition.forced", source: T.Source() with { LocationId = TestIds.Location(500), LocationPath = [TestIds.Location(500)] });
+
+        new EventFilter(Kinds: ["doorPosition.*"]).Matches(inFloor).ShouldBeTrue();
+        new EventFilter(Kinds: ["doorPosition.forced"]).Matches(inFloor).ShouldBeTrue();
+        new EventFilter(Kinds: ["credential.*"]).Matches(inFloor).ShouldBeFalse();
+        new EventFilter(LocationsSubtree: [T.Root]).Matches(inFloor).ShouldBeTrue();
+        new EventFilter(LocationsSubtree: [T.Root]).Matches(elsewhere).ShouldBeFalse();
+        new EventFilter(MinSeverity: Severity.Fault).Matches(inFloor).ShouldBeFalse();
+        new EventFilter(IncludeHealth: false).Matches(T.Event("health.wentOffline", EventCategory.Health, source: T.Source())).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task EVT_U_017_Live_snapshot_is_the_last_200_from_history_then_deltas()
+    {
+        for (var i = 0; i < 250; i++)
+        {
+            _history.Events.Add(T.Row(time: T.Now.AddSeconds(-i)));
+        }
+
+        var topic = new EventsTopic(Journal(), _clock);
+        using var subscription = topic.Subscribe(new EventFilter());
+        var snapshot = await topic.SnapshotAsync(subscription, Query(), CancellationToken.None);
+
+        snapshot.Value.Count.ShouldBe(200);
+        _history.LastQuery!.Descending.ShouldBeTrue();
+        topic.Publish(T.Event(source: T.Source()));
+        subscription.Channel.Reader.Count.ShouldBe(1);
+    }
+}
+
+public sealed class ExportTests
+{
+    private readonly FakeHistory _history = new();
+
+    private EventExporter Exporter() => new(new EventJournal(_history, new OperatorNotes(new RecordingLog(), T.Registry(), new TestClock())));
+
+    [Fact]
+    public async Task EVT_U_024_Csv_export_masks_personal_data_and_neutralises_formulas()
+    {
+        _history.Events.Add(T.Row("credential.rejected", payload: """{"reason":{"k":"str","v":"=1+1"}}""", personal: """{"name":{"k":"str","v":"Ana"}}"""));
+        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = false };
+        using var stream = new MemoryStream();
+
+        var rows = await Exporter().ExportAsync(query, ExportFormat.Csv, stream, CancellationToken.None);
+
+        rows.Value.ShouldBe(1);
+        var text = Encoding.UTF8.GetString(stream.ToArray());
+        text.ShouldContain("•••");
+        text.ShouldNotContain("Ana");
+        text.ShouldContain("reason==1+1");
+        EventExporter.Csv("=1+1").ShouldBe("'=1+1");
+        text.ShouldStartWith("﻿Time (UTC)");
+    }
+
+    [Fact]
+    public async Task EVT_U_025_Xlsx_export_can_be_read_back()
+    {
+        _history.Events.Add(T.Row());
+        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = true };
+        using var stream = new MemoryStream();
+
+        (await Exporter().ExportAsync(query, ExportFormat.Xlsx, stream, CancellationToken.None)).Value.ShouldBe(1);
+
+        stream.Position = 0;
+        using var workbook = new ClosedXML.Excel.XLWorkbook(stream);
+        var sheet = workbook.Worksheet("Events");
+        sheet.Cell(1, 2).GetString().ShouldBe("Kind");
+        sheet.Cell(2, 2).GetString().ShouldBe("doorPosition.forced");
+    }
+}

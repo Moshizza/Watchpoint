@@ -23,7 +23,12 @@ public static class EventsModule
         ArgumentException.ThrowIfNullOrEmpty(exportDirectory);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<EventsMetrics>();
-        services.AddSingleton<ISystemEventCatalogue, SystemEventCatalogue>();
+        services.AddSingleton<ISystemEventCatalogue>(_ =>
+        {
+            var catalogue = new SystemEventCatalogue();
+            InitialCatalogue.Register(catalogue);
+            return catalogue;
+        });
         services.AddSingleton<ISystemEventPublisher, SystemEventPublisher>();
         services.AddSingleton<IEventTypeLister, EventTypeLister>();
         services.AddSingleton<IServerAvailability, StateServerAvailability>();

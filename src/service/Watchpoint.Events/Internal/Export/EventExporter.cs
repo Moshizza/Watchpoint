@@ -9,7 +9,7 @@ using Watchpoint.Kernel.Results;
 namespace Watchpoint.Events.Internal.Export;
 
 /// <summary>The format of an export.</summary>
-public enum ExportFormat
+internal enum ExportFormat
 {
     /// <summary>Comma separated values, UTF-8 with byte order mark.</summary>
     Csv,

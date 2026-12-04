@@ -4,7 +4,7 @@ using Watchpoint.Kernel.Values;
 namespace Watchpoint.Events.Internal;
 
 /// <summary>Replaces personal data fields by a mask unless the caller may see them (spec EVT §7.1).</summary>
-public static class PersonalDataMasker
+internal static class PersonalDataMasker
 {
     /// <summary>The text that replaces a masked value.</summary>
     public const string MaskText = "•••";

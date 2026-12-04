@@ -9,7 +9,7 @@ namespace Watchpoint.Events.Internal;
 /// <summary>JSON conversions of event payloads.</summary>
 internal static class PayloadJson
 {
-    private static readonly JsonSerializerOptions _log = WatchpointJson.Create(JsonProfile.Log);
+    private static readonly JsonSerializerOptions _log = WatchpointJson.Create(JsonProfile.Log, EventsJsonContext.Default);
 
     /// <summary>Converts a payload to the plain JSON object a parameter schema validates (durations as seconds, timestamps as ISO text).</summary>
     /// <param name="payload">The payload.</param>
@@ -30,7 +30,7 @@ internal static class PayloadJson
     /// <returns>The fields.</returns>
     public static Dictionary<string, WpValue> FromStored(JsonElement? json) =>
         json is { ValueKind: JsonValueKind.Object } e
-            ? e.Deserialize<Dictionary<string, WpValue>>(_log) ?? []
+            ? e.Deserialize((System.Text.Json.Serialization.Metadata.JsonTypeInfo<Dictionary<string, WpValue>>)_log.GetTypeInfo(typeof(Dictionary<string, WpValue>))) ?? []
             : [];
 
     private static JsonNode? ToNode(WpValue value) => value.Kind switch

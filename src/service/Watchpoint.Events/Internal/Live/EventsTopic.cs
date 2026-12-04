@@ -19,7 +19,7 @@ namespace Watchpoint.Events.Internal.Live;
 /// <param name="IncludeHealth">Whether health events are included.</param>
 /// <param name="IncludeAlarmActivity">Whether alarm records are included.</param>
 /// <param name="IncludeCommandActivity">Whether command records are included.</param>
-public sealed record EventFilter(
+internal sealed record EventFilter(
     IReadOnlyList<EventCategory>? Categories = null,
     IReadOnlyList<string>? Kinds = null,
     Severity? MinSeverity = null,
@@ -167,7 +167,7 @@ internal sealed class EventsTopic(IEventJournal journal, TimeProvider time, Even
         var now = time.GetUtcNow();
         var q = query with
         {
-            From = now - TimeSpan.FromDays(EventJournalLimits.MaxQueryDays),
+            From = now.AddSeconds(1) - TimeSpan.FromDays(EventJournalLimits.MaxQueryDays),
             To = now.AddSeconds(1),
             Categories = f.Categories ?? [.. Enum.GetValues<EventCategory>().Where(c => c != EventCategory.Health || f.IncludeHealth)],
             Kinds = f.Kinds,
