@@ -10,6 +10,7 @@
     <Project Path="Watchpoint.Audit.Contracts/Watchpoint.Audit.Contracts.csproj" />
     <Project Path="Watchpoint.Audit/Watchpoint.Audit.csproj" />
     <Project Path="Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
+    <Project Path="Watchpoint.Events/Watchpoint.Events.csproj" />
     <Project Path="Watchpoint.Expressions/Watchpoint.Expressions.csproj" />
     <Project Path="Watchpoint.History/Watchpoint.History.csproj" />
     <Project Path="Watchpoint.Host/Watchpoint.Host.csproj" />

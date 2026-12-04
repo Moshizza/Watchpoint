@@ -1,0 +1,51 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Events.Contracts;
+using Watchpoint.Events.Internal;
+using Watchpoint.Events.Internal.Export;
+using Watchpoint.Events.Internal.Live;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.State.Contracts;
+
+namespace Watchpoint.Events;
+
+/// <summary>Registration of the events module (spec EVT).</summary>
+public static class EventsModule
+{
+    /// <summary>Adds the events module: catalogue, publisher, health deriver, journal, live topic and export.</summary>
+    /// <param name="services">The services.</param>
+    /// <param name="exportDirectory">The folder for temporary export files.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddWatchpointEvents(this IServiceCollection services, string exportDirectory)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrEmpty(exportDirectory);
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton<EventsMetrics>();
+        services.AddSingleton<ISystemEventCatalogue, SystemEventCatalogue>();
+        services.AddSingleton<ISystemEventPublisher, SystemEventPublisher>();
+        services.AddSingleton<IEventTypeLister, EventTypeLister>();
+        services.AddSingleton<IServerAvailability, StateServerAvailability>();
+        services.AddSingleton<IPartitionSubscriber, HealthEventDeriver>();
+        services.AddSingleton<OperatorNotes>();
+        services.AddSingleton<IEventJournal, EventJournal>();
+        services.AddSingleton<IEventSourceResolver, RegistryEventSourceResolver>();
+        services.AddSingleton<RecordProjector>();
+        services.AddSingleton<EventsTopic>();
+        services.AddSingleton<IPartitionSubscriber, LiveEventSubscriber>();
+        services.AddHostedService<SystemStreamFeeder>();
+        services.AddSingleton<EventExporter>();
+        services.AddSingleton(sp => new EventExportService(
+            sp.GetRequiredService<EventExporter>(), sp.GetRequiredService<IJobRegistry>(), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<EventExportService>>(), exportDirectory));
+        return services;
+    }
+}
+
+/// <summary>Reads the server availability of a device from the state store.</summary>
+internal sealed class StateServerAvailability(IStateReader state) : IServerAvailability
+{
+    public bool IsServerUnavailable(Watchpoint.Kernel.Ids.DeviceId device) =>
+        state.Get(device.Value).TryGetValue(out var s, out _) && s.ServerUnavailable;
+}
