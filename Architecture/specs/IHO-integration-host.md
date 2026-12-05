@@ -378,6 +378,8 @@ known, enabled and not revoked (revocation list = deleted hosts, checked per han
 `iho.protocol.version_unsupported`, `iho.session.refused`, `iho.link.timeout`, `iho.link.lost`,
 `iho.secret.undeclared`. Host replies (§5.2): `iho.request.cancelled`, `iho.connector.fault`,
 `iho.feature.not_implemented`, `iho.instance.exists`, `iho.instance.not_found`, `iho.instance.not_initialized`.
+Context requests a node cannot serve: `iho.context.unknown` (kind unknown to this node), `iho.context.failed` (store
+failure without a code of its own; store limits keep `irt.store.limit`).
 
 ## 13. Observability
 
