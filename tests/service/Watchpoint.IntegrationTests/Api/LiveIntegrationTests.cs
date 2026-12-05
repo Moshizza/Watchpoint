@@ -167,7 +167,20 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
         try
         {
             (await admin.PostAsync($"api/v1/connections/{connection}/stop", null, Ct)).IsSuccessStatusCode.ShouldBeTrue();
-            var deltas = await Eventually.UntilAsync(() => client.Deltas<AggregateItem>("agg") is { Count: > 0 } found ? found : null, TimeSpan.FromSeconds(150), "an aggregate delta after the connection stopped", ct: Ct);
+            List<(long Sequence, AggregateItem Item)> deltas;
+            try
+            {
+                deltas = await Eventually.UntilAsync(() => client.Deltas<AggregateItem>("agg") is { Count: > 0 } found ? found : null, TimeSpan.FromSeconds(150), "an aggregate delta after the connection stopped", ct: Ct);
+            }
+            catch (Watchpoint.Testing.TestAssertionException ex)
+            {
+                // Diagnostic only (temporary): find out whether the cascade ever reached a device at all.
+                var door = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
+                var doorState = await admin.GetStringAsync($"api/v1/devices/{door}", Ct);
+                var connectionState = await admin.GetStringAsync($"api/v1/connections/{connection}", Ct);
+                throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} Connection: {connectionState} Door {door}: {doorState}");
+            }
+
             deltas.ShouldAllBe(d => d.Item.ScopeId == Guid.Parse(root));
             deltas[^1].Item.Total.ShouldBe(snapshot.Total);
             deltas[^1].Item.ByState.ShouldNotBe(snapshot.ByState);
@@ -283,7 +296,12 @@ public sealed class LiveRestartIntegrationTests(LiveNodeFixture node) : IClassFi
         await before.DisposeAsync();
         await using var after = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
         var result = await after.SubscribeAsync("devices", """{"query":{"type":["ac.door"]}}""", "doors", Ct, resumeFrom: seen);
-        result.Error.ShouldBeNull();
+        if (result.Error is not null)
+        {
+            // Diagnostic only (temporary): result.Error alone (e.g. common.unavailable) doesn't say what actually
+            // threw inside LiveConnection.SubscribeAsync's catch; the host already logged it (ApiLog.LiveFailed).
+            throw new Watchpoint.Testing.TestAssertionException($"Subscribe failed: {result.Error}. Host output (tail):{Environment.NewLine}{node.Host.Output}");
+        }
         if (result.Resumed)
         {
             after.SnapshotItems<DeviceStateItem>("doors").ShouldBeNull();
