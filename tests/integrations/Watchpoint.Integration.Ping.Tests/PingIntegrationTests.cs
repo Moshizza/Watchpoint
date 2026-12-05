@@ -273,9 +273,11 @@ public sealed class PingIntegrationTests
                     throw new TimeoutException($"round {round} step {step}: {context.Metrics.Requests.Count} checks, {due} due, skipped {connector.SkippedRounds}, failed {context.Metrics.Requests.Count(r => !r.Success)}");
                 }
             }
-
-            await PingHarness.Eventually(() => context.Metrics.Requests.Count == (round + 1) * targets, 20_000);
         }
+
+        // The last targets of the last round start in the final step of the interval.
+        context.FakeTime.Advance(interval / steps);
+        await PingHarness.Eventually(() => context.Metrics.Requests.Count == rounds * targets, 20_000);
 
         var used = Process.GetCurrentProcess().TotalProcessorTime - cpu;
         connector.SkippedRounds.ShouldBe(0);
