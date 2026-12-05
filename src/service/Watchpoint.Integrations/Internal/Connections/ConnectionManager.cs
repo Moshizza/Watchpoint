@@ -9,6 +9,7 @@ using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Packages;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
@@ -53,6 +54,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private readonly List<ITimer> _staggerTimers = [];
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly IWorkOwnership _ownership;
     private ITimer? _watchdog;
     private DateTimeOffset _lastPurge;
     private bool _loaded;
@@ -62,8 +64,9 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
     public ConnectionManager(IConnectionRepository repository, IConnectionStoreRepository storeRepository, IPackageCatalog packages, IConnectionHost host,
         ISecretVault vault, IRegistryReader registry, IRegistryWriter registryWriter, IConnectionAdmission admission, ConnectorContextFactory contexts,
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
-        Func<double>? random = null)
+        Func<double>? random = null, IWorkOwnership? ownership = null)
     {
+        _ownership = ownership ?? new SingleNodeWorkOwnership();
         _repository = repository;
         _packages = packages;
         _host = host;
@@ -92,6 +95,10 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
         recorder.StatusChanged += (sender, args) => StatusChanged?.Invoke(this, args);
         packages.Changed += OnPackageChanged;
         registry.Changed += OnRegistryChanged;
+        if (_ownership.IsClustered)
+        {
+            _ownership.Changed += OnOwnershipChanged;
+        }
     }
 
     public event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;
@@ -114,6 +121,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
             foreach (var connection in await _repository.ListAsync(ct).ConfigureAwait(false))
             {
                 var runtime = new ConnectionRuntime(connection, _services, this);
+                runtime.InitializeOwned(_ownership.OwnsConnection(connection.Id));
                 _runtimes[connection.Id] = runtime;
                 if (!IsPackageActive(connection))
                 {
@@ -123,6 +131,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
             }
 
             _loaded = true;
+            DeclareConnections();
         }
         finally
         {
@@ -242,7 +251,9 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
         }
 
         var runtime = new ConnectionRuntime(connection, _services, this);
+        runtime.InitializeOwned(_ownership.OwnsConnection(id));
         _runtimes[id] = runtime;
+        DeclareConnections();
         LogChanged(id, connection, "created", ctx);
         if (_activated)
         {
@@ -395,6 +406,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
             await _repository.DeleteAsync(id, ct).ConfigureAwait(false);
             await DeleteSecretsAsync(id, connection.Secrets.Values).ConfigureAwait(false);
             _runtimes.TryRemove(id, out _);
+            DeclareConnections();
             await runtime.DisposeAsync().ConfigureAwait(false);
             LogChanged(id, connection, "deleted", ctx);
             return Result.Success();
@@ -561,6 +573,18 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
             ? runtime.ExecuteAsync(command, ct)
             : ValueTask.FromResult(ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("connectionDown")));
 
+    public ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, CancellationToken ct) =>
+        IsStale(connection, fencingToken) is { } stale ? ValueTask.FromResult(stale) : ExecuteAsync(connection, command, ct);
+
+    public async ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(
+        ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, ulong? fencingToken, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        return IsStale(connection, fencingToken) is { } stale
+            ? [.. commands.Select(_ => stale)]
+            : await ExecuteBatchAsync(connection, commands, ct).ConfigureAwait(false);
+    }
+
     public async ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(commands);
@@ -626,6 +650,47 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
 
     // ---- Helpers ----
 
+    /// <summary>
+    /// The fencing check of a command dispatch (spec CLU §5): in a cluster, a command is executed only by the node that holds
+    /// the connection's lease, and only with that lease's token; an older token comes from a stale dispatcher, a newer one
+    /// means this node's lease is being replaced.
+    /// </summary>
+    private ConnectorCommandResult? IsStale(ConnectionId connection, ulong? fencingToken)
+    {
+        if (!_ownership.IsClustered)
+        {
+            return null;
+        }
+
+        var current = _ownership.OwnsConnection(connection) ? _ownership.ConnectionFence(connection) : null;
+        if (current is not null && fencingToken == current)
+        {
+            return null;
+        }
+
+        IntegrationLog.StaleFence(_logger, connection.Value, fencingToken ?? 0, current ?? 0);
+        return ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("cluster.fence.stale_token"));
+    }
+
+    /// <summary>Tells the cluster which connections are enabled, so that they are placed on nodes (spec CLU §6).</summary>
+    private void DeclareConnections()
+    {
+        if (_ownership.IsClustered)
+        {
+            _ownership.DeclareConnections([.. _runtimes.Values.Where(r => r.Connection.Enabled).Select(r => r.Connection.Id)]);
+        }
+    }
+
+    private void OnOwnershipChanged(WorkOwnershipChange change)
+    {
+        if (change.Work.IsPartition || !_runtimes.TryGetValue(change.Work.Connection, out var runtime))
+        {
+            return;
+        }
+
+        Observe(runtime.SetOwnedAsync(change.Gained), change.Work.Connection, change.Gained ? "gain" : "loss");
+    }
+
     private void LogChanged(ConnectionId id, Connection connection, string action, ChangeContext ctx)
     {
         if (_logger.IsEnabled(LogLevel.Information))
@@ -660,6 +725,8 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
 
             return Result.Success();
         }, ct).ConfigureAwait(false);
+
+        DeclareConnections();
 
         // The stop is awaited outside the connection's lock: a stop takes up to the stop timeout.
         if (result.IsSuccess && !enabled && target is not null)
