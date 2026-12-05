@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -23,20 +24,14 @@ public interface IMaintenanceService
     /// <param name="ct">The cancellation token.</param>
     Task<Result<MaintenancePeriod>> StartAsync(StartMaintenanceRequest request, UserId actor, CancellationToken ct);
 
-    /// <summary>Changes an active period's expected end, auto-end, notification mode or notify group (spec MNT §5.4).</summary>
+    /// <summary>Changes an active period's expected end (spec MNT §5.4).</summary>
     /// <param name="id">The period id.</param>
-    /// <param name="expectedEnd">The new expected end, or <see langword="null"/> to leave it unchanged.</param>
-    /// <param name="autoEnd">The new auto-end, or <see langword="null"/> to leave it unchanged.</param>
-    /// <param name="notifications">The new notification mode, or <see langword="null"/> to leave it unchanged.</param>
+    /// <param name="newExpectedEnd">The new expected end; same bounds as starting.</param>
+    /// <param name="reason">An optional reason for the audit record.</param>
     /// <param name="actor">The user extending the period; must hold <c>config.maintenance</c>.</param>
+    /// <param name="expectedVersion">The period's expected <see cref="MaintenancePeriod.Version"/> (optimistic concurrency, API If-Match).</param>
     /// <param name="ct">The cancellation token.</param>
-    Task<Result<MaintenancePeriod>> ExtendAsync(
-        Guid id,
-        DateTimeOffset? expectedEnd,
-        bool? autoEnd,
-        MaintenanceNotificationMode? notifications,
-        UserId actor,
-        CancellationToken ct);
+    Task<Result<MaintenancePeriod>> ExtendAsync(Guid id, DateTimeOffset newExpectedEnd, string? reason, UserId actor, long expectedVersion, CancellationToken ct);
 
     /// <summary>Ends an active period before or at its expected end (spec MNT §5.4).</summary>
     /// <param name="id">The period id.</param>
@@ -44,31 +39,34 @@ public interface IMaintenanceService
     /// <param name="ct">The cancellation token.</param>
     Task<Result<MaintenancePeriod>> EndAsync(Guid id, UserId actor, CancellationToken ct);
 
-    /// <summary>Lists past and active maintenance periods, most recent first.</summary>
+    /// <summary>Lists maintenance periods that started within a window, most recent first (reports, spec MNT §7).</summary>
+    /// <param name="from">The window start.</param>
+    /// <param name="to">The window end.</param>
     /// <param name="page">The page request.</param>
     /// <param name="ct">The cancellation token.</param>
-    Task<Page<MaintenancePeriod>> HistoryAsync(PageRequest page, CancellationToken ct);
+    [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Name fixed by spec MNT §7 (?from=&to=).")]
+    Task<Page<MaintenancePeriod>> HistoryAsync(DateTimeOffset from, DateTimeOffset to, PageRequest page, CancellationToken ct);
 }
 
-/// <summary>The site's current maintenance status, kept up to date in-process (spec MNT §5.2, §5.3).</summary>
+/// <summary>The site's current maintenance status: hot path, in-memory, updated from <c>WP_SYS</c> on every node (spec MNT §4, §5.2, §5.3).</summary>
 public interface IMaintenanceStatus
 {
-    /// <summary>Gets whether any maintenance period is currently active.</summary>
-    bool Active { get; }
+    /// <summary>Gets the currently active periods.</summary>
+    IReadOnlyList<MaintenancePeriod> Active { get; }
 
-    /// <summary>Gets whether the active period, if any, covers the whole site.</summary>
+    /// <summary>Gets whether one of the active periods covers the whole site.</summary>
     bool IsSiteWide { get; }
 
-    /// <summary>Gets whether <paramref name="location"/> falls under an active period's scope.</summary>
+    /// <summary>Gets whether <paramref name="location"/> falls under an active period's scope (subtree check via REG's location index).</summary>
     /// <param name="location">The location.</param>
     bool IsLocationSuspended(LocationId location);
 
-    /// <summary>Gets whether <paramref name="device"/> falls under an active period's scope.</summary>
+    /// <summary>Gets whether <paramref name="device"/> falls under an active period's scope (the device's location is suspended).</summary>
     /// <param name="device">The device.</param>
     bool IsDeviceSuspended(DeviceId device);
 
     /// <summary>Raised whenever a period starts, is extended, or ends.</summary>
-    event EventHandler<MaintenanceChange>? Changed;
+    event Action<MaintenanceChange>? Changed;
 }
 
 /// <summary>Describes what changed in <see cref="IMaintenanceStatus.Changed"/> (spec MNT §5.1, §5.3).</summary>
