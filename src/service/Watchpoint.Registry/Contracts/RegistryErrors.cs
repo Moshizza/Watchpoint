@@ -29,10 +29,7 @@ public static class RegistryErrors
     /// <summary><c>registry.custom_field.not_found</c>.</summary>
     public static Error CustomFieldNotFound(string id) => Error.NotFound("registry.custom_field.not_found", ("id", id));
 
-    /// <summary>
-    /// <c>registry.tag_family.not_found</c>: additive to the REG §9 catalogue (<see cref="RegistryChange.DeleteTagFamily"/>
-    /// is not in the REG §6 sketch either).
-    /// </summary>
+    /// <summary><c>registry.tag_family.not_found</c>.</summary>
     public static Error TagFamilyNotFound(string id) => Error.NotFound("registry.tag_family.not_found", ("id", id));
 
     /// <summary><c>registry.location.cycle</c> (R2).</summary>
