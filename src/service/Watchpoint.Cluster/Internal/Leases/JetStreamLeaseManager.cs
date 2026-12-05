@@ -161,6 +161,9 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
         }
     }
 
+    public IReadOnlyList<Lease> List(string prefix) =>
+        [.. _cache.Values.Where(l => l.Key.Value.StartsWith(prefix, StringComparison.Ordinal)).OrderBy(l => l.Key.Value, StringComparer.Ordinal)];
+
     public Lease? Find(LeaseKey key) => _cache.TryGetValue(key.Value, out var lease) ? lease : null;
 
     public async IAsyncEnumerable<LeaseChange> WatchAsync(string prefix, [EnumeratorCancellation] CancellationToken ct)

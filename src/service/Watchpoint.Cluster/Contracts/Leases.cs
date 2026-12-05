@@ -158,6 +158,11 @@ public interface ILeaseManager
     /// <returns>The lease, or <see langword="null"/> when none is held or the cache does not know it.</returns>
     Lease? Find(LeaseKey key);
 
+    /// <summary>Returns the leases of the watched cache whose key starts with <paramref name="prefix"/>, ordered by key.</summary>
+    /// <param name="prefix">The key prefix, e.g. <c>partition.</c>; empty for all.</param>
+    /// <returns>The leases.</returns>
+    IReadOnlyList<Lease> List(string prefix);
+
     /// <summary>Watches the leases whose key starts with <paramref name="prefix"/>: the current ones first, then every change.</summary>
     /// <param name="prefix">The key prefix, e.g. <c>partition.</c>; empty for all.</param>
     /// <param name="ct">The cancellation token that ends the watch.</param>

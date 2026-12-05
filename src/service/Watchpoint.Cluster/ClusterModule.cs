@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal;
 using Watchpoint.Cluster.Internal.Leases;
@@ -23,7 +24,8 @@ public static class ClusterModule
     /// <summary>
     /// Adds the cluster when <c>Cluster:Enabled</c> is set: membership (<c>wp_members</c>), the quorum monitor, the lease manager
     /// (<c>wp_leases</c>), join tokens (<c>wp_join_tokens</c>) and the ownership of partitions, connections and singletons, which
-    /// replaces the single-node <see cref="IWorkOwnership"/> and <see cref="ILeaseGate"/> of the pipeline. The host runs
+    /// replaces the single-node <see cref="IWorkOwnership"/> and <see cref="ILeaseGate"/> of the pipeline, and makes the API
+    /// read-only while the node is isolated (<see cref="IApiWriteGate"/>). The host runs
     /// <see cref="IClusterLifecycle"/> after the event log streams exist and stops it after the workers drained; the cluster uses
     /// the event log servers on a connection of its own (<see cref="IEventLogConnectionOptions"/>). Without <c>Cluster:Enabled</c> nothing is added: the node
     /// owns everything (M1).
@@ -100,6 +102,7 @@ public static class ClusterModule
         services.AddSingleton<IClusterLifecycle>(sp => sp.GetRequiredService<ClusterRuntime>());
         services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);
         services.AddSingleton(sp => new ClusterHealthCheck(sp.GetRequiredService<MembershipService>()));
+        services.AddSingleton<IApiWriteGate>(sp => new ClusterWriteGate(sp.GetRequiredService<MembershipService>()));
         return services;
     }
 

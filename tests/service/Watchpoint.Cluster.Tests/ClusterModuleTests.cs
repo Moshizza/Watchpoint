@@ -1,6 +1,9 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal.Kv;
 using Watchpoint.Cluster.Internal.Ownership;
@@ -23,13 +26,18 @@ public sealed class ClusterModuleTests(NatsFixture nats)
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public void CLU_U_035_Without_Cluster_Enabled_the_node_keeps_single_node_ownership()
+    public async Task CLU_U_035_Without_Cluster_Enabled_the_node_keeps_single_node_ownership()
     {
-        using var sp = Build(Configuration(), "nats://127.0.0.1:1");
+        await using var sp = Build(Configuration(), "nats://127.0.0.1:1");
 
         sp.GetService<IClusterLifecycle>().ShouldBeNull();
         sp.GetRequiredService<IWorkOwnership>().ShouldBeOfType<SingleNodeWorkOwnership>();
         sp.GetRequiredService<ILeaseGate>().ShouldBeOfType<AlwaysHeldLeaseGate>();
+        sp.GetServices<IApiWriteGate>().ShouldBeEmpty();
+        var cluster = await InvokeAsync(sp, ClusterEndpoints.GetCluster);
+        cluster.GetProperty("enabled").GetBoolean().ShouldBeFalse();
+        cluster.GetProperty("hasQuorum").GetBoolean().ShouldBeTrue();
+        (await InvokeAsync(sp, c => ClusterEndpoints.ListLeases(c, null))).GetProperty("items").GetArrayLength().ShouldBe(0);
     }
 
     [Fact]
@@ -62,11 +70,33 @@ public sealed class ClusterModuleTests(NatsFixture nats)
         membership.HasQuorum.ShouldBeTrue();
         membership.Members.ShouldHaveSingleItem().State.ShouldBe(NodeState.Active);
         ownership.PartitionFence(0).ShouldNotBeNull();
+        sp.GetRequiredService<IApiWriteGate>().Refusal.ShouldBeNull();
+        var overview = await InvokeAsync(sp, ClusterEndpoints.GetCluster);
+        overview.GetProperty("enabled").GetBoolean().ShouldBeTrue();
+        overview.GetProperty("state").GetString().ShouldBe("active");
+        overview.GetProperty("members").GetArrayLength().ShouldBe(1);
+        var mine = overview.GetProperty("leases").GetProperty("byNode").EnumerateArray().ShouldHaveSingleItem();
+        mine.GetProperty("node").GetGuid().ShouldBe(membership.Self.Value);
+        mine.GetProperty("partitions").GetInt32().ShouldBe(Partitioning.PartitionCount);
+        var leases = await InvokeAsync(sp, c => ClusterEndpoints.ListLeases(c, "partition.1"));
+        leases.GetProperty("items").EnumerateArray().Select(l => l.GetProperty("key").GetString())
+            .ShouldBe(["partition.1", .. Enumerable.Range(10, 10).Select(p => "partition." + p)]);
 
         await cluster.StopAsync(Ct);
         Enumerable.Range(0, Partitioning.PartitionCount).Any(ownership.OwnsPartition).ShouldBeFalse();
-        var leases = await JetStreamClusterKv.OpenAsync(nats.Connection, prefix + "leases", replicas: 1, Ct);
-        (await leases.GetAsync(LeaseKey.Partition(0).Value, Ct))!.Deleted.ShouldBeTrue("released, not left to expire");
+        var bucket = await JetStreamClusterKv.OpenAsync(nats.Connection, prefix + "leases", replicas: 1, Ct);
+        (await bucket.GetAsync(LeaseKey.Partition(0).Value, Ct))!.Deleted.ShouldBeTrue("released, not left to expire");
+    }
+
+    private static async Task<JsonElement> InvokeAsync(IServiceProvider services, Func<HttpContext, IResult> handler)
+    {
+        var context = new DefaultHttpContext { RequestServices = services };
+        context.Response.Body = new MemoryStream();
+        await handler(context).ExecuteAsync(context);
+        context.Response.StatusCode.ShouldBe(StatusCodes.Status200OK);
+        context.Response.Body.Position = 0;
+        using var document = await JsonDocument.ParseAsync(context.Response.Body);
+        return document.RootElement.Clone();
     }
 
     private static IConfiguration Configuration(params (string Key, string Value)[] values) =>

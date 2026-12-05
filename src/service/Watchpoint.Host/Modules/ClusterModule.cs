@@ -47,6 +47,9 @@ public sealed class ClusterModule : IWatchpointModule
         services.AddShutdownTask<ClusterShutdownTask>();
     }
 
+    /// <inheritdoc />
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapClusterEndpoints();
+
     /// <summary>A node whose registry site differs from <c>Site:Id</c> does not join (REG §4 R1, CLU-U-081).</summary>
     private static Func<IServiceProvider, string?> SiteMismatch(Guid siteId) => sp =>
     {
