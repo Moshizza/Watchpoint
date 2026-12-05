@@ -69,6 +69,19 @@ public enum ClientKind
     Api,
 }
 
+/// <summary>
+/// Which UI a session is signed into (spec MNT §5.1, §5.2). Only <see cref="ClientKind.Desktop"/> can be either; Web,
+/// Mobile and Api are always <see cref="Operation"/> regardless of what is declared (see <see cref="ClientContext.EffectiveSide"/>).
+/// </summary>
+public enum SessionSide
+{
+    /// <summary>The supervision/operation UI; closed to non-exempt users during a site-wide maintenance period.</summary>
+    Operation,
+
+    /// <summary>The configuration UI (desktop only); never closed by maintenance mode.</summary>
+    Configuration,
+}
+
 /// <summary>MFA enforcement policy for a user account (spec IDN §4).</summary>
 public enum MfaPolicy
 {
