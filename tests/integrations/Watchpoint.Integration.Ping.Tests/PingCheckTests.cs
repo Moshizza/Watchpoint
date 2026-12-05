@@ -171,7 +171,10 @@ public sealed class PingCheckTests
             },
             checks: (context, check, echo) => new PingCheckSet
             {
-                Icmp = check, Tcp = check, Echo = echo, Resolver = echo,
+                Icmp = check,
+                Tcp = check,
+                Echo = echo,
+                Resolver = echo,
                 Http = new HttpCheck(http, context.Secrets, new FixedProbe(null), context.FakeTime),
             },
             secrets: new Dictionary<string, string> { [HttpCheck.SecretField] = secret });
