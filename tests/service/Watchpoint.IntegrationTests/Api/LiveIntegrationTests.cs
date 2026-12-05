@@ -174,11 +174,14 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
             }
             catch (Watchpoint.Testing.TestAssertionException ex)
             {
-                // Diagnostic only (temporary): find out whether the cascade ever reached a device at all.
+                // Diagnostic only (temporary): the last round found the device layer did move (serverUnavailable,
+                // overall both correct); find out whether that ever reached this client at all.
                 var door = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
                 var doorState = await admin.GetStringAsync($"api/v1/devices/{door}/state", Ct);
                 var connectionState = await admin.GetStringAsync($"api/v1/connections/{connection}", Ct);
-                throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} Connection: {connectionState} Door {door}: {doorState}");
+                throw new Watchpoint.Testing.TestAssertionException(
+                    $"{ex.Message} Client: deltas={client.Deltas<AggregateItem>("agg").Count} resyncs={client.Resyncs.Count} closings={client.Closings.Count} closed={client.Closed.IsCompleted}. "
+                    + $"Connection: {connectionState} Door {door}: {doorState}");
             }
 
             deltas.ShouldAllBe(d => d.Item.ScopeId == Guid.Parse(root));
