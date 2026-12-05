@@ -115,6 +115,7 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
         _owned.Add(history);
         var door = history.AddDevice(3, name: "Main door");
         await history.StartServiceAsync(ct: Ct);
+        await history.Store.EnsureSchemaAsync(Now(), Ct);
 
         var sources = new Dictionary<DeviceId, ResolvedSource>
         {
@@ -259,7 +260,7 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
             await rig.Pipeline.Writer.AppendAsync(records, Ct);
         }
 
-        var items = await WaitForAsync(rig, Window(start) with { Descending = true }, list => list.Count >= 10_000);
+        var items = await WaitForAsync(rig, Window(start) with { Descending = true, Kinds = ["doorPosition.forced"] }, list => list.Count >= 10_000);
 
         items.Count.ShouldBe(10_000);
         items.Select(e => e.Id).Distinct().Count().ShouldBe(10_000);
