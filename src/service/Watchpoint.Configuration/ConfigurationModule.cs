@@ -66,6 +66,8 @@ public static class ConfigurationModule
         services.TryAddSingleton<IConfigPublishedSink, LogConfigPublishedSink>();
         services.AddSingleton<IConfigApplier, RegistryConfigApplier>();
         services.AddSingleton<RegistryConfigSource>();
+        services.AddSingleton<Watchpoint.Registry.Contracts.IRegistryQuickEditRouter>(sp => new RegistryQuickEditRouter(
+            sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<IQuickEdit>()));
         services.TryAddSingleton(sp => new PublishOrchestrator(
             sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(),
             sp.GetServices<IConfigApplier>(), sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(),
