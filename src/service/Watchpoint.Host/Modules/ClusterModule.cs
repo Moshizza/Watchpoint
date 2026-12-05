@@ -1,0 +1,94 @@
+using System.Reflection;
+using Watchpoint.Cluster;
+using Watchpoint.Cluster.Contracts;
+using Watchpoint.Hosting;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Registry.Contracts;
+
+namespace Watchpoint.Host.Modules;
+
+/// <summary>
+/// Cluster module (spec CLU §3, HST §5.2): with <c>Cluster:Enabled</c>, membership, leases and the ownership of partitions,
+/// connections and singletons. Started in <c>Infrastructure</c> (order 30, after the event log streams), stopped there at
+/// shutdown, after the workers drained, so that the leases are handed over at once. Without it the node owns everything.
+/// </summary>
+public sealed class ClusterModule : IWatchpointModule
+{
+    /// <inheritdoc />
+    public string Name => "Cluster";
+
+    /// <inheritdoc />
+    /// <exception cref="InvalidSettingsException">A <c>Cluster</c> setting is out of range (exit code 78).</exception>
+    public void ConfigureServices(IServiceCollection services, ModuleContext context)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(context);
+        var node = context.Node;
+        var roles = node.Node.Roles.Select(r => Enum.TryParse<NodeRole>(r, ignoreCase: true, out var role) ? role : (NodeRole?)null)
+            .OfType<NodeRole>().ToHashSet();
+        var endpoints = node.Http.Urls.Append(node.Nats.Url)
+            .Select(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) ? uri : null).OfType<Uri>().ToList();
+        var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0";
+        var options = new ClusterNodeOptions(NodeId.From(node.Node.Id), node.Node.Name, roles, version, endpoints, node.Site.Id);
+        try
+        {
+            services.AddWatchpointCluster(context.Configuration, options, SiteMismatch(node.Site.Id));
+            if (!ClusterSettings.Bind(context.Configuration).Enabled)
+            {
+                return;
+            }
+        }
+        catch (InvalidOperationException ex)
+        {
+            throw new InvalidSettingsException(Name, ex.Message);
+        }
+
+        services.AddStartupTask<ClusterStartupTask>();
+        services.AddShutdownTask<ClusterShutdownTask>();
+    }
+
+    /// <summary>A node whose registry site differs from <c>Site:Id</c> does not join (REG §4 R1, CLU-U-081).</summary>
+    private static Func<IServiceProvider, string?> SiteMismatch(Guid siteId) => sp =>
+    {
+        try
+        {
+            return sp.GetService<IRegistryReader>() is { } reader && reader.Site.Id.Value != siteId ? "siteId" : null;
+        }
+        catch (InvalidOperationException)
+        {
+            // The registry is not loaded yet: wait for it before joining.
+            return "registry";
+        }
+    };
+}
+
+/// <summary>Phase <c>Infrastructure</c>, order 30: opens the cluster buckets and starts the cluster loops (CLU §4–§6).</summary>
+/// <param name="cluster">The cluster lifecycle.</param>
+public sealed class ClusterStartupTask(IClusterLifecycle cluster) : IStartupTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Infrastructure;
+
+    /// <inheritdoc />
+    public int Order => 30;
+
+    /// <inheritdoc />
+    public string Name => "Cluster";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) => cluster.StartAsync(ct);
+}
+
+/// <summary>Phase <c>Infrastructure</c> at shutdown: releases the leases and leaves the cluster (CLU §10).</summary>
+/// <param name="cluster">The cluster lifecycle.</param>
+public sealed class ClusterShutdownTask(IClusterLifecycle cluster) : IShutdownTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Infrastructure;
+
+    /// <inheritdoc />
+    public string Name => "ClusterLeave";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) => cluster.StopAsync(ct);
+}

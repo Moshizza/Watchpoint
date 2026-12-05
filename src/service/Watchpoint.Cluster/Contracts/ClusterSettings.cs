@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Configuration;
+
 namespace Watchpoint.Cluster.Contracts;
 
 /// <summary>Settings of the cluster module (spec CLU §12, section <c>Cluster</c>).</summary>
@@ -44,4 +46,40 @@ public sealed record ClusterSettings
 
     /// <summary>Gets the local deadline of a lease: last successful renewal + TTL − clock skew (spec CLU §5).</summary>
     public TimeSpan LocalValidity => LeaseTtl - MaxClockSkew;
+
+    /// <summary>Reads the <c>Cluster</c> section and checks the timings (spec CLU §5, ADR-001).</summary>
+    /// <param name="configuration">The configuration root.</param>
+    /// <returns>The settings.</returns>
+    /// <exception cref="InvalidOperationException">A setting is out of range.</exception>
+    public static ClusterSettings Bind(IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        var settings = configuration.GetSection(SectionName).Get<ClusterSettings>() ?? new ClusterSettings();
+        settings.Validate();
+        return settings;
+    }
+
+    /// <summary>Checks the timings: a lease outlives several renewals and the clock skew allowance.</summary>
+    /// <exception cref="InvalidOperationException">A setting is out of range.</exception>
+    public void Validate()
+    {
+        static void Require(bool condition, string message)
+        {
+            if (!condition)
+            {
+                throw new InvalidOperationException(message);
+            }
+        }
+
+        Require(RenewInterval > TimeSpan.Zero && HeartbeatInterval > TimeSpan.Zero, "Cluster:RenewInterval and Cluster:HeartbeatInterval must be positive.");
+        Require(MaxClockSkew >= TimeSpan.Zero, "Cluster:MaxClockSkew must not be negative.");
+        Require(LeaseTtl >= (RenewInterval * 3) + MaxClockSkew, "Cluster:LeaseTtl must be at least 3 × RenewInterval + MaxClockSkew.");
+        Require(QuorumLossTimeout > RenewInterval && QuorumLossTimeout < LocalValidity,
+            "Cluster:QuorumLossTimeout must be longer than RenewInterval and shorter than LeaseTtl − MaxClockSkew.");
+        Require(UnreachableAfter > HeartbeatInterval, "Cluster:UnreachableAfter must be longer than HeartbeatInterval.");
+        Require(Replicas is 1 or 3 or 5, "Cluster:Replicas must be 1, 3 or 5.");
+        Require(RenewalConcurrency > 0, "Cluster:RenewalConcurrency must be positive.");
+        Require(SettleDelay >= TimeSpan.Zero && TakeoverGrace >= TimeSpan.Zero, "Cluster:SettleDelay and Cluster:TakeoverGrace must not be negative.");
+        Require(!string.IsNullOrWhiteSpace(BucketPrefix), "Cluster:BucketPrefix must not be empty.");
+    }
 }

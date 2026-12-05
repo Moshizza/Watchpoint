@@ -95,8 +95,12 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         }
     }
 
+    /// <summary>Raised when a partition writer was fenced out (metric <c>watchpoint.cluster.fence.rejections</c>).</summary>
+    public event Action? FencedOut;
+
     public void ReportFencedOut(int partition)
     {
+        FencedOut?.Invoke();
         if (_renewer.Find(LeaseKey.Partition(partition)) is { } handle)
         {
             ClusterLog.StaleToken(_logger, handle.Token.Value, handle.Key.Value);

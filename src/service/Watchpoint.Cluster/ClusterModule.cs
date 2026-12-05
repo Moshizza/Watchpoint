@@ -1,0 +1,136 @@
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging;
+using Watchpoint.Cluster.Contracts;
+using Watchpoint.Cluster.Internal;
+using Watchpoint.Cluster.Internal.Leases;
+using Watchpoint.Cluster.Internal.Membership;
+using Watchpoint.Cluster.Internal.Ownership;
+using Watchpoint.Kernel.Cluster;
+using Watchpoint.Kernel.Time;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Pipeline.Internal;
+using Watchpoint.Pipeline.Internal.Nats;
+
+namespace Watchpoint.Cluster;
+
+/// <summary>Registration of the cluster module (spec CLU §3).</summary>
+public static class ClusterModule
+{
+    /// <summary>The name of the readiness health check (degraded while isolated).</summary>
+    public const string HealthCheckName = "cluster";
+
+    /// <summary>
+    /// Adds the cluster when <c>Cluster:Enabled</c> is set: membership (<c>wp_members</c>), the quorum monitor, the lease manager
+    /// (<c>wp_leases</c>), join tokens (<c>wp_join_tokens</c>) and the ownership of partitions, connections and singletons, which
+    /// replaces the single-node <see cref="IWorkOwnership"/> and <see cref="ILeaseGate"/> of the pipeline. The host runs
+    /// <see cref="IClusterLifecycle"/> after the event log streams exist and stops it after the workers drained; the cluster uses
+    /// the <see cref="EventLogEndpoint"/> on a connection of its own. Without <c>Cluster:Enabled</c> nothing is added: the node
+    /// owns everything (M1).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="configuration">The configuration root.</param>
+    /// <param name="node">The node.</param>
+    /// <param name="joinBlocked">
+    /// Tells why the node must not join (e.g. <c>siteId</c> while the registry's site differs from <c>Site:Id</c>, CLU-U-081),
+    /// or <see langword="null"/>.
+    /// </param>
+    /// <returns><paramref name="services"/>.</returns>
+    /// <exception cref="InvalidOperationException">A <c>Cluster</c> setting is out of range.</exception>
+    public static IServiceCollection AddWatchpointCluster(
+        this IServiceCollection services, IConfiguration configuration, ClusterNodeOptions node, Func<IServiceProvider, string?>? joinBlocked = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(node);
+        var settings = ClusterSettings.Bind(configuration);
+        services.AddSingleton(settings);
+        if (!settings.Enabled)
+        {
+            return services;
+        }
+
+        services.AddLogging();
+        services.AddMetrics();
+        services.TryAddSingleton(TimeProvider.System);
+        services.AddSingleton(ClusterBuckets.For(settings));
+        services.AddSingleton(new ClusterNodeIdentity(
+            node.Id, node.Name, node.Roles, node.Version, node.Endpoints, Environment.OSVersion.Platform.ToString().ToLowerInvariant(), node.SiteId));
+        services.AddSingleton(sp => new QuorumMonitor(settings, Time(sp), Logger<QuorumMonitor>(sp)));
+        services.AddSingleton(sp =>
+        {
+            var leases = new JetStreamLeaseManager(sp.GetRequiredService<ClusterBuckets>().Leases, node.Id, settings, Time(sp), Logger<JetStreamLeaseManager>(sp));
+            var quorum = sp.GetRequiredService<QuorumMonitor>();
+            leases.WriteSucceeded += quorum.ReportSuccess;
+            leases.WriteFailed += quorum.ReportFailure;
+            return leases;
+        });
+        services.AddSingleton<ILeaseManager>(sp => sp.GetRequiredService<JetStreamLeaseManager>());
+        services.AddSingleton(sp => new LeaseRenewer(sp.GetRequiredService<ILeaseManager>(), settings, Time(sp), Logger<LeaseRenewer>(sp)));
+        services.AddSingleton(sp =>
+        {
+            var renewer = sp.GetRequiredService<LeaseRenewer>();
+            var blocked = joinBlocked is null ? null : (Func<string?>)(() => joinBlocked(sp));
+            return new MembershipService(
+                sp.GetRequiredService<ClusterBuckets>().Members, sp.GetRequiredService<ClusterNodeIdentity>(), settings, sp.GetRequiredService<QuorumMonitor>(),
+                Time(sp), Logger<MembershipService>(sp), blocked, () => Load(renewer));
+        });
+        services.AddSingleton<IClusterMembership>(sp => sp.GetRequiredService<MembershipService>());
+        services.AddSingleton(sp => new OwnershipService(
+            sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(),
+            sp.GetRequiredService<QuorumMonitor>(), settings, Time(sp), Logger<OwnershipService>(sp)));
+        services.AddSingleton<IOwnership>(sp => sp.GetRequiredService<OwnershipService>());
+        services.Replace(ServiceDescriptor.Singleton<IWorkOwnership>(sp => sp.GetRequiredService<OwnershipService>()));
+        services.Replace(ServiceDescriptor.Singleton<ILeaseGate>(sp => new ClusterLeaseGate(
+            sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(),
+            sp.GetRequiredService<OwnershipService>(), settings, Time(sp))));
+        services.AddSingleton(sp => new JoinService(sp.GetRequiredService<ClusterBuckets>().JoinTokens, Time(sp)));
+        services.AddSingleton(sp => new ClusterMetrics(
+            sp.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>(), sp.GetRequiredService<MembershipService>(), sp.GetRequiredService<QuorumMonitor>(),
+            sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<OwnershipService>()));
+        services.AddSingleton(sp =>
+        {
+            _ = sp.GetRequiredService<ClusterMetrics>();
+            var endpoint = sp.GetRequiredService<EventLogEndpoint>();
+            var pipeline = sp.GetRequiredService<PipelineOptions>();
+            return new ClusterRuntime(
+                () => NatsConnectionProvider.BuildOptions(endpoint, "watchpoint-cluster", pipeline), settings, sp.GetRequiredService<ClusterBuckets>(),
+                sp.GetRequiredService<JetStreamLeaseManager>(), sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<MembershipService>(),
+                sp.GetRequiredService<OwnershipService>(), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
+        });
+        services.AddSingleton<IClusterLifecycle>(sp => sp.GetRequiredService<ClusterRuntime>());
+        services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);
+        services.AddSingleton(sp => new ClusterHealthCheck(sp.GetRequiredService<MembershipService>()));
+        return services;
+    }
+
+    private static TimeProvider Time(IServiceProvider sp) => sp.GetRequiredService<TimeProvider>();
+
+    private static ILogger Logger<T>(IServiceProvider sp) => sp.GetRequiredService<ILogger<T>>();
+
+    private static NodeLoad Load(LeaseRenewer renewer)
+    {
+        int partitions = 0, connections = 0;
+        foreach (var handle in renewer.Held)
+        {
+            if (!handle.IsHeld)
+            {
+                continue;
+            }
+
+            if (handle.Key.TryGetPartition(out _))
+            {
+                partitions++;
+            }
+            else if (handle.Key.TryGetConnection(out _))
+            {
+                connections++;
+            }
+        }
+
+        using var process = System.Diagnostics.Process.GetCurrentProcess();
+        return new NodeLoad(0, process.WorkingSet64, partitions, connections, 0, 0);
+    }
+}

@@ -24,6 +24,13 @@ public sealed class NatsFixture : IAsyncLifetime
         return await JetStreamClusterKv.OpenAsync(Connection, "t_" + Guid.NewGuid().ToString("N")[..16], replicas: 1, ct);
     }
 
+    /// <summary>Returns the client URL of the server, starting it on first use.</summary>
+    internal async Task<string> UrlAsync(CancellationToken ct)
+    {
+        await EnsureStartedAsync(ct);
+        return Server.Urls;
+    }
+
     public ValueTask InitializeAsync() => ValueTask.CompletedTask;
 
     public async ValueTask DisposeAsync()
