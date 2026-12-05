@@ -92,7 +92,9 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
         var connection = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections", ct))!["items"]![0]!;
         string id = connection["id"]!.GetValue<string>();
         using var get = await admin.GetAsync($"api/v1/connections/{id}", ct);
-        var settings = (JsonObject)JsonNode.Parse(await get.Content.ReadAsStringAsync(ct))!["settings"]!;
+        var current = JsonNode.Parse(await get.Content.ReadAsStringAsync(ct))!;
+        var settings = (JsonObject)current["settings"]!;
+        long version = current["version"]!.GetValue<long>();
         foreach (var (key, value) in changes)
         {
             settings[key] = JsonValue.Create(value);
@@ -102,12 +104,18 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
         {
             Content = JsonContent.Create(new { settings }),
         };
-        patch.Headers.TryAddWithoutValidation("If-Match", get.Headers.ETag!.Tag);
+        patch.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
         using var patched = await admin.SendAsync(patch, ct);
         if (!patched.IsSuccessStatusCode)
         {
             throw new InvalidOperationException($"PATCH {id} settings failed ({(int)patched.StatusCode}): {await patched.Content.ReadAsStringAsync(ct)}");
         }
+
+        // A settings change restarts the connector (Connection.NeedsRestart); wait for it to reconnect so the
+        // first test doesn't race a connector that's mid-restart.
+        await PollAsync(async () =>
+            JsonNode.Parse(await admin.GetStringAsync($"api/v1/connections/{id}", ct))!["status"]!["state"]!.GetValue<string>() == "connected",
+            TestTimeouts.Container * 3, "the simulator reconnected after the settings change", ct);
     }
 
     /// <summary>
