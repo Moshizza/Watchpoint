@@ -600,7 +600,21 @@ internal struct Evaluator
                 return new EvalResult(WpValue.Decimal(rounded), null);
 
             default:
-                return new EvalResult(WpValue.Null, ExpressionErrors.EvalError);
+                var values = new List<WpValue>(args.Count);
+                foreach (var arg in args)
+                {
+                    var evaluated = Eval(arg);
+                    if (evaluated.ErrorCode is not null)
+                    {
+                        return evaluated;
+                    }
+
+                    values.Add(evaluated.Value);
+                }
+
+                return _context.TryCallFunction(name, values, out var called)
+                    ? new EvalResult(called, null)
+                    : new EvalResult(WpValue.Null, ExpressionErrors.EvalError);
         }
     }
 

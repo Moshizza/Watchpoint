@@ -29,6 +29,12 @@ public sealed class ExpressionEnvironment
     /// <summary>Gets or sets the set of known calendar keys (from scheduling) to validate against.</summary>
     public IReadOnlySet<string> KnownCalendars { get; init; }
 
+    /// <summary>
+    /// Gets the functions this environment adds to the standard ones (spec ALM §6: <c>linkedState</c>), by name. A call is checked
+    /// against the declared argument count and typed as the declared result; it is evaluated by <see cref="IEvaluationContext.TryCallFunction"/>.
+    /// </summary>
+    public IReadOnlyDictionary<string, ExprFunction> Functions { get; init; } = new Dictionary<string, ExprFunction>(StringComparer.Ordinal);
+
     /// <summary>Creates an environment for an alarm rule evaluated against a device of one or more device types.</summary>
     /// <param name="deviceTypes">The device types in scope.</param>
     /// <param name="knownCalendars">Known calendar keys.</param>
