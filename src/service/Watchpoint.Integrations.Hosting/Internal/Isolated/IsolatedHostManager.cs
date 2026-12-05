@@ -19,7 +19,9 @@ internal sealed record HostLinkEndpoint(string Address)
     /// <summary>The default endpoint of this node process.</summary>
     public static HostLinkEndpoint Default(HostingOptions options) => new(options.Endpoint.Length > 0
         ? options.Endpoint
-        : OperatingSystem.IsWindows() ? $"watchpoint-hostlink-{Environment.ProcessId}" : Path.Combine(Path.GetTempPath(), $"wp-hostlink-{Environment.ProcessId}.sock"));
+        : OperatingSystem.IsWindows() ? $"watchpoint-hostlink-{Environment.ProcessId}-{Suffix()}" : Path.Combine(Path.GetTempPath(), $"wp-hostlink-{Environment.ProcessId}-{Suffix()}.sock"));
+
+    private static string Suffix() => Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(4));
 }
 
 /// <summary>

@@ -36,10 +36,35 @@
           "Microsoft.Bcl.Memory": "9.0.14"
         }
       },
+      "Grpc.AspNetCore.Server": {
+        "type": "Transitive",
+        "resolved": "2.85.0",
+        "contentHash": "0ECGrMKizFFYCqgHP7SMcOmC0z3eCIRekExrgp9rPj6Lner+0ZyCTjiArJ6h5vfBV7W13D1ypPY2uwyTkBbnMg==",
+        "dependencies": {
+          "Grpc.Net.Common": "2.85.0"
+        }
+      },
+      "Grpc.AspNetCore.Server.ClientFactory": {
+        "type": "Transitive",
+        "resolved": "2.85.0",
+        "contentHash": "9rVCh9l2JiGbAfdTHL4unLisUPLtpKpx13M8QgPqarAPWVYlF98my4v5TGnOnFnuSoUvHkq/ObD1sgwKsD4Kkg==",
+        "dependencies": {
+          "Grpc.AspNetCore.Server": "2.85.0",
+          "Grpc.Net.ClientFactory": "2.85.0"
+        }
+      },
       "Grpc.Core.Api": {
         "type": "Transitive",
         "resolved": "2.85.0",
         "contentHash": "cpYu/nw/QhwHcRZMJbYD8lEllKrdwYMiDS4U3oH61nhYPUMNkcCcef4ulv11svHvTBThYV+ju332N9bCrfe7cQ=="
+      },
+      "Grpc.Net.ClientFactory": {
+        "type": "Transitive",
+        "resolved": "2.85.0",
+        "contentHash": "JN5nbheButtbUO5kJ/h/JfOnSp5O6/Zf75n019BwC7e1oXfxPPwVolrr98SP4AGYwVDlrR0yn+X/Is2zwAeIzw==",
+        "dependencies": {
+          "Grpc.Net.Client": "2.85.0"
+        }
       },
       "Grpc.Net.Common": {
         "type": "Transitive",
@@ -405,7 +430,9 @@
           "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Hosting": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.IntegrationHost": "[1.0.0, )",
           "Watchpoint.Integrations": "[1.0.0, )",
+          "Watchpoint.Integrations.Hosting": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Pipeline": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
@@ -449,6 +476,15 @@
           "Watchpoint.Integration.Abstractions": "[1.0.0, )"
         }
       },
+      "watchpoint.integrationhost": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Integration.Abstractions": "[1.0.0, )",
+          "Watchpoint.Integration.Sdk": "[1.0.0, )",
+          "Watchpoint.Integrations.Loading": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )"
+        }
+      },
       "watchpoint.integrations": {
         "type": "Project",
         "dependencies": {
@@ -457,6 +493,7 @@
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Integration.Abstractions": "[1.0.0, )",
           "Watchpoint.Integration.Sdk": "[1.0.0, )",
+          "Watchpoint.Integrations.Hosting": "[1.0.0, )",
           "Watchpoint.Integrations.Loading": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
@@ -465,6 +502,15 @@
           "Watchpoint.Registry": "[1.0.0, )",
           "Watchpoint.Secrets": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
+        }
+      },
+      "watchpoint.integrations.hosting": {
+        "type": "Project",
+        "dependencies": {
+          "Grpc.AspNetCore": "[2.85.0, )",
+          "Watchpoint.Integration.Abstractions": "[1.0.0, )",
+          "Watchpoint.Integrations.Loading": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
       "watchpoint.integrations.loading": {
@@ -634,6 +680,17 @@
         "resolved": "3.36.2",
         "contentHash": "Ci1q1iJg74qAE5riTA2FbMS0wPbpruPQI/JQ9DrAsRo2VsSxgt1e/pmxGxgrci+pXJEgrSYg2vPl8rrStZkclQ=="
       },
+      "Grpc.AspNetCore": {
+        "type": "CentralTransitive",
+        "requested": "[2.85.0, )",
+        "resolved": "2.85.0",
+        "contentHash": "i+PHjG3+aYOVvGLWen0bUGzBaTbfwKtD6ri9DpHZHTOj/0QvK7UmN1q8MF2yZmV67gUHDfq2jIb4KgJBXzVaFw==",
+        "dependencies": {
+          "Google.Protobuf": "3.36.2",
+          "Grpc.AspNetCore.Server.ClientFactory": "2.85.0",
+          "Grpc.Tools": "2.85.0"
+        }
+      },
       "Grpc.Net.Client": {
         "type": "CentralTransitive",
         "requested": "[2.85.0, )",
@@ -642,6 +699,12 @@
         "dependencies": {
           "Grpc.Net.Common": "2.85.0"
         }
+      },
+      "Grpc.Tools": {
+        "type": "CentralTransitive",
+        "requested": "[2.85.0, )",
+        "resolved": "2.85.0",
+        "contentHash": "JpACpJuD56v9MBlgJEakwBLbbDifYwE3fpktbsKMPOI3yvs/VFFQVGnmWatu6mgZSNo7gzFe+TDmda9SOKg+NQ=="
       },
       "JsonSchema.Net": {
         "type": "CentralTransitive",

@@ -13,6 +13,9 @@
     <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
     <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations/Watchpoint.Integrations.csproj" />
+    <ProjectReference Include="../Watchpoint.Integrations.Hosting/Watchpoint.Integrations.Hosting.csproj" />
+    <!-- The isolated integration host program, deployed next to the node (IHO §3). -->
+    <ProjectReference Include="../Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj" />
     <ProjectReference Include="../Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
     <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />

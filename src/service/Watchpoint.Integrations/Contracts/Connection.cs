@@ -122,8 +122,11 @@ public sealed record NewConnection(LocalizedName Name, PackageId PackageId, SemV
     string ServerType, JsonElement Settings, IReadOnlyDictionary<string, string> SecretValues,
     LocationId LocationId, bool AutoImport, bool StartNow)
 {
-    /// <summary>Gets where the connector runs (M1: in-process only).</summary>
-    public HostMode HostMode { get; init; } = HostMode.InProcess;
+    /// <summary>
+    /// Gets where the connector runs; <see langword="null"/>: the package's default (IHO §4: isolated for packages that recommend
+    /// or require isolation and for development-signed packages, when isolated hosts are available; else in-process).
+    /// </summary>
+    public HostMode? HostMode { get; init; }
 }
 
 /// <summary>A change to a connection; <see langword="null"/> members are kept.</summary>

@@ -11,7 +11,7 @@ public sealed record HostingOptions
 
     /// <summary>
     /// Gets the host link endpoint: a Unix domain socket path (Linux, macOS) or a pipe name (Windows). Empty: a
-    /// per-process name in the temporary folder (<c>wp-hostlink-&lt;pid&gt;.sock</c>) or <c>watchpoint-hostlink-&lt;pid&gt;</c>.
+    /// per-process name in the temporary folder (<c>wp-hostlink-&lt;pid&gt;-&lt;random&gt;.sock</c>) or <c>watchpoint-hostlink-&lt;pid&gt;-&lt;random&gt;</c>.
     /// </summary>
     public string Endpoint { get; init; } = string.Empty;
 
