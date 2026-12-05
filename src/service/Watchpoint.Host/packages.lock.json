@@ -479,6 +479,21 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "watchpoint.events": {
+        "type": "Project",
+        "dependencies": {
+          "ClosedXML": "[0.105.1, )",
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.History": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Model.Documents": "[1.0.0, )",
+          "Watchpoint.Pipeline": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.State": "[1.0.0, )"
+        }
+      },
       "watchpoint.history": {
         "type": "Project",
         "dependencies": {

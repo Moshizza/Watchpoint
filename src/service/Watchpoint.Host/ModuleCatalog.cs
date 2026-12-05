@@ -22,6 +22,7 @@ public static class ModuleCatalog
         new StateModule(),
         new HistoryModule(),
         new AuditModule(),
+        new EventsModule(),
         new IdentityModule(),
         new IntegrationRuntimeModule(),
         new CommandsModule(),
