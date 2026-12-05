@@ -533,5 +533,14 @@
     "live": {
       "resume_expired": "لا يمكن استئناف بث الأحداث: يبدأ السجل عند التسلسل {firstAvailable}."
     }
+  },
+  "maintenance": {
+    "active": "الصيانة نشطة (بدأها {startedBy}، حتى {expectedEnd}): {reason}",
+    "already_active": "توجد فترة صيانة نشطة بالفعل على هذا النطاق.",
+    "expected_end_invalid": "يجب أن تكون نهاية الصيانة المتوقعة بين 5 دقائق و30 يومًا من الآن.",
+    "reason_required": "السبب مطلوب ويجب أن يتكون من 5 أحرف على الأقل.",
+    "confirmation_required": "يجب تأكيد الأثر قبل بدء الصيانة.",
+    "not_found": "تعذر العثور على فترة الصيانة {id}.",
+    "already_ended": "انتهت فترة الصيانة هذه بالفعل."
   }
 }

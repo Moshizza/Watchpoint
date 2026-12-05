@@ -533,5 +533,14 @@
     "live": {
       "resume_expired": "The event feed cannot resume: the log starts at sequence {firstAvailable}."
     }
+  },
+  "maintenance": {
+    "active": "Maintenance is active (started by {startedBy}, until {expectedEnd}): {reason}",
+    "already_active": "A maintenance period is already active over this scope.",
+    "expected_end_invalid": "The expected end must be between 5 minutes and 30 days from now.",
+    "reason_required": "A reason of at least 5 characters is required.",
+    "confirmation_required": "The impact must be confirmed before starting maintenance.",
+    "not_found": "Maintenance period {id} was not found.",
+    "already_ended": "This maintenance period has already ended."
   }
 }
