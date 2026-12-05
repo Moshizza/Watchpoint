@@ -170,8 +170,12 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     /// <summary>Raises a gain for a singleton acquired by the lease gate.</summary>
     internal void SingletonGained(LeaseHandle handle) => Raise(handle.Key, gained: true, handle.Token);
 
+    /// <summary>
+    /// The nodes that may own work of a role: active, or joining (a joining node is active after its next heartbeat; counting
+    /// it keeps the others from taking the leases it is preferred for while it starts).
+    /// </summary>
     private static List<NodeId> Eligible(IReadOnlyList<NodeInfo> members, NodeRole role) =>
-        [.. members.Where(m => m.CanWork(role)).Select(m => m.Id)];
+        [.. members.Where(m => m.State is NodeState.Active or NodeState.Joining && m.Roles.Contains(role)).Select(m => m.Id)];
 
     private async Task ConsiderAsync(LeaseKey key, List<NodeId> candidates, CancellationToken ct)
     {
