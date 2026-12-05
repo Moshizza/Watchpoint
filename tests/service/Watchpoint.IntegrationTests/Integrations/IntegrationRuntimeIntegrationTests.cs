@@ -17,6 +17,7 @@ using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Packages;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.IntegrationTests.Testing;
 using Watchpoint.Kernel.Ids;
@@ -209,7 +210,7 @@ public sealed class IntegrationRuntimeIntegrationTests(PostgresContainerFixture 
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference CreateAndRelease(Node node, string packageDir, string connectorClass, Action<object> use)
     {
-        using var lease = node.Pool.Acquire(_simulator, new SemVersion(1, 0, 0), packageDir, ConnectorCodeChecker.SplitClass(connectorClass).Assembly);
+        using var lease = node.Pool.Acquire(_simulator, new SemVersion(1, 0, 0), packageDir, ConnectorClass.Split(connectorClass).Assembly);
         use(lease.CreateConnector(connectorClass));
         return new WeakReference(lease.Context);
     }

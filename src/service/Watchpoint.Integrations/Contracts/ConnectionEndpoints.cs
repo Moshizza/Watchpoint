@@ -162,7 +162,7 @@ public static class ConnectionEndpoints
             fields.Add(CommonErrors.RequiredAt("/locationId"));
         }
 
-        var hostMode = HostModeOf(root, fields) ?? HostMode.InProcess;
+        var hostMode = HostModeOf(root, fields);
         if (String(root, "serverType") is not { } serverType)
         {
             fields.Add(CommonErrors.RequiredAt("/serverType"));

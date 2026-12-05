@@ -560,5 +560,24 @@
     "live": {
       "resume_expired": "The event feed cannot resume: the log starts at sequence {firstAvailable}."
     }
+  },
+  "iho": {
+    "host": {
+      "unavailable": "No integration host is available for this connection.",
+      "start_failed": "The integration host could not start."
+    },
+    "protocol": {
+      "version_unsupported": "The integration host speaks no protocol version this node supports ({min} to {max})."
+    },
+    "session": {
+      "refused": "The integration host {host} was refused: unknown host or invalid start token."
+    },
+    "link": {
+      "timeout": "The integration host did not reply in time.",
+      "lost": "The link to the integration host was lost before the reply."
+    },
+    "secret": {
+      "undeclared": "The connector asked for the secret field {field}, which its settings do not declare."
+    }
   }
 }

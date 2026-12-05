@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Connector package loading shared by the node (IRT, in-process connectors) and the isolated/remote integration host
+    (Architecture/specs/IHO-integration-host.md §3): collectible load contexts, shared assemblies, connector creation.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Watchpoint.Integrations.Loading</RootNamespace>
+    <Description>Connector package load contexts, connector-local services and the host link protocol, shared by the node and the integration host.</Description>
+  </PropertyGroup>
+
+  <!-- The host link protocol (IHO §5): messages, client and server stubs, and their conversions to the connector model. -->
+  <ItemGroup>
+    <PackageReference Include="Google.Protobuf" />
+    <PackageReference Include="Grpc.Net.Client" />
+    <PackageReference Include="Grpc.Tools" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="../../../schemas/proto/integration_host.proto" ProtoRoot="../../../schemas/proto" GrpcServices="Both" />
+    <Protobuf Include="../../../schemas/proto/values.proto" ProtoRoot="../../../schemas/proto" GrpcServices="None" CompileOutputs="false" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Watchpoint.Kernel.Protobuf/Watchpoint.Kernel.Protobuf.csproj" />
+    <ProjectReference Include="../../integrations/Watchpoint.Integration.Abstractions/Watchpoint.Integration.Abstractions.csproj" />
+    <ProjectReference Include="../../integrations/Watchpoint.Integration.Sdk/Watchpoint.Integration.Sdk.csproj" />
+  </ItemGroup>
+
+</Project>

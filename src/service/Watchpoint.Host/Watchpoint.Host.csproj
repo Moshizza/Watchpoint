@@ -13,6 +13,9 @@
     <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
     <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations/Watchpoint.Integrations.csproj" />
+    <ProjectReference Include="../Watchpoint.Integrations.Hosting/Watchpoint.Integrations.Hosting.csproj" />
+    <!-- The isolated integration host program, built first and deployed to integration-host/ (IHO §3; IntegrationHost.Deploy.targets). -->
+    <ProjectReference Include="../Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
     <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
@@ -47,5 +50,7 @@
   <ItemGroup>
     <EmbeddedResource Include="../../../schemas/dev-seed.schema.json" LogicalName="schemas/dev-seed.schema.json" />
   </ItemGroup>
+
+  <Import Project="../Watchpoint.IntegrationHost/IntegrationHost.Deploy.targets" />
 
 </Project>

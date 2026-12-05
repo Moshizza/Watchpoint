@@ -560,5 +560,24 @@
     "live": {
       "resume_expired": "Le flux d'événements ne peut pas reprendre : le journal commence à la séquence {firstAvailable}."
     }
+  },
+  "iho": {
+    "host": {
+      "unavailable": "Aucun hôte d'intégration n'est disponible pour cette connexion.",
+      "start_failed": "L'hôte d'intégration n'a pas pu démarrer."
+    },
+    "protocol": {
+      "version_unsupported": "L'hôte d'intégration ne parle aucune version du protocole prise en charge par ce nœud ({min} à {max})."
+    },
+    "session": {
+      "refused": "L'hôte d'intégration {host} a été refusé : hôte inconnu ou jeton de démarrage invalide."
+    },
+    "link": {
+      "timeout": "L'hôte d'intégration n'a pas répondu à temps.",
+      "lost": "La liaison avec l'hôte d'intégration a été perdue avant la réponse."
+    },
+    "secret": {
+      "undeclared": "Le connecteur a demandé le champ secret {field}, que ses paramètres ne déclarent pas."
+    }
   }
 }
