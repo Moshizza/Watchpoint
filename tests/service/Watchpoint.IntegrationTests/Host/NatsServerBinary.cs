@@ -98,7 +98,7 @@ internal static class NatsServerBinary
     /// On Unix the copy is written by a <c>cp</c> child process, never by this process. A descriptor this process
     /// holds open for writing is inherited by every child that another test forks meanwhile, for the instant
     /// before that child's exec; executing the binary while such a child still holds it fails with ETXTBSY
-    /// ("text file busy"), which <see cref="Watchpoint.Host.Nats.NatsProcessSpecFactory.ReadVersionAsync"/>
+    /// ("text file busy"), which <c>NatsProcessSpecFactory.ReadVersionAsync</c> (HST)
     /// reports as version "unknown" (the HST-I-005 flake). The copy's only writer is <c>cp</c>, which has exited
     /// when this method returns.
     /// </remarks>
