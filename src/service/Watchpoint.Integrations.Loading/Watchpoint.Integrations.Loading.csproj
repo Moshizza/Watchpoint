@@ -11,6 +11,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../../integrations/Watchpoint.Integration.Abstractions/Watchpoint.Integration.Abstractions.csproj" />
+    <ProjectReference Include="../../integrations/Watchpoint.Integration.Sdk/Watchpoint.Integration.Sdk.csproj" />
   </ItemGroup>
 
 </Project>

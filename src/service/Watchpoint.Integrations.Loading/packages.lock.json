@@ -9,6 +9,14 @@
           "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
+      "watchpoint.integration.sdk": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.14, )",
+          "Polly.Core": "[8.9.1, )",
+          "Watchpoint.Integration.Abstractions": "[1.0.0, )"
+        }
+      },
       "watchpoint.kernel": {
         "type": "Project",
         "dependencies": {
@@ -36,6 +44,12 @@
         "requested": "[3.3.7, )",
         "resolved": "3.3.7",
         "contentHash": "4Rc3zup1sZqtlcgkWZOsjoVbhm+RkDvxrFDJfIxi7nr32ZgzVW+zCTBr827+KG/4r5owpchUjqx8tO4K2ZtpOw=="
+      },
+      "Polly.Core": {
+        "type": "CentralTransitive",
+        "requested": "[8.9.1, )",
+        "resolved": "8.9.1",
+        "contentHash": "L0vfggkkI2nDAW9lCFYSqX9g/+3TkVXhAq+sh6owBq656X9XW0kE2NG+dPYGNQGeK66HS1rKHRPWMm1bMv91kw=="
       }
     }
   }

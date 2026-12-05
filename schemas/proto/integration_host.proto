@@ -1,0 +1,606 @@
+// Link between the node and an integration host (spec IHO §5). The host is always the gRPC client: isolated hosts
+// connect to the node's local socket/pipe, remote hosts (T4.02) to the node's TLS port with mTLS.
+// Field numbers are frozen: IHO-U-002 compares them with schemas/proto/descriptors/integration_host.pb.
+// Compiled as internal code into Watchpoint.Integrations.Hosting (server) and Watchpoint.IntegrationHost (client).
+syntax = "proto3";
+
+package watchpoint.host.v1;
+
+option csharp_namespace = "Watchpoint.Integrations.HostProtocol";
+
+import "values.proto";
+
+service HostLink {
+  // One per host, multiplexing every connection the host runs.
+  rpc Session(stream HostToNode) returns (stream NodeToHost);
+  // Remote hosts (T4.02): a package by hash, in 1 MiB chunks.
+  rpc FetchPackage(FetchPackageRequest) returns (stream PackageChunk);
+}
+
+// ---------------------------------------------------------------- envelopes
+
+message HostToNode {
+  // Per session, monotonic from 1.
+  uint64 seq = 1;
+  oneof body {
+    Hello hello = 10;
+    Reply reply = 11;
+    ObservationBatch observations = 12;
+    HealthReport health = 13;
+    LogBatch logs = 14;
+    MetricBatch metrics = 15;
+    ContextRequest context = 16;
+    HostStatus status = 17;
+  }
+}
+
+message NodeToHost {
+  uint64 seq = 1;
+  oneof body {
+    Welcome welcome = 10;
+    Request request = 11;
+    ContextReply context_reply = 12;
+    ObservationAck ack = 13;
+    DeviceMapUpdate device_map = 14;
+    InboundCall inbound = 15;
+    Shutdown shutdown = 16;
+  }
+}
+
+// ---------------------------------------------------------------- session
+
+enum HostKind {
+  HOST_KIND_UNSPECIFIED = 0;
+  HOST_KIND_ISOLATED = 1;
+  HOST_KIND_REMOTE = 2;
+}
+
+// First message of the host.
+message Hello {
+  string host_id = 1;
+  // Protocol versions the host speaks (inclusive range).
+  uint32 min_protocol = 2;
+  uint32 max_protocol = 3;
+  HostKind kind = 4;
+  string host_version = 5;
+  string os = 6;
+  string arch = 7;
+  int32 process_id = 8;
+  // Isolated hosts: the one-time token given on the command line. Remote hosts authenticate with their certificate.
+  string session_token = 9;
+  // Reconnecting (§5.4): the token of the previous Welcome and the last node seq received.
+  string resume_token = 10;
+  uint64 last_node_seq = 11;
+}
+
+// The node's answer to Hello. accepted = false: the node closes the stream after it.
+message Welcome {
+  bool accepted = 1;
+  // When refused: iho.protocol.unsupported, iho.session.token_invalid…
+  watchpoint.values.v1.ErrorValue refusal = 2;
+  uint32 protocol = 3;
+  string session_id = 4;
+  string resume_token = 5;
+  bool resumed = 6;
+  sint64 node_time_us = 7;
+  uint64 last_acked_observation = 8;
+  HostLimits limits = 9;
+}
+
+message HostLimits {
+  // Items per observation batch (500).
+  uint32 max_batch_items = 1;
+  // Log events per second per connection (200); the excess is counted.
+  uint32 log_events_per_second = 2;
+  // Seconds between HostStatus messages (10).
+  uint32 status_interval_seconds = 3;
+}
+
+message Shutdown {
+  string reason = 1;
+  // Seconds the host has to stop its connections before it exits.
+  uint32 grace_seconds = 2;
+}
+
+message HostStatus {
+  double cpu_percent = 1;
+  int64 working_set_bytes = 2;
+  int64 managed_bytes = 3;
+  uint32 connections = 4;
+  uint32 threads = 5;
+  uint64 buffered_observations = 6;
+}
+
+// ---------------------------------------------------------------- requests (node → host → reply)
+
+message Request {
+  // Correlation id, unique per session.
+  uint64 id = 1;
+  string connection_id = 2;
+  oneof kind {
+    Initialize initialize = 10;
+    Empty start = 11;
+    Empty stop = 12;
+    Empty dispose = 13;
+    Empty describe = 14;
+    Empty test = 15;
+    Command execute = 16;
+    CommandList execute_batch = 17;
+    Refresh refresh = 18;
+    Empty catch_up = 19;
+    Empty diagnostics = 20;
+    RunDiagnostic run_diagnostic = 21;
+    Empty discover = 22;
+    Lookup lookup = 23;
+    Empty get_time = 24;
+    sint64 set_time_us = 25;
+    // Cancels the request with this id (the reply still comes, usually cancelled).
+    uint64 cancel = 30;
+  }
+}
+
+message Empty {
+}
+
+// Creates the connector instance of a connection and calls InitializeAsync.
+message Initialize {
+  ConnectionInfo info = 1;
+  // Verified copy of the package (isolated hosts read the node's cache; remote hosts their own, T4.02).
+  string package_dir = 2;
+  string package_sha256 = 3;
+  // Assembly::Namespace.Type
+  string connector_class = 4;
+  // Effective settings (schema defaults applied), JSON.
+  string settings_json = 5;
+  // Secret fields the connector may read.
+  repeated string secret_fields = 6;
+  // Manifest permissions (inboundTcp, inboundUdp).
+  repeated string permissions = 7;
+  uint32 max_concurrency = 8;
+  bool allow_insecure_http = 9;
+  bool inbound_tcp = 10;
+  // Protocol trace on until (µs since epoch, 0 = off).
+  sint64 protocol_trace_until_us = 11;
+  // The device map (full); later changes arrive as DeviceMapUpdate.
+  repeated DeviceHandle devices = 12;
+}
+
+message ConnectionInfo {
+  string id = 1;
+  string name = 2;
+  string package_id = 3;
+  string package_version = 4;
+  string server_type = 5;
+  string culture = 6;
+}
+
+message Command {
+  string command_id = 1;
+  DeviceHandle target = 2;
+  string command = 3;
+  watchpoint.values.v1.ValueMap arguments = 4;
+  sint64 deadline_us = 5;
+  int32 attempt = 6;
+  CommandPriority priority = 7;
+}
+
+enum CommandPriority {
+  COMMAND_PRIORITY_CRITICAL = 0;
+  COMMAND_PRIORITY_HIGH = 1;
+  COMMAND_PRIORITY_NORMAL = 2;
+  COMMAND_PRIORITY_BACKGROUND = 3;
+}
+
+message CommandList {
+  repeated Command commands = 1;
+}
+
+message Refresh {
+  // Absent: every device.
+  DeviceHandleList devices = 1;
+  bool include_servers = 2;
+}
+
+message DeviceHandleList {
+  repeated DeviceHandle items = 1;
+}
+
+message RunDiagnostic {
+  string action_id = 1;
+  string args_json = 2;
+}
+
+message Lookup {
+  string kind = 1;
+  string reference = 2;
+  DeviceKey device = 3;
+}
+
+message Reply {
+  uint64 request_id = 1;
+  oneof body {
+    Empty ok = 10;
+    // The call threw, timed out in the host, or was refused (no such connection, feature not implemented…).
+    Fault fault = 11;
+    InitializeReply initialized = 12;
+    TestResult test = 13;
+    Inventory inventory = 14;
+    CommandResult command = 15;
+    CommandResultList commands = 16;
+    DiagnosticList diagnostics = 17;
+    MessageResult diagnostic_run = 18;
+    LookupResult lookup = 19;
+    TimeStatus time = 20;
+    ResultValue result = 21;
+  }
+}
+
+message Fault {
+  // iho.connection.not_found, iho.feature.not_implemented, iho.request.cancelled, iho.connector.fault…
+  string code = 1;
+  // Exception type and message (masked in the host).
+  string detail = 2;
+  FailureCategory failure = 3;
+}
+
+message InitializeReply {
+  ResultValue result = 1;
+  // Feature interfaces the connector implements (ICommandExecutor, IStateRefresh…), by interface name.
+  repeated string features = 2;
+}
+
+// A Kernel Result: success, or the error.
+message ResultValue {
+  watchpoint.values.v1.ErrorValue error = 1;
+}
+
+message MessageResult {
+  oneof body {
+    ConnectorMessage message = 1;
+    watchpoint.values.v1.ErrorValue error = 2;
+  }
+}
+
+// ---------------------------------------------------------------- connector model (INT)
+
+message DeviceKey {
+  string server_native_id = 1;
+  string native_id = 2;
+}
+
+message DeviceHandle {
+  DeviceKey key = 1;
+  string type_id = 2;
+  string type_version = 3;
+  watchpoint.values.v1.ValueMap attributes = 4;
+  repeated string unsupported_optional_capabilities = 5;
+}
+
+message ConnectorMessage {
+  string key = 1;
+  watchpoint.values.v1.Args args = 2;
+}
+
+enum FailureCategory {
+  FAILURE_CATEGORY_UNSPECIFIED = 0;
+  FAILURE_CATEGORY_UNREACHABLE = 1;
+  FAILURE_CATEGORY_AUTHENTICATION_FAILED = 2;
+  FAILURE_CATEGORY_INCOMPATIBLE_VERSION = 3;
+  FAILURE_CATEGORY_VENDOR_LICENCE_MISSING = 4;
+  FAILURE_CATEGORY_TLS_ERROR = 5;
+  FAILURE_CATEGORY_INVALID_SETTINGS = 6;
+  FAILURE_CATEGORY_DEVICE_OFFLINE = 7;
+  FAILURE_CATEGORY_CONNECTION_DOWN = 8;
+  FAILURE_CATEGORY_REFUSED_BY_SYSTEM = 9;
+  FAILURE_CATEGORY_INVALID_STATE = 10;
+  FAILURE_CATEGORY_NOT_SUPPORTED = 11;
+  FAILURE_CATEGORY_TIMEOUT = 12;
+  FAILURE_CATEGORY_CONFLICT = 13;
+  FAILURE_CATEGORY_INTERNAL_ERROR = 14;
+}
+
+message ServerIdentity {
+  optional string model = 1;
+  optional string version = 2;
+  optional string serial = 3;
+  map<string, string> extra = 4;
+}
+
+message TestResult {
+  bool success = 1;
+  FailureCategory failure = 2;
+  ConnectorMessage message = 3;
+  ServerIdentity identity = 4;
+}
+
+message Inventory {
+  repeated InventoryServer servers = 1;
+  repeated InventoryDevice devices = 2;
+  bool is_complete = 3;
+}
+
+message InventoryServer {
+  string native_id = 1;
+  optional string parent_native_id = 2;
+  string type_id = 3;
+  string type_version = 4;
+  string vendor_name = 5;
+  watchpoint.values.v1.ValueMap vendor_attributes = 6;
+}
+
+message InventoryDevice {
+  string native_id = 1;
+  string server_native_id = 2;
+  optional string parent_native_id = 3;
+  string type_id = 4;
+  string type_version = 5;
+  string vendor_name = 6;
+  watchpoint.values.v1.ValueMap vendor_attributes = 7;
+  repeated string unsupported_optional_capabilities = 8;
+  repeated InventoryLink links = 9;
+}
+
+message InventoryLink {
+  string kind = 1;
+  string to_native_id = 2;
+  optional string to_server_native_id = 3;
+}
+
+enum CommandOutcome {
+  COMMAND_OUTCOME_SUCCEEDED = 0;
+  COMMAND_OUTCOME_FAILED = 1;
+  COMMAND_OUTCOME_NOT_SUPPORTED = 2;
+}
+
+message CommandResult {
+  CommandOutcome outcome = 1;
+  FailureCategory failure = 2;
+  ConnectorMessage message = 3;
+  optional string vendor_code = 4;
+  optional string vendor_detail = 5;
+}
+
+message CommandResultList {
+  repeated CommandResult results = 1;
+}
+
+enum DiagnosticLevel {
+  DIAGNOSTIC_LEVEL_INFO = 0;
+  DIAGNOSTIC_LEVEL_WARNING = 1;
+  DIAGNOSTIC_LEVEL_ERROR = 2;
+}
+
+message DiagnosticItem {
+  string id = 1;
+  ConnectorMessage label = 2;
+  watchpoint.values.v1.Value value = 3;
+  DiagnosticLevel level = 4;
+}
+
+message DiagnosticList {
+  repeated DiagnosticItem items = 1;
+}
+
+message LookupResult {
+  bool found = 1;
+  watchpoint.values.v1.ValueMap fields = 2;
+}
+
+message TimeStatus {
+  sint64 system_time_us = 1;
+  sint64 read_at_us = 2;
+  // Absent: unknown.
+  optional sint64 round_trip_ticks = 3;
+}
+
+// ---------------------------------------------------------------- sink bridge (host → node, acked)
+
+message ObservationBatch {
+  // Per session, monotonic: the ack names the highest batch durable on the node.
+  uint64 batch = 1;
+  repeated Observation items = 2;
+}
+
+enum Quality {
+  QUALITY_GOOD = 0;
+  QUALITY_UNCERTAIN = 1;
+  QUALITY_BAD = 2;
+  QUALITY_STALE = 3;
+}
+
+enum Connectivity {
+  CONNECTIVITY_ONLINE = 0;
+  CONNECTIVITY_DEGRADED = 1;
+  CONNECTIVITY_OFFLINE = 2;
+  CONNECTIVITY_UNKNOWN = 3;
+}
+
+message Observation {
+  string connection_id = 1;
+  oneof body {
+    PropertyReport property = 10;
+    EventReport event = 11;
+    DeviceHealthReport device_health = 12;
+    ServerHealthReport server_health = 13;
+    ServerPropertyReport server_property = 14;
+    Inventory inventory_changed = 15;
+  }
+}
+
+message PropertyReport {
+  DeviceKey device = 1;
+  string path = 2;
+  watchpoint.values.v1.Value value = 3;
+  Quality quality = 4;
+  optional sint64 source_time_us = 5;
+  optional string unit = 6;
+  optional string caused_by_command = 7;
+}
+
+message EventReport {
+  DeviceKey device = 1;
+  string path = 2;
+  watchpoint.values.v1.ValueMap payload = 3;
+  optional sint64 source_time_us = 4;
+}
+
+message DeviceHealthReport {
+  DeviceKey device = 1;
+  Connectivity connectivity = 2;
+  repeated string faults = 3;
+  optional string reason = 4;
+}
+
+message ServerHealthReport {
+  string server_native_id = 1;
+  Connectivity connectivity = 2;
+  repeated string faults = 3;
+  optional string reason = 4;
+}
+
+message ServerPropertyReport {
+  string server_native_id = 1;
+  string path = 2;
+  watchpoint.values.v1.Value value = 3;
+  Quality quality = 4;
+  optional sint64 source_time_us = 5;
+}
+
+// Batches up to and including `batch` are durable on the node.
+message ObservationAck {
+  uint64 batch = 1;
+  // Per connection: what the node's sink did with the items of the acknowledged batches.
+  repeated SinkCounts counts = 2;
+}
+
+message SinkCounts {
+  string connection_id = 1;
+  int32 accepted = 2;
+  int32 rejected = 3;
+  int32 unknown_devices = 4;
+}
+
+// ---------------------------------------------------------------- streamed context services (host → node)
+
+enum ConnectionStatus {
+  CONNECTION_STATUS_CONNECTING = 0;
+  CONNECTION_STATUS_CONNECTED = 1;
+  CONNECTION_STATUS_DEGRADED = 2;
+  CONNECTION_STATUS_DISCONNECTED = 3;
+}
+
+message HealthReport {
+  string connection_id = 1;
+  ConnectionStatus status = 2;
+  ConnectorMessage reason = 3;
+}
+
+message LogBatch {
+  repeated LogEvent events = 1;
+  // Per connection: events dropped by the rate cap since the previous batch.
+  map<string, uint64> dropped = 2;
+}
+
+message LogEvent {
+  string connection_id = 1;
+  sint64 time_us = 2;
+  // Microsoft.Extensions.Logging.LogLevel value.
+  int32 level = 3;
+  int32 event_id = 4;
+  string event_name = 5;
+  string category = 6;
+  // Already masked in the host.
+  string message = 7;
+  string exception = 8;
+}
+
+message MetricBatch {
+  repeated Metric items = 1;
+}
+
+message Metric {
+  string connection_id = 1;
+  oneof body {
+    RequestMetric request = 10;
+    GaugeMetric gauge = 11;
+  }
+}
+
+message RequestMetric {
+  string operation = 1;
+  bool success = 2;
+  sint64 duration_ticks = 3;
+}
+
+message GaugeMetric {
+  string name = 1;
+  double value = 2;
+}
+
+// ---------------------------------------------------------------- context requests (host → node → reply)
+
+message ContextRequest {
+  uint64 id = 1;
+  string connection_id = 2;
+  oneof kind {
+    string store_get = 10;
+    StoreSet store_set = 11;
+    string store_delete = 12;
+    // A secret field id: the node refuses fields the connection does not declare.
+    string secret_get = 13;
+  }
+}
+
+message StoreSet {
+  string key = 1;
+  bytes value = 2;
+}
+
+message ContextReply {
+  uint64 id = 1;
+  oneof body {
+    Empty ok = 10;
+    // store_get / secret_get: absent when not found.
+    OptionalBytes value = 11;
+    watchpoint.values.v1.ErrorValue error = 12;
+  }
+}
+
+message OptionalBytes {
+  optional bytes value = 1;
+}
+
+message DeviceMapUpdate {
+  string connection_id = 1;
+  // true: `added` is the whole map (replaces it).
+  bool full = 2;
+  repeated DeviceHandle added = 3;
+  repeated DeviceHandle updated = 4;
+  repeated DeviceKey removed = 5;
+}
+
+// ---------------------------------------------------------------- inbound HTTP (T4.01c)
+
+message InboundCall {
+  uint64 id = 1;
+  string connection_id = 2;
+  string path = 3;
+  string method = 4;
+  map<string, string> headers = 5;
+  bytes body = 6;
+}
+
+// ---------------------------------------------------------------- packages (remote hosts, T4.02)
+
+message FetchPackageRequest {
+  string package_id = 1;
+  string version = 2;
+  string sha256 = 3;
+}
+
+message PackageChunk {
+  uint64 offset = 1;
+  bytes data = 2;
+  // On the last chunk.
+  uint64 total_size = 3;
+}
