@@ -1,0 +1,44 @@
+// Watchpoint values (spec K §values, IHO §5.1): the protobuf form of WpValue, shared by the integration host link
+// (IHO) and the script host (SCR). Conversion helpers: Watchpoint.Kernel.Protobuf.WpValueProto.
+// Field numbers are frozen: IHO-U-002 compares them with the committed descriptor (schemas/proto/descriptors).
+syntax = "proto3";
+
+package watchpoint.values.v1;
+
+option csharp_namespace = "Watchpoint.Kernel.Protobuf";
+
+// A WpValue. No field set: Null.
+message Value {
+  oneof kind {
+    bool bool_value = 1;
+    sint64 int_value = 2;
+    // Invariant culture, scale kept ("1.50" stays "1.50").
+    string decimal_value = 3;
+    // Enum code (^[a-z][a-zA-Z0-9]*$).
+    string enum_value = 4;
+    string string_value = 5;
+    // Microseconds since 1970-01-01T00:00:00Z.
+    sint64 timestamp_us = 6;
+    // .NET ticks (100 ns).
+    sint64 duration_ticks = 7;
+    GeoValue geo_value = 8;
+    ValueList list_value = 9;
+    // A JSON object (UTF-8 text).
+    string object_json = 10;
+  }
+}
+
+message GeoValue {
+  double latitude = 1;
+  double longitude = 2;
+  optional double altitude = 3;
+}
+
+message ValueList {
+  repeated Value items = 1;
+}
+
+// Named values (event payloads, lookup results).
+message ValueMap {
+  map<string, Value> entries = 1;
+}

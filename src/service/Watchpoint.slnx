@@ -20,6 +20,7 @@
     <Project Path="Watchpoint.Analyzers/Watchpoint.Analyzers.csproj" />
     <Project Path="Watchpoint.Analyzers.CodeFixes/Watchpoint.Analyzers.CodeFixes.csproj" />
     <Project Path="Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <Project Path="Watchpoint.Kernel.Protobuf/Watchpoint.Kernel.Protobuf.csproj" />
     <Project Path="Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
     <Project Path="Watchpoint.Model/Watchpoint.Model.csproj" />
     <Project Path="Watchpoint.Model.Documents/Watchpoint.Model.Documents.csproj" />
@@ -59,6 +60,7 @@
     <Project Path="../../tests/service/Watchpoint.Expressions.Tests/Watchpoint.Expressions.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.IntegrationTests/Watchpoint.IntegrationTests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Identity.Tests/Watchpoint.Identity.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Integrations.Hosting.Tests/Watchpoint.Integrations.Hosting.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
     <Project Path="../../tests/service/Watchpoint.Integrations.Tests/Watchpoint.Integrations.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Kernel.Tests/Watchpoint.Kernel.Tests.csproj" />
