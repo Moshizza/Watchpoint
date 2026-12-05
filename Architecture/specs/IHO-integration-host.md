@@ -5,7 +5,7 @@
 | Spec id | IHO |
 | Projects | `src/service/Watchpoint.Integrations.Hosting` (node side), `src/service/Watchpoint.IntegrationHost` (host process), `schemas/proto/integration_host.proto` |
 | Milestone | M4 |
-| Tasks | T4.01 (§4–§7), T4.02 (§8–§10) |
+| Tasks | T4.01 (§4–§6.1), T4.01b (§5.4, §6.2–§6.4), T4.01c (§7), T4.02 (§8–§10) |
 | Design docs | [Integrations §6](../../docs/modules/integrations.md#6-integration-hosts-and-isolation), [Security](../../docs/operations/security.md) |
 | Spike | T0.11 decision record (latency and crash behaviour; numbers below are the targets it must confirm) |
 
@@ -186,7 +186,7 @@ Lost replies (link drop) → the node treats the request as failed with
 - After the window, or after a node restart, the node sends `Welcome{resume=false}` and restarts
   every connection assigned to that host from scratch.
 
-## 6. Isolated hosts (T4.01)
+## 6. Isolated hosts (T4.01, T4.01b)
 
 ### 6.1 Grouping
 
@@ -239,7 +239,7 @@ connection, stopped 60 s after its last connection stops.
 Windows was not measured: T4.01 re-runs `tools/spikes/ConnectorIsolation` on the reference Windows
 machine before fixing the Windows transport (named pipe or Unix domain socket).
 
-## 7. Host registry and API (T4.01)
+## 7. Host registry and API (T4.01c)
 
 ```csharp
 public sealed record HostInfo(HostId Id, HostKind Kind, LocalizedName Name, HostState State, string? Version, string? Os, string? Arch,
@@ -449,5 +449,7 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 
 | Task | Sections | Tests |
 |---|---|---|
-| T4.01 | §4–§7, §11–§14 (isolated parts) | IHO-U-001…IHO-U-030, IHO-I-001…IHO-I-008 |
+| T4.01 | §4–§6.1, §11–§14 (isolated parts) | IHO-U-001…IHO-U-011, IHO-U-013, IHO-U-014, IHO-U-016, IHO-U-026, IHO-U-027, IHO-U-030, IHO-I-001 |
+| T4.01b | §5.4, §6.2–§6.4 | IHO-U-015, IHO-U-017…IHO-U-025, IHO-I-002…IHO-I-004, IHO-I-008 |
+| T4.01c | §5.3 (inbound HTTP), §7 | IHO-U-012, IHO-U-028, IHO-U-029, IHO-I-005…IHO-I-007 |
 | T4.02 | §8–§10 | IHO-U-031…IHO-U-050, IHO-I-009…IHO-I-014, ALM-U-126 |
