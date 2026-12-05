@@ -216,7 +216,13 @@ self-service MFA, step-up and lockout endpoints come with their IDN tasks.
 
 - SignalR hub at `/hub/v1`, transports WebSocket (preferred), Server-Sent Events and long
   polling (automatic fallback), **MessagePack** protocol (JSON allowed for debugging in
-  Development).
+  Development). Server-Sent Events cannot carry a binary protocol (a SignalR transport
+  limitation, not configurable), so a client that falls back to it must negotiate JSON; in
+  Production, where only MessagePack is accepted (`Live:AllowJsonProtocol` false, §9), such a
+  client cannot connect over Server-Sent Events at all and falls back to long polling instead.
+  <!-- docs-mismatch (T1.20): this file previously described SSE fallback as unconditional; it
+  is not, for the reason above. Flagged rather than changing Live:AllowJsonProtocol's default,
+  which is a product decision outside this task. -->
 - Authentication: access token at negotiate/connect (`access_token` query, standard for
   SignalR WebSockets). The connection is bound to the session.
 - Token lifetime: the client calls `RenewToken(accessToken)` before expiry (recommended at 80 %

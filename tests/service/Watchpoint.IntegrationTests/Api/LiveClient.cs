@@ -6,7 +6,7 @@ using Watchpoint.Api.Internal.Live;
 
 namespace Watchpoint.IntegrationTests.Api;
 
-/// <summary>A SignalR client of <c>/hub/v1</c> (MessagePack) that records what the server sends.</summary>
+/// <summary>A SignalR client of <c>/hub/v1</c> (MessagePack by default, JSON on request) that records what the server sends.</summary>
 internal sealed class LiveClient : IAsyncDisposable
 {
     private readonly object _lock = new();
@@ -38,16 +38,18 @@ internal sealed class LiveClient : IAsyncDisposable
 
     public IReadOnlyList<ClosingMessage> Closings => Copy(_closings);
 
-    public static async Task<LiveClient> StartAsync(Uri baseAddress, string token, HttpTransportType transports, CancellationToken ct, Func<string>? tokenProvider = null)
+    // json: negotiates JSON instead of MessagePack. Server-Sent Events can't carry a binary protocol (a SignalR
+    // transport limitation), so a client confined to it must pass true; the test host allows JSON for this
+    // (Live:AllowJsonProtocol, spec API §8.1).
+    public static async Task<LiveClient> StartAsync(Uri baseAddress, string token, HttpTransportType transports, CancellationToken ct, Func<string>? tokenProvider = null, bool json = false)
     {
-        var connection = new HubConnectionBuilder()
+        var builder = new HubConnectionBuilder()
             .WithUrl(new Uri(baseAddress, "hub/v1?v=1"), o =>
             {
                 o.Transports = transports;
                 o.AccessTokenProvider = () => Task.FromResult<string?>(tokenProvider?.Invoke() ?? token);
-            })
-            .AddMessagePackProtocol()
-            .Build();
+            });
+        var connection = (json ? builder.AddJsonProtocol() : builder.AddMessagePackProtocol()).Build();
         var client = new LiveClient(connection);
         await connection.StartAsync(ct);
         return client;
