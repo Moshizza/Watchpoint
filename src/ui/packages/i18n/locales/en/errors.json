@@ -515,5 +515,20 @@
     "permission": {
       "unknown": "The permission {permission} does not exist."
     }
+  },
+  "events": {
+    "query": {
+      "range_too_large": "The time range is too large: at most {maxDays} days per request."
+    },
+    "not_found": "Event {id} was not found.",
+    "note": {
+      "too_long": "The note is too long: at most {max} characters."
+    },
+    "export": {
+      "too_many_rows": "The export has too many rows: at most {max}."
+    },
+    "live": {
+      "resume_expired": "The event feed cannot resume: the log starts at sequence {firstAvailable}."
+    }
   }
 }
