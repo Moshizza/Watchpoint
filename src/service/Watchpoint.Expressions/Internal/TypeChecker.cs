@@ -785,6 +785,21 @@ internal sealed class TypeChecker
                 return ExprType.Decimal;
 
             default:
+                if (_environment.Functions.TryGetValue(name, out var custom))
+                {
+                    if (args.Count != custom.ArgumentCount)
+                    {
+                        ReportArgCount(name, custom.ArgumentCount, start, length);
+                    }
+
+                    foreach (var arg in args)
+                    {
+                        CheckNode(arg);
+                    }
+
+                    return custom.Result;
+                }
+
                 var candidates = new[] { "size", "has", "int", "decimal", "string", "duration", "timestamp", "ago", "inSchedule", "abs", "min", "max", "round" };
                 var suggestions = Suggestions.FindSuggestions(name, candidates);
                 _diagnostics.Add(new Diagnostic(

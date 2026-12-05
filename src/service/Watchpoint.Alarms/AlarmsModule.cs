@@ -1,0 +1,62 @@
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Engine;
+using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Kernel.Time;
+using Watchpoint.Pipeline.Contracts;
+
+namespace Watchpoint.Alarms;
+
+/// <summary>Registration of the alarms module (spec ALM).</summary>
+public static class AlarmsModule
+{
+    /// <summary>
+    /// Adds the rule evaluation of the alarms module (T2.09): the scope and override resolvers, the registry and state sources, and the
+    /// partition subscriber (order 300). The host registers an <see cref="ICalendarProbe"/> over the scheduling module; the lifecycle
+    /// (<c>IAlarmRequestSink</c>) comes with T2.10 — until then requests are dropped.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <param name="tickBudget">The most (rule, device) pairs a tick evaluates (<c>Alarms:TickBudget</c>).</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddWatchpointAlarms(this IServiceCollection services, int tickBudget = 5000)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<IAlarmRequestSink, DiscardingSink>();
+        services.TryAddSingleton<RuleSet>();
+        services.AddSingleton<IDeviceFactsSource, RegistryDeviceFactsSource>();
+        services.AddSingleton<IAlarmDeviceSource, StateDeviceSource>();
+        services.AddSingleton<ScopeResolver>();
+        services.AddSingleton<OverrideResolver>();
+        services.AddSingleton<Func<RuleEvaluator>>(sp => () => new RuleEvaluator(
+            () => sp.GetRequiredService<RuleSet>().Index, sp.GetRequiredService<ScopeResolver>(), sp.GetRequiredService<OverrideResolver>(),
+            sp.GetRequiredService<IDeviceFactsSource>(), sp.GetRequiredService<IAlarmDeviceSource>(), sp.GetRequiredService<ICalendarProbe>(),
+            sp.GetRequiredService<SiteTimeZone>(), tickBudget));
+        services.AddSingleton<IPartitionSubscriber, AlarmSubscriber>();
+        return services;
+    }
+
+    private sealed class DiscardingSink : IAlarmRequestSink
+    {
+        public void Handle(PartitionContext context, IReadOnlyList<AlarmRequest> requests)
+        {
+        }
+    }
+}
+
+/// <summary>The compiled rules in force: the index of the current rule-set version, swapped atomically when the rules or the overrides change.</summary>
+internal sealed class RuleSet
+{
+    private volatile RuleIndex _index = RuleIndex.Empty;
+
+    /// <summary>Gets the index of the current version.</summary>
+    public RuleIndex Index => _index;
+
+    /// <summary>Swaps in a new version.</summary>
+    /// <param name="index">The index.</param>
+    public void Replace(RuleIndex index)
+    {
+        ArgumentNullException.ThrowIfNull(index);
+        _index = index;
+    }
+}

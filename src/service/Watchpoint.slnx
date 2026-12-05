@@ -6,6 +6,7 @@
     <File Path="../../.editorconfig" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="Watchpoint.Alarms/Watchpoint.Alarms.csproj" />
     <Project Path="Watchpoint.Api/Watchpoint.Api.csproj" />
     <Project Path="Watchpoint.Audit.Contracts/Watchpoint.Audit.Contracts.csproj" />
     <Project Path="Watchpoint.Audit/Watchpoint.Audit.csproj" />
@@ -51,6 +52,7 @@
     <Project Path="../../tests/integrations/Watchpoint.Integration.Modbus.Tests/Watchpoint.Integration.Modbus.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Audit.Tests/Watchpoint.Audit.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.History.Tests/Watchpoint.History.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Alarms.Tests/Watchpoint.Alarms.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Cluster.Tests/Watchpoint.Cluster.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Events.Tests/Watchpoint.Events.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Api.Tests/Watchpoint.Api.Tests.csproj" />
