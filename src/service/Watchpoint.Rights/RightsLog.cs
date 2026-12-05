@@ -12,4 +12,13 @@ internal static partial class RightsLog
 
     [LoggerMessage(EventId = 2802, Level = LogLevel.Warning, Message = "Could not publish rights.changed")]
     public static partial void PublishFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2810, Level = LogLevel.Information, Message = "Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed}")]
+    public static partial void CopyApplied(ILogger logger, Guid operationId, Guid actor, int targets, int added, int removed, int changed);
+
+    [LoggerMessage(EventId = 2811, Level = LogLevel.Information, Message = "Rights copy {OperationId} undone by {Actor}")]
+    public static partial void CopyUndone(ILogger logger, Guid operationId, Guid actor);
+
+    [LoggerMessage(EventId = 2812, Level = LogLevel.Warning, Message = "Rights copy {OperationId}: fields of {Target} not written ({Code})")]
+    public static partial void CopyFieldsFailed(ILogger logger, Guid operationId, Guid target, string code);
 }

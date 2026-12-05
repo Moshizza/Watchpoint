@@ -506,7 +506,7 @@
       "constraint_not_allowed": "La contrainte {constraint} ne peut pas être utilisée avec la permission {permission}.",
       "duplicate": "La permission {permission} est déjà accordée ici.",
       "invalid_scope": "La portée de la permission {permission} n'est pas valide ({reason}).",
-      "group_target": "Les permissions ne peuvent être accordées qu'à des groupes d'utilisateurs.",
+      "group_target": "Les permissions ne peuvent pas être accordées à des groupes d'utilisateurs.",
       "invalid_document": "L'attribution de permission ne peut pas être lue ({reason}).",
       "calendar_unknown": "Le calendrier {calendar} n'existe pas."
     },
@@ -517,6 +517,33 @@
     "outside_schedule": "Vous ne pouvez pas faire cela à ce moment.",
     "permission": {
       "unknown": "La permission {permission} n'existe pas."
+    },
+    "self_change_forbidden": "Vous ne pouvez pas modifier vos propres droits.",
+    "escalation": {
+      "denied": "Vous ne pouvez pas accorder la permission {permission} ({reason})."
+    },
+    "copy": {
+      "too_many_targets": "Une copie de droits peut modifier au plus {max} utilisateurs ({count} sélectionnés).",
+      "stale_preview": "Les droits de {users} utilisateurs ont changé depuis l'aperçu : refaites l'aperçu.",
+      "preview_expired": "L'aperçu a expiré : refaites l'aperçu.",
+      "undo_conflict": "Les droits de {users} utilisateurs ont changé depuis cette copie : elle ne peut pas être annulée.",
+      "not_found": "La copie de droits {id} est introuvable.",
+      "source_unknown": "L'utilisateur {id} est introuvable.",
+      "already_undone": "La copie de droits {id} a déjà été annulée.",
+      "actor_lacks_permission": "Vous ne pouvez pas accorder vous-même cette permission.",
+      "scope_not_translatable": "La portée fait référence à un objet qui n'existe pas.",
+      "target_administrator": "Les administrateurs ne sont pas modifiés.",
+      "target_disabled": "Les utilisateurs désactivés ne sont pas modifiés.",
+      "target_is_source": "L'utilisateur source n'est pas modifié.",
+      "target_unknown": "Cet utilisateur n'existe pas.",
+      "warning": {
+        "sensitive_gained": "{count} utilisateurs obtiennent la permission sensible {permission}.",
+        "configuration_gained": "{count} utilisateurs obtiennent des permissions de configuration.",
+        "constraints_relaxed": "La contrainte {constraint} de {permission} est assouplie pour {count} utilisateurs.",
+        "no_change": "{count} utilisateurs ne sont pas modifiés.",
+        "untranslated": "Aucune correspondance pour {kind} {id} : il est conservé tel quel.",
+        "location_kind_changed": "Un emplacement est associé à un emplacement d'un autre type ({from} → {to})."
+      }
     }
   },
   "events": {

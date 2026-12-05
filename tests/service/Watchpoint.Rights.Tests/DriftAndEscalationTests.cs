@@ -1,0 +1,254 @@
+using System.Text.Json.Nodes;
+using Shouldly;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Contracts.RightsCopy;
+using Watchpoint.Rights.Internal.Configuration;
+using Xunit;
+
+namespace Watchpoint.Rights.Tests;
+
+/// <summary>Drift indicator (RGT §9; RGT-U-074…079), escalation protection (RGT §10; RGT-U-080…086) and permission labels (RGT-U-090).</summary>
+public sealed class DriftAndEscalationTests : IDisposable
+{
+    private readonly CopyHarness _h = new();
+
+    private Harness H => _h.H;
+
+    public void Dispose() => _h.Dispose();
+
+    [Fact]
+    public async Task RGT_U_074_Drift_in_sync_after_a_copy_from_a_template()
+    {
+        var t = _h.Template("template", "operate.devices.view", "alarms.view");
+        var u = _h.NewUser("u");
+        var op = await _h.CopyAsync(CopyHarness.Request(t, [u]));
+
+        _h.Drift.Get(u).ShouldBe(new DriftInfo(DriftStatus.InSync, t, op.Id, 0, 0, 0));
+    }
+
+    [Fact]
+    public async Task RGT_U_074_Drift_in_sync_with_skipped_grants_and_translated_scopes()
+    {
+        var t = _h.TemplateWith("template", ("operate.devices.view", new GrantScope(LocationsSubtree: [H.BuildingA])), ("config.publish", null));
+        var u = _h.NewUser("u");
+        await _h.CopyAsync(CopyHarness.Request(t, [u], mappings: [new(ScopeEntityKind.Location, H.BuildingA.Value, H.BuildingB.Value)]));
+
+        _h.Drift.Get(u).Status.ShouldBe(DriftStatus.InSync);
+    }
+
+    [Fact]
+    public async Task RGT_U_075_Drift_template_changed()
+    {
+        var t = _h.Template("template", "operate.devices.view");
+        var u = _h.NewUser("u");
+        await _h.CopyAsync(CopyHarness.Request(t, [u]));
+
+        await H.Give(t, [.. _h.GrantsOf(t), Harness.Grant(t, "operate.history.view")]);
+
+        var drift = _h.Drift.Get(u);
+        drift.Status.ShouldBe(DriftStatus.TemplateChanged);
+        drift.MissingFromTemplate.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task RGT_U_076_Drift_modified_manually_by_removal_change_or_addition()
+    {
+        var t = _h.Template("template", "operate.devices.view", "operate.history.view");
+        var removed = _h.NewUser("removed");
+        var changed = _h.NewUser("changed");
+        var added = _h.NewUser("added");
+        await _h.CopyAsync(CopyHarness.Request(t, [removed, changed, added]));
+        H.Time.Advance(TimeSpan.FromMinutes(5));
+
+        await H.Give(removed, [.. _h.GrantsOf(removed).Where(g => g.Permission.Value == "operate.devices.view")]);
+        await H.Give(changed, [.. _h.GrantsOf(changed).Select(g => g.Permission.Value == "operate.history.view"
+            ? g with { Scope = new GrantScope(LocationsSubtree: [H.BuildingA]) } : g)]);
+        await H.Give(added, [.. _h.GrantsOf(added), Harness.Grant(added, "alarms.view") with { CreatedAt = H.Now }]);
+
+        (_h.Drift.Get(removed).Status, _h.Drift.Get(removed).ChangedFromTemplate, _h.Drift.Get(removed).ManualAdditions).ShouldBe((DriftStatus.ModifiedManually, 1, 0));
+        (_h.Drift.Get(changed).Status, _h.Drift.Get(changed).ChangedFromTemplate).ShouldBe((DriftStatus.ModifiedManually, 1));
+        (_h.Drift.Get(added).Status, _h.Drift.Get(added).ManualAdditions, _h.Drift.Get(added).ChangedFromTemplate).ShouldBe((DriftStatus.ModifiedManually, 1, 0));
+    }
+
+    [Fact]
+    public async Task RGT_U_077_Drift_template_changed_and_modified()
+    {
+        var t = _h.Template("template", "operate.devices.view", "operate.history.view");
+        var u = _h.NewUser("u");
+        await _h.CopyAsync(CopyHarness.Request(t, [u]));
+
+        await H.Give(u, [.. _h.GrantsOf(u).Take(1)]);
+        await H.Give(t, [.. _h.GrantsOf(t), Harness.Grant(t, "alarms.view")]);
+
+        _h.Drift.Get(u).Status.ShouldBe(DriftStatus.TemplateChangedAndModified);
+    }
+
+    [Fact]
+    public async Task RGT_U_078_Drift_not_from_template()
+    {
+        var person = _h.NewUser("person");
+        await H.Give(person, Harness.Grant(person, "operate.devices.view"));
+        var copied = _h.NewUser("copied");
+        var manual = _h.NewUser("manual");
+        await H.Give(manual, Harness.Grant(manual, "alarms.view"));
+        await _h.CopyAsync(CopyHarness.Request(person, [copied]));
+
+        _h.Drift.Get(copied).ShouldBe(DriftInfo.None);
+        _h.Drift.Get(manual).ShouldBe(DriftInfo.None);
+        _h.Drift.Get(UserId.New()).Status.ShouldBe(DriftStatus.NotFromTemplate);
+    }
+
+    [Fact]
+    public async Task RGT_U_079_Drift_is_recomputed_when_the_template_changes()
+    {
+        var t = _h.Template("template", "operate.devices.view");
+        var u = _h.NewUser("u");
+        var v = _h.NewUser("v");
+        await _h.CopyAsync(CopyHarness.Request(t, [u, v]));
+        _h.Drift.GetMany([u, v]).Values.ShouldAllBe(d => d.Status == DriftStatus.InSync);
+
+        await H.Give(t, Harness.Grant(t, "alarms.view"));
+
+        _h.Drift.GetMany([u, v]).Values.ShouldAllBe(d => d.Status == DriftStatus.TemplateChanged);
+        await H.Give(t, Harness.Grant(t, "operate.devices.view"));
+        _h.Drift.Get(u).Status.ShouldBe(DriftStatus.InSync);
+    }
+
+    [Fact]
+    public void RGT_U_080_Administrators_may_grant_anything()
+    {
+        var target = _h.NewUser("target");
+        _h.Guard.CanGrant(_h.Admin, Harness.Grant(target, "config.publish")).IsSuccess.ShouldBeTrue();
+        _h.Guard.CanGrant(_h.Admin, Harness.Grant(target, "*")).IsSuccess.ShouldBeTrue();
+        _h.Guard.CanEdit(_h.Admin, target).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public void RGT_U_081_Permission_not_held_is_denied()
+    {
+        var target = _h.NewUser("target");
+
+        var denied = _h.Guard.CanGrant(_h.Actor, Harness.Grant(target, "config.publish"));
+
+        denied.Error.Code.Value.ShouldBe(RightsErrors.EscalationDeniedCode);
+        (denied.Error.Args["permission"], denied.Error.Args["reason"]).ShouldBe(((object?)"config.publish", (object?)"permission_not_held"));
+        _h.Guard.CanGrant(_h.Actor, Harness.Grant(target, "operate.devices.view")).IsSuccess.ShouldBeTrue();
+        _h.Guard.CanGrant(_h.Actor, Harness.Grant(target, "operate.*")).IsSuccess.ShouldBeTrue();
+        _h.Guard.Reason(_h.Actor, Harness.Grant(target, "*")).ShouldBe("permission_not_held");
+    }
+
+    [Fact]
+    public async Task RGT_U_082_Wider_scope_is_denied()
+    {
+        var actor = _h.NewUser("scoped");
+        await H.Give(actor, Harness.Grant(actor, "config.rights.edit"), Harness.Grant(actor, "operate.devices.view", new GrantScope(LocationsSubtree: [H.BuildingA])));
+        var target = _h.NewUser("target");
+        string? Reason(GrantScope scope) => _h.Guard.Reason(actor, Harness.Grant(target, "operate.devices.view", scope));
+
+        Reason(new GrantScope(LocationsSubtree: [H.Floor1])).ShouldBeNull();
+        Reason(new GrantScope(Devices: [H.DoorA1])).ShouldBeNull();
+        Reason(GrantScope.All).ShouldBe("scope_wider");
+        Reason(new GrantScope(LocationsSubtree: [H.BuildingB])).ShouldBe("scope_wider");
+        Reason(new GrantScope(Devices: [H.DoorB])).ShouldBe("scope_wider");
+    }
+
+    [Fact]
+    public async Task RGT_U_083_Weaker_constraints_are_denied()
+    {
+        var actor = _h.NewUser("constrained");
+        await H.Give(actor, Harness.Grant(actor, "config.rights.edit"),
+            Harness.Grant(actor, "alarms.acknowledge", constraints: new GrantConstraints(RequireFourEyes: true)),
+            Harness.Grant(actor, "alarms.view", constraints: new GrantConstraints(Priorities: new PriorityRange(1, 5))));
+        var target = _h.NewUser("target");
+
+        _h.Guard.Reason(actor, Harness.Grant(target, "alarms.acknowledge")).ShouldBe("constraints_weaker");
+        _h.Guard.Reason(actor, Harness.Grant(target, "alarms.acknowledge", constraints: new GrantConstraints(RequireFourEyes: true, RequireReason: true))).ShouldBeNull();
+        _h.Guard.Reason(actor, Harness.Grant(target, "alarms.view", constraints: new GrantConstraints(Priorities: new PriorityRange(0, 9)))).ShouldBe("constraints_weaker");
+        _h.Guard.Reason(actor, Harness.Grant(target, "alarms.view", constraints: new GrantConstraints(Priorities: new PriorityRange(2, 4)))).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task RGT_U_084_Schedule_must_be_the_same_or_always()
+    {
+        H.Calendars.Daily("day", 8, 18);
+        H.Calendars.Daily("night", 18, 8);
+        var scheduled = _h.NewUser("scheduled");
+        await H.Give(scheduled, Harness.Grant(scheduled, "config.rights.edit"), Harness.Grant(scheduled, "alarms.view", schedule: "day"));
+        var target = _h.NewUser("target");
+
+        _h.Guard.Reason(scheduled, Harness.Grant(target, "alarms.view", schedule: "day")).ShouldBeNull();
+        _h.Guard.Reason(scheduled, Harness.Grant(target, "alarms.view")).ShouldBe("schedule_not_held");
+        _h.Guard.Reason(scheduled, Harness.Grant(target, "alarms.view", schedule: "night")).ShouldBe("schedule_not_held");
+        _h.Guard.Reason(_h.Actor, Harness.Grant(target, "alarms.view", schedule: "night")).ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task RGT_U_085_Nobody_changes_their_own_rights()
+    {
+        _h.Guard.CanEdit(_h.Actor, _h.Actor).Error.Code.Value.ShouldBe(RightsErrors.SelfChangeForbiddenCode);
+        _h.Guard.CanEdit(_h.Admin, _h.Admin).Error.Code.Value.ShouldBe(RightsErrors.SelfChangeForbiddenCode);
+        _h.Guard.CanChange(_h.Actor, _h.Actor, _h.GrantsOf(_h.Actor), []).Error.Code.Value.ShouldBe(RightsErrors.SelfChangeForbiddenCode);
+
+        var published = await _h.QuickEdit.ApplyAsync([new EntryRequest(new ConfigObjectRef(GrantsObjectType.TypeName, _h.Actor.Value), EntryOperation.Delete,
+            _h.GrantsOf(_h.Actor).Count, null)], _h.Actor, null, CopyHarness.Ct);
+        published.Error.Code.Value.ShouldBe(RightsErrors.SelfChangeForbiddenCode);
+        _h.GrantsOf(_h.Actor).ShouldNotBeEmpty();
+    }
+
+    [Fact]
+    public async Task RGT_U_086_Removing_grants_of_others_needs_only_rights_edit()
+    {
+        var target = _h.NewUser("target");
+        var before = new[] { Harness.Grant(target, "config.publish"), Harness.Grant(target, "operate.devices.view") };
+        await H.Give(target, before);
+
+        _h.Guard.CanChange(_h.Actor, target, before, [before[1]]).IsSuccess.ShouldBeTrue();
+        _h.Guard.CanChange(_h.Actor, target, before, [before[1], Harness.Grant(target, "config.approve")]).Error.Code.Value.ShouldBe(RightsErrors.EscalationDeniedCode);
+
+        var nobody = _h.NewUser("nobody");
+        var denied = _h.Guard.CanChange(nobody, target, before, [before[1]]);
+        denied.Error.Args["reason"].ShouldBe("rights_edit_required");
+
+        var removed = await _h.QuickEdit.ApplyAsync([new EntryRequest(new ConfigObjectRef(GrantsObjectType.TypeName, target.Value), EntryOperation.Update, 2,
+            GrantsObjectType.ToContent([before[1]]))], _h.Actor, null, CopyHarness.Ct);
+        removed.IsSuccess.ShouldBeTrue();
+        _h.GrantsOf(target).ShouldBe([before[1]]);
+    }
+
+    [Fact]
+    public void RGT_U_090_Every_permission_has_a_label_and_description_in_en_fr_ar()
+    {
+        var root = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(root, "CLAUDE.md")) && Directory.GetParent(root) is { } parent)
+        {
+            root = parent.FullName;
+        }
+
+        var missing = new List<string>();
+        foreach (var language in new[] { "en", "fr", "ar" })
+        {
+            var bundle = JsonNode.Parse(File.ReadAllText(Path.Combine(root, "src", "ui", "packages", "i18n", "locales", language, "app.json")))!;
+            foreach (var definition in H.Catalogue.All)
+            {
+                foreach (var key in new[] { definition.LabelKey, definition.DescriptionKey })
+                {
+                    JsonNode? node = bundle;
+                    foreach (var part in key.Split('.'))
+                    {
+                        node = node?[part];
+                    }
+
+                    if (node is not JsonValue value || string.IsNullOrWhiteSpace(value.GetValue<string>()))
+                    {
+                        missing.Add(language + ": " + key);
+                    }
+                }
+            }
+        }
+
+        H.Catalogue.All.Count.ShouldBeGreaterThan(40);
+        missing.ShouldBeEmpty();
+    }
+}
