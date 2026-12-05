@@ -133,7 +133,8 @@ public static class RegistryEndpoints
         return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language), d.Version));
     }
 
-    private static async Task<IResult> PatchDeviceAsync(Guid id, HttpContext http, [FromServices] IRegistryReader registry, [FromServices] IRegistryWriter writer)
+    private static async Task<IResult> PatchDeviceAsync(Guid id, HttpContext http, [FromServices] IRegistryReader registry, [FromServices] IRegistryWriter writer,
+        [FromServices] IRegistryQuickEditRouter? router = null)
     {
         using var body = await ReadJsonAsync(http).ConfigureAwait(false);
         if (body is null)
@@ -150,6 +151,25 @@ public static class RegistryEndpoints
 
         var deviceId = DeviceId.From(id);
         var user = http.CurrentUser();
+        if (router is not null)
+        {
+            var routed = await router.PatchDeviceAsync(deviceId, patch, http.ExpectedVersion(), user.UserId, http.RequestAborted).ConfigureAwait(false);
+            if (routed.Handled)
+            {
+                if (routed.Error is { } routedError)
+                {
+                    return HttpResults.Problem(routedError);
+                }
+
+                if (routed.AwaitingApproval)
+                {
+                    return Results.Json(new { draftId = routed.DraftId }, ApiJson.Options, statusCode: StatusCodes.Status202Accepted);
+                }
+
+                return HttpResults.From(registry.GetDevice(deviceId), d => HttpResults.Versioned(DeviceDto.Of(d, user.Language), d.Version));
+            }
+        }
+
         var applied = await writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.PatchDevice(deviceId, patch, http.ExpectedVersion())]),
             new ChangeContext(user.UserId, "api", null, null), http.RequestAborted).ConfigureAwait(false);
         if (!applied.IsSuccess)

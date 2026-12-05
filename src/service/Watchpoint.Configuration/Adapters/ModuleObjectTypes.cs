@@ -60,7 +60,7 @@ public static class ModuleObjectTypes
     /// <summary>The integration runtime types (IRT).</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Integrations { get; } =
     [
-        new("integrations.connection", "Integrations", "config.integrations", S("""{"type":"object","required":["name","package"],"additionalProperties":false,"properties":{"name":@NAME,"package":{"type":"string","minLength":1},"settings":{"type":"object"},"enabled":{"type":"boolean","default":true}}}"""), []),
+        new("integrations.connection", "Integrations", "config.integrations", S("""{"type":"object","required":["name","package"],"additionalProperties":false,"properties":{"name":@NAME,"package":{"type":"string","minLength":1},"serverType":{"type":"string","minLength":1},"locationId":@UUID,"settings":{"type":"object"},"hostMode":{"type":"string","enum":["inProcess","isolated","remote"]},"enabled":{"type":"boolean","default":true},"autoImport":{"type":"boolean"},"describeInterval":{"type":"string"}}}"""), [new("/locationId", "registry.location")]),
     ];
 
     /// <summary>The scheduling types (SCH).</summary>

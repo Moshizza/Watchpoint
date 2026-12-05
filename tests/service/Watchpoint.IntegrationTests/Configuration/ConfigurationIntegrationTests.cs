@@ -6,6 +6,8 @@ using Shouldly;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Host.Modules;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Testing;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -80,6 +82,98 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         published.Envelope.Body.GetProperty("version").GetInt64().ShouldBe(1);
         published.Envelope.Body.GetProperty("changes").GetArrayLength().ShouldBe(4);
         _ = drafts;
+    }
+
+    [Fact]
+    public async Task CFG_I_001_Publish_across_registry_and_integration_types_in_one_transaction()
+    {
+        await using var node = await StartAsync("i001irt");
+        var connection = (await node.Connections.CreateAsync(Simulator(node), new ChangeContext(null, "test"), Ct)).Value;
+        var lobby = Guid.CreateVersion7();
+        var live = (await node.Services.GetRequiredService<IntegrationsConfigSource>().LoadAsync(IntegrationsDocuments.ConnectionType, connection.Value, Ct))!;
+        var edited = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(live.Content)!;
+        edited["name"] = JsonSerializer.SerializeToElement(new { @default = "Renamed simulator" });
+        edited["enabled"] = JsonSerializer.SerializeToElement(false);
+
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, "registry.location", lobby, EntryOperation.Create, $$"""{"name":{"default":"Lobby"},"kind":"zone","parentId":"{{node.Root.Value}}"}""");
+        draft = await SetAsync(node, draft, IntegrationsDocuments.ConnectionType, connection.Value, EntryOperation.Update, JsonSerializer.Serialize(edited), live.Version);
+        draft.Problems.Where(p => p.Severity == ProblemSeverity.Error).ShouldBeEmpty(string.Join("; ", draft.Problems.Select(p => p.Code + " " + p.Path)));
+
+        (await PublishAsync(node, draft)).ShouldBe(new PublishOutcome(DraftStatus.Published, 1));
+
+        var stored = node.Connections.Get(connection).Value;
+        stored.Name.Default.ShouldBe("Renamed simulator");
+        stored.Enabled.ShouldBeFalse();
+        stored.Version.ShouldBe(live.Version + 1);
+        (await node.ScalarAsync<string>("SELECT enabled::text FROM wp_integrations.connections WHERE id = @id", Ct, ("id", connection.Value))).ShouldBe("false");
+        node.Registry.GetLocation(LocationId.From(lobby)).IsSuccess.ShouldBeTrue();
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.version_entries WHERE version = 1", Ct)).ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task CFG_I_001_A_refusal_of_the_connection_rolls_back_the_registry_change()
+    {
+        await using var node = await StartAsync("i001rb");
+        var connection = (await node.Connections.CreateAsync(Simulator(node), new ChangeContext(null, "test"), Ct)).Value;
+        var lobby = Guid.CreateVersion7();
+        var live = (await node.Services.GetRequiredService<IntegrationsConfigSource>().LoadAsync(IntegrationsDocuments.ConnectionType, connection.Value, Ct))!;
+        var edited = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(live.Content)!;
+        edited["describeInterval"] = JsonSerializer.SerializeToElement("PT1S"); // below the minute the runtime accepts
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, "registry.location", lobby, EntryOperation.Create, $$"""{"name":{"default":"Lobby"},"kind":"zone","parentId":"{{node.Root.Value}}"}""");
+        draft = await SetAsync(node, draft, IntegrationsDocuments.ConnectionType, connection.Value, EntryOperation.Update, JsonSerializer.Serialize(edited), live.Version);
+
+        var result = await node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, draft.Owner, draft.Version, null, null, Ct);
+
+        result.IsSuccess.ShouldBeFalse();
+        node.Registry.GetLocation(LocationId.From(lobby)).IsSuccess.ShouldBeFalse();
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(0);
+        node.Connections.Get(connection).Value.Version.ShouldBe(live.Version);
+    }
+
+    [Fact]
+    public async Task CFG_I_007_Quick_edit_via_PATCH_devices_creates_a_version()
+    {
+        await using var node = await StartAsync("i007");
+        var (_, door) = await SeedAsync(node);
+        var router = node.Services.GetRequiredService<IRegistryQuickEditRouter>();
+        var before = node.Registry.GetDevice(door).Value;
+
+        var patch = new DevicePatch(Name: new Optional<LocalizedName?>(LocalizedName.Of("Front door")), Maintenance: new Optional<bool>(true));
+        var result = await router.PatchDeviceAsync(door, patch, before.Version, _alice, Ct);
+
+        result.Handled.ShouldBeTrue();
+        result.Error.ShouldBeNull();
+        result.AwaitingApproval.ShouldBeFalse();
+        var device = node.Registry.GetDevice(door).Value;
+        device.DisplayName!.Default.ShouldBe("Front door");
+        device.Maintenance.ShouldBeTrue();
+        device.Version.ShouldBe(before.Version + 1);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(1);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.version_entries WHERE version = 1", Ct)).ShouldBe(1);
+
+        // A stale If-Match is a version conflict and writes nothing.
+        var stale = await router.PatchDeviceAsync(door, patch, before.Version, _alice, Ct);
+        stale.Handled.ShouldBeTrue();
+        stale.Error.ShouldNotBeNull();
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task CFG_I_007_Quick_edit_of_a_type_that_needs_approval_waits_for_an_approver()
+    {
+        await using var node = await StartAsync("i007a", settings: new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "registry.device" });
+        var (_, door) = await SeedAsync(node);
+        var router = node.Services.GetRequiredService<IRegistryQuickEditRouter>();
+
+        var result = await router.PatchDeviceAsync(door, new DevicePatch(Maintenance: new Optional<bool>(true)), null, _alice, Ct);
+
+        result.Handled.ShouldBeTrue();
+        result.AwaitingApproval.ShouldBeTrue();
+        result.DraftId.ShouldNotBeNull();
+        node.Registry.GetDevice(door).Value.Maintenance.ShouldBeFalse();
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(0);
     }
 
     [Fact]
@@ -233,6 +327,11 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
                 services.AddSingleton<IConfigApplier>(sp => new CrashBeforeComplete(ActivatorUtilities.CreateInstance<RegistryConfigApplier>(sp)));
             }
     : null), Ct);
+
+    private static NewConnection Simulator(ConnectionNode node) => new(
+        LocalizedName.Of("Simulator"), PackageId.FromTrusted(SimulatorPackage.Id), null, "sim.server",
+        JsonSerializer.SerializeToElement(new { profile = "office", doors = 2, areas = 1, zonesPerArea = 1, seed = 3, commandLatency = "PT0S" }),
+        new Dictionary<string, string>(), node.Root, AutoImport: false, StartNow: false);
 
     private static async Task<(ServerId Server, DeviceId Door)> SeedAsync(ConnectionNode node)
     {
