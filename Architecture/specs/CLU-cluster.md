@@ -37,28 +37,45 @@ Log event ids: 3500–3599 ([README §8](../README.md#8-observability-convention
 ```
 Watchpoint.Cluster/
 ├── Contracts/
-│   ├── NodeInfo.cs, NodeRole.cs, NodeState.cs, IClusterMembership.cs
-│   ├── LeaseKey.cs, Lease.cs, FencingToken.cs, ILeaseManager.cs, IOwnership.cs
-│   ├── IPlacementEngine.cs, PlacementConstraint.cs
-│   └── ClusterErrors.cs
+│   ├── Nodes.cs (NodeRole, NodeState, NodeLoad, NodeInfo, MembershipChange, IClusterMembership)
+│   ├── Leases.cs (LeaseKey, FencingToken, Lease, LeaseChange, ILeaseManager, OwnershipChange, IOwnership)
+│   ├── ClusterErrors.cs, ClusterSettings.cs, ClusterNodeOptions.cs (+ IClusterLifecycle), ClusterEndpoints.cs
+│   └── IPlacementEngine.cs, PlacementConstraint.cs                                   (T9.03)
 ├── Internal/
-│   ├── Membership/MembershipService.cs (KV bucket wp_members), JoinService.cs, QuorumMonitor.cs
-│   ├── Leases/JetStreamLeaseManager.cs (KV bucket wp_leases), LeaseRenewer.cs
-│   ├── Ownership/PartitionOwnership.cs, ConnectionOwnership.cs, SingletonOwnership.cs
-│   ├── Placement/PlacementEngine.cs, LoadReporter.cs, Rebalancer.cs
-│   ├── Drain/DrainService.cs, Upgrade/VersionCompatibility.cs
+│   ├── Kv/IClusterKv (ClusterKv.cs), JetStreamClusterKv.cs, DeferredClusterKv.cs (opened at start-up)
+│   ├── Membership/MembershipService.cs (KV bucket wp_members), JoinService.cs (wp_join_tokens), QuorumMonitor.cs
+│   ├── Leases/JetStreamLeaseManager.cs (KV bucket wp_leases), LeaseRenewer.cs, ClusterLeaseGate.cs
+│   ├── Ownership/OwnershipService.cs (partitions, connections, singletons), Rendezvous.cs
+│   ├── ClusterRuntime.cs (IClusterLifecycle), ClusterMetrics.cs, ClusterHealthCheck.cs, ClusterWriteGate.cs
+│   ├── Placement/PlacementEngine.cs, LoadReporter.cs, Rebalancer.cs                   (T9.03)
+│   ├── Drain/DrainService.cs, Upgrade/VersionCompatibility.cs                         (T9.03)
 │   ├── Files/ObjectStoreReplicator.cs (FIL IFileReplicator over JetStream Object Store)
-│   └── Storage/ClusterDbContext.cs
-├── ClusterModule.cs, ClusterLog.cs
+│   └── Storage/ClusterDbContext.cs                                                     (open item below)
+├── ClusterModule.cs (AddWatchpointCluster), ClusterLog.cs
 ```
+
+The host module (`Watchpoint.Host/Modules/ClusterModule.cs`, after PIP in the catalogue) calls `AddWatchpointCluster`;
+without `Cluster:Enabled` nothing is registered and the PIP defaults stay (`SingleNodeWorkOwnership`,
+`AlwaysHeldLeaseGate`: one node owns everything, M1). With it, `IWorkOwnership` and `ILeaseGate` are replaced,
+`IClusterLifecycle` starts in phase `Infrastructure` (order 30, after the event log streams) and stops there at
+shutdown, after the workers drained: ownership stops, held leases are released (the others take them at once
+instead of after expiry), the node writes `Left`. The cluster uses its own NATS connection to the local server
+(`IEventLogConnectionOptions`, PIP), so renewals never queue behind log traffic. The buckets are opened in the
+background until JetStream answers; until then every write fails and counts against the quorum.
+
+**Open item (CLU-U-028, architect 2026-12-05):** the singleton DB fence (`cluster_fences`, `Storage/ClusterDbContext.cs`
+with migrations for every STO provider) is deferred to the first task that adds a singleton job writing to the
+database (likely T9.02: SCH/retention). The registry outbox publisher, today's only singleton, writes idempotently.
 
 ## 4. Membership (T9.01)
 
 ```csharp
 public enum NodeRole { Front, Integration, Pipeline, History, Media }      // flags; default all
-public enum NodeState { Joining, Active, Draining, Standby /* licence or majority */, Isolated, Left }
+public enum NodeState { Joining, Active, Draining, Standby /* licence or majority */, Isolated, Left,
+    Unreachable /* not seen for Cluster:UnreachableAfter; shown by the others, never written */ }
 public sealed record NodeInfo(NodeId Id, string Name, IReadOnlySet<NodeRole> Roles, NodeState State, string Version,
-    IReadOnlyList<Uri> Endpoints /* https, nats */, string Os, DateTimeOffset LastHeartbeat, NodeLoad Load);
+    IReadOnlyList<Uri> Endpoints /* https, nats */, string Os, DateTimeOffset LastHeartbeat, NodeLoad Load)
+{ public Guid SiteId { get; init; } }
 
 public interface IClusterMembership
 {
@@ -66,8 +83,16 @@ public interface IClusterMembership
     IReadOnlyList<NodeInfo> Members { get; }
     bool HasQuorum { get; }                                    // NATS cluster meta-leader reachable and KV writes succeed
     event Action<MembershipChange>? Changed;
+    event Action<bool>? QuorumChanged;
 }
 ```
+
+- T9.01 as built: the first stored heartbeat is `Joining`, the next ones `Active`. A node whose registry site differs
+  from `Site:Id` (REG §4 R1) writes no heartbeat (log 3504, reason `siteId`) and stays not ready through the
+  registry's check (CLU-U-081); heartbeats of another site in the bucket are ignored. Join tokens (`wp_join_tokens`):
+  `<id>.<secret>`, 15 min, single use (CAS delete), only the SHA-256 of the secret stored; the secrets bundle is
+  ECDH P-256 + HKDF-SHA256 + AES-256-GCM. The join endpoint, `wpctl cluster join`, certificate issuance, licence
+  `Standby` and CLU-I-003/005 are **T9.01b**.
 
 - **NATS cluster**: every node runs embedded-supervised `nats-server` (as in M1) configured as a
   cluster member (routes to peers, `jetstream: { store_dir }`, cluster name = site id); the
@@ -86,14 +111,19 @@ public interface IClusterMembership
 - **Quorum monitor**: if the node cannot write to KV for 10 s (`Cluster:QuorumLossTimeout`; no JetStream majority), it enters
   **Isolated**: stops partition workers, stops connections, refuses commands
   (`cluster.no_quorum`), API stays up read-only with a banner; recovers automatically when writes
-  succeed again (re-acquires leases normally).
+  succeed again (re-acquires leases normally). Every KV write (heartbeats, lease writes) reports success or failure
+  to the `QuorumMonitor`. As built: isolation drops every held lease (their work stops), the readiness check
+  `cluster` turns Degraded (reason `noQuorum`), and the API refuses mutating requests with `cluster.no_quorum`
+  (503) through `IApiWriteGate` (API §4); every response then carries `Wp-Read-Only: cluster.no_quorum`, which
+  clients show as the banner. Reads and sign-in stay up.
 
 ## 5. Leases and fencing (T9.01)
 
 ```csharp
 public readonly record struct LeaseKey(string Value);       // "partition.17", "connection.<id>", "singleton.scheduler"
 public readonly record struct FencingToken(ulong Value);    // KV revision of the acquisition
-public sealed record Lease(LeaseKey Key, NodeId Owner, FencingToken Token, DateTimeOffset ExpiresAt);
+public sealed record Lease(LeaseKey Key, NodeId Owner, FencingToken Token, DateTimeOffset ExpiresAt)
+{ public ulong Revision { get; init; } public DateTimeOffset AcquiredAt { get; init; } public TimeSpan Ttl { get; init; } }
 
 public interface ILeaseManager
 {
@@ -101,6 +131,7 @@ public interface ILeaseManager
     ValueTask<Result<Lease>> RenewAsync(Lease lease, CancellationToken ct);                       // CAS update on revision
     ValueTask ReleaseAsync(Lease lease, CancellationToken ct);
     Lease? Find(LeaseKey key);                                                                      // watched cache
+    IReadOnlyList<Lease> List(string prefix);                                                       // watched cache, by key
     IAsyncEnumerable<LeaseChange> WatchAsync(string prefix, CancellationToken ct);
 }
 ```
@@ -109,7 +140,8 @@ public interface ILeaseManager
   delivery, SCH timers) depend only on the Kernel `ILeaseGate` (K §6.1); CLU registers its
   implementation backed by this lease manager (`WaitUntilHeldAsync` returns while the lease is held,
   its token is cancelled when the lease is lost). Single-node and M1 installs use the always-held gate.
-- Store: JetStream KV bucket `wp_leases` (R3, history 1). Value `{ owner, expiresAt, acquiredAt }`.
+- Store: JetStream KV bucket `wp_leases` (R3, history 1). Value `{ owner, expiresAt, acquiredAt, token, ttlMs }`
+  (`token` carried by renewals, which change the revision; a missing token = the entry's revision).
   **Acquire**: `Create` (key absent) or `Update(expectedRevision)` when the current value's
   `expiresAt` < now − clock skew allowance (2 s); the new KV revision is the **fencing token**
   (monotonic per key across the cluster).
@@ -117,16 +149,19 @@ public interface ILeaseManager
   the owner **must** stop the work before `expiresAt` (local deadline = last successful renewal +
   TTL − 2 s), guaranteeing no overlap with a new owner when clocks are within 2 s (NTP required;
   HLT checks skew).
-- Every side effect that must not be duplicated carries the token: CMD dispatch
-  (`IConnectionCommandChannel.ExecuteAsync(…, fencingToken)` — IRT rejects tokens lower than the
-  connection's current lease token), partition record writes (PIP adds header `Wp-Fence` and the
-  partition writer checks it against `IOwnership.CurrentToken(partition)` before publishing; JetStream
+- Every side effect that must not be duplicated carries the token. PIP, IRT and CMD see ownership only through the
+  Kernel contract `IWorkOwnership` (K §6.1; CLU's `OwnershipService` implements it). CMD dispatch
+  (`IConnectionCommandChannel.ExecuteAsync(…, fencingToken)` — IRT runs the command only when the connection is
+  owned here and the token equals its current lease token; otherwise `ConnectionDown` with message
+  `cluster.fence.stale_token`, log 1870), partition record writes (PIP adds header `Wp-Fence` and the
+  partition writer checks it against `IWorkOwnership.PartitionFence(partition)` before publishing; JetStream
   publish with `Nats-Expected-Last-Subject-Sequence` **and**
   `Nats-Expected-Last-Subject-Sequence-Subject: wp.log.<pp>.>` prevents two writers interleaving —
   the exact-subject check alone does not, a partition has one subject per kind), singleton jobs
   (DB writes include the token in a `cluster_fences` check).
 - Fenced partition writes ([ADR-001](../decisions/ADR-001-nats-jetstream-event-log-and-leases.md)):
-  preferably one **atomic batch** per worker batch (expected-sequence headers on the first
+  T9.01 implements per-record fenced publishes on the PIP lanes; CLU-U-082 measured them below 2,000 records/s per
+  partition at R3 (PIP §5.4), so the atomic-batch path comes before T9.02. Preferably one **atomic batch** per worker batch (expected-sequence headers on the first
   message), at most 32 concurrently open batches per stream (64 fail: server in-flight batch limit);
   otherwise per-record fenced publishes. On `10071`/`10164` "wrong last sequence" the writer reads
   the last record on `wp.log.<pp>.>`: its own record id → adopt that sequence; equal to the
@@ -148,12 +183,21 @@ public interface IOwnership
 }
 ```
 
+Rules as built (T9.01): the preferred owner of a key is the rendezvous (highest random weight) hash of the key over the
+eligible members (state `Active` or `Joining`, with the role: `Pipeline` for partitions, `Integration` for
+connections). A node acquires nothing during `Cluster:SettleDelay` (4 s) after start, so that the others appear
+first; then it acquires the free keys it is preferred for at once and the other free keys after
+`Cluster:TakeoverGrace` (4 s), so that a missing preferred node does not leave work unowned. A held lease stays
+where it is (no rebalancing before T9.03). A lease still recorded for this node but no longer held (dropped at
+isolation, or before a restart) is treated as free. Connections are leased only once the IRT connection manager
+declared them (`IWorkOwnership.DeclareConnections`); leases of connections no longer declared are released.
+
 Integration points (implemented in the owning modules by T9.01/T9.02):
 
 | Module | Change |
 |---|---|
-| PIP | `PartitionWorkerHost` starts/stops workers on ownership changes (M1 behaviour = own all); on gain: restore snapshot + replay tail (PIP recovery path), then live |
-| IRT | `ConnectionManager` runs only owned connections; on gain: start connection (resync, catch-up); on loss: stop within the deadline |
+| PIP | `PartitionRouter` starts/stops workers on ownership changes (M1 behaviour = own all); on gain: restore snapshot + replay tail (PIP recovery path), then live; observations and invocations for a partition owned elsewhere are refused with `pipeline.partition.not_owned` (Unavailable; see the open item in §7) |
+| IRT | `ConnectionManager` runs only owned connections; on gain: start connection (resync, catch-up); on loss: stop within the deadline (stop reason `irt.connection.notOwned`) |
 | CMD | Command queues are per partition → follow partition ownership; dispatch carries the connection lease token |
 | ALM/AUT timers | In partition state → restored by replay on gain |
 | Singletons | `scheduler` (SCH triggers), `retention` (HIS/AUD/FIL jobs), `reports.schedules`, `maintenance.timers`, `licensing.checkin`, `notifications.dispatch` (workers can run on all nodes thanks to SKIP LOCKED — singleton only for summariser windows) |
@@ -176,6 +220,11 @@ Sequence on node loss (A owns partitions P and connections C):
    connection store cursors → no lost events from systems that support catch-up.
 5. Clients reconnect to other nodes (API node list §10), live streams resume from sequences
    (API §8).
+
+**Open item (architect 2026-12-05):** observations that arrive on a node for a partition owned by another node are
+refused (`pipeline.partition.not_owned`) rather than forwarded. A connection and its devices' partitions can be on
+different nodes, so a later task (T9.02 or T9.03) forwards ingest across nodes (or places connections with their
+partitions).
 
 Targets (verified by CLU-I tests): failover < 30 s p95 for 2,000 devices and 20 connections; zero
 lost events from catch-up-capable connectors; zero duplicate command dispatch.
@@ -250,16 +299,25 @@ public sealed record PlacementConstraint(LeaseKey Key, IReadOnlySet<NodeId>? Pin
 | `POST /api/v1/cluster/connections/{id}/move` `{ toNode }` | `config.system.cluster` | Manual move (pin optional) |
 | `GET /api/v1/cluster/nodes/public` | anonymous | Front node URLs (no internal details) |
 
+T9.01 maps `GET /api/v1/cluster` (`ClusterDto`: `enabled`, `self`, `hasQuorum`, `state`, `members`, `leases` with
+counts per owner; a node without the cluster module answers `enabled: false`) and `GET /api/v1/cluster/leases`
+(page of `{ key, owner, token, acquiredAt, expiresAt }` from the watched cache). The join-token endpoint is T9.01b;
+node changes, drain, moves and the public node list come with T9.03.
+
 | Key | Default |
 |---|---|
 | `Cluster:LeaseTtl` / `RenewInterval` | 15 s / 2 s (ADR-001) |
 | `Cluster:QuorumLossTimeout` | 10 s (ADR-001: leader failover blocks KV writes up to 7.5 s) |
 | `Cluster:Rebalance:Interval` / `Threshold` / `MaxMovesPerMinute` | 5 min / 25 % / 2 |
 | `Cluster:MaxClockSkew` | 2 s |
+| `Cluster:Enabled` | false (single node, owns everything) |
+| `Cluster:HeartbeatInterval` / `UnreachableAfter` | 2 s / 10 s |
+| `Cluster:SettleDelay` / `TakeoverGrace` (§6) | 4 s / 4 s |
+| `Cluster:Replicas` / `BucketPrefix` / `RenewalConcurrency` | 3 / `wp_` / 256 |
 | `Nats:ServerName` / `ClusterPort` / `Routes` (HST §4) | `Node:Id` / 6222 / written at join |
 
 Errors: `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.node.not_found`,
-`cluster.node.not_drained`, `cluster.lease.lost`, `cluster.fence.stale_token`,
+`cluster.node.not_drained`, `cluster.lease.held`, `cluster.lease.lost`, `cluster.fence.stale_token`, `cluster.site.mismatch`,
 `cluster.version.incompatible`, `cluster.move.constraint_violation`.
 
 | EventId | Level | Message |
@@ -268,15 +326,22 @@ Errors: `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.node.not_fou
 | 3501 | Warning | Node {Node} unreachable |
 | 3502 | Critical | Quorum lost; node isolated, all owned work stopped |
 | 3503 | Information | Quorum regained |
+| 3504 | Error | Node does not join the cluster: {Reason} |
+| 3505 | Information | Node {Node} left the cluster |
+| 3506 | Warning | Heartbeat failed: {Reason} |
 | 3510 | Information | Lease {Key} acquired by {Node} token {Token} |
 | 3511 | Warning | Lease {Key} lost by {Node} |
+| 3512 | Warning | Lease {Key} reached its local deadline without renewal; its work is stopped |
+| 3513 | Information | Lease {Key} released |
 | 3520 | Information | Failover of {Partitions} partitions and {Connections} connections completed in {ElapsedMs} ms |
 | 3521 | Warning | Stale fencing token {Token} rejected for {Key} |
 | 3530 | Information | Rebalance moved {Key} from {From} to {To} |
+| 3540 | Error | Cluster loop {Loop} failed; restarting |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`
-(histogram), `watchpoint.cluster.fence.rejections` (counter).
+(histogram, T9.02), `watchpoint.cluster.fence.rejections` (counter: partition writers fenced out). Readiness check
+`cluster`: Degraded with reason `noQuorum` while isolated.
 
 ## 13. Tests
 
@@ -317,7 +382,8 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 
 | Task | Sections | Tests |
 |---|---|---|
-| T9.01 | §4–§6, §12 (`ILeaseGate` implementation, NATS cluster keys) | CLU-U-001…CLU-U-035, CLU-U-081, CLU-U-082, CLU-I-001…CLU-I-006 |
+| T9.01 | §4–§6, §12 (`ILeaseGate` implementation, NATS cluster keys) | CLU-U-001…CLU-U-035 (028 deferred, §3; 007 without the certificate), CLU-U-081, CLU-U-082, CLU-I-001, 002, 004, 006 |
+| T9.01b | §4 join: endpoint `POST /api/v1/cluster/join-tokens`, `wpctl cluster join`, node certificate issuance (SEC), secrets bundle delivery, licence `Standby`, route TLS and authorization | CLU-U-007 (certificate), CLU-I-003, CLU-I-005 |
 | T9.02 | §7–§8 | CLU-U-036…CLU-U-060, CLU-I-007…CLU-I-015 |
 | T9.03 | §9–§10 | CLU-U-061…CLU-U-080 |
 | T9.04 | §11 | Spike report, CLU-I-016…CLU-I-020 |

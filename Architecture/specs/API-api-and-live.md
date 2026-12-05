@@ -69,7 +69,7 @@ Idempotency records use the configuration store (`ApiStorage.AddApiStorage`, sch
 | 6 | Rate limiting | §4.2 — runs **after** rows 7–8 (as built, T1.19): the authenticated partition key is the session |
 | 7 | Authentication | JWT bearer (`Authorization: Bearer`), or `access_token` query parameter **only** for `/hub/v1` negotiate/connect; validation by IDN (§6.2 of IDN), session revocation check |
 | 8 | Session touch | `ISessionRegistry.Touch` for authenticated requests |
-| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`) |
+| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner) |
 | 10 | CORS | No CORS policy (same origin only); the web client is served by the node |
 
 ### 4.1 Limits
