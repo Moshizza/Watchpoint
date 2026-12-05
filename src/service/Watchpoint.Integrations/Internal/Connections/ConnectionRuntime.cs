@@ -81,6 +81,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _restartRequested;
     private bool _deleting;
     private bool _packageAvailable = true;
+    private bool _owned = true;
     private KernelMessage? _stopReason;
     private ITimer? _restartTimer;
     private int _restartToken;
@@ -90,6 +91,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _describedOnce;
     private DateTimeOffset _lastDescribe;
     private bool _flooding;
+    private bool _rootsUnavailable;
 
     // Read from any thread.
     private ConnectionStatus _status;
@@ -206,6 +208,36 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return WhenStopped();
         }).ConfigureAwait(false);
         if (!available)
+        {
+            await stopped.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Sets whether this node owns the connection before it is activated (cluster, spec CLU §6).</summary>
+    /// <param name="owned">Whether the connection is owned.</param>
+    internal void InitializeOwned(bool owned) => _owned = owned;
+
+    /// <summary>
+    /// The connection's lease was gained (the connector starts: resync, catch-up) or lost (the connector stops; completes
+    /// when it is stopped) in a cluster (spec CLU §6).
+    /// </summary>
+    /// <param name="owned">Whether this node owns the connection now.</param>
+    /// <returns>A task that completes when the change is applied (on loss: when the connector stopped).</returns>
+    public async Task SetOwnedAsync(bool owned)
+    {
+        var stopped = await InvokeAsync(() =>
+        {
+            _owned = owned;
+            _stopReason = owned ? null : KernelMessage.Of("irt.connection.notOwned");
+            if (!owned)
+            {
+                CancelRestartTimer();
+            }
+
+            Converge();
+            return WhenStopped();
+        }).ConfigureAwait(false);
+        if (!owned)
         {
             await stopped.ConfigureAwait(false);
         }
@@ -482,7 +514,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         if (_instance is not null)
         {
-            if (!_connection.Enabled || _restartRequested || _deleting || !_packageAvailable || !_activated)
+            if (!_connection.Enabled || _restartRequested || _deleting || !_packageAvailable || !_activated || !_owned)
             {
                 BeginTeardown(stopping: true);
             }
@@ -495,14 +527,14 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return;
         }
 
-        if (_connection.Enabled && _activated && !_blocked && _packageAvailable && !_deleting && _restartTimer is null)
+        if (_connection.Enabled && _activated && _owned && !_blocked && _packageAvailable && !_deleting && _restartTimer is null)
         {
             BeginStart();
             return;
         }
 
         var target = _connection.Enabled && !_deleting ? ConnectionState.Configured : ConnectionState.Disabled;
-        if (_state != ConnectionState.Faulted || target == ConnectionState.Disabled || !_packageAvailable || !_activated)
+        if (_state != ConnectionState.Faulted || target == ConnectionState.Disabled || !_packageAvailable || !_activated || !_owned)
         {
             if (_state != target)
             {
@@ -587,6 +619,23 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     _backoffAttempt = 0;
                     Interlocked.Exchange(ref _lastConnectedTicks, _time.GetUtcNow().UtcTicks);
                     Transition(next, _flooding ? _reason : message);
+
+                    // Symmetric to MarkRootServersUnknownAsync (ConnectionStateRecorder, on Faulted/Stopping/Disabled,
+                    // which sets _rootsUnavailable above): without this, a connector that never reports its own
+                    // per-server health (e.g. the simulator) would leave every root server's last recorded
+                    // connectivity at Unknown forever once a connection has been down once, so
+                    // IsServerChainUnavailable (STA §6.1) would never reclassify its devices as available again.
+                    // Gated on _rootsUnavailable (not just "any connect") so the very first connect of a connection
+                    // that was never marked unavailable does not report a redundant health observation.
+                    if (_rootsUnavailable)
+                    {
+                        _rootsUnavailable = false;
+                        var id = _connection.Id;
+                        var connectivity = status == ConnectorStatus.Connected ? Connectivity.Online : Connectivity.Degraded;
+                        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => services.Sink.LastServerConnectivity(native) ?? connectivity, [],
+                            status == ConnectorStatus.Connected ? "irt.connection.connected" : "irt.connection.degraded"));
+                    }
+
                     services.Scheduler.SetConnected(true);
                     Volatile.Write(ref _running, instance);
                     if (firstConnect)
@@ -719,6 +768,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         var previous = _state;
         _state = next;
         _reason = reason;
+        if (next is ConnectionState.Faulted or ConnectionState.Stopping or ConnectionState.Disabled)
+        {
+            _rootsUnavailable = true;
+        }
         var status = new ConnectionStatus(_connection.Id, next, reason, _time.GetUtcNow(), Volatile.Read(ref _restartCount),
             LastConnected, ConnectionCounters.Zero);
         Volatile.Write(ref _status, status);

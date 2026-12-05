@@ -85,6 +85,11 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
             {
                 ack = new BrokerAck(existing, Duplicate: true);
             }
+            else if (message.ExpectedLastSubjectSequenceSubject is { } filter
+                && (stream.Messages.LastOrDefault(m => LogNaming.Matches(filter, m.Subject))?.Sequence ?? 0) != message.ExpectedLastSubjectSequence)
+            {
+                throw new BrokerWrongLastSequenceException("wrong last sequence (10071)");
+            }
             else
             {
                 var sequence = ++stream.LastSequence;
@@ -108,6 +113,15 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
         }
 
         return ack;
+    }
+
+    public ValueTask<BrokerLastMessage?> GetLastAsync(string stream, string filter, CancellationToken ct)
+    {
+        lock (_gate)
+        {
+            var last = _streams.TryGetValue(stream, out var s) ? s.Messages.LastOrDefault(m => LogNaming.Matches(filter, m.Subject)) : null;
+            return ValueTask.FromResult(last is null ? null : new BrokerLastMessage(last.Sequence, last.Headers.GetValueOrDefault(LogMessageCodec.MessageIdHeader)));
+        }
     }
 
     public ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct)

@@ -13,6 +13,8 @@ internal class RightsDbContext(DbContextOptions options, StorageContextInfo info
 
     public DbSet<UserGroupMemberRecord> UserGroupMembers => Set<UserGroupMemberRecord>();
 
+    public DbSet<CopyOperationRecord> CopyOperations => Set<CopyOperationRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("wp_rights");
@@ -50,6 +52,19 @@ internal class RightsDbContext(DbContextOptions options, StorageContextInfo info
         {
             b.ToTable("user_group_members");
             b.HasKey(e => new { e.GroupId, e.UserId });
+        });
+
+        modelBuilder.Entity<CopyOperationRecord>(b =>
+        {
+            b.ToTable("copy_operations");
+            b.HasKey(e => e.Id);
+            if (postgres)
+            {
+                b.Property(e => e.Request).HasColumnType("jsonb");
+                b.Property(e => e.Applied).HasColumnType("jsonb");
+            }
+
+            b.HasIndex(e => e.At);
         });
     }
 }
@@ -97,4 +112,25 @@ internal sealed class UserGroupMemberRecord
     public Guid GroupId { get; set; }
 
     public Guid UserId { get; set; }
+}
+
+internal sealed class CopyOperationRecord
+{
+    public Guid Id { get; set; }
+
+    public string Request { get; set; } = "{}";
+
+    public Guid Actor { get; set; }
+
+    public DateTimeOffset At { get; set; }
+
+    public long ConfigVersion { get; set; }
+
+    public string Applied { get; set; } = "{}";
+
+    public Guid? UndoneBy { get; set; }
+
+    public Guid? UndoOf { get; set; }
+
+    public Guid? AwaitingDraft { get; set; }
 }

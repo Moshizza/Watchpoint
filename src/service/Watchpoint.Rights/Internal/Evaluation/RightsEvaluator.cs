@@ -209,7 +209,7 @@ internal sealed class RightsEvaluator : IRightsEvaluator, IDisposable
     private static AuthorizationDecision Deny(string code) => new(false, GrantConstraints.None, code);
 
     /// <summary>Least restrictive combination over matching grants (spec RGT §6 step 5).</summary>
-    private static GrantConstraints Combine(GrantConstraints a, GrantConstraints b) => new(
+    internal static GrantConstraints Combine(GrantConstraints a, GrantConstraints b) => new(
         a.RequireReason && b.RequireReason,
         a.RequireFourEyes && b.RequireFourEyes,
         a.RequireStepUp && b.RequireStepUp,
@@ -217,6 +217,27 @@ internal sealed class RightsEvaluator : IRightsEvaluator, IDisposable
         a.Priorities is { } pa && b.Priorities is { } pb ? new PriorityRange(Math.Min(pa.Min, pb.Min), Math.Max(pa.Max, pb.Max)) : null,
         a.ClientKinds is { } ka && b.ClientKinds is { } kb ? new HashSet<ClientKind>(ka.Union(kb)) : null,
         a.MaxLookback is { } la && b.MaxLookback is { } lb ? (la > lb ? la : lb) : null);
+
+    /// <summary>Whether a grant scope covers a device (registry resolution; used by scope containment, RGT §10).</summary>
+    /// <param name="scope">The scope.</param>
+    /// <param name="device">The device.</param>
+    /// <returns><see langword="true"/> when covered.</returns>
+    internal bool ScopeCoversDevice(GrantScope scope, DeviceId device)
+    {
+        if (scope.Everything || scope.Devices?.Contains(device) == true)
+        {
+            return true;
+        }
+
+        var index = Index();
+        return index.TryIndexOf(device, out var i) && index.Resolve(scope)[i];
+    }
+
+    /// <summary>Whether a location is another one or inside it.</summary>
+    /// <param name="location">The location.</param>
+    /// <param name="ancestor">The candidate ancestor.</param>
+    /// <returns><see langword="true"/> when inside.</returns>
+    internal bool LocationWithin(LocationId location, LocationId ancestor) => Index().LocationWithin(location, ancestor);
 
     private ScopeIndex Index()
     {

@@ -11,6 +11,8 @@
     <PackageReference Include="Shouldly" />
     <PackageReference Include="NATS.Net" />
     <PackageReference Include="Npgsql" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" />
   </ItemGroup>
 
   <ItemGroup>

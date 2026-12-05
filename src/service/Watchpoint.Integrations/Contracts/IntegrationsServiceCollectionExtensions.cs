@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Watchpoint.Api.Contracts.Live;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Integrations.Internal;
 using Watchpoint.Integrations.Internal.Connections;
@@ -85,6 +86,8 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<ConnectionManager>(sp));
         services.AddSingleton<IConnectionManager>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<IConnectionTransactionalWriter>(sp => sp.GetRequiredService<ConnectionManager>());
+        services.AddSingleton<Live.IConnectionStatusFeed, Live.ConnectionManagerStatusFeed>();
+        services.AddLiveTopic<Live.ConnectionsTopic>();
         services.AddSingleton<IConnectionCommandChannel>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<IConnectionsLifecycle>(sp => sp.GetRequiredService<ConnectionManager>());
 

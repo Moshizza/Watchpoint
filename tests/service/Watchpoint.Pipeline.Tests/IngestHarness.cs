@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model;
@@ -49,6 +50,18 @@ internal sealed class IngestHarness : IAsyncDisposable
     /// </param>
     /// <param name="subscribers">The partition subscribers.</param>
     public IngestHarness(Action<IngestOptions>? configure, IEnumerable<ILastValueSource>? lastValues, bool logTimeouts, params IPartitionSubscriber[] subscribers)
+        : this(configure, lastValues, logTimeouts, null, subscribers)
+    {
+    }
+
+    /// <param name="configure">Changes the ingest options.</param>
+    /// <param name="lastValues">The sources of current values at recovery.</param>
+    /// <param name="logTimeouts">Whether the log writer gives up after the times of the spec.</param>
+    /// <param name="ownership">The cluster ownership of the node (default: a single node owning everything).</param>
+    /// <param name="subscribers">The partition subscribers.</param>
+    public IngestHarness(
+        Action<IngestOptions>? configure, IEnumerable<ILastValueSource>? lastValues, bool logTimeouts, IWorkOwnership? ownership,
+        params IPartitionSubscriber[] subscribers)
     {
         var logOptions = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_" };
         if (!logTimeouts)
@@ -57,7 +70,7 @@ internal sealed class IngestHarness : IAsyncDisposable
             logOptions.AppendTimeout = TimeSpan.FromDays(2);
         }
 
-        Log = new PipelineHarness(logOptions);
+        Log = new PipelineHarness(logOptions, ownership: ownership);
 
         // No linger: the workers wait on the fake clock, which only moves when a test moves it.
         Options = new IngestOptions { Linger = TimeSpan.Zero };
@@ -66,7 +79,7 @@ internal sealed class IngestHarness : IAsyncDisposable
         SideEffects = new SideEffectQueue(Options, Time, Metrics, LoggerFactory.CreateLogger<SideEffectQueue>());
         Router = new PartitionRouter(
             Options, Log.Options, Log.Writer, Log.Reader, Log.Registry, subscribers, lastValues ?? [], SideEffects, Time, Metrics,
-            LoggerFactory.CreateLogger<PartitionRouter>());
+            LoggerFactory.CreateLogger<PartitionRouter>(), ownership);
         Ingest = new IngestService(
             new ObservationValidator(Directory, _model.Value.Validator, Options), Router, Options, Time, Metrics, [Flooding],
             LoggerFactory.CreateLogger<IngestService>());

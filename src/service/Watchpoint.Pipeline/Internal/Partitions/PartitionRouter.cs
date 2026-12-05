@@ -1,6 +1,7 @@
 using System.Diagnostics.Metrics;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.SideEffects;
@@ -9,7 +10,10 @@ namespace Watchpoint.Pipeline.Internal.Partitions;
 
 /// <summary>
 /// Owns the 64 partition workers (spec PIP §7.3, §7.4): routes validated observations and posted work to them, runs the
-/// recovery handshake and starts and stops them. In M1 one node owns all partitions.
+/// recovery handshake and starts and stops them. In M1 one node owns all partitions. In a cluster (spec CLU §6) only the
+/// partitions of <see cref="IWorkOwnership"/> run: a gained partition is recovered (subscriber checkpoints, replay of its
+/// tail) and started, a lost one is stopped and its backlog rejected; observations and work for a partition this node does
+/// not own are rejected with <c>pipeline.partition.not_owned</c> (forwarding to the owner is an open item, CLU §7).
 /// </summary>
 internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle, IAsyncDisposable
 {
@@ -20,6 +24,11 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     private readonly IReadOnlyList<ILastValueSource> _lastValueSources;
     private readonly SideEffectQueue _sideEffects;
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
+    private readonly IWorkOwnership _ownership;
+    private readonly bool[] _started = new bool[Partitioning.PartitionCount];
+    private readonly Lock _pendingGate = new();
+    private readonly Dictionary<int, bool> _pending = [];
+    private Task _changes = Task.CompletedTask;
     private bool _recovered;
     private bool _stopped;
     private volatile bool _running;
@@ -36,8 +45,10 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         SideEffectQueue sideEffects,
         TimeProvider timeProvider,
         PipelineMetrics metrics,
-        ILogger<PartitionRouter> logger)
+        ILogger<PartitionRouter> logger,
+        IWorkOwnership? ownership = null)
     {
+        _ownership = ownership ?? new SingleNodeWorkOwnership();
         // Ascending order; registration order among equals (OrderBy is stable).
         var ordered = subscribers.OrderBy(s => s.Order).ToList();
         _services = new PartitionServices(options, logOptions, writer, reader, registry, ordered, sideEffects, timeProvider, metrics, logger);
@@ -49,6 +60,10 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         }
 
         metrics.ObservePartitionQueues(() => _workers.Select(w => new Measurement<int>(w.Queued, new KeyValuePair<string, object?>("partition", w.Partition))));
+        if (_ownership.IsClustered)
+        {
+            _ownership.Changed += OnOwnershipChanged;
+        }
     }
 
     public bool Running => _running;
@@ -61,6 +76,12 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     /// </summary>
     public async ValueTask RouteAsync(IngestItem item, CancellationToken ct)
     {
+        if (!_ownership.OwnsPartition(item.Partition))
+        {
+            item.Reject(PipelineErrors.PartitionNotOwned(item.Partition));
+            return;
+        }
+
         var input = _workers[item.Partition].Input;
         if (input.TryWrite(item))
         {
@@ -104,6 +125,11 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         ArgumentNullException.ThrowIfNull(work);
         ArgumentOutOfRangeException.ThrowIfNegative(partition);
         ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(partition, Partitioning.PartitionCount);
+        if (!_ownership.OwnsPartition(partition))
+        {
+            throw new PipelineException(PipelineErrors.PartitionNotOwned(partition));
+        }
+
         var item = new ControlItem<T>(work);
         try
         {
@@ -138,9 +164,13 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             ObjectDisposedException.ThrowIf(_stopped, this);
             await RecoverCoreAsync(ct).ConfigureAwait(false);
             _sideEffects.Start();
-            foreach (var worker in _workers)
+            for (var p = 0; p < _workers.Length; p++)
             {
-                worker.Start();
+                if (_ownership.OwnsPartition(p))
+                {
+                    _workers[p].Start();
+                    _started[p] = true;
+                }
             }
 
             _running = true;
@@ -153,6 +183,11 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
 
     public async Task StopAsync(CancellationToken ct)
     {
+        if (_ownership.IsClustered)
+        {
+            _ownership.Changed -= OnOwnershipChanged;
+        }
+
         await _lifecycle.WaitAsync(CancellationToken.None).ConfigureAwait(false);
         try
         {
@@ -219,10 +254,23 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         _lifecycle.Dispose();
     }
 
-    /// <summary>The recovery handshake (spec PIP §7.4). Runs once, before any worker starts.</summary>
+    /// <summary>The recovery handshake (spec PIP §7.4). Runs once, before any worker starts, for the owned partitions.</summary>
     private async Task RecoverCoreAsync(CancellationToken ct)
     {
         if (_recovered)
+        {
+            return;
+        }
+
+        var owned = new HashSet<int>(Enumerable.Range(0, _workers.Length).Where(_ownership.OwnsPartition));
+        await RecoverPartitionsAsync(owned, ct).ConfigureAwait(false);
+        _recovered = true;
+    }
+
+    /// <summary>The recovery handshake for some partitions: at start, or when a cluster node gains partitions.</summary>
+    private async Task RecoverPartitionsAsync(HashSet<int> recovering, CancellationToken ct)
+    {
+        if (recovering.Count == 0)
         {
             return;
         }
@@ -237,6 +285,12 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         var minStart = long.MaxValue;
         for (var p = 0; p < _workers.Length; p++)
         {
+            if (!recovering.Contains(p))
+            {
+                starts[p] = long.MaxValue;
+                continue;
+            }
+
             _workers[p].BeginRecovery();
             checkpoints[p] = new long?[subscribers.Count];
             var start = last + 1;
@@ -262,7 +316,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             var partitions = new HashSet<int>();
             for (var p = 0; p < _workers.Length; p++)
             {
-                if (starts[p] > last)
+                if (!recovering.Contains(p) || starts[p] > last)
                 {
                     continue;
                 }
@@ -307,13 +361,127 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         var elapsed = (long)_services.Time.GetElapsedTime(started).TotalMilliseconds;
         for (var p = 0; p < _workers.Length; p++)
         {
+            if (!recovering.Contains(p))
+            {
+                continue;
+            }
+
             await _workers[p].CompleteRecoveryAsync(last, _lastValueSources, ct).ConfigureAwait(false);
             if (replayed[p] > 0)
             {
                 PipelineLog.PartitionRecovered(_services.Logger, p, starts[p], last, replayed[p], elapsed);
             }
         }
-
-        _recovered = true;
     }
+
+    /// <summary>Gained and lost partitions are applied one batch at a time (one replay for all partitions gained together).</summary>
+    private void OnOwnershipChanged(WorkOwnershipChange change)
+    {
+        if (!change.Work.IsPartition)
+        {
+            return;
+        }
+
+        lock (_pendingGate)
+        {
+            _pending[change.Work.Partition] = change.Gained;
+            _changes = _changes.ContinueWith(_ => ApplyOwnershipChangesAsync(), CancellationToken.None, TaskContinuationOptions.None, TaskScheduler.Default).Unwrap();
+        }
+    }
+
+    /// <summary>Waits until the ownership changes received so far are applied (tests).</summary>
+    internal Task OwnershipChangesApplied()
+    {
+        lock (_pendingGate)
+        {
+            return _changes;
+        }
+    }
+
+    private async Task ApplyOwnershipChangesAsync()
+    {
+        Dictionary<int, bool> pending;
+        lock (_pendingGate)
+        {
+            if (_pending.Count == 0)
+            {
+                return;
+            }
+
+            pending = new Dictionary<int, bool>(_pending);
+            _pending.Clear();
+        }
+
+        await _lifecycle.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        try
+        {
+            if (!_running || _stopped)
+            {
+                return;
+            }
+
+            foreach (var (p, gained) in pending)
+            {
+                if (!gained || !_ownership.OwnsPartition(p))
+                {
+                    await StopPartitionAsync(p).ConfigureAwait(false);
+                }
+            }
+
+            var gaining = new HashSet<int>(pending.Where(e => e.Value && !_started[e.Key] && _ownership.OwnsPartition(e.Key)).Select(e => e.Key));
+            try
+            {
+                await RecoverPartitionsAsync(gaining, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is PipelineException or OperationCanceledException)
+            {
+                // The log is not reachable: the partitions stay stopped; the lease is given up so another node can try.
+                PipelineLog.PartitionGainFailed(_services.Logger, gaining.Count, ex);
+                foreach (var p in gaining)
+                {
+                    _ownership.ReportFencedOut(p);
+                }
+
+                return;
+            }
+
+            foreach (var p in gaining)
+            {
+                _workers[p].Start();
+                _started[p] = true;
+            }
+        }
+        finally
+        {
+            _lifecycle.Release();
+        }
+    }
+
+    /// <summary>Stops a lost partition's worker (its backlog is rejected) and puts a fresh one in its place.</summary>
+    private async Task StopPartitionAsync(int p)
+    {
+        if (!_started[p])
+        {
+            return;
+        }
+
+        var worker = _workers[p];
+        _workers[p] = new PartitionWorker(p, _services);
+        _started[p] = false;
+        worker.CompleteInput();
+        try
+        {
+            await worker.Completion.WaitAsync(LostPartitionDrain, _services.Time).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            worker.Abort();
+        }
+
+        worker.RejectBacklog();
+        await worker.DisposeAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>How long a lost partition's worker may finish its current batch (its appends fail without the lease).</summary>
+    private static readonly TimeSpan LostPartitionDrain = TimeSpan.FromSeconds(1);
 }

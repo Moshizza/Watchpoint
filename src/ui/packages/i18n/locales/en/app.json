@@ -159,5 +159,243 @@
         "exported": "Audit trail exported"
       }
     }
+  },
+  "rights": {
+    "permission": {
+      "operate": {
+        "devices": {
+          "view": {
+            "label": "View devices",
+            "description": "See devices, their states and properties."
+          }
+        },
+        "personalData": {
+          "view": {
+            "label": "View personal data",
+            "description": "See personal data shown by devices (names, badges, photos)."
+          }
+        },
+        "history": {
+          "view": {
+            "label": "View history",
+            "description": "See the history of values."
+          }
+        },
+        "events": {
+          "view": {
+            "label": "View events",
+            "description": "See the event journal."
+          },
+          "export": {
+            "label": "Export events",
+            "description": "Export events to a file."
+          }
+        },
+        "notes": {
+          "create": {
+            "label": "Write operator notes",
+            "description": "Add notes to locations and devices."
+          }
+        },
+        "notifications": {
+          "subscribe": {
+            "label": "Subscribe to notifications",
+            "description": "Receive notifications."
+          }
+        },
+        "workspaces": {
+          "save": {
+            "label": "Save workspaces",
+            "description": "Save personal workspaces."
+          },
+          "publish": {
+            "label": "Publish workspaces",
+            "description": "Share workspaces with other users."
+          }
+        },
+        "duringMaintenance": {
+          "label": "Operate during maintenance",
+          "description": "Use the system while it is in maintenance mode."
+        }
+      },
+      "alarms": {
+        "view": {
+          "label": "View alarms",
+          "description": "See alarms (optionally limited to a priority range)."
+        },
+        "acknowledge": {
+          "label": "Acknowledge alarms",
+          "description": "Acknowledge alarms."
+        },
+        "comment": {
+          "label": "Comment alarms",
+          "description": "Add comments to alarms."
+        },
+        "transfer": {
+          "label": "Transfer alarms",
+          "description": "Transfer alarms to another operator."
+        },
+        "close": {
+          "label": "Close alarms",
+          "description": "Close alarms with a report."
+        },
+        "closeWithoutReport": {
+          "label": "Close alarms without report",
+          "description": "Close alarms without writing a report."
+        },
+        "shelve": {
+          "label": "Shelve alarms",
+          "description": "Put alarms aside for a while (optionally for a limited time)."
+        },
+        "mute": {
+          "label": "Mute alarm sounds",
+          "description": "Silence the alarm sounds."
+        }
+      },
+      "admin": {
+        "systemEvents": {
+          "view": {
+            "label": "View system events",
+            "description": "See the events of the Watchpoint system itself."
+          }
+        },
+        "audit": {
+          "view": {
+            "label": "View audit trail",
+            "description": "See the audit trail."
+          }
+        },
+        "sessions": {
+          "view": {
+            "label": "View sessions",
+            "description": "See who is signed in."
+          },
+          "manage": {
+            "label": "Manage sessions",
+            "description": "Sign users out."
+          }
+        },
+        "health": {
+          "view": {
+            "label": "View system health",
+            "description": "See the health of the system."
+          }
+        },
+        "diagnostics": {
+          "export": {
+            "label": "Export diagnostics",
+            "description": "Export a diagnostics package."
+          }
+        },
+        "privacy": {
+          "label": "Manage privacy",
+          "description": "Handle personal data requests (export, erasure)."
+        }
+      },
+      "commands": {
+        "approve": {
+          "label": "Approve commands",
+          "description": "Approve commands that need a second person."
+        },
+        "viewAll": {
+          "label": "View all commands",
+          "description": "See the commands sent by every user."
+        },
+        "cancelAny": {
+          "label": "Cancel any command",
+          "description": "Cancel commands sent by other users."
+        },
+        "priority": {
+          "critical": {
+            "label": "Send critical commands",
+            "description": "Send commands with critical priority."
+          }
+        }
+      },
+      "config": {
+        "registry": {
+          "view": {
+            "label": "View site configuration",
+            "description": "See locations, servers and devices in the configuration."
+          },
+          "edit": {
+            "label": "Edit site configuration",
+            "description": "Change locations, servers and devices."
+          }
+        },
+        "alarms": {
+          "view": {
+            "label": "View alarm configuration",
+            "description": "See alarm rules and procedures."
+          },
+          "edit": {
+            "label": "Edit alarm configuration",
+            "description": "Change alarm rules and procedures."
+          }
+        },
+        "integrations": {
+          "view": {
+            "label": "View integrations",
+            "description": "See connections and integration packages."
+          },
+          "edit": {
+            "label": "Edit integrations",
+            "description": "Change connections."
+          },
+          "install": {
+            "label": "Install integrations",
+            "description": "Install and remove integration packages."
+          },
+          "operate": {
+            "label": "Operate integrations",
+            "description": "Start, stop and restart connections."
+          }
+        },
+        "calendars": {
+          "edit": {
+            "label": "Edit calendars",
+            "description": "Change calendars and holidays."
+          }
+        },
+        "users": {
+          "view": {
+            "label": "View users",
+            "description": "See user accounts and groups."
+          },
+          "edit": {
+            "label": "Edit users",
+            "description": "Create and change user accounts and groups."
+          }
+        },
+        "rights": {
+          "view": {
+            "label": "View rights",
+            "description": "See the rights of users."
+          },
+          "edit": {
+            "label": "Edit rights",
+            "description": "Give and remove rights of other users."
+          }
+        },
+        "publish": {
+          "label": "Publish configuration",
+          "description": "Publish configuration drafts."
+        },
+        "approve": {
+          "label": "Approve configuration",
+          "description": "Approve configuration drafts of other users."
+        },
+        "locks": {
+          "break": {
+            "label": "Break configuration locks",
+            "description": "Take over an object locked by another user."
+          }
+        },
+        "maintenance": {
+          "label": "Manage maintenance mode",
+          "description": "Start and end maintenance mode."
+        }
+      }
+    }
   }
 }

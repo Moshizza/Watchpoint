@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Api.Internal.Auth;
 using Watchpoint.Api.Internal.Idempotency;
 using Watchpoint.Api.Internal.Jobs;
@@ -56,6 +57,7 @@ public static class ApiServiceCollectionExtensions
         services.TryAddSingleton<IJobRegistry, JobRegistry>();
         services.TryAddSingleton<ApiMetrics>();
         services.AddMetrics();
+        services.AddLiveHub(configuration, isProduction);
         services.ConfigureHttpJsonOptions(o => ApiJson.Apply(o.SerializerOptions));
         services.Configure<RouteHandlerOptions>(o => o.ThrowOnBadRequest = true);
         services.AddRateLimiter(o => RateLimits.Configure(o, options.RateLimits));
@@ -117,8 +119,10 @@ public static class ApiServiceCollectionExtensions
         app.UseMiddleware<RequestLoggingMiddleware>();
         app.UseResponseCompression();
         app.UseMiddleware<AuthenticationMiddleware>();
+        app.UseMiddleware<Internal.Live.LiveGateMiddleware>();
         app.UseRateLimiter();
         app.UseMiddleware<BodyLimitMiddleware>();
+        app.UseMiddleware<WriteGateMiddleware>();
         return app;
     }
 
@@ -130,6 +134,7 @@ public static class ApiServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
         SystemEndpoints.Map(endpoints);
         Internal.Accounts.AuthEndpoints.Map(endpoints);
+        endpoints.MapLiveHub();
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.IsProduction)
         {
             endpoints.MapOpenApi("/openapi/{documentName}.json");

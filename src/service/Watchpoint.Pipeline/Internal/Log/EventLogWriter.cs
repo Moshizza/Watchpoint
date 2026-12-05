@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Globalization;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Pipeline.Internal.Log;
@@ -11,6 +13,14 @@ namespace Watchpoint.Pipeline.Internal.Log;
 /// must be repeated: with several unacknowledged publishes of one partition in flight, a lost first publish and a
 /// stored second one could never be put back in order. A repeated publish carries the same message id, so JetStream
 /// stores the record once. Nothing is queued inside the writer: callers wait for their lane.
+/// <para>
+/// In a cluster (spec CLU §5) partition records are fenced: the partition must be owned (<see cref="IWorkOwnership"/>),
+/// each record carries the header <c>Wp-Fence</c> with the lease token, and is published with
+/// <c>Nats-Expected-Last-Subject-Sequence</c> on <c>wp.log.&lt;pp&gt;.&gt;</c>, so that two writers of one partition
+/// never interleave. On "wrong last sequence" the writer reads the last record of the partition: its own record (an
+/// acknowledgement was lost) is adopted, an unchanged sequence is retried, anything else means a newer owner wrote:
+/// the partition is given up (<c>cluster.fence.stale_token</c>).
+/// </para>
 /// </summary>
 internal sealed class EventLogWriter : IEventLogWriter, IDisposable
 {
@@ -24,6 +34,8 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
     private readonly PipelineMetrics _metrics;
     private readonly ILogger<EventLogWriter> _logger;
     private readonly SemaphoreSlim[] _lanes;
+    private readonly IWorkOwnership _ownership;
+    private readonly FencedLane?[] _fenced = new FencedLane?[Partitioning.PartitionCount];
     private long _lastUnavailableLog = long.MinValue;
 
     public EventLogWriter(
@@ -32,8 +44,10 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
         PipelineOptions options,
         TimeProvider timeProvider,
         PipelineMetrics metrics,
-        ILogger<EventLogWriter> logger)
+        ILogger<EventLogWriter> logger,
+        IWorkOwnership? ownership = null)
     {
+        _ownership = ownership ?? new SingleNodeWorkOwnership();
         _broker = broker;
         _registry = registry;
         _options = options;
@@ -174,15 +188,115 @@ internal sealed class EventLogWriter : IEventLogWriter, IDisposable
 
         try
         {
+            var fenced = lane < Partitioning.PartitionCount && _ownership.IsClustered;
             foreach (var index in indexes)
             {
-                sequences[index] = await PublishUntilAckedAsync(messages[index], budget, ct).ConfigureAwait(false);
+                sequences[index] = fenced
+                    ? await PublishFencedAsync(lane, messages[index], budget, ct).ConfigureAwait(false)
+                    : await PublishUntilAckedAsync(messages[index], budget, ct).ConfigureAwait(false);
             }
         }
         finally
         {
             gate.Release();
         }
+    }
+
+    /// <summary>One fenced publish of a partition record (spec CLU §5). Runs inside the partition's lane.</summary>
+    private async ValueTask<long> PublishFencedAsync(int partition, BrokerMessage message, CancellationToken budget, CancellationToken ct)
+    {
+        var fence = _ownership.PartitionFence(partition)
+            ?? throw new PipelineException(PipelineErrors.PartitionNotOwned(partition));
+        var filter = _naming.PartitionFilter(partition);
+        var state = _fenced[partition];
+        if (state is null || state.Fence != fence)
+        {
+            // A new lease (gained, or taken back): the partition's last sequence is read again from the log.
+            var last = await ReadLastAsync(message.Stream, filter, budget, ct).ConfigureAwait(false);
+            _fenced[partition] = state = new FencedLane(fence, last?.Sequence ?? 0);
+        }
+
+        var headers = new List<KeyValuePair<string, string>>(message.Headers.Count + 1);
+        headers.AddRange(message.Headers);
+        headers.Add(new(FenceHeader, fence.ToString(CultureInfo.InvariantCulture)));
+        while (true)
+        {
+            var attempt = message with
+            {
+                Headers = headers,
+                ExpectedLastSubjectSequence = state.Last,
+                ExpectedLastSubjectSequenceSubject = filter,
+            };
+            try
+            {
+                var sequence = await PublishUntilAckedAsync(attempt, budget, ct).ConfigureAwait(false);
+                state.Last = Math.Max(state.Last, sequence);
+                return sequence;
+            }
+            catch (BrokerWrongLastSequenceException)
+            {
+                var last = await ReadLastAsync(message.Stream, filter, budget, ct).ConfigureAwait(false);
+                if (last is not null && string.Equals(last.MessageId, message.MessageId, StringComparison.Ordinal))
+                {
+                    state.Last = last.Sequence; // stored by an attempt whose acknowledgement was lost
+                    return last.Sequence;
+                }
+
+                if ((last?.Sequence ?? 0) == state.Last)
+                {
+                    continue;
+                }
+
+                // Another writer appended to the partition: this node is not its owner any more.
+                _fenced[partition] = null;
+                _ownership.ReportFencedOut(partition);
+                throw new PipelineException(PipelineErrors.FencedOut(partition, fence));
+            }
+        }
+    }
+
+    private async ValueTask<BrokerLastMessage?> ReadLastAsync(string stream, string filter, CancellationToken budget, CancellationToken ct)
+    {
+        var delay = _options.RetryDelayMin;
+        while (true)
+        {
+            try
+            {
+                using var attempt = new CancellationTokenSource(_options.AttemptTimeout, _timeProvider);
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(budget, attempt.Token);
+                return await _broker.GetLastAsync(stream, filter, linked.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is BrokerUnavailableException || (ex is OperationCanceledException && !budget.IsCancellationRequested))
+            {
+                BrokerRetry.LogThrottled(_logger, _timeProvider, ref _lastUnavailableLog, ex.Message);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new PipelineException(PipelineErrors.LogUnavailable("the last record of the partition could not be read"));
+            }
+
+            try
+            {
+                await Task.Delay(delay, _timeProvider, budget).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                throw new PipelineException(PipelineErrors.LogUnavailable("the last record of the partition could not be read"));
+            }
+
+            delay = BrokerRetry.Next(delay, _options);
+        }
+    }
+
+    /// <summary>The header carrying the fencing token of a partition record (spec CLU §5).</summary>
+    internal const string FenceHeader = "Wp-Fence";
+
+    /// <summary>The fencing state of a partition lane: the lease token and the last sequence written on the partition.</summary>
+    private sealed class FencedLane(ulong fence, long last)
+    {
+        public ulong Fence { get; } = fence;
+
+        public long Last { get; set; } = last;
     }
 
     private async ValueTask<long> PublishUntilAckedAsync(BrokerMessage message, CancellationToken budget, CancellationToken ct)

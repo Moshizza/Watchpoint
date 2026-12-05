@@ -127,6 +127,31 @@ public sealed class BundledNatsTests : IDisposable
         return new NodePaths(data, Path.Combine(data, "logs"), Path.Combine(data, "integrations"), Path.Combine(data, "bin"));
     }
 
+    [Fact]
+    public void HST_U_023_NATS_config_of_a_cluster_member()
+    {
+        var settings = new NodeSettings
+        {
+            Node = { Id = Guid.Parse("01937b5e-8c00-7000-8000-000000000001") },
+            Site = { Id = Guid.Parse("01937b5e-8c00-7000-8000-0000000000aa") },
+            Nats = { ServerName = "node-a", ClusterPort = 6333, Routes = ["nats-route://10.0.0.2:6333", "nats-route://witness:6333"] },
+        };
+        var factory = new NatsProcessSpecFactory(settings, Paths(), _ => 100 * Gigabyte);
+
+        var config = factory.BuildConfig("tok");
+
+        config.ShouldContain("server_name: \"node-a\"\n");
+        config.ShouldEndWith(
+            "max_payload: 4MB\n" +
+            "cluster {\n" +
+            "  name: \"01937b5e-8c00-7000-8000-0000000000aa\"\n" +
+            "  listen: \"0.0.0.0:6333\"\n" +
+            "  routes: [\"nats-route://10.0.0.2:6333\", \"nats-route://witness:6333\"]\n" +
+            "}\n");
+        config.ShouldContain("listen: 127.0.0.1:4222\n", customMessage: "clients stay on loopback");
+        Factory().BuildConfig("tok").ShouldNotContain("cluster", customMessage: "no routes: a single node");
+    }
+
     private NatsProcessSpecFactory Factory(long free = 100 * Gigabyte, int port = 4222)
     {
         var settings = new NodeSettings { Node = { Id = Guid.Parse("01937b5e-8c00-7000-8000-000000000001") }, Nats = { Port = port } };
