@@ -19,6 +19,7 @@ public sealed class RuleViolationTests : IDisposable
     ];
 
     private readonly string _directory = Directory.CreateTempSubdirectory("wp-arch-").FullName;
+    private readonly List<string> _fixtureRoots = [];
 
     [Fact]
     public void TST_I_009_ARCH_3_detects_a_violation()
@@ -42,7 +43,136 @@ public sealed class RuleViolationTests : IDisposable
         ArchitectureRules.Arch4(assemblies).ShouldHaveSingleItem().ShouldContain("Watchpoint.FixtureProvider.Internal.Helper");
     }
 
-    public void Dispose() => Directory.Delete(_directory, recursive: true);
+    [Fact]
+    public void TST_I_009_ARCH_9_detects_a_violation()
+    {
+        var root = FixtureRepository("""
+            ## 9. Errors
+
+            `fixture.thing.not_found`
+            """);
+        WriteFixtureSource(root, """
+            using Watchpoint.Kernel.Results;
+            namespace Watchpoint.Fixture;
+            internal static class Uses
+            {
+                public static Error Known() => Error.NotFound("fixture.thing.not_found");
+                public static Error Unknown() => Error.NotFound("fixture.thing.not_documented");
+            }
+            """);
+
+        var violations = ArchitectureRules.Arch9(FixtureAssemblies(), root);
+
+        violations.ShouldHaveSingleItem().ShouldContain("fixture.thing.not_documented");
+    }
+
+    [Fact]
+    public void TST_I_010_ARCH_10_detects_a_violation()
+    {
+        var root = FixtureRepository("""
+            ## 9. Errors
+
+            ## 10. Observability
+
+            | EventId | Level | Message |
+            |---|---|---|
+            | 9001 | Information | Known |
+
+            event ids 9000-9099
+            """);
+        WriteFixtureSource(root, """
+            using Microsoft.Extensions.Logging;
+            namespace Watchpoint.Fixture;
+            internal static partial class FixtureLog
+            {
+                [LoggerMessage(EventId = 9001, Level = LogLevel.Information, Message = "Known")]
+                public static partial void Known(ILogger logger);
+
+                [LoggerMessage(EventId = 9999, Level = LogLevel.Information, Message = "Out of range")]
+                public static partial void OutOfRange(ILogger logger);
+            }
+            """);
+
+        var violations = ArchitectureRules.Arch10(FixtureAssemblies(), root);
+
+        violations.ShouldHaveSingleItem().ShouldContain("9999");
+    }
+
+    [Fact]
+    public void TST_I_011_ARCH_11_detects_a_violation()
+    {
+        var root = FixtureRepository("""
+            ## 9. Errors
+            ## 10. Observability
+            """);
+        File.WriteAllText(Path.Combine(root, "Architecture", "specs", "RGT-rights.md"), """
+            # RGT — Rights
+
+            | | |
+            |---|---|
+            | Projects | `src/service/Watchpoint.Rights` |
+
+            ## 4. Permission catalogue
+
+            ### 4.1 Catalogue v1
+
+            | Family | Codes |
+            |---|---|
+            | fixture | `fixture.known.view` (Devices) |
+            """);
+        WriteFixtureSource(root, """
+            namespace Watchpoint.Fixture;
+            internal static class Uses
+            {
+                public static void Known(Builder builder) => builder.RequirePermission("fixture.known.view");
+                public static void Unknown(Builder builder) => builder.RequirePermission("fixture.unknown.view");
+            }
+            internal sealed class Builder;
+            internal static class Extensions
+            {
+                public static void RequirePermission(this Builder builder, string permission) { }
+            }
+            """);
+
+        var violations = ArchitectureRules.Arch11(FixtureAssemblies(), root);
+
+        violations.ShouldHaveSingleItem().ShouldContain("fixture.unknown.view");
+    }
+
+    private static IReadOnlyList<ArchAssembly> FixtureAssemblies() => [new("Watchpoint.Fixture", "unused", [], [])];
+
+    private string FixtureRepository(string errorsAndObservability)
+    {
+        var root = Directory.CreateTempSubdirectory("wp-arch-repo-").FullName;
+        _fixtureRoots.Add(root);
+        Directory.CreateDirectory(Path.Combine(root, "Architecture", "specs"));
+        File.WriteAllText(Path.Combine(root, "Architecture", "specs", "TEST-fixture.md"), $"""
+            # TEST — Fixture
+
+            | | |
+            |---|---|
+            | Projects | `src/service/Watchpoint.Fixture` |
+
+            {errorsAndObservability}
+            """);
+        return root;
+    }
+
+    private static void WriteFixtureSource(string root, string source)
+    {
+        var dir = Path.Combine(root, "src", "service", "Watchpoint.Fixture");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "Fixture.cs"), source);
+    }
+
+    public void Dispose()
+    {
+        Directory.Delete(_directory, recursive: true);
+        foreach (var root in _fixtureRoots)
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
 
     private (string Path, MetadataReference Reference) Compile(string name, string source, params (string Path, MetadataReference Reference)[] references)
     {

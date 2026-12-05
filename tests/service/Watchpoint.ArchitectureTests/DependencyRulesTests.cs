@@ -36,4 +36,13 @@ public sealed class DependencyRulesTests
 
     [Fact]
     public void TST_I_008_ARCH_8_No_controllers() => ArchitectureRules.Arch8(Solution).ShouldBeEmpty();
+
+    [Fact]
+    public void TST_I_008_ARCH_9_Error_codes_are_documented() => ArchitectureRules.Arch9(Solution).ShouldBeEmpty();
+
+    [Fact]
+    public void TST_I_008_ARCH_10_Event_ids_are_in_range_and_documented() => ArchitectureRules.Arch10(Solution).ShouldBeEmpty();
+
+    [Fact]
+    public void TST_I_008_ARCH_11_Permission_codes_are_known() => ArchitectureRules.Arch11(Solution).ShouldBeEmpty();
 }
