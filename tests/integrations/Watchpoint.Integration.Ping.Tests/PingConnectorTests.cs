@@ -1,0 +1,261 @@
+using System.Net;
+using System.Text.Json;
+using Shouldly;
+using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integration.Ping.Checks;
+using Watchpoint.Kernel.Values;
+using Xunit;
+
+namespace Watchpoint.Integration.Ping.Tests;
+
+public sealed class PingConnectorTests
+{
+    private static readonly TimeSpan _round = TimeSpan.FromSeconds(30);
+
+    private static object Targets(params object[] targets) => new { targets };
+
+    private static DeviceHandle Handle(string id) =>
+        new(new DeviceKey(PingConnector.ServerNativeId, id), "net.host", "1.0.0", new Dictionary<string, WpValue>(), []);
+
+    private static ConnectorCommand Refresh(string id) =>
+        new(Guid.NewGuid(), Handle(id), PingConnector.RefreshCommand, new Dictionary<string, WpValue>(), DateTimeOffset.MaxValue, 1, CommandPriority.Normal);
+
+    [Fact]
+    public async Task PING_U_004_One_job_per_interval_and_spread_offsets()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(
+            new { id = "a", address = "10.0.0.1" },
+            new { id = "b", address = "10.0.0.2" },
+            new { id = "c", address = "10.0.0.3" },
+            new { id = "slow", address = "10.0.0.4", interval = "PT1M" }));
+        await h.StartAsync();
+
+        h.Context.Scheduler.Jobs.ShouldBe([("interval-PT30S", _round), ("interval-PT1M", TimeSpan.FromMinutes(1))], ignoreOrder: true);
+        PingConnector.Offset(0, 3, _round).ShouldBe(TimeSpan.Zero);
+        PingConnector.Offset(1, 3, _round).ShouldBe(TimeSpan.FromSeconds(10));
+        PingConnector.Offset(2, 3, _round).ShouldBe(TimeSpan.FromSeconds(20));
+
+        await h.RoundAsync(TimeSpan.Zero);
+        await PingHarness.Eventually(() => h.Check.Calls.Count == 2);
+        h.Check.Calls.ShouldBe(["a", "slow"], ignoreOrder: true);
+
+        h.Advance(TimeSpan.FromSeconds(10));
+        await PingHarness.Eventually(() => h.Check.Calls.Count == 3);
+        h.Check.Calls[2].ShouldBe("b");
+
+        h.Advance(TimeSpan.FromSeconds(10));
+        await PingHarness.Eventually(() => h.Check.Calls.Count == 4);
+        h.Check.Calls[3].ShouldBe("c");
+    }
+
+    [Fact]
+    public async Task PING_U_005_A_round_overlapping_the_previous_one_is_skipped_and_counted()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(new { id = "a", address = "10.0.0.1" }));
+        await h.StartAsync();
+        h.Check.Block = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await h.RoundAsync(TimeSpan.Zero);
+        await PingHarness.Eventually(() => h.Check.Calls.Count == 1);
+        await h.RoundAsync(_round);
+
+        await PingHarness.Eventually(() => h.Connector.SkippedRounds == 1);
+        h.Check.Calls.Count.ShouldBe(1);
+        h.Context.Metrics.Gauges["rounds_skipped"].ShouldBe(1);
+        h.Logs.WithEventId(5120).ShouldHaveSingleItem();
+
+        h.Check.Block.SetResult();
+        await PingHarness.Eventually(() => h.Values("a", "net.reachability.rtt").Count == 1);
+        await h.RoundAsync(_round);
+        await PingHarness.Eventually(() => h.Check.Calls.Count == 2);
+    }
+
+    [Fact]
+    public async Task PING_U_006_Request_gate_concurrency_is_respected()
+    {
+        var targets = Enumerable.Range(0, 8).Select(i => (object)new { id = "t" + i, address = "10.0.0." + (i + 1) }).ToArray();
+        await using var h = await PingHarness.CreateAsync(Targets(targets), gate: 2);
+        await h.StartAsync();
+        h.Check.Block = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        await h.RoundAsync(TimeSpan.Zero);
+        h.Advance(_round);
+        await PingHarness.Eventually(() => h.Check.Calls.Count == 2);
+        await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, TestContext.Current.CancellationToken);
+        h.Check.Calls.Count.ShouldBe(2, "only maxConcurrency checks enter the gate");
+
+        h.Check.Block.SetResult();
+        await PingHarness.Eventually(() => h.Check.Calls.Count == 8);
+        h.Check.MaxRunning.ShouldBe(2);
+        h.Context.Gate.ExecutedPriorities.ShouldAllBe(p => p == CommandPriority.Background);
+    }
+
+    [Fact]
+    public async Task PING_U_016_Status_events_and_health_only_on_transitions_measures_every_round()
+    {
+        await using var h = await PingHarness.CreateAsync(new { defaults = new { downAfter = 2, upAfter = 2 }, targets = new object[] { new { id = "a", address = "10.0.0.1" } } });
+        await h.StartAsync();
+        h.Check.Enqueue("a", ScriptedCheck.Ok(5, 0), ScriptedCheck.Ok(6, 0), ScriptedCheck.Ok(7, 0), ScriptedCheck.Fail(), ScriptedCheck.Fail(),
+            ScriptedCheck.Fail(), ScriptedCheck.Ok(5, 0), ScriptedCheck.Ok(5, 0));
+
+        for (var i = 0; i < 8; i++)
+        {
+            await h.RoundAsync(i == 0 ? TimeSpan.Zero : _round);
+            await PingHarness.Eventually(() => h.Values("a", "net.reachability.packetLoss").Count == i + 1);
+        }
+
+        h.Values("a", "net.reachability.rtt").Count.ShouldBe(5, "rtt every successful round");
+        h.Values("a", "net.reachability.status").ShouldBe([WpValue.Enum("unknown"), WpValue.Enum("up"), WpValue.Enum("down"), WpValue.Enum("up")]);
+        h.Events("a").ShouldBe(["net.reachability.wentDown", "net.reachability.cameUp"]);
+        h.Context.Sink.DeviceHealths.Where(d => d.Device.NativeId == "a").Select(d => d.Connectivity)
+            .ShouldBe([Connectivity.Unknown, Connectivity.Online, Connectivity.Offline, Connectivity.Online]);
+        h.Logs.WithEventId(5111).Count().ShouldBe(3);
+        h.Context.Metrics.Gauges["targets_down"].ShouldBe(0);
+        h.Context.Metrics.Requests.Count(r => r.Operation == "check.icmp").ShouldBe(8);
+    }
+
+    [Fact]
+    public async Task PING_U_015_Child_behind_a_down_parent_reports_unknown_parentDown_then_its_actual_state()
+    {
+        await using var h = await PingHarness.CreateAsync(new
+        {
+            defaults = new { downAfter = 1, upAfter = 1 },
+            targets = new object[] { new { id = "sw", address = "10.0.0.1" }, new { id = "cam", address = "10.0.0.2", parent = "sw" } },
+        });
+        await h.StartAsync();
+        h.Check.Default = ScriptedCheck.Fail();
+
+        await h.RoundAsync(TimeSpan.Zero);
+        h.Advance(TimeSpan.FromSeconds(15));
+        await PingHarness.Eventually(() => h.Check.Calls.Count == 2);
+        await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Count(d => d.Device.NativeId == "cam") >= 2);
+
+        h.Events("sw").ShouldBe(["net.reachability.wentDown"]);
+        h.Events("cam").ShouldBeEmpty("no alarm storm behind a failed switch");
+        var cam = h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam");
+        (cam.Connectivity, cam.Reason).ShouldBe((Connectivity.Unknown, "parentDown"));
+
+        h.Check.Enqueue("sw", ScriptedCheck.Ok(1, 0));
+        await h.RoundAsync(TimeSpan.FromSeconds(15));
+        await PingHarness.Eventually(() => h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam").Connectivity == Connectivity.Offline);
+        h.Context.Sink.DeviceHealths.Last(d => d.Device.NativeId == "cam").Reason.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task PING_U_011_Certificate_expiring_event_once_per_day()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(new { id = "web", kind = "http", address = "https://example.test/" }));
+        await h.StartAsync();
+        h.Check.Default = new CheckResult(true, 10, null, 200, null, 12, null, 10);
+
+        await h.RoundAsync(TimeSpan.Zero);
+        await PingHarness.Eventually(() => h.Values("web", "net.httpCheck.certificateExpiresInDays").Count == 1);
+        await h.RoundAsync(_round);
+        await PingHarness.Eventually(() => h.Values("web", "net.httpCheck.certificateExpiresInDays").Count == 2);
+        await h.RoundAsync(TimeSpan.FromDays(1));
+        await PingHarness.Eventually(() => h.Values("web", "net.httpCheck.certificateExpiresInDays").Count == 3);
+
+        var events = h.Context.Sink.Events.Where(e => e.EventPath == "net.httpCheck.certificateExpiring").ToList();
+        events.Count.ShouldBe(2);
+        events[0].Payload!["days"].ShouldBe(WpValue.Int(12));
+        h.Values("web", "net.httpCheck.lastError")[^1].ShouldBe(WpValue.String(string.Empty));
+    }
+
+    [Fact]
+    public async Task PING_U_017_Health_refresh_command_runs_an_immediate_check()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(new { id = "a", address = "10.0.0.1" }));
+        await h.StartAsync();
+
+        var result = await h.Connector.ExecuteAsync(Refresh("a"), CancellationToken.None);
+
+        result.Outcome.ShouldBe(CommandOutcome.Succeeded);
+        h.Check.Calls.ShouldBe(["a"]);
+        h.Context.Gate.ExecutedPriorities.ShouldBe([CommandPriority.Normal]);
+        h.Values("a", "net.reachability.rtt").ShouldHaveSingleItem();
+
+        (await h.Connector.ExecuteAsync(Refresh("nope"), CancellationToken.None)).Outcome.ShouldBe(CommandOutcome.Failed);
+        (await h.Connector.ExecuteAsync(Refresh("a") with { Command = "switch.on" }, CancellationToken.None)).Outcome.ShouldBe(CommandOutcome.NotSupported);
+
+        await h.Connector.RefreshAsync(new RefreshScope([Handle("a")], false), CancellationToken.None);
+        h.Check.Calls.Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task PING_U_018_Connection_test_reports_steps_and_unreachable_targets_as_warnings()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(
+            new { id = "ok", address = "10.0.0.1" },
+            new { id = "off", address = "10.0.0.2" },
+            new { id = "named", kind = "tcp", address = "nvr.example.test", port = 554 }));
+        h.Check.Enqueue("off", ScriptedCheck.Fail());
+
+        var result = await h.Connector.TestAsync(CancellationToken.None);
+
+        result.Success.ShouldBeTrue();
+        result.Message!.Key.ShouldBe(PingMessages.TestSummary);
+        result.Message.Args["reachable"].ShouldBe(2);
+        result.Message.Args["unreachable"].ShouldBe(1);
+        var steps = result.Identity!.Extra;
+        steps["step.resolution"].ShouldBe("warning: not resolved (named)");
+        steps["step.icmp"].ShouldBe("permitted");
+        steps["target.ok"].ShouldStartWith("reachable in");
+        steps["target.off"].ShouldBe("warning: unreachable (timeout)");
+
+        h.Echo.Hosts["nvr.example.test"] = [IPAddress.Parse("10.0.0.3")];
+        (await h.Connector.TestAsync(CancellationToken.None)).Identity!.Extra["step.resolution"].ShouldBe("ok");
+    }
+
+    [Fact]
+    public async Task PING_U_018_Connection_test_fails_when_icmp_is_not_permitted()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(new { id = "a", address = "10.0.0.1" }));
+        h.Echo.NotPermitted = true;
+
+        var result = await h.Connector.TestAsync(CancellationToken.None);
+
+        result.Success.ShouldBeFalse();
+        result.Failure.ShouldBe(FailureCategory.RefusedBySystem);
+        result.Message!.Key.ShouldBe(PingMessages.IcmpNotPermitted);
+        h.Logs.WithEventId(5101).ShouldHaveSingleItem();
+    }
+
+    [Fact]
+    public async Task PING_U_019_Diagnostics_actions_return_their_results()
+    {
+        await using var h = await PingHarness.CreateAsync(Targets(new { id = "a", address = "10.0.0.9" }, new { id = "b", address = "10.0.0.8" }));
+        await h.StartAsync();
+        h.Check.Enqueue("a", ScriptedCheck.Ok(12.34, 0));
+        h.Echo.Hops = hop => hop < 3
+            ? new EchoReply(false, hop, TtlExpired: true, From: IPAddress.Parse("10.1.0." + hop))
+            : new EchoReply(true, 3, From: IPAddress.Parse("10.0.0.9"));
+        h.Echo.Hosts["printer.example.test"] = [IPAddress.Parse("10.0.0.7")];
+        static JsonElement Args(object args) => JsonSerializer.SerializeToElement(args);
+
+        var check = (await h.Connector.RunActionAsync(PingConnector.CheckNowAction, Args(new { targetId = "a" }), CancellationToken.None)).Value;
+        (check.Key, check.Args["success"], check.Args["timeMs"]).ShouldBe((PingMessages.CheckNowResult, true, 12.34));
+        h.Values("a", "net.reachability.rtt").ShouldBeEmpty("checkNow is raw: no state change");
+
+        var trace = (await h.Connector.RunActionAsync(PingConnector.TracerouteAction, Args(new { targetId = "a", maxHops = 5 }), CancellationToken.None)).Value;
+        (trace.Args["reached"], trace.Args["hopCount"]).ShouldBe((true, 3));
+        trace.Args["hops"].ShouldBe("1 10.1.0.1 1 ms\n2 10.1.0.2 2 ms\n3 10.0.0.9 3 ms");
+
+        var resolve = (await h.Connector.RunActionAsync(PingConnector.ResolveAction, Args(new { address = "printer.example.test" }), CancellationToken.None)).Value;
+        resolve.Args["addresses"].ShouldBe("10.0.0.7");
+        (await h.Connector.RunActionAsync(PingConnector.ResolveAction, Args(new { address = "nowhere.test" }), CancellationToken.None))
+            .Value.Key.ShouldBe(PingMessages.ResolveFailed);
+
+        var summary = (await h.Connector.RunActionAsync(PingConnector.SummaryAction, default, CancellationToken.None)).Value;
+        (summary.Args["unknown"], summary.Args["up"], summary.Args["roundsSkipped"]).ShouldBe((2, 0, 0L));
+
+        var unknownTarget = await h.Connector.RunActionAsync(PingConnector.CheckNowAction, Args(new { targetId = "zz" }), CancellationToken.None);
+        unknownTarget.Error.FieldErrors.ShouldHaveSingleItem().Code.Value.ShouldBe(PingConnector.UnknownTargetCode);
+        (await h.Connector.RunActionAsync("reboot", default, CancellationToken.None)).Error.FieldErrors.ShouldHaveSingleItem()
+            .Code.Value.ShouldBe(PingConnector.UnknownActionCode);
+
+        var items = await h.Connector.GetDiagnosticsAsync(CancellationToken.None);
+        items.Select(i => i.Id).ShouldBe(["up", "degraded", "down", "unknown", "roundsSkipped", "averageCheckMs"]);
+        items.Single(i => i.Id == "unknown").Value.ShouldBe(WpValue.Int(2));
+        items.ShouldAllBe(i => PingMessages.All.Contains(i.Label.Key));
+    }
+}
