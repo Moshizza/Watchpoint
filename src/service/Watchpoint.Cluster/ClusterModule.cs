@@ -11,8 +11,6 @@ using Watchpoint.Cluster.Internal.Ownership;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
-using Watchpoint.Pipeline.Internal;
-using Watchpoint.Pipeline.Internal.Nats;
 
 namespace Watchpoint.Cluster;
 
@@ -27,7 +25,7 @@ public static class ClusterModule
     /// (<c>wp_leases</c>), join tokens (<c>wp_join_tokens</c>) and the ownership of partitions, connections and singletons, which
     /// replaces the single-node <see cref="IWorkOwnership"/> and <see cref="ILeaseGate"/> of the pipeline. The host runs
     /// <see cref="IClusterLifecycle"/> after the event log streams exist and stops it after the workers drained; the cluster uses
-    /// the <see cref="EventLogEndpoint"/> on a connection of its own. Without <c>Cluster:Enabled</c> nothing is added: the node
+    /// the event log servers on a connection of its own (<see cref="IEventLogConnectionOptions"/>). Without <c>Cluster:Enabled</c> nothing is added: the node
     /// owns everything (M1).
     /// </summary>
     /// <param name="services">The service collection.</param>
@@ -93,10 +91,9 @@ public static class ClusterModule
         services.AddSingleton(sp =>
         {
             _ = sp.GetRequiredService<ClusterMetrics>();
-            var endpoint = sp.GetRequiredService<EventLogEndpoint>();
-            var pipeline = sp.GetRequiredService<PipelineOptions>();
+            var nats = sp.GetRequiredService<IEventLogConnectionOptions>();
             return new ClusterRuntime(
-                () => NatsConnectionProvider.BuildOptions(endpoint, "watchpoint-cluster", pipeline), settings, sp.GetRequiredService<ClusterBuckets>(),
+                () => nats.Create("watchpoint-cluster"), settings, sp.GetRequiredService<ClusterBuckets>(),
                 sp.GetRequiredService<JetStreamLeaseManager>(), sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<MembershipService>(),
                 sp.GetRequiredService<OwnershipService>(), Time(sp), sp.GetRequiredService<ILogger<ClusterRuntime>>());
         });

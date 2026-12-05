@@ -54,6 +54,7 @@ public static class PipelineModule
         services.AddSingleton<PipelineMetrics>();
         services.AddSingleton<ILogRecordTypeRegistry>(_ => CreateRegistry());
         services.AddSingleton<NatsConnectionProvider>();
+        services.AddSingleton<IEventLogConnectionOptions, EventLogConnectionOptions>();
         services.AddSingleton<ILogBroker, NatsLogBroker>();
         services.AddSingleton<IEventLogWriter, EventLogWriter>();
         services.AddSingleton<IEventLogReader, EventLogReader>();
