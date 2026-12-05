@@ -23,11 +23,14 @@ internal sealed class EscalationGuard(IGrantStore grants, IRightsUserLookup user
     /// <returns>Success, <c>rights.self_change_forbidden</c> or <c>rights.escalation.denied</c> (reason <c>rights_edit_required</c>).</returns>
     public Result CanEdit(UserId actor, UserId target)
     {
-        if (actor == target)
-        {
-            return RightsErrors.SelfChangeForbidden();
-        }
+        return actor == target ? RightsErrors.SelfChangeForbidden() : RequireEditRights(actor);
+    }
 
+    /// <summary>Whether <paramref name="actor"/> may edit the rights of others (administrator or <c>config.rights.edit</c>).</summary>
+    /// <param name="actor">The acting user.</param>
+    /// <returns>Success, or <c>rights.escalation.denied</c> (reason <c>rights_edit_required</c> or <c>actor_unknown</c>).</returns>
+    public Result RequireEditRights(UserId actor)
+    {
         var a = users.Find(actor);
         if (a is null)
         {
