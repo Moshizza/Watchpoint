@@ -29,6 +29,18 @@ public sealed class TestConnectorScheduler : IConnectorScheduler
         return job;
     }
 
+    /// <summary>Gets the name and interval of every job that is not disposed.</summary>
+    public IReadOnlyList<(string Name, TimeSpan Interval)> Jobs
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return [.. _jobs.Where(j => !j.IsDisposed).Select(j => (j.Name, j.Interval))];
+            }
+        }
+    }
+
     /// <summary>Advances virtual time and triggers all registered polling jobs.</summary>
     public async ValueTask TriggerAsync(TimeSpan delta, CancellationToken ct = default)
     {
