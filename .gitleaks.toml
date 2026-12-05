@@ -10,3 +10,7 @@ paths = [
   '''(^|/)testdata/''',
   '''pnpm-lock\.yaml$''',
 ]
+
+regexes = [
+  '''integration-header-secret-\d+''',  # test-only fixture value (Watchpoint.Integration.Ping.Tests), not a real credential
+]
