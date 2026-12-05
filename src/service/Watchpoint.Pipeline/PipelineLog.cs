@@ -97,4 +97,7 @@ internal static partial class PipelineLog
 
     [LoggerMessage(EventId = 1661, Level = LogLevel.Warning, Message = "Side-effect queue {Class} is full or stopped; {Count} effects were refused, last {Kind}")]
     public static partial void SideEffectRefused(ILogger logger, string @class, long count, string kind);
+
+    [LoggerMessage(EventId = 1670, Level = LogLevel.Error, Message = "{Count} gained partitions could not be recovered; their leases are given up")]
+    public static partial void PartitionGainFailed(ILogger logger, int count, Exception exception);
 }

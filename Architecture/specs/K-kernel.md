@@ -42,6 +42,8 @@ Watchpoint.Kernel/
 │   ├── Error.cs                Error, ErrorKind, FieldError
 │   ├── CommonErrors.cs         catalogue of common.* errors
 │   └── ResultExtensions.cs     Map, Bind, Ensure, Match, async variants
+├── Cluster/
+│   └── IWorkOwnership.cs       OwnedWork, WorkOwnershipChange, IWorkOwnership, SingleNodeWorkOwnership (§6.2)
 ├── Time/
 │   ├── TimeProviderExtensions.cs
 │   ├── SiteTimeZone.cs         NodaTime-based conversions; AmbiguityPolicy.cs
@@ -324,6 +326,33 @@ public sealed class AlwaysHeldLeaseGate : ILeaseGate { }   // single node / M1: 
 
 CLU (T9.01) registers its lease-backed implementation (CLU §5); hosts without CLU register
 `AlwaysHeldLeaseGate`. Added in T1.09c (2026-11 review, D7).
+
+### 6.2 Work ownership (`IWorkOwnership`, namespace `Watchpoint.Kernel.Cluster`, T9.01)
+
+PIP, IRT and CMD run only the partitions and connections this node owns, and fence their side effects with the
+owning lease's token, without referencing the cluster module (CLU §5–§6):
+
+```csharp
+public readonly record struct OwnedWork(int Partition, ConnectionId Connection)   // OfPartition(p) / OfConnection(id)
+{ public bool IsPartition => Partition >= 0; }
+public sealed record WorkOwnershipChange(OwnedWork Work, bool Gained, ulong? Fence);
+
+public interface IWorkOwnership
+{
+    bool IsClustered { get; }                          // false: owns everything, no fences
+    bool OwnsPartition(int partition);
+    ulong? PartitionFence(int partition);              // lease token while owned
+    bool OwnsConnection(ConnectionId connection);
+    ulong? ConnectionFence(ConnectionId connection);
+    void DeclareConnections(IReadOnlyCollection<ConnectionId> connections);   // the connections IRT runs when owned
+    void ReportFencedOut(int partition);               // a fenced write found another writer: give the lease up
+    event Action<WorkOwnershipChange>? Changed;
+}
+public sealed class SingleNodeWorkOwnership : IWorkOwnership { }   // M1 / no cluster: owns all, null fences, no events
+```
+
+PIP registers `SingleNodeWorkOwnership` with `TryAdd`; CLU replaces it with its `OwnershipService`.
+`Watchpoint.Kernel.Testing.TestWorkOwnership` is a clustered fake (`Gain`, `Lose`, `HeldElsewhere`).
 
 ## 7. Paging, sorting, cursors
 

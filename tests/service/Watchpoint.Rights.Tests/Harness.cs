@@ -40,11 +40,13 @@ internal sealed class Harness : IDisposable
         BuildingB = Registry.AddLocation(Root, "B");
         Server1 = TestIds.Server(1);
         Server2 = TestIds.Server(2);
+        Registry.Servers.UnionWith([Server1, Server2]);
         Door = Types.Add("ac.door", Category.AccessControl);
         SpecialDoor = Types.Add("ac.door.special", Category.AccessControl, parent: Door);
         Camera = Types.Add("video.camera", Category.Video);
         TagFront = TestIds.Of<TagId>(1);
         TagRear = TestIds.Of<TagId>(2);
+        Registry.Tags.UnionWith([TagFront, TagRear]);
         DoorA1 = Registry.AddDevice(1, Floor1, Server1, Door, TagFront);
         CameraA = Registry.AddDevice(2, BuildingA, Server1, Camera, TagRear);
         DoorB = Registry.AddDevice(3, BuildingB, Server2, SpecialDoor, TagFront, TagRear);
@@ -264,10 +266,14 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public event EventHandler<RegistryChangedEventArgs>? Changed;
 
-    public LocationId AddLocation(LocationId? parent, string name)
+    public HashSet<ServerId> Servers { get; } = [];
+
+    public HashSet<TagId> Tags { get; } = [];
+
+    public LocationId AddLocation(LocationId? parent, string name, LocationKind kind = LocationKind.Zone)
     {
         var id = LocationId.New();
-        _locations[id] = new Location(id, parent, new LocalizedName(name, new Dictionary<string, string>()), LocationKind.Zone, "/" + name, 0, null, null, null, 0, 1);
+        _locations[id] = new Location(id, parent, new LocalizedName(name, new Dictionary<string, string>()), kind, "/" + name, 0, null, null, null, 0, 1);
         return id;
     }
 
@@ -302,7 +308,10 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public IReadOnlyList<Location> GetAncestors(LocationId id) => [];
 
-    public Result<Server> GetServer(ServerId id) => throw new NotSupportedException();
+    public Result<Server> GetServer(ServerId id) => Servers.Contains(id)
+        ? new Server(id, new TypeRef(TypeId.FromTrusted("srv.test"), new SemVersion(1, 0, 0)), ConnectionId.New(), null, "n", null, "v", _locations.Keys.First(), [],
+            new Dictionary<string, Watchpoint.Kernel.Values.WpValue>(), true, false, 1)
+        : Error.NotFound("registry.server.not_found");
 
     public Result<Device> GetDevice(DeviceId id) => _devices.TryGetValue(id, out var d) ? d : Error.NotFound("registry.device.not_found");
 
@@ -318,7 +327,7 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public Page<Server> QueryServers(ServerQuery query, PageRequest page) => new([], null);
 
-    public IReadOnlyList<Tag> GetTags() => [];
+    public IReadOnlyList<Tag> GetTags() => [.. Tags.Select(t => new Tag(t, TagFamilyId.New(), "k", new LocalizedName("t", new Dictionary<string, string>()), null, 1))];
 
     public IReadOnlyList<TagFamily> GetTagFamilies() => [];
 

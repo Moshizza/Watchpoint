@@ -16,6 +16,9 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     private const int ConsumerNotFound = 10014;
     private const int InsufficientStorage = 10047;
     private const int MessageTooLarge = 10054;
+    private const int WrongLastSequence = 10071;
+    private const int WrongLastSequenceConstant = 10164;
+    private const int NoMessageFound = 10037;
     private const int EmptyReadsBeforeFailure = 5;
 
     /// <summary>The shortest long poll JetStream accepts is just above one second.</summary>
@@ -41,7 +44,13 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
             result = await connections.WriterContext().TryPublishAsync(
                 message.Subject,
                 message.Payload,
-                opts: new NatsJSPubOpts { MsgId = message.MessageId, RetryAttempts = 1 },
+                opts: new NatsJSPubOpts
+                {
+                    MsgId = message.MessageId,
+                    RetryAttempts = 1,
+                    ExpectedLastSubjectSequence = message.ExpectedLastSubjectSequence is { } expected ? (ulong)expected : null,
+                    ExpectedLastSubjectSequenceSubject = message.ExpectedLastSubjectSequenceSubject,
+                },
                 headers: headers,
                 cancellationToken: ct).ConfigureAwait(false);
         }
@@ -67,9 +76,12 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         var ack = result.Value;
         if (ack.Error is { } error)
         {
-            throw error.ErrCode == MessageTooLarge
-                ? new BrokerRejectedException(error.Description ?? "message too large", tooLarge: true)
-                : new BrokerUnavailableException($"JetStream refused the publish: {error.Description} ({error.ErrCode})");
+            throw error.ErrCode switch
+            {
+                MessageTooLarge => new BrokerRejectedException(error.Description ?? "message too large", tooLarge: true),
+                WrongLastSequence or WrongLastSequenceConstant => new BrokerWrongLastSequenceException($"{error.Description} ({error.ErrCode})"),
+                _ => new BrokerUnavailableException($"JetStream refused the publish: {error.Description} ({error.ErrCode})"),
+            };
         }
 
         if (!string.Equals(ack.Stream, message.Stream, StringComparison.Ordinal))
@@ -78,6 +90,48 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
 
         return new BrokerAck(checked((long)ack.Seq), ack.Duplicate);
+    }
+
+    public async ValueTask<BrokerLastMessage?> GetLastAsync(string stream, string filter, CancellationToken ct)
+    {
+        StreamMsgGetResponse response;
+        try
+        {
+            var js = connections.WriterContext();
+            var handle = await js.GetStreamAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+            response = await handle.GetAsync(new StreamMsgGetRequest { LastBySubj = filter }, ct).ConfigureAwait(false);
+        }
+        catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
+        {
+            return null;
+        }
+        catch (NatsException ex)
+        {
+            throw new BrokerUnavailableException(ex.Message, ex);
+        }
+
+        return new BrokerLastMessage(checked((long)response.Message.Seq), MessageIdOf(response.Message.Hdrs));
+    }
+
+    /// <summary>Reads <c>Nats-Msg-Id</c> from the base64 header block of a stored message.</summary>
+    internal static string? MessageIdOf(string? headers)
+    {
+        if (string.IsNullOrEmpty(headers))
+        {
+            return null;
+        }
+
+        var text = System.Text.Encoding.UTF8.GetString(Convert.FromBase64String(headers));
+        foreach (var line in text.Split("\r\n"))
+        {
+            var colon = line.IndexOf(':', StringComparison.Ordinal);
+            if (colon > 0 && line.AsSpan(0, colon).Trim().Equals(LogMessageCodec.MessageIdHeader, StringComparison.OrdinalIgnoreCase))
+            {
+                return line[(colon + 1)..].Trim();
+            }
+        }
+
+        return null;
     }
 
     public async ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct)

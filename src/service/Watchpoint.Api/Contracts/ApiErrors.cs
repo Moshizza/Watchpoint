@@ -44,4 +44,38 @@ public static class ApiErrors
     /// <param name="max">The limit in bytes.</param>
     /// <returns>The error.</returns>
     public static Error RequestTooLarge(long max) => Error.Create(ErrorKind.Validation, "api.request.too_large", ("max", max));
+
+    /// <summary><c>api.live.protocol_unsupported</c> (400): the hub protocol version is not <c>?v=1</c>.</summary>
+    /// <returns>The error.</returns>
+    public static Error LiveProtocolUnsupported() => Error.Create(ErrorKind.Validation, "api.live.protocol_unsupported", ("supported", 1));
+
+    /// <summary><c>api.live.too_many_connections</c> (409): the session holds the maximum of live connections.</summary>
+    /// <param name="max">The limit.</param>
+    /// <returns>The error.</returns>
+    public static Error LiveTooManyConnections(int max) => Error.Conflict("api.live.too_many_connections", ("max", max));
+
+    /// <summary><c>api.live.too_many_subscriptions</c> (409): the connection holds the maximum of subscriptions.</summary>
+    /// <param name="max">The limit.</param>
+    /// <returns>The error.</returns>
+    public static Error LiveTooManySubscriptions(int max) => Error.Conflict("api.live.too_many_subscriptions", ("max", max));
+
+    /// <summary><c>api.live.too_many_devices</c> (validation): a <c>devices</c> filter selects too many devices.</summary>
+    /// <param name="max">The limit.</param>
+    /// <returns>The error.</returns>
+    public static Error LiveTooManyDevices(int max) => Error.Create(ErrorKind.Validation, "api.live.too_many_devices", ("max", max));
+
+    /// <summary><c>api.live.topic_unknown</c> (validation).</summary>
+    /// <param name="topic">The topic.</param>
+    /// <returns>The error.</returns>
+    public static Error LiveTopicUnknown(string topic) => Error.Create(ErrorKind.Validation, "api.live.topic_unknown", ("topic", topic));
+
+    /// <summary><c>api.live.filter_invalid</c> (validation) with the field errors.</summary>
+    /// <param name="fields">The field errors (paths in the filter).</param>
+    /// <returns>The error.</returns>
+    public static Error LiveFilterInvalid(IReadOnlyList<FieldError> fields) => Error.Validation("api.live.filter_invalid", fields);
+
+    /// <summary><c>api.live.subscription_unknown</c> (not found).</summary>
+    /// <param name="id">The subscription id.</param>
+    /// <returns>The error.</returns>
+    public static Error LiveSubscriptionUnknown(string id) => Error.NotFound("api.live.subscription_unknown", ("id", id));
 }

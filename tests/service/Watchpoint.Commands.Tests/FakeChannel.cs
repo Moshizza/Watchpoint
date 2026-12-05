@@ -15,6 +15,7 @@ internal sealed class FakeChannel : IConnectionCommandChannel
     private readonly ConcurrentDictionary<Guid, TaskCompletionSource<ConnectorCommandResult>> _pending = new();
     private readonly List<ConnectorCommand> _calls = [];
     private readonly List<IReadOnlyList<ConnectorCommand>> _batches = [];
+    private readonly List<ulong?> _fences = [];
     private int _inFlight;
 
     /// <summary>Answers calls directly instead of waiting for <see cref="Complete"/>.</summary>
@@ -37,11 +38,49 @@ internal sealed class FakeChannel : IConnectionCommandChannel
         }
     }
 
+    /// <summary>The fencing tokens the dispatch passed, one per call or batch, in order (spec CLU §5).</summary>
+    public IReadOnlyList<ulong?> Fences
+    {
+        get
+        {
+            lock (_fences)
+            {
+                return [.. _fences];
+            }
+        }
+    }
+
+    public ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, CancellationToken ct)
+    {
+        lock (_fences)
+        {
+            _fences.Add(fencingToken);
+        }
+
+        return ExecuteAsync(connection, command, ct);
+    }
+
+    public ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(
+        ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, ulong? fencingToken, CancellationToken ct)
+    {
+        lock (_fences)
+        {
+            _fences.Add(fencingToken);
+        }
+
+        return ExecuteBatchAsync(connection, commands, ct);
+    }
+
     /// <summary>The calls waiting for <see cref="Complete"/>.</summary>
     public int Waiting => _pending.Count;
 
     public async ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, CancellationToken ct)
     {
+        // The waiter exists before the call is visible in Calls, so a test that saw the call can complete it.
+        var handler = Handler;
+        var waiter = handler is null
+            ? _pending.GetOrAdd(command.CommandId, _ => new TaskCompletionSource<ConnectorCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously))
+            : null;
         lock (_calls)
         {
             _calls.Add(command);
@@ -50,12 +89,11 @@ internal sealed class FakeChannel : IConnectionCommandChannel
 
         try
         {
-            if (Handler is { } handler)
+            if (waiter is null)
             {
-                return handler(command);
+                return handler!(command);
             }
 
-            var waiter = _pending.GetOrAdd(command.CommandId, _ => new TaskCompletionSource<ConnectorCommandResult>(TaskCreationOptions.RunContinuationsAsynchronously));
             return IgnoreCancellation ? await waiter.Task.ConfigureAwait(false) : await waiter.Task.WaitAsync(ct).ConfigureAwait(false);
         }
         finally

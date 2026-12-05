@@ -1,0 +1,87 @@
+using System.Collections.Concurrent;
+using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
+
+namespace Watchpoint.Api.Internal.Live;
+
+/// <summary>The open live connections (spec API §8.6): limits per session and the events that concern several connections.</summary>
+internal sealed class LiveConnections(LiveOptions options, LiveMetrics metrics) : ILiveHubControl
+{
+    private readonly ConcurrentDictionary<string, LiveConnection> _connections = new(StringComparer.Ordinal);
+
+    public int Count => _connections.Count;
+
+    public int CountForSession(SessionId session) => _connections.Values.Count(c => c.User.SessionId == session);
+
+    public bool HasRoom(SessionId session) => CountForSession(session) < options.MaxConnectionsPerSession;
+
+    public bool TryAdd(LiveConnection connection)
+    {
+        if (!HasRoom(connection.User.SessionId))
+        {
+            return false;
+        }
+
+        if (_connections.TryAdd(connection.Id, connection))
+        {
+            metrics.Connection(connection.User.ClientKind.ToString(), 1);
+            return true;
+        }
+
+        return false;
+    }
+
+    public LiveConnection? Get(string id) => _connections.GetValueOrDefault(id);
+
+    public LiveConnection? Remove(string id)
+    {
+        if (_connections.TryRemove(id, out var connection))
+        {
+            metrics.Connection(connection.User.ClientKind.ToString(), -1);
+            return connection;
+        }
+
+        return null;
+    }
+
+    public void RightsChanged(UserId user)
+    {
+        foreach (var connection in _connections.Values.Where(c => c.User.UserId == user))
+        {
+            connection.RightsChanged();
+        }
+    }
+
+    public void SessionRevoked(SessionId session)
+    {
+        foreach (var connection in _connections.Values.Where(c => c.User.SessionId == session))
+        {
+            connection.Close("sessionRevoked");
+        }
+    }
+
+    public void MaintenanceStarted()
+    {
+        foreach (var connection in _connections.Values.Where(c => c.User.ClientKind != ClientKind.Api))
+        {
+            connection.Close("maintenance");
+        }
+    }
+
+    public void Broadcast(NoticeMessage notice)
+    {
+        foreach (var connection in _connections.Values)
+        {
+            connection.Notice(notice);
+        }
+    }
+
+    public void CloseAll(string reason)
+    {
+        foreach (var connection in _connections.Values)
+        {
+            connection.Close(reason);
+        }
+    }
+}

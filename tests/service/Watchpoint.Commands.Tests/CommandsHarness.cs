@@ -11,6 +11,7 @@ using Watchpoint.Commands.Internal.Groups;
 using Watchpoint.Commands.Internal.Verification;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -45,7 +46,8 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
     private static readonly Lazy<(IValueValidator Values, ILogRecordTypeRegistry Records)> _shared = new(Load);
     private readonly ILoggerFactory _loggerFactory;
 
-    public CommandsHarness(Action<CommandsOptions>? configure = null, ICommandAuthorizer? authorizer = null, bool dispatch = false)
+    public CommandsHarness(Action<CommandsOptions>? configure = null, ICommandAuthorizer? authorizer = null, bool dispatch = false,
+        IWorkOwnership? ownership = null)
     {
         configure?.Invoke(Options);
         _loggerFactory = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
@@ -72,7 +74,7 @@ internal sealed class CommandsHarness : IDisposable, IAsyncDisposable
         if (dispatch)
         {
             var services = new DispatchServices(Processor, Partitions, Codec, Channel, Connections, Registry, Types, Options, Time,
-                _loggerFactory.CreateLogger<CommandDispatch>());
+                _loggerFactory.CreateLogger<CommandDispatch>(), ownership);
             Dispatch = new CommandDispatch(services, Types, Metrics);
         }
     }

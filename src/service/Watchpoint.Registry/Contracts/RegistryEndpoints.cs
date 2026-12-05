@@ -83,8 +83,17 @@ public static class RegistryEndpoints
     public static Result<DeviceQuery> BindDeviceQuery(HttpContext http, IVisibleScope scope)
     {
         ArgumentNullException.ThrowIfNull(http);
+        return BindDeviceQuery(http.Request.Query, scope);
+    }
+
+    /// <summary>Binds the device filters (see <see cref="BindDeviceQuery(HttpContext, IVisibleScope)"/>) from any query collection, e.g. the live <c>devices</c> topic filter.</summary>
+    /// <param name="q">The filters, keyed as the REST query parameters.</param>
+    /// <param name="scope">The caller's visible scope.</param>
+    /// <returns>The query, or field errors on <c>/query/…</c>.</returns>
+    public static Result<DeviceQuery> BindDeviceQuery(IQueryCollection q, IVisibleScope scope)
+    {
+        ArgumentNullException.ThrowIfNull(q);
         ArgumentNullException.ThrowIfNull(scope);
-        var q = http.Request.Query;
         var errors = new List<FieldError>();
         var query = new DeviceQuery(
             Servers: Guids(q, "server", errors, ServerId.From),
