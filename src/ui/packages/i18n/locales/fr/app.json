@@ -159,5 +159,243 @@
         "exported": "Journal d’audit exporté"
       }
     }
+  },
+  "rights": {
+    "permission": {
+      "operate": {
+        "devices": {
+          "view": {
+            "label": "Voir les équipements",
+            "description": "Voir les équipements, leurs états et propriétés."
+          }
+        },
+        "personalData": {
+          "view": {
+            "label": "Voir les données personnelles",
+            "description": "Voir les données personnelles affichées par les équipements (noms, badges, photos)."
+          }
+        },
+        "history": {
+          "view": {
+            "label": "Voir l'historique",
+            "description": "Voir l'historique des valeurs."
+          }
+        },
+        "events": {
+          "view": {
+            "label": "Voir les événements",
+            "description": "Voir le journal des événements."
+          },
+          "export": {
+            "label": "Exporter les événements",
+            "description": "Exporter les événements dans un fichier."
+          }
+        },
+        "notes": {
+          "create": {
+            "label": "Écrire des notes d'opérateur",
+            "description": "Ajouter des notes aux emplacements et équipements."
+          }
+        },
+        "notifications": {
+          "subscribe": {
+            "label": "S'abonner aux notifications",
+            "description": "Recevoir des notifications."
+          }
+        },
+        "workspaces": {
+          "save": {
+            "label": "Enregistrer les espaces de travail",
+            "description": "Enregistrer des espaces de travail personnels."
+          },
+          "publish": {
+            "label": "Publier les espaces de travail",
+            "description": "Partager des espaces de travail avec d'autres utilisateurs."
+          }
+        },
+        "duringMaintenance": {
+          "label": "Exploiter pendant la maintenance",
+          "description": "Utiliser le système pendant le mode maintenance."
+        }
+      },
+      "alarms": {
+        "view": {
+          "label": "Voir les alarmes",
+          "description": "Voir les alarmes (éventuellement limitées à une plage de priorités)."
+        },
+        "acknowledge": {
+          "label": "Acquitter les alarmes",
+          "description": "Acquitter les alarmes."
+        },
+        "comment": {
+          "label": "Commenter les alarmes",
+          "description": "Ajouter des commentaires aux alarmes."
+        },
+        "transfer": {
+          "label": "Transférer les alarmes",
+          "description": "Transférer les alarmes à un autre opérateur."
+        },
+        "close": {
+          "label": "Clôturer les alarmes",
+          "description": "Clôturer les alarmes avec un rapport."
+        },
+        "closeWithoutReport": {
+          "label": "Clôturer les alarmes sans rapport",
+          "description": "Clôturer les alarmes sans écrire de rapport."
+        },
+        "shelve": {
+          "label": "Mettre les alarmes en attente",
+          "description": "Mettre les alarmes de côté pour un temps (éventuellement limité)."
+        },
+        "mute": {
+          "label": "Couper le son des alarmes",
+          "description": "Couper les sons des alarmes."
+        }
+      },
+      "admin": {
+        "systemEvents": {
+          "view": {
+            "label": "Voir les événements système",
+            "description": "Voir les événements du système Watchpoint lui-même."
+          }
+        },
+        "audit": {
+          "view": {
+            "label": "Voir la piste d'audit",
+            "description": "Voir la piste d'audit."
+          }
+        },
+        "sessions": {
+          "view": {
+            "label": "Voir les sessions",
+            "description": "Voir qui est connecté."
+          },
+          "manage": {
+            "label": "Gérer les sessions",
+            "description": "Déconnecter des utilisateurs."
+          }
+        },
+        "health": {
+          "view": {
+            "label": "Voir l'état du système",
+            "description": "Voir l'état de santé du système."
+          }
+        },
+        "diagnostics": {
+          "export": {
+            "label": "Exporter les diagnostics",
+            "description": "Exporter un paquet de diagnostic."
+          }
+        },
+        "privacy": {
+          "label": "Gérer la confidentialité",
+          "description": "Traiter les demandes sur les données personnelles (export, effacement)."
+        }
+      },
+      "commands": {
+        "approve": {
+          "label": "Approuver les commandes",
+          "description": "Approuver les commandes qui exigent une deuxième personne."
+        },
+        "viewAll": {
+          "label": "Voir toutes les commandes",
+          "description": "Voir les commandes envoyées par tous les utilisateurs."
+        },
+        "cancelAny": {
+          "label": "Annuler n'importe quelle commande",
+          "description": "Annuler les commandes envoyées par d'autres utilisateurs."
+        },
+        "priority": {
+          "critical": {
+            "label": "Envoyer des commandes critiques",
+            "description": "Envoyer des commandes de priorité critique."
+          }
+        }
+      },
+      "config": {
+        "registry": {
+          "view": {
+            "label": "Voir la configuration du site",
+            "description": "Voir les emplacements, serveurs et équipements dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier la configuration du site",
+            "description": "Modifier les emplacements, serveurs et équipements."
+          }
+        },
+        "alarms": {
+          "view": {
+            "label": "Voir la configuration des alarmes",
+            "description": "Voir les règles et procédures d'alarme."
+          },
+          "edit": {
+            "label": "Modifier la configuration des alarmes",
+            "description": "Modifier les règles et procédures d'alarme."
+          }
+        },
+        "integrations": {
+          "view": {
+            "label": "Voir les intégrations",
+            "description": "Voir les connexions et les paquets d'intégration."
+          },
+          "edit": {
+            "label": "Modifier les intégrations",
+            "description": "Modifier les connexions."
+          },
+          "install": {
+            "label": "Installer des intégrations",
+            "description": "Installer et retirer des paquets d'intégration."
+          },
+          "operate": {
+            "label": "Piloter les intégrations",
+            "description": "Démarrer, arrêter et redémarrer les connexions."
+          }
+        },
+        "calendars": {
+          "edit": {
+            "label": "Modifier les calendriers",
+            "description": "Modifier les calendriers et les jours fériés."
+          }
+        },
+        "users": {
+          "view": {
+            "label": "Voir les utilisateurs",
+            "description": "Voir les comptes utilisateurs et les groupes."
+          },
+          "edit": {
+            "label": "Modifier les utilisateurs",
+            "description": "Créer et modifier les comptes utilisateurs et les groupes."
+          }
+        },
+        "rights": {
+          "view": {
+            "label": "Voir les droits",
+            "description": "Voir les droits des utilisateurs."
+          },
+          "edit": {
+            "label": "Modifier les droits",
+            "description": "Donner et retirer des droits aux autres utilisateurs."
+          }
+        },
+        "publish": {
+          "label": "Publier la configuration",
+          "description": "Publier les brouillons de configuration."
+        },
+        "approve": {
+          "label": "Approuver la configuration",
+          "description": "Approuver les brouillons de configuration d'autres utilisateurs."
+        },
+        "locks": {
+          "break": {
+            "label": "Forcer les verrous de configuration",
+            "description": "Reprendre un objet verrouillé par un autre utilisateur."
+          }
+        },
+        "maintenance": {
+          "label": "Gérer le mode maintenance",
+          "description": "Démarrer et terminer le mode maintenance."
+        }
+      }
+    }
   }
 }
