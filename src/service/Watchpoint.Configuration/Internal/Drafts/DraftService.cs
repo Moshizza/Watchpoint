@@ -239,11 +239,11 @@ internal sealed class DraftService(
             return error;
         }
 
-        var entries = draft.Entries.ToList();
-        var index = new Dictionary<ConfigObjectRef, int>(entries.Count + requests.Count);
-        for (var i = 0; i < entries.Count; i++)
+        List<DraftEntry?> slots = [.. draft.Entries];
+        var index = new Dictionary<ConfigObjectRef, int>(slots.Count + requests.Count);
+        for (var i = 0; i < slots.Count; i++)
         {
-            index[entries[i].Ref] = i;
+            index[slots[i]!.Ref] = i;
         }
 
         List<DraftSecretRef> created = [];
@@ -257,8 +257,7 @@ internal sealed class DraftService(
                 return refused;
             }
 
-            index.TryGetValue(request.Ref, out var position);
-            var existing = index.ContainsKey(request.Ref) ? entries[position] : null;
+            var existing = index.TryGetValue(request.Ref, out var position) ? slots[position] : null;
             var entryId = existing?.EntryId ?? Guid.CreateVersion7();
             JsonElement? content = request.Operation == EntryOperation.Delete ? null : request.Content;
             if (content is { ValueKind: JsonValueKind.Object } raw && raw.GetRawText().Contains("\"$secret\"", StringComparison.Ordinal))
@@ -273,20 +272,21 @@ internal sealed class DraftService(
                 created.AddRange(stored.Created);
             }
 
+            // A create cancelled by a delete leaves the slot of its entry empty; empty slots are dropped at the end.
             var (_, entry) = Merge(existing is null ? [] : [existing], existing, entryId, request, content);
             touched.Add(request.Ref);
             if (existing is not null)
             {
-                entries[position] = entry is null ? null! : entry with { UpdatedAt = now };
+                slots[position] = entry is null ? null : entry with { UpdatedAt = now };
             }
             else if (entry is not null)
             {
-                index[request.Ref] = entries.Count;
-                entries.Add(entry with { UpdatedAt = now });
+                index[request.Ref] = slots.Count;
+                slots.Add(entry with { UpdatedAt = now });
             }
         }
 
-        entries.RemoveAll(e => e is null);
+        List<DraftEntry> entries = [.. slots.OfType<DraftEntry>()];
         IReadOnlyList<Problem> problems = validate && entries.Count <= settings.ValidationChunkSize
             ? await ValidateAllAsync(entries, null, ct).ConfigureAwait(false)
             : [.. draft.Problems.Where(p => p.Object is { } o && !touched.Contains(o))];

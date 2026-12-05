@@ -63,7 +63,12 @@ internal sealed class PostgresSoftLockStore(IDbContextFactory<ConfigDbContext> f
 
     private static LockRow Row(SoftLock l) => new()
     {
-        Id = l.Id, Type = l.Ref.Type, ObjectId = l.Ref.Id, UserId = l.User.Value, AcquiredAt = l.AcquiredAt, ExpiresAt = l.ExpiresAt,
+        Id = l.Id,
+        Type = l.Ref.Type,
+        ObjectId = l.Ref.Id,
+        UserId = l.User.Value,
+        AcquiredAt = l.AcquiredAt,
+        ExpiresAt = l.ExpiresAt,
     };
 
     private static SoftLock Lock(LockRow r) => new(r.Id, new ConfigObjectRef(r.Type, r.ObjectId), UserId.From(r.UserId), r.AcquiredAt, r.ExpiresAt);
