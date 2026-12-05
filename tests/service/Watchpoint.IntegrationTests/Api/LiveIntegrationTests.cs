@@ -164,36 +164,10 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
         var snapshot = (await UntilAsync(() => client.SnapshotItems<AggregateItem>("agg"), "the aggregates snapshot")).Single();
         snapshot.Total.ShouldBeGreaterThan(0);
 
-        // Diagnostic only (temporary): the REST aggregate stayed at ByState={"unknown":N} both before and after the
-        // connection stopped in the last round - no transition at all, which would also explain zero deltas without
-        // any live-delivery bug. Capture one door's full /state BEFORE the stop to see whether "unknown" is already
-        // the connected, healthy baseline (and if so, why: which property/quality/cause the evaluator reports).
-        var doorBeforeId = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
-        var doorBeforeState = await admin.GetStringAsync($"api/v1/devices/{doorBeforeId}/state", Ct);
-
         try
         {
             (await admin.PostAsync($"api/v1/connections/{connection}/stop", null, Ct)).IsSuccessStatusCode.ShouldBeTrue();
-            List<(long Sequence, AggregateItem Item)> deltas;
-            try
-            {
-                deltas = await Eventually.UntilAsync(() => client.Deltas<AggregateItem>("agg") is { Count: > 0 } found ? found : null, TimeSpan.FromSeconds(150), "an aggregate delta after the connection stopped", ct: Ct);
-            }
-            catch (Watchpoint.Testing.TestAssertionException ex)
-            {
-                // Diagnostic only (temporary): the last round found the REST-visible aggregate (bypassing the live/
-                // SignalR delivery path) already at ByState={"unknown":N} in the snapshot taken BEFORE the connection
-                // was stopped, same as after - i.e. no transition at all, not a delivery-path problem. Compare the
-                // same door's full /state before and after to see whether "unknown" is already the connected,
-                // healthy baseline, and if so, which property/quality/cause the evaluator reports each time.
-                var door = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
-                var doorState = await admin.GetStringAsync($"api/v1/devices/{door}/state", Ct);
-                var connectionState = await admin.GetStringAsync($"api/v1/connections/{connection}", Ct);
-                throw new Watchpoint.Testing.TestAssertionException(
-                    $"{ex.Message} Client: deltas={client.Deltas<AggregateItem>("agg").Count} resyncs={client.Resyncs.Count} closings={client.Closings.Count} closed={client.Closed.IsCompleted}. "
-                    + $"Door {doorBeforeId} BEFORE stop: {doorBeforeState}. "
-                    + $"Connection: {connectionState} Door {door} now: {doorState}");
-            }
+            var deltas = await Eventually.UntilAsync(() => client.Deltas<AggregateItem>("agg") is { Count: > 0 } found ? found : null, TimeSpan.FromSeconds(150), "an aggregate delta after the connection stopped", ct: Ct);
 
             deltas.ShouldAllBe(d => d.Item.ScopeId == Guid.Parse(root));
             deltas[^1].Item.Total.ShouldBe(snapshot.Total);
@@ -310,12 +284,7 @@ public sealed class LiveRestartIntegrationTests(LiveNodeFixture node) : IClassFi
         await before.DisposeAsync();
         await using var after = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
         var result = await after.SubscribeAsync("devices", """{"query":{"type":["ac.door"]}}""", "doors", Ct, resumeFrom: seen);
-        if (result.Error is not null)
-        {
-            // Diagnostic only (temporary): result.Error alone (e.g. common.unavailable) doesn't say what actually
-            // threw inside LiveConnection.SubscribeAsync's catch; the host already logged it (ApiLog.LiveFailed).
-            throw new Watchpoint.Testing.TestAssertionException($"Subscribe failed: {result.Error}. Host output (tail):{Environment.NewLine}{node.Host.Output}");
-        }
+        result.Error.ShouldBeNull();
         if (result.Resumed)
         {
             after.SnapshotItems<DeviceStateItem>("doors").ShouldBeNull();

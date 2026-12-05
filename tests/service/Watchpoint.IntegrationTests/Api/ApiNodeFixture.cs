@@ -149,8 +149,7 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
         }
         catch (Watchpoint.Testing.TestAssertionException ex)
         {
-            // Enrich a timeout with what the restarted host was actually reporting, rather than a bare "timed out"
-            // (this is what surfaced the registry-site id mismatch fixed in HostProcess.Start, below).
+            // Enrich a timeout with what the restarted host was actually reporting, rather than a bare "timed out".
             throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} Last health/ready probe: {lastStatus ?? "(none observed)"}. {restarted.StoppedDescription()}");
         }
         AdminToken = await SignInAsync("desktop", ct);
