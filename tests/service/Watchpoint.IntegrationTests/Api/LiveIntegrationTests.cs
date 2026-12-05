@@ -176,7 +176,7 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
             {
                 // Diagnostic only (temporary): find out whether the cascade ever reached a device at all.
                 var door = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
-                var doorState = await admin.GetStringAsync($"api/v1/devices/{door}", Ct);
+                var doorState = await admin.GetStringAsync($"api/v1/devices/{door}/state", Ct);
                 var connectionState = await admin.GetStringAsync($"api/v1/connections/{connection}", Ct);
                 throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} Connection: {connectionState} Door {door}: {doorState}");
             }

@@ -35,7 +35,13 @@ internal sealed class RecentChangesRing(int capacity)
     {
         var last = Interlocked.Read(ref _nextSequence) - 1;
         var oldest = Math.Max(1, last - Capacity + 1);
-        if (sequence < oldest - 1)
+
+        // sequence > last: a resume from beyond anything this ring has ever produced, not just evicted - the ring
+        // (unlike DeviceState.Sequence) is in-memory only and restarts at 1 on every process start (ctor doc
+        // comment), so this happens on every resume across a restart. Treat it the same as "no longer contains that
+        // sequence": the only guard here before was the lower bound, and the capacity computation below goes
+        // negative when sequence > last, throwing ArgumentOutOfRangeException instead of resyncing.
+        if (sequence < oldest - 1 || sequence > last)
         {
             return null;
         }
