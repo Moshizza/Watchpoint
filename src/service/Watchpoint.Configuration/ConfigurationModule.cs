@@ -66,6 +66,8 @@ public static class ConfigurationModule
         services.TryAddSingleton<IConfigPublishedSink, LogConfigPublishedSink>();
         services.AddSingleton<IConfigApplier, RegistryConfigApplier>();
         services.AddSingleton<RegistryConfigSource>();
+        services.AddSingleton<IConfigApplier, IntegrationsConfigApplier>();
+        services.AddSingleton<IntegrationsConfigSource>();
         services.AddSingleton<Watchpoint.Registry.Contracts.IRegistryQuickEditRouter>(sp => new RegistryQuickEditRouter(
             sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<IQuickEdit>()));
         services.TryAddSingleton(sp => new PublishOrchestrator(
@@ -83,7 +85,7 @@ public static class ConfigurationModule
         return services;
     }
 
-    /// <summary>Registers the object types whose module can publish today (REG, CFG §4; the others follow with T3.02b).</summary>
+    /// <summary>Registers the object types whose module can publish today (REG and IRT, CFG §4; SCH, IDN and HIS follow with T3.02b2).</summary>
     /// <param name="provider">The services.</param>
     public static void RegisterPublishableTypes(IServiceProvider provider)
     {
@@ -95,6 +97,15 @@ public static class ConfigurationModule
             if (registry.Find(definition.Type) is null)
             {
                 registry.Register(new DocumentObjectType(definition, source));
+            }
+        }
+
+        var integrations = provider.GetRequiredService<IntegrationsConfigSource>();
+        foreach (var definition in ModuleObjectTypes.Integrations)
+        {
+            if (registry.Find(definition.Type) is null)
+            {
+                registry.Register(new DocumentObjectType(definition, integrations));
             }
         }
     }
