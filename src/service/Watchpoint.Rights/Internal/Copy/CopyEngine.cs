@@ -26,19 +26,21 @@ internal static class CopyEngine
     /// <param name="mode">The mode.</param>
     /// <param name="keepManual">Replace mode: manual grants matching these patterns are kept.</param>
     /// <param name="catalogue">The catalogue (pattern matching).</param>
+    /// <param name="identity">The grant identity (default <see cref="GrantIdentity.Canonical"/>; a preview passes its <see cref="IdentityCache"/>).</param>
     /// <returns>The new list.</returns>
     public static IReadOnlyList<RightGrant> Combine(IReadOnlyList<RightGrant> existing, IReadOnlyList<RightGrant> copied, CopyMode mode,
-        IReadOnlyList<PermissionCode>? keepManual, IPermissionCatalogue catalogue)
+        IReadOnlyList<PermissionCode>? keepManual, IPermissionCatalogue catalogue, Func<RightGrant, string>? identity = null)
     {
-        var copiedIds = copied.Select(GrantIdentity.Canonical).ToHashSet(StringComparer.Ordinal);
-        var existingIds = existing.Select(GrantIdentity.Canonical).ToHashSet(StringComparer.Ordinal);
+        var id = identity ?? GrantIdentity.Canonical;
+        var copiedIds = copied.Select(id).ToHashSet(StringComparer.Ordinal);
+        var existingIds = existing.Select(id).ToHashSet(StringComparer.Ordinal);
         return mode switch
         {
-            CopyMode.Replace => [.. existing.Where(e => copiedIds.Contains(GrantIdentity.Canonical(e))
+            CopyMode.Replace => [.. existing.Where(e => copiedIds.Contains(id(e))
                     || (e.Source is GrantSource.Manual && keepManual?.Any(p => catalogue.Matches(p, e.Permission)) == true)),
-                .. copied.Where(c => !existingIds.Contains(GrantIdentity.Canonical(c)))],
-            CopyMode.Merge => [.. existing, .. copied.Where(c => !existingIds.Contains(GrantIdentity.Canonical(c)))],
-            _ => [.. existing.Where(e => !copiedIds.Contains(GrantIdentity.Canonical(e)))],
+                .. copied.Where(c => !existingIds.Contains(id(c)))],
+            CopyMode.Merge => [.. existing, .. copied.Where(c => !existingIds.Contains(id(c)))],
+            _ => [.. existing.Where(e => !copiedIds.Contains(id(e)))],
         };
     }
 
@@ -48,13 +50,15 @@ internal static class CopyEngine
     /// </summary>
     /// <param name="before">The grants before.</param>
     /// <param name="after">The grants after.</param>
+    /// <param name="identity">The grant identity (default <see cref="GrantIdentity.Canonical"/>).</param>
     /// <returns>The changes, by permission.</returns>
-    public static IReadOnlyList<GrantDiff> Diff(IReadOnlyList<RightGrant> before, IReadOnlyList<RightGrant> after)
+    public static IReadOnlyList<GrantDiff> Diff(IReadOnlyList<RightGrant> before, IReadOnlyList<RightGrant> after, Func<RightGrant, string>? identity = null)
     {
-        var beforeIds = before.Select(GrantIdentity.Canonical).ToHashSet(StringComparer.Ordinal);
-        var afterIds = after.Select(GrantIdentity.Canonical).ToHashSet(StringComparer.Ordinal);
-        var removed = before.Where(b => !afterIds.Contains(GrantIdentity.Canonical(b))).ToList();
-        var added = after.Where(a => !beforeIds.Contains(GrantIdentity.Canonical(a))).ToList();
+        var id = identity ?? GrantIdentity.Canonical;
+        var beforeIds = before.Select(id).ToHashSet(StringComparer.Ordinal);
+        var afterIds = after.Select(id).ToHashSet(StringComparer.Ordinal);
+        var removed = before.Where(b => !afterIds.Contains(id(b))).ToList();
+        var added = after.Where(a => !beforeIds.Contains(id(a))).ToList();
         var diffs = new List<GrantDiff>();
         foreach (var a in added)
         {
@@ -154,15 +158,27 @@ internal static class CopyEngine
     public static IReadOnlyList<Problem> Warnings(IReadOnlyList<TargetPreview> included, IPermissionCatalogue catalogue)
     {
         var access = new PermissionCatalogueAccess(catalogue);
+        var flags = new Dictionary<string, (bool Sensitive, bool Configuration)>(StringComparer.Ordinal);
+        (bool Sensitive, bool Configuration) Flags(PermissionCode permission)
+        {
+            if (!flags.TryGetValue(permission.Value, out var f))
+            {
+                var definitions = access.Expand(permission).ToList();
+                f = (definitions.Any(d => d.Sensitive), definitions.Any(d => d.Code.Value.StartsWith("config.", StringComparison.Ordinal)));
+                flags[permission.Value] = f;
+            }
+
+            return f;
+        }
+
         var warnings = new List<Problem>();
         var gained = included.SelectMany(t => t.Grants.Where(g => g.Kind != DiffKind.Removed).Select(g => (t.User, Grant: g.After!))).ToList();
-        foreach (var group in gained.Where(g => access.Expand(g.Grant.Permission).Any(d => d.Sensitive)).GroupBy(g => g.Grant.Permission.Value, StringComparer.Ordinal))
+        foreach (var group in gained.Where(g => Flags(g.Grant.Permission).Sensitive).GroupBy(g => g.Grant.Permission.Value, StringComparer.Ordinal))
         {
             warnings.Add(Warning(RightsErrors.CopyWarningSensitiveGainedCode, ("permission", group.Key), ("count", group.Select(g => g.User).Distinct().Count())));
         }
 
-        var configuration = gained.Where(g => access.Expand(g.Grant.Permission).Any(d => d.Code.Value.StartsWith("config.", StringComparison.Ordinal)))
-            .Select(g => g.User).Distinct().Count();
+        var configuration = gained.Where(g => Flags(g.Grant.Permission).Configuration).Select(g => g.User).Distinct().Count();
         if (configuration > 0)
         {
             warnings.Add(Warning(RightsErrors.CopyWarningConfigurationGainedCode, ("count", configuration)));
@@ -279,4 +295,34 @@ internal static class CopyEngine
 
     private static string Text(SessionPolicy p) => string.Create(CultureInfo.InvariantCulture,
         $"maxSessions={p.MaxConcurrentSessions};idleLock={p.IdleLock.TotalSeconds}s;maxLength={p.MaxSessionLength.TotalSeconds}s");
+}
+
+/// <summary>Grant identities computed once per grant instance (a preview computes each many times).</summary>
+internal sealed class IdentityCache
+{
+    private readonly Dictionary<RightGrant, string> _keys = new(ReferenceEqualityComparer.Instance);
+
+    /// <summary>The identity of a grant.</summary>
+    /// <param name="grant">The grant.</param>
+    /// <returns>Its canonical identity.</returns>
+    public string Of(RightGrant grant)
+    {
+        if (!_keys.TryGetValue(grant, out var key))
+        {
+            key = GrantIdentity.Canonical(grant);
+            _keys[grant] = key;
+        }
+
+        return key;
+    }
+
+    /// <summary>Records that <paramref name="copy"/> has the identity of <paramref name="original"/> (only id or user differ).</summary>
+    /// <param name="copy">The copy.</param>
+    /// <param name="original">The original.</param>
+    /// <returns>The copy.</returns>
+    public RightGrant Same(RightGrant copy, RightGrant original)
+    {
+        _keys[copy] = Of(original);
+        return copy;
+    }
 }

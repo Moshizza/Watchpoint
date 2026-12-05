@@ -258,8 +258,8 @@ public interface IDirectoryRightsMapping
 Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_source`,
 `rights.self_change_forbidden` (the actor), `rights.copy.target_administrator`,
 `rights.copy.target_disabled`. Warnings (`Problem` codes, severity Warning):
-`rights.copy.warning.sensitive_gained` (args `user`, `permission`), `….configuration_gained`
-(`user`), `….constraints_relaxed` (`user`, `permission`), `….no_change` (`user`),
+`rights.copy.warning.sensitive_gained` (args `permission`, `count` of users), `….configuration_gained`
+(`count`), `….constraints_relaxed` (`permission`, `constraint`, `count`), `….no_change` (`count`),
 `….untranslated` (`kind`, `id`: a scope id with no mapping while mappings were given),
 `….location_kind_changed` (`from`, `to`).
 

@@ -367,6 +367,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
         }
 
         var sourceGroups = GroupsOf(source.Id);
+        var identities = new IdentityCache();
         var targets = new List<TargetPreview>();
         var plans = new Dictionary<UserId, TargetPlan>();
         var fingerprints = new Dictionary<UserId, string>();
@@ -386,9 +387,9 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
             }
 
             var existing = _grants.GetGrants(id);
-            var mine = copied.Select(c => c with { Id = RightGrantId.New(), User = id }).ToList();
-            var after = CopyEngine.Combine(existing, mine, request.Mode, request.Exclusions.KeepManualGrantsFor, _catalogue);
-            var diffs = CopyEngine.Diff(existing, after);
+            var mine = copied.Select(c => identities.Same(c with { Id = RightGrantId.New(), User = id }, c)).ToList();
+            var after = CopyEngine.Combine(existing, mine, request.Mode, request.Exclusions.KeepManualGrantsFor, _catalogue, identities.Of);
+            var diffs = CopyEngine.Diff(existing, after, identities.Of);
             var targetGroups = GroupsOf(id);
             var (fields, update, join, leave) = CopyEngine.Fields(source, user!, sourceGroups, targetGroups, request.What, request.Mode);
             targets.Add(new TargetPreview(id, user!.DisplayName, TargetStatus.Included, null, diffs, fields, skipped));

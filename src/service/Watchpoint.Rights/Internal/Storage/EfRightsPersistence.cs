@@ -47,7 +47,7 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        var row = await db.UserGroups.FindAsync([group.Id.Value], ct).ConfigureAwait(false);
+        var row = await db.UserGroups.AsTracking().FirstOrDefaultAsync(g => g.Id == group.Id.Value, ct).ConfigureAwait(false); // the contexts default to no tracking
         if (row is null)
         {
             row = new UserGroupRecord { Id = group.Id.Value };
@@ -89,7 +89,7 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
         ArgumentNullException.ThrowIfNull(operation);
         var op = operation.Operation;
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var row = await db.CopyOperations.FindAsync([op.Id], ct).ConfigureAwait(false);
+        var row = await db.CopyOperations.AsTracking().FirstOrDefaultAsync(o => o.Id == op.Id, ct).ConfigureAwait(false); // the contexts default to no tracking
         if (row is null)
         {
             row = new CopyOperationRecord { Id = op.Id };
