@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Contracts;
@@ -130,7 +131,7 @@ public sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEnvi
         }
 
         var types = rule.Scope.IsEmpty ? [] : environment.TypesInScope(rule.Scope);
-        var plain = ExpressionEnvironment.ForAlarm(types, environment.Calendars);
+        var plain = Env(types, null);
         if (rule.Condition is { } condition)
         {
             Expression(condition, "/condition", plain, problems, expressions);
@@ -247,10 +248,7 @@ public sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEnvi
             }
         }
 
-        var env = definition is null
-            ? ExpressionEnvironment.ForAlarm(types, environment.Calendars)
-            : ExpressionEnvironment.ForEventAlarm(types, definition, environment.Calendars);
-        Expression(condition, path, env, problems, expressions);
+        Expression(condition, path, Env(types, definition), problems, expressions);
     }
 
     private void Expression(string source, string path, ExpressionEnvironment env, List<RuleProblem> problems, Dictionary<string, CompiledExpression> expressions)
@@ -266,6 +264,14 @@ public sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEnvi
             expressions[path] = result.Expression!;
         }
     }
+
+    private ExpressionEnvironment Env(IReadOnlyList<DeviceTypeDefinition> types, EventDefinition? definition) => new()
+    {
+        DeviceTypes = types,
+        Event = definition,
+        KnownCalendars = environment.Calendars,
+        Functions = AlarmFunctions.Declared,
+    };
 
     private void CheckCalendar(string calendar, string path, List<RuleProblem> problems)
     {
