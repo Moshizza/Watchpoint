@@ -8,7 +8,7 @@ using Watchpoint.Model.Contracts;
 namespace Watchpoint.Alarms.Internal.Rules;
 
 /// <summary>What the compiler needs to know about the site to check a rule (spec ALM §4.2).</summary>
-public interface IRuleEnvironment
+internal interface IRuleEnvironment
 {
     /// <summary>The device types a scope can match: the types listed, or every type present in the registry within the scope.</summary>
     /// <param name="scope">The scope.</param>
@@ -35,13 +35,13 @@ public interface IRuleEnvironment
 /// <param name="Code">The code (<see cref="AlarmErrors"/>).</param>
 /// <param name="Path">The JSON pointer of the field, such as <c>/trigger/condition</c>.</param>
 /// <param name="Args">The arguments.</param>
-public sealed record RuleProblem(string Code, string Path, IReadOnlyDictionary<string, object?> Args);
+internal sealed record RuleProblem(string Code, string Path, IReadOnlyDictionary<string, object?> Args);
 
 /// <summary>A rule whose expressions are compiled (spec ALM §4.2).</summary>
 /// <param name="Rule">The rule.</param>
 /// <param name="Expressions">The compiled expressions by JSON pointer.</param>
 /// <param name="Types">The types the scope can match.</param>
-public sealed record CompiledRule(AlarmRule Rule, IReadOnlyDictionary<string, CompiledExpression> Expressions, IReadOnlyList<DeviceTypeDefinition> Types)
+internal sealed record CompiledRule(AlarmRule Rule, IReadOnlyDictionary<string, CompiledExpression> Expressions, IReadOnlyList<DeviceTypeDefinition> Types)
 {
     /// <summary>Gets the properties the expressions reference.</summary>
     public IReadOnlySet<PropertyPath> ReferencedProperties { get; } = Expressions.Values.SelectMany(e => e.ReferencedProperties).ToHashSet();
@@ -59,7 +59,7 @@ public sealed record CompiledRule(AlarmRule Rule, IReadOnlyDictionary<string, Co
 /// <summary>The outcome of compiling a rule.</summary>
 /// <param name="Compiled">The compiled rule, when there is no problem.</param>
 /// <param name="Problems">The problems.</param>
-public sealed record RuleCompilation(CompiledRule? Compiled, IReadOnlyList<RuleProblem> Problems)
+internal sealed record RuleCompilation(CompiledRule? Compiled, IReadOnlyList<RuleProblem> Problems)
 {
     /// <summary>Gets a value indicating whether the rule is valid.</summary>
     public bool Success => Compiled is not null && Problems.Count == 0;
@@ -68,7 +68,7 @@ public sealed record RuleCompilation(CompiledRule? Compiled, IReadOnlyList<RuleP
 /// <summary>Checks a rule and compiles its expressions with the environment of its scope (spec ALM §4.2, EXP §4.5).</summary>
 /// <param name="compiler">The expression compiler.</param>
 /// <param name="environment">The site.</param>
-public sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEnvironment environment)
+internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEnvironment environment)
 {
     private static readonly TimeSpan _maxDelay = TimeSpan.FromHours(24);
 

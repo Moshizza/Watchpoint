@@ -12,11 +12,11 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <param name="Server">The server.</param>
 /// <param name="Tags">The tags.</param>
 /// <param name="Enabled">Whether the device is enabled.</param>
-public sealed record DeviceFacts(DeviceId Id, IReadOnlyList<TypeId> Types, Category Category, IReadOnlyList<LocationId> Locations, ServerId Server,
+internal sealed record DeviceFacts(DeviceId Id, IReadOnlyList<TypeId> Types, Category Category, IReadOnlyList<LocationId> Locations, ServerId Server,
     IReadOnlySet<TagId> Tags, bool Enabled = true);
 
 /// <summary>The registry as the alarm rules see it.</summary>
-public interface IDeviceFactsSource
+internal interface IDeviceFactsSource
 {
     /// <summary>Gets the revision of the registry; results cached for another revision are dropped.</summary>
     long Revision { get; }
@@ -32,7 +32,7 @@ public interface IDeviceFactsSource
 /// lists are ORed and the lists ANDed. Results are cached per (scope, device) until the registry revision changes.
 /// </summary>
 /// <param name="facts">The registry.</param>
-public sealed class ScopeResolver(IDeviceFactsSource facts)
+internal sealed class ScopeResolver(IDeviceFactsSource facts)
 {
     private readonly Lock _lock = new();
     private readonly Dictionary<(RuleScope, DeviceId), bool> _cache = [];

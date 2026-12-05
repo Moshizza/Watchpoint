@@ -1,3 +1,4 @@
+using Watchpoint.Alarms.Contracts;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Time;

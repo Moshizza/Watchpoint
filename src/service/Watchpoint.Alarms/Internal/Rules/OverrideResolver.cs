@@ -9,7 +9,7 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <param name="StartDelay">The start delay.</param>
 /// <param name="EndDelay">The end delay.</param>
 /// <param name="Procedure">The procedure.</param>
-public sealed record EffectiveRule(bool Enabled, int Priority, TimeSpan StartDelay, TimeSpan EndDelay, ProcedureId? Procedure);
+internal sealed record EffectiveRule(bool Enabled, int Priority, TimeSpan StartDelay, TimeSpan EndDelay, ProcedureId? Procedure);
 
 /// <summary>
 /// Resolves the overrides of a rule for a device: the most specific override wins — device over tag over location, a deeper location over
@@ -17,7 +17,7 @@ public sealed record EffectiveRule(bool Enabled, int Priority, TimeSpan StartDel
 /// (rule, device) until the rules, the overrides or the registry change.
 /// </summary>
 /// <param name="facts">The registry.</param>
-public sealed class OverrideResolver(IDeviceFactsSource facts)
+internal sealed class OverrideResolver(IDeviceFactsSource facts)
 {
     private readonly Lock _lock = new();
     private readonly Dictionary<(AlarmRuleId, DeviceId), EffectiveRule> _cache = [];

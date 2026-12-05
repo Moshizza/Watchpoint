@@ -17,7 +17,6 @@
     <ProjectReference Include="../Watchpoint.State/Watchpoint.State.csproj" />
     <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
     <ProjectReference Include="../Watchpoint.Expressions/Watchpoint.Expressions.csproj" />
-    <ProjectReference Include="../Watchpoint.Scheduling/Watchpoint.Scheduling.csproj" />
   </ItemGroup>
 
   <ItemGroup>

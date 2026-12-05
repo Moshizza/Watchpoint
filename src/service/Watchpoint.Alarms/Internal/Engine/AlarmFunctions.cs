@@ -5,7 +5,7 @@ using Watchpoint.Pipeline.Contracts;
 namespace Watchpoint.Alarms.Internal.Engine;
 
 /// <summary>The functions the alarm environment adds to the expression language (spec ALM §6).</summary>
-public static class AlarmFunctions
+internal static class AlarmFunctions
 {
     /// <summary>The name of the linked state function.</summary>
     public const string LinkedState = "linkedState";

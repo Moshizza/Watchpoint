@@ -11,7 +11,7 @@ namespace Watchpoint.Alarms.Internal.Engine;
 /// the rules (delays, count windows, sequences, open event alarms) and nothing else: the same inputs in the same order give the same
 /// requests (replay), and it never reads the wall clock.
 /// </summary>
-public sealed class RuleEvaluator
+internal sealed class RuleEvaluator
 {
     private readonly Func<RuleIndex> _index;
     private readonly ScopeResolver _scope;

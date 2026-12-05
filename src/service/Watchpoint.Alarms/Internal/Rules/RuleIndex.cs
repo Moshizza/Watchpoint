@@ -7,7 +7,7 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <summary>
 /// The rules of one rule-set version, indexed for evaluation (spec ALM §4.3); built whole and swapped atomically.
 /// </summary>
-public sealed partial class RuleIndex
+internal sealed partial class RuleIndex
 {
     private static readonly IReadOnlyList<CompiledRule> _none = [];
 
