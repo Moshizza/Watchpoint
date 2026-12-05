@@ -105,8 +105,10 @@ Each proxy is one **instance** (`instance_id`, a new GUID): a connection's test 
 instance coexist in the same host.
 
 Default `HostMode` of a new connection (or of a test without a connection) when isolated hosts are present:
-`Isolated` unless the package is `inProcessAllowed` and not signed with a development key
-([ADR-003](../decisions/ADR-003-connector-isolation.md)); without isolated hosts, `InProcess`.
+`Isolated` for `isolatedRecommended` and `isolatedRequired` packages, `InProcess` for `inProcessAllowed` ones;
+without isolated hosts, `InProcess`. Target rule ([ADR-003](../decisions/ADR-003-connector-isolation.md)):
+development-signed `inProcessAllowed` packages default to `Isolated` too — from T4.01b, once hosts are supervised
+and inbound endpoints work in them (T4.01c); until then they would lose their inbound endpoints.
 `isolatedRequired` packages refuse `InProcess` (`irt.connection.isolation_required`, unchanged). IHO-U-026.
 
 ## 5. Protocol (`integration_host.proto`)

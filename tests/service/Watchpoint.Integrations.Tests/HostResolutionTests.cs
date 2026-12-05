@@ -13,7 +13,7 @@ public sealed class HostResolutionTests
 
     [Theory]
     [InlineData("inProcessAllowed", false, HostMode.InProcess)]
-    [InlineData("inProcessAllowed", true, HostMode.Isolated)]
+    [InlineData("inProcessAllowed", true, HostMode.InProcess)]
     [InlineData("isolatedRecommended", false, HostMode.Isolated)]
     [InlineData("isolatedRequired", false, HostMode.Isolated)]
     public async Task IHO_U_026_Default_host_mode_follows_package_isolation(string isolation, bool developmentSigned, HostMode expected)
