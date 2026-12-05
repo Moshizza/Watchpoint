@@ -29,6 +29,12 @@ public static class PipelineErrors
     /// <summary>Code of <see cref="TargetForeign"/>.</summary>
     public const string TargetForeignCode = "pipeline.target.foreign";
 
+    /// <summary>The partition is owned by another node of the cluster (spec CLU §6).</summary>
+    public const string PartitionNotOwnedCode = "pipeline.partition.not_owned";
+
+    /// <summary>A newer owner wrote to the partition: this node's lease token is stale (spec CLU §5).</summary>
+    public const string FencedOutCode = "cluster.fence.stale_token";
+
     /// <summary>An observation misses a field its kind needs, or holds contradictory fields.</summary>
     /// <param name="reason">What is wrong (for developers).</param>
     /// <returns>The error (Validation).</returns>
@@ -74,6 +80,19 @@ public static class PipelineErrors
     /// <returns>The error (Unavailable).</returns>
     public static Error LogUnavailable(string reason) =>
         Error.Create(ErrorKind.Unavailable, LogUnavailableCode) with { DeveloperDetail = reason };
+
+    /// <summary>The partition is owned by another node of the cluster.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The error (Unavailable).</returns>
+    public static Error PartitionNotOwned(int partition) =>
+        Error.Create(ErrorKind.Unavailable, PartitionNotOwnedCode, ("partition", partition));
+
+    /// <summary>A newer owner wrote to the partition.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="token">The stale token.</param>
+    /// <returns>The error (Conflict).</returns>
+    public static Error FencedOut(int partition, ulong token) =>
+        Error.Create(ErrorKind.Conflict, FencedOutCode, ("key", "partition." + partition.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("token", (long)token));
 
     /// <summary>An existing stream conflicts with the configuration and cannot be updated.</summary>
     /// <param name="stream">The stream name.</param>
