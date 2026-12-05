@@ -40,6 +40,12 @@ internal sealed class HostSecrets(string instance, HostSession session, SecretRe
     {
         ArgumentException.ThrowIfNullOrEmpty(fieldId);
         var reply = await session.CallContextAsync(new ContextRequest { InstanceId = instance, SecretGet = fieldId }, ct).ConfigureAwait(false);
+        if (reply.Error is { } error)
+        {
+            // Undeclared field (iho.secret.undeclared) or no such instance: never a value.
+            throw new UnauthorizedAccessException($"{error.Code}: secret field '{fieldId}' is not available to this connector.");
+        }
+
         if (reply.Value is not { HasValue: true } value)
         {
             return null;
