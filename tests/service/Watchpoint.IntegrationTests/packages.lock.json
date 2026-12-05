@@ -638,6 +638,7 @@
       "watchpoint.commands": {
         "type": "Project",
         "dependencies": {
+          "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Integration.Abstractions": "[1.0.0, )",
           "Watchpoint.Integrations": "[1.0.0, )",
