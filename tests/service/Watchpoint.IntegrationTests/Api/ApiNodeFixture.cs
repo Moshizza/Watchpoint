@@ -72,12 +72,42 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
         await PollAsync(async () =>
             JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?limit=1", ct))!["items"]!.AsArray().Count > 0,
             TestTimeouts.Container * 3, "the simulator devices are imported", ct);
+        await AfterReadyAsync(admin, ct);
     }
 
     /// <summary>Lets a derived fixture add or change settings sections of the host before it starts (e.g. <c>Live</c>, <c>Identity</c>).</summary>
     /// <param name="sections">The sections of the generated settings file.</param>
     protected virtual void Configure(Dictionary<string, JsonNode> sections)
     {
+    }
+
+    /// <summary>Lets a derived fixture act through the admin API once the host and its seeded devices are up.</summary>
+    /// <param name="admin">An authenticated administrator client.</param>
+    /// <param name="ct">The cancellation token.</param>
+    protected virtual Task AfterReadyAsync(HttpClient admin, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>PATCHes the (single, dev-seeded) simulator connection's settings, merging <paramref name="changes"/> into its existing settings (IRT §7, PATCH is a full settings replace, not a merge).</summary>
+    private protected static async Task PatchSimulatorSettingsAsync(HttpClient admin, IReadOnlyDictionary<string, object> changes, CancellationToken ct)
+    {
+        var connection = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections", ct))!["items"]![0]!;
+        string id = connection["id"]!.GetValue<string>();
+        using var get = await admin.GetAsync($"api/v1/connections/{id}", ct);
+        var settings = (JsonObject)JsonNode.Parse(await get.Content.ReadAsStringAsync(ct))!["settings"]!;
+        foreach (var (key, value) in changes)
+        {
+            settings[key] = JsonValue.Create(value);
+        }
+
+        using var patch = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/connections/{id}")
+        {
+            Content = JsonContent.Create(new { settings }),
+        };
+        patch.Headers.TryAddWithoutValidation("If-Match", get.Headers.ETag!.Tag);
+        using var patched = await admin.SendAsync(patch, ct);
+        if (!patched.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"PATCH {id} settings failed ({(int)patched.StatusCode}): {await patched.Content.ReadAsStringAsync(ct)}");
+        }
     }
 
     /// <summary>
@@ -88,20 +118,33 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
     {
         await _host!.KillHostOnlyAsync(ct);
         _previousHosts.Add(_host); // keeps the NATS container alive until the fixture is disposed
-        _host = HostProcess.Start("api", _sections!, null, _data);
+        var restarted = HostProcess.Start("api", _sections!, null, _data);
+        _host = restarted;
         using var anonymous = Client();
-        await PollAsync(async () =>
+        string? lastStatus = null;
+        try
         {
-            try
+            await PollAsync(async () =>
             {
-                using var ready = await anonymous.GetAsync("health/ready", ct);
-                return ready.IsSuccessStatusCode;
-            }
-            catch (HttpRequestException)
-            {
-                return false;
-            }
-        }, TestTimeouts.Container * 10, "the restarted host is ready", ct);
+                try
+                {
+                    using var ready = await anonymous.GetAsync("health/ready", ct);
+                    lastStatus = $"{(int)ready.StatusCode} {await ready.Content.ReadAsStringAsync(ct)}";
+                    return ready.IsSuccessStatusCode;
+                }
+                catch (HttpRequestException ex)
+                {
+                    lastStatus = ex.Message;
+                    return false;
+                }
+            }, TestTimeouts.Container * 10, "the restarted host is ready", ct);
+        }
+        catch (Watchpoint.Testing.TestAssertionException ex)
+        {
+            // Diagnostic only (temporary): this poll has failed at every margin tried (90s/150s/300s) with no other
+            // signal, so surface what was actually happening instead of bumping the timeout again blindly.
+            throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} Last health/ready probe: {lastStatus ?? "(none observed)"}. {restarted.StoppedDescription()}");
+        }
         AdminToken = await SignInAsync("desktop", ct);
     }
 

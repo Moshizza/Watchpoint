@@ -26,6 +26,12 @@ public class LiveNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixture
         identity["SignInRatePerIp"] = 1000;
         identity["SignInRatePerLogin"] = 1000;
     }
+
+    // "Normal" (C-SIM's default) drops to 1/10th outside 8-18 Europe/Paris on a weekday (SimulatedSite.IsBusyHour),
+    // which repeatedly starved these tests of the door-passage deltas they wait for, regardless of how long they
+    // waited (seen in CI: still nothing after 180 s). "Busy" keeps a comfortable margin even at that 1/10th rate.
+    protected override Task AfterReadyAsync(HttpClient admin, CancellationToken ct) =>
+        PatchSimulatorSettingsAsync(admin, new Dictionary<string, object> { ["activity"] = "busy" }, ct);
 }
 
 /// <summary>The live hub through a real host with the simulator (spec API §8, §11: API-I-016 … API-I-025).</summary>
