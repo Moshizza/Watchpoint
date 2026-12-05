@@ -31,7 +31,7 @@ internal sealed class AllowAllConnectionAdmission : IConnectionAdmission
 /// optimistic concurrency), one <see cref="ConnectionRuntime"/> per connection, staggered activation at the
 /// <c>Connections</c> start-up phase, the watchdog, and the hooks from the package catalogue, the registry and the ingest.
 /// </summary>
-internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecycle, IConnectionCommandChannel, IPackageConnections, IIngestFloodingListener, IAsyncDisposable
+internal sealed class ConnectionManager : IConnectionManager, IConnectionTransactionalWriter, IConnectionsLifecycle, IConnectionCommandChannel, IPackageConnections, IIngestFloodingListener, IAsyncDisposable
 {
     public const int MaxNameLength = 128;
     public static readonly TimeSpan MaxProtocolTrace = TimeSpan.FromHours(1);
@@ -626,6 +626,209 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionsLifecy
         foreach (var gate in _locks.Values)
         {
             gate.Dispose();
+        }
+    }
+
+    // ---- Transactional writes (CFG §7.1) ----
+
+    public async Task<Result<IPreparedConnectionBatch>> PrepareAsync(IReadOnlyList<ConnectionChange> changes, ChangeContext context,
+        System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(changes);
+        ArgumentNullException.ThrowIfNull(context);
+        if (_repository is not IConnectionTransactionalRepository transactional)
+        {
+            return Error.Create(ErrorKind.Unavailable, CommonErrorCodes.Unavailable.Value, ("service", "integrations.transaction"));
+        }
+
+        await LoadAsync(ct).ConfigureAwait(false);
+        var ids = changes.Select(c => c switch
+        {
+            ConnectionChange.UpdateConnection u => u.Id,
+            ConnectionChange.DeleteConnection d => d.Id,
+            _ => throw new ArgumentException("Unknown change.", nameof(changes)),
+        }).Distinct().OrderBy(i => i.Value).ToList();
+        var held = new List<SemaphoreSlim>();
+        try
+        {
+            foreach (var id in ids)
+            {
+                var gate = _locks.GetOrAdd(id, _ => new SemaphoreSlim(1, 1));
+                await gate.WaitAsync(ct).ConfigureAwait(false);
+                held.Add(gate);
+            }
+
+            var after = new Dictionary<ConnectionId, Connection>();
+            var deleted = new List<Connection>();
+            foreach (var change in changes)
+            {
+                var id = change is ConnectionChange.UpdateConnection u ? u.Id : ((ConnectionChange.DeleteConnection)change).Id;
+                if (!_runtimes.TryGetValue(id, out var runtime))
+                {
+                    return IntegrationErrors.ConnectionNotFoundError(id);
+                }
+
+                var current = runtime.Connection;
+                if (change is ConnectionChange.DeleteConnection del)
+                {
+                    if (!await transactional.DeleteAsync(id, del.ExpectedVersion, connection, transaction, ct).ConfigureAwait(false))
+                    {
+                        return CommonErrors.VersionConflict(del.ExpectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), current.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                    }
+
+                    deleted.Add(current);
+                    continue;
+                }
+
+                var update = (ConnectionChange.UpdateConnection)change;
+                if (!BuildUpdated(current, update.Update, update.ExpectedVersion).TryGetValue(out var next, out var error))
+                {
+                    return error;
+                }
+
+                var saved = await transactional.UpdateAsync(next, update.ExpectedVersion, connection, transaction, ct).ConfigureAwait(false);
+                if (saved is null)
+                {
+                    return CommonErrors.VersionConflict(update.ExpectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), current.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+                }
+
+                after[id] = saved;
+            }
+
+            var batch = new PreparedConnectionBatch(this, changes, after, deleted, held, context);
+            held = [];
+            return batch;
+        }
+        finally
+        {
+            foreach (var gate in held)
+            {
+                gate.Release();
+            }
+        }
+    }
+
+    /// <summary>Validates a configuration update (no secrets) against the current connection; the result is the row to store.</summary>
+    internal Result<Connection> BuildUpdated(Connection current, ConnectionUpdate update, long expectedVersion)
+    {
+        if (current.Version != expectedVersion)
+        {
+            return CommonErrors.VersionConflict(expectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                current.Version.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        var fields = new List<FieldError>();
+        if (update.SecretValues is not null)
+        {
+            fields.Add(FieldError.Create("/secrets", CommonErrorCodes.ValueOutOfRange));
+        }
+
+        if (update.Name is { } name)
+        {
+            fields.AddRange(NameRules.Validate(name.Default, "/name"));
+        }
+
+        var schema = _packages.GetSettingsSchema(current.PackageId, current.PackageVersion, current.ServerType).TryGetValue(out var s, out _) ? s : null;
+        if (update.Settings is { } settings)
+        {
+            CheckSettings(schema, settings, fields);
+        }
+
+        if (update.LocationId is { } location)
+        {
+            CheckLocation(location, fields);
+        }
+
+        if (update.DescribeInterval is { } interval && interval < TimeSpan.FromMinutes(1))
+        {
+            fields.Add(FieldError.Create("/describeInterval", CommonErrorCodes.ValueOutOfRange, ("min", "PT1M")));
+        }
+
+        if (fields.Count > 0)
+        {
+            return CommonErrors.ValidationFailed(fields);
+        }
+
+        if (update.HostMode is { } mode && _packages.Get(current.PackageId, current.PackageVersion).TryGetValue(out var info, out _)
+            && CheckHostMode(info, mode) is { } refused)
+        {
+            return refused;
+        }
+
+        return current with
+        {
+            Name = update.Name ?? current.Name,
+            Settings = update.Settings?.Clone() ?? current.Settings,
+            LocationId = update.LocationId ?? current.LocationId,
+            Enabled = update.Enabled ?? current.Enabled,
+            AutoImport = update.AutoImport ?? current.AutoImport,
+            HostMode = update.HostMode ?? current.HostMode,
+            DescribeInterval = update.DescribeInterval ?? current.DescribeInterval,
+        };
+    }
+
+    private sealed class PreparedConnectionBatch(ConnectionManager owner, IReadOnlyList<ConnectionChange> changes, Dictionary<ConnectionId, Connection> after,
+        List<Connection> deleted, List<SemaphoreSlim> held, ChangeContext context) : IPreparedConnectionBatch
+    {
+        private int _done;
+
+        public IReadOnlyDictionary<ConnectionId, Connection> After => after;
+
+        public async Task CompleteAsync(CancellationToken ct)
+        {
+            if (Interlocked.Exchange(ref _done, 1) != 0)
+            {
+                return;
+            }
+
+            try
+            {
+                foreach (var change in changes)
+                {
+                    if (change is ConnectionChange.UpdateConnection update && after.TryGetValue(update.Id, out var saved) && owner._runtimes.TryGetValue(update.Id, out var runtime))
+                    {
+                        await runtime.ReconfigureAsync(saved, update.Update.NeedsRestart).ConfigureAwait(false);
+                        if (update.Update.Enabled == true)
+                        {
+                            await runtime.StartAsync().ConfigureAwait(false);
+                        }
+
+                        owner.LogChanged(update.Id, saved, "updated", context);
+                    }
+                }
+
+                foreach (var connection in deleted)
+                {
+                    if (owner._runtimes.TryGetValue(connection.Id, out var runtime))
+                    {
+                        await runtime.DeleteAsync().ConfigureAwait(false);
+                        await owner.DeleteSecretsAsync(connection.Id, connection.Secrets.Values).ConfigureAwait(false);
+                        owner._runtimes.TryRemove(connection.Id, out _);
+                        await runtime.DisposeAsync().ConfigureAwait(false);
+                        owner.LogChanged(connection.Id, connection, "deleted", context);
+                    }
+                }
+            }
+            finally
+            {
+                Release();
+            }
+        }
+
+        public void Abort()
+        {
+            if (Interlocked.Exchange(ref _done, 1) == 0)
+            {
+                Release();
+            }
+        }
+
+        private void Release()
+        {
+            foreach (var gate in held)
+            {
+                gate.Release();
+            }
         }
     }
 

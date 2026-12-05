@@ -104,7 +104,9 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-vesta` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-antares` | Mohcine (Moshizza) | 2026-11-28 |
 | `claude-electra` | Mohcine (Moshizza) | 2026-11-28 |
+| `claude-ezza2` | Mohcine (Moshizza) | 2026-12-04 |
 | `claude-ezza4` | Mohcine (Moshizza) | 2026-12-05 |
+| `claude-moshi1` | Mohcine (Moshizza) | 2026-12-04 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -139,7 +141,7 @@ spec that must exist and pass.
 | T0.16c | Apply architecture review: cross-cutting specs (event ids, subscriber orders, README, LIC, DSK, API, HST, CLU) | reviews/2026-11-architecture-review §3 | — | — (documentation) | — | claude-hermes/T0.16c-cross-cutting | done |
 | T0.16d | Apply architecture review: approved tier-2 decisions D2–D3, D5–D14 | reviews/2026-11-architecture-review §4 | — | — (documentation) | — | claude-hermes/T0.16d-tier2-decisions | done |
 | T0.16e | Apply architecture review: task row for the next-task.py fix (T0.18) | reviews/2026-11-architecture-review (Applied, open point) | — | — (documentation) | — | claude-hermes/T0.16e-next-task-row | done |
-| T0.17 | Architecture test, per module: every error code emitted (`Error.Create`/`Errors.*` literals) and every event id logged appears in the module spec's errors and observability sections; every `Permission("…")` literal is a known code (RGT §4, D6) | TST §6; README §12; RGT §4 | T0.05 | ARCH-9 (error codes), ARCH-10 (event ids), ARCH-11 (permission codes, D6) | — | — | todo |
+| T0.17 | Architecture test, per module: every error code emitted (`Error.Create`/`Errors.*` literals) and every event id logged appears in the module spec's errors and observability sections; every `Permission("…")` literal is a known code (RGT §4, D6) | TST §6; README §12; RGT §4 | T0.05 | ARCH-9 (error codes), ARCH-10 (event ids), ARCH-11 (permission codes, D6) | — | claude-moshi1/T0.17-error-event-permission-codes | in review |
 | T0.18 | `tools/next-task.py`: read task ids with a letter suffix (`T1.07c`, `T0.16a`) in the ID and Deps columns (today the row regex skips them and `T1.07c` in Deps reads as T1.07); a started branch `*/T1.07c-*` counts for T1.07c only; after merge set T1.11 back to `todo` (its T1.07c dependency is then enforced). Code only in `tools/`; no CI change | CLAUDE.md §1 | — | `tests/tools`: `--list` on the current tasks.md lists every row id once (lettered ids included, no duplicates); `T1.07c` in Deps resolves to T1.07c; T1.11 not available while T1.07c is not `done`; branch `x/T1.07c-y` marks T1.07c started, not T1.07 | — | claude-deneb/T0.18-next-task-suffix-ids | done |
 | T0.19 | Agent ↔ architect coordination protocol: status files on the `coordination` branch (`ongoing/<TASKS>__<STATUS>.md`), rules in CLAUDE.md, AGENTS.md and Architecture/coordination.md | — | — | — | — | claude-architect/T0.19-coordination-protocol | done |
 | T0.20 | Fix recurring CI flakes: `OutboxPublisherTests.PIP_U_060` (record-limit size not deterministic) and concurrent-run contention in `Watchpoint.IntegrationTests` (Testcontainers, child host processes) | PIP §7, TST §4 | — | (fix) PIP-U-060; HST-I-001…008, PIP-I-016, STA-I-001…003 | — | claude-spica/T0.20-ci-flakes | done |
@@ -218,7 +220,8 @@ spec that must exist and pass.
 |---|---|---|---|---|---|---|---|
 | T3.01 | Configuration: drafts, change sets, validation framework (plain-language problems) | CFG §4–§6 | T1.07 | CFG-U-001…CFG-U-030 | [#54](https://github.com/Moshizza/Watchpoint/issues/54) | claude-orion/T3.01-configuration-drafts-validation | done |
 | T3.02 | Configuration: publish, versions, rollback, propagation through the log | CFG §7–§8 | T3.01, T1.09 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 (CFG-I-007 in T3.02b) | [#55](https://github.com/Moshizza/Watchpoint/issues/55) | claude-maia/T3.02-configuration-publish | done |
-| T3.02b | Configuration: live documents and `IConfigApplier` of IRT, SCH, IDN, HIS (their write paths into the publish transaction); quick edits through the module endpoints (`PATCH /devices/{id}` → `IQuickEdit`) | CFG §4, §6.4, §7.1 | T3.02, T1.19 | CFG-I-007, CFG-I-001 (IRT part) | — | — | todo |
+| T3.02b | Configuration: live documents and `IConfigApplier` of IRT (its write path into the publish transaction); quick edit through `PATCH /devices/{id}` → `IQuickEdit` | CFG §4, §6.4, §7.1 | T3.02, T1.19 | CFG-I-007, CFG-I-001 (IRT part) | — | claude-ezza2/T3.02b-live-documents | done |
+| T3.02b2 | Configuration: live documents and `IConfigApplier` of SCH, IDN, HIS (their write paths into the publish transaction) | CFG §4 | T3.02b | — | — | — | todo |
 | T3.02c | Configuration: ALM object types (`alarms.rule`, `override`, `procedure`, `settings`): live documents and applier | CFG §4, ALM §14 | T3.02, T2.11 | CFG-I-001 (ALM part), CFG-I-005 (rule part) | — | — | todo |
 | T3.03 | Configuration: import/export (JSON, CSV/XLSX), soft locks, optimistic merge | CFG §9–§10 | T3.02 | CFG-U-051…CFG-U-070 | [#56](https://github.com/Moshizza/Watchpoint/issues/56) | claude-ezza4/T3.03-configuration-import-export | done |
 | T3.04 | Rights: permission catalogue, grants, scopes, schedules, constraints, evaluator, visible-set cache, API filtering | RGT §4–§7 | T1.18, T1.07, T2.08, T3.01 | RGT-U-001…RGT-U-050, RGT-I-001…RGT-I-004, RGT-I-008 | [#57](https://github.com/Moshizza/Watchpoint/issues/57) | claude-antares/T3.04-rights-catalogue-evaluator | done |

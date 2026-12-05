@@ -114,6 +114,108 @@ internal static partial class ArchitectureRules
     public static IReadOnlyList<string> Arch8(IReadOnlyList<ArchAssembly> assemblies) =>
         Failing(assemblies, types => types.ShouldNot().HaveNameEndingWith("Controller").GetResult(), "is a controller");
 
+    /// <summary>
+    /// ARCH-9 (T0.17): every error code literal passed to <c>Error.*</c>/<c>ErrorCode.FromTrusted</c>/<c>.Of</c> in a
+    /// module's own source is documented in some module's errors section (a module implementing another module's
+    /// contract legitimately returns that module's own codes "as they are", e.g. CMD §13), or is a Kernel common code
+    /// (K §5.5).
+    /// </summary>
+    public static IReadOnlyList<string> Arch9(IReadOnlyList<ArchAssembly> assemblies) => Arch9(assemblies, RepositoryPaths.Root);
+
+    internal static IReadOnlyList<string> Arch9(IReadOnlyList<ArchAssembly> assemblies, string repositoryRoot)
+    {
+        var specs = ModuleSpec.LoadAll(repositoryRoot);
+        var documented = ModuleSpec.AllErrorCodes(specs);
+        var common = ModuleSpec.CommonErrorCodes(repositoryRoot);
+        var violations = new List<string>();
+        foreach (var assembly in assemblies.Where(a => IsModule(a.Name)))
+        {
+            if (!specs.TryGetValue(assembly.Name, out var spec))
+            {
+                continue;
+            }
+
+            var dir = RepositoryPaths.ServiceProjectDirectory(repositoryRoot, assembly.Name);
+            foreach (var literal in SourceLiterals.ScanLiterals(dir, LiteralTargets.ErrorCodeTargets))
+            {
+                if (literal.Value is null || documented.Contains(literal.Value) || common.Contains(literal.Value))
+                {
+                    continue;
+                }
+
+                violations.Add($"{assembly.Name}: {RepositoryPaths.Relative(repositoryRoot, literal.File)}:{literal.Line} " +
+                    $"emits undocumented error code '{literal.Value}' (not in {spec.SpecFile} or any other spec)");
+            }
+        }
+
+        return violations;
+    }
+
+    /// <summary>
+    /// ARCH-10 (T0.17): every <c>LoggerMessage</c> event id of a module lies in its spec's declared range and appears
+    /// in its spec's observability table.
+    /// </summary>
+    public static IReadOnlyList<string> Arch10(IReadOnlyList<ArchAssembly> assemblies) => Arch10(assemblies, RepositoryPaths.Root);
+
+    internal static IReadOnlyList<string> Arch10(IReadOnlyList<ArchAssembly> assemblies, string repositoryRoot)
+    {
+        var specs = ModuleSpec.LoadAll(repositoryRoot);
+        var violations = new List<string>();
+        foreach (var assembly in assemblies.Where(a => IsModule(a.Name)))
+        {
+            if (!specs.TryGetValue(assembly.Name, out var spec))
+            {
+                continue;
+            }
+
+            var dir = RepositoryPaths.ServiceProjectDirectory(repositoryRoot, assembly.Name);
+            foreach (var evt in LoggerMessageEvents.Scan(dir))
+            {
+                var inRange = spec.EventIdRange is { } range && evt.EventId >= range.Min && evt.EventId <= range.Max;
+                var documented = !spec.HasDiscreteObservabilityTable || spec.ObservabilityEventIds.Contains(evt.EventId);
+                if (inRange && documented)
+                {
+                    continue;
+                }
+
+                var problem = !inRange ? "is outside its spec's declared range" : "is not listed in its spec's observability table";
+                violations.Add($"{assembly.Name}: {RepositoryPaths.Relative(repositoryRoot, evt.File)}:{evt.Line} " +
+                    $"LoggerMessage event id {evt.EventId} {problem} ({spec.SpecFile})");
+            }
+        }
+
+        return violations;
+    }
+
+    /// <summary>
+    /// ARCH-11 (T0.17, D6): every <c>RequirePermission(…)</c>/<c>PermissionCode.FromTrusted(…)</c> literal is a code of
+    /// RGT §4.1 or one of its documented <c>family.*</c> prefixes.
+    /// </summary>
+    public static IReadOnlyList<string> Arch11(IReadOnlyList<ArchAssembly> assemblies) => Arch11(assemblies, RepositoryPaths.Root);
+
+    internal static IReadOnlyList<string> Arch11(IReadOnlyList<ArchAssembly> assemblies, string repositoryRoot)
+    {
+        var rgtText = File.ReadAllText(Path.Combine(repositoryRoot, "Architecture", "specs", "RGT-rights.md"));
+        var (exact, prefixes) = SpecText.PermissionCodes(SpecText.Section(rgtText, "permission catalogue"));
+        var violations = new List<string>();
+        foreach (var assembly in assemblies.Where(a => IsModule(a.Name)))
+        {
+            var dir = RepositoryPaths.ServiceProjectDirectory(repositoryRoot, assembly.Name);
+            foreach (var literal in SourceLiterals.ScanLiterals(dir, LiteralTargets.PermissionCodeTargets))
+            {
+                if (literal.Value is null || exact.Contains(literal.Value) || prefixes.Any(p => literal.Value.StartsWith(p + ".", StringComparison.Ordinal)))
+                {
+                    continue;
+                }
+
+                violations.Add($"{assembly.Name}: {RepositoryPaths.Relative(repositoryRoot, literal.File)}:{literal.Line} " +
+                    $"requires unknown permission code '{literal.Value}' (not in RGT §4.1)");
+            }
+        }
+
+        return violations;
+    }
+
     private static bool IsContractNamespace(string ns) =>
         ns.EndsWith(".Contracts", StringComparison.Ordinal) || ns.Contains(".Contracts.", StringComparison.Ordinal);
 

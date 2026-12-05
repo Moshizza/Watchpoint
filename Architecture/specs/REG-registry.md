@@ -357,7 +357,7 @@ unless excluded).
 | Code | Kind | Args | Invariant |
 |---|---|---|---|
 | `registry.site.not_initialised` | Unavailable | — | R1 (reserved; not reachable through `IRegistryWriter`/`IRegistryReader`, which always expose the default site per R1's note — kept for a future caller that must distinguish an uninitialised installation) |
-| `registry.location.not_found` / `server.not_found` / `device.not_found` / `tag.not_found` / `link.not_found` / `custom_field.not_found` | NotFound | `id` | |
+| `registry.location.not_found` / `server.not_found` / `device.not_found` / `tag.not_found` / `link.not_found` / `custom_field.not_found` / `tag_family.not_found` | NotFound | `id` | |
 | `registry.location.cycle` | Validation | | R2 |
 | `registry.location.too_deep` | Validation | `max` | R2 |
 | `registry.location.duplicate_name` | Validation | `name` | R2 |
@@ -450,10 +450,11 @@ JSON shape of a device (API):
 
 | EventId | Level | Message |
 |---|---|---|
-| 1501 | Information | Registry loaded: {Locations} locations, {Servers} servers, {Devices} devices in {DurationMs} ms |
+| 1501 | Information | Registry initialized with {DeviceCount} devices across {ServerCount} servers |
 | 1502 | Information | Registry batch applied by {Origin}: {Created} created, {Updated} updated, {Deleted} deleted, revision {Revision} |
-| 1503 | Warning | Registry batch rejected: {ErrorCount} errors from {Origin} |
+| 1503 | Warning | Registry optimistic concurrency conflict: {ErrorMessage} |
 | 1504 | Warning | Registry site row {StoredSiteId} differs from Site:Id {ConfiguredSiteId}: keeping the stored row; set Site:Id to the stored id so the token issuer matches the site |
+| 1505 | Warning | Registry invariant violation: {Rule} - {ErrorMessage} |
 | 1510 | Information | Reconciled connection {ConnectionId}: {Updated} updated, {Orphaned} orphaned, {Restored} restored, {New} new, {Imported} imported |
 | 1511 | Warning | Reconcile warning {Code} for {NativeId} |
 
