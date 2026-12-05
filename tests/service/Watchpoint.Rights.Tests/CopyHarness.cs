@@ -138,8 +138,12 @@ internal sealed class FakeCopyDirectory(FakeUsers users) : ICopyDirectory
         Updates.Add((id, update));
         Set(u with
         {
-            AllowedClients = update.AllowedClients ?? u.AllowedClients, Workstations = update.AllowedWorkstations ?? u.Workstations,
-            SessionPolicy = update.SessionPolicy ?? u.SessionPolicy, Language = update.Language ?? u.Language, Mfa = update.Mfa ?? u.Mfa, Version = u.Version + 1,
+            AllowedClients = update.AllowedClients ?? u.AllowedClients,
+            Workstations = update.AllowedWorkstations ?? u.Workstations,
+            SessionPolicy = update.SessionPolicy ?? u.SessionPolicy,
+            Language = update.Language ?? u.Language,
+            Mfa = update.Mfa ?? u.Mfa,
+            Version = u.Version + 1,
         });
         return Task.FromResult(Result.Success());
     }

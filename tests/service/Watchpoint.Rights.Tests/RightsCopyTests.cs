@@ -171,7 +171,10 @@ public sealed class RightsCopyTests : IDisposable
         var t = _h.Template("template");
         _h.Directory.Set(_h.Directory.Find(t)! with
         {
-            AllowedClients = new HashSet<ClientKind> { ClientKind.Web }, Workstations = ["ws1"], Language = "fr", Mfa = MfaPolicy.Required,
+            AllowedClients = new HashSet<ClientKind> { ClientKind.Web },
+            Workstations = ["ws1"],
+            Language = "fr",
+            Mfa = MfaPolicy.Required,
             SessionPolicy = SessionPolicy.Default with { MaxConcurrentSessions = 2 },
         });
         var group = await _h.GroupAsync(t);

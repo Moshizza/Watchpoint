@@ -349,8 +349,11 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
                 var t = g with
                 {
-                    Id = RightGrantId.New(), Scope = scope, Source = new GrantSource.CopiedFrom(source.Id, operationId, now, source.Kind == UserKind.Template),
-                    CreatedAt = now, CreatedBy = actor,
+                    Id = RightGrantId.New(),
+                    Scope = scope,
+                    Source = new GrantSource.CopiedFrom(source.Id, operationId, now, source.Kind == UserKind.Template),
+                    CreatedAt = now,
+                    CreatedBy = actor,
                 };
                 if (_guard.Reason(actor, t) is not null)
                 {
