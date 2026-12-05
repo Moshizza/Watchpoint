@@ -357,9 +357,22 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
     private async ValueTask<CheckResult> RunCheckAsync(PingTarget target, CommandPriority priority, CancellationToken ct)
     {
         var check = _checks.For(target.Kind);
-        var result = await Context.Gate.RunAsync(priority, c => check.RunAsync(target, c), ct).ConfigureAwait(false);
+        var result = await Context.Gate.RunAsync(priority, c => SafeRunAsync(check, target, c), ct).ConfigureAwait(false);
         Context.Metrics.CountRequest("check." + Kind(target), result.Success, TimeSpan.FromMilliseconds(result.ElapsedMs));
         return result;
+    }
+
+    /// <summary>Runs a check; an unexpected exception (e.g. an invalid TLS pin) is a failed round, never a broken schedule.</summary>
+    private static async ValueTask<CheckResult> SafeRunAsync(ITargetCheck check, PingTarget target, CancellationToken ct)
+    {
+        try
+        {
+            return await check.RunAsync(target, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            return CheckResult.Failed(CheckResult.InternalError, 0);
+        }
     }
 
     private static string Kind(PingTarget target) => target.Kind.ToString().ToLowerInvariant();
@@ -587,7 +600,7 @@ public sealed partial class PingConnector : ConnectorBase, IStateRefresh, IComma
         var reachable = 0;
         foreach (var target in tested)
         {
-            var result = await _checks.For(target.Kind).RunAsync(target, ct).ConfigureAwait(false);
+            var result = await SafeRunAsync(_checks.For(target.Kind), target, ct).ConfigureAwait(false);
             if (result.Error == IcmpCheck.NotPermittedError)
             {
                 return ConnectionTestResult.Failed(FailureCategory.RefusedBySystem, ConnectorMessage.Of(PingMessages.IcmpNotPermitted));

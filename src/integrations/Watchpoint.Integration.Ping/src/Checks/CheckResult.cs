@@ -12,6 +12,9 @@ namespace Watchpoint.Integration.Ping.Checks;
 internal sealed record CheckResult(bool Success, double? TimeMs, double? LossPercent, int? StatusCode, bool? ContentMatched,
     int? CertificateDays, string? Error, double ElapsedMs)
 {
+    /// <summary>The error of a check that failed unexpectedly (an exception, e.g. an invalid TLS pin).</summary>
+    public const string InternalError = "error";
+
     /// <summary>Creates a failed result.</summary>
     public static CheckResult Failed(string error, double elapsedMs, double? lossPercent = null) =>
         new(false, null, lossPercent, null, null, null, error, elapsedMs);
