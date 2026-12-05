@@ -45,4 +45,15 @@ public interface IEvaluationContext
     /// <param name="at">The instant to test.</param>
     /// <returns><see langword="true"/> if active; otherwise <see langword="false"/>.</returns>
     bool InSchedule(string calendarKey, DateTimeOffset at);
+
+    /// <summary>Calls a function declared by <see cref="ExpressionEnvironment.Functions"/>.</summary>
+    /// <param name="name">The function name.</param>
+    /// <param name="arguments">The evaluated arguments.</param>
+    /// <param name="result">The result.</param>
+    /// <returns><see langword="true"/> when the context implements the function.</returns>
+    bool TryCallFunction(string name, IReadOnlyList<WpValue> arguments, out WpValue result)
+    {
+        result = WpValue.Null;
+        return false;
+    }
 }

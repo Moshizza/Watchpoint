@@ -758,6 +758,18 @@
           "xunit.v3.runner.common": "[4.0.2]"
         }
       },
+      "watchpoint.alarms": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Expressions": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Model.Documents": "[1.0.0, )",
+          "Watchpoint.Pipeline": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.State": "[1.0.0, )"
+        }
+      },
       "watchpoint.api": {
         "type": "Project",
         "dependencies": {
