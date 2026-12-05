@@ -70,4 +70,19 @@ public sealed class ChangeFeedTests
 
         trimmed.GetSince(0, 10).ShouldBeNull();
     }
+
+    [Fact]
+    public void STA_U_054_Changes_since_a_sequence_beyond_the_ring_resyncs_instead_of_throwing()
+    {
+        // The ring restarts at sequence 1 on every process start (it is in-memory only, unlike DeviceState.Sequence);
+        // a client resuming from a sequence number a previous process produced is routine after a restart (API_I_019),
+        // not just "evicted" - it must resync (null), not throw (it used to: a negative List capacity).
+        var ring = new RecentChangesRing(1000);
+        for (var i = 0; i < 10; i++)
+        {
+            ring.Append(Guid.NewGuid(), [], false, null, DateTimeOffset.UnixEpoch);
+        }
+
+        ring.GetSince(1000, 100).ShouldBeNull();
+    }
 }

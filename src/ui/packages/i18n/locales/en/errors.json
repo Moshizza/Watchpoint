@@ -232,6 +232,15 @@
     "request": {
       "invalid": "The request could not be read.",
       "too_large": "The request is too large (at most {max} bytes)."
+    },
+    "live": {
+      "protocol_unsupported": "This live protocol version is not supported (use version {supported}).",
+      "too_many_connections": "This session already has the maximum number of live connections ({max}).",
+      "too_many_subscriptions": "Too many live subscriptions (at most {max}).",
+      "too_many_devices": "The selection contains too many devices (at most {max}).",
+      "topic_unknown": "The live topic {topic} does not exist.",
+      "filter_invalid": "The live subscription filter is not valid.",
+      "subscription_unknown": "The live subscription {id} does not exist."
     }
   },
   "audit": {

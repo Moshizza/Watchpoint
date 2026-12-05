@@ -13,8 +13,10 @@ namespace Watchpoint.IntegrationTests.Api;
 /// A real host (process) with the development seed and the simulator connection, shared by the tests of one class
 /// (they run one after the other). MFA is not required so the seeded administrator signs in with a password.
 /// </summary>
-public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
+public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
 {
+    private readonly List<HostProcess> _previousHosts = [];
+    private Dictionary<string, JsonNode>? _sections;
     private PostgresDatabase? _db;
     private HostProcess? _host;
     private string? _data;
@@ -41,13 +43,15 @@ public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLi
             SimulatorPackage.Stage(AppContext.BaseDirectory, Path.Combine(_data, "builtin", "simulator"), key);
         }
 
-        _host = await HostProcess.StartWithNatsAsync("api", new Dictionary<string, JsonNode>
+        _sections = new Dictionary<string, JsonNode>
         {
             ["Database"] = HostProcess.DatabaseSection(_db.ConnectionString),
             ["Dev"] = new JsonObject { ["SeedFile"] = Path.Combine(RepositoryRoot(), "deploy", "dev", "seed", "sample-site.json") },
             ["Integrations"] = new JsonObject { ["BuiltinPath"] = Path.Combine(_data, "builtin") },
             ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
-        }, ct, dataDirectory: _data);
+        };
+        Configure(_sections);
+        _host = await HostProcess.StartWithNatsAsync("api", _sections, ct, dataDirectory: _data);
 
         using var anonymous = Client();
         await PollAsync(async () =>
@@ -68,6 +72,88 @@ public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLi
         await PollAsync(async () =>
             JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?limit=1", ct))!["items"]!.AsArray().Count > 0,
             TestTimeouts.Container * 3, "the simulator devices are imported", ct);
+        await AfterReadyAsync(admin, ct);
+    }
+
+    /// <summary>Lets a derived fixture add or change settings sections of the host before it starts (e.g. <c>Live</c>, <c>Identity</c>).</summary>
+    /// <param name="sections">The sections of the generated settings file.</param>
+    protected virtual void Configure(Dictionary<string, JsonNode> sections)
+    {
+    }
+
+    /// <summary>Lets a derived fixture act through the admin API once the host and its seeded devices are up.</summary>
+    /// <param name="admin">An authenticated administrator client.</param>
+    /// <param name="ct">The cancellation token.</param>
+    protected virtual Task AfterReadyAsync(HttpClient admin, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>PATCHes the (single, dev-seeded) simulator connection's settings, merging <paramref name="changes"/> into its existing settings (IRT §7, PATCH is a full settings replace, not a merge).</summary>
+    private protected static async Task PatchSimulatorSettingsAsync(HttpClient admin, IReadOnlyDictionary<string, object> changes, CancellationToken ct)
+    {
+        var connection = JsonNode.Parse(await admin.GetStringAsync("api/v1/connections", ct))!["items"]![0]!;
+        string id = connection["id"]!.GetValue<string>();
+        using var get = await admin.GetAsync($"api/v1/connections/{id}", ct);
+        var current = JsonNode.Parse(await get.Content.ReadAsStringAsync(ct))!;
+        var settings = (JsonObject)current["settings"]!;
+        long version = current["version"]!.GetValue<long>();
+        foreach (var (key, value) in changes)
+        {
+            settings[key] = JsonValue.Create(value);
+        }
+
+        using var patch = new HttpRequestMessage(HttpMethod.Patch, $"api/v1/connections/{id}")
+        {
+            Content = JsonContent.Create(new { settings }),
+        };
+        patch.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
+        using var patched = await admin.SendAsync(patch, ct);
+        if (!patched.IsSuccessStatusCode)
+        {
+            throw new InvalidOperationException($"PATCH {id} settings failed ({(int)patched.StatusCode}): {await patched.Content.ReadAsStringAsync(ct)}");
+        }
+
+        // A settings change restarts the connector (Connection.NeedsRestart); wait for it to reconnect so the
+        // first test doesn't race a connector that's mid-restart.
+        await PollAsync(async () =>
+            JsonNode.Parse(await admin.GetStringAsync($"api/v1/connections/{id}", ct))!["status"]!["state"]!.GetValue<string>() == "connected",
+            TestTimeouts.Container * 3, "the simulator reconnected after the settings change", ct);
+    }
+
+    /// <summary>
+    /// Kills the host process only (a crash) and starts a new one on the same data folder, database and NATS server;
+    /// the address changes (<see cref="BaseAddress"/>) and the administrator signs in again.
+    /// </summary>
+    internal async Task RestartHostAsync(CancellationToken ct)
+    {
+        await _host!.KillHostOnlyAsync(ct);
+        _previousHosts.Add(_host); // keeps the NATS container alive until the fixture is disposed
+        var restarted = HostProcess.Start("api", _sections!, null, _data);
+        _host = restarted;
+        using var anonymous = Client();
+        string? lastStatus = null;
+        try
+        {
+            await PollAsync(async () =>
+            {
+                try
+                {
+                    using var ready = await anonymous.GetAsync("health/ready", ct);
+                    lastStatus = $"{(int)ready.StatusCode} {await ready.Content.ReadAsStringAsync(ct)}";
+                    return ready.IsSuccessStatusCode;
+                }
+                catch (HttpRequestException ex)
+                {
+                    lastStatus = ex.Message;
+                    return false;
+                }
+            }, TestTimeouts.Container * 10, "the restarted host is ready", ct);
+        }
+        catch (Watchpoint.Testing.TestAssertionException ex)
+        {
+            // Enrich a timeout with what the restarted host was actually reporting, rather than a bare "timed out"
+            // (this is what surfaced the registry-site id mismatch fixed in HostProcess.Start, below).
+            throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} Last health/ready probe: {lastStatus ?? "(none observed)"}. {restarted.StoppedDescription()}");
+        }
+        AdminToken = await SignInAsync("desktop", ct);
     }
 
     internal HttpClient Client(string? token = null)
@@ -99,6 +185,11 @@ public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLi
             await _host.DisposeAsync();
         }
 
+        foreach (var previous in _previousHosts)
+        {
+            await previous.DisposeAsync();
+        }
+
         if (_db is not null)
         {
             await _db.DisposeAsync();
@@ -115,6 +206,8 @@ public sealed class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLi
         {
             // Best effort.
         }
+
+        GC.SuppressFinalize(this);
     }
 
     /// <summary>Polls <paramref name="condition"/> every 200 ms until it holds or <paramref name="timeout"/> elapses.</summary>

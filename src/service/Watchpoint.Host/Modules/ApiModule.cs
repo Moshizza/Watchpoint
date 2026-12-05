@@ -1,7 +1,12 @@
 using System.Reflection;
 using Watchpoint.Api.Contracts;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Hosting;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Registry.Contracts;
+using Watchpoint.Rights.Contracts;
 
 namespace Watchpoint.Host.Modules;
 
@@ -23,6 +28,9 @@ public sealed class ApiModule : IWatchpointModule
         services.AddApiStorage();
         services.AddWatchpointApi(context.Configuration, info, isProduction: !context.IsDevelopment);
         services.AddSingleton<ISiteNameProvider, RegistrySiteName>();
+
+        // Effective rights changes re-filter live subscriptions (API §8.6); the system event of RGT §6 is still published when a sink exists.
+        services.TryAddSingleton<IRightsChangedSink, LiveRightsChangedSink>();
     }
 
     /// <inheritdoc />
@@ -39,6 +47,23 @@ public sealed class ApiModule : IWatchpointModule
             catch (InvalidOperationException)
             {
                 return null;
+            }
+        }
+    }
+
+    private sealed class LiveRightsChangedSink(ILiveHubControl live, IServiceProvider services, TimeProvider time) : IRightsChangedSink
+    {
+        public void RightsChanged(IReadOnlyCollection<UserId> users)
+        {
+            foreach (var user in users)
+            {
+                live.RightsChanged(user);
+            }
+
+            if (services.GetService<ISystemEventSink>() is { } events)
+            {
+                var payload = new Dictionary<string, string?> { ["userIds"] = string.Join(',', users.Select(u => u.Value.ToString())) };
+                _ = events.PublishAsync(new IdentitySystemEvent("rights.changed", IdentitySystemEventSeverity.Info, payload, time.GetUtcNow()), CancellationToken.None).AsTask();
             }
         }
     }
