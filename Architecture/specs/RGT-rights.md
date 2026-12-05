@@ -348,13 +348,16 @@ action.
 `rights.grant.duplicate`, `rights.outside_schedule`, `rights.client_kind`,
 `rights.self_change_forbidden`, `rights.escalation.denied` (args `permission`, `reason`),
 `rights.copy.too_many_targets`, `rights.copy.stale_preview`, `rights.copy.preview_expired`,
-`rights.copy.undo_conflict`, `rights.group.not_found`.
+`rights.copy.undo_conflict`, `rights.group.not_found`, `rights.grant.group_target` (a grants PUT
+targeted a group id, not a user id), `rights.group.bulk_not_supported` (arg `action`: that bulk
+action is not supported on user groups).
 
 ## 14. Observability
 
 | EventId | Level | Message |
 |---|---|---|
 | 2801 | Information | Rights changed for {Count} users (version {Version}) |
+| 2802 | Warning | Could not publish rights.changed |
 | 2810 | Information | Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed} |
 | 2811 | Information | Rights copy {OperationId} undone by {Actor} |
 | 2820 | Warning | Escalation denied for {Actor}: {Permission} ({Reason}) |

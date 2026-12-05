@@ -311,6 +311,8 @@ None (behaviour fixed by documents).
 | `model.property.not_found` | NotFound | Path not in type |
 | `model.command.not_found` | NotFound | |
 | `model.event.not_found` | NotFound | |
+| `model.symbol.not_found` | NotFound | Symbol not found in catalogue resources |
+| `model.standard_library.invalid` | Internal | Standard library failed validation at load (arg `problems`) |
 
 ## 10. Observability
 
