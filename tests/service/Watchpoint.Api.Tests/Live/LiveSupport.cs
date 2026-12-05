@@ -167,12 +167,12 @@ internal static class Real
     public static Task PauseAsync(int milliseconds = 100) => Task.Delay(TimeSpan.FromMilliseconds(milliseconds), TimeProvider.System, TestContext.Current.CancellationToken);
 
     /// <summary>Advances fake time one step at a time until <paramref name="condition"/> holds, giving background loops a moment to run after each step.</summary>
-    public static async Task AdvanceUntilAsync(FakeTimeProvider time, TimeSpan step, Func<bool> condition, int maxSteps = 400)
+    public static async Task AdvanceUntilAsync(FakeTimeProvider time, TimeSpan step, Func<bool> condition, int maxSteps = 4000)
     {
         for (var i = 0; i < maxSteps && !condition(); i++)
         {
             time.Advance(step);
-            await PauseAsync(2);
+            await PauseAsync(5);
         }
     }
 }

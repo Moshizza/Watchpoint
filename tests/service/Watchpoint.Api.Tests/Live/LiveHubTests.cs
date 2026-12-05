@@ -1,3 +1,4 @@
+using Watchpoint.Testing.Async;
 using System.Net;
 using Microsoft.AspNetCore.Http.Connections;
 using Microsoft.AspNetCore.SignalR;
@@ -72,7 +73,8 @@ public sealed class LiveHubTests
             var otherSession = Connect(host, host.Tokens.Issue(admin: false, ClientKind.Web));
             await otherSession.StartAsync(Ct);
             open.Add(otherSession);
-            host.Services.GetRequiredService<LiveConnections>().Count.ShouldBe(5);
+            // The server registers a connection in OnConnectedAsync, which can complete just after the client's StartAsync returns.
+            await Eventually.UntilAsync(() => host.Services.GetRequiredService<LiveConnections>().Count == 5, because: "five live connections", ct: Ct);
         }
         finally
         {

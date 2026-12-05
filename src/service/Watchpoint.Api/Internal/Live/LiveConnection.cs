@@ -99,23 +99,29 @@ internal sealed class LiveConnection : IAsyncDisposable
         }
 
         Subscription? replaced;
+        Error? limitError = null;
         lock (_lock)
         {
             _subscriptions.Remove(id, out replaced);
             if (_subscriptions.Count >= _deps.Options.MaxSubscriptionsPerConnection)
             {
-                return Failed(id, ApiErrors.LiveTooManySubscriptions(_deps.Options.MaxSubscriptionsPerConnection));
+                limitError = ApiErrors.LiveTooManySubscriptions(_deps.Options.MaxSubscriptionsPerConnection);
             }
-
-            if (topic.MaxPerConnection is { } max && _subscriptions.Values.Count(s => s.Topic == topic.Name) >= max)
+            else if (topic.MaxPerConnection is { } max && _subscriptions.Values.Count(s => s.Topic == topic.Name) >= max)
             {
-                return Failed(id, ApiErrors.LiveTooManySubscriptions(max));
+                limitError = ApiErrors.LiveTooManySubscriptions(max);
             }
         }
 
+        // The replaced subscription is already out of the table: release it whether or not the new one is accepted.
         if (replaced is not null)
         {
             await RemoveAsync(replaced).ConfigureAwait(false);
+        }
+
+        if (limitError is not null)
+        {
+            return Failed(id, limitError);
         }
 
         var sink = new Sink(this, id, topic);

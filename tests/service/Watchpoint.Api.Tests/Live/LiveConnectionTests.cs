@@ -376,11 +376,13 @@ public sealed class LiveConnectionTests
     {
         using var registry = new Watchpoint.Api.Internal.Jobs.JobRegistry(TimeProvider.System);
         var gate = new TaskCompletionSource();
+        var finish = new TaskCompletionSource();
         await using var h = new LiveHarness([new JobsTopic(registry)]);
         var job = registry.Start("test.job", h.User.UserId, async (progress, ct) =>
         {
             await gate.Task.WaitAsync(ct);
             progress.Report(40, "test.half");
+            await finish.Task.WaitAsync(ct);
             return Watchpoint.Kernel.Results.Result.Success<System.Text.Json.JsonElement?>(null);
         });
         var foreign = registry.Start("test.other", UserId.New(), (_, _) => gate.Task.ContinueWith(_ => Watchpoint.Kernel.Results.Result.Success<System.Text.Json.JsonElement?>(null), Ct));
@@ -389,6 +391,9 @@ public sealed class LiveConnectionTests
         gate.SetResult();
 
         result.Error.ShouldBeNull();
+        // Deltas of one job coalesce: wait for the progress delta before letting the job finish.
+        await h.Client.WaitForAsync(m => m.OfType<DeltaMessage>().Any(d => LiveSerializer.Deserialize<JobStatusDto>(d.ItemsMsgPack).Any(j => j.Progress == 40)), "job progress");
+        finish.SetResult();
         await h.Client.WaitForAsync(m => m.OfType<DeltaMessage>().Any(d => LiveSerializer.Deserialize<JobStatusDto>(d.ItemsMsgPack).Any(j => j.Status == "succeeded")), "job finished");
         var snapshot = LiveSerializer.Deserialize<JobStatusDto>(h.Client.Of<SnapshotMessage>().Single().ItemsMsgPack);
         snapshot.Select(j => j.Id).ShouldBe([job.Id]);
