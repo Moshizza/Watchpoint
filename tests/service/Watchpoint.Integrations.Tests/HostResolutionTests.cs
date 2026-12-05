@@ -14,7 +14,7 @@ public sealed class HostResolutionTests
     [Theory]
     [InlineData("inProcessAllowed", false, HostMode.InProcess)]
     [InlineData("inProcessAllowed", true, HostMode.Isolated)]
-    [InlineData("isolatedPreferred", false, HostMode.Isolated)]
+    [InlineData("isolatedRecommended", false, HostMode.Isolated)]
     [InlineData("isolatedRequired", false, HostMode.Isolated)]
     public async Task IHO_U_026_Default_host_mode_follows_package_isolation(string isolation, bool developmentSigned, HostMode expected)
     {
@@ -33,7 +33,7 @@ public sealed class HostResolutionTests
     public async Task IHO_U_026_Without_isolated_hosts_connections_run_in_process()
     {
         await using var h = new ConnectionHarness();
-        h.Packages.Isolation = "isolatedPreferred";
+        h.Packages.Isolation = "isolatedRecommended";
 
         var created = await h.Manager.CreateAsync(h.NewConnection(), ConnectionHarness.Ctx, Ct);
 
