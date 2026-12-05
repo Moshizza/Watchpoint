@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http.Connections;
 using Shouldly;
@@ -166,6 +164,13 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
         var snapshot = (await UntilAsync(() => client.SnapshotItems<AggregateItem>("agg"), "the aggregates snapshot")).Single();
         snapshot.Total.ShouldBeGreaterThan(0);
 
+        // Diagnostic only (temporary): the REST aggregate stayed at ByState={"unknown":N} both before and after the
+        // connection stopped in the last round - no transition at all, which would also explain zero deltas without
+        // any live-delivery bug. Capture one door's full /state BEFORE the stop to see whether "unknown" is already
+        // the connected, healthy baseline (and if so, why: which property/quality/cause the evaluator reports).
+        var doorBeforeId = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
+        var doorBeforeState = await admin.GetStringAsync($"api/v1/devices/{doorBeforeId}/state", Ct);
+
         try
         {
             (await admin.PostAsync($"api/v1/connections/{connection}/stop", null, Ct)).IsSuccessStatusCode.ShouldBeTrue();
@@ -176,20 +181,18 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
             }
             catch (Watchpoint.Testing.TestAssertionException ex)
             {
-                // Diagnostic only (temporary): the last round found the device layer did move (serverUnavailable,
-                // overall both correct) but the client never saw a delta; this round adds the REST-visible aggregate
-                // (the same IAggregateReader AggregatesTopic reads, but polled directly, bypassing the live/SignalR
-                // delivery path entirely) to tell a storage/counter problem apart from a delivery-path one.
+                // Diagnostic only (temporary): the last round found the REST-visible aggregate (bypassing the live/
+                // SignalR delivery path) already at ByState={"unknown":N} in the snapshot taken BEFORE the connection
+                // was stopped, same as after - i.e. no transition at all, not a delivery-path problem. Compare the
+                // same door's full /state before and after to see whether "unknown" is already the connected,
+                // healthy baseline, and if so, which property/quality/cause the evaluator reports each time.
                 var door = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
                 var doorState = await admin.GetStringAsync($"api/v1/devices/{door}/state", Ct);
                 var connectionState = await admin.GetStringAsync($"api/v1/connections/{connection}", Ct);
-                var restAggregate = await admin.PostAsync("api/v1/aggregates",
-                    new StringContent($$"""{"scopes":[{"kind":"location","id":"{{root}}"}]}""", Encoding.UTF8, "application/json"), Ct);
-                var restAggregateBody = await restAggregate.Content.ReadAsStringAsync(Ct);
                 throw new Watchpoint.Testing.TestAssertionException(
                     $"{ex.Message} Client: deltas={client.Deltas<AggregateItem>("agg").Count} resyncs={client.Resyncs.Count} closings={client.Closings.Count} closed={client.Closed.IsCompleted}. "
-                    + $"REST aggregate now: {restAggregateBody} (snapshot was Total={snapshot.Total} ByState={JsonSerializer.Serialize(snapshot.ByState)}). "
-                    + $"Connection: {connectionState} Door {door}: {doorState}");
+                    + $"Door {doorBeforeId} BEFORE stop: {doorBeforeState}. "
+                    + $"Connection: {connectionState} Door {door} now: {doorState}");
             }
 
             deltas.ShouldAllBe(d => d.Item.ScopeId == Guid.Parse(root));
