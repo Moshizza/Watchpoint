@@ -17,7 +17,7 @@ public sealed partial class ErrorTranslationTests
 
     /// <summary>Modules whose <c>*Errors</c> classes must be found; guards against an assembly silently dropping out of the scan.</summary>
     private static readonly string[] _expectedPrefixes =
-        ["api.", "audit.", "commands.", "common.", "config.", "expr.", "history.", "host.", "identity.", "irt.", "model.", "pipeline.", "registry.", "rights.", "scheduling.", "secrets.", "state.", "storage."];
+        ["api.", "audit.", "cluster.", "commands.", "common.", "config.", "expr.", "history.", "host.", "identity.", "irt.", "model.", "pipeline.", "registry.", "rights.", "scheduling.", "secrets.", "state.", "storage."];
 
     [Fact]
     public void API_I_014_Error_codes_have_errors_keys_in_en_fr_ar_bundles()
@@ -160,6 +160,7 @@ public sealed partial class ErrorTranslationTests
     {
         _ when type == typeof(string) => "x",
         _ when type == typeof(long) => 1L,
+        _ when type == typeof(ulong) => 1UL,
         _ when type == typeof(int) => 1,
         _ when type == typeof(Guid) => Guid.Parse("00000000-0000-0000-0000-000000000001"),
         _ when type == typeof(DateTimeOffset) => new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero),
