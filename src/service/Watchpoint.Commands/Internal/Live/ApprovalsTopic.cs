@@ -81,7 +81,7 @@ internal sealed class ApprovalsTopic(CommandDirectory directory, ICommandAuthori
                 _sent[command.Id] = 0;
             }
 
-            sink.SendSnapshot(sequence, [.. pending.Select(c => (object)CommandsEndpoints.ToDto(c))]);
+            sink.SendSnapshot(sequence, [.. pending.Select(c => (object)CommandLiveItem.Of(c))]);
             return sequence;
         }
 
@@ -97,7 +97,7 @@ internal sealed class ApprovalsTopic(CommandDirectory directory, ICommandAuthori
                 return;
             }
 
-            topic._sequence.Next(sequence => sink.Delta(sequence, CommandsEndpoints.ToDto(command), null));
+            topic._sequence.Next(sequence => sink.Delta(sequence, CommandLiveItem.Of(command), null));
         }
     }
 }

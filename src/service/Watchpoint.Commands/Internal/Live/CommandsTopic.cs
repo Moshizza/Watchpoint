@@ -121,7 +121,7 @@ internal sealed class CommandsTopic(CommandDirectory directory, TimeProvider tim
             var match = _match;
             var items = topic.Directory.All(topic.Time.GetUtcNow()).Where(match)
                 .OrderByDescending(c => c.RequestedAt).Take(LiveFilters.MaxSnapshot)
-                .Select(c => (object)CommandsEndpoints.ToDto(c)).ToList();
+                .Select(c => (object)CommandLiveItem.Of(c)).ToList();
             sink.SendSnapshot(sequence, items);
             return sequence;
         }
@@ -130,7 +130,7 @@ internal sealed class CommandsTopic(CommandDirectory directory, TimeProvider tim
         {
             if (_match(command))
             {
-                topic._sequence.Next(sequence => sink.Delta(sequence, CommandsEndpoints.ToDto(command), null));
+                topic._sequence.Next(sequence => sink.Delta(sequence, CommandLiveItem.Of(command), null));
             }
         }
     }

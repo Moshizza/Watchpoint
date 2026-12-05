@@ -103,7 +103,7 @@ internal sealed class CommandGroupsTopic(GroupCommandCoordinator groups) : ILive
         private long SendSnapshot()
         {
             var sequence = topic._sequence.Current;
-            var items = _ids.Keys.Select(topic._groups.View).OfType<CommandGroup>().Where(Visible).Select(g => (object)CommandsEndpoints.ToDto(g)).ToList();
+            var items = _ids.Keys.Select(topic._groups.View).OfType<CommandGroup>().Where(Visible).Select(g => (object)CommandGroupLiveItem.Of(g)).ToList();
             sink.SendSnapshot(sequence, items);
             return sequence;
         }
@@ -114,7 +114,7 @@ internal sealed class CommandGroupsTopic(GroupCommandCoordinator groups) : ILive
         {
             if (_ids.ContainsKey(id) && topic._groups.View(id) is { } group && Visible(group))
             {
-                topic._sequence.Next(sequence => sink.Delta(sequence, CommandsEndpoints.ToDto(group), id.Value.ToString("N")));
+                topic._sequence.Next(sequence => sink.Delta(sequence, CommandGroupLiveItem.Of(group), id.Value.ToString("N")));
             }
         }
     }
