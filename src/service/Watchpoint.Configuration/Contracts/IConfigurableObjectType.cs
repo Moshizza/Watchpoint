@@ -86,6 +86,15 @@ public interface IConfigurableObjectType
     /// <summary>Gets a value indicating whether CSV/XLSX import and export is supported (T3.03).</summary>
     bool Tabular { get; }
 
+    /// <summary>Gets the columns of CSV/XLSX import and export (T3.03), or <see langword="null"/> when the type is not <see cref="Tabular"/>.</summary>
+    TabularMapping? TabularMapping => null;
+
+    /// <summary>
+    /// Gets the JSON pointer of the field that names an object across sites (T3.03), e.g. <c>/key</c> for tags and calendars, or
+    /// <see langword="null"/>. An import on another site maps the objects of such types to the target's objects with the same value.
+    /// </summary>
+    string? ImportMatchKey => null;
+
     /// <summary>Gets the JSON Schema subset the documents must satisfy (see <c>DocumentSchema</c> in the spec), or <see langword="null"/> for none.</summary>
     JsonElement? Schema { get; }
 

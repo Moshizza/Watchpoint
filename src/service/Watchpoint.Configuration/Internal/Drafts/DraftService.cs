@@ -18,7 +18,8 @@ internal sealed class DraftService(
     DraftSecrets secrets,
     DraftValidator validator,
     ConfigurationSettings settings,
-    TimeProvider time) : IDraftService
+    TimeProvider time,
+    ILockService? locks = null) : IDraftService
 {
     public async Task<Result<Draft>> CreateAsync(LocalizedName name, UserId owner, CancellationToken ct) =>
         await CreateCoreAsync(name, owner, hidden: false, ct).ConfigureAwait(false);
@@ -44,6 +45,11 @@ internal sealed class DraftService(
         if (!await authorizer.IsAllowedAsync(actor, permission, request.Ref, ct).ConfigureAwait(false))
         {
             return ConfigurationErrors.Forbidden(permission.Value);
+        }
+
+        if (await LockedByOtherAsync(type, request.Ref, actor, ct).ConfigureAwait(false) is { } lockError)
+        {
+            return lockError;
         }
 
         var existing = draft.Entries.FirstOrDefault(e => e.Ref == request.Ref);
@@ -220,6 +226,105 @@ internal sealed class DraftService(
         return new ChangeSet(ChangeSetId.New(), id, draft.Version, [.. upserts, .. deletes]);
     }
 
+    /// <summary>
+    /// Adds many entries in one change (imports, CFG §10): the same rules as <see cref="SetEntryAsync"/> for each request, one write of
+    /// the draft. Drafts up to <c>ValidationChunkSize</c> entries are validated when <paramref name="validate"/>; larger ones keep the
+    /// problems of the entries not touched and are validated by a job (<see cref="StartValidation"/>).
+    /// </summary>
+    public async Task<Result<Draft>> AddEntriesAsync(DraftId id, UserId actor, long expectedVersion, IReadOnlyList<EntryRequest> requests, bool validate, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(requests);
+        if (!(await OpenAsync(id, actor, expectedVersion, ct).ConfigureAwait(false)).TryGetValue(out var draft, out var error))
+        {
+            return error;
+        }
+
+        var entries = draft.Entries.ToList();
+        var index = new Dictionary<ConfigObjectRef, int>(entries.Count + requests.Count);
+        for (var i = 0; i < entries.Count; i++)
+        {
+            index[entries[i].Ref] = i;
+        }
+
+        List<DraftSecretRef> created = [];
+        var touched = new HashSet<ConfigObjectRef>();
+        var now = time.GetUtcNow();
+        foreach (var request in requests)
+        {
+            if (await CheckAsync(request, index.Count) is { } refused)
+            {
+                await secrets.DeleteAsync(id, created, ct).ConfigureAwait(false);
+                return refused;
+            }
+
+            index.TryGetValue(request.Ref, out var position);
+            var existing = index.ContainsKey(request.Ref) ? entries[position] : null;
+            var entryId = existing?.EntryId ?? Guid.CreateVersion7();
+            JsonElement? content = request.Operation == EntryOperation.Delete ? null : request.Content;
+            if (content is { ValueKind: JsonValueKind.Object } raw && raw.GetRawText().Contains("\"$secret\"", StringComparison.Ordinal))
+            {
+                if (!(await secrets.StoreAsync(id, entryId, raw, ct).ConfigureAwait(false)).TryGetValue(out var stored, out var secretError))
+                {
+                    await secrets.DeleteAsync(id, created, ct).ConfigureAwait(false);
+                    return secretError;
+                }
+
+                content = stored.Content;
+                created.AddRange(stored.Created);
+            }
+
+            var (_, entry) = Merge(existing is null ? [] : [existing], existing, entryId, request, content);
+            touched.Add(request.Ref);
+            if (existing is not null)
+            {
+                entries[position] = entry is null ? null! : entry with { UpdatedAt = now };
+            }
+            else if (entry is not null)
+            {
+                index[request.Ref] = entries.Count;
+                entries.Add(entry with { UpdatedAt = now });
+            }
+        }
+
+        entries.RemoveAll(e => e is null);
+        IReadOnlyList<Problem> problems = validate && entries.Count <= settings.ValidationChunkSize
+            ? await ValidateAllAsync(entries, null, ct).ConfigureAwait(false)
+            : [.. draft.Problems.Where(p => p.Object is { } o && !touched.Contains(o))];
+        var oldSecrets = await repository.GetSecretsAsync(id, ct).ConfigureAwait(false);
+        var keptIds = entries.Where(e => e.Content is not null).SelectMany(e => DraftSecrets.ReferencesIn(e.Content!.Value)).ToHashSet();
+        var secretRefs = oldSecrets.Where(s => keptIds.Contains(s.Secret)).Concat(created).ToList();
+        var next = draft with { Entries = entries, Problems = problems, UpdatedAt = now, Version = draft.Version + 1 };
+        if (!await repository.TryReplaceAsync(next, draft.Version, secretRefs, ct).ConfigureAwait(false))
+        {
+            await secrets.DeleteAsync(id, created, ct).ConfigureAwait(false);
+            return await ConflictAsync(id, draft.Version, ct).ConfigureAwait(false);
+        }
+
+        await secrets.DeleteAsync(id, oldSecrets.Where(s => !keptIds.Contains(s.Secret)), ct).ConfigureAwait(false);
+        return next;
+
+        async Task<Error?> CheckAsync(EntryRequest request, int count)
+        {
+            if (types.Find(request.Ref.Type) is not { } type)
+            {
+                return Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "unknown_type"), ("type", request.Ref.Type));
+            }
+
+            var permission = type.PermissionFor(ConfigAccess.Edit);
+            if (!await authorizer.IsAllowedAsync(actor, permission, request.Ref, ct).ConfigureAwait(false))
+            {
+                return ConfigurationErrors.Forbidden(permission.Value);
+            }
+
+            if (await LockedByOtherAsync(type, request.Ref, actor, ct).ConfigureAwait(false) is { } lockError)
+            {
+                return lockError;
+            }
+
+            return !index.ContainsKey(request.Ref) && count >= settings.MaxDraftEntries ? ConfigurationErrors.TooLarge(settings.MaxDraftEntries) : null;
+        }
+    }
+
     /// <summary>Creates a draft (hidden for quick edits).</summary>
     public async Task<Result<Draft>> CreateCoreAsync(LocalizedName name, UserId owner, bool hidden, CancellationToken ct)
     {
@@ -312,6 +417,11 @@ internal sealed class DraftService(
             return ConfigurationErrors.Forbidden(permission.Value);
         }
 
+        if (await LockedByOtherAsync(types.Find(existing.Ref.Type)!, existing.Ref, actor, ct).ConfigureAwait(false) is { } lockError)
+        {
+            return lockError;
+        }
+
         var entry = existing with { Content = existing.Operation == EntryOperation.Delete ? null : content, BaseVersion = baseVersion };
         List<DraftEntry> entries = [.. draft.Entries.Select(e => e.EntryId == entryId ? entry : e)];
         return await CommitAsync(draft, entries, entry, entry.Ref, [], ct).ConfigureAwait(false);
@@ -380,6 +490,17 @@ internal sealed class DraftService(
 
         await secrets.DeleteAsync(draft.Id, oldSecrets.Where(s => !keptIds.Contains(s.Secret)), ct).ConfigureAwait(false);
         return new EntryResult(next, entry, [.. problems.Where(p => p.Object is { } o && recheck.Contains(o))]);
+    }
+
+    /// <summary>Edits of a soft-locked type are refused while another user holds the object's lock (CFG §9).</summary>
+    private async Task<Error?> LockedByOtherAsync(IConfigurableObjectType type, ConfigObjectRef obj, UserId actor, CancellationToken ct)
+    {
+        if (locks is null || !type.SupportsSoftLock || await locks.GetAsync(obj, ct).ConfigureAwait(false) is not { } held || held.User == actor)
+        {
+            return null;
+        }
+
+        return Error.Create(ErrorKind.Conflict, ConfigurationErrors.LockHeldBy, ("user", held.User.Value), ("since", held.AcquiredAt));
     }
 
     private async Task<Result<Draft>> VisibleAsync(DraftId id, UserId actor, CancellationToken ct)

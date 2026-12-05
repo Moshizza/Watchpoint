@@ -47,6 +47,15 @@ public static class ConfigurationErrors
     /// <summary><c>config.lock.not_supported</c>.</summary>
     public const string LockNotSupported = "config.lock.not_supported";
 
+    /// <summary><c>config.lock.not_found</c>: the soft lock expired, was released or was broken (args <c>lockId</c> or <c>type</c>, <c>id</c>).</summary>
+    public const string LockNotFound = "config.lock.not_found";
+
+    /// <summary><c>config.import.invalid_table</c>: a CSV/XLSX file cannot be read (args <c>reason</c>: <c>not_tabular</c>, <c>no_key_row</c>, <c>unknown_column</c>, <c>unreadable</c>).</summary>
+    public const string ImportInvalidTable = "config.import.invalid_table";
+
+    /// <summary><c>config.secret.required</c>: an imported document needs a secret that exports leave out (<c>{ "$secretRequired": true }</c>).</summary>
+    public const string SecretRequired = "config.secret.required";
+
     /// <summary><c>config.import.invalid_bundle</c>.</summary>
     public const string ImportInvalidBundle = "config.import.invalid_bundle";
 
@@ -86,7 +95,7 @@ public static class ConfigurationErrors
         DraftNotFound, DraftNotOpen, DraftTooLarge, EntryInvalid, EntryOutdated, ReferenceMissing, ReferenceInUse, PublishInvalid, PublishConflict,
         PublishInProgress, ApprovalRequired, ApprovalSelfForbidden, LockHeldBy, LockNotSupported, ImportInvalidBundle, ImportUnmappedReference,
         VersionNotFound, LicenceQuotaExceeded, SecretInvalid, FixRemoveField, FixSetDefault, FixSetNearest, PublishNotSupported, PublishFailed, ApprovalRejected,
-        "api.client_kind.not_allowed",
+        LockNotFound, ImportInvalidTable, SecretRequired, "api.client_kind.not_allowed",
     ];
 
     /// <summary>The draft does not exist, or the user may not see it.</summary>
