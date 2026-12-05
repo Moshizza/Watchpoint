@@ -78,5 +78,6 @@ public sealed record CopyPreview(Guid PreviewId, CopyRequest Request, IReadOnlyL
 /// <param name="Applied">The targets as applied.</param>
 /// <param name="UndoneBy">The operation that undid it.</param>
 /// <param name="UndoOf">The operation this one undoes.</param>
+/// <param name="AwaitingDraft">The draft waiting for approval when the grants' type needs approval (<paramref name="ConfigVersion"/> is then 0).</param>
 public sealed record CopyOperation(Guid Id, CopyRequest Request, UserId Actor, DateTimeOffset At, long ConfigVersion, IReadOnlyList<TargetPreview> Applied,
-    Guid? UndoneBy, Guid? UndoOf);
+    Guid? UndoneBy, Guid? UndoOf, DraftId? AwaitingDraft = null);

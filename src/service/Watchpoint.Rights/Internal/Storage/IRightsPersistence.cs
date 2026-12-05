@@ -1,5 +1,6 @@
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Copy;
 
 namespace Watchpoint.Rights.Internal.Storage;
 
@@ -15,6 +16,10 @@ internal interface IRightsPersistence
     Task SaveGroupAsync(UserGroup group, CancellationToken ct);
 
     Task DeleteGroupAsync(UserGroupId id, CancellationToken ct);
+
+    Task<IReadOnlyList<StoredOperation>> LoadOperationsAsync(CancellationToken ct);
+
+    Task SaveOperationAsync(StoredOperation operation, CancellationToken ct);
 }
 
 /// <summary>Non-persistent implementation (tests, single-process use).</summary>
@@ -22,6 +27,7 @@ internal sealed class InMemoryRightsPersistence : IRightsPersistence
 {
     private readonly Dictionary<UserId, IReadOnlyList<RightGrant>> _grants = [];
     private readonly Dictionary<UserGroupId, UserGroup> _groups = [];
+    private readonly Dictionary<Guid, StoredOperation> _operations = [];
 
     public Task<IReadOnlyList<RightGrant>> LoadGrantsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<RightGrant>>([.. _grants.Values.SelectMany(x => x)]);
 
@@ -42,6 +48,14 @@ internal sealed class InMemoryRightsPersistence : IRightsPersistence
     public Task DeleteGroupAsync(UserGroupId id, CancellationToken ct)
     {
         _groups.Remove(id);
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyList<StoredOperation>> LoadOperationsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<StoredOperation>>([.. _operations.Values]);
+
+    public Task SaveOperationAsync(StoredOperation operation, CancellationToken ct)
+    {
+        _operations[operation.Operation.Id] = operation;
         return Task.CompletedTask;
     }
 }

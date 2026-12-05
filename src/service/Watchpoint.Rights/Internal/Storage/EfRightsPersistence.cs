@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Copy;
 using Watchpoint.Rights.Internal.Evaluation;
 
 namespace Watchpoint.Rights.Internal.Storage;
@@ -76,5 +77,40 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await db.UserGroupMembers.Where(m => m.GroupId == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.UserGroups.Where(g => g.Id == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<StoredOperation>> LoadOperationsAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var rows = await db.CopyOperations.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.Select(r =>
+        {
+            var (applied, given) = CopyJson.Applied(r.Applied);
+            return new StoredOperation(new Contracts.RightsCopy.CopyOperation(r.Id, CopyJson.Request(r.Request), UserId.From(r.Actor), r.At, r.ConfigVersion, applied,
+                r.UndoneBy, r.UndoOf, r.AwaitingDraft is { } d ? DraftId.From(d) : null), given);
+        })];
+    }
+
+    public async Task SaveOperationAsync(StoredOperation operation, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(operation);
+        var op = operation.Operation;
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var row = await db.CopyOperations.FindAsync([op.Id], ct).ConfigureAwait(false);
+        if (row is null)
+        {
+            row = new CopyOperationRecord { Id = op.Id };
+            db.CopyOperations.Add(row);
+        }
+
+        row.Request = CopyJson.Request(op.Request);
+        row.Actor = op.Actor.Value;
+        row.At = op.At;
+        row.ConfigVersion = op.ConfigVersion;
+        row.Applied = CopyJson.Applied(operation);
+        row.UndoneBy = op.UndoneBy;
+        row.UndoOf = op.UndoOf;
+        row.AwaitingDraft = op.AwaitingDraft?.Value;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 }
