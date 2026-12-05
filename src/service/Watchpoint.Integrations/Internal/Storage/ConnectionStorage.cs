@@ -306,8 +306,49 @@ internal static class ConnectionColumns
     }
 }
 
-internal sealed class EfConnectionRepository(IDbContextFactory<IntegrationsDbContext> factory) : IConnectionRepository
+/// <summary>Writes connections in a transaction that the caller owns (CFG §7.1).</summary>
+internal interface IConnectionTransactionalRepository
 {
+    /// <summary>Replaces the row when its version is <paramref name="expectedVersion"/>; <see langword="null"/> on a version conflict. Not committed.</summary>
+    Task<Connection?> UpdateAsync(Connection connection, long expectedVersion, System.Data.Common.DbConnection db, System.Data.Common.DbTransaction transaction, CancellationToken ct);
+
+    /// <summary>Deletes the row (and its store) when its version is <paramref name="expectedVersion"/>; <see langword="false"/> on a version conflict. Not committed.</summary>
+    Task<bool> DeleteAsync(ConnectionId id, long expectedVersion, System.Data.Common.DbConnection db, System.Data.Common.DbTransaction transaction, CancellationToken ct);
+}
+
+internal sealed class EfConnectionRepository(IDbContextFactory<IntegrationsDbContext> factory) : IConnectionRepository, IConnectionTransactionalRepository
+{
+    public async Task<Connection?> UpdateAsync(Connection connection, long expectedVersion, System.Data.Common.DbConnection db, System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    {
+        await using var context = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        context.Database.SetDbConnection(db, contextOwnsConnection: false);
+        await context.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
+        var record = await context.Connections.AsTracking().FirstOrDefaultAsync(c => c.Id == connection.Id.Value, ct).ConfigureAwait(false);
+        if (record is null || record.RowVersion != expectedVersion)
+        {
+            return null;
+        }
+
+        ConnectionColumns.Fill(record, connection);
+        await context.SaveChangesAsync(ct).ConfigureAwait(false);
+        return ConnectionColumns.ToConnection(record);
+    }
+
+    public async Task<bool> DeleteAsync(ConnectionId id, long expectedVersion, System.Data.Common.DbConnection db, System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    {
+        await using var context = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        context.Database.SetDbConnection(db, contextOwnsConnection: false);
+        await context.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
+        var deleted = await context.Connections.Where(c => c.Id == id.Value && c.RowVersion == expectedVersion).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        if (deleted == 0)
+        {
+            return false;
+        }
+
+        await context.ConnectionStore.Where(c => c.ConnectionId == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        return true;
+    }
+
     public async Task<IReadOnlyList<Connection>> ListAsync(CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
