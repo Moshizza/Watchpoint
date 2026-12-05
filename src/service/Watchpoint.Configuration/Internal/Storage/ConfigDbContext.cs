@@ -129,6 +129,22 @@ internal sealed class VersionEntryRow
     public string? After { get; set; }
 }
 
+/// <summary>A row of <c>wp_config.locks</c>: one soft lock per object (CFG §9).</summary>
+internal sealed class LockRow
+{
+    public Guid Id { get; set; }
+
+    public string Type { get; set; } = string.Empty;
+
+    public Guid ObjectId { get; set; }
+
+    public Guid UserId { get; set; }
+
+    public DateTimeOffset AcquiredAt { get; set; }
+
+    public DateTimeOffset ExpiresAt { get; set; }
+}
+
 /// <summary>The tables of the configuration module (schema <c>wp_config</c>, spec CFG §11).</summary>
 internal class ConfigDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
 {
@@ -146,6 +162,8 @@ internal class ConfigDbContext(DbContextOptions options, StorageContextInfo info
     public DbSet<VersionRow> Versions => Set<VersionRow>();
 
     public DbSet<VersionEntryRow> VersionEntries => Set<VersionEntryRow>();
+
+    public DbSet<LockRow> Locks => Set<LockRow>();
 
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
@@ -190,6 +208,12 @@ internal class ConfigDbContext(DbContextOptions options, StorageContextInfo info
         versionEntry.Property(e => e.Before).HasColumnType("jsonb");
         versionEntry.Property(e => e.After).HasColumnType("jsonb");
         versionEntry.HasIndex(e => new { e.Type, e.ObjectId, e.Version }).HasDatabaseName("version_entries_object");
+
+        var softLock = modelBuilder.Entity<LockRow>();
+        softLock.ToTable("locks");
+        softLock.HasKey(l => l.Id).HasName("pk_locks");
+        softLock.Property(l => l.Type).HasMaxLength(128);
+        softLock.HasIndex(l => new { l.Type, l.ObjectId }).IsUnique().HasDatabaseName("locks_object");
     }
 }
 
@@ -314,4 +338,31 @@ internal sealed class InitialConfigMigration : Migration
             migrationBuilder.DropTable(name: table, schema: Schema);
         }
     }
+}
+
+[DbContext(typeof(ConfigPostgresDbContext))]
+[Migration("20261205000000_ConfigLocks")]
+internal sealed class ConfigLocksMigration : Migration
+{
+    private const string Schema = "wp_config";
+
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "locks",
+            schema: Schema,
+            columns: t => new
+            {
+                id = t.Column<Guid>(type: "uuid", nullable: false),
+                type = t.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
+                object_id = t.Column<Guid>(type: "uuid", nullable: false),
+                user_id = t.Column<Guid>(type: "uuid", nullable: false),
+                acquired_at = t.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+                expires_at = t.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+            },
+            constraints: t => t.PrimaryKey("pk_locks", x => x.id));
+        migrationBuilder.CreateIndex(name: "locks_object", schema: Schema, table: "locks", columns: ["type", "object_id"], unique: true);
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "locks", schema: Schema);
 }

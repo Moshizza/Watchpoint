@@ -184,13 +184,16 @@ topic, exports). Person reference filters (`PersonRef`) require the permission t
 ## 10. Errors, observability
 
 Errors: `events.query.range_too_large`, `events.not_found`, `events.note.too_long`,
-`events.export.too_many_rows` (limit 1,000,000 rows).
+`events.export.too_many_rows` (limit 1,000,000 rows), `events.live.resume_expired` (the
+requested resume point is older than the log retention).
 
 | EventId | Level | Message |
 |---|---|---|
 | 2501 | Information | System event catalogue: {Count} definitions |
 | 2510 | Debug | Derived {Kind} for {EntityId} |
 | 2520 | Information | Export {JobId} completed: {Rows} rows |
+| 2530 | Debug | Event record {RecordId} of kind {Kind} could not be projected |
+| 2531 | Warning | Live system event feed stopped; restarting |
 
 Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 `watchpoint.events.live.subscriptions` (gauge).
@@ -227,6 +230,25 @@ Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 | EVT-I-006 | I | Resume of live topic after reconnect |
 | EVT-I-007 | I | IDN sign-in failures appear as system events |
 | EVT-I-008 | I | Operator note via API visible in journal |
+
+## 11a. Implementation notes (T2.05)
+
+Where the implementation refines this spec (`docs-mismatch`):
+
+- `EventCategory` is the history enum (`Watchpoint.History.Contracts`); `JournalEvent.Source` is `EventSource` with `TypeId` (string) instead of `TypeRef`
+  and an extra `LocationPath` (ancestors, for subtree matching). `JournalEvent.Masked` is set by the masker.
+- `EventQuery.Scope` is the API `IVisibleScope` (device set); `CanViewSystemEvents` and `CanViewPersonalData` carry the caller's permissions, so
+  `IEventJournal.QueryAsync` keeps its spec signature. `PersonRef` without personal data permission returns `common.forbidden`.
+- `IEventJournal.GetAsync(id, scope)` takes the caller's scope; history has no lookup by id, so the journal searches a ±10 minute window around the
+  time carried by the UUID v7 envelope id.
+- `HealthEventDeriver.Process` is the pure part of `OnRecords` (the partition context is internal to PIP); derived record ids are deterministic
+  (hash of the source record id and kind) so a recovery replay does not duplicate events.
+- Initial catalogue: identity, integrations, pipeline and host kinds are registered by `InitialCatalogue`. `IdentitySystemEventSink` implements
+  IDN's `ISystemEventSink` and keeps the `identity.*` / `rights.changed` definitions in step with the keys identity sends.
+- Live topic: `EventsTopic` (subscriptions, matching, snapshot, `ResumeAsync` from a WP_LOG sequence, `events.live.resume_expired` when older than
+  the retention) is in place; the WebSocket topic registration belongs to the live channel task and calls these classes.
+- Export: `POST /api/v1/events/export` starts the job; the finished job result names the file, served by
+  `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour. CSV is UTF-8 with BOM and neutralises formula prefixes.
 
 ## 12. Tasks
 

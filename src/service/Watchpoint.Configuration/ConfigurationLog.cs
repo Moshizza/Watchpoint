@@ -28,4 +28,10 @@ internal static partial class ConfigurationLog
 
     [LoggerMessage(EventId = 1310, Level = LogLevel.Information, Message = "Rollback draft {DraftId} created from version {Version}")]
     public static partial void RollbackCreated(ILogger logger, Guid draftId, long version);
+
+    [LoggerMessage(EventId = 1320, Level = LogLevel.Warning, Message = "Soft lock of {Type} {ObjectId} held by {Holder} broken by {UserId}: {Reason}")]
+    public static partial void LockBroken(ILogger logger, string type, Guid objectId, Guid holder, Guid userId, string reason);
+
+    [LoggerMessage(EventId = 1321, Level = LogLevel.Information, Message = "Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates")]
+    public static partial void Imported(ILogger logger, Guid draftId, Guid userId, int creates, int updates);
 }

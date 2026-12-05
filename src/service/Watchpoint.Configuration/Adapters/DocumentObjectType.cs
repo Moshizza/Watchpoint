@@ -24,6 +24,12 @@ public sealed record ObjectTypeDefinition(string Type, string Module, string Per
     /// <summary>Gets a value indicating whether CSV/XLSX import and export is supported.</summary>
     public bool Tabular { get; init; }
 
+    /// <summary>Gets the columns of CSV/XLSX import and export, when <see cref="Tabular"/>.</summary>
+    public TabularMapping? Mapping { get; init; }
+
+    /// <summary>Gets the JSON pointer of the field that names an object across sites (import on another site), or <see langword="null"/>.</summary>
+    public string? MatchKey { get; init; }
+
     /// <summary>Gets a module rule beyond the schema, or <see langword="null"/>.</summary>
     public Func<DraftEntry, IDraftView, CancellationToken, ValueTask<IReadOnlyList<Problem>>>? Rule { get; init; }
 }
@@ -61,6 +67,12 @@ public sealed class DocumentObjectType : IConfigurableObjectType
 
     /// <inheritdoc />
     public bool Tabular => _definition.Tabular;
+
+    /// <inheritdoc />
+    public TabularMapping? TabularMapping => _definition.Mapping;
+
+    /// <inheritdoc />
+    public string? ImportMatchKey => _definition.MatchKey;
 
     /// <inheritdoc />
     public JsonElement? Schema { get; }

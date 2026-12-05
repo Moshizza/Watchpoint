@@ -4,16 +4,16 @@ namespace Watchpoint.Registry;
 
 internal static partial class RegistryLog
 {
-    [LoggerMessage(EventId = 1, Level = LogLevel.Information, Message = "Registry initialized with {DeviceCount} devices across {ServerCount} servers")]
+    [LoggerMessage(EventId = 1501, Level = LogLevel.Information, Message = "Registry initialized with {DeviceCount} devices across {ServerCount} servers")]
     public static partial void Initialized(ILogger logger, int deviceCount, int serverCount);
 
     [LoggerMessage(EventId = 1502, Level = LogLevel.Information, Message = "Registry batch applied by {Origin}: {ChangeCount} changes in {DurationMs} ms, revision {Revision}")]
     public static partial void BatchApplied(ILogger logger, string origin, int changeCount, double durationMs, long revision);
 
-    [LoggerMessage(EventId = 3, Level = LogLevel.Warning, Message = "Registry optimistic concurrency conflict: {ErrorMessage}")]
+    [LoggerMessage(EventId = 1503, Level = LogLevel.Warning, Message = "Registry optimistic concurrency conflict: {ErrorMessage}")]
     public static partial void ConcurrencyConflict(ILogger logger, string errorMessage);
 
-    [LoggerMessage(EventId = 4, Level = LogLevel.Warning, Message = "Registry invariant violation: {Rule} - {ErrorMessage}")]
+    [LoggerMessage(EventId = 1505, Level = LogLevel.Warning, Message = "Registry invariant violation: {Rule} - {ErrorMessage}")]
     public static partial void InvariantViolation(ILogger logger, string rule, string errorMessage);
 
     [LoggerMessage(EventId = 1504, Level = LogLevel.Warning, Message = "Registry site row {StoredSiteId} differs from Site:Id {ConfiguredSiteId}: keeping the stored row; set Site:Id to the stored id so the token issuer matches the site")]

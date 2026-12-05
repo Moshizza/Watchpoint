@@ -193,11 +193,13 @@
     },
     "lock": {
       "held_by": "Cet objet est en cours de modification par {user}.",
-      "not_supported": "Ce type d'objet ne peut pas être verrouillé."
+      "not_supported": "Ce type d'objet ne peut pas être verrouillé.",
+      "not_found": "Le verrou sur cet objet a pris fin (expiré, libéré ou retiré). Reprenez-le pour continuer à modifier."
     },
     "import": {
       "invalid_bundle": "Le fichier n'est pas un lot de configuration valide.",
-      "unmapped_reference": "Le fichier fait référence à {type} {name}, qui n'a pas pu être associé."
+      "unmapped_reference": "Le fichier fait référence à {type} {id}, qui n'a pas pu être associé.",
+      "invalid_table": "Ce fichier ne peut pas être importé ({reason}). Exportez à nouveau la liste et conservez sa deuxième ligne de clés de champs."
     },
     "version": {
       "not_found": "La version de configuration {version} est introuvable."
@@ -206,7 +208,8 @@
       "quota_exceeded": "Votre licence autorise {allowed} {unit} ; ces modifications en utiliseraient {projected}."
     },
     "secret": {
-      "invalid": "Un secret doit être du texte."
+      "invalid": "Un secret doit être du texte.",
+      "required": "Un mot de passe ou une clé n'a pas été exporté. Saisissez-le avant de publier."
     },
     "fix": {
       "remove_field": "Supprimer le champ {field}.",
@@ -541,6 +544,21 @@
         "untranslated": "Aucune correspondance pour {kind} {id} : il est conservé tel quel.",
         "location_kind_changed": "Un emplacement est associé à un emplacement d'un autre type ({from} → {to})."
       }
+    }
+  },
+  "events": {
+    "query": {
+      "range_too_large": "La plage de temps est trop grande : {maxDays} jours maximum par requête."
+    },
+    "not_found": "L'événement {id} est introuvable.",
+    "note": {
+      "too_long": "La note est trop longue : {max} caractères maximum."
+    },
+    "export": {
+      "too_many_rows": "L'export contient trop de lignes : {max} maximum."
+    },
+    "live": {
+      "resume_expired": "Le flux d'événements ne peut pas reprendre : le journal commence à la séquence {firstAvailable}."
     }
   }
 }

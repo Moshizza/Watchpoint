@@ -31,7 +31,7 @@ Watchpoint.Configuration/
 ├── Contracts/
 │   ├── IConfigurableObjectType.cs, ConfigObjectRef.cs, ConfigDocument.cs
 │   ├── ConfigModel.cs (refs, documents, Draft, DraftEntry, Problem, ChangeSet), Ports.cs (authorizer, licence hook, approval policy, publish seam, draft repository, document source)
-│   ├── IDraftService.cs, IPublishService.cs (in Ports.cs), IDraftPublisher.cs (publish/approve/reject/rebase, config.published body, audit and sink ports), IVersionService.cs (+ IConfigApplier), ILockService.cs, IImportExportService.cs
+│   ├── IDraftService.cs, IPublishService.cs (in Ports.cs), IDraftPublisher.cs (publish/approve/reject/rebase, config.published body, audit and sink ports), IVersionService.cs (+ IConfigApplier), ILockService.cs (+ ISoftLockNotifier, ISoftLockStore), IImportExportService.cs (bundle, report, TabularMapping), ConfigBundleJson.cs
 │   └── ConfigurationErrors.cs
 ├── Adapters/DocumentObjectType.cs, ModuleObjectTypes.cs   object types of the existing modules (REG, IRT, SCH, IDN, HIS): schema + references
 │   └── RegistryConfig.cs             REG live documents (RegistryConfigSource) and applier (RegistryConfigApplier), T3.02
@@ -42,8 +42,8 @@ Watchpoint.Configuration/
 │   ├── Publish/PublishOrchestrator.cs, DraftPublisher.cs (approval, scheduled publish, rebase), PublishStore.cs, ConfigReloader.cs (M9), PublishAdapters.cs (WP_CFG sink, SCH scheduler, fallback authorizer)
 │   ├── Storage/ConfigDbContext.cs (wp_config + migration), PostgresDraftRepository.cs, PostgresPublishStore.cs, ConfigJson.cs
 │   ├── Versions/VersionService.cs, JsonDiff.cs, ThreeWayMerge.cs
-│   ├── Locks/SoftLockService.cs
-│   ├── ImportExport/BundleExporter.cs, BundleImporter.cs, TabularImporter.cs (CSV/XLSX)
+│   ├── Locks/SoftLockService.cs (+ in-memory store); Storage/PostgresSoftLockStore.cs (wp_config.locks)
+│   ├── ImportExport/ImportExportService.cs, BundleExporter.cs, BundleImporter.cs, TabularImporter.cs, TableFiles.cs (CSV/XLSX), JsonPointers.cs
 │   └── QuickEdit.cs
 ├── ConfigurationModule.cs
 └── ConfigurationLog.cs              event ids 1300–1399
@@ -102,8 +102,17 @@ public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, lon
 and servers are created by their integration, so configuration updates (name, location, tags, enabled, maintenance) and
 deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change); sites are
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
-kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT, SCH, IDN, HIS) and T3.02c
+kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, IDN, HIS) and T3.02c
 (ALM).
+
+**Integrations (T3.02b).** `IntegrationsConfigApplier` writes `integrations.connection` entries through
+`IConnectionTransactionalWriter.PrepareAsync` (IRT: validates as `UpdateAsync` does, writes the row in the publish transaction
+with its row version, and locks the touched connections until `CompleteAsync` after the commit reconfigures or removes the runtimes —
+a connector whose settings changed restarts — or `Abort`). The document is `{name, package "<id>@<version>", serverType, locationId,
+settings, hostMode, enabled, autoImport, describeInterval}`; `package` and `serverType` are owned by the connection and must not change.
+Connections are *created* by their wizard (package, connector and secrets: `POST /connections`), so configuration updates and deletes them
+(`create` is `config.publish.not_supported`); secrets are not part of the document and keep their value (`$secret` fields of connection
+documents come with the wizard integration). A delete removes the connection and its secrets; its servers and devices stay in the registry.
 
 ```csharp
 
@@ -242,6 +251,12 @@ publish immediately (approval rules still apply — if approval is required for 
 edit returns `202` with the draft id awaiting approval; errors in the changes return `422` with the problems and publish nothing). The hidden
 draft is not listed; editing and publishing permissions of every touched type are required.
 
+**Routing (T3.02b).** A module endpoint reaches the quick edit through a seam defined in the module itself, because CFG depends on the
+modules and not the other way round: `PATCH /devices/{id}` resolves the optional `IRegistryQuickEditRouter` (REG) and, when CFG registers
+its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` document and calls `IQuickEdit` (a stale `If-Match` is
+`409`, approval `202 {draftId}`, problems `422 config.publish.invalid`); without a router, or for a patch the document cannot express
+(attribute merges), the endpoint writes directly as before. Later endpoints (ALM rules…) follow the same pattern.
+
 ## 7. Publish and versions (T3.02)
 
 ### 7.1 Publish algorithm
@@ -333,19 +348,26 @@ with translated field labels from the object type's schema.
 ## 9. Soft locks (T3.03)
 
 ```csharp
+public sealed record SoftLock(Guid Id, ConfigObjectRef Ref, UserId User, DateTimeOffset AcquiredAt, DateTimeOffset ExpiresAt);
+
 public interface ILockService
 {
-    Task<Result<SoftLock>> AcquireAsync(ConfigObjectRef obj, UserId user, CancellationToken ct);   // 30 min, renewable
-    Task RenewAsync(Guid lockId, CancellationToken ct);
+    Task<Result<SoftLock>> AcquireAsync(ConfigObjectRef obj, UserId user, CancellationToken ct);   // 30 min, renewable; the holder acquiring again renews
+    Task<Result<SoftLock>> RenewAsync(Guid lockId, CancellationToken ct);                          // config.lock.not_found once expired, released or broken
     Task ReleaseAsync(Guid lockId, CancellationToken ct);
-    SoftLock? Get(ConfigObjectRef obj);
-    Task<Result> BreakAsync(ConfigObjectRef obj, UserId admin, string reason, CancellationToken ct);  // permission config.locks.break
+    Task<SoftLock?> GetAsync(ConfigObjectRef obj, CancellationToken ct);                           // null when none or expired
+    Task<Result> BreakAsync(ConfigObjectRef obj, UserId admin, string reason, CancellationToken ct);  // permission config.locks.break, reason required
 }
 ```
 
-Only for types with `SupportsSoftLock`. A lock does not prevent others from viewing or from
-adding the object to their drafts in read-only mode; editors refuse edits without the lock
-(`config.lock.held_by`, args `user`, `since`). Live topic `config` broadcasts lock changes.
+Only for types with `SupportsSoftLock` (else `config.lock.not_supported`); acquiring needs the type's edit permission. A lock
+does not prevent others from viewing or from adding the object to their drafts in read-only mode; draft edits of the object
+(`SetEntry`, rebase, imports) by anyone but the holder are refused while the lock lasts (`config.lock.held_by`, 409, args
+`user`, `since`). Duration `Configuration:SoftLockDuration` (30 min). Locks live in `wp_config.locks` (one per object; every
+change is a compare and swap on the lock the caller saw; in memory without the configuration database). Expiry has no timer:
+an expired lock is removed when it is next read. Every change (`Acquired`, `Renewed`, `Released`, `Broken` with admin and
+reason, `Expired`) goes to `ISoftLockNotifier`, which the live topic `config` implements (API, T1.20/UIF; not broadcast
+without it). Breaking is logged (1320).
 
 ## 10. Import and export (T3.03)
 
@@ -364,12 +386,50 @@ adding the object to their drafts in read-only mode; editors refuse edits withou
   exist in the target (device types, calendars by key, tags by key) with a mapping report). A
   dry-run report lists creates, updates, conflicts, unmapped references, secrets to provide.
 
+T3.03 details (`IImportExportService`, `ConfigBundleJson`):
+
+- "Under location X" = X, then every live object that refers to an exported one, transitively (sub-locations, servers and
+  devices there, their child devices and links, later rules and synoptics). **Dependencies** = the objects of name-matched
+  types the selection refers to, transitively. A type is name-matched when it declares `IConfigurableObjectType.ImportMatchKey`
+  (a JSON pointer): `registry.tagFamily`, `registry.tag`, `registry.customField`, `scheduling.calendar` (`/key`),
+  `identity.user` (`/username`). Device types are strings in device documents, not objects: nothing to map. Objects the user may
+  not view are left out. Secret fields are objects with a `$secret…` member in the live document; the export writes them as
+  `{ "$secretRequired": true }`. Order: catalogue order, then id.
+- Import (`ImportRequest(Mode, DryRun, Mapping, DraftName)`): needs the edit permission of every type in the bundle. Same site:
+  target id = bundle id. Other site: an object of a name-matched type whose key exists on the target is **matched** (mapped to the
+  target object, not imported); other objects get a new id. `Mapping` (bundle id → target id) is applied first: it is how the user
+  answers the unmapped references of a dry run (a bundle object mapped to an existing object updates it). Every UUID string of a
+  document that is a mapped id is replaced. Per object: no live object → `Create`; live document equal → `Unchanged` (no entry);
+  else `Update` with `BaseVersion` = live version, `Conflict` when same site and the live version differs from the bundle's.
+  A `$secretRequired` placeholder takes the live value at that path when there is one (the secret is kept), else it is listed in
+  `Secrets` and stays in the entry, where validation reports `config.secret.required` (error, at its path) until a `$secret` is
+  given. A reference (by the type's `GetReferences`) to an object neither in the bundle nor live on the target is
+  `config.import.unmapped_reference` (args `type`, `id`; object = the importing object, path = the field). The report counts
+  creates, updates, unchanged, matched and conflicts. Not a dry run: a new draft (owner = the user) gets the entries in one
+  change (`DraftService.AddEntriesAsync`: same rules per entry as `SetEntry`); drafts up to `ValidationChunkSize` entries are
+  validated at once, larger ones through the validation job. Bundle errors: `config.import.invalid_bundle` (args `reason`:
+  `json`, `format`, `version`, `objects`, `object` + `index`, `unknown_type`, `duplicate`). Log 1321.
+
 ### 10.2 Tabular (CSV/XLSX)
 
 For `Tabular` types (devices, locations, users, tags): export with columns defined by the type's
 `TabularMapping` (localised headers + a hidden header row with field keys), import back with
 validation per row (problems refer to row numbers). XLSX via ClosedXML; CSV UTF-8 with BOM, `;`
 or `,` delimiter auto-detected.
+
+T3.03 details: `TabularMapping(Columns)`, `TabularColumn(Field /* JSON pointer, e.g. /name/default */, LocalizedName Header,
+Kind: Text | Boolean | Number | List)`; the first column is always the object id (key `id`). Row 1 = headers in the requested
+language, row 2 = keys (`id`, then the pointers; hidden in XLSX), then one row per object (the user's view permission per
+object). Values: strings as they are, booleans `true`/`false`, numbers invariant, lists joined with `, `; secrets as
+`$secretRequired` JSON. Import finds the key row (first cell `id`, other cells pointers), so headers may be translated or edited;
+an unknown key is `config.import.invalid_table` (`unknown_column`, `allowed`); other reasons `no_key_row`, `unreadable`,
+`not_tabular`. Per data row: empty `id` → create with a new id; an id that is live → update starting from the live document
+(fields without a column are kept); an unknown id → create with that id. A non-empty cell sets the field (booleans also
+`1/0`, `yes/no`, `oui/non`; lists split on `,` `;` `|`); an empty cell removes it unless it was empty already. Unchanged rows
+make no entry. Unreadable cells (`common.value.invalid_format`, `expected`), bad or repeated ids (`common.value.duplicate`,
+`row`) are row problems; the entries are then validated as the draft will see them and their problems are given back by row.
+With a cell or id problem, or for a dry run, no draft is created; otherwise a draft gets the entries and the validation
+problems. CSV is written with `,`; XLSX cells are text.
 
 ## 11. Data (`wp_config`)
 
@@ -381,13 +441,13 @@ or `,` delimiter auto-detected.
 | `draft_secrets` | draft_id, entry_id, field_path, secret_id — the vault references a draft holds (§6.3) |
 | `versions` | version bigint PK (next number under the publish lock), published_at, author, comment, draft_id, change_set_id, summary jsonb (counts per `type:operation`), inverse jsonb, diff jsonb |
 | `version_entries` | version, position, type, object_id, operation, new_version, before jsonb, after jsonb — PK (version, type, object_id) |
-| `locks` | id, type, object_id (unique pair), user_id, acquired_at, expires_at |
+| `locks` | id, type, object_id (unique pair), user_id, acquired_at, expires_at (T3.03 migration `ConfigLocks`) |
 | `settings` | approval rules (types requiring approval), version retention |
 
 ## 12. Settings, errors, observability
 
 Settings: `Configuration:ApprovalRequiredFor` (list of object types; default empty),
-`Configuration:VersionRetention`, `Configuration:MaxDraftEntries` (20,000).
+`Configuration:VersionRetention`, `Configuration:MaxDraftEntries` (20,000), `Configuration:SoftLockDuration` (30 min, T3.03).
 
 Errors: `config.draft.not_found`, `config.draft.not_open`, `config.draft.too_large`,
 `config.entry.invalid`, `config.entry.outdated` (warning), `config.reference.missing`,
@@ -395,7 +455,8 @@ Errors: `config.draft.not_found`, `config.draft.not_open`, `config.draft.too_lar
 `config.publish.in_progress`, `config.approval.required`, `config.approval.self_forbidden`,
 `config.lock.held_by`, `config.lock.not_supported`, `config.import.invalid_bundle`,
 `config.import.unmapped_reference`, `config.version.not_found`, `config.licence.quota_exceeded`, `config.secret.invalid`,
-`config.publish.not_supported`, `config.publish.failed`, `config.approval.rejected` (T3.02), the fix codes
+`config.publish.not_supported`, `config.publish.failed`, `config.approval.rejected` (T3.02), `config.lock.not_found`,
+`config.import.invalid_table`, `config.secret.required` (T3.03), the fix codes
 `config.fix.remove_field`, `config.fix.set_default`, `config.fix.set_nearest`, and `api.client_kind.not_allowed` (§6.1, API §5.3:
 `ConfigurationClientRule`). Problems also use the `common.value.*` codes of the schema checks. Every code has a text `errors.<code>`
 in en, fr and ar (CFG-U-018).
@@ -410,6 +471,8 @@ in en, fr and ar (CFG-U-018).
 | 1306 | Error | Version {Version} committed but its config.published record or audit failed |
 | 1307 | Warning | Scheduled publish of draft {DraftId} failed: {Code} |
 | 1310 | Information | Rollback draft {DraftId} created from version {Version} |
+| 1320 | Warning | Soft lock of {Type} {ObjectId} held by {Holder} broken by {UserId}: {Reason} |
+| 1321 | Information | Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates |
 
 On `CompleteApply` failure the module is asked to reload the affected objects from the database
 (self-healing), and a system event is raised.
@@ -487,7 +550,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-063 | U | CSV delimiter detection and BOM |
 | CFG-U-064 | U | XLSX round-trip |
 | CFG-U-065 | U | Import creates a draft, nothing live until publish |
-| CFG-U-066…070 | U | Large import (10,000 devices) performance: draft creation < 30 s, validation job < 60 s |
+| CFG-U-066…070 | U | Large import (10,000 devices) performance: draft creation < 30 s, validation job < 60 s (066 bundle import draft, 067 its validation job, 068 CSV import, 069 XLSX import, 070 bundle + XLSX export, each < 30 s except 067) |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -503,6 +566,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 |---|---|---|
 | T3.01 | §4–§6 | CFG-U-001…CFG-U-030 |
 | T3.02 | §7–§8 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 |
-| T3.02b | §4, §6.4 (IRT, SCH, IDN, HIS appliers; quick edits through module endpoints) | CFG-I-007, CFG-I-001 (IRT part) |
+| T3.02b | §4, §6.4 (IRT applier; quick edit through `PATCH /devices/{id}`) | CFG-I-007, CFG-I-001 (IRT part) |
+| T3.02b2 | §4 (SCH, IDN, HIS appliers) | — |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
