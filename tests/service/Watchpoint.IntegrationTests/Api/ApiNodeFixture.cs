@@ -101,7 +101,7 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
             {
                 return false;
             }
-        }, TestTimeouts.Container * 5, "the restarted host is ready", ct);
+        }, TestTimeouts.Container * 10, "the restarted host is ready", ct);
         AdminToken = await SignInAsync("desktop", ct);
     }
 

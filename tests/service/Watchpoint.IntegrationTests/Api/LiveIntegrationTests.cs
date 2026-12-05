@@ -39,7 +39,10 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    private static TimeSpan TimeTarget() => TimeSpan.FromSeconds(60);
+    // 180 s, not 60: the dev simulator's own activity rate drops to 1/10th outside 8-18 Europe/Paris on a weekday
+    // (SimulatedSite.IsBusyHour, C-SIM), so waits here for "a simulator change"/"a delta" need real margin, not
+    // just CI-slowness margin.
+    private static TimeSpan TimeTarget() => TimeSpan.FromSeconds(180);
 
     private static async Task<T> UntilAsync<T>(Func<T?> probe, string because)
         where T : class => await Eventually.UntilAsync(probe, _wait, because, ct: Ct);
@@ -158,7 +161,7 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
         try
         {
             (await admin.PostAsync($"api/v1/connections/{connection}/stop", null, Ct)).IsSuccessStatusCode.ShouldBeTrue();
-            var deltas = await Eventually.UntilAsync(() => client.Deltas<AggregateItem>("agg") is { Count: > 0 } found ? found : null, TimeSpan.FromSeconds(90), "an aggregate delta after the connection stopped", ct: Ct);
+            var deltas = await Eventually.UntilAsync(() => client.Deltas<AggregateItem>("agg") is { Count: > 0 } found ? found : null, TimeSpan.FromSeconds(150), "an aggregate delta after the connection stopped", ct: Ct);
             deltas.ShouldAllBe(d => d.Item.ScopeId == Guid.Parse(root));
             deltas[^1].Item.Total.ShouldBe(snapshot.Total);
             deltas[^1].Item.ByState.ShouldNotBe(snapshot.ByState);
