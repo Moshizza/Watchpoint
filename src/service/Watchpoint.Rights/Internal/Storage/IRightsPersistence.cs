@@ -11,6 +11,10 @@ internal interface IRightsPersistence
 
     Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, CancellationToken ct);
 
+    /// <summary>Writes the grants of a user in a transaction of the configuration database owned by the caller (CFG publish).</summary>
+    Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
+        CancellationToken ct);
+
     Task<IReadOnlyList<UserGroup>> LoadGroupsAsync(CancellationToken ct);
 
     Task SaveGroupAsync(UserGroup group, CancellationToken ct);
@@ -36,6 +40,9 @@ internal sealed class InMemoryRightsPersistence : IRightsPersistence
         _grants[user] = grants;
         return Task.CompletedTask;
     }
+
+    public Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
+        CancellationToken ct) => SaveGrantsAsync(user, grants, ct);
 
     public Task<IReadOnlyList<UserGroup>> LoadGroupsAsync(CancellationToken ct) => Task.FromResult<IReadOnlyList<UserGroup>>([.. _groups.Values]);
 

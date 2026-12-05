@@ -21,24 +21,17 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
-        var old = await db.Grants.Where(g => g.UserId == user.Value).ToListAsync(ct).ConfigureAwait(false);
-        db.Grants.RemoveRange(old);
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        db.Grants.AddRange(grants.Select(g => new GrantRecord
-        {
-            Id = g.Id.Value,
-            UserId = user.Value,
-            Permission = g.Permission.Value,
-            Scope = RightsJson.Scope(g.Scope),
-            ScheduleCalendar = g.ScheduleCalendar,
-            Constraints = RightsJson.Constraints(g.Constraints),
-            Source = RightsJson.Source(g.Source),
-            IdentityHash = GrantIdentity.Hash(g),
-            CreatedAt = g.CreatedAt,
-            CreatedBy = g.CreatedBy.Value,
-        }));
-        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await WriteGrantsAsync(db, user, grants, ct).ConfigureAwait(false);
         await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
+        CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        db.Database.SetDbConnection(connection, contextOwnsConnection: false);
+        await db.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
+        await WriteGrantsAsync(db, user, grants, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<UserGroup>> LoadGroupsAsync(CancellationToken ct)
@@ -111,6 +104,27 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
         row.UndoneBy = op.UndoneBy;
         row.UndoOf = op.UndoOf;
         row.AwaitingDraft = op.AwaitingDraft?.Value;
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task WriteGrantsAsync(RightsDbContext db, UserId user, IReadOnlyList<RightGrant> grants, CancellationToken ct)
+    {
+        var old = await db.Grants.Where(g => g.UserId == user.Value).ToListAsync(ct).ConfigureAwait(false);
+        db.Grants.RemoveRange(old);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        db.Grants.AddRange(grants.Select(g => new GrantRecord
+        {
+            Id = g.Id.Value,
+            UserId = user.Value,
+            Permission = g.Permission.Value,
+            Scope = RightsJson.Scope(g.Scope),
+            ScheduleCalendar = g.ScheduleCalendar,
+            Constraints = RightsJson.Constraints(g.Constraints),
+            Source = RightsJson.Source(g.Source),
+            IdentityHash = GrantIdentity.Hash(g),
+            CreatedAt = g.CreatedAt,
+            CreatedBy = g.CreatedBy.Value,
+        }));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 }
