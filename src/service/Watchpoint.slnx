@@ -6,6 +6,7 @@
     <File Path="../../.editorconfig" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="Watchpoint.Alarms/Watchpoint.Alarms.csproj" />
     <Project Path="Watchpoint.Api/Watchpoint.Api.csproj" />
     <Project Path="Watchpoint.Audit.Contracts/Watchpoint.Audit.Contracts.csproj" />
     <Project Path="Watchpoint.Audit/Watchpoint.Audit.csproj" />
