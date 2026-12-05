@@ -11,24 +11,21 @@ using Xunit;
 namespace Watchpoint.IntegrationTests.Api;
 
 /// <summary>
-/// A host whose anonymous rate limit is raised: xunit runs this class's own test cases concurrently against one
-/// real host, each signing in, which can exceed the production-tuned anonymous bucket (burst 20, 10/s) sized for
-/// the internet, not for one loopback IP serving a whole test class at once. <see cref="ApiIntegrationTests"/>
-/// keeps testing the real, production-tuned limiter on the plain <see cref="ApiNodeFixture"/>.
+/// A host whose sign-in rate limit is raised: IDN's brute-force protection (spec IDN §6.1, defaults 20 per IP /
+/// 10 per login per minute) throttles sign-in attempts, not ASP.NET Core's own <c>Api:RateLimits</c>. These test
+/// classes repeatedly sign in the same seeded administrator from one loopback IP, so the production default for
+/// <c>SignInRatePerLogin</c> is trivially exceeded by one test class's own cases. <see cref="ApiIntegrationTests"/>
+/// keeps testing the real, production-tuned API rate limiter on the plain <see cref="ApiNodeFixture"/>; this fixes
+/// the unrelated IDN sign-in limiter instead of touching that one.
 /// </summary>
 public class LiveNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixture(postgres)
 {
-    protected override void Configure(Dictionary<string, JsonNode> sections) =>
-        sections["Api"] = new JsonObject
-        {
-            ["RateLimits"] = new JsonObject
-            {
-                ["AnonymousPerSecond"] = 200,
-                ["AnonymousBurst"] = 400,
-                ["AuthenticatedPerSecond"] = 200,
-                ["AuthenticatedBurst"] = 400,
-            },
-        };
+    protected override void Configure(Dictionary<string, JsonNode> sections)
+    {
+        var identity = (JsonObject)sections["Identity"]!;
+        identity["SignInRatePerIp"] = 1000;
+        identity["SignInRatePerLogin"] = 1000;
+    }
 }
 
 /// <summary>The live hub through a real host with the simulator (spec API §8, §11: API-I-016 … API-I-025).</summary>
