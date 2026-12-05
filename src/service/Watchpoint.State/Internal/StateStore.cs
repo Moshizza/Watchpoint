@@ -428,14 +428,28 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         }
     }
 
-    /// <summary>Sets whether a device's hosting server is unavailable (spec STA §6.1); the cascade's unit of work.</summary>
+    /// <summary>Sets whether a device's hosting server is unavailable (spec STA §6.1); the cascade's unit of work.
+    /// Recomputes the summary under the new effective quality (spec STA §4) so a server going offline/unknown moves
+    /// a device's overall state (typically to <see cref="OverallState.Unknown"/>) the same way staleness does
+    /// elsewhere in this store, and the aggregates/fan-out follow it.</summary>
     public void SetServerUnavailable(int partition, Guid deviceId, bool unavailable, DateTimeOffset now)
     {
         var store = _partitions[partition];
         if (store.TryGet(deviceId, out var current) && current.ServerUnavailable != unavailable)
         {
-            store.Set(deviceId, current with { ServerUnavailable = unavailable, UpdatedAt = now });
-            EmitChange(deviceId, [], true, null, now);
+            var updated = current with { ServerUnavailable = unavailable };
+            var summary = Recompute(store, deviceId, updated, current.Properties) ?? current.Summary;
+            store.Set(deviceId, updated with { Summary = summary, UpdatedAt = now });
+            if (summary.State != current.Summary.State)
+            {
+                var meta = store.GetMeta(deviceId);
+                if (meta is not null)
+                {
+                    AdjustAggregates(meta.Scopes, current.Summary.State, meta.Scopes, summary.State);
+                }
+            }
+
+            EmitChange(deviceId, [], true, summary.State != current.Summary.State ? summary.State : null, now);
         }
     }
 
@@ -679,7 +693,10 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
             return null;
         }
 
-        return _evaluator.Evaluate(typeDef, new PropertyMapView(properties), meta.Flags, meta.Attributes, current.Summary);
+        // Effective quality (spec STA §4): while the hosting server is unavailable, the evaluator sees every
+        // property as Stale, same as a reader does (DeviceStateJson), rather than its stored quality.
+        IDeviceStateView view = current.ServerUnavailable ? new EffectiveQualityView(properties) : new PropertyMapView(properties);
+        return _evaluator.Evaluate(typeDef, view, meta.Flags, meta.Attributes, current.Summary);
     }
 
     private void RescheduleStale(PartitionStateStore store, Guid id, TypeRef type, PropertyPath path, DateTimeOffset lastSeen)
