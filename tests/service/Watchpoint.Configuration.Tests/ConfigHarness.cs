@@ -2,7 +2,10 @@ using System.Text.Json;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal;
+using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Configuration.Internal.Drafts;
+using Watchpoint.Configuration.Internal.ImportExport;
+using Watchpoint.Configuration.Internal.Locks;
 using Watchpoint.Configuration.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
@@ -33,7 +36,9 @@ internal sealed class ConfigHarness
         Repository = new InMemoryDraftRepository();
         var secrets = new DraftSecrets(Vault);
         Validator = new DraftValidator(Types, Licence);
-        Drafts = new DraftService(Repository, Types, Authorizer, secrets, Validator, Settings, TimeProvider.System);
+        Locks = new SoftLockService(LockStore, Types, Authorizer, Settings, Time, Notifier);
+        Drafts = new DraftService(Repository, Types, Authorizer, secrets, Validator, Settings, TimeProvider.System, Locks);
+        ImportExport = new ImportExportService(Drafts, Types, Authorizer, Time);
         Approval = new TestApproval(Settings);
         Quick = new QuickEdit(Drafts, Types, Authorizer, Approval, Publisher);
     }
@@ -57,6 +62,16 @@ internal sealed class ConfigHarness
     public FakeLicence Licence { get; } = new();
 
     public InMemoryDraftRepository Repository { get; }
+
+    public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 5, 9, 0, 0, TimeSpan.Zero));
+
+    public InMemorySoftLockStore LockStore { get; } = new();
+
+    public FakeLockNotifier Notifier { get; } = new();
+
+    public SoftLockService Locks { get; }
+
+    public ImportExportService ImportExport { get; }
 
     public DraftValidator Validator { get; }
 

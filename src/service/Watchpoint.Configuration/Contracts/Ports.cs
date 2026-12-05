@@ -17,6 +17,9 @@ public sealed record ConfigurationSettings
 
     /// <summary>Gets <c>Configuration:ApprovalRequiredFor</c>: the object types whose changes need approval before they are published.</summary>
     public IReadOnlyList<string> ApprovalRequiredFor { get; init; } = [];
+
+    /// <summary>Gets <c>Configuration:SoftLockDuration</c>: how long a soft lock lasts without being renewed (CFG §9).</summary>
+    public TimeSpan SoftLockDuration { get; init; } = TimeSpan.FromMinutes(30);
 }
 
 /// <summary>The rights check of the configuration module (RGT, spec CFG §5): can a user do a permission, in the scope of an object?</summary>
