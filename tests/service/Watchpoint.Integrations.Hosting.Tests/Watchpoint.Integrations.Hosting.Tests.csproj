@@ -13,6 +13,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <ProjectReference Include="../../../src/service/Watchpoint.Integrations.Loading/Watchpoint.Integrations.Loading.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Protobuf/Watchpoint.Kernel.Protobuf.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
   </ItemGroup>
