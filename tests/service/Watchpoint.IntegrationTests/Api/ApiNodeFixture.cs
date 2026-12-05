@@ -49,6 +49,18 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
             ["Dev"] = new JsonObject { ["SeedFile"] = Path.Combine(RepositoryRoot(), "deploy", "dev", "seed", "sample-site.json") },
             ["Integrations"] = new JsonObject { ["BuiltinPath"] = Path.Combine(_data, "builtin") },
             ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
+            // The production anonymous-IP bucket (burst 20, 10/s) is sized for the internet, not for a single test
+            // process whose many xunit test cases share one loopback IP and sign in concurrently.
+            ["Api"] = new JsonObject
+            {
+                ["RateLimits"] = new JsonObject
+                {
+                    ["AnonymousPerSecond"] = 200,
+                    ["AnonymousBurst"] = 400,
+                    ["AuthenticatedPerSecond"] = 200,
+                    ["AuthenticatedBurst"] = 400,
+                },
+            },
         };
         Configure(_sections);
         _host = await HostProcess.StartWithNatsAsync("api", _sections, ct, dataDirectory: _data);

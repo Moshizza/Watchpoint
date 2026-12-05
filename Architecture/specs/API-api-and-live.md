@@ -334,6 +334,7 @@ public interface ILiveSink
 | Devices per `devices` subscription | 2,000 ids / 5,000 by query | `api.live.too_many_devices` |
 | Unknown topic | — | `api.live.topic_unknown` |
 | Invalid filter | — | `api.live.filter_invalid` (field errors) |
+| Unknown subscription id (update) | — | `api.live.subscription_unknown` (NotFound, arg `id`) |
 
 ### 8.8 Implementation notes (T1.20)
 
@@ -367,6 +368,7 @@ public interface ILiveSink
 | `api.request.too_large` | 413 (args `max`) |
 | `api.job.not_found` | NotFound |
 | `api.live.protocol_unsupported` / `topic_unknown` / `filter_invalid` / `too_many_connections` / `too_many_subscriptions` / `too_many_devices` | Validation / Conflict |
+| `api.live.subscription_unknown` (arg `id`) | NotFound |
 
 | EventId | Level | Message |
 |---|---|---|
@@ -376,6 +378,7 @@ public interface ILiveSink
 | 2011 | Information | Live connection {ConnectionId} closed: {Reason} |
 | 2012 | Warning | Live connection {ConnectionId} overflowed: {Pending} pending |
 | 2013 | Warning | Live connection {ConnectionId} closed as overloaded |
+| 2014 | Warning | Live connection {ConnectionId} failed in {Operation} |
 
 Metrics (`Watchpoint.Api`): `watchpoint.api.requests` (counter by `route`, `status`),
 `watchpoint.api.request.duration` (histogram by `route`), `watchpoint.api.live.connections`
