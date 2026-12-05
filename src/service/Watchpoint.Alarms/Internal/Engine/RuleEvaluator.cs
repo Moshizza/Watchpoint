@@ -343,7 +343,7 @@ public sealed class RuleEvaluator
             var compiled = _index().Rules.FirstOrDefault(r => r.Rule.Id == key.Rule);
             if (compiled?.Rule.Trigger is RuleTrigger.OnSequence q)
             {
-                CompleteAbsentAtExpiry(compiled, q, progress, key, t.At, replay: false, requests);
+                CompleteAbsentAtExpiry(compiled, q, progress, key, t.At, t.Replay, requests);
             }
         }
 
@@ -360,7 +360,7 @@ public sealed class RuleEvaluator
                 var condition = compiled.Rule.Trigger is RuleTrigger.OnState
                     ? StateCondition(compiled, "/trigger/condition", device, t.At)
                     : entry.Phase is Phase.Active or Phase.PendingStart;
-                Advance(compiled, device, t.At, false, condition, entry.Cause, requests);
+                Advance(compiled, device, t.At, t.Replay, condition, entry.Cause, requests);
             }
         }
 

@@ -35,7 +35,8 @@ public abstract record AlarmInput(DateTimeOffset At, bool Replay = false)
 
     /// <summary>Time passed: delays expire, time-dependent rules are evaluated again, windows close.</summary>
     /// <param name="At">The time.</param>
-    public sealed record TickInput(DateTimeOffset At) : AlarmInput(At);
+    /// <param name="Replay">A recovery replay.</param>
+    public sealed record TickInput(DateTimeOffset At, bool Replay = false) : AlarmInput(At, Replay);
 }
 
 /// <summary>What the engine asks the lifecycle (ALM §7) to do.</summary>

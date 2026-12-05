@@ -292,6 +292,6 @@ public sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEnvi
     private static RuleProblem Problem(string code, string path, params (string Key, object? Value)[] args) =>
         new(code, path, args.ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal));
 
-    [GeneratedRegex("^[a-z][a-z0-9.-]{1,99}$")]
+    [GeneratedRegex("^[a-z][a-zA-Z0-9.-]{1,99}$")]
     private static partial Regex KeyPattern();
 }

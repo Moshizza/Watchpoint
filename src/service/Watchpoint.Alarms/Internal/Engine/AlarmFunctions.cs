@@ -1,4 +1,6 @@
 using Watchpoint.Expressions.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Engine;
 
@@ -16,4 +18,12 @@ public static class AlarmFunctions
     {
         [LinkedState] = new ExprFunction(2, new ExprType(ExprTypeKind.List, ExprType.Unknown)),
     };
+
+    /// <summary>
+    /// Gets the partition of the alarms of a system-scope rule (no device): <c>Partitioning.Of(rule.Id)</c> (spec ALM §5), so that the
+    /// worker that consumes the <c>WP_SYS</c> records posts them to the partition that owns the rule's alarms.
+    /// </summary>
+    /// <param name="rule">The rule.</param>
+    /// <returns>The partition.</returns>
+    public static int SystemPartition(AlarmRuleId rule) => Partitioning.Of(rule.Value);
 }

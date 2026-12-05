@@ -6,7 +6,7 @@ public static class AlarmErrors
     /// <summary>The scope selects nothing.</summary>
     public const string RuleScopeEmpty = "alarms.rule.scope_empty";
 
-    /// <summary>The key does not match <c>^[a-z][a-z0-9.-]{1,99}$</c>.</summary>
+    /// <summary>The key does not match <c>^[a-z][a-zA-Z0-9.-]{1,99}$</c>.</summary>
     public const string RuleKeyInvalid = "alarms.rule.key_invalid";
 
     /// <summary>Another rule has the key.</summary>

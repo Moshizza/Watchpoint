@@ -12,7 +12,7 @@ public sealed record AlarmRule
     /// <summary>Gets the id.</summary>
     public required AlarmRuleId Id { get; init; }
 
-    /// <summary>Gets the unique key (<c>^[a-z][a-z0-9.-]{1,99}$</c>); templates use <c>std.…</c>.</summary>
+    /// <summary>Gets the unique key (<c>^[a-z][a-zA-Z0-9.-]{1,99}$</c>); templates use <c>std.…</c>.</summary>
     public required string Key { get; init; }
 
     /// <summary>Gets the name.</summary>

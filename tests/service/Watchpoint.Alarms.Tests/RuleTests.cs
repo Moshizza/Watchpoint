@@ -77,6 +77,7 @@ public sealed class RuleTests
     [Theory]
     [InlineData("std.ac.door.forced", true)]
     [InlineData("a1", true)]
+    [InlineData("std.ac.door.heldOpen", true)]
     [InlineData("A.rule", false)]
     [InlineData("1abc", false)]
     [InlineData("a", false)]
