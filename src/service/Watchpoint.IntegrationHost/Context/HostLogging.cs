@@ -102,8 +102,13 @@ internal sealed class HostLoggerFactory(string instance, string package, SecretR
 
             owner.Shipper.Ship(new LogEvent
             {
-                InstanceId = owner.Instance, TimeUs = WpValueProto.ToMicroseconds(owner.Time.GetUtcNow()), Level = (int)logLevel, EventId = eventId.Id,
-                EventName = eventId.Name ?? string.Empty, Category = owner.Category, Message = owner.Redaction.Mask(formatter(state, exception)),
+                InstanceId = owner.Instance,
+                TimeUs = WpValueProto.ToMicroseconds(owner.Time.GetUtcNow()),
+                Level = (int)logLevel,
+                EventId = eventId.Id,
+                EventName = eventId.Name ?? string.Empty,
+                Category = owner.Category,
+                Message = owner.Redaction.Mask(formatter(state, exception)),
                 Exception = exception is null ? string.Empty : owner.Redaction.Mask(exception.GetType().FullName + ": " + exception.Message),
             });
         }

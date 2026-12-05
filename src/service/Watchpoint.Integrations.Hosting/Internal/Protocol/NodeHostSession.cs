@@ -85,7 +85,10 @@ internal sealed class NodeHostSession
         {
             Welcome = new Welcome
             {
-                Accepted = true, Protocol = protocol, SessionId = SessionId, NodeTimeUs = WpValueProto.ToMicroseconds(_time.GetUtcNow()),
+                Accepted = true,
+                Protocol = protocol,
+                SessionId = SessionId,
+                NodeTimeUs = WpValueProto.ToMicroseconds(_time.GetUtcNow()),
                 Limits = new HostLimits { MaxBatchItems = (uint)_options.MaxBatchItems, LogEventsPerSecond = (uint)_options.LogEventsPerSecond, StatusIntervalSeconds = 10 },
             },
         });

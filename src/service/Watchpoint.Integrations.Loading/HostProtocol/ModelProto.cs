@@ -32,7 +32,10 @@ public static class ModelProto
         ArgumentNullException.ThrowIfNull(handle);
         return new()
         {
-            Key = handle.Key.ToProto(), TypeId = handle.TypeId, TypeVersion = handle.TypeVersion, Attributes = WpValueProto.ToProto(handle.Attributes),
+            Key = handle.Key.ToProto(),
+            TypeId = handle.TypeId,
+            TypeVersion = handle.TypeVersion,
+            Attributes = WpValueProto.ToProto(handle.Attributes),
             UnsupportedOptionalCapabilities = { handle.UnsupportedOptionalCapabilities },
         };
     }
@@ -126,7 +129,10 @@ public static class ModelProto
         {
             var item = new InventoryServer
             {
-                NativeId = server.NativeId, TypeId = server.TypeId, TypeVersion = server.TypeVersion, VendorName = server.VendorName,
+                NativeId = server.NativeId,
+                TypeId = server.TypeId,
+                TypeVersion = server.TypeVersion,
+                VendorName = server.VendorName,
                 VendorAttributes = WpValueProto.ToProto(server.VendorAttributes),
             };
             if (server.ParentNativeId is not null)
@@ -141,8 +147,12 @@ public static class ModelProto
         {
             var item = new InventoryDevice
             {
-                NativeId = device.NativeId, ServerNativeId = device.ServerNativeId, TypeId = device.TypeId, TypeVersion = device.TypeVersion,
-                VendorName = device.VendorName, VendorAttributes = WpValueProto.ToProto(device.VendorAttributes),
+                NativeId = device.NativeId,
+                ServerNativeId = device.ServerNativeId,
+                TypeId = device.TypeId,
+                TypeVersion = device.TypeVersion,
+                VendorName = device.VendorName,
+                VendorAttributes = WpValueProto.ToProto(device.VendorAttributes),
                 UnsupportedOptionalCapabilities = { device.UnsupportedOptionalCapabilities },
             };
             if (device.ParentNativeId is not null)
@@ -189,8 +199,13 @@ public static class ModelProto
         ArgumentNullException.ThrowIfNull(command);
         return new Command
         {
-            CommandId = command.CommandId.ToString("D"), Target = command.Target.ToProto(), Command_ = command.Command, Arguments = WpValueProto.ToProto(command.Arguments),
-            DeadlineUs = WpValueProto.ToMicroseconds(command.Deadline), Attempt = command.Attempt, Priority = (CommandPriority)(int)command.Priority,
+            CommandId = command.CommandId.ToString("D"),
+            Target = command.Target.ToProto(),
+            Command_ = command.Command,
+            Arguments = WpValueProto.ToProto(command.Arguments),
+            DeadlineUs = WpValueProto.ToMicroseconds(command.Deadline),
+            Attempt = command.Attempt,
+            Priority = (CommandPriority)(int)command.Priority,
         };
     }
 

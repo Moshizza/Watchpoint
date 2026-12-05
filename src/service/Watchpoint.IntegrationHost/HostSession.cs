@@ -68,9 +68,15 @@ internal sealed partial class HostSession : IAsyncDisposable
         {
             Hello = new Hello
             {
-                HostId = _options.HostId, MinProtocol = HostOptions.MinProtocol, MaxProtocol = HostOptions.MaxProtocol, Kind = HostKind.Isolated,
-                HostVersion = typeof(HostSession).Assembly.GetName().Version?.ToString() ?? "0.0.0", Os = RuntimeInformation.OSDescription,
-                Arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(), ProcessId = Environment.ProcessId, SessionToken = _options.SessionToken,
+                HostId = _options.HostId,
+                MinProtocol = HostOptions.MinProtocol,
+                MaxProtocol = HostOptions.MaxProtocol,
+                Kind = HostKind.Isolated,
+                HostVersion = typeof(HostSession).Assembly.GetName().Version?.ToString() ?? "0.0.0",
+                Os = RuntimeInformation.OSDescription,
+                Arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
+                ProcessId = Environment.ProcessId,
+                SessionToken = _options.SessionToken,
             },
         });
 
@@ -208,8 +214,12 @@ internal sealed partial class HostSession : IAsyncDisposable
                 {
                     Status = new HostStatus
                     {
-                        CpuPercent = percent, WorkingSetBytes = process.WorkingSet64, ManagedBytes = GC.GetTotalMemory(false), Connections = (uint)_instances.Count,
-                        Threads = (uint)process.Threads.Count, BufferedObservations = (ulong)Observations.Buffered,
+                        CpuPercent = percent,
+                        WorkingSetBytes = process.WorkingSet64,
+                        ManagedBytes = GC.GetTotalMemory(false),
+                        Connections = (uint)_instances.Count,
+                        Threads = (uint)process.Threads.Count,
+                        BufferedObservations = (ulong)Observations.Buffered,
                     },
                 });
             }

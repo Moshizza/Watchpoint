@@ -68,7 +68,8 @@ public sealed class ValueProtoTests
         var error = Error.Validation("common.validation.failed", [FieldError.Create("/port", ErrorCode.FromTrusted("common.value.out_of_range"), ("min", 1), ("max", 65535))])
             .WithArg("text", "x").WithArg("count", 3L).WithArg("ratio", 0.5).WithArg("amount", 1.50m).WithArg("flag", true).WithArg("at", at)
             .WithArg("id", Guid.Empty).WithArg("names", Names).WithArg("device", device).WithArg("none", null)
-            with { DeveloperDetail = "detail" };
+            with
+        { DeveloperDetail = "detail" };
 
         var back = ErrorValue.Parser.ParseFrom(error.ToProto().ToByteArray()).ToError();
 

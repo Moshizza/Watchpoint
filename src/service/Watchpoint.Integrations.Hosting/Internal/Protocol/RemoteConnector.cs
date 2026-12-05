@@ -71,9 +71,15 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<Cancellat
         context.Devices.Changed += OnDevicesChanged;
         var init = new Initialize
         {
-            Info = context.Connection.ToProto(), PackageDir = spec.PackageDir, ConnectorClass = spec.ConnectorClass, SettingsJson = context.Settings.GetRawText(),
-            SecretFields = { spec.SecretFields }, Permissions = { spec.Permissions }, MaxConcurrency = (uint)context.Gate.MaxConcurrency,
-            AllowInsecureHttp = Flag(context.Settings, "allowInsecureHttp"), InboundTcp = Flag(context.Settings, "inboundTcp"),
+            Info = context.Connection.ToProto(),
+            PackageDir = spec.PackageDir,
+            ConnectorClass = spec.ConnectorClass,
+            SettingsJson = context.Settings.GetRawText(),
+            SecretFields = { spec.SecretFields },
+            Permissions = { spec.Permissions },
+            MaxConcurrency = (uint)context.Gate.MaxConcurrency,
+            AllowInsecureHttp = Flag(context.Settings, "allowInsecureHttp"),
+            InboundTcp = Flag(context.Settings, "inboundTcp"),
             ProtocolTraceUntilUs = spec.ProtocolTraceUntil is { } until ? WpValueProto.ToMicroseconds(until) : 0,
             Devices = { context.Devices.All.Select(d => d.ToProto()) },
         };
@@ -359,7 +365,9 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<Cancellat
             {
                 DeviceMap = new DeviceMapUpdate
                 {
-                    InstanceId = InstanceId, Added = { e.Added.Select(d => d.ToProto()) }, Updated = { e.Updated.Select(d => d.ToProto()) },
+                    InstanceId = InstanceId,
+                    Added = { e.Added.Select(d => d.ToProto()) },
+                    Updated = { e.Updated.Select(d => d.ToProto()) },
                     Removed = { e.Removed.Select(k => k.ToProto()) },
                 },
             });

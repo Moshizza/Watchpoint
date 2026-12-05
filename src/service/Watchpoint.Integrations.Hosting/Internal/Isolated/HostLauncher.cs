@@ -36,7 +36,10 @@ internal sealed class ProcessHostLauncher(HostingOptions options) : IHostLaunche
         var (fileName, prefix) = ResolveProgram(options.HostProgram);
         var start = new ProcessStartInfo(fileName)
         {
-            UseShellExecute = false, RedirectStandardError = true, RedirectStandardOutput = true, CreateNoWindow = true,
+            UseShellExecute = false,
+            RedirectStandardError = true,
+            RedirectStandardOutput = true,
+            CreateNoWindow = true,
             WorkingDirectory = AppContext.BaseDirectory,
         };
         foreach (var arg in prefix.Concat(["--isolated", "--host-id", hostId, "--endpoint", endpoint]))
