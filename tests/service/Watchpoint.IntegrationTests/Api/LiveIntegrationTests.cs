@@ -10,11 +10,32 @@ using Xunit;
 
 namespace Watchpoint.IntegrationTests.Api;
 
+/// <summary>
+/// A host whose anonymous rate limit is raised: xunit runs this class's own test cases concurrently against one
+/// real host, each signing in, which can exceed the production-tuned anonymous bucket (burst 20, 10/s) sized for
+/// the internet, not for one loopback IP serving a whole test class at once. <see cref="ApiIntegrationTests"/>
+/// keeps testing the real, production-tuned limiter on the plain <see cref="ApiNodeFixture"/>.
+/// </summary>
+public class LiveNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixture(postgres)
+{
+    protected override void Configure(Dictionary<string, JsonNode> sections) =>
+        sections["Api"] = new JsonObject
+        {
+            ["RateLimits"] = new JsonObject
+            {
+                ["AnonymousPerSecond"] = 200,
+                ["AnonymousBurst"] = 400,
+                ["AuthenticatedPerSecond"] = 200,
+                ["AuthenticatedBurst"] = 400,
+            },
+        };
+}
+
 /// <summary>The live hub through a real host with the simulator (spec API §8, §11: API-I-016 … API-I-025).</summary>
 [Trait("layer", "I")]
 [Trait("spec", "API")]
 [Collection(SerialHostProcesses.Name)]
-public sealed class LiveIntegrationTests(ApiNodeFixture node) : IClassFixture<ApiNodeFixture>
+public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<LiveNodeFixture>
 {
     private const string Doors = """{"query":{"type":["ac.door"]}}""";
     private static readonly TimeSpan _wait = TimeTarget();
@@ -229,7 +250,7 @@ public sealed class LiveIntegrationTests(ApiNodeFixture node) : IClassFixture<Ap
 [Trait("layer", "I")]
 [Trait("spec", "API")]
 [Collection(SerialHostProcesses.Name)]
-public sealed class LiveRestartIntegrationTests(ApiNodeFixture node) : IClassFixture<ApiNodeFixture>
+public sealed class LiveRestartIntegrationTests(LiveNodeFixture node) : IClassFixture<LiveNodeFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -265,10 +286,13 @@ public sealed class LiveRestartIntegrationTests(ApiNodeFixture node) : IClassFix
 }
 
 /// <summary>A host with a tiny outbound queue and a low message rate: API-I-021.</summary>
-public sealed class SlowLiveNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixture(postgres)
+public sealed class SlowLiveNodeFixture(PostgresContainerFixture postgres) : LiveNodeFixture(postgres)
 {
-    protected override void Configure(Dictionary<string, JsonNode> sections) =>
+    protected override void Configure(Dictionary<string, JsonNode> sections)
+    {
+        base.Configure(sections);
         sections["Live"] = new JsonObject { ["OutboundQueueMax"] = 30, ["MessagesPerSecond"] = 2 };
+    }
 }
 
 /// <summary>Live overflow through a real host.</summary>
