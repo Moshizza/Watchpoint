@@ -51,6 +51,7 @@
     <Project Path="../../tests/integrations/Watchpoint.Integration.Modbus.Tests/Watchpoint.Integration.Modbus.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Audit.Tests/Watchpoint.Audit.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.History.Tests/Watchpoint.History.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Alarms.Tests/Watchpoint.Alarms.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Events.Tests/Watchpoint.Events.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Api.Tests/Watchpoint.Api.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Hosting.Tests/Watchpoint.Hosting.Tests.csproj" />

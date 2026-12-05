@@ -81,9 +81,9 @@ public sealed class OverrideResolver(IDeviceFactsSource facts)
         if (device is not null)
         {
             foreach (var o in _overrides.Where(o => o.Rule == rule.Id && Applies(o.AppliesTo, device) is not null)
-                .OrderByDescending(o => Applies(o.AppliesTo, device)!.Value).ThenByDescending(o => o.Version))
+                .OrderBy(o => Applies(o.AppliesTo, device)!.Value).ThenBy(o => o.Version))
             {
-                // Walking from the most specific: the first override that sets a field settles it; the rest only fill gaps.
+                // From the least to the most specific: a more specific override replaces what it sets and leaves the rest.
                 enabled = o.Enabled ?? enabled;
                 priority = o.Priority ?? priority;
                 start = o.StartDelay ?? start;
