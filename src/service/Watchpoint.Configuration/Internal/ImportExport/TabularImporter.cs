@@ -75,8 +75,8 @@ internal sealed class TabularImporter(DraftService drafts, IConfigObjectTypeRegi
             return Invalid("unreadable");
         }
 
-        // The key row: the first row whose first cell is "id" (normally row 2, under the headers).
-        var keyIndex = rows.FindIndex(r => r.Length > 0 && string.Equals(r[0].Trim(), IdKey, StringComparison.OrdinalIgnoreCase));
+        // The key row: the first row of "id" and JSON pointers (normally row 2, under the headers).
+        var keyIndex = rows.FindIndex(r => r.Length > 0 && r[0].Trim() == IdKey && r.Skip(1).All(c => c.Trim() is "" || c.Trim().StartsWith('/')));
         if (keyIndex < 0)
         {
             return Invalid("no_key_row");
@@ -142,7 +142,11 @@ internal sealed class TabularImporter(DraftService drafts, IConfigObjectTypeRegi
                 var text = index < row.Length ? row[index].Trim() : string.Empty;
                 if (text.Length == 0)
                 {
-                    JsonPointers.Remove(document, column.Field);
+                    // An empty cell removes the field, unless it was empty already (an empty list stays an empty list).
+                    if (live is null || Cell(live.Content, column).Length > 0)
+                    {
+                        JsonPointers.Remove(document, column.Field);
+                    }
                 }
                 else if (Parse(text, column.Kind) is { } value)
                 {
