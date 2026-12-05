@@ -101,7 +101,8 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<Cancellat
         ArgumentNullException.ThrowIfNull(command);
         try
         {
-            var untilDeadline = command.Deadline - time.GetUtcNow();
+            // The deadline is in the node's clock (the context's); one already past is cancelled at once.
+            var untilDeadline = command.Deadline - (_context?.Time ?? time).GetUtcNow() is { Ticks: > 0 } d ? d : TimeSpan.Zero;
             var reply = await CallAsync(new Request { Execute = command.ToProto() }, ct, untilDeadline + RequestTimeouts.CommandMargin, untilDeadline).ConfigureAwait(false);
             return reply.Command.ToModel();
         }
@@ -114,10 +115,11 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<Cancellat
     public async ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(IReadOnlyList<ConnectorCommand> commands, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(commands);
-        var deadline = commands.Count == 0 ? time.GetUtcNow() : commands.Max(c => c.Deadline);
+        var now = (_context?.Time ?? time).GetUtcNow();
+        var deadline = commands.Count == 0 ? now : commands.Max(c => c.Deadline);
         try
         {
-            var untilDeadline = deadline - time.GetUtcNow();
+            var untilDeadline = deadline - now is { Ticks: > 0 } d ? d : TimeSpan.Zero;
             var reply = await CallAsync(new Request { ExecuteBatch = new CommandList { Commands = { commands.Select(c => c.ToProto()) } } }, ct,
                 untilDeadline + RequestTimeouts.CommandMargin, untilDeadline).ConfigureAwait(false);
             return [.. reply.Commands.Results.Select(r => r.ToModel())];
