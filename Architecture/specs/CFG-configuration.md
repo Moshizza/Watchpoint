@@ -102,8 +102,17 @@ public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, lon
 and servers are created by their integration, so configuration updates (name, location, tags, enabled, maintenance) and
 deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change); sites are
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
-kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT, SCH, IDN, HIS) and T3.02c
+kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, IDN, HIS) and T3.02c
 (ALM).
+
+**Integrations (T3.02b).** `IntegrationsConfigApplier` writes `integrations.connection` entries through
+`IConnectionTransactionalWriter.PrepareAsync` (IRT: validates as `UpdateAsync` does, writes the row in the publish transaction
+with its row version, and locks the touched connections until `CompleteAsync` after the commit reconfigures or removes the runtimes —
+a connector whose settings changed restarts — or `Abort`). The document is `{name, package "<id>@<version>", serverType, locationId,
+settings, hostMode, enabled, autoImport, describeInterval}`; `package` and `serverType` are owned by the connection and must not change.
+Connections are *created* by their wizard (package, connector and secrets: `POST /connections`), so configuration updates and deletes them
+(`create` is `config.publish.not_supported`); secrets are not part of the document and keep their value (`$secret` fields of connection
+documents come with the wizard integration). A delete removes the connection and its secrets; its servers and devices stay in the registry.
 
 ```csharp
 
@@ -241,6 +250,12 @@ actions call `QuickEdit.ApplyAsync(entries, actor, comment)`: create a hidden dr
 publish immediately (approval rules still apply — if approval is required for the type, the quick
 edit returns `202` with the draft id awaiting approval; errors in the changes return `422` with the problems and publish nothing). The hidden
 draft is not listed; editing and publishing permissions of every touched type are required.
+
+**Routing (T3.02b).** A module endpoint reaches the quick edit through a seam defined in the module itself, because CFG depends on the
+modules and not the other way round: `PATCH /devices/{id}` resolves the optional `IRegistryQuickEditRouter` (REG) and, when CFG registers
+its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` document and calls `IQuickEdit` (a stale `If-Match` is
+`409`, approval `202 {draftId}`, problems `422 config.publish.invalid`); without a router, or for a patch the document cannot express
+(attribute merges), the endpoint writes directly as before. Later endpoints (ALM rules…) follow the same pattern.
 
 ## 7. Publish and versions (T3.02)
 
@@ -503,6 +518,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 |---|---|---|
 | T3.01 | §4–§6 | CFG-U-001…CFG-U-030 |
 | T3.02 | §7–§8 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 |
-| T3.02b | §4, §6.4 (IRT, SCH, IDN, HIS appliers; quick edits through module endpoints) | CFG-I-007, CFG-I-001 (IRT part) |
+| T3.02b | §4, §6.4 (IRT applier; quick edit through `PATCH /devices/{id}`) | CFG-I-007, CFG-I-001 (IRT part) |
+| T3.02b2 | §4 (SCH, IDN, HIS appliers) | — |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
