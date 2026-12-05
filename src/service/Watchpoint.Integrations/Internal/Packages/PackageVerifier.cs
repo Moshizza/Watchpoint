@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Documents.Library;

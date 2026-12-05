@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Connector package loading shared by the node (IRT, in-process connectors) and the isolated/remote integration host
+    (Architecture/specs/IHO-integration-host.md §3): collectible load contexts, shared assemblies, connector creation.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Watchpoint.Integrations.Loading</RootNamespace>
+    <Description>Connector package load contexts shared by the node and the integration host.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../integrations/Watchpoint.Integration.Abstractions/Watchpoint.Integration.Abstractions.csproj" />
+  </ItemGroup>
+
+</Project>

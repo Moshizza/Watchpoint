@@ -235,7 +235,7 @@ every `src/service/Watchpoint.*` and `src/integrations/Watchpoint.*` project by 
 |---|---|
 | ARCH-1 | `Watchpoint.Kernel` depends on no other `Watchpoint.*` assembly |
 | ARCH-2 | No assembly depends on `Watchpoint.Host` |
-| ARCH-3 | A module assembly may depend on another module only through types in namespaces ending with `.Contracts` or assemblies ending with `.Abstractions` |
+| ARCH-3 | A module assembly may depend on another module only through types in namespaces ending with `.Contracts` or assemblies ending with `.Abstractions`; shared libraries that are not modules (`Watchpoint.Kernel*`, `Watchpoint.Model.Documents`, `Watchpoint.Integrations.Loading`) are exempt |
 | ARCH-4 | Types in `*.Internal` namespaces are not public |
 | ARCH-5 | Only `Watchpoint.Storage*` assemblies (and the design-time tool `tools/Watchpoint.MigrationsDesign`) reference EF Core **provider** packages (`Npgsql.EntityFrameworkCore.*`, `Microsoft.EntityFrameworkCore.SqlServer`…); modules may reference `Microsoft.EntityFrameworkCore.Relational` (see STO §3) |
 | ARCH-6 | `Watchpoint.Integration.Abstractions` depends only on `Watchpoint.Kernel`, `Microsoft.Extensions.Logging.Abstractions` (INT §2) and BCL |

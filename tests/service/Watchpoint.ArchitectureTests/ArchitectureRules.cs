@@ -40,6 +40,7 @@ internal static partial class ArchitectureRules
         IsWatchpoint(name)
         && name != Kernel
         && name != "Watchpoint.Model.Documents"
+        && name != "Watchpoint.Integrations.Loading" // package loading shared by IRT and the integration host (IHO §3), not a module
         && !_compositionRoots.Contains(name)
         && !name.StartsWith("Watchpoint.Integration.", StringComparison.Ordinal)
         && !name.StartsWith("Watchpoint.Analyzers", StringComparison.Ordinal)

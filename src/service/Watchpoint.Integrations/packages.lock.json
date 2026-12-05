@@ -241,6 +241,12 @@
           "Watchpoint.Integration.Abstractions": "[1.0.0, )"
         }
       },
+      "watchpoint.integrations.loading": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Integration.Abstractions": "[1.0.0, )"
+        }
+      },
       "watchpoint.kernel": {
         "type": "Project",
         "dependencies": {

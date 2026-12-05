@@ -944,6 +944,7 @@
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Integration.Abstractions": "[1.0.0, )",
           "Watchpoint.Integration.Sdk": "[1.0.0, )",
+          "Watchpoint.Integrations.Loading": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Model.Documents": "[1.0.0, )",
@@ -953,11 +954,24 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "watchpoint.integrations.loading": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Integration.Abstractions": "[1.0.0, )"
+        }
+      },
       "watchpoint.kernel": {
         "type": "Project",
         "dependencies": {
           "Microsoft.Extensions.Logging.Abstractions": "[10.0.14, )",
           "NodaTime": "[3.3.7, )"
+        }
+      },
+      "watchpoint.kernel.protobuf": {
+        "type": "Project",
+        "dependencies": {
+          "Google.Protobuf": "[3.36.2, )",
+          "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
       "watchpoint.kernel.testing": {
@@ -1127,6 +1141,12 @@
           "NSec.Cryptography": "25.4.0",
           "System.Formats.Cbor": "9.0.24"
         }
+      },
+      "Google.Protobuf": {
+        "type": "CentralTransitive",
+        "requested": "[3.36.2, )",
+        "resolved": "3.36.2",
+        "contentHash": "Ci1q1iJg74qAE5riTA2FbMS0wPbpruPQI/JQ9DrAsRo2VsSxgt1e/pmxGxgrci+pXJEgrSYg2vPl8rrStZkclQ=="
       },
       "JsonSchema.Net": {
         "type": "CentralTransitive",

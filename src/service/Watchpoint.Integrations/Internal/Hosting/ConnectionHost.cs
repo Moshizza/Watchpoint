@@ -1,6 +1,7 @@
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Packages;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Integrations.Internal.Hosting;
@@ -53,7 +54,7 @@ internal sealed class InProcessHost(PackageCatalog catalog, PackageLoadContextPo
             return IntegrationErrors.NotFound(connection.PackageId, connection.PackageVersion.ToString()).WithArg("serverType", connection.ServerType);
         }
 
-        var lease = pool.Acquire(connection.PackageId, connection.PackageVersion, packageDir, ConnectorCodeChecker.SplitClass(definition.Class).Assembly);
+        var lease = pool.Acquire(connection.PackageId, connection.PackageVersion, packageDir, ConnectorClass.Split(definition.Class).Assembly);
         try
         {
             // The permissions are those the manifest declares (inboundTcp, inboundUdp); a package that declares none is granted none.
