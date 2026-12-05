@@ -14,6 +14,13 @@ internal interface ILogBroker
     /// <exception cref="BrokerRejectedException">The broker refused the message for good.</exception>
     ValueTask<BrokerAck> PublishAsync(BrokerMessage message, CancellationToken ct);
 
+    /// <summary>
+    /// Returns the last message of a stream whose subject matches <paramref name="filter"/> (wildcards allowed), or
+    /// <see langword="null"/> when there is none (fenced partition writes, spec CLU §5).
+    /// </summary>
+    /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
+    ValueTask<BrokerLastMessage?> GetLastAsync(string stream, string filter, CancellationToken ct);
+
     /// <summary>Returns the first and last sequence of a stream.</summary>
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
     ValueTask<BrokerStreamState> GetStateAsync(string stream, CancellationToken ct);
@@ -63,7 +70,22 @@ internal interface IBrokerConsumer : IAsyncDisposable
 
 /// <summary>A message to publish.</summary>
 internal sealed record BrokerMessage(
-    string Stream, string Subject, string MessageId, IReadOnlyList<KeyValuePair<string, string>> Headers, byte[] Payload);
+    string Stream, string Subject, string MessageId, IReadOnlyList<KeyValuePair<string, string>> Headers, byte[] Payload)
+{
+    /// <summary>
+    /// Gets the sequence the last message matching <see cref="ExpectedLastSubjectSequenceSubject"/> must have
+    /// (<c>Nats-Expected-Last-Subject-Sequence</c>, 0 = none), for fenced partition writes (spec CLU §5).
+    /// </summary>
+    public long? ExpectedLastSubjectSequence { get; init; }
+
+    /// <summary>Gets the subject filter of the expected-sequence check (<c>wp.log.&lt;pp&gt;.&gt;</c>).</summary>
+    public string? ExpectedLastSubjectSequenceSubject { get; init; }
+}
+
+/// <summary>The last message of a stream matching a filter.</summary>
+/// <param name="Sequence">The stream sequence.</param>
+/// <param name="MessageId">The message id header, if any.</param>
+internal sealed record BrokerLastMessage(long Sequence, string? MessageId);
 
 /// <summary>The acknowledgement of a publish.</summary>
 /// <param name="Sequence">The stream sequence of the message.</param>
@@ -123,6 +145,9 @@ internal sealed class BrokerRejectedException(string message, bool tooLarge = fa
 {
     public bool TooLarge { get; } = tooLarge;
 }
+
+/// <summary>The expected last sequence of a fenced publish did not match (JetStream errors 10071, 10164).</summary>
+internal sealed class BrokerWrongLastSequenceException(string message) : Exception(message);
 
 /// <summary>The broker cannot reserve the storage a stream asks for.</summary>
 internal sealed class BrokerStorageException(string message, Exception? innerException = null) : Exception(message, innerException);

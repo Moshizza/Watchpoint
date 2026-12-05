@@ -279,6 +279,9 @@ public interface IConnectionCommandChannel     // used by CMD
 {
     ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, CancellationToken ct);
     ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, CancellationToken ct);
+    // Fenced by the connection's lease token (CLU §5, T9.01); the default implementations ignore the token.
+    ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, CancellationToken ct);
+    ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, ulong? fencingToken, CancellationToken ct);
     bool SupportsBatch(ConnectionId connection);
 }
 ```
@@ -397,6 +400,11 @@ connector never delays the others:
   deadline → `Failed(Timeout)`; other exceptions → `Failed(InternalError)` + connector fault
   handling (L4).
 - Counts and measures (`ConnectionCounters`).
+- Cluster (CLU §5–§6, T9.01): the connection manager runs a connection only while `IWorkOwnership` (K §6.2) says it is
+  owned here (it declares its enabled connections after load, create, delete and enable changes; on loss the runtime
+  stops with reason `irt.connection.notOwned`, on gain it starts). The fenced overloads run a command only when the
+  connection is owned here and the token equals `IWorkOwnership.ConnectionFence`; otherwise every command answers
+  `Failed(ConnectionDown)` with message `cluster.fence.stale_token` and log 1870. A single node is never fenced.
 
 ## 8. Connector context implementation
 
@@ -539,6 +547,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1851 (T1.16) | Error | Connector {ConnectionId} did not stop within timeout; instance abandoned |
 | 1860–1862 (T1.16) | Warning/Error | Watchdog findings |
 | 1863–1864 (T1.16) | Warning/Error | Flooding changed; watchdog check failed |
+| 1870 (T9.01) | Warning | Command for connection {ConnectionId} refused: fencing token {Token} is not the connection's lease token {Current} |
 | 1880 (T4.09) | Warning | Upgrade of {ConnectionId} to {Version} rolled back: {Reason} |
 
 Metrics (`Watchpoint.Integrations`): `watchpoint.integrations.connections` (gauge by `state`),

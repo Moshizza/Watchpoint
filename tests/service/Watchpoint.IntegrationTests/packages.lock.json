@@ -577,6 +577,15 @@
           "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
+      "watchpoint.cluster": {
+        "type": "Project",
+        "dependencies": {
+          "NATS.Net": "[3.3.2, )",
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Pipeline": "[1.0.0, )"
+        }
+      },
       "watchpoint.commands": {
         "type": "Project",
         "dependencies": {
@@ -657,6 +666,7 @@
           "Serilog.Sinks.File": "[7.0.0, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit": "[1.0.0, )",
+          "Watchpoint.Cluster": "[1.0.0, )",
           "Watchpoint.Commands": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Events": "[1.0.0, )",

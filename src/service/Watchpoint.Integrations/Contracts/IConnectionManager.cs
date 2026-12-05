@@ -130,6 +130,29 @@ public interface IConnectionCommandChannel
     /// <returns>One result per command, in order.</returns>
     ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, CancellationToken ct);
 
+    /// <summary>
+    /// Executes a command fenced by the connection's lease token (spec CLU §5): in a cluster the call is refused
+    /// (<see cref="FailureCategory.ConnectionDown"/>, message <c>cluster.fence.stale_token</c>) unless this node holds the
+    /// connection's lease with exactly that token. On a single node the token is ignored.
+    /// </summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="command">The command.</param>
+    /// <param name="fencingToken">The lease token the dispatcher read (<see cref="Kernel.Cluster.IWorkOwnership.ConnectionFence"/>).</param>
+    /// <param name="ct">Cancels the call.</param>
+    /// <returns>The result.</returns>
+    ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, CancellationToken ct) =>
+        ExecuteAsync(connection, command, ct);
+
+    /// <summary>Executes a batch fenced by the connection's lease token, as <see cref="ExecuteAsync(ConnectionId, ConnectorCommand, ulong?, CancellationToken)"/>.</summary>
+    /// <param name="connection">The connection.</param>
+    /// <param name="commands">The commands.</param>
+    /// <param name="fencingToken">The lease token the dispatcher read.</param>
+    /// <param name="ct">Cancels the call.</param>
+    /// <returns>One result per command, in order.</returns>
+    ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(
+        ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, ulong? fencingToken, CancellationToken ct) =>
+        ExecuteBatchAsync(connection, commands, ct);
+
     /// <summary>Tells whether the running connector of a connection executes batches.</summary>
     /// <param name="connection">The connection.</param>
     /// <returns><see langword="true"/> when it implements <see cref="IBatchCommandExecutor"/>.</returns>

@@ -4,6 +4,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Json;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
@@ -53,6 +54,7 @@ public static class PipelineModule
         services.AddSingleton<PipelineMetrics>();
         services.AddSingleton<ILogRecordTypeRegistry>(_ => CreateRegistry());
         services.AddSingleton<NatsConnectionProvider>();
+        services.AddSingleton<IEventLogConnectionOptions, EventLogConnectionOptions>();
         services.AddSingleton<ILogBroker, NatsLogBroker>();
         services.AddSingleton<IEventLogWriter, EventLogWriter>();
         services.AddSingleton<IEventLogReader, EventLogReader>();
@@ -61,6 +63,7 @@ public static class PipelineModule
         services.AddSingleton<IEventLogSetup>(sp => sp.GetRequiredService<StreamProvisioner>());
         services.AddHealthChecks().AddCheck<PipelineLogHealthCheck>(HealthCheckName, HealthStatus.Unhealthy, ["ready"]);
         services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
+        services.TryAddSingleton<IWorkOwnership, SingleNodeWorkOwnership>();
         services.TryAddSingleton<IRegistryRecordLimit, RegistryRecordLimit>();
         services.AddSingleton<RegistryOutboxPublisher>();
         services.AddSingleton<IRegistryOutboxLifecycle>(sp => sp.GetRequiredService<RegistryOutboxPublisher>());

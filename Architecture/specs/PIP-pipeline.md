@@ -310,7 +310,10 @@ Writer rules (ADR-001, amended by T1.09):
   These figures are R1. At R3 (clusters, CLU §4: majority acknowledgement) each lane waits for a
   replicated ack, so per-partition throughput is expected to fall to roughly half or a third
   (≈ 1,300–2,000 records/s). T9.01 measures it; below 2,000 records/s per partition, atomic batches
-  per worker batch (ADR-001 decision 2) are implemented before T9.02.
+  per worker batch (ADR-001 decision 2) are implemented before T9.02. **Measured (CLU-U-082, T9.01)**: three
+  nats-server 2.15.2 on one 4 vCPU machine, R3, appends of 100 records: fenced lane 1,250–1,950 records/s on one
+  partition (unfenced 1,600–2,150), 15,000–19,000 records/s over 64 partitions. Below 2,000: the atomic-batch path is
+  required before T9.02.
 - After a timeout (2 s per attempt) or a connection loss the writer **re-sends the same envelope
   with the same `Nats-Msg-Id`** with back-off (50 ms doubling to 1 s) until acked (the 2 min
   duplicate window makes this exactly-once in the log; a duplicate ack carries the sequence of the
@@ -323,6 +326,13 @@ Writer rules (ADR-001, amended by T1.09):
 - M1 sends no expected-sequence headers (one owner). Fenced appends (CLU T9.01) use
   `Nats-Expected-Last-Subject-Sequence` **with** `Nats-Expected-Last-Subject-Sequence-Subject =
   wp.log.<pp>.>` (CLU §5); the lanes are what fencing needs (one awaited publish per partition).
+  As built: the writer fences when `IWorkOwnership` (K §6.1) is clustered. Each partition lane reads the last
+  sequence of `wp.log.<pp>.>` once (`ILogBroker.GetLastAsync`), then publishes with that expected sequence and the
+  header `Wp-Fence: <token>` (from `IWorkOwnership.PartitionFence`). A partition not owned here is refused before any
+  publish (`pipeline.partition.not_owned`). On "wrong last sequence" (10071/10164) it reads the last record again:
+  its own message id → adopt that sequence (an earlier attempt was stored); same sequence as expected → retry;
+  otherwise another writer appended → `cluster.fence.stale_token` (Conflict), `IWorkOwnership.ReportFencedOut`
+  (the lease is dropped, the worker stops) and the lane re-reads on its next gain.
 
 ### 5.5 Registry outbox publisher (T1.09b)
 
@@ -727,6 +737,8 @@ A setting out of range stops the start (exit code 78, HST §4).
 | `pipeline.log.unavailable` | Unavailable | JetStream not reachable / publish timeout (the log writer retries for `Log:AppendTimeout`, 30 s, before surfacing); also the rejection of observations not processed when the pipeline stops |
 | `pipeline.record.invalid` | Validation | Envelope incomplete or contradictory, or kind not registered (§5.2); nothing appended |
 | `pipeline.record.too_large` | Validation | Record larger than 1 MB (headers + body); nothing appended |
+| `pipeline.partition.not_owned` | Unavailable | Cluster (CLU §6): the partition is owned by another node; the observation or invocation is refused, not forwarded (CLU §7 open item) |
+| `cluster.fence.stale_token` | Conflict | Cluster (CLU §5): another writer appended to the partition; this node is fenced out |
 | `pipeline.stream.incompatible` | Internal | Existing stream conflicts in a setting that cannot be changed, or JetStream has no storage for it (start-up, §5.1) |
 
 Log errors are raised as `PipelineException` (carrying the `Error`): the writer and reader
@@ -767,6 +779,7 @@ contracts return values, not `Result`.
 | 1650 | Error | Replay for partition {Partition} starts after retention: wanted {Wanted}, first available {First} |
 | 1660 | Warning | Side effect {Kind} ({Class}) failed after {Attempts} attempts |
 | 1661 | Warning | Side-effect queue {Class} is full or stopped; {Count} effects were refused, last {Kind} (at most once per minute per class) |
+| 1670 | Error | {Count} gained partitions could not be recovered; their leases are given up |
 
 Metrics (`Watchpoint.Pipeline`):
 

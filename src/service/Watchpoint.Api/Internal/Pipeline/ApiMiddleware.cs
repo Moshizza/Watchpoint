@@ -108,3 +108,39 @@ internal sealed class BodyLimitMiddleware(RequestDelegate next, IOptions<ApiOpti
         await next(context).ConfigureAwait(false);
     }
 }
+
+/// <summary>
+/// Read-only mode (spec API §4, CLU §4): while an <see cref="IApiWriteGate"/> refuses, mutating requests under <c>/api/</c>
+/// except <c>/api/v1/auth/</c> answer its error, and every response carries <see cref="IApiWriteGate.ReadOnlyHeader"/>.
+/// </summary>
+internal sealed class WriteGateMiddleware(RequestDelegate next, IEnumerable<IApiWriteGate> gates)
+{
+    private readonly IApiWriteGate[] _gates = [.. gates];
+
+    public async Task InvokeAsync(HttpContext context)
+    {
+        Error? refusal = null;
+        foreach (var gate in _gates)
+        {
+            refusal ??= gate.Refusal;
+        }
+
+        if (refusal is null)
+        {
+            await next(context).ConfigureAwait(false);
+            return;
+        }
+
+        context.Response.Headers[IApiWriteGate.ReadOnlyHeader] = refusal.Code.Value;
+        var request = context.Request;
+        var mutating = !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method));
+        if (mutating && request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
+            && !request.Path.StartsWithSegments("/api/v1/auth", StringComparison.OrdinalIgnoreCase))
+        {
+            await ProblemDetailsWriter.WriteAsync(context, refusal).ConfigureAwait(false);
+            return;
+        }
+
+        await next(context).ConfigureAwait(false);
+    }
+}
