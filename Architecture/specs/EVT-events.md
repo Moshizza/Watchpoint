@@ -184,13 +184,16 @@ topic, exports). Person reference filters (`PersonRef`) require the permission t
 ## 10. Errors, observability
 
 Errors: `events.query.range_too_large`, `events.not_found`, `events.note.too_long`,
-`events.export.too_many_rows` (limit 1,000,000 rows).
+`events.export.too_many_rows` (limit 1,000,000 rows), `events.live.resume_expired` (the
+requested resume point is older than the log retention).
 
 | EventId | Level | Message |
 |---|---|---|
 | 2501 | Information | System event catalogue: {Count} definitions |
 | 2510 | Debug | Derived {Kind} for {EntityId} |
 | 2520 | Information | Export {JobId} completed: {Rows} rows |
+| 2530 | Debug | Event record {RecordId} of kind {Kind} could not be projected |
+| 2531 | Warning | Live system event feed stopped; restarting |
 
 Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 `watchpoint.events.live.subscriptions` (gauge).
