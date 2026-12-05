@@ -12,12 +12,14 @@ internal sealed class JobRegistry(TimeProvider time) : IJobRegistry, IDisposable
     public static readonly TimeSpan Retention = TimeSpan.FromHours(24);
 
     private readonly ConcurrentDictionary<Guid, Entry> _jobs = new();
+    private readonly List<Action<JobInfo>> _observers = [];
+    private readonly Lock _observerLock = new();
 
     public JobInfo Start(string kind, UserId owner, Func<IJobProgress, CancellationToken, Task<Result<JsonElement?>>> work)
     {
         ArgumentNullException.ThrowIfNull(work);
         Purge();
-        var entry = new Entry(new JobInfo(Guid.CreateVersion7(), kind, owner, JobStatus.Running, 0, null, null, null, time.GetUtcNow(), null));
+        var entry = new Entry(Publish, new JobInfo(Guid.CreateVersion7(), kind, owner, JobStatus.Running, 0, null, null, null, time.GetUtcNow(), null));
         _jobs[entry.Info.Id] = entry;
         entry.Task = Task.Run(() => RunAsync(entry, work));
         return entry.Info;
@@ -27,6 +29,23 @@ internal sealed class JobRegistry(TimeProvider time) : IJobRegistry, IDisposable
     {
         Purge();
         return _jobs.TryGetValue(id, out var entry) ? entry.Info : null;
+    }
+
+    public IDisposable Observe(Action<JobInfo> observer)
+    {
+        ArgumentNullException.ThrowIfNull(observer);
+        lock (_observerLock)
+        {
+            _observers.Add(observer);
+        }
+
+        return new Subscription(() =>
+        {
+            lock (_observerLock)
+            {
+                _observers.Remove(observer);
+            }
+        });
     }
 
     public bool Cancel(Guid id)
@@ -90,7 +109,26 @@ internal sealed class JobRegistry(TimeProvider time) : IJobRegistry, IDisposable
         }
     }
 
-    private sealed class Entry(JobInfo info) : IJobProgress
+    private void Publish(JobInfo info)
+    {
+        Action<JobInfo>[] observers;
+        lock (_observerLock)
+        {
+            observers = [.. _observers];
+        }
+
+        foreach (var observer in observers)
+        {
+            observer(info);
+        }
+    }
+
+    private sealed class Subscription(Action dispose) : IDisposable
+    {
+        public void Dispose() => dispose();
+    }
+
+    private sealed class Entry(Action<JobInfo> publish, JobInfo info) : IJobProgress
     {
         private readonly Lock _lock = new();
 
@@ -105,10 +143,19 @@ internal sealed class JobRegistry(TimeProvider time) : IJobRegistry, IDisposable
 
         public void Update(Func<JobInfo, JobInfo> change)
         {
+            JobInfo changed;
             lock (_lock)
             {
+                var before = Info;
                 Info = change(Info);
+                changed = Info;
+                if (ReferenceEquals(before, changed))
+                {
+                    return;
+                }
             }
+
+            publish(changed);
         }
     }
 }

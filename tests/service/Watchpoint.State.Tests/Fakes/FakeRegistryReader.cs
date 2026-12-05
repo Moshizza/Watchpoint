@@ -85,6 +85,7 @@ internal sealed class FakeRegistryReader : IRegistryReader
                 && (query.Enabled is not { } enabled || d.Enabled == enabled)
                 && (query.Maintenance is not { } maintenance || d.Maintenance == maintenance)
                 && (query.Orphaned is not { } orphaned || d.Orphaned == orphaned)
+                && (query.Within is not { } within || within.Contains(d.Id))
                 && (query.TagsAll is null || query.TagsAll.All(t => d.Tags.Contains(t))),
             page);
     }

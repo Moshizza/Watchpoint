@@ -414,6 +414,34 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task IRT_U_070_Restarting_reports_the_root_server_available_again()
+    {
+        // A connector that never reports its own per-server health (the simulator package is one) relies entirely
+        // on this: stopping a connection marks its root servers' connectivity Unknown (STA §6.1), and without a
+        // symmetric report on reconnect, IsServerChainUnavailable would classify them - and every device hosted on
+        // them - as unavailable forever after the first stop, never recovering even once truly reconnected.
+        await using var h = new ConnectionHarness();
+        var id = await h.CreateAsync();
+        var root = h.Registry.AddServer(id, "root");
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+
+        int OnlineReports() => h.Ingest.All.Count(o => o.Server == root.Id && o.Health?.Connectivity == Connectivity.Online);
+        var before = OnlineReports();
+
+        (await h.Manager.StopAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+        h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Disabled);
+        await Eventually.UntilAsync(() => h.Ingest.All.Any(o => o.Server == root.Id && o.Health?.Connectivity == Connectivity.Unknown),
+            because: "the stop marks the root server unknown", ct: Ct);
+
+        (await h.Manager.StartAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+
+        await Eventually.UntilAsync(() => OnlineReports() > before,
+            because: "reconnecting reports the root server available again, clearing Unknown", ct: Ct);
+    }
+
+    [Fact]
     public async Task IRT_U_044_Describe_interval_triggers_rediscovery()
     {
         await using var h = new ConnectionHarness();
