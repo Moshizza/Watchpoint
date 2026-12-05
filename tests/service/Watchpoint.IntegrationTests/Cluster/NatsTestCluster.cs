@@ -26,9 +26,10 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         _binary = binary;
         _folder = folder;
         _processes = new Process?[size];
-        _clientPorts = FreePorts(size);
-        _clusterPorts = FreePorts(size);
-        _monitorPorts = FreePorts(size);
+        var ports = FreePorts(3 * size);
+        _clientPorts = ports[..size];
+        _clusterPorts = ports[size..(2 * size)];
+        _monitorPorts = ports[(2 * size)..];
     }
 
     /// <summary>Gets the number of servers.</summary>
@@ -44,6 +45,26 @@ internal sealed class NatsTestCluster : IAsyncDisposable
     public static async Task<NatsTestCluster> StartAsync(int size, CancellationToken ct)
     {
         var binary = await NatsServerBinary.GetAsync(ct);
+
+        // The free ports are released before the servers bind them: another process may take one first. A server that
+        // exits during start-up (address in use) makes the whole cluster start again on new ports.
+        for (var attempt = 1; ; attempt++)
+        {
+            var cluster = await TryStartAsync(binary, size, ct);
+            if (cluster is not null)
+            {
+                return cluster;
+            }
+
+            if (attempt == 3)
+            {
+                throw new InvalidOperationException("nats-server did not start in 3 attempts (ports taken).");
+            }
+        }
+    }
+
+    private static async Task<NatsTestCluster?> TryStartAsync(string binary, int size, CancellationToken ct)
+    {
         var folder = Path.Combine(Path.GetTempPath(), "watchpoint-clu-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(folder);
         var cluster = new NatsTestCluster(binary, folder, size);
@@ -57,7 +78,16 @@ internal sealed class NatsTestCluster : IAsyncDisposable
             cluster.Start(i);
         }
 
-        await cluster.WaitReadyAsync(ct);
+        try
+        {
+            await cluster.WaitReadyAsync(ct);
+        }
+        catch (ServerExitedException)
+        {
+            await cluster.DisposeAsync();
+            return null;
+        }
+
         return cluster;
     }
 
@@ -120,6 +150,11 @@ internal sealed class NatsTestCluster : IAsyncDisposable
             var url = new Uri(string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{_monitorPorts[i]}/healthz?js-enabled-only=true"));
             while (true)
             {
+                if (_processes[i] is { HasExited: true })
+                {
+                    throw new ServerExitedException($"nats-server {Name(i)} exited during start-up; log: {Path.Combine(_folder, Name(i) + ".log")}");
+                }
+
                 try
                 {
                     using var response = await http.GetAsync(url, ct);
@@ -223,3 +258,6 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         return sb.ToString();
     }
 }
+
+/// <summary>A server of a <see cref="NatsTestCluster"/> exited while it started.</summary>
+internal sealed class ServerExitedException(string message) : Exception(message);
