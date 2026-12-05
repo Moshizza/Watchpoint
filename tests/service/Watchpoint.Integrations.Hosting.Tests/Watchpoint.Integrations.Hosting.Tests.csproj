@@ -28,4 +28,6 @@
     <None Include="../../../schemas/proto/descriptors/integration_host.pb" Link="descriptors/integration_host.pb" CopyToOutputDirectory="PreserveNewest" />
   </ItemGroup>
 
+  <Import Project="../../../src/service/Watchpoint.IntegrationHost/IntegrationHost.Deploy.targets" />
+
 </Project>

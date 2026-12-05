@@ -28,6 +28,9 @@ internal sealed class ProcessHostLauncher(HostingOptions options) : IHostLaunche
 {
     public const string TokenVariable = "WATCHPOINT_HOST_TOKEN";
 
+    /// <summary>The folder of the node holding the host program with its own dependencies (IntegrationHost.Deploy.targets).</summary>
+    public const string DefaultFolder = "integration-host";
+
     public IHostProcess Launch(string hostId, string endpoint, string token)
     {
         var (fileName, prefix) = ResolveProgram(options.HostProgram);
@@ -49,7 +52,7 @@ internal sealed class ProcessHostLauncher(HostingOptions options) : IHostLaunche
     /// <summary>The program to run and the arguments before the host's own: the apphost, or <c>dotnet &lt;dll&gt;</c>.</summary>
     internal static (string FileName, string[] Prefix) ResolveProgram(string configured)
     {
-        var path = configured.Length > 0 ? configured : Path.Combine(AppContext.BaseDirectory, OperatingSystem.IsWindows() ? "Watchpoint.IntegrationHost.exe" : "Watchpoint.IntegrationHost");
+        var path = configured.Length > 0 ? configured : Path.Combine(AppContext.BaseDirectory, DefaultFolder, OperatingSystem.IsWindows() ? "Watchpoint.IntegrationHost.exe" : "Watchpoint.IntegrationHost");
         if (path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) || (!File.Exists(path) && File.Exists(Path.ChangeExtension(path, ".dll"))))
         {
             var dll = path.EndsWith(".dll", StringComparison.OrdinalIgnoreCase) ? path : Path.ChangeExtension(path, ".dll");

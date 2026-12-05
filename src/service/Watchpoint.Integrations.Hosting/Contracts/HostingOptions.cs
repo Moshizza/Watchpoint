@@ -17,7 +17,7 @@ public sealed record HostingOptions
 
     /// <summary>
     /// Gets the host program: <c>Watchpoint.IntegrationHost</c> (apphost) or <c>Watchpoint.IntegrationHost.dll</c> (run with the
-    /// current <c>dotnet</c>). Empty: next to the node's own files.
+    /// current <c>dotnet</c>). Empty: <c>integration-host/</c> under the node's folder, where the build deploys it.
     /// </summary>
     public string HostProgram { get; init; } = string.Empty;
 

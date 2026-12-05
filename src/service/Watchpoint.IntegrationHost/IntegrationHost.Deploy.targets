@@ -1,0 +1,32 @@
+<Project>
+
+  <!--
+    Deploys the isolated integration host (IHO §3) next to a program that starts it: the host's complete build output goes to
+    integration-host/ under the output (and publish) folder, with its own deps.json and dependencies, independent of the
+    shared frameworks of the program (the node runs on ASP.NET Core; the host does not). Import it in a project that has a
+    ProjectReference to Watchpoint.IntegrationHost.csproj.
+  -->
+  <PropertyGroup>
+    <_WpIntegrationHostProject>$(MSBuildThisFileDirectory)Watchpoint.IntegrationHost.csproj</_WpIntegrationHostProject>
+  </PropertyGroup>
+
+  <Target Name="_WpResolveIntegrationHostFiles">
+    <MSBuild Projects="$(_WpIntegrationHostProject)" Targets="GetTargetPath" RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishDir">
+      <Output TaskParameter="TargetOutputs" ItemName="_WpIntegrationHostTarget" />
+    </MSBuild>
+    <ItemGroup>
+      <_WpIntegrationHostFile Include="%(_WpIntegrationHostTarget.RootDir)%(_WpIntegrationHostTarget.Directory)**/*" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="WpCopyIntegrationHost" AfterTargets="Build" DependsOnTargets="_WpResolveIntegrationHostFiles">
+    <Copy SourceFiles="@(_WpIntegrationHostFile)" DestinationFiles="@(_WpIntegrationHostFile->'$(OutDir)integration-host/%(RecursiveDir)%(Filename)%(Extension)')"
+      SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="WpPublishIntegrationHost" AfterTargets="Publish" DependsOnTargets="_WpResolveIntegrationHostFiles">
+    <Copy SourceFiles="@(_WpIntegrationHostFile)" DestinationFiles="@(_WpIntegrationHostFile->'$(PublishDir)integration-host/%(RecursiveDir)%(Filename)%(Extension)')"
+      SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>

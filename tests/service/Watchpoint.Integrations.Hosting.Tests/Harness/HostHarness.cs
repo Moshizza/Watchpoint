@@ -27,7 +27,7 @@ internal sealed class HostHarness : IAsyncDisposable
     private readonly bool _fakeHosts;
 
     public HostHarness(Func<Initialize, IConnector?>? connectorFactory = null, HostingOptions? options = null, TimeProvider? time = null,
-        Func<HostLaunch, CancellationToken, Task<int>>? host = null)
+        Func<HostLaunch, CancellationToken, Task<int>>? host = null, IHostLauncher? launcher = null)
     {
         Options = options ?? new HostingOptions { ReadyTimeout = TimeSpan.FromSeconds(10), ShutdownGrace = TimeSpan.FromSeconds(2) };
         Time = time ?? TimeProvider.System;
@@ -37,7 +37,7 @@ internal sealed class HostHarness : IAsyncDisposable
             : Path.Combine(Path.GetTempPath(), $"wp-iho-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6))}.sock"));
         _fakeHosts = host is not null;
         Launcher = new InProcessLauncher(host ?? RunHostSessionAsync);
-        Manager = new IsolatedHostManager(Options, Launcher, Endpoint, Time, Loggers);
+        Manager = new IsolatedHostManager(Options, launcher ?? Launcher, Endpoint, Time, Loggers);
         _server = new HostLinkServer(Manager, Endpoint, Loggers);
     }
 
@@ -63,9 +63,9 @@ internal sealed class HostHarness : IAsyncDisposable
     public Func<HostLaunch, HostOptions> HostOptionsOf { get; set; } = launch => new HostOptions { HostId = launch.HostId, Endpoint = launch.Endpoint, SessionToken = launch.Token };
 
     public static async Task<HostHarness> StartAsync(Func<Initialize, IConnector?>? connectorFactory = null, HostingOptions? options = null, TimeProvider? time = null,
-        Func<HostLaunch, CancellationToken, Task<int>>? host = null)
+        Func<HostLaunch, CancellationToken, Task<int>>? host = null, IHostLauncher? launcher = null)
     {
-        var harness = new HostHarness(connectorFactory, options, time, host);
+        var harness = new HostHarness(connectorFactory, options, time, host, launcher);
         await harness._server.StartAsync(CancellationToken.None);
         return harness;
     }
