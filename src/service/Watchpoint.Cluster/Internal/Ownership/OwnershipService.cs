@@ -1,0 +1,240 @@
+using Microsoft.Extensions.Logging;
+using Watchpoint.Cluster.Contracts;
+using Watchpoint.Cluster.Internal.Leases;
+using Watchpoint.Cluster.Internal.Membership;
+using Watchpoint.Kernel.Cluster;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Pipeline.Contracts;
+
+namespace Watchpoint.Cluster.Internal.Ownership;
+
+/// <summary>
+/// What this node owns (spec CLU §6): pipeline partitions on nodes with the <see cref="NodeRole.Pipeline"/> role,
+/// declared connections on nodes with the <see cref="NodeRole.Integration"/> role, and singletons acquired through the
+/// <see cref="ClusterLeaseGate"/>. A free partition or connection lease is acquired at once by its preferred node
+/// (<see cref="Rendezvous"/>), by any other eligible node after <see cref="ClusterSettings.TakeoverGrace"/>; nothing is
+/// acquired before <see cref="ClusterSettings.SettleDelay"/> after start (the members are known by then), without quorum
+/// or while the node is not <see cref="NodeState.Active"/>. Moving held leases (rebalance, drain) is T9.03.
+/// </summary>
+internal sealed class OwnershipService : IOwnership, IWorkOwnership
+{
+    private readonly LeaseRenewer _renewer;
+    private readonly ILeaseManager _leases;
+    private readonly MembershipService _membership;
+    private readonly ClusterSettings _settings;
+    private readonly TimeProvider _time;
+    private readonly ILogger _logger;
+    private readonly Lock _gate = new();
+    private readonly Dictionary<string, DateTimeOffset> _freeSince = new(StringComparer.Ordinal);
+    private readonly DateTimeOffset _startedAt;
+    private HashSet<ConnectionId> _connections = [];
+    private Action<WorkOwnershipChange>? _workChanged;
+
+    public OwnershipService(
+        LeaseRenewer renewer,
+        ILeaseManager leases,
+        MembershipService membership,
+        QuorumMonitor quorum,
+        ClusterSettings settings,
+        TimeProvider time,
+        ILogger logger)
+    {
+        _renewer = renewer;
+        _leases = leases;
+        _membership = membership;
+        _settings = settings;
+        _time = time;
+        _logger = logger;
+        _startedAt = time.GetUtcNow();
+        renewer.Lost += handle => Raise(handle.Key, gained: false, token: null);
+        quorum.Changed += hasQuorum =>
+        {
+            if (!hasQuorum)
+            {
+                // Isolated: every owned work stops now (spec CLU §4); the leases expire on their own.
+                renewer.DropAll();
+            }
+        };
+    }
+
+    public event Action<OwnershipChange>? Changed;
+
+    event Action<WorkOwnershipChange>? IWorkOwnership.Changed
+    {
+        add => _workChanged += value;
+        remove => _workChanged -= value;
+    }
+
+    public bool IsClustered => true;
+
+    public IReadOnlySet<int> OwnedPartitions =>
+        _renewer.Held.Where(h => h.IsHeld).Select(h => h.Key.TryGetPartition(out var p) ? p : -1).Where(p => p >= 0).ToHashSet();
+
+    public bool OwnsConnection(ConnectionId id) => _renewer.Find(LeaseKey.Connection(id)) is not null;
+
+    public bool IsSingletonOwner(string singleton) => _renewer.Find(LeaseKey.Singleton(singleton)) is not null;
+
+    public FencingToken? CurrentToken(LeaseKey key) => _renewer.Find(key)?.Token;
+
+    public bool OwnsPartition(int partition) => _renewer.Find(LeaseKey.Partition(partition)) is not null;
+
+    public ulong? PartitionFence(int partition) => _renewer.Find(LeaseKey.Partition(partition))?.Token.Value;
+
+    public ulong? ConnectionFence(ConnectionId connection)
+    {
+        var key = LeaseKey.Connection(connection);
+        return (_renewer.Find(key)?.Token ?? _leases.Find(key)?.Token)?.Value;
+    }
+
+    public void DeclareConnections(IReadOnlyCollection<ConnectionId> connections)
+    {
+        ArgumentNullException.ThrowIfNull(connections);
+        lock (_gate)
+        {
+            _connections = [.. connections];
+        }
+    }
+
+    public void ReportFencedOut(int partition)
+    {
+        if (_renewer.Find(LeaseKey.Partition(partition)) is { } handle)
+        {
+            ClusterLog.StaleToken(_logger, handle.Token.Value, handle.Key.Value);
+            handle.Drop();
+        }
+    }
+
+    /// <summary>Acquires the free leases this node should own and releases the connections no longer declared.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when the round is done.</returns>
+    public async Task ReconcileAsync(CancellationToken ct)
+    {
+        if (!_membership.HasQuorum || _membership.State != NodeState.Active || _time.GetUtcNow() - _startedAt < _settings.SettleDelay)
+        {
+            return;
+        }
+
+        var members = _membership.Members;
+        var pipeline = Eligible(members, NodeRole.Pipeline);
+        for (var p = 0; p < Partitioning.PartitionCount; p++)
+        {
+            await ConsiderAsync(LeaseKey.Partition(p), pipeline, ct).ConfigureAwait(false);
+        }
+
+        HashSet<ConnectionId> declared;
+        lock (_gate)
+        {
+            declared = _connections;
+        }
+
+        var integration = Eligible(members, NodeRole.Integration);
+        foreach (var connection in declared)
+        {
+            await ConsiderAsync(LeaseKey.Connection(connection), integration, ct).ConfigureAwait(false);
+        }
+
+        foreach (var handle in _renewer.Held.ToList())
+        {
+            if (handle.Key.TryGetConnection(out var connection) && !declared.Contains(connection))
+            {
+                await _renewer.ReleaseAsync(handle, ct).ConfigureAwait(false);
+                Raise(handle.Key, gained: false, token: null);
+            }
+        }
+    }
+
+    /// <summary>Reconciles every <see cref="ClusterSettings.RenewInterval"/> until cancelled.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when cancelled.</returns>
+    public async Task RunAsync(CancellationToken ct)
+    {
+        using var timer = new PeriodicTimer(_settings.RenewInterval, _time);
+        while (await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+        {
+            await ReconcileAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Releases every held lease (graceful stop), so that the other nodes take them without waiting for expiry.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when the releases were attempted.</returns>
+    public async Task ReleaseAllAsync(CancellationToken ct)
+    {
+        foreach (var handle in _renewer.Held.ToList())
+        {
+            await _renewer.ReleaseAsync(handle, ct).ConfigureAwait(false);
+            Raise(handle.Key, gained: false, token: null);
+        }
+    }
+
+    /// <summary>Raises a gain for a singleton acquired by the lease gate.</summary>
+    internal void SingletonGained(LeaseHandle handle) => Raise(handle.Key, gained: true, handle.Token);
+
+    private static List<NodeId> Eligible(IReadOnlyList<NodeInfo> members, NodeRole role) =>
+        [.. members.Where(m => m.CanWork(role)).Select(m => m.Id)];
+
+    private async Task ConsiderAsync(LeaseKey key, List<NodeId> candidates, CancellationToken ct)
+    {
+        if (_renewer.Find(key) is not null || !candidates.Contains(_membership.Self))
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        if (_leases.Find(key) is { } current && current.ExpiresAt >= now - _settings.MaxClockSkew)
+        {
+            lock (_gate)
+            {
+                _freeSince.Remove(key.Value);
+            }
+
+            return;
+        }
+
+        if (Rendezvous.Preferred(key.Value, candidates) != _membership.Self)
+        {
+            lock (_gate)
+            {
+                if (!_freeSince.TryGetValue(key.Value, out var since))
+                {
+                    _freeSince[key.Value] = now;
+                    return;
+                }
+
+                if (now - since < _settings.TakeoverGrace)
+                {
+                    return;
+                }
+            }
+        }
+
+        var acquired = await _renewer.AcquireAsync(key, ct).ConfigureAwait(false);
+        if (acquired.TryGetValue(out var handle, out _))
+        {
+            lock (_gate)
+            {
+                _freeSince.Remove(key.Value);
+            }
+
+            Raise(key, gained: true, handle.Token);
+        }
+    }
+
+    private void Raise(LeaseKey key, bool gained, FencingToken? token)
+    {
+        Changed?.Invoke(new OwnershipChange(key, gained, token));
+        if (_workChanged is not { } work)
+        {
+            return;
+        }
+
+        if (key.TryGetPartition(out var partition))
+        {
+            work(new WorkOwnershipChange(OwnedWork.OfPartition(partition), gained, token?.Value));
+        }
+        else if (key.TryGetConnection(out var connection))
+        {
+            work(new WorkOwnershipChange(OwnedWork.OfConnection(connection), gained, token?.Value));
+        }
+    }
+}
