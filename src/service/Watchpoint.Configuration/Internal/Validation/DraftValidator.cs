@@ -109,6 +109,12 @@ internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicencePr
             problems.AddRange(DocumentSchemaValidator.Validate(schema, content, entry.Ref));
         }
 
+        // Secrets an export left out ({ "$secretRequired": true }) must be given before publishing (CFG §10.1).
+        foreach (var path in ImportExport.JsonPointers.SecretPlaceholders(content))
+        {
+            problems.Add(Problem(ConfigurationErrors.SecretRequired, entry.Ref, path));
+        }
+
         foreach (var problem in await type.ValidateAsync(entry, view, ct).ConfigureAwait(false))
         {
             problems.Add(problem with { Object = problem.Object ?? entry.Ref });

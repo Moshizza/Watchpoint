@@ -6,6 +6,8 @@ using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal;
 using Watchpoint.Configuration.Internal.Drafts;
+using Watchpoint.Configuration.Internal.ImportExport;
+using Watchpoint.Configuration.Internal.Locks;
 using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Configuration.Internal.Storage;
 using Watchpoint.Configuration.Internal.Validation;
@@ -18,7 +20,8 @@ namespace Watchpoint.Configuration;
 public static class ConfigurationModule
 {
     /// <summary>
-    /// Adds the object type registry, the draft service and the quick edit. The host provides the ports: <see cref="IConfigurationAuthorizer"/>
+    /// Adds the object type registry, the draft service, the quick edit, soft locks (in memory until <see cref="AddConfigurationPublishing"/>)
+    /// and import/export. The host provides the ports: <see cref="IConfigurationAuthorizer"/>
     /// (RGT), <see cref="IApprovalPolicy"/> (settings), <see cref="IDraftRepository"/> (an in-memory one unless <see cref="AddConfigurationPublishing"/>
     /// stores drafts in <c>wp_config</c>), and optionally <see cref="ILicenceProjection"/> (LIC). Secrets of drafts go to <c>ISecretVault</c>.
     /// </summary>
@@ -36,7 +39,15 @@ public static class ConfigurationModule
         services.AddSingleton<IConfigObjectTypeRegistry>(sp => sp.GetRequiredService<ObjectTypeRegistry>());
         services.AddSingleton<DraftSecrets>();
         services.AddSingleton(sp => new DraftValidator(sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetService<ILicenceProjection>()));
+        services.TryAddSingleton<ISoftLockStore, InMemorySoftLockStore>();
+        services.AddSingleton<ILockService>(sp => new SoftLockService(
+            sp.GetRequiredService<ISoftLockStore>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(),
+            sp.GetRequiredService<ConfigurationSettings>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<ISoftLockNotifier>(),
+            sp.GetService<ILogger<SoftLockService>>()));
         services.AddSingleton<DraftService>();
+        services.AddSingleton<IImportExportService>(sp => new ImportExportService(
+            sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetService<ILogger<ImportExportService>>()));
         services.AddSingleton<IDraftService>(sp => sp.GetRequiredService<DraftService>());
         services.AddSingleton<IQuickEdit>(sp => new QuickEdit(
             sp.GetRequiredService<DraftService>(),
@@ -61,6 +72,7 @@ public static class ConfigurationModule
         ArgumentNullException.ThrowIfNull(services);
         services.AddModuleStorage<ConfigDbContext>(ConfigDbContext.ModuleName, p => p.Add<ConfigPostgresDbContext>("postgres"));
         services.Replace(ServiceDescriptor.Singleton<IDraftRepository, PostgresDraftRepository>());
+        services.Replace(ServiceDescriptor.Singleton<ISoftLockStore, PostgresSoftLockStore>());
         services.TryAddSingleton<IConfigurationAuthorizer, FallbackConfigurationAuthorizer>();
         services.TryAddSingleton<IPublishStore, PostgresPublishStore>();
         services.TryAddSingleton<IConfigPublishedSink, LogConfigPublishedSink>();

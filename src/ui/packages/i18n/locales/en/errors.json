@@ -193,11 +193,13 @@
     },
     "lock": {
       "held_by": "This object is being edited by {user}.",
-      "not_supported": "This kind of object cannot be locked."
+      "not_supported": "This kind of object cannot be locked.",
+      "not_found": "The lock on this object has ended (it expired, was released or was taken away). Take it again to keep editing."
     },
     "import": {
       "invalid_bundle": "The file is not a valid configuration bundle.",
-      "unmapped_reference": "The file refers to {type} {name}, which could not be matched."
+      "unmapped_reference": "The file refers to {type} {id}, which could not be matched.",
+      "invalid_table": "This file cannot be imported ({reason}). Export the list again and keep its second row of field keys."
     },
     "version": {
       "not_found": "Configuration version {version} was not found."
@@ -206,7 +208,8 @@
       "quota_exceeded": "Your licence allows {allowed} {unit}; these changes would use {projected}."
     },
     "secret": {
-      "invalid": "A secret value must be text."
+      "invalid": "A secret value must be text.",
+      "required": "A password or key was left out of the export. Enter it before publishing."
     },
     "fix": {
       "remove_field": "Remove the field {field}.",
@@ -514,6 +517,21 @@
     "outside_schedule": "You may not do this at this time.",
     "permission": {
       "unknown": "The permission {permission} does not exist."
+    }
+  },
+  "events": {
+    "query": {
+      "range_too_large": "The time range is too large: at most {maxDays} days per request."
+    },
+    "not_found": "Event {id} was not found.",
+    "note": {
+      "too_long": "The note is too long: at most {max} characters."
+    },
+    "export": {
+      "too_many_rows": "The export has too many rows: at most {max}."
+    },
+    "live": {
+      "resume_expired": "The event feed cannot resume: the log starts at sequence {firstAvailable}."
     }
   }
 }

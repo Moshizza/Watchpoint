@@ -1,4 +1,6 @@
+using System.Collections.Frozen;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Text;
 
 namespace Watchpoint.Configuration.Adapters;
 
@@ -12,21 +14,47 @@ public static class ModuleObjectTypes
     private const string Name = """{"type":"object","required":["default"],"properties":{"default":{"type":"string","minLength":1,"maxLength":200}}}""";
     private const string Uuid = """{"type":"string","format":"uuid"}""";
 
+    private static readonly TabularColumn _nameColumn = Column("/name/default", "Name", "Nom", "الاسم");
+
+    private static LocalizedName Header(string en, string fr, string ar) =>
+        new(en, new Dictionary<string, string> { ["en"] = en, ["fr"] = fr, ["ar"] = ar }.ToFrozenDictionary(StringComparer.Ordinal));
+
+    private static TabularColumn Column(string field, string en, string fr, string ar, TabularValueKind kind = TabularValueKind.Text) => new(field, Header(en, fr, ar), kind);
+
     private static string S(string schema) => schema.Replace("@NAME", Name, StringComparison.Ordinal).Replace("@UUID", Uuid, StringComparison.Ordinal);
 
     /// <summary>The registry types (REG): site, location, tag family, tag, server, device, link, custom field.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Registry { get; } =
     [
         new("registry.site", "Registry", "config.registry", S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"timeZone":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","maxLength":500}}}"""), []),
-        new("registry.location", "Registry", "config.registry", S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64}}}"""), [new("/parentId", "registry.location")]),
-        new("registry.tagFamily", "Registry", "config.registry", S("""{"type":"object","required":["key","name"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"exclusive":{"type":"boolean","default":false}}}"""), []),
-        new("registry.tag", "Registry", "config.registry", S("""{"type":"object","required":["key","name","familyId"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"familyId":@UUID,"color":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}}}"""), [new("/familyId", "registry.tagFamily")]),
+        new("registry.location", "Registry", "config.registry", S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64}}}"""), [new("/parentId", "registry.location")])
+        {
+            Tabular = true,
+            Mapping = new([_nameColumn, Column("/parentId", "Parent location", "Emplacement parent", "الموقع الأصل"), Column("/kind", "Kind", "Type", "النوع"),
+                Column("/timeZone", "Time zone", "Fuseau horaire", "المنطقة الزمنية")]),
+        },
+        new("registry.tagFamily", "Registry", "config.registry", S("""{"type":"object","required":["key","name"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"exclusive":{"type":"boolean","default":false}}}"""), []) { MatchKey = "/key" },
+        new("registry.tag", "Registry", "config.registry", S("""{"type":"object","required":["key","name","familyId"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"familyId":@UUID,"color":{"type":"string","pattern":"^#[0-9a-fA-F]{6}$"}}}"""), [new("/familyId", "registry.tagFamily")])
+        {
+            Tabular = true,
+            MatchKey = "/key",
+            Mapping = new([Column("/key", "Key", "Clé", "المفتاح"), _nameColumn, Column("/familyId", "Family", "Famille", "العائلة"), Column("/color", "Color", "Couleur", "اللون")]),
+        },
         new("registry.server", "Registry", "config.registry", S("""{"type":"object","required":["type","connectionId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"connectionId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true}}}"""),
             [new("/connectionId", "integrations.connection"), new("/locationId", "registry.location"), new("/tags", "registry.tag")]),
         new("registry.device", "Registry", "config.registry", S("""{"type":"object","required":["type","serverId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"serverId":@UUID,"parentId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true},"maintenance":{"type":"boolean","default":false}}}"""),
-            [new("/serverId", "registry.server"), new("/parentId", "registry.device"), new("/locationId", "registry.location"), new("/tags", "registry.tag")]) { Tabular = true },
+            [new("/serverId", "registry.server"), new("/parentId", "registry.device"), new("/locationId", "registry.location"), new("/tags", "registry.tag")])
+        {
+            Tabular = true,
+            Mapping = new([
+                _nameColumn, Column("/type", "Device type", "Type d'équipement", "نوع الجهاز"), Column("/serverId", "Server", "Serveur", "الخادم"),
+                Column("/locationId", "Location", "Emplacement", "الموقع"), Column("/parentId", "Parent device", "Équipement parent", "الجهاز الأصل"),
+                Column("/tags", "Tags", "Étiquettes", "الوسوم", TabularValueKind.List), Column("/enabled", "Enabled", "Activé", "مفعّل", TabularValueKind.Boolean),
+                Column("/maintenance", "Maintenance", "Maintenance", "الصيانة", TabularValueKind.Boolean),
+            ]),
+        },
         new("registry.link", "Registry", "config.registry", S("""{"type":"object","required":["from","to","kind"],"additionalProperties":false,"properties":{"from":@UUID,"to":@UUID,"kind":{"type":"string","enum":["cameraViews","memberOf","controls","powers","partOf"]}}}"""), [new("/from", "registry.device"), new("/to", "registry.device")]),
-        new("registry.customField", "Registry", "config.registry", S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","enum"]}}}"""), []),
+        new("registry.customField", "Registry", "config.registry", S("""{"type":"object","required":["key","name","target","valueType"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*$","maxLength":64},"name":@NAME,"target":{"type":"string","enum":["device","server","location"]},"valueType":{"type":"string","enum":["string","integer","decimal","boolean","enum"]}}}"""), []) { MatchKey = "/key" },
     ];
 
     /// <summary>The integration runtime types (IRT).</summary>
@@ -39,13 +67,19 @@ public static class ModuleObjectTypes
     public static IReadOnlyList<ObjectTypeDefinition> Scheduling { get; } =
     [
         new("scheduling.holidaySet", "Scheduling", "config.scheduling", S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"country":{"type":"string","pattern":"^[A-Z]{2}$"},"days":{"type":"array","items":{"type":"object","required":["date"],"properties":{"date":{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$"},"name":{"type":"string","maxLength":200}}}}}}"""), []),
-        new("scheduling.calendar", "Scheduling", "config.scheduling", S("""{"type":"object","required":["key","name"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"name":@NAME,"timeZone":{"type":"string","maxLength":64},"holidaySets":{"type":"array","items":@UUID},"weekly":{"type":"object"}}}"""), [new("/holidaySets", "scheduling.holidaySet")]),
+        new("scheduling.calendar", "Scheduling", "config.scheduling", S("""{"type":"object","required":["key","name"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"name":@NAME,"timeZone":{"type":"string","maxLength":64},"holidaySets":{"type":"array","items":@UUID},"weekly":{"type":"object"}}}"""), [new("/holidaySets", "scheduling.holidaySet")]) { MatchKey = "/key" },
     ];
 
     /// <summary>The identity types (IDN).</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Identity { get; } =
     [
-        new("identity.user", "Identity", "config.identity", """{"type":"object","required":["username","displayName"],"additionalProperties":false,"properties":{"username":{"type":"string","pattern":"^[a-z0-9._-]{3,64}$"},"displayName":{"type":"string","minLength":1,"maxLength":200},"email":{"type":"string","maxLength":320},"enabled":{"type":"boolean","default":true}}}""", []),
+        new("identity.user", "Identity", "config.identity", """{"type":"object","required":["username","displayName"],"additionalProperties":false,"properties":{"username":{"type":"string","pattern":"^[a-z0-9._-]{3,64}$"},"displayName":{"type":"string","minLength":1,"maxLength":200},"email":{"type":"string","maxLength":320},"enabled":{"type":"boolean","default":true}}}""", [])
+        {
+            Tabular = true,
+            MatchKey = "/username",
+            Mapping = new([Column("/username", "User name", "Nom d'utilisateur", "اسم المستخدم"), Column("/displayName", "Display name", "Nom affiché", "الاسم المعروض"),
+                Column("/email", "Email", "E-mail", "البريد الإلكتروني"), Column("/enabled", "Enabled", "Activé", "مفعّل", TabularValueKind.Boolean)]),
+        },
     ];
 
     /// <summary>The history types (HIS): per-device or per-type property history policy overrides.</summary>
