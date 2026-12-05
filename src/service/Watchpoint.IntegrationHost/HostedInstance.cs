@@ -16,7 +16,6 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
     private PackageContexts.Lease? _lease;
     private IConnector? _connector;
     private ConnectorScheduler? _scheduler;
-    private HostSink? _sink;
     private RequestGate? _gate;
     private SecretRedaction _redaction = new([]);
     private int _disposed;
@@ -38,7 +37,7 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
 
         Map.Reset(init.Devices.Select(d => d.ToModel()));
         _redaction = new SecretRedaction([.. init.SecretFields]);
-        var sink = _sink = new HostSink(Id, session.Observations);
+        var sink = new HostSink(Id, session.Observations);
         var scheduler = _scheduler = new ConnectorScheduler(sink, session.Time);
         _gate = new RequestGate(init.MaxConcurrency is > 0 and var max ? (int)max : 4);
         var health = new ConnectionHealthReporter((status, reason) =>
@@ -72,13 +71,6 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
             case Request.KindOneofCase.Stop:
                 await connector.StopAsync(ct).ConfigureAwait(false);
                 _scheduler?.Dispose();
-
-                // What the connector reported before it stopped reaches the node before the reply (no sink calls after StopAsync, INT L-rules).
-                if (_sink is { } sink)
-                {
-                    await sink.FlushAsync(ct).ConfigureAwait(false);
-                }
-
                 return Ok();
             case Request.KindOneofCase.Describe:
                 return new Reply { Inventory = (await connector.DescribeAsync(ct).ConfigureAwait(false)).ToProto() };

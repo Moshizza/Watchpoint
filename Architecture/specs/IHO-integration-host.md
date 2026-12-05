@@ -175,14 +175,16 @@ sub-µs part is dropped. Round-trip test IHO-U-005 over every `WpValue` kind.
 |---|---|---|
 | `initialize` (spec, settings, secret field ids, device map) | 30 s | Host loads the package (load contexts shared per package version) and calls `InitializeAsync`; reply carries the result and the feature set |
 | `start` | 30 s | |
-| `stop` | 20 s | INT gives 15 s; the host flushes the instance's observations before replying |
+| `stop` | 20 s | INT gives 15 s |
 | `dispose` | 20 s | Host disposes the instance and releases its load context |
 | `describe`, `discover` | 5 min | |
 | `test` | 45 s | IRT tests with a separate instance |
 | `execute`, `execute_batch` | command deadline + 5 s | At the deadline the node sends `Request{cancel=id}`; a deadline already past cancels at once |
 | `refresh`, `catch_up`, `diagnostics`, `run_diagnostic`, `lookup`, `get_time`, `set_time_us` | 60 s | |
 
-Replies are correlated by request id, in any order. A reply that does not come in time fails the call
+Replies are correlated by request id, in any order. The host sends a reply only once every observation reported
+before it is acknowledged, so what a call reported (a refresh, a stop, a command's effects) reaches the node
+before the call returns, as in-process. A reply that does not come in time fails the call
 (`iho.link.timeout`, `FailureCategory.Timeout`) and the host is asked to cancel the request. A cancelled
 request replies `iho.request.cancelled` (the caller sees `OperationCanceledException`); a connector exception
 replies `iho.connector.fault` with its masked text; a feature the connector lacks, `iho.feature.not_implemented`.

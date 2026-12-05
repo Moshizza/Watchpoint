@@ -301,6 +301,16 @@ internal sealed partial class HostSession : IAsyncDisposable
             _requests.TryRemove(request.Id, out _);
         }
 
+        // What the connector reported during the call reaches the node before the reply, as in-process (IHO §5.2).
+        try
+        {
+            await Observations.WaitAcknowledgedAsync(_closed.Token).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The link is closing: the reply is lost with it.
+        }
+
         reply.RequestId = request.Id;
         Send(new HostToNode { Reply = reply });
     }

@@ -64,27 +64,29 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
     /// <summary>Completes once everything enqueued so far is acknowledged; returns what the node's sink did with the instance's items since its last flush.</summary>
     public async ValueTask<SinkFlushResult> FlushAsync(string instance, CancellationToken ct)
     {
-        Task wait;
+        await WaitAcknowledgedAsync(ct).ConfigureAwait(false);
+        lock (_lock)
+        {
+            var (accepted, rejected, unknown) = _counts.Remove(instance, out var counts) ? counts : default;
+            return new SinkFlushResult(accepted, rejected, unknown);
+        }
+    }
+
+    /// <summary>Completes when every observation enqueued before the call is acknowledged by the node or was dropped.</summary>
+    /// <param name="ct">Stops waiting.</param>
+    public Task WaitAcknowledgedAsync(CancellationToken ct)
+    {
         lock (_lock)
         {
             ObjectDisposedException.ThrowIf(_closed, this);
             if (_inFlight is null && _queue.Count == 0)
             {
-                wait = Task.CompletedTask;
+                return Task.CompletedTask;
             }
-            else
-            {
-                var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                _waiters.Add((_enqueued, done));
-                wait = done.Task;
-            }
-        }
 
-        await wait.WaitAsync(ct).ConfigureAwait(false);
-        lock (_lock)
-        {
-            var (accepted, rejected, unknown) = _counts.Remove(instance, out var counts) ? counts : default;
-            return new SinkFlushResult(accepted, rejected, unknown);
+            var done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _waiters.Add((_enqueued, done));
+            return done.Task.WaitAsync(ct);
         }
     }
 
