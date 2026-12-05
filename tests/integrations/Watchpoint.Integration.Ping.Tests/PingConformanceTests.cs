@@ -160,18 +160,33 @@ public sealed class PingConformanceTests : ConnectorConformanceTests<PingConnect
 {
     protected override IVendorSimulator CreateSimulator() => new PingTargetSimulator();
 
+    /// <summary>Whether this host can send ICMP (unprivileged socket, raw socket or the ping utility); the ICMP target is left out where it cannot.</summary>
+    private static readonly Lazy<bool> _icmp = new(() =>
+    {
+        try
+        {
+            using var ping = new System.Net.NetworkInformation.Ping();
+            return ping.Send(IPAddress.Loopback, 1000).Status == System.Net.NetworkInformation.IPStatus.Success;
+        }
+        catch (Exception ex) when (ex is System.Net.NetworkInformation.PingException or PlatformNotSupportedException)
+        {
+            return false;
+        }
+    });
+
     protected override JsonElement CreateSettings(IVendorSimulator sim)
     {
         var port = ((PingTargetSimulator)sim).Port;
+        var icmp = _icmp.Value;
         return JsonSerializer.SerializeToElement(new
         {
             defaults = new { interval = "PT5S", timeout = "PT1S", samples = 1, downAfter = 1, upAfter = 1 },
-            targets = new object[]
+            targets = new object?[]
             {
-                new { id = "loopback", name = "Loopback", address = "127.0.0.1" },
-                new { id = "svc", name = "Service", kind = "tcp", address = "127.0.0.1", port, parent = "loopback" },
+                icmp ? new { id = "loopback", name = "Loopback", address = "127.0.0.1" } : null,
+                new { id = "svc", name = "Service", kind = "tcp", address = "127.0.0.1", port, parent = icmp ? "loopback" : null },
                 new { id = "web", name = "Web <&> \"quoted\" é ü 中", kind = "http", address = $"http://127.0.0.1:{port}/health", http = new { allowHttp = true, contentMatch = "healthy" } },
-            },
+            }.Where(t => t is not null),
         });
     }
 

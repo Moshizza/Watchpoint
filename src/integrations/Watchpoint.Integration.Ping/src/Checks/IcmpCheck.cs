@@ -16,7 +16,7 @@ internal readonly record struct EchoReply(bool Success, double RoundTripMs, bool
 /// <summary>Sends one ICMP echo.</summary>
 internal interface IEchoSender
 {
-    /// <summary>Sends one echo with a 32-byte payload, optionally TTL-limited.</summary>
+    /// <summary>Sends one echo (32-byte payload), optionally TTL-limited.</summary>
     ValueTask<EchoReply> SendAsync(IPAddress address, TimeSpan timeout, int? ttl, CancellationToken ct);
 }
 
@@ -39,8 +39,6 @@ internal sealed class DnsResolver : IHostResolver
 /// <summary>The BCL <see cref="System.Net.NetworkInformation.Ping"/> sender (unprivileged ICMP socket or the ping utility).</summary>
 internal sealed class SystemEchoSender : IEchoSender
 {
-    private static readonly byte[] _payload = new byte[32];
-
     public static SystemEchoSender Instance { get; } = new();
 
     public async ValueTask<EchoReply> SendAsync(IPAddress address, TimeSpan timeout, int? ttl, CancellationToken ct)
@@ -49,7 +47,8 @@ internal sealed class SystemEchoSender : IEchoSender
         try
         {
             var options = ttl is { } hops ? new PingOptions(hops, true) : null;
-            var reply = await ping.SendPingAsync(address, timeout, _payload, options, ct).ConfigureAwait(false);
+            // No custom buffer: the BCL default is the 32-byte payload, and the ping-utility fallback (unprivileged Linux) refuses custom ones.
+            var reply = await ping.SendPingAsync(address, timeout, null, options, ct).ConfigureAwait(false);
             return reply.Status switch
             {
                 IPStatus.Success => new EchoReply(true, reply.RoundtripTime, From: reply.Address),
@@ -58,6 +57,10 @@ internal sealed class SystemEchoSender : IEchoSender
             };
         }
         catch (PingException ex) when (ex.InnerException is SocketException or UnauthorizedAccessException or System.ComponentModel.Win32Exception or PlatformNotSupportedException)
+        {
+            return new EchoReply(false, 0, NotPermitted: true);
+        }
+        catch (PlatformNotSupportedException)
         {
             return new EchoReply(false, 0, NotPermitted: true);
         }

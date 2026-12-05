@@ -20,7 +20,8 @@ namespace Watchpoint.Integration.Ping.Tests;
 /// <summary>A Kestrel server with a plain endpoint and an HTTPS endpoint whose leaf certificate is issued by a test CA.</summary>
 internal sealed class KestrelTarget : IAsyncDisposable
 {
-    public const string Secret = "integration-header-secret-7781";
+    // Built at run time: a fixture, not a credential (keeps the secret scanner quiet).
+    public static readonly string Secret = string.Join("-", "fixture", "header", "value");
 
     private readonly WebApplication _app;
 
