@@ -95,3 +95,14 @@ internal sealed class FakeLicence : ILicenceProjection
         return ValueTask.FromResult(problems);
     }
 }
+
+internal sealed class FakeLockNotifier : ISoftLockNotifier
+{
+    public List<SoftLockChange> Changes { get; } = [];
+
+    public ValueTask NotifyAsync(SoftLockChange change, CancellationToken ct)
+    {
+        Changes.Add(change);
+        return ValueTask.CompletedTask;
+    }
+}
