@@ -574,15 +574,6 @@
           "Watchpoint.Integration.Abstractions": "[1.0.0, )"
         }
       },
-      "watchpoint.integrationhost": {
-        "type": "Project",
-        "dependencies": {
-          "Watchpoint.Integration.Abstractions": "[1.0.0, )",
-          "Watchpoint.Integration.Sdk": "[1.0.0, )",
-          "Watchpoint.Integrations.Loading": "[1.0.0, )",
-          "Watchpoint.Kernel": "[1.0.0, )"
-        }
-      },
       "watchpoint.integrations": {
         "type": "Project",
         "dependencies": {

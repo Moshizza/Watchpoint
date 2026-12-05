@@ -587,7 +587,6 @@
           "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Hosting": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",
-          "Watchpoint.IntegrationHost": "[1.0.0, )",
           "Watchpoint.Integrations": "[1.0.0, )",
           "Watchpoint.Integrations.Hosting": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
@@ -631,15 +630,6 @@
         "dependencies": {
           "Polly.Core": "[8.9.1, )",
           "Watchpoint.Integration.Abstractions": "[1.0.0, )"
-        }
-      },
-      "watchpoint.integrationhost": {
-        "type": "Project",
-        "dependencies": {
-          "Watchpoint.Integration.Abstractions": "[1.0.0, )",
-          "Watchpoint.Integration.Sdk": "[1.0.0, )",
-          "Watchpoint.Integrations.Loading": "[1.0.0, )",
-          "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
       "watchpoint.integrations": {
