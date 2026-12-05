@@ -241,6 +241,12 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "watchpoint.audit.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Kernel": "[1.0.0, )"
+        }
+      },
       "watchpoint.commands": {
         "type": "Project",
         "dependencies": {
@@ -261,6 +267,7 @@
           "ClosedXML": "[0.105.1, )",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
           "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Integrations": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Pipeline": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",

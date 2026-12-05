@@ -509,7 +509,7 @@
       "constraint_not_allowed": "The constraint {constraint} cannot be used with the permission {permission}.",
       "duplicate": "The permission {permission} is already granted here.",
       "invalid_scope": "The scope of the permission {permission} is not valid ({reason}).",
-      "group_target": "Permissions can only be granted to user groups.",
+      "group_target": "Permissions cannot be granted to user groups.",
       "invalid_document": "The permission grant cannot be read ({reason}).",
       "calendar_unknown": "The calendar {calendar} does not exist."
     },
@@ -520,6 +520,33 @@
     "outside_schedule": "You may not do this at this time.",
     "permission": {
       "unknown": "The permission {permission} does not exist."
+    },
+    "self_change_forbidden": "You cannot change your own rights.",
+    "escalation": {
+      "denied": "You cannot grant the permission {permission} ({reason})."
+    },
+    "copy": {
+      "too_many_targets": "A rights copy can change at most {max} users ({count} selected).",
+      "stale_preview": "The rights of {users} users changed since the preview: preview again.",
+      "preview_expired": "The preview has expired: preview again.",
+      "undo_conflict": "The rights of {users} users changed since this copy: it cannot be undone.",
+      "not_found": "Rights copy {id} was not found.",
+      "source_unknown": "User {id} was not found.",
+      "already_undone": "Rights copy {id} has already been undone.",
+      "actor_lacks_permission": "You cannot grant this permission yourself.",
+      "scope_not_translatable": "The scope refers to an object that does not exist.",
+      "target_administrator": "Administrators are not changed.",
+      "target_disabled": "Disabled users are not changed.",
+      "target_is_source": "The source user is not changed.",
+      "target_unknown": "This user does not exist.",
+      "warning": {
+        "sensitive_gained": "{count} users gain the sensitive permission {permission}.",
+        "configuration_gained": "{count} users gain configuration permissions.",
+        "constraints_relaxed": "The constraint {constraint} of {permission} is relaxed for {count} users.",
+        "no_change": "{count} users are not changed.",
+        "untranslated": "No mapping for {kind} {id}: it is kept as is.",
+        "location_kind_changed": "A location is mapped to a location of another kind ({from} → {to})."
+      }
     }
   },
   "events": {

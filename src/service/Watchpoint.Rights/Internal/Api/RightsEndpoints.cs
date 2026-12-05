@@ -8,6 +8,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Rights.Internal.Escalation;
 using Watchpoint.Rights.Internal.Evaluation;
 
 namespace Watchpoint.Rights;
@@ -42,7 +43,7 @@ public static class RightsEndpoints
             .RequireAuthentication().WithName("Rights_GetGrants").WithSummary("Grants of a user (config.rights.view or self)");
 
         api.MapPut("/users/{id:guid}/grants", async (Guid id, GrantsDocument body, [FromServices] IGrantStore store, [FromServices] IPermissionCatalogue c,
-            [FromServices] IUserGroupService groups, [FromServices] TimeProvider time, HttpContext http) =>
+            [FromServices] IUserGroupService groups, [FromServices] TimeProvider time, [FromServices] EscalationGuard guard, HttpContext http) =>
         {
             if (groups.Get(UserGroupId.From(id)).IsSuccess)
             {
@@ -50,12 +51,19 @@ public static class RightsEndpoints
             }
 
             var user = UserId.From(id);
-            var now = time.GetUtcNow();
-            var grants = body.Grants.Select(g => g.ToGrant(user) with { CreatedAt = g.CreatedAt ?? now, CreatedBy = g.CreatedBy is { } cb ? UserId.From(cb) : http.CurrentUser().UserId }).ToList();
+            var actor = http.CurrentUser().UserId;
+            var before = store.GetGrants(user);
+            var grants = RightsConfigApplier.Stamp(before, [.. body.Grants.Select(g => g.ToGrant(user))], actor, time.GetUtcNow());
             var errors = new GrantValidator(new Internal.Catalogue.PermissionCatalogueAccess(c)).Validate(grants);
             if (errors.Count > 0)
             {
                 return HttpResults.Problem(errors[0]);
+            }
+
+            var allowed = guard.CanChange(actor, user, before, grants);
+            if (!allowed.IsSuccess)
+            {
+                return HttpResults.Problem(allowed.Error);
             }
 
             await store.ReplaceAsync(user, grants, http.RequestAborted).ConfigureAwait(false);
@@ -105,6 +113,7 @@ public static class RightsEndpoints
             HttpResults.From(await g.BulkAsync(UserGroupId.From(id), body.Action, body.ValidUntil, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
                 failed => ApiResults.Ok(new { failed = failed.Select(u => u.Value) })))
             .RequireAuthentication().WithName("UserGroups_Bulk");
+        Internal.Api.RightsCopyEndpoints.Map(api);
         return endpoints;
     }
 

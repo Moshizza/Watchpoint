@@ -509,7 +509,7 @@
       "constraint_not_allowed": "لا يمكن استخدام القيد {constraint} مع الصلاحية {permission}.",
       "duplicate": "الصلاحية {permission} ممنوحة هنا بالفعل.",
       "invalid_scope": "نطاق الصلاحية {permission} غير صالح ({reason}).",
-      "group_target": "لا يمكن منح الصلاحيات إلا لمجموعات المستخدمين.",
+      "group_target": "لا يمكن منح الصلاحيات لمجموعات المستخدمين.",
       "invalid_document": "تعذرت قراءة منح الصلاحية ({reason}).",
       "calendar_unknown": "التقويم {calendar} غير موجود."
     },
@@ -520,6 +520,33 @@
     "outside_schedule": "لا يمكنك القيام بذلك في هذا الوقت.",
     "permission": {
       "unknown": "الصلاحية {permission} غير موجودة."
+    },
+    "self_change_forbidden": "لا يمكنك تغيير صلاحياتك الخاصة.",
+    "escalation": {
+      "denied": "لا يمكنك منح الصلاحية {permission} ({reason})."
+    },
+    "copy": {
+      "too_many_targets": "يمكن لنسخ الصلاحيات تغيير {max} مستخدم على الأكثر (تم اختيار {count}).",
+      "stale_preview": "تغيرت صلاحيات {users} مستخدمين منذ المعاينة: أعد المعاينة.",
+      "preview_expired": "انتهت صلاحية المعاينة: أعد المعاينة.",
+      "undo_conflict": "تغيرت صلاحيات {users} مستخدمين منذ هذا النسخ: لا يمكن التراجع عنه.",
+      "not_found": "تعذر العثور على نسخ الصلاحيات {id}.",
+      "source_unknown": "تعذر العثور على المستخدم {id}.",
+      "already_undone": "تم التراجع عن نسخ الصلاحيات {id} بالفعل.",
+      "actor_lacks_permission": "لا يمكنك منح هذه الصلاحية بنفسك.",
+      "scope_not_translatable": "يشير النطاق إلى عنصر غير موجود.",
+      "target_administrator": "لا يتم تغيير المسؤولين.",
+      "target_disabled": "لا يتم تغيير المستخدمين المعطلين.",
+      "target_is_source": "لا يتم تغيير المستخدم المصدر.",
+      "target_unknown": "هذا المستخدم غير موجود.",
+      "warning": {
+        "sensitive_gained": "يحصل {count} مستخدمين على الصلاحية الحساسة {permission}.",
+        "configuration_gained": "يحصل {count} مستخدمين على صلاحيات الإعداد.",
+        "constraints_relaxed": "تم تخفيف القيد {constraint} للصلاحية {permission} لدى {count} مستخدمين.",
+        "no_change": "لن يتم تغيير {count} مستخدمين.",
+        "untranslated": "لا يوجد تطابق لـ {kind} {id}: يُحتفظ به كما هو.",
+        "location_kind_changed": "تم ربط موقع بموقع من نوع آخر ({from} ← {to})."
+      }
     }
   },
   "events": {
