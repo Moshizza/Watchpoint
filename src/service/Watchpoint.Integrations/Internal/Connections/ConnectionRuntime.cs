@@ -91,6 +91,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _describedOnce;
     private DateTimeOffset _lastDescribe;
     private bool _flooding;
+    private bool _rootsUnavailable;
 
     // Read from any thread.
     private ConnectionStatus _status;
@@ -618,6 +619,23 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     _backoffAttempt = 0;
                     Interlocked.Exchange(ref _lastConnectedTicks, _time.GetUtcNow().UtcTicks);
                     Transition(next, _flooding ? _reason : message);
+
+                    // Symmetric to MarkRootServersUnknownAsync (ConnectionStateRecorder, on Faulted/Stopping/Disabled,
+                    // which sets _rootsUnavailable above): without this, a connector that never reports its own
+                    // per-server health (e.g. the simulator) would leave every root server's last recorded
+                    // connectivity at Unknown forever once a connection has been down once, so
+                    // IsServerChainUnavailable (STA §6.1) would never reclassify its devices as available again.
+                    // Gated on _rootsUnavailable (not just "any connect") so the very first connect of a connection
+                    // that was never marked unavailable does not report a redundant health observation.
+                    if (_rootsUnavailable)
+                    {
+                        _rootsUnavailable = false;
+                        var id = _connection.Id;
+                        var connectivity = status == ConnectorStatus.Connected ? Connectivity.Online : Connectivity.Degraded;
+                        _records.Post(() => _services.Recorder.ReportRootHealthAsync(id, native => services.Sink.LastServerConnectivity(native) ?? connectivity, [],
+                            status == ConnectorStatus.Connected ? "irt.connection.connected" : "irt.connection.degraded"));
+                    }
+
                     services.Scheduler.SetConnected(true);
                     Volatile.Write(ref _running, instance);
                     if (firstConnect)
@@ -749,6 +767,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         var previous = _state;
         _state = next;
         _reason = reason;
+        if (next is ConnectionState.Faulted or ConnectionState.Stopping or ConnectionState.Disabled)
+        {
+            _rootsUnavailable = true;
+        }
         var status = new ConnectionStatus(_connection.Id, next, reason, _time.GetUtcNow(), Volatile.Read(ref _restartCount),
             LastConnected, ConnectionCounters.Zero);
         Volatile.Write(ref _status, status);
