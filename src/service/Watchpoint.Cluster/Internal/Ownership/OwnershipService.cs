@@ -181,7 +181,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         }
 
         var now = _time.GetUtcNow();
-        if (_leases.Find(key) is { } current && current.ExpiresAt >= now - _settings.MaxClockSkew)
+        // A lease of this node that is not held any more (dropped at isolation, before a restart) is taken over at once.
+        if (_leases.Find(key) is { } current && current.Owner != _membership.Self && current.ExpiresAt >= now - _settings.MaxClockSkew)
         {
             lock (_gate)
             {
