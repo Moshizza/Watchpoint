@@ -100,7 +100,7 @@ public interface ILeaseManager
     ValueTask<Result<Lease>> TryAcquireAsync(LeaseKey key, TimeSpan ttl, CancellationToken ct);   // CAS create or take-over if expired
     ValueTask<Result<Lease>> RenewAsync(Lease lease, CancellationToken ct);                       // CAS update on revision
     ValueTask ReleaseAsync(Lease lease, CancellationToken ct);
-    Lease? Get(LeaseKey key);                                                                       // watched cache
+    Lease? Find(LeaseKey key);                                                                      // watched cache
     IAsyncEnumerable<LeaseChange> WatchAsync(string prefix, CancellationToken ct);
 }
 ```
