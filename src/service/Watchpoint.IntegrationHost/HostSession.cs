@@ -47,6 +47,9 @@ internal sealed partial class HostSession : IAsyncDisposable
 
     public PackageContexts Packages { get; } = new();
 
+    /// <summary>Gets a factory that replaces package loading (tests run connectors of the test process through the full link).</summary>
+    public Func<Initialize, Integration.Abstractions.IConnector?>? ConnectorFactory { get; init; }
+
     /// <summary>Gets the instances currently loaded (tests).</summary>
     public int InstanceCount => _instances.Count;
 
