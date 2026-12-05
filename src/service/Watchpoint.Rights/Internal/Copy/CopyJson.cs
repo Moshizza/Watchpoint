@@ -26,12 +26,13 @@ internal static class CopyJson
             new CopyExclusions(d.SkipAdministrators, d.SkipDisabled, d.KeepManualGrantsFor?.Select(PermissionCode.FromTrusted).ToList()), d.Reason);
     }
 
-    public static string Applied(StoredOperation s) => JsonSerializer.Serialize(new AppliedDto([.. s.Operation.Applied.Select(Target)], [.. s.Given]), CopyJsonContext.Default.AppliedDto);
+    public static string Applied(StoredOperation s) => JsonSerializer.Serialize(new AppliedDto([.. s.Operation.Applied.Select(Target)], [.. s.Given],
+        s.Operation.FieldFailures is { Count: > 0 } f ? [.. f] : null), CopyJsonContext.Default.AppliedDto);
 
-    public static (IReadOnlyList<TargetPreview> Applied, IReadOnlyList<string> Given) Applied(string json)
+    public static (IReadOnlyList<TargetPreview> Applied, IReadOnlyList<string> Given, IReadOnlyList<FieldWriteFailure>? FieldFailures) Applied(string json)
     {
         var d = JsonSerializer.Deserialize(json, CopyJsonContext.Default.AppliedDto)!;
-        return ([.. d.Targets.Select(Target)], d.Given);
+        return ([.. d.Targets.Select(Target)], d.Given, d.FieldFailures);
     }
 
     private static TargetDto Target(TargetPreview t) => new(t.User.Value, t.DisplayName, t.Status.ToString(), t.SkipReason,
@@ -52,7 +53,7 @@ internal sealed record RequestDto(Guid Source, List<Guid> TargetUsers, List<Guid
 
 internal sealed record MappingDto(string Kind, Guid From, Guid To);
 
-internal sealed record AppliedDto(List<TargetDto> Targets, List<string> Given);
+internal sealed record AppliedDto(List<TargetDto> Targets, List<string> Given, List<FieldWriteFailure>? FieldFailures = null);
 
 internal sealed record TargetDto(Guid User, string DisplayName, string Status, string? SkipReason, List<GrantDiffDto> Grants, List<FieldDiff> Fields, List<SkippedDto> Skipped);
 

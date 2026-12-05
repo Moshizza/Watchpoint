@@ -141,10 +141,11 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
                 return error;
             }
 
-            await WriteFieldsAsync(record, actor, ct).ConfigureAwait(false);
+            var failures = await WriteFieldsAsync(record, actor, ct).ConfigureAwait(false);
             _previews.TryRemove(previewId, out _);
             var request = record.Preview.Request with { Reason = comment };
-            var op = new CopyOperation(record.OperationId, request, actor, _time.GetUtcNow(), outcome.Version, record.Preview.Targets, null, null, outcome.Draft);
+            var op = new CopyOperation(record.OperationId, request, actor, _time.GetUtcNow(), outcome.Version, record.Preview.Targets, null, null, outcome.Draft,
+                failures.Count > 0 ? failures : null);
             await StoreAsync(new StoredOperation(op, record.Given), ct).ConfigureAwait(false);
             var changedTargets = op.Applied.Count(t => t.HasChanges);
             RightsLog.CopyApplied(_logger, op.Id, actor.Value, changedTargets, record.Preview.TotalAdded, record.Preview.TotalRemoved, record.Preview.TotalChanged);
@@ -447,17 +448,29 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
         };
     }
 
-    private async Task WriteFieldsAsync(PreviewRecord record, UserId actor, CancellationToken ct)
+    /// <summary>
+    /// Writes the user fields and group memberships of an applied copy (outside the configuration version until T3.02b2). Each
+    /// write is retried once on a version conflict, from a fresh read; what still fails is logged (2812) and returned.
+    /// </summary>
+    private async Task<List<FieldWriteFailure>> WriteFieldsAsync(PreviewRecord record, UserId actor, CancellationToken ct)
     {
+        var failures = new List<FieldWriteFailure>();
         foreach (var (user, plan) in record.Plans.Where(p => p.Value.Update is not null))
         {
-            if (_users.Find(user) is { } current)
+            Result result = CommonErrors.NotFound("user", user.Value.ToString("D"));
+            for (var attempt = 0; attempt < 2 && _users.Find(user) is { } current; attempt++)
             {
-                var r = await _users.UpdateAsync(user, plan.Update!, current.Version, actor, ct).ConfigureAwait(false);
-                if (!r.IsSuccess)
+                result = await _users.UpdateAsync(user, plan.Update!, current.Version, actor, ct).ConfigureAwait(false);
+                if (result.IsSuccess || !IsVersionConflict(result.Error))
                 {
-                    RightsLog.CopyFieldsFailed(_logger, record.OperationId, user.Value, r.Error.Code.Value);
+                    break;
                 }
+            }
+
+            if (!result.IsSuccess)
+            {
+                RightsLog.CopyFieldsFailed(_logger, record.OperationId, user.Value, result.Error.Code.Value);
+                failures.Add(new FieldWriteFailure("user", user.Value, result.Error.Code.Value));
             }
         }
 
@@ -465,21 +478,31 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
         var leaves = record.Plans.SelectMany(p => p.Value.LeaveGroups.Select(g => (Group: g, User: p.Key, Join: false)));
         foreach (var changes in joins.Concat(leaves).GroupBy(c => c.Group))
         {
-            if (!_groups.Get(changes.Key).TryGetValue(out var group, out _))
+            Result result = RightsErrors.GroupNotFound(changes.Key);
+            for (var attempt = 0; attempt < 2 && _groups.Get(changes.Key).TryGetValue(out var group, out _); attempt++)
             {
-                continue;
+                var members = group.Members.ToList();
+                members.RemoveAll(m => changes.Any(c => !c.Join && c.User == m));
+                members.AddRange(changes.Where(c => c.Join && !members.Contains(c.User)).Select(c => c.User));
+                var updated = await _groups.UpdateAsync(group.Id, new UserGroupUpdate(Members: members), group.Version, actor, ct).ConfigureAwait(false);
+                result = updated.IsSuccess ? Result.Success() : updated.Error;
+                if (result.IsSuccess || !IsVersionConflict(result.Error))
+                {
+                    break;
+                }
             }
 
-            var members = group.Members.ToList();
-            members.RemoveAll(m => changes.Any(c => !c.Join && c.User == m));
-            members.AddRange(changes.Where(c => c.Join && !members.Contains(c.User)).Select(c => c.User));
-            var r = await _groups.UpdateAsync(group.Id, new UserGroupUpdate(Members: members), group.Version, actor, ct).ConfigureAwait(false);
-            if (!r.IsSuccess)
+            if (!result.IsSuccess)
             {
-                RightsLog.CopyFieldsFailed(_logger, record.OperationId, group.Id.Value, r.Error.Code.Value);
+                RightsLog.CopyFieldsFailed(_logger, record.OperationId, changes.Key.Value, result.Error.Code.Value);
+                failures.Add(new FieldWriteFailure("group", changes.Key.Value, result.Error.Code.Value));
             }
         }
+
+        return failures;
     }
+
+    private static bool IsVersionConflict(Error error) => error.Code == CommonErrorCodes.VersionConflict;
 
     private async Task StoreAsync(StoredOperation stored, CancellationToken ct)
     {
@@ -505,6 +528,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
             ["added"] = op.Applied.Sum(t => t.Grants.Count(g => g.Kind == DiffKind.Added)),
             ["removed"] = op.Applied.Sum(t => t.Grants.Count(g => g.Kind == DiffKind.Removed)),
             ["changed"] = op.Applied.Sum(t => t.Grants.Count(g => g.Kind == DiffKind.Changed)),
+            ["fieldFailures"] = op.FieldFailures?.Count ?? 0,
         });
         await _audit.WriteAsync(new AuditRecord(new AuditAction(action), AuditOutcome.Success, AuditActor.User(op.Actor.Value, display), objects, reason, details,
             AuditSeverity.Sensitive, op.Id, op.At), ct).ConfigureAwait(false);

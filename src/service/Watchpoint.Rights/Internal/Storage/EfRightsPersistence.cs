@@ -78,9 +78,9 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
         var rows = await db.CopyOperations.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
         return [.. rows.Select(r =>
         {
-            var (applied, given) = CopyJson.Applied(r.Applied);
+            var (applied, given, failures) = CopyJson.Applied(r.Applied);
             return new StoredOperation(new Contracts.RightsCopy.CopyOperation(r.Id, CopyJson.Request(r.Request), UserId.From(r.Actor), r.At, r.ConfigVersion, applied,
-                r.UndoneBy, r.UndoOf, r.AwaitingDraft is { } d ? DraftId.From(d) : null), given);
+                r.UndoneBy, r.UndoOf, r.AwaitingDraft is { } d ? DraftId.From(d) : null, failures), given);
         })];
     }
 

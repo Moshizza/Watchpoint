@@ -79,5 +79,15 @@ public sealed record CopyPreview(Guid PreviewId, CopyRequest Request, IReadOnlyL
 /// <param name="UndoneBy">The operation that undid it.</param>
 /// <param name="UndoOf">The operation this one undoes.</param>
 /// <param name="AwaitingDraft">The draft waiting for approval when the grants' type needs approval (<paramref name="ConfigVersion"/> is then 0).</param>
+/// <param name="FieldFailures">
+/// The user fields and group memberships that could not be written (after one retry on a version conflict); the grants are
+/// published all the same. <see langword="null"/> or empty when every write succeeded.
+/// </param>
 public sealed record CopyOperation(Guid Id, CopyRequest Request, UserId Actor, DateTimeOffset At, long ConfigVersion, IReadOnlyList<TargetPreview> Applied,
-    Guid? UndoneBy, Guid? UndoOf, DraftId? AwaitingDraft = null);
+    Guid? UndoneBy, Guid? UndoOf, DraftId? AwaitingDraft = null, IReadOnlyList<FieldWriteFailure>? FieldFailures = null);
+
+/// <summary>A user-field or group-membership write of a copy that failed (spec RGT §8.1 step 7).</summary>
+/// <param name="Kind">What was written: <c>user</c> (client access, workstations, session policy, language, MFA) or <c>group</c> (memberships).</param>
+/// <param name="Id">The user or group id.</param>
+/// <param name="Code">The error code of the failed write.</param>
+public sealed record FieldWriteFailure(string Kind, Guid Id, string Code);

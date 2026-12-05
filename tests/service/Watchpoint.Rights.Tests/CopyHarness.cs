@@ -119,6 +119,9 @@ internal sealed class FakeCopyDirectory(FakeUsers users) : ICopyDirectory
 
     public List<(UserId User, UserUpdate Update)> Updates { get; } = [];
 
+    /// <summary>Gets the errors the next updates fail with, in order (then they succeed).</summary>
+    public Queue<Error> Failures { get; } = new();
+
     public void Set(CopyUser user)
     {
         _users[user.Id] = user;
@@ -130,6 +133,11 @@ internal sealed class FakeCopyDirectory(FakeUsers users) : ICopyDirectory
     public Task<Result> UpdateAsync(UserId id, UserUpdate update, long expectedVersion, UserId actor, CancellationToken ct)
     {
         var u = _users[id];
+        if (Failures.TryDequeue(out var failure))
+        {
+            return Task.FromResult<Result>(failure);
+        }
+
         if (u.Version != expectedVersion)
         {
             return Task.FromResult<Result>(CommonErrors.VersionConflict(expectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), u.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)));

@@ -245,7 +245,9 @@ public sealed record TargetPreview(UserId User, string DisplayName, TargetStatus
 public sealed record GrantDiff(DiffKind Kind /* Added | Removed | Changed */, RightGrant? Before, RightGrant? After);
 public sealed record SkippedGrant(RightGrant Grant, string ReasonCode /* rights.copy.actor_lacks_permission, rights.copy.scope_not_translatable */);
 public sealed record CopyOperation(Guid Id, CopyRequest Request, UserId Actor, DateTimeOffset At, long ConfigVersion /* 0 while awaiting approval */,
-    IReadOnlyList<TargetPreview> Applied, Guid? UndoneBy, Guid? UndoOf, DraftId? AwaitingDraft = null /* CFG draft waiting for approval */);
+    IReadOnlyList<TargetPreview> Applied, Guid? UndoneBy, Guid? UndoOf, DraftId? AwaitingDraft = null /* CFG draft waiting for approval */,
+    IReadOnlyList<FieldWriteFailure>? FieldFailures = null /* §8.1 step 7 */);
+public sealed record FieldWriteFailure(string Kind /* user | group */, Guid Id, string Code);
 
 // Used by IDN directory sync (group → template mapping): merges the template's grants into the user, source DirectoryMapping,
 // written to the grant store directly (system change, no CFG version). Returns the number of grants added.
@@ -296,8 +298,11 @@ Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_s
    IDN `IUserDirectory.UpdateAsync`; group memberships via `IUserGroupService`) are written
    directly after the version is published, **outside the configuration version, until T3.02b2**
    adds `identity.user` / `rights.userGroup` object types: undo and the published-version audit
-   trail do **not** cover these fields yet (the operation's `Fields` diff records them; a failed
-   write logs 2812 and does not fail the copy).
+   trail do **not** cover these fields yet (the operation's `Fields` diff records them). Each write
+   is retried once on a version conflict, from a fresh read; a write that still fails logs 2812 and
+   is returned in `CopyOperation.FieldFailures` (`FieldWriteFailure(Kind user|group, Id, Code)`,
+   stored with the operation, `fieldFailures` in the API and the audit details): the copy is not
+   failed, since its grant version is already published, so the caller must check it.
 8. **Undo**: the grant part only. Reads the operation's configuration version; for each target, if
    its current grants differ (by `GrantIdentity`) from what the version applied →
    `rights.copy.undo_conflict` (args `users`); otherwise a reverse quick edit restores each target's

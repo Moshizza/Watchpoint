@@ -4,6 +4,7 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
@@ -163,6 +164,27 @@ public sealed class RightsCopyTests : IDisposable
 
         _h.GrantsOf(u).Count.ShouldBe(2);
         _h.GrantsOf(u).ShouldNotContain(g => g.Permission.Value == "operate.devices.view" && g.Scope.Everything);
+    }
+
+    [Fact]
+    public async Task RGT_U_059_Field_writes_are_retried_once_on_a_version_conflict_and_failures_are_returned()
+    {
+        var t = _h.Template("template", "operate.devices.view");
+        _h.Directory.Set(_h.Directory.Find(t)! with { Language = "fr" });
+        var u = _h.NewUser("u");
+        var v = _h.NewUser("v");
+
+        _h.Directory.Failures.Enqueue(CommonErrors.VersionConflict("1", "2"));
+        var retried = await _h.CopyAsync(CopyHarness.Request(t, [u], what: CopyWhat.Grants | CopyWhat.Language));
+        retried.FieldFailures.ShouldBeNull();
+        _h.Directory.Find(u)!.Language.ShouldBe("fr");
+
+        _h.Directory.Failures.Enqueue(CommonErrors.Forbidden(PermissionCode.FromTrusted("config.users.edit")));
+        var failed = await _h.CopyAsync(CopyHarness.Request(t, [v], what: CopyWhat.Grants | CopyWhat.Language));
+        failed.FieldFailures.ShouldBe([new FieldWriteFailure("user", v.Value, "common.forbidden")]);
+        _h.Directory.Find(v)!.Language.ShouldBe("en");
+        _h.GrantsOf(v).Single().Permission.Value.ShouldBe("operate.devices.view"); // the grants are published all the same
+        CopyJson.Applied(CopyJson.Applied(_h.Copy.FindOperation(failed.Id)!)).FieldFailures.ShouldBe(failed.FieldFailures); // as stored in copy_operations.applied
     }
 
     [Fact]

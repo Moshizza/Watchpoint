@@ -103,10 +103,10 @@ internal static class RightsCopyEndpoints
     }
 
     private sealed record OperationDto(Guid Id, Guid Source, Guid Actor, DateTimeOffset At, long ConfigVersion, string Mode, string? Reason, IReadOnlyList<TargetDto> Applied,
-        Guid? UndoneBy, Guid? UndoOf, Guid? AwaitingDraft)
+        Guid? UndoneBy, Guid? UndoOf, Guid? AwaitingDraft, IReadOnlyList<FieldWriteFailure> FieldFailures)
     {
         public static OperationDto Of(CopyOperation o) => new(o.Id, o.Request.Source.Value, o.Actor.Value, o.At, o.ConfigVersion, o.Request.Mode.ToString(), o.Request.Reason,
-            [.. o.Applied.Select(TargetDto.Of)], o.UndoneBy, o.UndoOf, o.AwaitingDraft?.Value);
+            [.. o.Applied.Select(TargetDto.Of)], o.UndoneBy, o.UndoOf, o.AwaitingDraft?.Value, o.FieldFailures ?? []);
     }
 
     private sealed record PermissionComparisonDto(string Permission, string Kind, IReadOnlyList<GrantDto> A, IReadOnlyList<GrantDto> B);
