@@ -1,3 +1,5 @@
+using System.Text;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Http.Connections;
 using Shouldly;
@@ -175,12 +177,18 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
             catch (Watchpoint.Testing.TestAssertionException ex)
             {
                 // Diagnostic only (temporary): the last round found the device layer did move (serverUnavailable,
-                // overall both correct); find out whether that ever reached this client at all.
+                // overall both correct) but the client never saw a delta; this round adds the REST-visible aggregate
+                // (the same IAggregateReader AggregatesTopic reads, but polled directly, bypassing the live/SignalR
+                // delivery path entirely) to tell a storage/counter problem apart from a delivery-path one.
                 var door = JsonNode.Parse(await admin.GetStringAsync("api/v1/devices?type=ac.door&limit=1", Ct))!["items"]![0]!["id"]!.GetValue<string>();
                 var doorState = await admin.GetStringAsync($"api/v1/devices/{door}/state", Ct);
                 var connectionState = await admin.GetStringAsync($"api/v1/connections/{connection}", Ct);
+                var restAggregate = await admin.PostAsync("api/v1/aggregates",
+                    new StringContent($$"""{"scopes":[{"kind":"location","id":"{{root}}"}]}""", Encoding.UTF8, "application/json"), Ct);
+                var restAggregateBody = await restAggregate.Content.ReadAsStringAsync(Ct);
                 throw new Watchpoint.Testing.TestAssertionException(
                     $"{ex.Message} Client: deltas={client.Deltas<AggregateItem>("agg").Count} resyncs={client.Resyncs.Count} closings={client.Closings.Count} closed={client.Closed.IsCompleted}. "
+                    + $"REST aggregate now: {restAggregateBody} (snapshot was Total={snapshot.Total} ByState={JsonSerializer.Serialize(snapshot.ByState)}). "
                     + $"Connection: {connectionState} Door {door}: {doorState}");
             }
 
