@@ -1,0 +1,34 @@
+using Microsoft.Extensions.Logging;
+
+namespace Watchpoint.Integrations.Hosting;
+
+/// <summary>Log events of integration hosts (IHO §13, event ids 1950–1999).</summary>
+internal static partial class HostingLog
+{
+    [LoggerMessage(1950, LogLevel.Information, "Host {HostId} ({Kind}) ready, version {Version}, pid {Pid}")]
+    public static partial void HostReady(ILogger logger, string hostId, string kind, string version, int pid);
+
+    [LoggerMessage(1951, LogLevel.Warning, "Host {HostId} exited with code {ExitCode} ({Reason}); restart in {Delay}")]
+    public static partial void HostExited(ILogger logger, string hostId, int exitCode, string reason, string delay);
+
+    [LoggerMessage(1956, LogLevel.Information, "Host {HostId} session {SessionId} ended")]
+    public static partial void SessionEnded(ILogger logger, string hostId, string sessionId);
+
+    [LoggerMessage(1957, LogLevel.Warning, "Host session refused for host {HostId}: {Code}")]
+    public static partial void SessionRefused(ILogger logger, string hostId, string code);
+
+    [LoggerMessage(1958, LogLevel.Warning, "Connection {ConnectionId}: {Count} log events dropped by the host's rate cap")]
+    public static partial void LogEventsDropped(ILogger logger, Guid connectionId, long count);
+
+    [LoggerMessage(1959, LogLevel.Warning, "Connection {ConnectionId} asked for undeclared secret field {Field}; refused")]
+    public static partial void SecretUndeclared(ILogger logger, Guid connectionId, string field);
+
+    [LoggerMessage(1964, LogLevel.Information, "Host {HostId} starting for group {GroupKey}")]
+    public static partial void HostStarting(ILogger logger, string hostId, string groupKey);
+
+    [LoggerMessage(1965, LogLevel.Debug, "Host {HostId}: ignored message {Kind}")]
+    public static partial void MessageIgnored(ILogger logger, string hostId, string kind);
+
+    [LoggerMessage(1966, LogLevel.Information, "Host link listening on {Endpoint}")]
+    public static partial void Listening(ILogger logger, string endpoint);
+}
