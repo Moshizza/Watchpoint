@@ -41,11 +41,14 @@ internal sealed class CurrentUser : ICurrentUser
 }
 
 /// <summary>
-/// The M1–M2 permission fallback (spec API §5.2): <c>config.*</c> and <c>admin.*</c> need an administrator; anything
-/// else needs authentication. Every object is visible. RGT (M3) registers its own <see cref="IPermissionEvaluator"/>.
+/// The M1–M2 permission fallback (spec API §5.2): <c>config.*</c> and <c>admin.*</c> need an administrator, and so do
+/// the command supervision permissions (<c>commands.viewAll</c>, <c>commands.cancelAny</c>, <c>commands.approve</c>, as the
+/// CMD fallback authorizer); anything else needs authentication. Every object is visible. RGT (M3) registers its own <see cref="IPermissionEvaluator"/>.
 /// </summary>
 internal sealed class FallbackPermissionEvaluator : IPermissionEvaluator
 {
+    private static readonly HashSet<string> _adminCommands = new(["commands.viewAll", "commands.cancelAny", "commands.approve"], StringComparer.Ordinal);
+
     public ValueTask<bool> HasPermissionAsync(ICurrentUser user, PermissionCode permission, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -55,7 +58,8 @@ internal sealed class FallbackPermissionEvaluator : IPermissionEvaluator
         }
 
         var code = permission.Value;
-        var adminOnly = code.StartsWith("config.", StringComparison.Ordinal) || code.StartsWith("admin.", StringComparison.Ordinal);
+        var adminOnly = code.StartsWith("config.", StringComparison.Ordinal) || code.StartsWith("admin.", StringComparison.Ordinal)
+            || _adminCommands.Contains(code);
         return ValueTask.FromResult(!adminOnly || user.IsAdministrator);
     }
 
