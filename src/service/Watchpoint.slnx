@@ -21,6 +21,7 @@
     <Project Path="Watchpoint.Analyzers.CodeFixes/Watchpoint.Analyzers.CodeFixes.csproj" />
     <Project Path="Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <Project Path="Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
+    <Project Path="Watchpoint.Maintenance/Watchpoint.Maintenance.csproj" />
     <Project Path="Watchpoint.Model/Watchpoint.Model.csproj" />
     <Project Path="Watchpoint.Model.Documents/Watchpoint.Model.Documents.csproj" />
     <Project Path="Watchpoint.Commands/Watchpoint.Commands.csproj" />
