@@ -3,6 +3,7 @@ using System.Text.Json.Serialization;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Time.Testing;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Json;
 using Watchpoint.Kernel.Testing;
@@ -24,7 +25,7 @@ internal sealed class PipelineHarness : IDisposable
     private readonly PipelineMetrics _metrics = new();
     private readonly EventLogWriter _writer;
 
-    public PipelineHarness(PipelineOptions? options = null, FakeTimeProvider? time = null)
+    public PipelineHarness(PipelineOptions? options = null, FakeTimeProvider? time = null, IWorkOwnership? ownership = null)
     {
         Time = time ?? TestTime.CreateProvider();
         Options = options ?? new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_" };
@@ -34,7 +35,7 @@ internal sealed class PipelineHarness : IDisposable
         Registry = PipelineModule.CreateRegistry();
         Registry.Register(AlarmRaised, 1, TestJsonContext.Default.AlarmBody);
         Registry.Register(AlarmCleared, 1, TestJsonContext.Default.AlarmBody);
-        _writer = new EventLogWriter(Broker, Registry, Options, Time, _metrics, _loggerFactory.CreateLogger<EventLogWriter>());
+        _writer = new EventLogWriter(Broker, Registry, Options, Time, _metrics, _loggerFactory.CreateLogger<EventLogWriter>(), ownership);
         Reader = new EventLogReader(Broker, Options, Time, _loggerFactory.CreateLogger<EventLogReader>());
         Consumers = new LogConsumerFactory(Broker, Options, Time, _loggerFactory);
     }
@@ -54,6 +55,10 @@ internal sealed class PipelineHarness : IDisposable
     public PipelineMetrics Metrics => _metrics;
 
     public IEventLogWriter Writer => _writer;
+
+    /// <summary>Creates another writer on the same broker: another node of a cluster.</summary>
+    public EventLogWriter OtherWriter(IWorkOwnership? ownership) =>
+        new(Broker, Registry, Options, Time, new PipelineMetrics(), _loggerFactory.CreateLogger<EventLogWriter>(), ownership);
 
     public IEventLogReader Reader { get; }
 

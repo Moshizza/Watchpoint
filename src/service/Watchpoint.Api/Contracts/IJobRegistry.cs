@@ -62,4 +62,9 @@ public interface IJobRegistry
     /// <param name="id">The job id.</param>
     /// <returns><see langword="true"/> when the job existed.</returns>
     bool Cancel(Guid id);
+
+    /// <summary>Observes changes (progress, status) of every job; used by the live <c>jobs</c> topic.</summary>
+    /// <param name="observer">Called with the new snapshot of a changed job; must not block.</param>
+    /// <returns>Dispose to stop observing.</returns>
+    IDisposable Observe(Action<JobInfo> observer);
 }

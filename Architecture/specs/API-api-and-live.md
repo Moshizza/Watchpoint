@@ -69,7 +69,7 @@ Idempotency records use the configuration store (`ApiStorage.AddApiStorage`, sch
 | 6 | Rate limiting | §4.2 — runs **after** rows 7–8 (as built, T1.19): the authenticated partition key is the session |
 | 7 | Authentication | JWT bearer (`Authorization: Bearer`), or `access_token` query parameter **only** for `/hub/v1` negotiate/connect; validation by IDN (§6.2 of IDN), session revocation check |
 | 8 | Session touch | `ISessionRegistry.Touch` for authenticated requests |
-| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`) |
+| 9 | Endpoint filters | Permission, client kind, idempotency, ETag (per endpoint conventions); before them a body-limit check (§4.1: a declared `Content-Length` over the endpoint's limit → 413 `api.request.too_large`), then the write gate: while an `IApiWriteGate` registered by a module answers an error (CLU: `cluster.no_quorum` on an isolated node, T9.01), mutating requests under `/api/` except `/api/v1/auth/` answer that error and every response carries `Wp-Read-Only: <code>` (the clients' banner) |
 | 10 | CORS | No CORS policy (same origin only); the web client is served by the node |
 
 ### 4.1 Limits
@@ -216,7 +216,13 @@ self-service MFA, step-up and lockout endpoints come with their IDN tasks.
 
 - SignalR hub at `/hub/v1`, transports WebSocket (preferred), Server-Sent Events and long
   polling (automatic fallback), **MessagePack** protocol (JSON allowed for debugging in
-  Development).
+  Development). Server-Sent Events cannot carry a binary protocol (a SignalR transport
+  limitation, not configurable), so a client that falls back to it must negotiate JSON; in
+  Production, where only MessagePack is accepted (`Live:AllowJsonProtocol` false, §9), such a
+  client cannot connect over Server-Sent Events at all and falls back to long polling instead.
+  <!-- docs-mismatch (T1.20): this file previously described SSE fallback as unconditional; it
+  is not, for the reason above. Flagged rather than changing Live:AllowJsonProtocol's default,
+  which is a product decision outside this task. -->
 - Authentication: access token at negotiate/connect (`access_token` query, standard for
   SignalR WebSockets). The connection is bound to the session.
 - Token lifetime: the client calls `RenewToken(accessToken)` before expiry (recommended at 80 %
@@ -334,6 +340,15 @@ public interface ILiveSink
 | Devices per `devices` subscription | 2,000 ids / 5,000 by query | `api.live.too_many_devices` |
 | Unknown topic | — | `api.live.topic_unknown` |
 | Invalid filter | — | `api.live.filter_invalid` (field errors) |
+| Unknown subscription id (update) | — | `api.live.subscription_unknown` (NotFound, arg `id`) |
+
+### 8.8 Implementation notes (T1.20)
+
+- Topics are contributed by the module that owns the data through `ILiveTopic` (registered with `AddLiveTopic<T>`); the API never references domain modules. `system` and `jobs` live in the API; `devices` and `aggregates` in State; `connections` (permission `config.integrations.view`) in Integrations.
+- A merged (coalesced) delta moves to the tail of the outbound queue so sequence order is preserved. When only non-coalescable messages overflow the queue the connection is closed with `Closing("overloaded")`; otherwise the subscription gets `Resync("overflow")`.
+- Resume uses the State change feed (`IStateChangeFeed.GetChangesSince`); when the ring no longer covers `ResumeFrom` the server sends a fresh snapshot (`Resumed = false`).
+- Rights changes and session revocation reach the hub through `IRightsChangedSink` / `ISessionEventSink` (`Closing("sessionRevoked")`).
+- Integration tests API-I-016…025 run against the dev seed (20 doors) with scaled loads and durations (50 connections for 20 s, token renewal repeated every 5 s); they need Docker and run in CI only.
 
 ## 9. Settings
 
@@ -359,6 +374,7 @@ public interface ILiveSink
 | `api.request.too_large` | 413 (args `max`) |
 | `api.job.not_found` | NotFound |
 | `api.live.protocol_unsupported` / `topic_unknown` / `filter_invalid` / `too_many_connections` / `too_many_subscriptions` / `too_many_devices` | Validation / Conflict |
+| `api.live.subscription_unknown` (arg `id`) | NotFound |
 
 | EventId | Level | Message |
 |---|---|---|
@@ -368,6 +384,7 @@ public interface ILiveSink
 | 2011 | Information | Live connection {ConnectionId} closed: {Reason} |
 | 2012 | Warning | Live connection {ConnectionId} overflowed: {Pending} pending |
 | 2013 | Warning | Live connection {ConnectionId} closed as overloaded |
+| 2014 | Warning | Live connection {ConnectionId} failed in {Operation} |
 
 Metrics (`Watchpoint.Api`): `watchpoint.api.requests` (counter by `route`, `status`),
 `watchpoint.api.request.duration` (histogram by `route`), `watchpoint.api.live.connections`

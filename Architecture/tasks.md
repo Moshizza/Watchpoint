@@ -94,6 +94,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-cygnus` | Mohcine (Moshizza) | 2026-11-20 |
 | `claude-spica` | Mohcine (Moshizza) | 2026-11-26 |
 | `claude-draco` | Mohcine (Moshizza) | 2026-11-20 |
+| `claude-ezza1` | Mohcine (Moshizza) | 2026-12-04 |
 | `claude-tarazed` | Mohcine (Moshizza) | 2026-11-20 |
 | `claude-maia` | Mohcine (Moshizza) | 2026-11-26 |
 | `claude-pollux` | Mohcine (Moshizza) | 2026-11-26 |
@@ -186,7 +187,7 @@ spec that must exist and pass.
 | T1.18s | Identity settings binding (§7.1) and per-site token issuer | IDN §6–§7 | T1.18r | IDN-U-125…IDN-U-129, HST-U-046, HST-U-047 | — | claude-polaris/T3.08-identity-mfa-lockout (with T3.08, #172) | done |
 | T1.19 | API: REST framework (problem details, paging, ETag, idempotency, permission filter, OpenAPI) + endpoints for registry, state, connections, types, dev seed; Development refused on a production install and 1102 at Warning in Development (HST §12) | API §4–§7 | T1.11, T1.16, T1.18 | API-U-001…API-U-030, API-I-001…API-I-015, HST-U-048, REG-I-008, REG-I-010, MOD-I-003, MOD-I-004 (extend to HTTP), STA-I-004 (STA-I-006 moved to the STA cascade follow-up, T1.11c / T1.16c: docs-mismatch, #199) | [#30](https://github.com/Moshizza/Watchpoint/issues/30) | claude-castor/T1.19-rest-api | done |
 | T1.19b | API follow-up: `errors.<code>` texts in en/fr/ar for every module error code; API-I-014 scans every module's `*Errors` class (architect decision on #199) | API §11, UIC | T1.19 | API-I-014 (all modules) | [#206](https://github.com/Moshizza/Watchpoint/issues/206) | claude-capella/T1.19b-error-code-translations | done |
-| T1.20 | API: live hub (subscriptions, snapshots + deltas, sequences, resume, coalescing, limits) | API §8–§10 | T1.19 | API-U-031…API-U-055, API-I-016…API-I-025 | [#31](https://github.com/Moshizza/Watchpoint/issues/31) | — | todo |
+| T1.20 | API: live hub (subscriptions, snapshots + deltas, sequences, resume, coalescing, limits) | API §8–§10 | T1.19 | API-U-031…API-U-055, API-I-016…API-I-025 | [#31](https://github.com/Moshizza/Watchpoint/issues/31) | claude-ezza1/T1.20-live-hub | done |
 | T1.21 | UI core: generated API client, live connection client, model package | UIC §4–§6 | T1.20, T0.08 | UIC-U-004…UIC-U-030 | [#32](https://github.com/Moshizza/Watchpoint/issues/32) | — | todo |
 | T1.22 | UI core: i18n (en/fr/ar, RTL, ICU), design system base (theme, layout, DataGrid, tree, state badges) | UIC §8–§10 | T0.08 | UIC-U-031…UIC-U-060 | [#33](https://github.com/Moshizza/Watchpoint/issues/33) | jules-1/T1.22-ui-core-12272030307080811265 | done |
 | T1.23 | UI operation part 1: app shell, sign-in, device explorer (locations/servers), device page (read-only), connection banner | UIO §4–§6 | T1.21, T1.22 | UIO-U-001…UIO-U-030 | [#34](https://github.com/Moshizza/Watchpoint/issues/34) | — | todo |
@@ -307,7 +308,8 @@ spec that must exist and pass.
 
 | ID | Task | Spec | Deps | Tests | Issue | Owner | Status |
 |---|---|---|---|---|---|---|---|
-| T9.01 | Cluster membership, node roles, lease manager with fencing tokens, `ILeaseGate` implementation (D7), NATS cluster keys; measure R3 lane throughput (D8: below 2,000 records/s per partition, implement atomic batches per worker batch before T9.02) | CLU §4–§6; PIP §5.4 | T0.09, T1.09 | CLU-U-001…CLU-U-035, CLU-U-081, CLU-U-082, CLU-I-001…CLU-I-006 | [#108](https://github.com/Moshizza/Watchpoint/issues/108) | — | todo |
+| T9.01 | Cluster membership, node roles, lease manager with fencing tokens, `ILeaseGate` implementation (D7), NATS cluster keys; measure R3 lane throughput (D8: below 2,000 records/s per partition, implement atomic batches per worker batch before T9.02) | CLU §4–§6; PIP §5.4 | T0.09, T1.09 | CLU-U-001…CLU-U-035 (028 deferred: CLU §3; 007 certificate part: T9.01b), CLU-U-081, CLU-U-082, CLU-I-001, 002, 004, 006 (003, 005: T9.01b) | [#108](https://github.com/Moshizza/Watchpoint/issues/108) | claude-ezza3/T9.01-cluster-lease-manager | in review |
+| T9.01b | Cluster join: `POST /api/v1/cluster/join-tokens`, `wpctl cluster join`, node certificate issuance and secrets bundle delivery, licence `Standby`, NATS route TLS and authorization (split from T9.01, architect 2026-12-05) | CLU §4, §12 | T9.01, T4.02, T9.05 | CLU-U-007 (certificate), CLU-I-003, CLU-I-005 | — | — | todo |
 | T9.02 | Failover of connections, pipeline partitions, command queues, timers | CLU §7–§8 | T9.01, T2.03 | CLU-U-036…CLU-U-060, CLU-I-007…CLU-I-015 | [#109](https://github.com/Moshizza/Watchpoint/issues/109) | — | todo |
 | T9.03 | Placement engine, drain, rolling upgrade support, client node lists | CLU §9–§10 | T9.02 | CLU-U-061…CLU-U-080, DSK-U-035 (enable) | [#110](https://github.com/Moshizza/Watchpoint/issues/110) | — | todo |
 | T9.04 | Spike + integration: PostgreSQL HA (Patroni vs pg_auto_failover), witness packaging | CLU §11 | T9.01 | Spike report, CLU-I-016…CLU-I-020 | [#111](https://github.com/Moshizza/Watchpoint/issues/111) | — | todo |

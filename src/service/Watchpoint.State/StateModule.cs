@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Configuration;
+using Watchpoint.Api.Contracts.Live;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
@@ -56,6 +57,8 @@ public static class StateModule
             _ = sp.GetRequiredService<StateMetrics>();
             return sp.GetRequiredService<StateRecovery>();
         });
+        services.AddLiveTopic<Live.DevicesTopic>();
+        services.AddLiveTopic<Live.AggregatesTopic>();
         services.AddHealthChecks().AddCheck<StateRecoveryHealthCheck>(StateRecoveryHealthCheck.Name, HealthStatus.Unhealthy, ["ready"]);
         services.AddSingleton<MembershipTracker>();
         services.AddHostedService(sp => sp.GetRequiredService<MembershipTracker>());

@@ -177,6 +177,26 @@ public sealed class NodeSettings : IValidatableObject
             results.Add(new ValidationResult($"Nats:Port must be between 1 and 65535, got {Nats.Port}.", [nameof(Nats), nameof(Nats.Port)]));
         }
 
+        if (Nats.ClusterPort < 1 || Nats.ClusterPort > 65535 || Nats.ClusterPort == Nats.Port)
+        {
+            results.Add(new ValidationResult(
+                $"Nats:ClusterPort must be between 1 and 65535 and differ from Nats:Port, got {Nats.ClusterPort}.", [nameof(Nats), nameof(Nats.ClusterPort)]));
+        }
+
+        foreach (var route in Nats.Routes)
+        {
+            if (!Uri.TryCreate(route, UriKind.Absolute, out var routeUri) || routeUri.Scheme != "nats-route" || routeUri.Port <= 0
+                || route.Contains('"', StringComparison.Ordinal))
+            {
+                results.Add(new ValidationResult($"Nats:Routes contains invalid route '{route}' (expected nats-route://host:port).", [nameof(Nats), nameof(Nats.Routes)]));
+            }
+        }
+
+        if (Nats.ServerName is { } serverName && (serverName.Length == 0 || serverName.Any(c => char.IsWhiteSpace(c) || c == '"')))
+        {
+            results.Add(new ValidationResult("Nats:ServerName must not be empty or contain spaces or quotes.", [nameof(Nats), nameof(Nats.ServerName)]));
+        }
+
         if (!string.IsNullOrEmpty(Nats.Url) && !Uri.TryCreate(Nats.Url, UriKind.Absolute, out _))
         {
             results.Add(new ValidationResult($"Nats:Url contains invalid URL '{Nats.Url}'.", [nameof(Nats), nameof(Nats.Url)]));
@@ -310,6 +330,15 @@ public sealed class NatsSection
 
     /// <summary>NATS JetStream store path.</summary>
     public string? StorePath { get; set; }
+
+    /// <summary>The server name of the bundled server, unique in the cluster; <c>Node:Id</c> when empty (CLU §4).</summary>
+    public string? ServerName { get; set; }
+
+    /// <summary>The port of the bundled server's cluster routes (CLU §4); used when <see cref="Routes"/> is not empty.</summary>
+    public int ClusterPort { get; set; } = 6222;
+
+    /// <summary>The routes to the other cluster members (<c>nats-route://host:port</c>), written at join; empty = single node.</summary>
+    public List<string> Routes { get; set; } = [];
 
     /// <summary>The token of the development compose stack (<c>deploy/dev</c>); refused outside Development.</summary>
     public const string DevelopmentToken = "devtoken";

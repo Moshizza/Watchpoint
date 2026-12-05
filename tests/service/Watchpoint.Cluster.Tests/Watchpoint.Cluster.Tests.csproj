@@ -1,0 +1,26 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Unit tests of the cluster (spec CLU §13): leases against a real nats-server process, membership, quorum, ownership on fakes. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Watchpoint.Cluster.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Microsoft.Extensions.Logging" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/service/Watchpoint.Cluster/Watchpoint.Cluster.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
+    <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Watchpoint.IntegrationTests/Host/NatsServerBinary.cs" Link="Support/NatsServerBinary.cs" />
+    <Compile Include="../Watchpoint.IntegrationTests/Cluster/NatsTestCluster.cs" Link="Support/NatsTestCluster.cs" />
+  </ItemGroup>
+
+</Project>

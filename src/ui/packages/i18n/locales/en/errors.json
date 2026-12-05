@@ -232,6 +232,15 @@
     "request": {
       "invalid": "The request could not be read.",
       "too_large": "The request is too large (at most {max} bytes)."
+    },
+    "live": {
+      "protocol_unsupported": "This live protocol version is not supported (use version {supported}).",
+      "too_many_connections": "This session already has the maximum number of live connections ({max}).",
+      "too_many_subscriptions": "Too many live subscriptions (at most {max}).",
+      "too_many_devices": "The selection contains too many devices (at most {max}).",
+      "topic_unknown": "The live topic {topic} does not exist.",
+      "filter_invalid": "The live subscription filter is not valid.",
+      "subscription_unknown": "The live subscription {id} does not exist."
     }
   },
   "audit": {
@@ -418,6 +427,9 @@
     "observation": {
       "malformed": "The observation is malformed."
     },
+    "partition": {
+      "not_owned": "Partition {partition} is handled by another node; try again on that node."
+    },
     "record": {
       "invalid": "The record {recordId} is not valid.",
       "too_large": "The record {recordId} is too large ({size} bytes, at most {max})."
@@ -559,6 +571,25 @@
     },
     "live": {
       "resume_expired": "The event feed cannot resume: the log starts at sequence {firstAvailable}."
+    }
+  },
+  "cluster": {
+    "no_quorum": "This node has lost contact with the rest of the cluster; changes are refused until it is back.",
+    "join": {
+      "token_invalid": "The join token is unknown, already used or expired."
+    },
+    "node": {
+      "not_found": "Node {node} was not found in the cluster."
+    },
+    "lease": {
+      "held": "{key} is held by node {owner}.",
+      "lost": "This node no longer holds {key}."
+    },
+    "fence": {
+      "stale_token": "This node no longer owns {key}; the write was refused."
+    },
+    "site": {
+      "mismatch": "This node belongs to site {actual}, not to site {expected}."
     }
   }
 }

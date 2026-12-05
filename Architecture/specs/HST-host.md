@@ -381,11 +381,17 @@ signals the host only and the host stops its children in order.
 
 ```
 listen: 127.0.0.1:<Nats:Port>
-server_name: "<NodeId>"
+server_name: "<Nats:ServerName, default NodeId>"
 jetstream { store_dir: "<Nats:StorePath>/store", max_memory_store: 256MB, max_file_store: <bytes: 20% of free disk, min 10GB> }
 authorization { token: "<token>" }
 max_payload: 4MB
+cluster { name: "<Site:Id>", listen: "0.0.0.0:<Nats:ClusterPort>", routes: [<Nats:Routes>] }   # only when Nats:Routes is not empty (CLU §4)
 ```
+
+- Cluster member (T9.01): with `Nats:Routes` the server joins the other members' JetStream cluster; clients stay on
+  loopback (each node's services use their local server). Validation: `Nats:ClusterPort` 1–65535 and different from
+  `Nats:Port`, routes are `nats-route://host:port`, `Nats:ServerName` without spaces or quotes. Route TLS and route
+  authorization (node certificates issued at join) come with T9.01b; until then routes belong on a trusted network.
 
 - The token is 32 random bytes (base64url) stored in `<Data>/nats/token` (permissions
   owner-only) until SEC exists, then moved into the vault (SEC §9 migration step). `nats.conf` holds the
@@ -586,7 +592,7 @@ Unit: `tests/service/Watchpoint.Hosting.Tests`. Integration: `Watchpoint.Integra
 | HST-U-020 | U | Stop is graceful then kill | Fake process ignoring SIGTERM → killed after grace period |
 | HST-U-021 | U | Output lines logged with child name | stdout "hello", stderr "oops" → Information / Warning entries with `Child` |
 | HST-U-022 | U | Long lines truncated | 20 KB line → logged 8 KB + marker |
-| HST-U-023 | U | NATS config generation | Settings → nats.conf content (snapshot) with loopback, store path, token from file |
+| HST-U-023 | U | NATS config generation | Settings → nats.conf content (snapshot) with loopback, store path, token from file; with `Nats:Routes`, the `cluster` block (site id as name, cluster port, routes) |
 | HST-U-024 | U | NATS token file created owner-only | First start → file exists, 32 bytes entropy, permissions 0600 (Linux) |
 | HST-U-025 | U | Seed document validated | Invalid seed (unknown location key) → validation error, nothing applied |
 | HST-I-001 | I | Host starts with compose infrastructure | PostgreSQL + NATS containers, Development settings → `/health/ready` 200 within 30 s |

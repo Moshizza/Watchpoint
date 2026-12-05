@@ -19,6 +19,7 @@ public static class ModuleCatalog
         new ModelModule(),
         new RegistryModule(),
         new PipelineModule(),
+        new ClusterModule(),
         new StateModule(),
         new HistoryModule(),
         new AuditModule(),

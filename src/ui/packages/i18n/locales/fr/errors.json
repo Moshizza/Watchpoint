@@ -232,6 +232,15 @@
     "request": {
       "invalid": "La requête n'a pas pu être lue.",
       "too_large": "La requête est trop volumineuse (au plus {max} octets)."
+    },
+    "live": {
+      "protocol_unsupported": "Cette version du protocole temps réel n'est pas prise en charge (utilisez la version {supported}).",
+      "too_many_connections": "Cette session a déjà le nombre maximal de connexions temps réel ({max}).",
+      "too_many_subscriptions": "Trop d'abonnements temps réel (au plus {max}).",
+      "too_many_devices": "La sélection contient trop d’appareils (au plus {max}).",
+      "topic_unknown": "Le sujet temps réel {topic} n'existe pas.",
+      "filter_invalid": "Le filtre de l'abonnement temps réel n'est pas valide.",
+      "subscription_unknown": "L'abonnement temps réel {id} n'existe pas."
     }
   },
   "audit": {
@@ -418,6 +427,9 @@
     "observation": {
       "malformed": "L'observation est mal formée."
     },
+    "partition": {
+      "not_owned": "La partition {partition} est traitée par un autre nœud ; réessayez sur ce nœud."
+    },
     "record": {
       "invalid": "L'enregistrement {recordId} n'est pas valide.",
       "too_large": "L'enregistrement {recordId} est trop grand ({size} octets, {max} au plus)."
@@ -559,6 +571,25 @@
     },
     "live": {
       "resume_expired": "Le flux d'événements ne peut pas reprendre : le journal commence à la séquence {firstAvailable}."
+    }
+  },
+  "cluster": {
+    "no_quorum": "Ce nœud a perdu le contact avec le reste du cluster ; les modifications sont refusées jusqu'à son retour.",
+    "join": {
+      "token_invalid": "Le jeton d'adhésion est inconnu, déjà utilisé ou expiré."
+    },
+    "node": {
+      "not_found": "Le nœud {node} est introuvable dans le cluster."
+    },
+    "lease": {
+      "held": "{key} est détenu par le nœud {owner}.",
+      "lost": "Ce nœud ne détient plus {key}."
+    },
+    "fence": {
+      "stale_token": "Ce nœud ne possède plus {key} ; l'écriture a été refusée."
+    },
+    "site": {
+      "mismatch": "Ce nœud appartient au site {actual}, pas au site {expected}."
     }
   }
 }
