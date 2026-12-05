@@ -116,7 +116,8 @@ message HostStatus {
 message Request {
   // Correlation id, unique per session.
   uint64 id = 1;
-  string connection_id = 2;
+  // The connector instance (one per Initialize; a connection may have a test instance beside its running one).
+  string instance_id = 2;
   oneof kind {
     Initialize initialize = 10;
     Empty start = 11;
@@ -416,7 +417,7 @@ enum Connectivity {
 }
 
 message Observation {
-  string connection_id = 1;
+  string instance_id = 1;
   oneof body {
     PropertyReport property = 10;
     EventReport event = 11;
@@ -469,12 +470,12 @@ message ServerPropertyReport {
 // Batches up to and including `batch` are durable on the node.
 message ObservationAck {
   uint64 batch = 1;
-  // Per connection: what the node's sink did with the items of the acknowledged batches.
+  // Per instance: what the node's sink did with the items of the acknowledged batches.
   repeated SinkCounts counts = 2;
 }
 
 message SinkCounts {
-  string connection_id = 1;
+  string instance_id = 1;
   int32 accepted = 2;
   int32 rejected = 3;
   int32 unknown_devices = 4;
@@ -490,19 +491,19 @@ enum ConnectionStatus {
 }
 
 message HealthReport {
-  string connection_id = 1;
+  string instance_id = 1;
   ConnectionStatus status = 2;
   ConnectorMessage reason = 3;
 }
 
 message LogBatch {
   repeated LogEvent events = 1;
-  // Per connection: events dropped by the rate cap since the previous batch.
+  // Per instance: events dropped by the rate cap since the previous batch.
   map<string, uint64> dropped = 2;
 }
 
 message LogEvent {
-  string connection_id = 1;
+  string instance_id = 1;
   sint64 time_us = 2;
   // Microsoft.Extensions.Logging.LogLevel value.
   int32 level = 3;
@@ -519,7 +520,7 @@ message MetricBatch {
 }
 
 message Metric {
-  string connection_id = 1;
+  string instance_id = 1;
   oneof body {
     RequestMetric request = 10;
     GaugeMetric gauge = 11;
@@ -541,7 +542,7 @@ message GaugeMetric {
 
 message ContextRequest {
   uint64 id = 1;
-  string connection_id = 2;
+  string instance_id = 2;
   oneof kind {
     string store_get = 10;
     StoreSet store_set = 11;
@@ -571,7 +572,7 @@ message OptionalBytes {
 }
 
 message DeviceMapUpdate {
-  string connection_id = 1;
+  string instance_id = 1;
   // true: `added` is the whole map (replaces it).
   bool full = 2;
   repeated DeviceHandle added = 3;
@@ -583,7 +584,7 @@ message DeviceMapUpdate {
 
 message InboundCall {
   uint64 id = 1;
-  string connection_id = 2;
+  string instance_id = 2;
   string path = 3;
   string method = 4;
   map<string, string> headers = 5;
