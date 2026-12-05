@@ -44,11 +44,13 @@
     <Project Path="../integrations/Watchpoint.Integration.Modbus/Watchpoint.Integration.Modbus.csproj" />
     <Project Path="../integrations/Watchpoint.Integration.Mqtt/Watchpoint.Integration.Mqtt.csproj" />
     <Project Path="../integrations/Watchpoint.Integration.Ping/Watchpoint.Integration.Ping.csproj" />
+    <Project Path="../integrations/Watchpoint.Integration.Snmp/Watchpoint.Integration.Snmp.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="../../tests/integrations/Watchpoint.Integration.Abstractions.Tests/Watchpoint.Integration.Abstractions.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Mqtt.Tests/Watchpoint.Integration.Mqtt.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Ping.Tests/Watchpoint.Integration.Ping.Tests.csproj" />
+    <Project Path="../../tests/integrations/Watchpoint.Integration.Snmp.Tests/Watchpoint.Integration.Snmp.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Sdk.Tests/Watchpoint.Integration.Sdk.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Simulator.Tests/Watchpoint.Integration.Simulator.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Modbus.Tests/Watchpoint.Integration.Modbus.Tests.csproj" />

@@ -1,0 +1,71 @@
+{
+  "$schema": "https://schemas.watchpoint.dev/manifest/1.json",
+  "id": "watchpoint.integration.snmp",
+  "version": "1.0.0",
+  "vendor": "Watchpoint",
+  "category": "itInfrastructure",
+  "contract": "^1.0",
+  "minWatchpointVersion": "1.0.0",
+  "platforms": [
+    "win-x64",
+    "linux-x64"
+  ],
+  "nativeCode": false,
+  "isolation": "inProcessAllowed",
+  "licence": {
+    "class": "standard"
+  },
+  "connectors": [
+    {
+      "class": "Watchpoint.Integration.Snmp::Watchpoint.Integration.Snmp.SnmpConnector",
+      "serverType": "snmp.agent",
+      "supportedVendorVersions": "*",
+      "features": [
+        "stateRefresh",
+        "eventSubscription",
+        "commandExecution",
+        "diagnostics"
+      ],
+      "settingsSchema": "settings/snmp.settings.json",
+      "secretsSchema": {
+        "fields": [
+          {
+            "id": "community:*",
+            "kind": "password",
+            "required": false
+          },
+          {
+            "id": "authKey:*",
+            "kind": "password",
+            "required": false
+          },
+          {
+            "id": "privKey:*",
+            "kind": "password",
+            "required": false
+          }
+        ]
+      },
+      "limits": {
+        "maxConcurrency": 64
+      }
+    }
+  ],
+  "types": [
+    "types/snmp.agent.json",
+    "types/net.switch-port.json",
+    "types/ups.unit.json",
+    "types/env.probe.json"
+  ],
+  "capabilities": [
+    "capabilities/net.interface.json",
+    "capabilities/power.ups.json"
+  ],
+  "ruleTemplates": [],
+  "i18n": "i18n/",
+  "docs": "docs/",
+  "files": [],
+  "permissions": [
+    "inboundUdp"
+  ]
+}
