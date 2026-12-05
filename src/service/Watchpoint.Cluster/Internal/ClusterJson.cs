@@ -1,0 +1,35 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+
+namespace Watchpoint.Cluster.Internal;
+
+/// <summary>A lease value in <c>wp_leases</c> (spec CLU §5).</summary>
+/// <param name="Owner">The owning node id.</param>
+/// <param name="ExpiresAt">When the lease expires unless renewed (owner's clock).</param>
+/// <param name="AcquiredAt">When it was acquired.</param>
+/// <param name="Token">The fencing token; absent in the write that acquires the lease, whose revision is the token.</param>
+/// <param name="TtlMs">The time to live in milliseconds.</param>
+internal sealed record LeaseValue(Guid Owner, DateTimeOffset ExpiresAt, DateTimeOffset AcquiredAt, ulong? Token, long TtlMs);
+
+/// <summary>A heartbeat in <c>wp_members</c> (spec CLU §4).</summary>
+internal sealed record MemberValue(
+    Guid Id,
+    string Name,
+    IReadOnlyList<string> Roles,
+    string State,
+    string Version,
+    IReadOnlyList<string> Endpoints,
+    string Os,
+    DateTimeOffset Heartbeat,
+    MemberLoad Load,
+    Guid SiteId);
+
+/// <summary>The load in a heartbeat.</summary>
+internal sealed record MemberLoad(double Cpu, long MemoryBytes, int Partitions, int Connections, int Devices, double EventRate);
+
+/// <summary>The JSON of the cluster KV values.</summary>
+[JsonSourceGenerationOptions(JsonSerializerDefaults.Web, DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull)]
+[JsonSerializable(typeof(LeaseValue))]
+[JsonSerializable(typeof(MemberValue))]
+[JsonSerializable(typeof(Watchpoint.Cluster.Internal.Membership.JoinTokenRecord))]
+internal sealed partial class ClusterJsonContext : JsonSerializerContext;

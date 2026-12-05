@@ -81,6 +81,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _restartRequested;
     private bool _deleting;
     private bool _packageAvailable = true;
+    private bool _owned = true;
     private KernelMessage? _stopReason;
     private ITimer? _restartTimer;
     private int _restartToken;
@@ -206,6 +207,36 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return WhenStopped();
         }).ConfigureAwait(false);
         if (!available)
+        {
+            await stopped.ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>Sets whether this node owns the connection before it is activated (cluster, spec CLU §6).</summary>
+    /// <param name="owned">Whether the connection is owned.</param>
+    internal void InitializeOwned(bool owned) => _owned = owned;
+
+    /// <summary>
+    /// The connection's lease was gained (the connector starts: resync, catch-up) or lost (the connector stops; completes
+    /// when it is stopped) in a cluster (spec CLU §6).
+    /// </summary>
+    /// <param name="owned">Whether this node owns the connection now.</param>
+    /// <returns>A task that completes when the change is applied (on loss: when the connector stopped).</returns>
+    public async Task SetOwnedAsync(bool owned)
+    {
+        var stopped = await InvokeAsync(() =>
+        {
+            _owned = owned;
+            _stopReason = owned ? null : KernelMessage.Of("irt.connection.notOwned");
+            if (!owned)
+            {
+                CancelRestartTimer();
+            }
+
+            Converge();
+            return WhenStopped();
+        }).ConfigureAwait(false);
+        if (!owned)
         {
             await stopped.ConfigureAwait(false);
         }
@@ -482,7 +513,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         if (_instance is not null)
         {
-            if (!_connection.Enabled || _restartRequested || _deleting || !_packageAvailable || !_activated)
+            if (!_connection.Enabled || _restartRequested || _deleting || !_packageAvailable || !_activated || !_owned)
             {
                 BeginTeardown(stopping: true);
             }
@@ -495,14 +526,14 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return;
         }
 
-        if (_connection.Enabled && _activated && !_blocked && _packageAvailable && !_deleting && _restartTimer is null)
+        if (_connection.Enabled && _activated && _owned && !_blocked && _packageAvailable && !_deleting && _restartTimer is null)
         {
             BeginStart();
             return;
         }
 
         var target = _connection.Enabled && !_deleting ? ConnectionState.Configured : ConnectionState.Disabled;
-        if (_state != ConnectionState.Faulted || target == ConnectionState.Disabled || !_packageAvailable || !_activated)
+        if (_state != ConnectionState.Faulted || target == ConnectionState.Disabled || !_packageAvailable || !_activated || !_owned)
         {
             if (_state != target)
             {

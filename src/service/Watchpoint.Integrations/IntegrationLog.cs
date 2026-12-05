@@ -138,4 +138,7 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1864, Level = LogLevel.Error, Message = "Watchdog check failed")]
     public static partial void WatchdogFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1870, Level = LogLevel.Warning, Message = "Command for connection {ConnectionId} refused: fencing token {Token} is not the connection's lease token {Current}")]
+    public static partial void StaleFence(ILogger logger, Guid connectionId, ulong token, ulong current);
 }

@@ -1,6 +1,58 @@
 #nullable enable
+Watchpoint.Kernel.Cluster.IWorkOwnership
+Watchpoint.Kernel.Cluster.IWorkOwnership.Changed -> System.Action<Watchpoint.Kernel.Cluster.WorkOwnershipChange!>?
+Watchpoint.Kernel.Cluster.IWorkOwnership.ConnectionFence(Watchpoint.Kernel.Ids.ConnectionId connection) -> ulong?
+Watchpoint.Kernel.Cluster.IWorkOwnership.DeclareConnections(System.Collections.Generic.IReadOnlyCollection<Watchpoint.Kernel.Ids.ConnectionId>! connections) -> void
+Watchpoint.Kernel.Cluster.IWorkOwnership.IsClustered.get -> bool
+Watchpoint.Kernel.Cluster.IWorkOwnership.OwnsConnection(Watchpoint.Kernel.Ids.ConnectionId connection) -> bool
+Watchpoint.Kernel.Cluster.IWorkOwnership.OwnsPartition(int partition) -> bool
+Watchpoint.Kernel.Cluster.IWorkOwnership.PartitionFence(int partition) -> ulong?
+Watchpoint.Kernel.Cluster.IWorkOwnership.ReportFencedOut(int partition) -> void
+Watchpoint.Kernel.Cluster.OwnedWork
+Watchpoint.Kernel.Cluster.OwnedWork.Connection.get -> Watchpoint.Kernel.Ids.ConnectionId
+Watchpoint.Kernel.Cluster.OwnedWork.Connection.init -> void
+Watchpoint.Kernel.Cluster.OwnedWork.Deconstruct(out int Partition, out Watchpoint.Kernel.Ids.ConnectionId Connection) -> void
+Watchpoint.Kernel.Cluster.OwnedWork.Equals(Watchpoint.Kernel.Cluster.OwnedWork other) -> bool
+Watchpoint.Kernel.Cluster.OwnedWork.IsPartition.get -> bool
+Watchpoint.Kernel.Cluster.OwnedWork.OwnedWork() -> void
+Watchpoint.Kernel.Cluster.OwnedWork.OwnedWork(int Partition, Watchpoint.Kernel.Ids.ConnectionId Connection) -> void
+Watchpoint.Kernel.Cluster.OwnedWork.Partition.get -> int
+Watchpoint.Kernel.Cluster.OwnedWork.Partition.init -> void
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership.Changed -> System.Action<Watchpoint.Kernel.Cluster.WorkOwnershipChange!>?
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership.ConnectionFence(Watchpoint.Kernel.Ids.ConnectionId connection) -> ulong?
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership.DeclareConnections(System.Collections.Generic.IReadOnlyCollection<Watchpoint.Kernel.Ids.ConnectionId>! connections) -> void
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership.IsClustered.get -> bool
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership.OwnsConnection(Watchpoint.Kernel.Ids.ConnectionId connection) -> bool
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership.OwnsPartition(int partition) -> bool
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership.PartitionFence(int partition) -> ulong?
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership.ReportFencedOut(int partition) -> void
+Watchpoint.Kernel.Cluster.SingleNodeWorkOwnership.SingleNodeWorkOwnership() -> void
+Watchpoint.Kernel.Cluster.WorkOwnershipChange
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.<Clone>$() -> Watchpoint.Kernel.Cluster.WorkOwnershipChange!
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.Deconstruct(out Watchpoint.Kernel.Cluster.OwnedWork Work, out bool Gained, out ulong? Fence) -> void
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.Equals(Watchpoint.Kernel.Cluster.WorkOwnershipChange? other) -> bool
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.Fence.get -> ulong?
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.Fence.init -> void
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.Gained.get -> bool
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.Gained.init -> void
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.Work.get -> Watchpoint.Kernel.Cluster.OwnedWork
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.Work.init -> void
+Watchpoint.Kernel.Cluster.WorkOwnershipChange.WorkOwnershipChange(Watchpoint.Kernel.Cluster.OwnedWork Work, bool Gained, ulong? Fence) -> void
 Watchpoint.Kernel.Time.AlwaysHeldLeaseGate
 Watchpoint.Kernel.Time.AlwaysHeldLeaseGate.AlwaysHeldLeaseGate() -> void
 Watchpoint.Kernel.Time.AlwaysHeldLeaseGate.WaitUntilHeldAsync(string! lease, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Threading.CancellationToken>
 Watchpoint.Kernel.Time.ILeaseGate
 Watchpoint.Kernel.Time.ILeaseGate.WaitUntilHeldAsync(string! lease, System.Threading.CancellationToken ct) -> System.Threading.Tasks.ValueTask<System.Threading.CancellationToken>
+override Watchpoint.Kernel.Cluster.OwnedWork.GetHashCode() -> int
+override Watchpoint.Kernel.Cluster.WorkOwnershipChange.Equals(object? obj) -> bool
+override Watchpoint.Kernel.Cluster.WorkOwnershipChange.GetHashCode() -> int
+override Watchpoint.Kernel.Cluster.WorkOwnershipChange.ToString() -> string!
+static Watchpoint.Kernel.Cluster.OwnedWork.OfConnection(Watchpoint.Kernel.Ids.ConnectionId connection) -> Watchpoint.Kernel.Cluster.OwnedWork
+static Watchpoint.Kernel.Cluster.OwnedWork.OfPartition(int partition) -> Watchpoint.Kernel.Cluster.OwnedWork
+static Watchpoint.Kernel.Cluster.OwnedWork.operator !=(Watchpoint.Kernel.Cluster.OwnedWork left, Watchpoint.Kernel.Cluster.OwnedWork right) -> bool
+static Watchpoint.Kernel.Cluster.OwnedWork.operator ==(Watchpoint.Kernel.Cluster.OwnedWork left, Watchpoint.Kernel.Cluster.OwnedWork right) -> bool
+static Watchpoint.Kernel.Cluster.WorkOwnershipChange.operator !=(Watchpoint.Kernel.Cluster.WorkOwnershipChange? left, Watchpoint.Kernel.Cluster.WorkOwnershipChange? right) -> bool
+static Watchpoint.Kernel.Cluster.WorkOwnershipChange.operator ==(Watchpoint.Kernel.Cluster.WorkOwnershipChange? left, Watchpoint.Kernel.Cluster.WorkOwnershipChange? right) -> bool
+~override Watchpoint.Kernel.Cluster.OwnedWork.Equals(object obj) -> bool
+~override Watchpoint.Kernel.Cluster.OwnedWork.ToString() -> string
