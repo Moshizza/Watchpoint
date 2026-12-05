@@ -1,7 +1,9 @@
 using System.Text.Json;
 using Google.Protobuf;
 using Shouldly;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Protobuf;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Xunit;
 
@@ -11,6 +13,8 @@ namespace Watchpoint.Integrations.Hosting.Tests;
 [Trait("spec", "IHO")]
 public sealed class ValueProtoTests
 {
+    private static readonly string[] Names = ["a", "b"];
+
     public static TheoryData<string> Kinds => [.. Samples().Keys];
 
     [Theory]
@@ -54,6 +58,38 @@ public sealed class ValueProtoTests
         Should.Throw<FormatException>(() => new Value { ObjectJson = "[1]" }.ToWpValue());
         Should.Throw<FormatException>(() => new Value { ObjectJson = "{" }.ToWpValue());
         Should.Throw<FormatException>(() => new Value { EnumValue = "Not an enum" }.ToWpValue());
+    }
+
+    [Fact]
+    public void IHO_U_005_Errors_and_message_arguments_round_trip()
+    {
+        var at = new DateTimeOffset(2026, 12, 5, 9, 0, 0, TimeSpan.Zero);
+        var device = SiteId.New();
+        var error = Error.Validation("common.validation.failed", [FieldError.Create("/port", ErrorCode.FromTrusted("common.value.out_of_range"), ("min", 1), ("max", 65535))])
+            .WithArg("text", "x").WithArg("count", 3L).WithArg("ratio", 0.5).WithArg("amount", 1.50m).WithArg("flag", true).WithArg("at", at)
+            .WithArg("id", Guid.Empty).WithArg("names", Names).WithArg("device", device).WithArg("none", null)
+            with { DeveloperDetail = "detail" };
+
+        var back = ErrorValue.Parser.ParseFrom(error.ToProto().ToByteArray()).ToError();
+
+        back.Code.ShouldBe(error.Code);
+        back.Kind.ShouldBe(ErrorKind.Validation);
+        back.DeveloperDetail.ShouldBe("detail");
+        back.Args["text"].ShouldBe("x");
+        back.Args["count"].ShouldBe(3L);
+        back.Args["ratio"].ShouldBe(0.5);
+        back.Args["amount"].ShouldBe(1.50m);
+        back.Args["flag"].ShouldBe(true);
+        back.Args["at"].ShouldBe(at);
+        back.Args["id"].ShouldBe(Guid.Empty);
+        back.Args["names"].ShouldBe(Names);
+        back.Args["device"].ShouldBe(device.Value);
+        back.Args.ContainsKey("none").ShouldBeFalse();
+        back.FieldErrors.Single().Path.ShouldBe("/port");
+        back.FieldErrors.Single().Args["max"].ShouldBe(65535);
+
+        Should.Throw<FormatException>(() => new ErrorValue { Code = "Not A Code" }.ToError());
+        new ErrorValue { Code = "a.b", Kind = "Martian" }.ToError().Kind.ShouldBe(ErrorKind.Internal);
     }
 
     private static Dictionary<string, WpValue> Samples()

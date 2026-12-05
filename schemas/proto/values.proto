@@ -42,3 +42,43 @@ message ValueList {
 message ValueMap {
   map<string, Value> entries = 1;
 }
+
+// An argument of an error or a message (spec K §5.4). Entity ids travel as their UUID, string ids as text.
+message Arg {
+  oneof kind {
+    string string_arg = 1;
+    sint64 long_arg = 2;
+    double double_arg = 3;
+    string decimal_arg = 4;
+    bool bool_arg = 5;
+    sint64 timestamp_us = 6;
+    string guid_arg = 7;
+    StringList strings_arg = 8;
+    sint32 int_arg = 9;
+  }
+}
+
+message StringList {
+  repeated string items = 1;
+}
+
+// Error or message arguments. A missing value is a null argument.
+message Args {
+  map<string, Arg> entries = 1;
+}
+
+// A Result error (spec K §5).
+message ErrorValue {
+  string code = 1;
+  // ErrorKind name (Validation, NotFound, Conflict, Forbidden, Unprocessable, Unavailable, Internal…).
+  string kind = 2;
+  Args args = 3;
+  repeated FieldErrorValue field_errors = 4;
+  string developer_detail = 5;
+}
+
+message FieldErrorValue {
+  string path = 1;
+  string code = 2;
+  Args args = 3;
+}
