@@ -515,5 +515,20 @@
     "permission": {
       "unknown": "La permission {permission} n'existe pas."
     }
+  },
+  "events": {
+    "query": {
+      "range_too_large": "La plage de temps est trop grande : {maxDays} jours maximum par requête."
+    },
+    "not_found": "L'événement {id} est introuvable.",
+    "note": {
+      "too_long": "La note est trop longue : {max} caractères maximum."
+    },
+    "export": {
+      "too_many_rows": "L'export contient trop de lignes : {max} maximum."
+    },
+    "live": {
+      "resume_expired": "Le flux d'événements ne peut pas reprendre : le journal commence à la séquence {firstAvailable}."
+    }
   }
 }
