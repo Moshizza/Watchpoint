@@ -16,6 +16,7 @@
     <InternalsVisibleTo Include="Watchpoint.Integration.Simulator.Tests" />
     <InternalsVisibleTo Include="Watchpoint.Integration.Modbus.Tests" />
     <InternalsVisibleTo Include="Watchpoint.Integration.Ping.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.Integration.Snmp.Tests" />
   </ItemGroup>
 
 </Project>
