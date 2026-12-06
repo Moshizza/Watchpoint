@@ -230,101 +230,101 @@ internal sealed class TestAgent : IAsyncDisposable
             switch (request.TypeCode())
             {
                 case SnmpType.GetRequestPdu:
-                {
-                    var result = new List<Variable>();
-                    for (var i = 0; i < variables.Count; i++)
                     {
-                        var oid = SnmpCodec.Oid(variables[i].Id);
-                        if (_values.TryGetValue(oid, out var value))
+                        var result = new List<Variable>();
+                        for (var i = 0; i < variables.Count; i++)
                         {
-                            result.Add(new Variable(variables[i].Id, SnmpCodec.Encode(value)));
+                            var oid = SnmpCodec.Oid(variables[i].Id);
+                            if (_values.TryGetValue(oid, out var value))
+                            {
+                                result.Add(new Variable(variables[i].Id, SnmpCodec.Encode(value)));
+                            }
+                            else if (v1)
+                            {
+                                return (ErrorCode.NoSuchName, i + 1, [.. variables]);
+                            }
+                            else
+                            {
+                                var parent = oid[..Math.Max(0, oid.LastIndexOf('.'))] + ".";
+                                result.Add(new Variable(variables[i].Id,
+                                    _values.Keys.Any(k => k.StartsWith(parent, StringComparison.Ordinal)) ? new NoSuchInstance() : new NoSuchObject()));
+                            }
                         }
-                        else if (v1)
-                        {
-                            return (ErrorCode.NoSuchName, i + 1, [.. variables]);
-                        }
-                        else
-                        {
-                            var parent = oid[..Math.Max(0, oid.LastIndexOf('.'))] + ".";
-                            result.Add(new Variable(variables[i].Id,
-                                _values.Keys.Any(k => k.StartsWith(parent, StringComparison.Ordinal)) ? new NoSuchInstance() : new NoSuchObject()));
-                        }
-                    }
 
-                    return (ErrorCode.NoError, 0, result);
-                }
+                        return (ErrorCode.NoError, 0, result);
+                    }
 
                 case SnmpType.GetNextRequestPdu:
-                {
-                    var result = new List<Variable>();
-                    for (var i = 0; i < variables.Count; i++)
                     {
-                        if (Next(SnmpCodec.Oid(variables[i].Id)) is { } next)
+                        var result = new List<Variable>();
+                        for (var i = 0; i < variables.Count; i++)
                         {
-                            result.Add(new Variable(new ObjectIdentifier(next.Key), SnmpCodec.Encode(next.Value)));
+                            if (Next(SnmpCodec.Oid(variables[i].Id)) is { } next)
+                            {
+                                result.Add(new Variable(new ObjectIdentifier(next.Key), SnmpCodec.Encode(next.Value)));
+                            }
+                            else if (v1)
+                            {
+                                return (ErrorCode.NoSuchName, i + 1, [.. variables]);
+                            }
+                            else
+                            {
+                                result.Add(new Variable(variables[i].Id, new EndOfMibView()));
+                            }
                         }
-                        else if (v1)
-                        {
-                            return (ErrorCode.NoSuchName, i + 1, [.. variables]);
-                        }
-                        else
-                        {
-                            result.Add(new Variable(variables[i].Id, new EndOfMibView()));
-                        }
-                    }
 
-                    return (ErrorCode.NoError, 0, result);
-                }
+                        return (ErrorCode.NoError, 0, result);
+                    }
 
                 case SnmpType.GetBulkRequestPdu:
-                {
-                    var pdu = request.Pdu();
-                    var nonRepeaters = Math.Min(pdu.ErrorStatus.ToInt32(), variables.Count);
-                    var repetitions = pdu.ErrorIndex.ToInt32();
-                    var result = new List<Variable>();
-                    for (var i = 0; i < nonRepeaters; i++)
                     {
-                        result.Add(NextVariable(SnmpCodec.Oid(variables[i].Id)));
-                    }
-
-                    var cursors = variables.Skip(nonRepeaters).Select(v => SnmpCodec.Oid(v.Id)).ToList();
-                    for (var r = 0; r < repetitions && cursors.Count > 0; r++)
-                    {
-                        for (var c = 0; c < cursors.Count; c++)
+                        var pdu = request.Pdu();
+                        var nonRepeaters = Math.Min(pdu.ErrorStatus.ToInt32(), variables.Count);
+                        var repetitions = pdu.ErrorIndex.ToInt32();
+                        var result = new List<Variable>();
+                        for (var i = 0; i < nonRepeaters; i++)
                         {
-                            var variable = NextVariable(cursors[c]);
-                            result.Add(variable);
-                            cursors[c] = SnmpCodec.Oid(variable.Id);
+                            result.Add(NextVariable(SnmpCodec.Oid(variables[i].Id)));
                         }
-                    }
 
-                    return (ErrorCode.NoError, 0, result);
-                }
+                        var cursors = variables.Skip(nonRepeaters).Select(v => SnmpCodec.Oid(v.Id)).ToList();
+                        for (var r = 0; r < repetitions && cursors.Count > 0; r++)
+                        {
+                            for (var c = 0; c < cursors.Count; c++)
+                            {
+                                var variable = NextVariable(cursors[c]);
+                                result.Add(variable);
+                                cursors[c] = SnmpCodec.Oid(variable.Id);
+                            }
+                        }
+
+                        return (ErrorCode.NoError, 0, result);
+                    }
 
                 case SnmpType.SetRequestPdu:
-                {
-                    for (var i = 0; i < variables.Count; i++)
                     {
-                        var oid = SnmpCodec.Oid(variables[i].Id);
-                        if (!Writable.Contains(oid))
+                        for (var i = 0; i < variables.Count; i++)
                         {
-                            return (v1 ? ErrorCode.NoSuchName : ErrorCode.NotWritable, i + 1, [.. variables]);
+                            var oid = SnmpCodec.Oid(variables[i].Id);
+                            if (!Writable.Contains(oid))
+                            {
+                                return (v1 ? ErrorCode.NoSuchName : ErrorCode.NotWritable, i + 1, [.. variables]);
+                            }
+
+                            var status = OnSet?.Invoke(oid, SnmpCodec.Decode(variables[i].Data)) ?? 0;
+                            if (status != 0)
+                            {
+                                return ((ErrorCode)status, i + 1, [.. variables]);
+                            }
                         }
 
-                        var status = OnSet?.Invoke(oid, SnmpCodec.Decode(variables[i].Data)) ?? 0;
-                        if (status != 0)
+                        foreach (var variable in variables)
                         {
-                            return ((ErrorCode)status, i + 1, [.. variables]);
+                            _values[SnmpCodec.Oid(variable.Id)] = SnmpCodec.Decode(variable.Data);
                         }
-                    }
 
-                    foreach (var variable in variables)
-                    {
-                        _values[SnmpCodec.Oid(variable.Id)] = SnmpCodec.Decode(variable.Data);
+                        return (ErrorCode.NoError, 0, [.. variables]);
                     }
-
-                    return (ErrorCode.NoError, 0, [.. variables]);
-                }
 
                 default:
                     return (ErrorCode.GenError, 0, [.. variables]);
