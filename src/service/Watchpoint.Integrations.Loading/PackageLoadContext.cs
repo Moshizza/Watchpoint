@@ -2,13 +2,13 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Runtime.Loader;
 
-namespace Watchpoint.Integrations.Internal.Packages;
+namespace Watchpoint.Integrations.Loading;
 
 /// <summary>
 /// The collectible load context of one package version (spec IRT §5, ADR-003). Shared assemblies come from the host
 /// (same type identity); everything else is private to the package and resolved from its <c>lib/</c> folder.
 /// </summary>
-internal sealed class PackageLoadContext : AssemblyLoadContext
+public sealed class PackageLoadContext : AssemblyLoadContext
 {
     private readonly string _libDir;
     private readonly string _nativeDir;

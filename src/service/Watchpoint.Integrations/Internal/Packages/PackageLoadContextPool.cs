@@ -1,6 +1,7 @@
 using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Documents;
 
@@ -111,14 +112,7 @@ internal sealed class PackageLease : IDisposable
 
     /// <summary>Creates an instance of a connector class (<c>Assembly::Namespace.Type</c>, as in the manifest).</summary>
     /// <exception cref="InvalidOperationException">The class is missing or is not a connector (the code check prevents this for verified packages).</exception>
-    public IConnector CreateConnector(string connectorClass)
-    {
-        var (assemblyName, typeName) = ConnectorCodeChecker.SplitClass(connectorClass);
-        var type = Context.LoadPackageAssembly(assemblyName)?.GetType(typeName, throwOnError: false)
-            ?? throw new InvalidOperationException($"Connector class {connectorClass} not found.");
-        return Activator.CreateInstance(type) as IConnector
-            ?? throw new InvalidOperationException($"{connectorClass} does not implement IConnector.");
-    }
+    public IConnector CreateConnector(string connectorClass) => ConnectorClass.Create(Context, connectorClass);
 
     /// <inheritdoc/>
     public void Dispose()

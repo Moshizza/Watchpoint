@@ -1041,7 +1041,13 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
         await connector.StopAsync(CancellationToken.None);
     }
 
-    private static bool connectorIsNot<TFeature>() => !typeof(TFeature).IsAssignableFrom(typeof(TConnector));
+    /// <summary>
+    /// Gets the type whose interfaces decide which optional features are tested: <typeparamref name="TConnector"/>, or the
+    /// connector behind a proxy (a connector run in an isolated host is tested through its node-side proxy).
+    /// </summary>
+    protected virtual Type ConnectorType => typeof(TConnector);
+
+    private bool connectorIsNot<TFeature>() => !typeof(TFeature).IsAssignableFrom(ConnectorType);
 
     /// <summary>
     /// Waits (real clock, 20 ms polls, 5 s at most) until <paramref name="condition"/> holds for the context's health:

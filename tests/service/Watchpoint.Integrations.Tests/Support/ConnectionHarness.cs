@@ -296,6 +296,11 @@ internal sealed class FakeHost : IConnectionHost
 
     public HostMode Mode => HostMode.InProcess;
 
+    /// <summary>Gets the host modes this fake serves (in-process only unless a test adds isolated).</summary>
+    public HashSet<HostMode> Modes { get; } = [HostMode.InProcess];
+
+    public bool Supports(HostMode mode) => Modes.Contains(mode);
+
     public int Released;
 
     public IReadOnlyList<FakeConnector> Created
@@ -335,12 +340,14 @@ internal sealed class FakePackages : IPackageCatalog
 {
     public string Isolation { get; set; } = "inProcessAllowed";
 
+    public bool SignedByDevelopmentKey { get; set; }
+
     public PackageState State { get; set; } = PackageState.Active;
 
     public event EventHandler<PackageChangedEventArgs>? Changed;
 
     public PackageInfo Info => new(ConnectionHarness.Package, ConnectionHarness.Version, State, "Acme", "generic", PackageInfo.UserSource, null,
-        [new ConnectorInfo(ConnectionHarness.ServerType, [], "*", false)], new LicenceRequirement("included", null), ["linux-x64"], Isolation, [], false,
+        [new ConnectorInfo(ConnectionHarness.ServerType, [], "*", false)], new LicenceRequirement("included", null), ["linux-x64"], Isolation, [], SignedByDevelopmentKey,
         DateTimeOffset.UnixEpoch);
 
     public static ConnectionSettingsSchema Schema { get; } = new(ConnectionHarness.ServerType, ConnectionHarness.Json("""

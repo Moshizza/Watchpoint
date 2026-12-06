@@ -9,6 +9,7 @@ using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Packages;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -220,7 +221,8 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return CommonErrors.ValidationFailed(fields);
         }
 
-        if (CheckHostMode(info, request.HostMode) is { } refused)
+        var hostMode = request.HostMode ?? DefaultHostMode(info);
+        if (CheckHostMode(info, hostMode) is { } refused)
         {
             return refused;
         }
@@ -239,7 +241,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }
 
         var connection = new Connection(id, request.Name, info.Id, info.Version, request.ServerType, request.Settings.Clone(), secrets, request.LocationId,
-            request.HostMode, null, request.StartNow, request.AutoImport, Connection.DefaultDescribeInterval, null, 1);
+            hostMode, null, request.StartNow, request.AutoImport, Connection.DefaultDescribeInterval, null, 1);
         try
         {
             await _repository.InsertAsync(connection, ct).ConfigureAwait(false);
@@ -449,10 +451,13 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return ConnectionTestResult.Failed(FailureCategory.InvalidSettings, ConnectorMessage.Of("invalidSettings", ("fields", string.Join(",", fields.Select(f => f.Path)))));
         }
 
-        var stored = request.ExistingConnection is { } existing && _runtimes.TryGetValue(existing, out var runtime) ? runtime.Connection.Secrets : new Dictionary<string, SecretId>();
+        var existingRuntime = request.ExistingConnection is { } existing && _runtimes.TryGetValue(existing, out var runtime) ? runtime : null;
+        var stored = existingRuntime?.Connection.Secrets ?? new Dictionary<string, SecretId>();
         var id = request.ExistingConnection ?? ConnectionId.New();
+
+        // A test runs where the connection runs (a new one: where it would run by default).
         var connection = new Connection(id, LocalizedName.Of("test"), info.Id, info.Version, request.ServerType, request.Settings, stored, default,
-            HostMode.InProcess, null, true, false, Connection.DefaultDescribeInterval, null, 0);
+            existingRuntime?.Connection.HostMode ?? DefaultHostMode(info), null, true, false, Connection.DefaultDescribeInterval, null, 0);
         if (!(await ConnectorCall.RunAsync(() => Task.FromResult(_host.Create(connection)), _options.InitializeTimeout, _time).ConfigureAwait(false))
             .TryGetValue(out var hosted, out error))
         {
@@ -515,7 +520,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return IntegrationErrors.ConnectionNotFoundError(id);
         }
 
-        return await runtime.CallAsync("discover", (connector, token) => connector is IDiscovery discovery
+        return await runtime.CallAsync("discover", (connector, token) => ConnectorFeatures.Has<IDiscovery>(connector, out var discovery)
             ? discovery.DiscoverAsync(progress ?? new Progress<DiscoveryProgress>(), token).AsTask()
             : connector.DescribeAsync(token).AsTask(), _options.DescribeTimeout, ct).ConfigureAwait(false);
     }
@@ -557,7 +562,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return IntegrationErrors.ConnectionNotFoundError(id);
         }
 
-        if (runtime.Running is { Hosted.Connector: not IDiagnostics })
+        if (runtime.Running is { Hosted: { } diagnosed } && !ConnectorFeatures.Has<IDiagnostics>(diagnosed.Connector))
         {
             return Error.Unprocessable(IntegrationErrors.NotSupported, ("feature", "diagnostics"));
         }
@@ -1028,15 +1033,26 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }
     }
 
-    private static Error? CheckHostMode(PackageInfo package, HostMode mode)
+    /// <summary>
+    /// Where a connection of the package runs unless told otherwise (IHO §4): isolated when isolated hosts are available and the
+    /// package recommends or requires isolation or is signed with a development key; in-process otherwise.
+    /// </summary>
+    // IHO §4: packages that ask for isolation run isolated when the node has isolated hosts. Development-signed packages
+    // join them with T4.01b (supervision), once inbound endpoints also work in isolated hosts (T4.01c).
+    private HostMode DefaultHostMode(PackageInfo package) =>
+        _host.Supports(HostMode.Isolated) && !string.Equals(package.Isolation, "inProcessAllowed", StringComparison.Ordinal)
+            ? HostMode.Isolated
+            : HostMode.InProcess;
+
+    private Error? CheckHostMode(PackageInfo package, HostMode mode)
     {
-        if (mode != HostMode.InProcess)
+        if (!_host.Supports(mode))
         {
-            // IHO (M4) brings isolated and remote hosts.
+            // Remote hosts arrive with T4.02; isolated hosts need the Hosting module.
             return IntegrationErrors.HostModeUnavailable(ConnectionColumns.HostModeText(mode));
         }
 
-        return string.Equals(package.Isolation, "isolatedRequired", StringComparison.Ordinal)
+        return mode == HostMode.InProcess && string.Equals(package.Isolation, "isolatedRequired", StringComparison.Ordinal)
             ? Error.Create(ErrorKind.Validation, IntegrationErrors.ConnectionIsolationRequired, ("package", package.Id.Value))
             : null;
     }
