@@ -19,6 +19,9 @@
   <ItemGroup>
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <ProjectReference Include="../Watchpoint.Integrations.Loading/Watchpoint.Integrations.Loading.csproj" />
+    <!-- Isolated hosts (IHO §4): IIsolatedHosts creates the proxies of isolated connectors. -->
+    <ProjectReference Include="../Watchpoint.Integrations.Hosting/Watchpoint.Integrations.Hosting.csproj" />
     <ProjectReference Include="../Watchpoint.Model.Documents/Watchpoint.Model.Documents.csproj" />
     <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
     <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />

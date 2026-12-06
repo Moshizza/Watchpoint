@@ -1,6 +1,7 @@
 using System.Reflection;
 using Watchpoint.Hosting;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Model.Documents;
 
 namespace Watchpoint.Host.Modules;
@@ -39,6 +40,7 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
 
         services.AddWatchpointIntegrations(options);
         services.AddWatchpointConnections(BindConnections(context.Configuration.GetSection("Connections")));
+        services.AddWatchpointIsolatedHosts(BindHosts(context.Configuration.GetSection("Hosts")));
         services.AddStartupTask<PackageScanStartupTask>();
         services.AddStartupTask<ConnectionsLoadStartupTask>();
         services.AddStartupTask<ConnectionsStartupTask>();
@@ -69,6 +71,21 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
         }
 
         return options;
+    }
+
+    /// <summary>Binds the <c>Hosts:*</c> settings of isolated hosts (IHO §11; durations in ISO 8601).</summary>
+    /// <param name="section">The <c>Hosts</c> section.</param>
+    /// <returns>The options.</returns>
+    public static HostingOptions BindHosts(IConfiguration section)
+    {
+        ArgumentNullException.ThrowIfNull(section);
+        var options = new HostingOptions();
+        return options with
+        {
+            ReadyTimeout = Duration(section, "Isolated:ReadyTimeout") ?? options.ReadyTimeout,
+            Endpoint = section["Isolated:Endpoint"] ?? options.Endpoint,
+            HostProgram = section["Isolated:HostProgram"] ?? options.HostProgram,
+        };
     }
 
     private static TimeSpan? Duration(IConfiguration section, string key) =>

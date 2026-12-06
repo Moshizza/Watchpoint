@@ -13,6 +13,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;

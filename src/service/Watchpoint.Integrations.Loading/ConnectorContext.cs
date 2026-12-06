@@ -4,16 +4,16 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
 
-namespace Watchpoint.Integrations.Internal.Context;
+namespace Watchpoint.Integrations.Loading;
 
 /// <summary>Feeds the connector's health reports to its connection runtime (spec IRT §7.2).</summary>
-internal sealed class ConnectionHealthReporter(Action<ConnectionStatus, ConnectorMessage?> report) : IConnectionHealth
+public sealed class ConnectionHealthReporter(Action<ConnectionStatus, ConnectorMessage?> report) : IConnectionHealth
 {
     public void Report(ConnectionStatus status, ConnectorMessage? reason = null) => report(status, reason);
 }
 
 /// <summary>The context given to one connector instance (spec IRT §8, INT §7).</summary>
-internal sealed class ConnectorContext(
+public sealed class ConnectorContext(
     ConnectionInfo connection,
     JsonElement settings,
     ISecretAccessor secrets,

@@ -1,0 +1,69 @@
+using Watchpoint.Integrations.Loading;
+
+namespace Watchpoint.IntegrationHost;
+
+/// <summary>The load contexts of the packages the host runs: one per package version, unloaded when its last instance is disposed.</summary>
+internal sealed class PackageContexts
+{
+    private readonly Lock _lock = new();
+    private readonly Dictionary<string, (PackageLoadContext Context, int Leases)> _contexts = new(StringComparer.Ordinal);
+
+    public int Count
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _contexts.Count;
+            }
+        }
+    }
+
+    public Lease Acquire(string key, string packageDir, string mainAssembly)
+    {
+        lock (_lock)
+        {
+            var (context, leases) = _contexts.TryGetValue(key, out var slot) ? slot : (new PackageLoadContext(key, packageDir, mainAssembly), 0);
+            _contexts[key] = (context, leases + 1);
+            return new Lease(this, key, context);
+        }
+    }
+
+    private void Release(string key)
+    {
+        PackageLoadContext? unload = null;
+        lock (_lock)
+        {
+            if (_contexts.TryGetValue(key, out var slot))
+            {
+                if (slot.Leases <= 1)
+                {
+                    _contexts.Remove(key);
+                    unload = slot.Context;
+                }
+                else
+                {
+                    _contexts[key] = (slot.Context, slot.Leases - 1);
+                }
+            }
+        }
+
+        unload?.Unload();
+    }
+
+    /// <summary>A use of a package's load context.</summary>
+    internal sealed class Lease(PackageContexts owner, string key, PackageLoadContext context) : IDisposable
+    {
+        private int _released;
+
+        public PackageLoadContext Context { get; } = context;
+
+        public void Dispose()
+        {
+            if (Interlocked.Exchange(ref _released, 1) == 0)
+            {
+                owner.Release(key);
+            }
+        }
+    }
+}

@@ -1,13 +1,13 @@
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
 
-namespace Watchpoint.Integrations.Internal.Context;
+namespace Watchpoint.Integrations.Loading;
 
 /// <summary>
 /// The connector's outbound gate (spec IRT §8): at most <see cref="MaxConcurrency"/> requests run at once; waiting
 /// requests start in priority order Critical &gt; High &gt; Normal &gt; Background, first come first served within a priority.
 /// </summary>
-internal sealed class RequestGate : IRequestGate, IDisposable
+public sealed class RequestGate : IRequestGate, IDisposable
 {
     private readonly Lock _lock = new();
     private readonly Queue<Waiter>[] _queues = [new(), new(), new(), new()];
