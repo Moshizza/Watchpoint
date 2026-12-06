@@ -1,13 +1,13 @@
 using System.Collections.Frozen;
 using System.Runtime.InteropServices;
 
-namespace Watchpoint.Integrations.Internal.Packages;
+namespace Watchpoint.Integrations.Loading;
 
 /// <summary>
 /// Assemblies always loaded from the host so that their types are identical on both sides of a load context
 /// (spec IRT §5), and the runtime identifiers of the current platform.
 /// </summary>
-internal static class SharedAssemblies
+public static class SharedAssemblies
 {
     /// <summary>The contract assemblies: never loaded from a package, even when it ships a copy.</summary>
     public static FrozenSet<string> Contract { get; } = new[]

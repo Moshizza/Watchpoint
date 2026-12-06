@@ -273,7 +273,7 @@ public interface IConnectionsLifecycle   // the host's start-up and shutdown tas
 
 public sealed record NewConnection(LocalizedName Name, PackageId PackageId, SemVersion? PackageVersion /* null = latest active */,
     string ServerType, JsonElement Settings, IReadOnlyDictionary<string, string> SecretValues /* plain, stored to vault */,
-    LocationId LocationId, bool AutoImport, bool StartNow) { public HostMode HostMode { get; init; } = HostMode.InProcess; }
+    LocationId LocationId, bool AutoImport, bool StartNow) { public HostMode? HostMode { get; init; } }   // null: default (IHO §4)
 
 public interface IConnectionCommandChannel     // used by CMD
 {
@@ -295,8 +295,9 @@ on create (`irt.connection.secret_required`) — values stored with
 a replaced secret is stored first and the old one deleted once the new row is committed; location exists
 (`/locationId`, `irt.connection.location_unknown`); host mode
 allowed by the package (`isolatedRequired` → `InProcess` refused with
-`irt.connection.isolation_required`; in M1, `Isolated`/`Remote` refused with
-`irt.host.unavailable` until IHO). Licence feature check is added by LIC (M7) through an
+`irt.connection.isolation_required`; a mode no host of the node serves — `Remote` until T4.02, `Isolated`
+without the Hosting module — refused with `irt.host.unavailable`; no `hostMode` given → the default of
+[IHO §4](IHO-integration-host.md#4-host-resolution-in-irt)). Licence feature check is added by LIC (M7) through an
 `IConnectionAdmission` hook (M1 implementation allows all). Updates take the version read (`expectedVersion`; else
 `common.version.conflict`) and are serialised per connection; the row is written with an optimistic concurrency check.
 
@@ -506,7 +507,7 @@ Live stream topic `connections` (API §8): status changes.
 | `irt.package.shared_assembly_shadowed` | (warning) | §5 |
 | `irt.connection.not_found` | NotFound | (T1.16) |
 | `irt.connection.isolation_required` | Validation | (T1.16) §7.1 |
-| `irt.host.unavailable` | Unprocessable | (T1.16) Host mode not available (M1: isolated/remote) |
+| `irt.host.unavailable` | Unprocessable | (T1.16) Host mode served by no host of the node (remote until T4.02; isolated without the Hosting module) |
 | `irt.connection.not_running` | Unprocessable | (T1.16) Discover/diagnostics on a stopped connection |
 | `irt.store.limit` | Validation | (T1.16) Store size limits |
 | `irt.inventory.type_unknown` | (warning) | (T1.16) §7.4 |

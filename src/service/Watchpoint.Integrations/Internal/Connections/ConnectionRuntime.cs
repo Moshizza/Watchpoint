@@ -4,11 +4,11 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
-using Watchpoint.Integration.Sdk;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Registry.Contracts;
@@ -399,7 +399,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return [];
         }
 
-        if (Running is not { Hosted.Connector: IBatchCommandExecutor batch } instance || !TryResolveAll(instance, commands, out var resolved))
+        if (Running is not { Hosted: { } batchHosted } instance || !ConnectorFeatures.Has<IBatchCommandExecutor>(batchHosted.Connector, out var batch) || !TryResolveAll(instance, commands, out var resolved))
         {
             var results = new List<ConnectorCommandResult>(commands.Count);
             foreach (var command in commands)
@@ -423,7 +423,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         return all;
     }
 
-    public bool SupportsBatch => Running?.Hosted?.Connector is IBatchCommandExecutor;
+    public bool SupportsBatch => ConnectorFeatures.Has<IBatchCommandExecutor>(Running?.Hosted?.Connector);
 
     /// <summary>Completes when the transitions so far are recorded (StatusChanged raised, timeline row, WP_SYS record).</summary>
     internal async Task RecordedAsync()
@@ -668,7 +668,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
 
         // ConnectorBase refreshes and catches up by itself (INT §9).
-        if (instance.Hosted?.Connector is not ConnectorBase and var connector && connector is IStateRefresh or IEventCatchUp)
+        if (instance.Hosted?.Connector is { } connector && !ConnectorFeatures.IsConnectorBase(connector)
+            && (ConnectorFeatures.Has<IStateRefresh>(connector) || ConnectorFeatures.Has<IEventCatchUp>(connector)))
         {
             Track(RefreshAsync(instance, connector));
         }
@@ -1070,7 +1071,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         try
         {
             var ct = instance.Stopping.Token;
-            if (connector is IStateRefresh refresh)
+            if (ConnectorFeatures.Has<IStateRefresh>(connector, out var refresh))
             {
                 await ConnectorCall.RunAsync(async () =>
                 {
@@ -1079,7 +1080,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 }, _options.DescribeTimeout, _time).ConfigureAwait(false);
             }
 
-            if (connector is IEventCatchUp catchUp)
+            if (ConnectorFeatures.Has<IEventCatchUp>(connector, out var catchUp))
             {
                 await ConnectorCall.RunAsync(async () =>
                 {
@@ -1130,7 +1131,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             return ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("connectionDown"));
         }
 
-        if (hosted.Connector is not ICommandExecutor executor)
+        if (!ConnectorFeatures.Has<ICommandExecutor>(hosted.Connector, out var executor))
         {
             return ConnectorCommandResult.NotSupported();
         }
