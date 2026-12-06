@@ -22,9 +22,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <!-- Bundled MIBs and built-in profiles are embedded: the connector needs them without file access (isolated hosts). -->
+    <!-- Bundled MIBs, built-in profiles and the package's types and capabilities are embedded: the connector needs them without file access (isolated hosts). -->
     <EmbeddedResource Include="mibs\*.txt" LogicalName="mibs/%(Filename)%(Extension)" />
     <EmbeddedResource Include="profiles\*.json" LogicalName="profiles/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="types\*.json" LogicalName="types/%(Filename)%(Extension)" />
+    <EmbeddedResource Include="capabilities\*.json" LogicalName="capabilities/%(Filename)%(Extension)" />
   </ItemGroup>
 
   <ItemGroup>

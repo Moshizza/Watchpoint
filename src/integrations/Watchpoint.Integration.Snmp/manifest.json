@@ -59,7 +59,8 @@
   ],
   "capabilities": [
     "capabilities/net.interface.json",
-    "capabilities/power.ups.json"
+    "capabilities/power.ups.json",
+    "capabilities/snmp.json"
   ],
   "ruleTemplates": [],
   "i18n": "i18n/",
