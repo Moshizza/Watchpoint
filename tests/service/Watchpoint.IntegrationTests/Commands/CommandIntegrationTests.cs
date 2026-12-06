@@ -275,7 +275,7 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
         return records;
     }
 
-    private static async Task Diagnosed(ConnectionNode node, Func<Task> test)
+    internal static async Task Diagnosed(ConnectionNode node, Func<Task> test)
     {
         try
         {
@@ -287,7 +287,7 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
         }
     }
 
-    private static async Task<(ConnectionId Connection, List<DeviceId> Doors)> SimulatorAsync(ConnectionNode node, object settings, int expectedDoors = 1)
+    internal static async Task<(ConnectionId Connection, List<DeviceId> Doors)> SimulatorAsync(ConnectionNode node, object settings, int expectedDoors = 1)
     {
         using var http = node.Http();
         var created = await http.PostAsJsonAsync("api/v1/connections", new

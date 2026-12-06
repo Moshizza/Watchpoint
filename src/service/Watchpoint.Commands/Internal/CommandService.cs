@@ -32,6 +32,8 @@ internal sealed class CommandService(
     CommandMetrics metrics,
     Groups.GroupCommandCoordinator groups) : ICommandService
 {
+    private const int ListCursorVersion = 1;
+
     private readonly ConcurrentDictionary<CommandId, CommandAccepted> _groups = InitGroups(processor, groups);
 
     public async Task<Result<CommandAccepted>> RequestAsync(CommandRequest request, CancellationToken ct)
@@ -120,6 +122,44 @@ internal sealed class CommandService(
     public Result<Command> Get(CommandId id) =>
         directory.Find(id, time.GetUtcNow()) is { } command ? command : CommandErrors.CommandNotFound(id);
 
+    public Result<Page<Command>> List(CommandListQuery query, PageRequest page)
+    {
+        ArgumentNullException.ThrowIfNull(query);
+        ArgumentNullException.ThrowIfNull(page);
+        (DateTimeOffset At, Guid Id)? after = null;
+        if (page.Cursor is { } cursor)
+        {
+            if (!CursorCodec.Decode(cursor, ListCursorVersion).TryGetValue(out var decoded, out var error))
+            {
+                return error;
+            }
+
+            if (decoded.KeyValues is not [{ ValueKind: System.Text.Json.JsonValueKind.Number } ticks])
+            {
+                return CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/query/cursor", "cursor")]);
+            }
+
+            after = (new DateTimeOffset(ticks.GetInt64(), TimeSpan.Zero), decoded.LastId);
+        }
+
+        // Newest first; the cursor is the last (requestedAt, id) returned.
+        var items = directory.All(time.GetUtcNow())
+            .Where(query.Matches)
+            .Where(c => after is not { } a || c.RequestedAt < a.At || (c.RequestedAt == a.At && c.Id.Value.CompareTo(a.Id) < 0))
+            .OrderByDescending(c => c.RequestedAt).ThenByDescending(c => c.Id.Value)
+            .Take(page.Limit + 1)
+            .ToList();
+        string? next = null;
+        if (items.Count > page.Limit)
+        {
+            items.RemoveAt(items.Count - 1);
+            var last = items[^1];
+            next = CursorCodec.Encode(ListCursorVersion, [last.RequestedAt.UtcTicks], last.Id.Value);
+        }
+
+        return new Page<Command>(items, next);
+    }
+
     public IReadOnlyList<AvailableCommand> GetAvailable(DeviceId device, CommandIssuer who)
     {
         ArgumentNullException.ThrowIfNull(who);
@@ -179,7 +219,9 @@ internal sealed class CommandService(
             {
                 var body = new CommandRejectedBody(id, CommandRecordCodec.ToRecord(validation.Error!), request.Path, request.Issuer, request.Reason, group?.GroupId);
                 emitter.Emit(codec.Rejection(body, target, request.Correlation, now));
-                return validation.Error!;
+
+                // The refused request keeps its id for traceability (CMD §11): it is in the error's arguments.
+                return validation.Error!.WithArg("commandId", id.Value);
             }
 
             if (key is not null && directory.Reserve(request.Issuer.Identity, key, id, now) is { } holder)

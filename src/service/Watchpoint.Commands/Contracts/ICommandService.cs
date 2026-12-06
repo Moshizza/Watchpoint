@@ -1,4 +1,5 @@
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Commands.Contracts;
@@ -45,6 +46,15 @@ public interface ICommandService
     /// <returns>The command, or <c>commands.command.not_found</c>.</returns>
     [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Name fixed by spec CMD §5.")]
     Result<Command> Get(CommandId id);
+
+    /// <summary>
+    /// The commands readable now (active, or finished in the last 24 h; older ones are in history, HIS
+    /// <c>/history/commands</c>), newest first (spec CMD §11).
+    /// </summary>
+    /// <param name="query">The filters.</param>
+    /// <param name="page">The page size and the cursor of the previous page.</param>
+    /// <returns>The page, or <c>common.validation_failed</c> for a bad cursor.</returns>
+    Result<Page<Command>> List(CommandListQuery query, PageRequest page);
 
     /// <summary>The commands of a device the issuer may run, with what running them requires.</summary>
     /// <param name="device">The device.</param>
