@@ -28,6 +28,9 @@ public static class CommandsEndpoints
     /// <summary>The most states a list filter may name.</summary>
     private const int MaxStates = 16;
 
+    /// <summary>The arguments of a request without any: an empty object (recorded as such in group records).</summary>
+    private static readonly JsonElement _noArguments = JsonDocument.Parse("{}").RootElement.Clone();
+
     /// <summary>Maps the endpoints.</summary>
     /// <param name="endpoints">The route builder.</param>
     /// <returns>The same builder.</returns>
@@ -178,7 +181,7 @@ public static class CommandsEndpoints
             return CommonErrors.ValidationFailed(errors);
         }
 
-        var arguments = body.Arguments is { ValueKind: JsonValueKind.Object } a ? a.Clone() : default;
+        var arguments = body.Arguments is { ValueKind: JsonValueKind.Object } a ? a.Clone() : _noArguments;
         return new CommandRequest(target, command, arguments, IssuerOf(user), body.Reason, body.StepUpToken, body.ClientCommandId,
             body.Priority, body.NotBefore, body.Timeout, Correlation: null);
     }
