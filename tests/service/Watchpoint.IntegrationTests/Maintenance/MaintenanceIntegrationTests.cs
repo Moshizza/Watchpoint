@@ -338,27 +338,30 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
         {
             var found = new HashSet<string>();
             await using var consumer = pipeline!.Consumers.CreateDurable("mnt-i-003", LogStream.Sys, ["sysEvent"], new LogConsumerOptions(100, TimeSpan.FromMilliseconds(100)));
-            var deadline = TimeProvider.System.GetUtcNow() + TestTimeouts.Container;
-            while (found.Count < expected && TimeProvider.System.GetUtcNow() < deadline)
+
+            // LogConsumer.ReadBatchesAsync only ever yields a batch once one has messages: an idle stream never hands
+            // control back on its own. A linked, timed cancellation is the only way to bound the wait cooperatively.
+            using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            cts.CancelAfter(TestTimeouts.Container);
+            try
             {
-                await foreach (var batch in consumer.ReadBatchesAsync(ct))
+                await foreach (var batch in consumer.ReadBatchesAsync(cts.Token))
                 {
                     foreach (var record in batch.Records)
                     {
                         found.Add(record.Envelope.Kind == "sysEvent" ? pipeline.Registry.DeserializeBody<Watchpoint.History.Contracts.SysEventBody>("sysEvent", record.Envelope.Body).Kind : record.Envelope.Kind);
                     }
 
-                    await batch.AckAsync(ct);
+                    await batch.AckAsync(cts.Token);
                     if (found.Count >= expected)
                     {
                         break;
                     }
                 }
-
-                if (found.Count < expected)
-                {
-                    await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, ct);
-                }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                // Timed out waiting for the expected count; return what arrived so far and let the assertion report it.
             }
 
             return found;
