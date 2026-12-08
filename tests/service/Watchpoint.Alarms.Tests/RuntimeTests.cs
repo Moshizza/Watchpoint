@@ -47,22 +47,20 @@ internal sealed class Scope(params DeviceId[] devices) : IVisibleScope
     public IReadOnlySet<DeviceId>? Devices => IsEverything ? null : devices.ToHashSet();
 }
 
-/// <summary>Operator service, records, queries and priority bands over the runtime (spec ALM §7–§8, ALM-U-049…063, ALM-U-070).</summary>
-[Trait("layer", "U")]
-[Trait("spec", "ALM")]
-public sealed class RuntimeTests
+/// <summary>The alarm runtime over fakes: partitions that run inline and record what they emit, a rule set, the service and the queries.</summary>
+public abstract class AlarmRig
 {
-    private static readonly DateTimeOffset _t0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
-    private static readonly AlarmActor _op = new(UserId.New(), SessionId.New(), ClientKind.Web);
-    private readonly Harness _h = new();
-    private readonly RuleSet _rules = new();
-    private readonly AlarmRuntime _runtime;
-    private readonly FakePartitions _partitions = new(_t0);
-    private readonly AlarmService _service;
-    private readonly AlarmQuery _query;
-    private readonly PriorityBands _bands = new();
+    internal static readonly DateTimeOffset _t0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
+    internal static readonly AlarmActor _op = new(UserId.New(), SessionId.New(), ClientKind.Web);
+    internal readonly Harness _h = new();
+    internal readonly RuleSet _rules = new();
+    internal readonly AlarmRuntime _runtime;
+    internal readonly FakePartitions _partitions = new(_t0);
+    internal readonly AlarmService _service;
+    internal readonly AlarmQuery _query;
+    internal readonly PriorityBands _bands = new();
 
-    public RuntimeTests()
+    protected AlarmRig()
     {
         var services = new ServiceCollection();
         services.AddLogging();
@@ -80,7 +78,7 @@ public sealed class RuntimeTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private AlarmRule Load(string key = "forced", LifecyclePolicy? policy = null, int priority = 400)
+    internal AlarmRule Load(string key = "forced", LifecyclePolicy? policy = null, int priority = 400)
     {
         var rule = Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate()), key: key, priority: priority) with
         {
@@ -91,13 +89,19 @@ public sealed class RuntimeTests
         return rule;
     }
 
-    private Alarm Raise(AlarmRule rule, DeviceId device, int priority = 400, int s = 0)
+    internal Alarm Raise(AlarmRule rule, DeviceId device, int priority = 400, int s = 0)
     {
         var emitter = new FakeEmitter(Partitioning.Of(device), _t0, _partitions.Records);
         _runtime.Handle(emitter, [new AlarmRequest.Raise(rule.Id, device, _t0.AddSeconds(s), false, priority, "event")]);
         return _runtime.Partitions.SelectMany(p => p.All).Single(a => a.RuleId == rule.Id && a.Source.Device == device && a.IsOpen);
     }
+}
 
+/// <summary>Operator service, records, queries and priority bands over the runtime (spec ALM §7–§8, ALM-U-049…063, ALM-U-070).</summary>
+[Trait("layer", "U")]
+[Trait("spec", "ALM")]
+public sealed class RuntimeTests : AlarmRig
+{
     [Fact]
     public async Task ALM_U_058_059_Every_transition_emits_a_record_with_actor_on_the_alarms_partition()
     {

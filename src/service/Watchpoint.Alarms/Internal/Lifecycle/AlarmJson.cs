@@ -11,6 +11,7 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 [JsonSerializable(typeof(AlarmTransitionBody))]
 [JsonSerializable(typeof(Alarm))]
 [JsonSerializable(typeof(AlarmOwner))]
+[JsonSerializable(typeof(AlarmFilter))]
 [JsonSerializable(typeof(Dictionary<string, object?>))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(string))]

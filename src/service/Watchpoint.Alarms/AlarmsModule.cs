@@ -2,6 +2,8 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Alarms.Live;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Rules;
@@ -34,6 +36,10 @@ public static class AlarmsModule
         services.TryAddSingleton<AlarmQuery>();
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
+        services.TryAddSingleton<IAlarmNoticeSender, DiscardingNoticeSender>();
+        services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
+            sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>()));
+        services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
         services.TryAddSingleton<IAlarmRequestSink, RuntimeSink>();
         services.TryAddSingleton<IAlarmPartitions, PipelineAlarmPartitions>();
         services.AddSingleton<IDeviceFactsSource, RegistryDeviceFactsSource>();
@@ -76,4 +82,11 @@ internal sealed class RegisterAlarmKinds(AlarmRecordCodec codec) : IHostedServic
     }
 
     public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+internal sealed class DiscardingNoticeSender : IAlarmNoticeSender
+{
+    public void Send(Watchpoint.Kernel.Ids.SessionId session, NoticeMessage notice)
+    {
+    }
 }
