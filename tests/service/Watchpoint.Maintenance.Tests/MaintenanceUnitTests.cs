@@ -190,6 +190,9 @@ public sealed class MaintenanceUnitTests
         h.Sessions.Get(operationSession).IsSuccess.ShouldBeFalse();
         h.Sessions.Get(exemptSession).IsSuccess.ShouldBeTrue();
         h.Sessions.Get(configSession).IsSuccess.ShouldBeTrue();
+
+        // Closing("maintenance") on the live hub, ahead of RevokeWhereAsync's own Closing("sessionRevoked").
+        h.Live.MaintenanceStartedCalls.ShouldBe(1);
     }
 
     [Fact]
@@ -263,6 +266,9 @@ public sealed class MaintenanceUnitTests
 
         // Location mode never refuses sign-in, even for non-exempt users (spec MNT §5.2).
         (await h.Admission.AdmitAsync(h.Users.Get(plain).Value, new ClientContext(ClientKind.Web, "inst1"), AdmissionPhase.SignIn, Ct)).IsSuccess.ShouldBeTrue();
+
+        // Location mode never closes live connections either (only a whole-site start does).
+        h.Live.MaintenanceStartedCalls.ShouldBe(0);
     }
 
     [Fact]
@@ -424,7 +430,7 @@ public sealed class MaintenanceUnitTests
         freshStatus.Active.ShouldBeEmpty();
 
         var freshService = new global::Watchpoint.Maintenance.Internal.MaintenanceService(
-            h.DbFactory, freshStatus, h.Impact, h.Sessions, h.Users, h.Events, h.Audit, h.Clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<global::Watchpoint.Maintenance.Internal.MaintenanceService>.Instance);
+            h.DbFactory, freshStatus, h.Impact, h.Sessions, h.Users, h.Live, h.Events, h.Audit, h.Clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<global::Watchpoint.Maintenance.Internal.MaintenanceService>.Instance);
         await freshService.RestoreAsync(Ct);
 
         freshStatus.Active.Select(p => p.Id).ShouldContain(period.Id);

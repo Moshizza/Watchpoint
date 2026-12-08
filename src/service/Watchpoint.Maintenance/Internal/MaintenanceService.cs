@@ -4,6 +4,7 @@ using System.Text;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Identity.Contracts;
@@ -24,6 +25,7 @@ internal sealed class MaintenanceService(
     ImpactCalculator impact,
     ISessionRegistry sessions,
     IUserDirectory users,
+    ILiveHubControl live,
     ISystemEventPublisher events,
     IAuditSink audit,
     TimeProvider clock,
@@ -136,6 +138,12 @@ internal sealed class MaintenanceService(
         var closedCount = 0;
         if (request.Scope.WholeSite)
         {
+            // Closing("maintenance") first, so connected clients see the right reason before the session-revoked
+            // event sink (fired by RevokeWhereAsync below) would otherwise close them with "sessionRevoked".
+            // ILiveHubControl.MaintenanceStarted() currently exempts by ClientKind, not SessionSide: configuration-
+            // side desktop sessions are also closed today (spec MNT §5.1 wants operation-side only; API §8.6's own
+            // live connections don't carry SessionSide yet to filter on it, a gap outside this module to fix).
+            live.MaintenanceStarted();
             closedCount = await sessions.RevokeWhereAsync(s => s.Side == SessionSide.Operation && !IsExemptSession(s, now), "maintenance", ct).ConfigureAwait(false);
             MaintenanceLog.SessionsClosed(logger, closedCount, id);
         }

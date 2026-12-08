@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Audit.Contracts;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Identity.Contracts;
@@ -37,6 +38,7 @@ internal sealed class MaintenanceHarness : IDisposable
         Rights = new FakeRightsEvaluator();
         Events = new RecordingEventPublisher();
         Audit = new RecordingAuditSink();
+        Live = new RecordingLiveHubControl();
 
         _connection.Open();
         DbFactory = new SqliteFactory(_connection, Clock);
@@ -47,7 +49,7 @@ internal sealed class MaintenanceHarness : IDisposable
 
         Status = new MaintenanceStatus(Registry);
         Impact = new ImpactCalculator(Sessions, Users, Rights, Registry);
-        Service = new MaintenanceService(DbFactory, Status, Impact, Sessions, Users, Events, Audit, Clock, NullLogger<MaintenanceService>.Instance);
+        Service = new MaintenanceService(DbFactory, Status, Impact, Sessions, Users, Live, Events, Audit, Clock, NullLogger<MaintenanceService>.Instance);
         Admission = new MaintenanceAdmission(Status, Users, Rights, Clock);
         ScopeFilter = new MaintenanceScopeFilter(Status);
         Timer = new MaintenanceTimerService(Service, Status, Clock);
@@ -66,6 +68,8 @@ internal sealed class MaintenanceHarness : IDisposable
     public RecordingEventPublisher Events { get; }
 
     public RecordingAuditSink Audit { get; }
+
+    public RecordingLiveHubControl Live { get; }
 
     public IDbContextFactory<MaintenanceDbContext> DbFactory { get; }
 
@@ -319,4 +323,20 @@ internal sealed class RecordingAuditSink : IAuditSink
         Records.Add(record);
         return ValueTask.CompletedTask;
     }
+}
+
+/// <summary>Records calls that would tell the live hub to close or resync connections.</summary>
+internal sealed class RecordingLiveHubControl : ILiveHubControl
+{
+    public int MaintenanceStartedCalls { get; private set; }
+
+    public List<UserId> RightsChangedCalls { get; } = [];
+
+    public List<SessionId> SessionRevokedCalls { get; } = [];
+
+    public void RightsChanged(UserId user) => RightsChangedCalls.Add(user);
+
+    public void SessionRevoked(SessionId session) => SessionRevokedCalls.Add(session);
+
+    public void MaintenanceStarted() => MaintenanceStartedCalls++;
 }
