@@ -72,6 +72,62 @@ internal sealed class AlarmLifecycle(int partition)
         return (upserts, deletes);
     }
 
+    /// <summary>Sets an alarm to the state a replayed record says it had (idempotent): used at recovery.</summary>
+    /// <param name="body">The record body.</param>
+    /// <param name="rule">The rule of the alarm, when it still exists (policy and title of an alarm not in the snapshot).</param>
+    public void Replay(History.Contracts.AlarmTransitionBody body, AlarmRule? rule)
+    {
+        ArgumentNullException.ThrowIfNull(body);
+        var id = AlarmId.From(body.Id);
+        var state = (AlarmState)(int)body.State;
+        var existing = _alarms.GetValueOrDefault(id);
+        var alarm = (existing ?? new Alarm
+        {
+            Id = id,
+            RuleId = AlarmRuleId.From(body.RuleId),
+            RuleVersion = body.RuleVersion,
+            RuleKey = body.RuleKey,
+            Source = new AlarmSource(body.SourceId is { } d ? DeviceId.From(d) : null),
+            Partition = partition,
+            State = state,
+            Priority = body.Priority,
+            InitialPriority = body.InitialPriority,
+            Title = rule is null ? Message.Of("alarms.title", ("name", body.RuleKey)) : new RaiseSpec(rule).Title,
+            RaisedAt = body.RaisedAt,
+            LastOccurrenceAt = body.LastOccurrenceAt,
+            Policy = rule?.Lifecycle ?? new LifecyclePolicy(),
+            Audience = rule?.Audience ?? AlarmAudience.Everyone,
+        }) with
+        {
+            State = state,
+            Priority = body.Priority,
+            Count = body.Count,
+            LastOccurrenceAt = body.LastOccurrenceAt,
+            AcknowledgedAt = body.AcknowledgedAt,
+            AcknowledgedBy = body.AcknowledgedBy is { } by ? UserId.From(by) : null,
+            ResolvedAt = body.ResolvedAt,
+            ClosedAt = body.ClosedAt,
+            ClosedBy = body.ClosedBy is { } cb ? UserId.From(cb) : null,
+            Report = body.Report,
+            EscalationLevel = body.EscalationLevel,
+            ConditionActive = state is AlarmState.Active or AlarmState.Acknowledged || (state == AlarmState.Shelved && existing?.ConditionActive != false),
+        };
+        if (body.Owner is { ValueKind: System.Text.Json.JsonValueKind.Object } owner)
+        {
+            alarm = alarm with { Owner = System.Text.Json.JsonSerializer.Deserialize(owner, AlarmJson.Info<AlarmOwner>()) };
+        }
+
+        _alarms[id] = alarm;
+        if (alarm.IsOpen)
+        {
+            Index(alarm);
+        }
+        else if (_open.TryGetValue((alarm.RuleId, alarm.Source.Device), out var ids) && ids.Remove(id) && ids.Count == 0)
+        {
+            _open.Remove((alarm.RuleId, alarm.Source.Device));
+        }
+    }
+
     /// <summary>Applies a raise request.</summary>
     /// <param name="spec">The rule.</param>
     /// <param name="source">The source.</param>
@@ -361,6 +417,16 @@ internal sealed class AlarmLifecycle(int partition)
         }
 
         return result;
+    }
+
+    /// <summary>Forgets closed alarms older than the cache time.</summary>
+    /// <param name="olderThan">Closed before this time.</param>
+    public void PurgeClosed(DateTimeOffset olderThan)
+    {
+        foreach (var id in _alarms.Where(p => p.Value is { State: AlarmState.Closed, ClosedAt: { } closed } && closed < olderThan).Select(p => p.Key).ToList())
+        {
+            _alarms.Remove(id);
+        }
     }
 
     /// <summary>Ends the shelving of the alarms whose time is up.</summary>

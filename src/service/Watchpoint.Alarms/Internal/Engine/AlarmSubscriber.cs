@@ -10,6 +10,19 @@ internal interface IAlarmRequestSink
     /// <param name="context">The partition context (follow-up records are emitted through it).</param>
     /// <param name="requests">The requests.</param>
     void Handle(PartitionContext context, IReadOnlyList<AlarmRequest> requests);
+
+    /// <summary>Time passed on a partition: shelvings expire.</summary>
+    /// <param name="context">The partition context.</param>
+    void Tick(PartitionContext context)
+    {
+    }
+
+    /// <summary>An <c>alarm.*</c> record is replayed at recovery: the alarm is set to the state it records.</summary>
+    /// <param name="context">The partition context.</param>
+    /// <param name="record">The record.</param>
+    void Replay(PartitionContext context, LogRecord record)
+    {
+    }
 }
 
 /// <summary>
@@ -38,6 +51,12 @@ internal sealed class AlarmSubscriber(Func<RuleEvaluator> evaluators, ILogRecord
         var requests = new List<AlarmRequest>();
         foreach (var record in records)
         {
+            if (context.IsRecovering && record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal))
+            {
+                sink.Replay(context, record);
+                continue;
+            }
+
             if (Map(record, context.IsRecovering) is { } input)
             {
                 requests.AddRange(evaluator.Process(input));
@@ -54,6 +73,7 @@ internal sealed class AlarmSubscriber(Func<RuleEvaluator> evaluators, ILogRecord
     public void OnTick(PartitionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        sink.Tick(context);
         var requests = For(context.Partition).Process(new AlarmInput.TickInput(context.Now, context.IsRecovering));
         if (requests.Count > 0)
         {

@@ -1,0 +1,106 @@
+using System.Collections.Concurrent;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Engine;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Pipeline.Contracts;
+
+namespace Watchpoint.Alarms.Internal.Lifecycle;
+
+/// <summary>The alarms of every partition, and the lifecycle sink of the alarm subscriber (spec ALM §7).</summary>
+/// <param name="rules">The rules in force.</param>
+/// <param name="codec">The record codec.</param>
+/// <param name="registry">The record body registry (replay reads bodies).</param>
+internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry)
+{
+    /// <summary>How long closed alarms stay available to <c>Get</c>.</summary>
+    public static readonly TimeSpan ClosedCache = TimeSpan.FromHours(24);
+
+    private readonly ConcurrentDictionary<int, AlarmLifecycle> _partitions = new();
+
+    /// <summary>Raised after every transition, on the partition worker, with the alarm after it.</summary>
+    public event Action<AlarmTransition>? Transitioned;
+
+    /// <summary>Gets the lifecycle of a partition.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The lifecycle.</returns>
+    public AlarmLifecycle Partition(int partition) => _partitions.GetOrAdd(partition, p => new AlarmLifecycle(p));
+
+    /// <summary>Gets the partitions that have alarms.</summary>
+    public IEnumerable<AlarmLifecycle> Partitions => _partitions.Values;
+
+    /// <summary>Finds an alarm in any partition.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <returns>The alarm, or <see langword="null"/>.</returns>
+    public Alarm? Find(AlarmId id) => _partitions.Values.Select(p => p.Find(id)).FirstOrDefault(a => a is not null);
+
+    /// <summary>Gets a rule in force.</summary>
+    /// <param name="id">The rule.</param>
+    /// <returns>The rule, or <see langword="null"/>.</returns>
+    public AlarmRule? Rule(AlarmRuleId id) => rules.Index.Rules.FirstOrDefault(r => r.Rule.Id == id)?.Rule;
+
+    /// <summary>Emits the records of transitions and tells the listeners.</summary>
+    /// <param name="context">The emitter.</param>
+    /// <param name="transitions">The transitions.</param>
+    public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        for (var i = 0; i < transitions.Count; i++)
+        {
+            context.Emit(codec.Envelope(transitions[i], i));
+            Transitioned?.Invoke(transitions[i]);
+        }
+    }
+
+    /// <summary>Applies the requests of the evaluation engine.</summary>
+    /// <param name="context">The emitter.</param>
+    /// <param name="requests">The requests.</param>
+    public void Handle(IAlarmEmitter context, IReadOnlyList<AlarmRequest> requests)
+    {
+        var lifecycle = Partition(context.Partition);
+        foreach (var request in requests)
+        {
+            if (Rule(request.Rule) is not { } rule || request.Source is not { } device)
+            {
+                continue;
+            }
+
+            var source = new AlarmSource(device);
+            switch (request)
+            {
+                case AlarmRequest.Raise raise:
+                    Publish(context, lifecycle.Raise(new RaiseSpec(rule), source, raise.Priority, raise.At, Guid.Empty, NewId(rule.Id, device, raise.At)));
+                    break;
+                case AlarmRequest.Resolve resolve:
+                    Publish(context, lifecycle.Resolve(rule.Id, source, resolve.At));
+                    break;
+            }
+        }
+    }
+
+    /// <summary>Time passed on a partition.</summary>
+    /// <param name="context">The emitter.</param>
+    public void Tick(IAlarmEmitter context)
+    {
+        var lifecycle = Partition(context.Partition);
+        Publish(context, lifecycle.ExpireShelving(context.Now));
+        lifecycle.PurgeClosed(context.Now - ClosedCache);
+    }
+
+    /// <summary>Sets an alarm to the state a replayed record says it had.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">The record.</param>
+    public void Replay(int partition, LogRecord record)
+    {
+        var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
+        Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)));
+    }
+
+    private static AlarmId NewId(AlarmRuleId rule, DeviceId device, DateTimeOffset at)
+    {
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{rule.Value:N}|{device.Value:N}|{at.UtcTicks}"));
+        var bytes = hash.AsSpan(0, 16).ToArray();
+        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x70);
+        bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
+        return AlarmId.From(new Guid(bytes));
+    }
+}

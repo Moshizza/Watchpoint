@@ -1,0 +1,26 @@
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.Json.Serialization.Metadata;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.History.Contracts;
+using Watchpoint.Kernel.Json;
+
+namespace Watchpoint.Alarms.Internal.Lifecycle;
+
+/// <summary>Source-generated serialisation of the alarm records and snapshot items (JSON profile <c>Log</c>).</summary>
+[JsonSerializable(typeof(AlarmTransitionBody))]
+[JsonSerializable(typeof(Alarm))]
+[JsonSerializable(typeof(AlarmOwner))]
+[JsonSerializable(typeof(Dictionary<string, object?>))]
+[JsonSerializable(typeof(List<string>))]
+[JsonSerializable(typeof(string))]
+[JsonSerializable(typeof(bool))]
+internal sealed partial class AlarmJsonContext : JsonSerializerContext;
+
+/// <summary>JSON of the alarm records.</summary>
+internal static class AlarmJson
+{
+    public static JsonSerializerOptions Options { get; } = WatchpointJson.Create(JsonProfile.Log, AlarmJsonContext.Default);
+
+    public static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));
+}
