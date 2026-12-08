@@ -36,6 +36,10 @@
           "varbinds": {
             "type": "string",
             "maxLength": 4000
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 64
           }
         }
       }

@@ -148,4 +148,21 @@ public sealed class SnmpTransportTests
         failure.Message.ShouldBe(message);
         Should.Throw<SnmpRequestException>(() => AgentSessions.Privacy(AuthProtocol.Sha256, null, PrivProtocol.None, null)).Failure.ShouldBe(SnmpFailure.Authentication);
     }
+
+    [Fact]
+    public async Task SNMP_U_012_V3_responses_with_a_wrong_digest_are_dropped()
+    {
+        // The agent knows the user with another authentication key: it decrypts the request and signs its response with its key.
+        await using var agent = new TestAgent();
+        agent.Set(SysDescr, SnmpValue.String("forged"));
+        agent.AddUser("monitor", AgentSessions.Privacy(AuthProtocol.Sha256, "anotherkey99", PrivProtocol.Aes128, PrivKey));
+        await using var client = new UdpSnmpClient(TimeProvider.System);
+        var session = new AgentSession(Agent(agent.Port, SnmpVersionCode.V3, retries: 0, timeoutMs: 300), null, new OctetString("monitor"), null,
+            AgentSessions.Privacy(AuthProtocol.Sha256, AuthKey, PrivProtocol.Aes128, PrivKey));
+
+        var failure = await Should.ThrowAsync<SnmpRequestException>(async () => await client.SendAsync(session, SnmpRequest.Get([SysDescr]), TestContext.Current.CancellationToken));
+
+        failure.Failure.ShouldBe(SnmpFailure.Timeout, "a response failing the digest is not the agent's");
+        client.Stats.Undecodable.ShouldBeGreaterThan(0);
+    }
 }

@@ -179,3 +179,34 @@ internal static class AgentSessions
     }
 #pragma warning restore CS0618
 }
+
+/// <summary>USM checks the library leaves to the caller (RFC 3414 §3.2).</summary>
+internal static class UsmChecks
+{
+    /// <summary>
+    /// Whether a received message passes USM: a v3 message's digest must be valid (the library only flags it), and a message other
+    /// than a report must be at least at the security level of the user it names, so a forged noAuth message cannot pass for an
+    /// authenticated user. Reports may come unauthenticated (discovery, error counters).
+    /// </summary>
+    public static bool Accept(ISnmpMessage message, IPrivacyProvider? privacy)
+    {
+        if (message.Version != VersionCode.V3)
+        {
+            return true;
+        }
+
+        if (message.Parameters?.IsInvalid == true)
+        {
+            return false;
+        }
+
+        if (message.TypeCode() == SnmpType.ReportPdu || privacy is null)
+        {
+            return true;
+        }
+
+        var level = message.Header.SecurityLevel;
+        return (privacy.AuthenticationProvider is DefaultAuthenticationProvider || level.HasFlag(Levels.Authentication))
+            && (privacy is DefaultPrivacyProvider || level.HasFlag(Levels.Privacy));
+    }
+}

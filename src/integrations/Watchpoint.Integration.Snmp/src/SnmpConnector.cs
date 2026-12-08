@@ -1,8 +1,11 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Net;
+using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Text;
 using OctetString = Lextm.SharpSnmpLib.OctetString;
+using UserRegistry = Lextm.SharpSnmpLib.Security.UserRegistry;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
@@ -13,6 +16,7 @@ using Watchpoint.Integration.Snmp.Commands;
 using Watchpoint.Integration.Snmp.Mib;
 using Watchpoint.Integration.Snmp.Polling;
 using Watchpoint.Integration.Snmp.Profiles;
+using Watchpoint.Integration.Snmp.Traps;
 using Watchpoint.Integration.Snmp.Transport;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -34,6 +38,20 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     internal const string ConfigErrorFault = "configError";
     internal const int TestAgentLimit = 5;
 
+    /// <summary>The share key of the trap port: every SNMP connection of the node shares one socket (C-SNMP §6.3).</summary>
+    internal const string TrapShareKey = "snmp-traps";
+
+    /// <summary>The server that receives traps from unknown sources when <c>traps.acceptUnknownSources</c> is set.</summary>
+    internal const string UnknownSourcesServer = "unknownSources";
+
+    internal const string EngineBootsKey = "engine.boots";
+
+    /// <summary>How long an inform's request id is remembered to recognise retransmissions.</summary>
+    internal static readonly TimeSpan DuplicateWindow = TimeSpan.FromSeconds(30);
+
+    /// <summary>How often a trap from the same unknown source is logged.</summary>
+    internal static readonly TimeSpan UnknownSourceLogInterval = TimeSpan.FromMinutes(10);
+
     /// <summary>How long inventory changes are gathered before one report (as C-MQTT §6.1).</summary>
     internal static readonly TimeSpan InventoryDebounce = TimeSpan.FromSeconds(2);
 
@@ -48,8 +66,13 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private Dictionary<string, AgentRuntime> _agents = new(StringComparer.Ordinal);
     private ISnmpClient _client = null!;
     private CancellationTokenSource? _runCts;
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _informs = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _unknownLogged = new(StringComparer.Ordinal);
     private int _inventoryPending;
     private long _skipped;
+    private TrapReceiver _receiver = null!;
+    private InboundRegistration? _trapRegistration;
+    private string? _trapError;
 
     /// <summary>Creates a connector that talks to agents over UDP.</summary>
     public SnmpConnector()
@@ -72,6 +95,15 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     internal ISnmpClient Client => _client;
 
     internal long SkippedPolls => Interlocked.Read(ref _skipped);
+
+    internal TrapStats TrapCounters { get; } = new();
+
+    internal TrapReceiver Receiver => _receiver;
+
+    /// <summary>Gets why the trap port could not be registered, if it could not.</summary>
+    internal string? TrapError => _trapError;
+
+    internal bool TrapsListening => _trapRegistration is not null;
 
     /// <inheritdoc />
     public override async ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
@@ -124,6 +156,20 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             _agents[agent.Id] = runtime;
         }
 
+        var users = new UserRegistry();
+        foreach (var session in _agents.Values.Select(r => r.Session).OfType<AgentSession>())
+        {
+            if (session.User is { } user && session.Privacy is { } privacy && users.Find(user) is null)
+            {
+                users.Add(user, privacy);
+            }
+        }
+
+        // RFC 3414: engine boots grow at every start, so senders resynchronise their time window with this receiver.
+        var previousBoots = await context.Store.GetAsync(EngineBootsKey, ct).ConfigureAwait(false);
+        var boots = previousBoots is { Length: 4 } ? Math.Min(BitConverter.ToInt32(previousBoots) + 1, int.MaxValue - 1) : 1;
+        await context.Store.SetAsync(EngineBootsKey, BitConverter.GetBytes(boots), ct).ConfigureAwait(false);
+        _receiver = new TrapReceiver(users, TrapReceiver.EngineIdOf(context.Connection.Id), boots, context.Time);
         return Result.Success();
     }
 
@@ -209,6 +255,14 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
                     devices.Add(new InventoryDeviceItem(device.NativeId, agent.Id, null, device.Type, TypeVersion, device.Name, deviceAttributes, [], []));
                 }
             }
+        }
+
+        if (_settings.Traps is { Enabled: true, AcceptUnknownSources: true })
+        {
+            servers.Add(new InventoryServerItem(UnknownSourcesServer, null, ProfileLoader.AgentType, TypeVersion, "Unknown trap sources",
+                new Dictionary<string, WpValue>()));
+            devices.Add(new InventoryDeviceItem(ProfileLoader.AgentDeviceId, UnknownSourcesServer, null, ProfileLoader.AgentDeviceType, TypeVersion,
+                "Unknown trap sources", new Dictionary<string, WpValue>(), [], []));
         }
 
         return new InventorySnapshot(servers, devices, true);
@@ -337,6 +391,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         }
 
         Context.Devices.Changed += OnDevicesChanged;
+        await StartTrapsAsync(ct).ConfigureAwait(false);
         foreach (var group in _agents.Values.Where(r => r.Poller is not null).GroupBy(r => r.Agent.Interval).OrderBy(g => g.Key))
         {
             var members = group.ToArray();
@@ -358,6 +413,12 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     protected override async ValueTask DisconnectAsync(CancellationToken ct)
     {
         Context.Devices.Changed -= OnDevicesChanged;
+        if (_trapRegistration is { } registration)
+        {
+            _trapRegistration = null;
+            await registration.DisposeAsync().ConfigureAwait(false);
+        }
+
         foreach (var job in _jobs)
         {
             job.Dispose();
@@ -627,6 +688,147 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         }
     }
 
+    // ------------------------------------------------------------------ traps
+
+    private IPAddress TrapBindAddress => _settings.Traps.BindAddress is { } text && IPAddress.TryParse(text, out var address) ? address : IPAddress.Any;
+
+    private async ValueTask StartTrapsAsync(CancellationToken ct)
+    {
+        if (!_settings.Traps.Enabled || _trapRegistration is not null)
+        {
+            return;
+        }
+
+        try
+        {
+            _trapRegistration = await Context.Inbound.RegisterUdpAsync(_settings.Traps.Port, TrapBindAddress, TrapShareKey, OnTrapAsync, ct)
+                .ConfigureAwait(false);
+            _trapError = null;
+        }
+        catch (Exception ex) when (ex is SocketException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException)
+        {
+            _trapError = ex.Message;
+            SnmpLog.PortUnavailable(Logger, _settings.Traps.Port, ex.Message);
+        }
+    }
+
+    /// <summary>Finds the agent a trap source belongs to: its <c>trapSources</c>, else (none configured) its resolved address.</summary>
+    internal AgentRuntime? AgentOf(IPAddress source)
+    {
+        var address = source.IsIPv4MappedToIPv6 ? source.MapToIPv4() : source;
+        foreach (var runtime in _agents.Values)
+        {
+            var sources = runtime.Agent.TrapSources;
+            if (sources.Count > 0 ? sources.Any(n => n.Contains(address)) : address.Equals(runtime.Session?.Endpoint?.Address))
+            {
+                return runtime;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>Handles one datagram of the shared trap port (C-SNMP §6.3).</summary>
+    internal async ValueTask OnTrapAsync(UdpDatagram datagram, CancellationToken ct)
+    {
+        var source = datagram.Remote.Address.IsIPv4MappedToIPv6 ? datagram.Remote.Address.MapToIPv4() : datagram.Remote.Address;
+        var runtime = AgentOf(source);
+        if (runtime is null && !_settings.Traps.AcceptUnknownSources)
+        {
+            // Another connection on the shared port may own this source: count it, log it now and then.
+            TrapStats.Count(ref TrapCounters.UnknownSources);
+            var now = Context.Time.GetUtcNow();
+            var key = source.ToString();
+            if (!_unknownLogged.TryGetValue(key, out var logged) || now - logged >= UnknownSourceLogInterval)
+            {
+                _unknownLogged[key] = now;
+                SnmpLog.TrapUnknownSource(Logger, key);
+            }
+
+            return;
+        }
+
+        var decoded = _receiver.Decode(datagram.Data);
+        if (decoded.Reply is { } immediate && datagram.Reply is { } send)
+        {
+            await send(immediate, ct).ConfigureAwait(false);
+        }
+
+        if (decoded.Notification is not { } notification)
+        {
+            if (decoded.Problem is not null)
+            {
+                TrapStats.Count(ref TrapCounters.Undecodable);
+            }
+
+            return;
+        }
+
+        TrapStats.Count(ref TrapCounters.Received);
+        if (runtime is not null && notification.Community is { } community && runtime.Session?.Community?.ToString() != community)
+        {
+            TrapStats.Count(ref TrapCounters.BadCommunity);
+            return;
+        }
+
+        if (notification.IsInform && IsDuplicate(datagram.Remote + "/" + notification.DuplicateKey))
+        {
+            TrapStats.Count(ref TrapCounters.Duplicates);
+            await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+            return;
+        }
+
+        var server = runtime?.Agent.Id ?? UnknownSourcesServer;
+        IReadOnlyList<TrapEvent> events;
+        lock (_stateLock)
+        {
+            events = runtime is null
+                ? TrapMapper.Map(notification, [], _mibs, _ => false, source.ToString())
+                : TrapMapper.Map(notification, runtime.Profiles, _mibs, runtime.Devices.ContainsKey);
+        }
+
+        var at = Context.Time.GetUtcNow();
+        var debug = Logger.IsEnabled(LogLevel.Debug);
+        var sourceText = source.ToString();
+        foreach (var e in events)
+        {
+            Context.Sink.ReportEvent(new DeviceKey(server, e.Device), e.Event, e.Payload, at);
+            if (debug)
+            {
+                var device = server + "/" + e.Device;
+                SnmpLog.TrapMapped(Logger, notification.Oid, sourceText, device);
+            }
+        }
+
+        TrapStats.Count(ref events.Any(e => e.Event != TrapMapper.TrapReceived) ? ref TrapCounters.Mapped : ref TrapCounters.Unmapped);
+        if (notification.IsInform)
+        {
+            // Acknowledge once the event is durable (or rejected): an unacknowledged inform is sent again.
+            await Context.Sink.FlushAsync(ct).ConfigureAwait(false);
+            await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+        }
+    }
+
+    private bool IsDuplicate(string key)
+    {
+        var now = Context.Time.GetUtcNow();
+        foreach (var old in _informs.Where(i => now - i.Value > DuplicateWindow).Select(i => i.Key).ToList())
+        {
+            _informs.TryRemove(old, out _);
+        }
+
+        return !_informs.TryAdd(key, now);
+    }
+
+    private async ValueTask AcknowledgeAsync(UdpDatagram datagram, TrapNotification inform, CancellationToken ct)
+    {
+        if (datagram.Reply is { } send)
+        {
+            await send(_receiver.Acknowledge(inform), ct).ConfigureAwait(false);
+            TrapStats.Count(ref TrapCounters.Acknowledged);
+        }
+    }
+
     // ------------------------------------------------------------------ refresh and commands
 
     /// <inheritdoc />
@@ -772,6 +974,11 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             }
         }
 
+        if (_settings.Traps.Enabled)
+        {
+            steps["traps"] = await TestTrapPortAsync(ct).ConfigureAwait(false);
+        }
+
         if (tested.Count > 0 && reachable == 0)
         {
             return ConnectionTestResult.Failed(FailureCategory.Unreachable, ConnectorMessage.Of(SnmpMessages.AgentUnreachable, ("agent", tested[0].Agent.Id)));
@@ -780,6 +987,28 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         var message = ConnectorMessage.Of(SnmpMessages.TestSummary, ("tested", tested.Count), ("reachable", reachable), ("agents", _agents.Count));
         var server = new ServerIdentity(identity is null ? "SNMP" : Truncate(identity, 120), typeof(SnmpConnector).Assembly.GetName().Version?.ToString(), null, steps);
         return new ConnectionTestResult(true, null, message, server);
+    }
+
+    /// <summary>Checks the trap port: listening already, or free to bind (shared with other SNMP connections), or in use.</summary>
+    private async ValueTask<string> TestTrapPortAsync(CancellationToken ct)
+    {
+        var port = _settings.Traps.Port.ToString(CultureInfo.InvariantCulture);
+        if (_trapRegistration is not null)
+        {
+            return "UDP " + port + " listening";
+        }
+
+        try
+        {
+            var probe = await Context.Inbound.RegisterUdpAsync(_settings.Traps.Port, TrapBindAddress, TrapShareKey, (_, _) => ValueTask.CompletedTask, ct)
+                .ConfigureAwait(false);
+            await probe.DisposeAsync().ConfigureAwait(false);
+            return "UDP " + port + " available";
+        }
+        catch (Exception ex) when (ex is SocketException or InvalidOperationException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return "warning: UDP " + port + " in use by another program (" + ex.Message + ")";
+        }
     }
 
     /// <summary><c>SNMPv2-MIB::sysDescr.0</c>.</summary>

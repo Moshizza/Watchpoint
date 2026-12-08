@@ -326,6 +326,13 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
 
             foreach (var message in messages)
             {
+                if (!UsmChecks.Accept(message, session.Privacy))
+                {
+                    // A wrong digest or a lower security level than the user's: not from the agent we talk to.
+                    Stats.BadDatagram();
+                    continue;
+                }
+
                 var id = message.Version == VersionCode.V3 ? message.MessageId() : message.RequestId();
                 if (_pending.TryRemove((key, id), out var completion))
                 {
