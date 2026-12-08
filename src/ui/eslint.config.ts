@@ -14,6 +14,7 @@ export default defineConfig(
     '**/coverage/',
     'packages/eslint-plugin-watchpoint/fixtures/',
     'packages/api-client/src/generated/',
+    'packages/model/src/generated/',
   ]),
   js.configs.recommended,
   tseslint.configs.strict,

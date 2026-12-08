@@ -11,7 +11,8 @@
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
     "build": "tsc -p tsconfig.json",
-    "gen:api": "node packages/api-client/scripts/gen-api.mjs"
+    "gen:api": "node packages/api-client/scripts/gen-api.mjs",
+    "gen:types": "dotnet run --project ../../tools/wptypes -c Release -- gen-ts ../../types --out packages/model/src/generated"
   },
   "devDependencies": {
     "@eslint/js": "9.39.5",
