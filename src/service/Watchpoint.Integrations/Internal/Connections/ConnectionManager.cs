@@ -1037,10 +1037,10 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
     /// Where a connection of the package runs unless told otherwise (IHO §4): isolated when isolated hosts are available and the
     /// package recommends or requires isolation or is signed with a development key; in-process otherwise.
     /// </summary>
-    // IHO §4: packages that ask for isolation run isolated when the node has isolated hosts. Development-signed packages
-    // join them with T4.01b (supervision), once inbound endpoints also work in isolated hosts (T4.01c).
+    // IHO §4: development-signed packages are untested code: a crash or leak of theirs stays in a supervised host. Until
+    // T4.01c, one of them that needs inbound endpoints is set to InProcess by hand.
     private HostMode DefaultHostMode(PackageInfo package) =>
-        _host.Supports(HostMode.Isolated) && !string.Equals(package.Isolation, "inProcessAllowed", StringComparison.Ordinal)
+        _host.Supports(HostMode.Isolated) && (package.SignedByDevelopmentKey || !string.Equals(package.Isolation, "inProcessAllowed", StringComparison.Ordinal))
             ? HostMode.Isolated
             : HostMode.InProcess;
 
