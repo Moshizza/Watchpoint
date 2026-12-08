@@ -58,6 +58,9 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
 
     public NodeHostSession? Session => _session;
 
+    /// <summary>Gets the process id the host gave in its Hello (while ready).</summary>
+    public int? ProcessId { get; private set; }
+
     public IHostProcess? Process => _process;
 
     /// <summary>Gets the restarts after failures since the node started.</summary>
@@ -183,6 +186,7 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
         {
             generation = _generation;
             _session = session;
+            ProcessId = processId;
             _state = HostState.Ready;
             _readyAt = Time.GetTimestamp();
             _retryAfterCooldown = false;

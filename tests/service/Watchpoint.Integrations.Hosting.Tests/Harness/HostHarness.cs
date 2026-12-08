@@ -86,6 +86,9 @@ internal sealed class HostHarness : IAsyncDisposable
     public static TestConnectorContext Context(JsonElement? settings = null, IReadOnlyDictionary<string, string>? secrets = null, FakeTimeProvider? time = null) =>
         new(settings ?? JsonSerializer.SerializeToElement(new { }), time ?? new FakeTimeProvider(DateTimeOffset.UtcNow), secrets);
 
+    /// <summary>Stops the host link server as the service does when it stops (hosts are shut down first).</summary>
+    public Task StopServerAsync(CancellationToken ct) => _server.StopAsync(ct);
+
     /// <summary>Opens a raw host link call (a fake host speaking the protocol by hand).</summary>
     public RawHostLink Open() => new(HostLinkChannel.Create(Endpoint.Address));
 
