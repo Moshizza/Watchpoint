@@ -27,7 +27,31 @@ internal sealed class CommandDirectory(CommandsOptions options)
         return _recent.TryGetValue(id, out var recent) && recent.Until > now ? recent.Command : null;
     }
 
-    public void Publish(Command command) => _active[command.Id] = command;
+    /// <summary>Raised on every new value of a command (request and each transition), on the thread of its partition (live topics, CMD §11).</summary>
+    public event Action<Command>? Changed;
+
+    public void Publish(Command command)
+    {
+        _active[command.Id] = command;
+        Changed?.Invoke(command);
+    }
+
+    /// <summary>Every command readable now: the active ones and the finished ones of the last 24 h.</summary>
+    public IEnumerable<Command> All(DateTimeOffset now)
+    {
+        foreach (var command in _active.Values)
+        {
+            yield return command;
+        }
+
+        foreach (var (id, recent) in _recent)
+        {
+            if (recent.Until > now && !_active.ContainsKey(id))
+            {
+                yield return recent.Command;
+            }
+        }
+    }
 
     /// <summary>The command left its pending store: it stays readable for 24 h.</summary>
     public void Retire(Command command, DateTimeOffset now)

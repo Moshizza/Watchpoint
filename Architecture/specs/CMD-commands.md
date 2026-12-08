@@ -35,7 +35,10 @@ Watchpoint.Commands/
 │   ├── ICommandService.cs             request, cancel, approve, reject, query
 │   ├── ICommandAuthorizer.cs          hook implemented by RGT (+ CommandAuthorization, CommandConstraints)
 │   ├── CommandRecords.cs              record kinds and bodies
-│   └── CommandErrors.cs
+│   ├── CommandErrors.cs
+│   ├── CommandListQuery.cs            filters of ICommandService.List (T2.04)
+│   ├── CommandsEndpoints.cs           §11 REST endpoints and their DTOs (T2.04)
+│   └── CommandLiveItems.cs            MessagePack items of the live topics (T2.04)
 ├── Internal/
 │   ├── CommandValidator.cs            §5 steps 2–10, priority rules
 │   ├── CommandService.cs              ICommandService: idempotency, records by posted work, approvals, groups (T2.01 part)
@@ -49,7 +52,7 @@ Watchpoint.Commands/
 │   ├── Dispatch/ConnectionDispatcher.cs, PriorityCommandQueue.cs, DeviceLocks.cs
 │   ├── Groups/GroupCommandCoordinator.cs
 │   ├── Verification/Verifier.cs
-│   └── Live/CommandsTopic.cs, ApprovalsTopic.cs
+│   └── Live/CommandsTopic.cs, ApprovalsTopic.cs, CommandGroupsTopic.cs, LiveFilters.cs
 ├── CommandsModule.cs
 └── CommandsLog.cs                     event ids 2400–2499
 ```
@@ -131,6 +134,7 @@ public interface ICommandService
     Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct);
     Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct);
     Result<Command> Get(CommandId id);                                   // active (in memory) or recent (24 h cache); else commands.command.not_found
+    Result<Page<Command>> List(CommandListQuery query, PageRequest page);  // active + recent (24 h), newest first (T2.04, §11)
     IReadOnlyList<AvailableCommand> GetAvailable(DeviceId device, CommandIssuer who);
 }
 
@@ -387,13 +391,36 @@ and the subscriber reports its recovery checkpoint from then on (until then no r
 | `GET /api/v1/devices/{id}/commands` | authenticated | `AvailableCommand[]` for the caller |
 | `GET /api/v1/command-groups/{id}`, `POST /api/v1/command-groups/{id}/retry` | issuer | Group with counters and children summary |
 
-Live topics:
+As built (T2.04), all endpoints require authentication; the rest is decided per request:
+
+- **Request.** `202 { id, isGroup, state, targetCount }`. `target` holds exactly one of `deviceId`, `deviceIds`,
+  `selector`; the selector takes the filters of `GET /api/v1/devices` (REG §11, as a JSON object; arrays for list
+  filters) and is limited to the caller's `operate.devices.view` scope. Absent `arguments` are `{}`. The issuer is the
+  token's user, session and client kind. A request refused by validation answers the rejection error with the
+  rejected command's id in `args.commandId` (the `command.rejected` record carries the same id).
+- **Read.** `GET /commands/{id}`: the issuer, a holder of `commands.viewAll` on the device, or a user the authorizer lets
+  approve it (`CanApprove`); anyone else gets `commands.command.not_found`. `GET /commands` lists the commands readable
+  now (`ICommandService.List`, newest first, cursor `(requestedAt, id)`); `mine=true`, or a caller without
+  `commands.viewAll`, lists only the caller's own; with it, other users' commands within its device scope. `state`
+  repeats or is comma-separated (camelCase names).
+- **Cancel** by the issuer, or with `commands.cancelAny` on the device, else `common.forbidden`; `204`. **Approve /
+  reject** `204`; the service checks `commands.approve` (`CanApprove`) and approver ≠ requester; `reject` needs a reason.
+- **Groups.** `GET /command-groups/{id}` for the issuer or a holder of `commands.viewAll`; `retry` for the issuer only
+  (a fresh step-up proof when the group needs one — proofs are single-use); `202` with the new group. Others get
+  `commands.command.not_found`.
+- **Available commands** (`GET /devices/{id}/commands`): `[{ command, parameters, effectiveRisk, requiresReason,
+  requiresStepUp, requiresApproval, batchable }]`, empty for an unknown device or a caller who may run nothing.
+
+Live topics (per-node sequence, no resume: a reconnecting client gets a new snapshot):
 
 | Topic | Filter | Items |
 |---|---|---|
-| `commands` | `{ "mine": true }` \| `{ "deviceIds": [...] }` \| `{ "all": true }` (permission `commands.viewAll`) | Command DTO on every transition (not coalesced) |
-| `approvals` | `{}` | Pending approval requests the user may approve |
-| `commandGroups` | `{ "ids": [...] }` | Group progress |
+| `commands` | exactly one of `{ "mine": true }` \| `{ "deviceIds": [...] }` (≤ 500) \| `{ "all": true }` (permission `commands.viewAll`, else `common.forbidden`) | `CommandLiveItem` on every transition, request included (not coalesced). Snapshot: the newest 1,000 matching commands readable now. A subscriber sees its own commands and, with `commands.viewAll`, others' within its scope |
+| `approvals` | `{}` | `CommandLiveItem` of the commands awaiting approval the user may approve (not their own); once more when one leaves `awaitingApproval`, so the client drops it |
+| `commandGroups` | `{ "ids": [...] }` (≤ 500) | `CommandGroupLiveItem` (counters, no children) on each progress or completion record (at most every 500 ms per group), coalesced by group; the issuer's groups, or all with `commands.viewAll` |
+
+`CommandLiveItem` carries the fields of the command DTO with enumerations as camelCase text and the issuer, arguments
+and failure as JSON text (`issuerJson`, `argumentsJson`, `failureJson`), because live items are MessagePack.
 
 ## 12. Settings
 
