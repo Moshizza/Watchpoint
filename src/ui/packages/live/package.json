@@ -10,7 +10,19 @@
     ".": "./src/index.ts"
   },
   "devDependencies": {
+    "@testing-library/react": "16.3.3",
+    "@types/react": "19.3.0",
+    "@types/react-dom": "19.3.0",
+    "react-dom": "19.3.1",
     "vite": "8.3.6",
     "vitest": "5.1.0"
+  },
+  "dependencies": {
+    "@microsoft/signalr": "11.0.0",
+    "@microsoft/signalr-protocol-msgpack": "11.0.0",
+    "@watchpoint/api-client": "workspace:*",
+    "@watchpoint/model": "workspace:*",
+    "react": "19.3.1",
+    "zustand": "5.1.0"
   }
 }

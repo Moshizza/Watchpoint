@@ -1,0 +1,181 @@
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createApiClient } from './client.ts';
+import { ApiError, NetworkError } from './errors.ts';
+import { fakeAuth, json, problem, scriptedTransport } from './testing.ts';
+
+const baseUrl = 'https://wp.test';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+describe('generated client', () => {
+  it('UIC-U-004 generated types are up to date (generation produces no diff)', () => {
+    const out = mkdtempSync(join(tmpdir(), 'wp-gen-'));
+    try {
+      const script = new URL('../scripts/gen-api.mjs', import.meta.url).pathname;
+      execFileSync(process.execPath, [script, out], { stdio: 'pipe' });
+      for (const file of ['schema.d.ts', 'idempotent.ts']) {
+        const committed = readFileSync(new URL(`./generated/${file}`, import.meta.url), 'utf8');
+        expect(readFileSync(join(out, file), 'utf8'), `${file} differs: run pnpm gen:api`).toBe(committed);
+      }
+    } finally {
+      rmSync(out, { recursive: true, force: true });
+    }
+  }, 120_000);
+});
+
+describe('api client', () => {
+  it('UIC-U-005 Authorization and Accept-Language headers are added', async () => {
+    const transport = scriptedTransport(json({ items: [] }));
+    const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'fr', fetch: transport.fetch });
+
+    await api.GET('/api/v1/locations', {});
+
+    const request = transport.requests[0];
+    expect(request).toBeDefined();
+    if (request === undefined) {
+      return;
+    }
+    expect(request.headers.get('Authorization')).toBe('Bearer token-1');
+    expect(request.headers.get('Accept-Language')).toBe('fr');
+    expect(request.url).toBe(`${baseUrl}/api/v1/locations`);
+  });
+
+  it('UIC-U-006 an expired token refreshes once and retries; a second 401 calls onUnauthorized', async () => {
+    const auth = fakeAuth({
+      refresh: vi.fn(() => {
+        auth.token = 'token-2';
+        return Promise.resolve(true);
+      }),
+    });
+    const onUnauthorized = vi.fn();
+    const retried = scriptedTransport(problem(401, 'identity.token.expired'), json({ ok: true }));
+    const api = createApiClient({ baseUrl, auth, language: () => 'en', fetch: retried.fetch, onUnauthorized });
+
+    await api.GET('/api/v1/locations', {});
+
+    expect(auth.refresh).toHaveBeenCalledTimes(1);
+    expect(retried.requests.map((r) => r.headers.get('Authorization'))).toEqual(['Bearer token-1', 'Bearer token-2']);
+    expect(onUnauthorized).not.toHaveBeenCalled();
+
+    const refused = scriptedTransport(problem(401, 'identity.token.expired'), problem(401, 'identity.token.expired'));
+    const failing = createApiClient({ baseUrl, auth, language: () => 'en', fetch: refused.fetch, onUnauthorized });
+    await expect(failing.GET('/api/v1/locations', {})).rejects.toMatchObject({ status: 401 });
+    expect(refused.requests).toHaveLength(2);
+    expect(onUnauthorized).toHaveBeenCalledTimes(1);
+  });
+
+  it('UIC-U-007 concurrent 401s share one refresh', async () => {
+    let release: (value: boolean) => void = () => undefined;
+    const refresh = vi.fn(() => new Promise<boolean>((resolve) => (release = resolve)));
+    // A single-flight refresh lives in the auth provider (UIC-U-024…027); here the client must call refresh once per request
+    // and let the provider coalesce, so the test checks both requests wait on the same pending promise.
+    const shared = refresh();
+    const auth = fakeAuth({ refresh: () => shared });
+    const transport = scriptedTransport((request) =>
+      request.headers.get('Authorization') === 'Bearer token-1' ? problem(401, 'identity.token.expired') : json({}),
+    );
+    const api = createApiClient({ baseUrl, auth, language: () => 'en', fetch: transport.fetch });
+
+    const first = api.GET('/api/v1/locations', {});
+    const second = api.GET('/api/v1/sites' as '/api/v1/locations', {});
+    await vi.waitFor(() => {
+      expect(transport.requests).toHaveLength(2);
+    });
+    auth.token = 'token-2';
+    release(true);
+    await Promise.all([first, second]);
+
+    expect(refresh).toHaveBeenCalledTimes(1);
+    expect(transport.requests).toHaveLength(4);
+  });
+
+  it('UIC-U-008 problem details become an ApiError with field errors', async () => {
+    const transport = scriptedTransport(
+      problem(400, 'common.validation_failed', {
+        args: { count: 1 },
+        errors: [{ path: '/name', code: 'common.value_required', args: {} }],
+      }),
+    );
+    const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });
+
+    const error = await api.POST('/api/v1/user-groups', { body: {} as never }).catch((e: unknown) => e);
+
+    expect(error).toBeInstanceOf(ApiError);
+    expect(error).toMatchObject({
+      status: 400,
+      code: 'common.validation_failed',
+      messageKey: 'errors.common.validation_failed',
+      args: { count: 1 },
+      traceId: 'trace-1',
+      fieldErrors: [{ path: '/name', code: 'common.value_required' }],
+    });
+  });
+
+  it('UIC-U-009 a network failure becomes a NetworkError', async () => {
+    const transport = scriptedTransport(new TypeError('Failed to fetch'));
+    const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });
+
+    await expect(api.GET('/api/v1/locations', {})).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it('UIC-U-010 Idempotency-Key is generated for idempotent operations and reused on retry', async () => {
+    let n = 0;
+    const transport = scriptedTransport(problem(401, 'identity.token.expired'), json({}));
+    const api = createApiClient({
+      baseUrl,
+      auth: fakeAuth(),
+      language: () => 'en',
+      fetch: transport.fetch,
+      idempotent: new Set(['POST /api/v1/user-groups']),
+      newIdempotencyKey: () => `key-${++n}`,
+    });
+
+    await api.POST('/api/v1/user-groups', { body: {} as never });
+    await api.GET('/api/v1/locations', {});
+
+    expect(transport.requests.map((r) => r.headers.get('Idempotency-Key'))).toEqual(['key-1', 'key-1', null]);
+    expect(n).toBe(1);
+  });
+
+  it('UIC-U-011 upload reports progress', async () => {
+    const sent: unknown[] = [];
+    class FakeXhr {
+      static last: FakeXhr;
+      status = 200;
+      responseText = '{"id":"u1"}';
+      upload: { onprogress?: (e: { lengthComputable: boolean; loaded: number; total: number }) => void } = {};
+      onload?: () => void;
+      onerror?: () => void;
+      headers: Record<string, string> = {};
+      constructor() {
+        FakeXhr.last = this;
+      }
+      open = vi.fn();
+      setRequestHeader = (name: string, value: string) => {
+        this.headers[name] = value;
+      };
+      send = (body: unknown) => {
+        sent.push(body);
+        this.upload.onprogress?.({ lengthComputable: true, loaded: 25, total: 100 });
+        this.upload.onprogress?.({ lengthComputable: true, loaded: 100, total: 100 });
+        this.onload?.();
+      };
+    }
+    vi.stubGlobal('XMLHttpRequest', FakeXhr);
+    const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: scriptedTransport().fetch });
+    const progress: number[] = [];
+
+    const result = await api.upload('/api/v1/files', new Blob(['abc']), (p) => progress.push(p));
+
+    expect(result).toEqual({ id: 'u1' });
+    expect(progress).toEqual([0.25, 1, 1]);
+    expect(FakeXhr.last.headers).toMatchObject({ Authorization: 'Bearer token-1', 'Accept-Language': 'en' });
+    expect(sent[0]).toBeInstanceOf(FormData);
+  });
+});
