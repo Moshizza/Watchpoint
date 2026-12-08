@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal;
 using Watchpoint.Commands.Internal.Dispatch;
@@ -17,7 +18,8 @@ public static class CommandsModule
     /// <summary>
     /// Adds the command service (<see cref="ICommandService"/>), its partition subscriber (order 200), the dispatch of queued commands to the connections (CMD §7–§8) and the M2 fallback
     /// <see cref="ICommandAuthorizer"/> unless one is registered (RGT). Needs the registry, model, pipeline, identity and
-    /// integration runtime modules. Settings come from the <c>Commands</c> section (CMD §12).
+    /// integration runtime modules. Registers the live topics <c>commands</c>, <c>approvals</c> and
+    /// <c>commandGroups</c> (CMD §11); the endpoints are mapped by <see cref="CommandsEndpoints.MapCommandsEndpoints"/>. Settings come from the <c>Commands</c> section (CMD §12).
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="configuration">The configuration root.</param>
@@ -49,6 +51,9 @@ public static class CommandsModule
         services.TryAddSingleton<ICommandPartitions, PipelineCommandPartitions>();
         services.AddSingleton<CommandValidator>();
         services.AddSingleton<ICommandService, CommandService>();
+        services.AddLiveTopic<Internal.Live.CommandsTopic>();
+        services.AddLiveTopic<Internal.Live.ApprovalsTopic>();
+        services.AddLiveTopic<Internal.Live.CommandGroupsTopic>();
         return services;
     }
 }

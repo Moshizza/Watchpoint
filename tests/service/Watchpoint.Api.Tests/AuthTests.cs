@@ -23,6 +23,7 @@ public sealed class AuthTests
         app.MapGet("/api/v1/tests/config", () => Results.Ok()).RequirePermission("config.registry.edit").WithName("Tests_GetConfig");
         app.MapGet("/api/v1/tests/desktop", () => Results.Ok()).RequirePermission("operate.devices.view").ConfigurationEndpoint().WithName("Tests_GetDesktop");
         app.MapGet("/api/v1/tests/me", () => Results.Ok()).RequireAuthentication().WithName("Tests_GetMe");
+        app.MapGet("/api/v1/tests/view-all-commands", () => Results.Ok()).RequirePermission("commands.viewAll").WithName("Tests_GetViewAllCommands");
     }
 
     [Fact]
@@ -70,6 +71,10 @@ public sealed class AuthTests
         var denied = await ProblemOf(await user.GetAsync("/api/v1/tests/config", Ct), HttpStatusCode.Forbidden, "common.forbidden");
         denied.GetProperty("args").GetProperty("permission").GetString().ShouldBe("config.registry.edit");
         (await admin.GetAsync("/api/v1/tests/config", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Command supervision (commands.viewAll, cancelAny, approve) needs an administrator too, as the CMD fallback authorizer (CMD §11).
+        await ProblemOf(await user.GetAsync("/api/v1/tests/view-all-commands", Ct), HttpStatusCode.Forbidden, "common.forbidden");
+        (await admin.GetAsync("/api/v1/tests/view-all-commands", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
     }
 
     [Fact]

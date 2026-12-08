@@ -131,7 +131,9 @@ public interface ICurrentUser
 ```
 
 - **M1–M2 fallback** (before RGT): permissions starting with `config.` or `admin.` require
-  `adm=true`; other permissions require authentication only. `GetVisibleScopeAsync` returns
+  `adm=true`, and so do the command supervision permissions `commands.viewAll`,
+  `commands.cancelAny` and `commands.approve` (as the CMD fallback authorizer, CMD §11; T2.04);
+  other permissions require authentication only. `GetVisibleScopeAsync` returns
   "everything".
 - **M3+**: `IRightsEvaluator` (RGT) decides. Object-level checks (scopes) are done by the
   endpoint using `GetVisibleScopeAsync` (e.g. REG `DeviceQuery.Within`) — the filter checks only
