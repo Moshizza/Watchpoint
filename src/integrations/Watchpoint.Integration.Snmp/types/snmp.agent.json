@@ -9,10 +9,6 @@
     {
       "id": "health",
       "version": "^1.0"
-    },
-    {
-      "id": "snmp",
-      "version": "^1.0"
     }
   ],
   "attributes": {

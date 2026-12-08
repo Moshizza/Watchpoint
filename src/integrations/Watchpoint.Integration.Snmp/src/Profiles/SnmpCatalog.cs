@@ -21,7 +21,11 @@ internal enum PropertyKind
 internal sealed record CatalogProperty(string Path, PropertyKind Kind, IReadOnlySet<string> EnumCodes);
 
 /// <summary>A device type a profile may create, with its capabilities and attributes.</summary>
-internal sealed record CatalogType(string Id, IReadOnlySet<string> Capabilities, IReadOnlySet<string> Attributes);
+/// <param name="Id">The type id.</param>
+/// <param name="Capabilities">The capability ids.</param>
+/// <param name="Attributes">The attribute names.</param>
+/// <param name="NumericAttributes">The attributes whose schema type is <c>integer</c> or <c>number</c>.</param>
+internal sealed record CatalogType(string Id, IReadOnlySet<string> Capabilities, IReadOnlySet<string> Attributes, IReadOnlySet<string> NumericAttributes);
 
 /// <summary>
 /// The device types, properties, events and commands that profiles may reference (the "known types" check of C-MODBUS §5.2):
@@ -64,7 +68,7 @@ internal sealed class SnmpCatalog
 
         // Core library types and capabilities (types/ at the repository root) that SNMP profiles use.
         catalog.AddType("generic.server", ["health"], []);
-        catalog.AddType("generic.analog-input", ["health", "measurement"], ["unit", "min", "max"]);
+        catalog.AddType("generic.analog-input", ["health", "measurement"], ["unit", "min", "max"], ["min", "max"]);
         catalog.AddType("generic.binary-input", ["health", "binaryValue"], ["trueLabel", "falseLabel"]);
         catalog.AddProperty("health.connectivity", PropertyKind.Enum, "online", "degraded", "offline", "unknown");
         catalog.AddProperty("health.lastContact", PropertyKind.Timestamp);
@@ -86,10 +90,12 @@ internal sealed class SnmpCatalog
             {
                 using var document = Read(name);
                 var root = document.RootElement;
-                var attributes = root.TryGetProperty("attributes", out var a) && a.TryGetProperty("properties", out var p)
-                    ? p.EnumerateObject().Select(o => o.Name).ToArray()
+                var properties = root.TryGetProperty("attributes", out var a) && a.TryGetProperty("properties", out var p)
+                    ? p.EnumerateObject().ToArray()
                     : [];
-                catalog.AddType(root.GetProperty("id").GetString()!, [.. root.GetProperty("capabilities").EnumerateArray().Select(c => c.GetProperty("id").GetString()!)], attributes);
+                var numeric = properties.Where(o => o.Value.TryGetProperty("type", out var t) && t.GetString() is "integer" or "number").Select(o => o.Name);
+                catalog.AddType(root.GetProperty("id").GetString()!, [.. root.GetProperty("capabilities").EnumerateArray().Select(c => c.GetProperty("id").GetString()!)],
+                    [.. properties.Select(o => o.Name)], [.. numeric]);
             }
         }
 
@@ -102,8 +108,9 @@ internal sealed class SnmpCatalog
         }
     }
 
-    private void AddType(string id, string[] capabilities, string[] attributes) =>
-        _types[id] = new CatalogType(id, new HashSet<string>(capabilities, StringComparer.Ordinal), new HashSet<string>(attributes, StringComparer.Ordinal));
+    private void AddType(string id, string[] capabilities, string[] attributes, string[]? numeric = null) =>
+        _types[id] = new CatalogType(id, new HashSet<string>(capabilities, StringComparer.Ordinal), new HashSet<string>(attributes, StringComparer.Ordinal),
+            new HashSet<string>(numeric ?? [], StringComparer.Ordinal));
 
     private void AddProperty(string path, PropertyKind kind, params string[] codes) =>
         _properties[path] = new CatalogProperty(path, kind, new HashSet<string>(codes, StringComparer.Ordinal));

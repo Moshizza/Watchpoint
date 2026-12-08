@@ -22,7 +22,6 @@
       "supportedVendorVersions": "*",
       "features": [
         "stateRefresh",
-        "eventSubscription",
         "commandExecution",
         "diagnostics"
       ],
@@ -53,6 +52,7 @@
   ],
   "types": [
     "types/snmp.agent.json",
+    "types/snmp.device.json",
     "types/net.switch-port.json",
     "types/ups.unit.json",
     "types/env.probe.json"

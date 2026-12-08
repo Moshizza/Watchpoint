@@ -12,6 +12,12 @@ namespace Watchpoint.Integration.Snmp.Profiles;
 internal static class ProfileLoader
 {
     public const string AgentType = "snmp.agent";
+
+    /// <summary>The type of each agent's implicit device (native id <c>agent</c>) that carries agent-level properties and events.</summary>
+    public const string AgentDeviceType = "snmp.device";
+
+    /// <summary>The native id of each agent's implicit device.</summary>
+    public const string AgentDeviceId = "agent";
     public const string MibMissingCode = "snmp.profile.mib_missing";
     public const string OidUnresolvedCode = "snmp.profile.oid_unresolved";
     public const string TypeUnknownCode = "snmp.profile.type_unknown";
@@ -159,7 +165,7 @@ internal static class ProfileLoader
         {
             var at = At(path + "/devices", i);
             var nativeId = String(items[i], "nativeId", at + "/nativeId", 64, true, context.Errors);
-            if (nativeId is not null && !_id.IsMatch(nativeId))
+            if (nativeId is not null && (!_id.IsMatch(nativeId) || nativeId == AgentDeviceId))
             {
                 context.Errors.Add(CommonErrors.InvalidFormatAt(at + "/nativeId", _id.ToString()));
                 nativeId = null;
@@ -184,12 +190,14 @@ internal static class ProfileLoader
         {
             var at = At(path + "/scalars", i);
             var device = String(items[i], "device", at + "/device", 64, false, context.Errors);
-            var type = AgentType;
+            var type = AgentDeviceType;
+            var attributeType = AgentType;
             if (device is not null)
             {
                 if (devices.FirstOrDefault(d => d.NativeId == device) is { } declared)
                 {
                     type = declared.Type;
+                    attributeType = declared.Type;
                 }
                 else
                 {
@@ -198,7 +206,7 @@ internal static class ProfileLoader
                 }
             }
 
-            if (context.Mapping(items[i], at, type, table: false) is { } mapping)
+            if (context.Mapping(items[i], at, type, table: false, attributeType) is { } mapping)
             {
                 scalars.Add(new ScalarMapping(mapping, device));
             }
@@ -328,7 +336,7 @@ internal static class ProfileLoader
             {
                 var item = items[i];
                 var itemPath = At(path + "/set", i);
-                var oid = context.Template(item, "oid", itemPath + "/oid", required: true);
+                var oid = context.OidTemplate(item, "oid", itemPath + "/oid");
                 var setType = Enum(item, "type", itemPath + "/type", null, _setTypes, context.Errors);
                 if (setType is null && !Present(item, "type"))
                 {
@@ -479,8 +487,42 @@ internal static class ProfileLoader
             return template;
         }
 
-        public ValueMapping? Mapping(JsonElement item, string path, string type, bool table)
+        /// <summary>
+        /// Parses an OID template such as <c>IF-MIB::ifAdminStatus.{index}</c>: the literal prefix before the first reference is resolved
+        /// to its numeric OID, so the rendered text is a numeric OID.
+        /// </summary>
+        public ProfileTemplate? OidTemplate(JsonElement item, string name, string path)
         {
+            var text = String(item, name, path, 256, true, errors);
+            if (text is null)
+            {
+                return null;
+            }
+
+            var brace = text.IndexOf('{', StringComparison.Ordinal);
+            var prefix = (brace < 0 ? text : text[..brace]).TrimEnd('.');
+            if (prefix.Length > 0)
+            {
+                if (Oid(prefix, path) is not { } numeric)
+                {
+                    return null;
+                }
+
+                text = brace < 0 ? numeric : numeric + "." + text[brace..];
+            }
+
+            var template = ProfileTemplate.Parse(text, Resolve, out var error);
+            if (template is null)
+            {
+                errors.Add(FieldError.Create(path, ErrorCode.FromTrusted(TemplateInvalidCode), ("error", error ?? string.Empty)));
+            }
+
+            return template;
+        }
+
+        public ValueMapping? Mapping(JsonElement item, string path, string type, bool table, string? attributeType = null)
+        {
+            attributeType ??= type;
             var count = errors.Count;
             var symbol = String(item, "oid", path + "/oid", 256, true, errors);
             var oid = symbol is null ? null : Oid(symbol, path + "/oid");
@@ -496,9 +538,9 @@ internal static class ProfileLoader
                 }
             }
 
-            if (attribute is not null && !(catalog.Types.TryGetValue(type, out var t) && t.Attributes.Contains(attribute)))
+            if (attribute is not null && !(catalog.Types.TryGetValue(attributeType, out var t) && t.Attributes.Contains(attribute)))
             {
-                errors.Add(FieldError.Create(path + "/attribute", ErrorCode.FromTrusted(AttributeUnknownCode), ("attribute", attribute), ("type", type)));
+                errors.Add(FieldError.Create(path + "/attribute", ErrorCode.FromTrusted(AttributeUnknownCode), ("attribute", attribute), ("type", attributeType)));
             }
 
             if (mode == ValueMode.Value && property is null && attribute is null)

@@ -13,7 +13,7 @@ namespace Watchpoint.Integration.Snmp.Polling;
 /// <param name="Index">The row index suffix, if any.</param>
 internal sealed record AgentDevice(string NativeId, string Type, string Name, IReadOnlyDictionary<string, string> Attributes, string? TableKey, string? Index);
 
-/// <summary>One property value to report; <see cref="Device"/> is null for the agent (server) itself.</summary>
+/// <summary>One property value to report; <see cref="Device"/> is null for the agent's implicit device (<c>agent</c>).</summary>
 internal sealed record PropertyUpdate(string? Device, string Path, WpValue Value);
 
 /// <summary>What a poll cycle means: the agent's attributes, its devices and their property values.</summary>
@@ -54,7 +54,7 @@ internal sealed class AgentMapper(MibRepository mibs, IReadOnlyList<DeviceProfil
         var serverAttributes = new Dictionary<string, string>(StringComparer.Ordinal);
         var devices = new List<AgentDevice>();
         var properties = new List<PropertyUpdate>();
-        var ids = new HashSet<string>(StringComparer.Ordinal);
+        var ids = new HashSet<string>(StringComparer.Ordinal) { ProfileLoader.AgentDeviceId };
         foreach (var profile in profiles)
         {
             foreach (var declared in profile.Devices)
