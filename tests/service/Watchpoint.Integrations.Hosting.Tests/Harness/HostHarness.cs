@@ -17,6 +17,9 @@ namespace Watchpoint.Integrations.Hosting.Tests.Harness;
 /// <summary>What a launched host is given (IHO §3): its id, the node's endpoint and the one-time token.</summary>
 internal sealed record HostLaunch(string HostId, string Endpoint, string Token)
 {
+    /// <summary>Gets the limits and build the host was started with.</summary>
+    public HostStart Start { get; init; } = HostStart.Default;
+
     /// <summary>Gets the lines a fake host "writes on stderr" (its <see cref="IHostProcess.StderrTail"/>).</summary>
     public ConcurrentQueue<string> Stderr { get; } = new();
 }
@@ -123,9 +126,9 @@ internal sealed class InProcessLauncher(Func<HostLaunch, CancellationToken, Task
 
     public ConcurrentQueue<HostLaunch> Launches { get; } = new();
 
-    public IHostProcess Launch(string hostId, string endpoint, string token)
+    public IHostProcess Launch(string hostId, string endpoint, string token, HostStart start)
     {
-        var launch = new HostLaunch(hostId, endpoint, token);
+        var launch = new HostLaunch(hostId, endpoint, token) { Start = start };
         Launches.Enqueue(launch);
         var host = new InProcessHost(launch, run);
         _hosts.Enqueue(host);

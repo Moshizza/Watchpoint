@@ -404,6 +404,12 @@ internal sealed partial class HostSession : IAsyncDisposable
         {
             reply = Faults.Of(Faults.Cancelled, "The request was cancelled.", Integration.Abstractions.Model.FailureCategory.Timeout);
         }
+        catch (OutOfMemoryException ex)
+        {
+            // Over its memory limit (IHO §6.3): the host cannot be trusted to go on; it ends and the node restarts it.
+            Environment.FailFast("Host out of memory (System.OutOfMemoryException).", ex);
+            throw;
+        }
         catch (Exception ex)
         {
             var detail = _instances.TryGetValue(request.InstanceId, out var faulted) ? faulted.Mask(ex) : ex.GetType().FullName + ": " + ex.Message;

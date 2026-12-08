@@ -49,6 +49,18 @@ public sealed record HostingOptions
     /// <summary>Gets the consecutive request timeouts of one connector instance that make its host hung (3).</summary>
     public int HungAfterTimeouts { get; init; } = 3;
 
+    /// <summary>
+    /// Gets the 32-bit host program for packages declaring <c>hostArchitecture: x86</c> (Windows only). Empty:
+    /// <c>integration-host-x86/Watchpoint.IntegrationHost.exe</c> under the node's folder.
+    /// </summary>
+    public string HostProgramX86 { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Gets the cgroup v2 folder (delegated to the service) under which Linux hosts get their own cgroup. Empty: the service's own
+    /// cgroup. When it cannot be used, the managed heap limit is the fallback (event 1955).
+    /// </summary>
+    public string CgroupRoot { get; init; } = string.Empty;
+
     /// <summary>Gets the items per observation batch (500).</summary>
     public int MaxBatchItems { get; init; } = 500;
 

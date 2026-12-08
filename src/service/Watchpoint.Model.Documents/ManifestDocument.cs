@@ -16,7 +16,9 @@ public sealed record ConnectorLimitsDoc(
     int? DevicesPerConnection = null,
     int? CommandsPerSecond = null,
     int? MaxConcurrency = null,
-    TimeSpan? SilenceTimeout = null);
+    TimeSpan? SilenceTimeout = null,
+    int? MemoryLimitMb = null,
+    string? CpuWeight = null);
 
 public sealed record ConnectorDefinitionDoc(
     string Class,
@@ -52,4 +54,5 @@ public sealed record ManifestDocument(
     string? I18n = null,
     string? Docs = null,
     PackagePrivacyDoc? Privacy = null,
-    IReadOnlyList<string>? Permissions = null);
+    IReadOnlyList<string>? Permissions = null,
+    string? HostArchitecture = null);

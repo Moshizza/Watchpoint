@@ -19,9 +19,13 @@ public static class HostingServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(options);
         services.AddSingleton(options);
         services.AddSingleton(HostLinkEndpoint.Default(options));
-        services.AddSingleton<IHostLauncher>(new ProcessHostLauncher(options));
+        services.AddSingleton<IHostLauncher>(sp =>
+        {
+            var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Integrations.Hosting");
+            return new ProcessHostLauncher(options, ResourceLimiters.Select(ResourceLimiters.ForPlatform(options), logger), logger);
+        });
         services.AddSingleton(sp => new IsolatedHostManager(options, sp.GetRequiredService<IHostLauncher>(), sp.GetRequiredService<HostLinkEndpoint>(),
-            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILoggerFactory>()));
+            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILoggerFactory>(), sp.GetServices<IHostObserver>()));
         services.AddSingleton<IIsolatedHosts>(sp => sp.GetRequiredService<IsolatedHostManager>());
         services.AddSingleton<IHostedService>(sp => ActivatorUtilities.CreateInstance<HostLinkServer>(sp));
         return services;

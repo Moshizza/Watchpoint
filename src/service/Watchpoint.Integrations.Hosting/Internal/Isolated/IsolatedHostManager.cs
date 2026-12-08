@@ -44,7 +44,9 @@ internal sealed class IsolatedHostManager(HostingOptions options, IHostLauncher 
     public IConnector CreateConnector(IsolatedConnectorSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        return new RemoteConnector(spec, Host(IsolationGroups.KeyOf(spec)), options, time, _logger);
+        var host = Host(IsolationGroups.KeyOf(spec));
+        host.Require(spec);
+        return new RemoteConnector(spec, host, options, time, _logger);
     }
 
     public Task<NodeHostSession> GetSessionAsync(string key, CancellationToken ct) => Host(key).GetSessionAsync(ct);

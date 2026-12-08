@@ -349,7 +349,9 @@ internal sealed class NodeHostSession
             await linked.CancelAsync().ConfigureAwait(false);
             await Quietly(writing).ConfigureAwait(false);
             _link = null;
-            if (_closing || ct.IsCancellationRequested || _options.ResumeWindow <= TimeSpan.Zero)
+            // The call's own token is cancelled whenever the host's end goes away: that is a dropped link too, not the end of
+            // the session (Close and Shutdown end it).
+            if (_closing || _options.ResumeWindow <= TimeSpan.Zero)
             {
                 End();
             }

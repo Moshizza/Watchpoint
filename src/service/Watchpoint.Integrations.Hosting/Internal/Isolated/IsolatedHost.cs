@@ -11,7 +11,11 @@ namespace Watchpoint.Integrations.Hosting.Internal.Isolated;
 
 /// <summary>What an isolated host needs from the node: settings, launcher, endpoint, clock, logs and observers.</summary>
 internal sealed record HostEnvironment(HostingOptions Options, IHostLauncher Launcher, HostLinkEndpoint Endpoint, TimeProvider Time, ILogger Logger,
-    IReadOnlyList<IHostObserver> Observers);
+    IReadOnlyList<IHostObserver> Observers)
+{
+    /// <summary>Gets the name of the resource limiter of the machine (host details).</summary>
+    public string Limiter => Launcher is ProcessHostLauncher process ? process.Limiter.Name : "none";
+}
 
 /// <summary>
 /// One isolated host process of a group key and its supervision (IHO §6.2): started on first use with a one-time token, ready
@@ -42,6 +46,8 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
     private string? _killReason;
     private ITimer? _timer;
     private ITimer? _liveness;
+    private HostResourceLimits? _limits;
+    private string _architecture = IsolationGroups.AnyArchitecture;
 
     public string Key { get; } = key;
 
@@ -59,6 +65,12 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
     }
 
     public NodeHostSession? Session => _session;
+
+    /// <summary>Gets the resource limits the host is started with: those of its instances merged (IHO §6.3).</summary>
+    public HostResourceLimits Limits => _limits ?? HostResourceLimits.Default;
+
+    /// <summary>Gets the resource limiter applying them.</summary>
+    public string Limiter => env.Limiter;
 
     /// <summary>Gets the process id the host gave in its Hello (while ready).</summary>
     public int? ProcessId { get; private set; }
@@ -130,6 +142,17 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
         }
 
         return await ready.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>An instance will run in this host: its limits and build apply from the host's next start.</summary>
+    public void Require(IsolatedConnectorSpec spec)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        lock (_lock)
+        {
+            _limits = _limits is { } limits ? limits.Merge(spec.Limits) : spec.Limits;
+            _architecture = spec.HostArchitecture;
+        }
     }
 
     /// <summary>An instance runs in this host from now on: the host is restarted for it after a failure, and not stopped as idle.</summary>
@@ -347,7 +370,7 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
         IHostProcess process;
         try
         {
-            process = _process = env.Launcher.Launch(Id, env.Endpoint.Address, tokenText);
+            process = _process = env.Launcher.Launch(Id, env.Endpoint.Address, tokenText, new HostStart(Limits, _architecture));
         }
         catch (Exception ex) when (ex is InvalidOperationException or System.ComponentModel.Win32Exception or IOException or UnauthorizedAccessException)
         {
@@ -390,7 +413,8 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
                 return;
             }
 
-            var reason = _killReason ?? "exited";
+            // What the limiter saw (memoryLimit) explains the end better than the node's own kill after the link dropped.
+            var reason = _killReason == "restart" ? _killReason : process.ExitReason ?? _killReason ?? "exited";
             if (reason == "restart")
             {
                 Record("exited", $"exit code {code} (restart)");

@@ -22,11 +22,50 @@ public enum HostState
     Stopping,
 }
 
+/// <summary>The CPU share of an isolated host (IHO §6.3).</summary>
+public enum CpuWeight
+{
+    /// <summary>As the node's other processes.</summary>
+    Normal,
+
+    /// <summary>Below them (process priority BelowNormal, cgroup <c>cpu.weight</c> 50).</summary>
+    Low,
+}
+
+/// <summary>Resource limits of an isolated host (IHO §6.3): the manifest's connector limits, else 1024 MB and normal CPU.</summary>
+/// <param name="MemoryLimitMb">The memory limit in megabytes.</param>
+/// <param name="CpuWeight">The CPU share.</param>
+public sealed record HostResourceLimits(int MemoryLimitMb = 1024, CpuWeight CpuWeight = CpuWeight.Normal)
+{
+    /// <summary>Gets the defaults: 1024 MB, normal CPU.</summary>
+    public static HostResourceLimits Default { get; } = new();
+
+    /// <summary>Gets the memory limit in bytes.</summary>
+    public long MemoryBytes => MemoryLimitMb * 1024L * 1024L;
+
+    /// <summary>The limits of a manifest's <c>limits</c> (<c>memoryLimitMb</c>, <c>cpuWeight</c>), the defaults for what it leaves out.</summary>
+    /// <param name="memoryLimitMb">The manifest's <c>memoryLimitMb</c>.</param>
+    /// <param name="cpuWeight">The manifest's <c>cpuWeight</c> (<c>low</c>, <c>normal</c>).</param>
+    /// <returns>The limits.</returns>
+    public static HostResourceLimits From(int? memoryLimitMb, string? cpuWeight) =>
+        new(memoryLimitMb is > 0 and var mb ? mb : Default.MemoryLimitMb, string.Equals(cpuWeight, "low", StringComparison.OrdinalIgnoreCase) ? CpuWeight.Low : CpuWeight.Normal);
+
+    /// <summary>The limits of a host running instances with both limits: the larger memory, low CPU only if both are low.</summary>
+    /// <param name="other">The other limits.</param>
+    /// <returns>The merged limits.</returns>
+    public HostResourceLimits Merge(HostResourceLimits other)
+    {
+        ArgumentNullException.ThrowIfNull(other);
+        return new(Math.Max(MemoryLimitMb, other.MemoryLimitMb), CpuWeight == CpuWeight.Low && other.CpuWeight == CpuWeight.Low ? CpuWeight.Low : CpuWeight.Normal);
+    }
+}
+
 /// <summary>An entry of a host's event timeline (IHO §6.2; stored and shown by the host registry, T4.01c).</summary>
 /// <param name="At">When it happened.</param>
 /// <param name="Kind">
-/// What happened: <c>starting</c>, <c>ready</c>, <c>exited</c>, <c>readyTimeout</c>, <c>hung</c>, <c>restartScheduled</c>, <c>crashLoop</c>,
-/// <c>idleStop</c>, <c>stopped</c>, <c>limiter</c>.
+/// What happened: <c>starting</c>, <c>startFailed</c>, <c>ready</c>, <c>exited</c> (detail: why — <c>exited</c>, <c>hung</c>,
+/// <c>readyTimeout</c>, <c>linkLost</c>, <c>memoryLimit</c>…), <c>readyTimeout</c>, <c>hung</c>, <c>linkLost</c>, <c>resumed</c>,
+/// <c>restartScheduled</c>, <c>crashLoop</c>, <c>idleStop</c>, <c>stopped</c>.
 /// </param>
 /// <param name="Detail">A short text for administrators (never secret values).</param>
 public sealed record HostTimelineEvent(DateTimeOffset At, string Kind, string Detail)

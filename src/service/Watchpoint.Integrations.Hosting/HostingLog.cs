@@ -20,6 +20,9 @@ internal static partial class HostingLog
     [LoggerMessage(1955, LogLevel.Warning, "Resource limiter {Limiter} unavailable; using {Fallback}")]
     public static partial void LimiterFallback(ILogger logger, string limiter, string fallback);
 
+    [LoggerMessage(1968, LogLevel.Warning, "Host {HostId}: limits not applied by {Limiter}: {Reason}")]
+    public static partial void LimitsNotApplied(ILogger logger, string hostId, string limiter, string reason);
+
     [LoggerMessage(1956, LogLevel.Information, "Host {HostId} session {SessionId} ended")]
     public static partial void SessionEnded(ILogger logger, string hostId, string sessionId);
 

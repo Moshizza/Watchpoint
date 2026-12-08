@@ -30,6 +30,12 @@ public sealed record IsolatedConnectorSpec(Guid ConnectionId, string PackageId, 
 {
     /// <summary>Gets until when the protocol trace is on, if it is.</summary>
     public DateTimeOffset? ProtocolTraceUntil { get; init; }
+
+    /// <summary>Gets the resource limits the manifest asks for the host (IHO §6.3).</summary>
+    public HostResourceLimits Limits { get; init; } = HostResourceLimits.Default;
+
+    /// <summary>Gets the host build the package needs: <c>any</c>, or <c>x86</c> (Windows only; such instances never share a host with others).</summary>
+    public string HostArchitecture { get; init; } = IsolationGroups.AnyArchitecture;
 }
 
 /// <summary>How connections share isolated host processes (IHO §6.1).</summary>
@@ -50,6 +56,12 @@ public static class IsolationGroups
 {
     /// <summary>The connection setting that chooses the grouping (<c>PerPackage</c>, <c>PerConnection</c>, <c>Named</c>).</summary>
     public const string GroupSetting = "isolationGroup";
+
+    /// <summary>The host architecture of packages that run in the default host build.</summary>
+    public const string AnyArchitecture = "any";
+
+    /// <summary>The host architecture of packages that need the 32-bit host build.</summary>
+    public const string X86 = "x86";
 
     /// <summary>The connection setting naming the group of a <c>Named</c> grouping.</summary>
     public const string NameSetting = "isolationGroupName";
@@ -75,17 +87,21 @@ public static class IsolationGroups
             : (IsolationGrouping.PerPackage, null);
     }
 
-    /// <summary>The key of the host a connector instance runs in: <c>pkg:&lt;id&gt;@&lt;version&gt;</c>, <c>conn:&lt;id&gt;</c> or <c>grp:&lt;name&gt;</c>.</summary>
+    /// <summary>
+    /// The key of the host a connector instance runs in: <c>pkg:&lt;id&gt;@&lt;version&gt;</c>, <c>conn:&lt;id&gt;</c> or <c>grp:&lt;name&gt;</c>;
+    /// with <c>|x86</c> after it for packages that need the 32-bit host build.
+    /// </summary>
     /// <param name="spec">The instance.</param>
     /// <returns>The key.</returns>
     public static string KeyOf(IsolatedConnectorSpec spec)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        return Of(spec.Settings) switch
+        var key = Of(spec.Settings) switch
         {
             (IsolationGrouping.PerConnection, _) => "conn:" + spec.ConnectionId.ToString("D"),
             (IsolationGrouping.Named, { } name) => "grp:" + name,
             _ => $"pkg:{spec.PackageId}@{spec.PackageVersion}",
         };
+        return string.Equals(spec.HostArchitecture, X86, StringComparison.OrdinalIgnoreCase) ? key + "|x86" : key;
     }
 }

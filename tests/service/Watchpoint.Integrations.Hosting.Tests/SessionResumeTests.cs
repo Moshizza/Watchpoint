@@ -119,7 +119,7 @@ public sealed class SessionResumeTests
         using var fresh = harness.Open();
         await fresh.SendAsync(Resume(launch.HostId, welcome.ResumeToken, 1_000_000));
         var restarted = (await fresh.ReadAsync(Ct))!.Welcome;
-        restarted.Accepted.ShouldBeTrue();
+        restarted.Accepted.ShouldBeTrue(string.Join(" / ", host.Timeline.Select(e => e.Kind + ":" + e.Detail)));
         restarted.Resumed.ShouldBeFalse();
         restarted.SessionId.ShouldNotBe(welcome.SessionId);
         restarted.ResumeToken.ShouldNotBe(welcome.ResumeToken);

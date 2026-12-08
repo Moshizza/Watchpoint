@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using Shouldly;
+using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
@@ -103,6 +104,34 @@ public sealed class IsolatedHostProcessTests
     }
 
     [Fact]
+    public async Task IHO_I_004_Host_going_over_its_memory_limit_is_ended_and_its_exit_says_so()
+    {
+        // 20 000 doors take far more than 48 MB once described: the limiter of the machine (Job Object, cgroup v2, else the managed
+        // heap limit) ends the host, and the supervisor records why.
+        await using var run = await RealHost.StartAsync(
+            new HostingOptions { ReadyTimeout = TimeSpan.FromSeconds(30), ShutdownGrace = TimeSpan.FromSeconds(5) },
+            doors: 20_000, limits: new HostResourceLimits(MemoryLimitMb: 48), initialized: false);
+        var (connector, host) = (run.Connector, run.Host);
+        host.Limits.MemoryLimitMb.ShouldBe(48);
+
+        try
+        {
+            await connector.DescribeAsync(Ct);
+            await connector.StartAsync(Ct);
+            await connector.RefreshAsync(Integration.Abstractions.Model.RefreshScope.All, Ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !Ct.IsCancellationRequested)
+        {
+            // The host died under the call.
+        }
+
+        await WaitUntilAsync(() => host.Timeline.Any(e => e.Kind == "exited"), TimeSpan.FromSeconds(30));
+        var exited = host.Timeline.First(e => e.Kind == "exited");
+        exited.Detail.ShouldStartWith(ResourceLimiters.MemoryLimit, Case.Sensitive, string.Join(Environment.NewLine, exited.StderrTail));
+        exited.ExitCode.ShouldNotBe(0);
+    }
+
+    [Fact]
     public async Task IHO_I_008_Service_stop_shuts_hosts_down_cleanly()
     {
         await using var run = await RealHost.StartAsync(new HostingOptions { ReadyTimeout = TimeSpan.FromSeconds(30), ShutdownGrace = TimeSpan.FromSeconds(10) });
@@ -151,20 +180,35 @@ public sealed class IsolatedHostProcessTests
 
         public IsolatedHost Host { get; }
 
-        public static async Task<RealHost> StartAsync(HostingOptions options)
+        public static async Task<RealHost> StartAsync(HostingOptions options, int doors = 3, HostResourceLimits? limits = null, bool initialized = true)
         {
             var root = Directory.CreateTempSubdirectory("wp-iho-real-");
             var key = new TestKey("test-key");
             var packageDir = SimulatorPackage.Stage(AppContext.BaseDirectory, Path.Combine(root.FullName, "simulator"), key);
-            var harness = await HostHarness.StartAsync(options: options, launcher: new ProcessHostLauncher(options));
-            var settings = JsonSerializer.SerializeToElement(new { mode = "embedded", profile = "custom", doors = 3, activity = "calm" });
+            var limiter = ResourceLimiters.Select(ResourceLimiters.ForPlatform(options), NullLogger.Instance);
+            var harness = await HostHarness.StartAsync(options: options, launcher: new ProcessHostLauncher(options, limiter));
+            var settings = JsonSerializer.SerializeToElement(new { mode = "embedded", profile = "custom", doors, activity = "calm" });
             var spec = new IsolatedConnectorSpec(Guid.NewGuid(), SimulatorPackage.Id, "1.0.0", packageDir,
-                "Watchpoint.Integration.Simulator::Watchpoint.Integration.Simulator.SimulatorConnector", settings, [], new HashSet<string>(StringComparer.Ordinal));
+                "Watchpoint.Integration.Simulator::Watchpoint.Integration.Simulator.SimulatorConnector", settings, [], new HashSet<string>(StringComparer.Ordinal))
+            {
+                Limits = limits ?? HostResourceLimits.Default,
+            };
             var connector = harness.Connector(spec);
             var node = HostHarness.Context(settings);
-            var initialized = await connector.InitializeAsync(node, Ct);
             var run = new RealHost(root, key, harness, connector, node);
-            initialized.IsSuccess.ShouldBeTrue(string.Join(Environment.NewLine, run.Host.Process?.StderrTail ?? []));
+            try
+            {
+                var result = await connector.InitializeAsync(node, Ct);
+                if (initialized)
+                {
+                    result.IsSuccess.ShouldBeTrue(string.Join(Environment.NewLine, run.Host.Process?.StderrTail ?? []));
+                }
+            }
+            catch (HostLinkException) when (!initialized)
+            {
+                // The host ended during initialization (what the test is after).
+            }
+
             return run;
         }
 
