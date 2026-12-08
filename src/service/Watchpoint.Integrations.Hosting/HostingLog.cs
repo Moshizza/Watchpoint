@@ -11,6 +11,15 @@ internal static partial class HostingLog
     [LoggerMessage(1951, LogLevel.Warning, "Host {HostId} exited with code {ExitCode} ({Reason}); restart in {Delay}")]
     public static partial void HostExited(ILogger logger, string hostId, int exitCode, string reason, string delay);
 
+    [LoggerMessage(1952, LogLevel.Error, "Host {HostId} crash loop; faulted for {Cooldown}")]
+    public static partial void HostCrashLoop(ILogger logger, string hostId, TimeSpan cooldown);
+
+    [LoggerMessage(1953, LogLevel.Warning, "Host {HostId} hung ({Reason}); killing")]
+    public static partial void HostHung(ILogger logger, string hostId, string reason);
+
+    [LoggerMessage(1955, LogLevel.Warning, "Resource limiter {Limiter} unavailable; using {Fallback}")]
+    public static partial void LimiterFallback(ILogger logger, string limiter, string fallback);
+
     [LoggerMessage(1956, LogLevel.Information, "Host {HostId} session {SessionId} ended")]
     public static partial void SessionEnded(ILogger logger, string hostId, string sessionId);
 
@@ -22,6 +31,9 @@ internal static partial class HostingLog
 
     [LoggerMessage(1959, LogLevel.Warning, "Connection {ConnectionId} asked for undeclared secret field {Field}; refused")]
     public static partial void SecretUndeclared(ILogger logger, Guid connectionId, string field);
+
+    [LoggerMessage(1967, LogLevel.Warning, "Host {HostId}: a host observer failed")]
+    public static partial void ObserverFailed(ILogger logger, string hostId, Exception exception);
 
     [LoggerMessage(1964, LogLevel.Information, "Host {HostId} starting for group {GroupKey}")]
     public static partial void HostStarting(ILogger logger, string hostId, string groupKey);

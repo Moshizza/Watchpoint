@@ -32,6 +32,7 @@ internal sealed class NodeHostSession
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private long _requestIds;
+    private long _lastStatus;
     private ulong _seq;
 
     public NodeHostSession(string hostId, HostingOptions options, TimeProvider time, ILogger logger)
@@ -41,6 +42,7 @@ internal sealed class NodeHostSession
         _options = options;
         _time = time;
         _logger = logger;
+        _lastStatus = time.GetTimestamp();
     }
 
     public string HostId { get; }
@@ -49,6 +51,9 @@ internal sealed class NodeHostSession
 
     /// <summary>Gets the last status the host sent.</summary>
     public HostStatus? LastStatus { get; private set; }
+
+    /// <summary>Gets when the host last sent its status (or the session opened), as a timestamp of the node's clock.</summary>
+    public long LastStatusTimestamp => Interlocked.Read(ref _lastStatus);
 
     /// <summary>Gets whether the session has ended (link lost or closed).</summary>
     public bool HasEnded => _ended.Task.IsCompleted;
@@ -89,7 +94,7 @@ internal sealed class NodeHostSession
                 Protocol = protocol,
                 SessionId = SessionId,
                 NodeTimeUs = WpValueProto.ToMicroseconds(_time.GetUtcNow()),
-                Limits = new HostLimits { MaxBatchItems = (uint)_options.MaxBatchItems, LogEventsPerSecond = (uint)_options.LogEventsPerSecond, StatusIntervalSeconds = 10 },
+                Limits = new HostLimits { MaxBatchItems = (uint)_options.MaxBatchItems, LogEventsPerSecond = (uint)_options.LogEventsPerSecond, StatusIntervalSeconds = (uint)Math.Max(1, _options.StatusInterval.TotalSeconds) },
             },
         });
         var writing = WriteLoopAsync(writer, linked.Token);
@@ -208,6 +213,7 @@ internal sealed class NodeHostSession
                 break;
             case HostToNode.BodyOneofCase.Status:
                 LastStatus = message.Status;
+                Interlocked.Exchange(ref _lastStatus, _time.GetTimestamp());
                 break;
             default:
                 HostingLog.MessageIgnored(_logger, HostId, message.BodyCase.ToString());

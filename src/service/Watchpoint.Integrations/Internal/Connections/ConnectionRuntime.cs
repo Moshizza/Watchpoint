@@ -5,6 +5,7 @@ using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
@@ -660,6 +661,23 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>
+    /// The instance's host is in a crash loop (IHO §6.2): Faulted with the host's reason. The instance stays; it initializes
+    /// itself again in the host once the host is back, and its Connected report ends the fault.
+    /// </summary>
+    private void OnHostFaulted(Instance instance, string code)
+    {
+        if (!ReferenceEquals(instance, _instance) || _state is ConnectionState.Stopping or ConnectionState.Disabled)
+        {
+            return;
+        }
+
+        Volatile.Write(ref _running, null);
+        instance.Services?.Scheduler.SetConnected(false);
+        CancelFaultAfter();
+        Transition(ConnectionState.Faulted, KernelMessage.Of(code));
+    }
+
     private void OnConnected(Instance instance)
     {
         if (!_describedOnce || _time.GetUtcNow() - _lastDescribe >= _connection.DescribeInterval)
@@ -842,6 +860,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 }
 
                 instance.Hosted = hosted;
+                if (hosted.Connector is IHostedInstance hostedInstance)
+                {
+                    hostedInstance.HostFaulted += (_, e) => Post("host faulted", () => OnHostFaulted(instance, e.Code));
+                }
+
                 instance.Services = _services.Contexts.Create(connection, schema, hosted, _store, Counters,
                     (status, reason) =>
                     {
