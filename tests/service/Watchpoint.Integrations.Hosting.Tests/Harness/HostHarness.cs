@@ -15,7 +15,11 @@ using Watchpoint.Integrations.HostProtocol;
 namespace Watchpoint.Integrations.Hosting.Tests.Harness;
 
 /// <summary>What a launched host is given (IHO §3): its id, the node's endpoint and the one-time token.</summary>
-internal sealed record HostLaunch(string HostId, string Endpoint, string Token);
+internal sealed record HostLaunch(string HostId, string Endpoint, string Token)
+{
+    /// <summary>Gets the lines a fake host "writes on stderr" (its <see cref="IHostProcess.StderrTail"/>).</summary>
+    public ConcurrentQueue<string> Stderr { get; } = new();
+}
 
 /// <summary>
 /// A node's host link server on a real local endpoint (Unix socket or pipe) with hosts that run inside the test process: by
@@ -27,7 +31,7 @@ internal sealed class HostHarness : IAsyncDisposable
     private readonly bool _fakeHosts;
 
     public HostHarness(Func<Initialize, IConnector?>? connectorFactory = null, HostingOptions? options = null, TimeProvider? time = null,
-        Func<HostLaunch, CancellationToken, Task<int>>? host = null, IHostLauncher? launcher = null)
+        Func<HostLaunch, CancellationToken, Task<int>>? host = null, IHostLauncher? launcher = null, IEnumerable<IHostObserver>? observers = null)
     {
         Options = options ?? new HostingOptions { ReadyTimeout = TimeSpan.FromSeconds(10), ShutdownGrace = TimeSpan.FromSeconds(2) };
         Time = time ?? TimeProvider.System;
@@ -37,7 +41,7 @@ internal sealed class HostHarness : IAsyncDisposable
             : Path.Combine(Path.GetTempPath(), $"wp-iho-{Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6))}.sock"));
         _fakeHosts = host is not null;
         Launcher = new InProcessLauncher(host ?? RunHostSessionAsync);
-        Manager = new IsolatedHostManager(Options, launcher ?? Launcher, Endpoint, Time, Loggers);
+        Manager = new IsolatedHostManager(Options, launcher ?? Launcher, Endpoint, Time, Loggers, observers);
         _server = new HostLinkServer(Manager, Endpoint, Loggers);
     }
 
@@ -63,9 +67,9 @@ internal sealed class HostHarness : IAsyncDisposable
     public Func<HostLaunch, HostOptions> HostOptionsOf { get; set; } = launch => new HostOptions { HostId = launch.HostId, Endpoint = launch.Endpoint, SessionToken = launch.Token };
 
     public static async Task<HostHarness> StartAsync(Func<Initialize, IConnector?>? connectorFactory = null, HostingOptions? options = null, TimeProvider? time = null,
-        Func<HostLaunch, CancellationToken, Task<int>>? host = null, IHostLauncher? launcher = null)
+        Func<HostLaunch, CancellationToken, Task<int>>? host = null, IHostLauncher? launcher = null, IEnumerable<IHostObserver>? observers = null)
     {
-        var harness = new HostHarness(connectorFactory, options, time, host, launcher);
+        var harness = new HostHarness(connectorFactory, options, time, host, launcher, observers);
         await harness._server.StartAsync(CancellationToken.None);
         return harness;
     }
@@ -166,9 +170,16 @@ internal sealed class InProcessHost : IHostProcess
 
     public Task<int> Exited { get; }
 
-    public IReadOnlyList<string> StderrTail => [];
+    public IReadOnlyList<string> StderrTail => [.. Launch.Stderr];
 
-    public void Kill() => _kill.Cancel();
+    /// <summary>Gets whether the node killed the host.</summary>
+    public bool Killed { get; private set; }
+
+    public void Kill()
+    {
+        Killed = true;
+        _kill.Cancel();
+    }
 
     public void Dispose()
     {

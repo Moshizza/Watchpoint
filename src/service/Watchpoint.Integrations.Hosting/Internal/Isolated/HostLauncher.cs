@@ -33,6 +33,14 @@ internal sealed class ProcessHostLauncher(HostingOptions options) : IHostLaunche
 
     public IHostProcess Launch(string hostId, string endpoint, string token)
     {
+        var start = StartInfo(hostId, endpoint, token);
+        var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {start.FileName}.");
+        return new HostProcess(process);
+    }
+
+    /// <summary>How a host is started (IHO §6.2): its program, <c>--isolated --host-id --endpoint</c>, the token in its environment only.</summary>
+    internal ProcessStartInfo StartInfo(string hostId, string endpoint, string token)
+    {
         var (fileName, prefix) = ResolveProgram(options.HostProgram);
         var start = new ProcessStartInfo(fileName)
         {
@@ -48,8 +56,7 @@ internal sealed class ProcessHostLauncher(HostingOptions options) : IHostLaunche
         }
 
         start.Environment[TokenVariable] = token;
-        var process = Process.Start(start) ?? throw new InvalidOperationException($"Could not start {fileName}.");
-        return new HostProcess(process);
+        return start;
     }
 
     /// <summary>The program to run and the arguments before the host's own: the apphost, or <c>dotnet &lt;dll&gt;</c>.</summary>
