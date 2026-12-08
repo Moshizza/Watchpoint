@@ -142,7 +142,7 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
         // while the period is still active (simulating e.g. an alarm module's own system event) lands too: nothing in MNT
         // intercepts or pauses WP_SYS -- event/state processing and history are explicitly unaffected (spec MNT §5.3).
         await node.Events.PublishAsync(
-            "identity.signInFailed", new Dictionary<string, WpValue> { ["login"] = WpValue.String("someone"), ["clientKind"] = WpValue.String("web") },
+            "identity.signInFailed", new Dictionary<string, WpValue> { ["user"] = WpValue.String("someone") },
             null, RecordOrigin.System, Ct);
 
         var kinds = await node.ReadSysEventKindsAsync(2, Ct);
