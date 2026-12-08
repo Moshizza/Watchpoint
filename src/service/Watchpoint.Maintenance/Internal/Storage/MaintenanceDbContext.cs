@@ -20,7 +20,20 @@ internal class MaintenanceDbContext(DbContextOptions options, StorageContextInfo
         {
             b.ToTable("periods");
             b.HasKey(e => e.Id);
-            b.Property(e => e.Reason).IsRequired();
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Scope).HasColumnName("scope");
+            b.Property(e => e.Reason).HasColumnName("reason").IsRequired();
+            b.Property(e => e.StartedBy).HasColumnName("started_by");
+            b.Property(e => e.StartedAt).HasColumnName("started_at");
+            b.Property(e => e.ExpectedEnd).HasColumnName("expected_end");
+            b.Property(e => e.AutoEnd).HasColumnName("auto_end");
+            b.Property(e => e.Notifications).HasColumnName("notifications");
+            b.Property(e => e.PauseAutomations).HasColumnName("pause_automations");
+            b.Property(e => e.NotifyGroup).HasColumnName("notify_group");
+            b.Property(e => e.EndedAt).HasColumnName("ended_at");
+            b.Property(e => e.EndedBy).HasColumnName("ended_by");
+            b.Property(e => e.EndReason).HasColumnName("end_reason");
+            b.Property(e => e.RowVersion).HasColumnName("row_version");
             if (postgres)
             {
                 b.Property(e => e.Scope).HasColumnType("jsonb");
@@ -33,6 +46,10 @@ internal class MaintenanceDbContext(DbContextOptions options, StorageContextInfo
         {
             b.ToTable("impact_tokens");
             b.HasKey(e => e.Token);
+            b.Property(e => e.Token).HasColumnName("token");
+            b.Property(e => e.Actor).HasColumnName("actor");
+            b.Property(e => e.ScopeHash).HasColumnName("scope_hash");
+            b.Property(e => e.ExpiresAt).HasColumnName("expires_at");
         });
     }
 }

@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
@@ -120,6 +121,7 @@ internal sealed class MaintenanceService(
             }
         }
 
+        db.Periods.UpdateRange(superseded);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         var period = ToDomain(record);
@@ -195,6 +197,7 @@ internal sealed class MaintenanceService(
 
         record.ExpectedEnd = newExpectedEnd;
         record.RowVersion++;
+        db.Periods.Update(record);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         var period = ToDomain(record);
@@ -236,6 +239,7 @@ internal sealed class MaintenanceService(
         record.EndedBy = actor.Value;
         record.EndReason = (short)MaintenanceEndReason.Manual;
         record.RowVersion++;
+        db.Periods.Update(record);
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         var period = ToDomain(record);
@@ -249,18 +253,23 @@ internal sealed class MaintenanceService(
     {
         ArgumentNullException.ThrowIfNull(page);
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var query = db.Periods.Where(p => p.StartedAt >= from && p.StartedAt <= to);
 
-        if (!string.IsNullOrEmpty(page.Cursor) && CursorCodec.Decode(page.Cursor, HistoryCursorVersion).TryGetValue(out var decoded, out _))
+        // Filtered, ordered and paged in memory: the SQLite provider cannot translate relational comparisons on
+        // DateTimeOffset columns, and the periods table (administrative maintenance windows) is never large enough
+        // for that to matter against the real Postgres provider either.
+        var all = await db.Periods.ToListAsync(ct).ConfigureAwait(false);
+        var query = all.Where(p => p.StartedAt >= from && p.StartedAt <= to);
+
+        if (!string.IsNullOrEmpty(page.Cursor) && CursorCodec.Decode(page.Cursor, HistoryCursorVersion).TryGetValue(out var decoded, out _)
+            && DateTimeOffset.TryParse(decoded.KeyValues[0].GetString(), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var lastStartedAt))
         {
-            var lastTicks = decoded.KeyValues[0].GetInt64();
-            query = query.Where(p => p.StartedAt.UtcTicks < lastTicks);
+            query = query.Where(p => p.StartedAt < lastStartedAt);
         }
 
-        var records = await query.OrderByDescending(p => p.StartedAt).Take(page.Limit + 1).ToListAsync(ct).ConfigureAwait(false);
+        var records = query.OrderByDescending(p => p.StartedAt).Take(page.Limit + 1).ToList();
         var hasMore = records.Count > page.Limit;
         var items = records.Take(page.Limit).Select(ToDomain).ToList();
-        var nextCursor = hasMore ? CursorCodec.Encode(HistoryCursorVersion, [items[^1].StartedAt.UtcTicks], items[^1].Id) : null;
+        var nextCursor = hasMore ? CursorCodec.Encode(HistoryCursorVersion, [items[^1].StartedAt], items[^1].Id) : null;
 
         return new Page<MaintenancePeriod>(items, nextCursor);
     }
@@ -290,6 +299,7 @@ internal sealed class MaintenanceService(
             record.EndedBy = null;
             record.EndReason = (short)MaintenanceEndReason.AutoEnded;
             record.RowVersion++;
+            db.Periods.Update(record);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
 
             var ended = ToDomain(record);

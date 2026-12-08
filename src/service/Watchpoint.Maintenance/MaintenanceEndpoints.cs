@@ -124,7 +124,7 @@ public static class MaintenanceEndpoints
             : CommonErrors.ValidationFailed([CommonErrors.NotAllowedAt("/notifications", ["continue", "suppress", "criticalOnly"])]);
     }
 
-    private sealed record PeriodDto(
+    internal sealed record PeriodDto(
         Guid Id,
         bool WholeSite,
         IReadOnlyList<Guid>? Locations,
@@ -159,12 +159,12 @@ public static class MaintenanceEndpoints
             p.Version);
     }
 
-    private sealed record ImpactedUserDto(Guid UserId, string DisplayName)
+    internal sealed record ImpactedUserDto(Guid UserId, string DisplayName)
     {
         public static ImpactedUserDto Of(ImpactedUser u) => new(u.UserId.Value, u.DisplayName);
     }
 
-    private sealed record ImpactDto(
+    internal sealed record ImpactDto(
         int OperationSessionsToClose,
         IReadOnlyList<ImpactedUserDto> UsersLockedOut,
         IReadOnlyList<ImpactedUserDto> UsersKeepingAccess,
@@ -183,9 +183,9 @@ public static class MaintenanceEndpoints
             i.ConfirmationToken);
     }
 
-    private sealed record MaintenanceSummaryDto(bool Active, string? StartedBy, string? Reason, DateTimeOffset? ExpectedEnd);
+    internal sealed record MaintenanceSummaryDto(bool Active, string? StartedBy, string? Reason, DateTimeOffset? ExpectedEnd);
 
-    private sealed record StatusDto(MaintenanceSummaryDto? Maintenance, long Version)
+    internal sealed record StatusDto(MaintenanceSummaryDto? Maintenance, long Version)
     {
         public static StatusDto Of(IMaintenanceStatus status, IUserDirectory users)
         {
