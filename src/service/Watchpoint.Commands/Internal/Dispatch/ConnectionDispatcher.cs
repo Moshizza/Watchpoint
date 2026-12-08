@@ -2,6 +2,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Pipeline.Contracts;
@@ -407,7 +408,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         IReadOnlyList<ConnectorCommandResult> results;
         try
         {
-            var call = _s.Channel.ExecuteBatchAsync(Connection, requests, linked.Token).AsTask();
+            var call = _s.Channel.ExecuteBatchAsync(Connection, requests, _s.Ownership.ConnectionFence(Connection), linked.Token).AsTask();
             ObserveLate(call);
             results = await call.WaitAsync(linked.Token).ConfigureAwait(false);
         }
@@ -478,7 +479,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         ConnectorCommandResult result;
         try
         {
-            var call = _s.Channel.ExecuteAsync(Connection, request, linked.Token).AsTask();
+            var call = _s.Channel.ExecuteAsync(Connection, request, _s.Ownership.ConnectionFence(Connection), linked.Token).AsTask();
             ObserveLate(call);
 
             // The deadline also ends a connector call that ignores its token; its late result is dropped.
@@ -536,8 +537,12 @@ internal sealed class DispatchServices(
     Model.Contracts.ITypeCatalog types,
     CommandsOptions options,
     TimeProvider time,
-    ILogger<CommandDispatch> logger)
+    ILogger<CommandDispatch> logger,
+    IWorkOwnership? ownership = null)
 {
+    /// <summary>Gets the ownership: dispatch carries the connection's lease token (spec CLU §5; none on a single node).</summary>
+    public IWorkOwnership Ownership { get; } = ownership ?? new SingleNodeWorkOwnership();
+
     public CommandProcessor Processor => processor;
 
     public ICommandPartitions Partitions => partitions;

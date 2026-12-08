@@ -273,12 +273,15 @@ public interface IConnectionsLifecycle   // the host's start-up and shutdown tas
 
 public sealed record NewConnection(LocalizedName Name, PackageId PackageId, SemVersion? PackageVersion /* null = latest active */,
     string ServerType, JsonElement Settings, IReadOnlyDictionary<string, string> SecretValues /* plain, stored to vault */,
-    LocationId LocationId, bool AutoImport, bool StartNow) { public HostMode HostMode { get; init; } = HostMode.InProcess; }
+    LocationId LocationId, bool AutoImport, bool StartNow) { public HostMode? HostMode { get; init; } }   // null: default (IHO §4)
 
 public interface IConnectionCommandChannel     // used by CMD
 {
     ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, CancellationToken ct);
     ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, CancellationToken ct);
+    // Fenced by the connection's lease token (CLU §5, T9.01); the default implementations ignore the token.
+    ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, CancellationToken ct);
+    ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, ulong? fencingToken, CancellationToken ct);
     bool SupportsBatch(ConnectionId connection);
 }
 ```
@@ -292,8 +295,9 @@ on create (`irt.connection.secret_required`) — values stored with
 a replaced secret is stored first and the old one deleted once the new row is committed; location exists
 (`/locationId`, `irt.connection.location_unknown`); host mode
 allowed by the package (`isolatedRequired` → `InProcess` refused with
-`irt.connection.isolation_required`; in M1, `Isolated`/`Remote` refused with
-`irt.host.unavailable` until IHO). Licence feature check is added by LIC (M7) through an
+`irt.connection.isolation_required`; a mode no host of the node serves — `Remote` until T4.02, `Isolated`
+without the Hosting module — refused with `irt.host.unavailable`; no `hostMode` given → the default of
+[IHO §4](IHO-integration-host.md#4-host-resolution-in-irt)). Licence feature check is added by LIC (M7) through an
 `IConnectionAdmission` hook (M1 implementation allows all). Updates take the version read (`expectedVersion`; else
 `common.version.conflict`) and are serialised per connection; the row is written with an optimistic concurrency check.
 
@@ -397,6 +401,11 @@ connector never delays the others:
   deadline → `Failed(Timeout)`; other exceptions → `Failed(InternalError)` + connector fault
   handling (L4).
 - Counts and measures (`ConnectionCounters`).
+- Cluster (CLU §5–§6, T9.01): the connection manager runs a connection only while `IWorkOwnership` (K §6.2) says it is
+  owned here (it declares its enabled connections after load, create, delete and enable changes; on loss the runtime
+  stops with reason `irt.connection.notOwned`, on gain it starts). The fenced overloads run a command only when the
+  connection is owned here and the token equals `IWorkOwnership.ConnectionFence`; otherwise every command answers
+  `Failed(ConnectionDown)` with message `cluster.fence.stale_token` and log 1870. A single node is never fenced.
 
 ## 8. Connector context implementation
 
@@ -498,7 +507,7 @@ Live stream topic `connections` (API §8): status changes.
 | `irt.package.shared_assembly_shadowed` | (warning) | §5 |
 | `irt.connection.not_found` | NotFound | (T1.16) |
 | `irt.connection.isolation_required` | Validation | (T1.16) §7.1 |
-| `irt.host.unavailable` | Unprocessable | (T1.16) Host mode not available (M1: isolated/remote) |
+| `irt.host.unavailable` | Unprocessable | (T1.16) Host mode served by no host of the node (remote until T4.02; isolated without the Hosting module) |
 | `irt.connection.not_running` | Unprocessable | (T1.16) Discover/diagnostics on a stopped connection |
 | `irt.store.limit` | Validation | (T1.16) Store size limits |
 | `irt.inventory.type_unknown` | (warning) | (T1.16) §7.4 |
@@ -539,6 +548,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1851 (T1.16) | Error | Connector {ConnectionId} did not stop within timeout; instance abandoned |
 | 1860–1862 (T1.16) | Warning/Error | Watchdog findings |
 | 1863–1864 (T1.16) | Warning/Error | Flooding changed; watchdog check failed |
+| 1870 (T9.01) | Warning | Command for connection {ConnectionId} refused: fencing token {Token} is not the connection's lease token {Current} |
 | 1880 (T4.09) | Warning | Upgrade of {ConnectionId} to {Version} rolled back: {Reason} |
 
 Metrics (`Watchpoint.Integrations`): `watchpoint.integrations.connections` (gauge by `state`),

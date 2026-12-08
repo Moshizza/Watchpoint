@@ -9,6 +9,8 @@ using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Packages;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
@@ -53,6 +55,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
     private readonly SemaphoreSlim _loadGate = new(1, 1);
     private readonly List<ITimer> _staggerTimers = [];
     private readonly CancellationTokenSource _shutdown = new();
+    private readonly IWorkOwnership _ownership;
     private ITimer? _watchdog;
     private DateTimeOffset _lastPurge;
     private bool _loaded;
@@ -62,8 +65,9 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
     public ConnectionManager(IConnectionRepository repository, IConnectionStoreRepository storeRepository, IPackageCatalog packages, IConnectionHost host,
         ISecretVault vault, IRegistryReader registry, IRegistryWriter registryWriter, IConnectionAdmission admission, ConnectorContextFactory contexts,
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
-        Func<double>? random = null)
+        Func<double>? random = null, IWorkOwnership? ownership = null)
     {
+        _ownership = ownership ?? new SingleNodeWorkOwnership();
         _repository = repository;
         _packages = packages;
         _host = host;
@@ -92,6 +96,10 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         recorder.StatusChanged += (sender, args) => StatusChanged?.Invoke(this, args);
         packages.Changed += OnPackageChanged;
         registry.Changed += OnRegistryChanged;
+        if (_ownership.IsClustered)
+        {
+            _ownership.Changed += OnOwnershipChanged;
+        }
     }
 
     public event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;
@@ -114,6 +122,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             foreach (var connection in await _repository.ListAsync(ct).ConfigureAwait(false))
             {
                 var runtime = new ConnectionRuntime(connection, _services, this);
+                runtime.InitializeOwned(_ownership.OwnsConnection(connection.Id));
                 _runtimes[connection.Id] = runtime;
                 if (!IsPackageActive(connection))
                 {
@@ -123,6 +132,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             }
 
             _loaded = true;
+            DeclareConnections();
         }
         finally
         {
@@ -211,7 +221,8 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return CommonErrors.ValidationFailed(fields);
         }
 
-        if (CheckHostMode(info, request.HostMode) is { } refused)
+        var hostMode = request.HostMode ?? DefaultHostMode(info);
+        if (CheckHostMode(info, hostMode) is { } refused)
         {
             return refused;
         }
@@ -230,7 +241,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }
 
         var connection = new Connection(id, request.Name, info.Id, info.Version, request.ServerType, request.Settings.Clone(), secrets, request.LocationId,
-            request.HostMode, null, request.StartNow, request.AutoImport, Connection.DefaultDescribeInterval, null, 1);
+            hostMode, null, request.StartNow, request.AutoImport, Connection.DefaultDescribeInterval, null, 1);
         try
         {
             await _repository.InsertAsync(connection, ct).ConfigureAwait(false);
@@ -242,7 +253,9 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }
 
         var runtime = new ConnectionRuntime(connection, _services, this);
+        runtime.InitializeOwned(_ownership.OwnsConnection(id));
         _runtimes[id] = runtime;
+        DeclareConnections();
         LogChanged(id, connection, "created", ctx);
         if (_activated)
         {
@@ -395,6 +408,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             await _repository.DeleteAsync(id, ct).ConfigureAwait(false);
             await DeleteSecretsAsync(id, connection.Secrets.Values).ConfigureAwait(false);
             _runtimes.TryRemove(id, out _);
+            DeclareConnections();
             await runtime.DisposeAsync().ConfigureAwait(false);
             LogChanged(id, connection, "deleted", ctx);
             return Result.Success();
@@ -437,10 +451,13 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return ConnectionTestResult.Failed(FailureCategory.InvalidSettings, ConnectorMessage.Of("invalidSettings", ("fields", string.Join(",", fields.Select(f => f.Path)))));
         }
 
-        var stored = request.ExistingConnection is { } existing && _runtimes.TryGetValue(existing, out var runtime) ? runtime.Connection.Secrets : new Dictionary<string, SecretId>();
+        var existingRuntime = request.ExistingConnection is { } existing && _runtimes.TryGetValue(existing, out var runtime) ? runtime : null;
+        var stored = existingRuntime?.Connection.Secrets ?? new Dictionary<string, SecretId>();
         var id = request.ExistingConnection ?? ConnectionId.New();
+
+        // A test runs where the connection runs (a new one: where it would run by default).
         var connection = new Connection(id, LocalizedName.Of("test"), info.Id, info.Version, request.ServerType, request.Settings, stored, default,
-            HostMode.InProcess, null, true, false, Connection.DefaultDescribeInterval, null, 0);
+            existingRuntime?.Connection.HostMode ?? DefaultHostMode(info), null, true, false, Connection.DefaultDescribeInterval, null, 0);
         if (!(await ConnectorCall.RunAsync(() => Task.FromResult(_host.Create(connection)), _options.InitializeTimeout, _time).ConfigureAwait(false))
             .TryGetValue(out var hosted, out error))
         {
@@ -503,7 +520,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return IntegrationErrors.ConnectionNotFoundError(id);
         }
 
-        return await runtime.CallAsync("discover", (connector, token) => connector is IDiscovery discovery
+        return await runtime.CallAsync("discover", (connector, token) => ConnectorFeatures.Has<IDiscovery>(connector, out var discovery)
             ? discovery.DiscoverAsync(progress ?? new Progress<DiscoveryProgress>(), token).AsTask()
             : connector.DescribeAsync(token).AsTask(), _options.DescribeTimeout, ct).ConfigureAwait(false);
     }
@@ -545,7 +562,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return IntegrationErrors.ConnectionNotFoundError(id);
         }
 
-        if (runtime.Running is { Hosted.Connector: not IDiagnostics })
+        if (runtime.Running is { Hosted: { } diagnosed } && !ConnectorFeatures.Has<IDiagnostics>(diagnosed.Connector))
         {
             return Error.Unprocessable(IntegrationErrors.NotSupported, ("feature", "diagnostics"));
         }
@@ -560,6 +577,18 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         _runtimes.TryGetValue(connection, out var runtime)
             ? runtime.ExecuteAsync(command, ct)
             : ValueTask.FromResult(ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("connectionDown")));
+
+    public ValueTask<ConnectorCommandResult> ExecuteAsync(ConnectionId connection, ConnectorCommand command, ulong? fencingToken, CancellationToken ct) =>
+        IsStale(connection, fencingToken) is { } stale ? ValueTask.FromResult(stale) : ExecuteAsync(connection, command, ct);
+
+    public async ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(
+        ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, ulong? fencingToken, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(commands);
+        return IsStale(connection, fencingToken) is { } stale
+            ? [.. commands.Select(_ => stale)]
+            : await ExecuteBatchAsync(connection, commands, ct).ConfigureAwait(false);
+    }
 
     public async ValueTask<IReadOnlyList<ConnectorCommandResult>> ExecuteBatchAsync(ConnectionId connection, IReadOnlyList<ConnectorCommand> commands, CancellationToken ct)
     {
@@ -829,6 +858,47 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
     // ---- Helpers ----
 
+    /// <summary>
+    /// The fencing check of a command dispatch (spec CLU §5): in a cluster, a command is executed only by the node that holds
+    /// the connection's lease, and only with that lease's token; an older token comes from a stale dispatcher, a newer one
+    /// means this node's lease is being replaced.
+    /// </summary>
+    private ConnectorCommandResult? IsStale(ConnectionId connection, ulong? fencingToken)
+    {
+        if (!_ownership.IsClustered)
+        {
+            return null;
+        }
+
+        var current = _ownership.OwnsConnection(connection) ? _ownership.ConnectionFence(connection) : null;
+        if (current is not null && fencingToken == current)
+        {
+            return null;
+        }
+
+        IntegrationLog.StaleFence(_logger, connection.Value, fencingToken ?? 0, current ?? 0);
+        return ConnectorCommandResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("cluster.fence.stale_token"));
+    }
+
+    /// <summary>Tells the cluster which connections are enabled, so that they are placed on nodes (spec CLU §6).</summary>
+    private void DeclareConnections()
+    {
+        if (_ownership.IsClustered)
+        {
+            _ownership.DeclareConnections([.. _runtimes.Values.Where(r => r.Connection.Enabled).Select(r => r.Connection.Id)]);
+        }
+    }
+
+    private void OnOwnershipChanged(WorkOwnershipChange change)
+    {
+        if (change.Work.IsPartition || !_runtimes.TryGetValue(change.Work.Connection, out var runtime))
+        {
+            return;
+        }
+
+        Observe(runtime.SetOwnedAsync(change.Gained), change.Work.Connection, change.Gained ? "gain" : "loss");
+    }
+
     private void LogChanged(ConnectionId id, Connection connection, string action, ChangeContext ctx)
     {
         if (_logger.IsEnabled(LogLevel.Information))
@@ -863,6 +933,8 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
             return Result.Success();
         }, ct).ConfigureAwait(false);
+
+        DeclareConnections();
 
         // The stop is awaited outside the connection's lock: a stop takes up to the stop timeout.
         if (result.IsSuccess && !enabled && target is not null)
@@ -961,15 +1033,26 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }
     }
 
-    private static Error? CheckHostMode(PackageInfo package, HostMode mode)
+    /// <summary>
+    /// Where a connection of the package runs unless told otherwise (IHO §4): isolated when isolated hosts are available and the
+    /// package recommends or requires isolation or is signed with a development key; in-process otherwise.
+    /// </summary>
+    // IHO §4: packages that ask for isolation run isolated when the node has isolated hosts. Development-signed packages
+    // join them with T4.01b (supervision), once inbound endpoints also work in isolated hosts (T4.01c).
+    private HostMode DefaultHostMode(PackageInfo package) =>
+        _host.Supports(HostMode.Isolated) && !string.Equals(package.Isolation, "inProcessAllowed", StringComparison.Ordinal)
+            ? HostMode.Isolated
+            : HostMode.InProcess;
+
+    private Error? CheckHostMode(PackageInfo package, HostMode mode)
     {
-        if (mode != HostMode.InProcess)
+        if (!_host.Supports(mode))
         {
-            // IHO (M4) brings isolated and remote hosts.
+            // Remote hosts arrive with T4.02; isolated hosts need the Hosting module.
             return IntegrationErrors.HostModeUnavailable(ConnectionColumns.HostModeText(mode));
         }
 
-        return string.Equals(package.Isolation, "isolatedRequired", StringComparison.Ordinal)
+        return mode == HostMode.InProcess && string.Equals(package.Isolation, "isolatedRequired", StringComparison.Ordinal)
             ? Error.Create(ErrorKind.Validation, IntegrationErrors.ConnectionIsolationRequired, ("package", package.Id.Value))
             : null;
     }

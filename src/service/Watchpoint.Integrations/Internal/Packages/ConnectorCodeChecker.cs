@@ -3,6 +3,7 @@ using System.Runtime.CompilerServices;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Documents.Library;
 
@@ -46,7 +47,7 @@ internal static class ConnectorCodeChecker
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static WeakReference Inspect(string packageDir, ManifestDocument manifest, List<DocumentProblem> problems, Dictionary<string, bool> locators)
     {
-        var mainAssembly = manifest.Connectors.Count > 0 ? SplitClass(manifest.Connectors[0].Class).Assembly : "none";
+        var mainAssembly = manifest.Connectors.Count > 0 ? ConnectorClass.Split(manifest.Connectors[0].Class).Assembly : "none";
         var context = new PackageLoadContext($"check:{manifest.Id}@{manifest.Version}", packageDir, mainAssembly);
         try
         {
@@ -78,7 +79,7 @@ internal static class ConnectorCodeChecker
     {
         detail = null;
         hasLocator = false;
-        var (assemblyName, typeName) = SplitClass(connector.Class);
+        var (assemblyName, typeName) = ConnectorClass.Split(connector.Class);
         try
         {
             var assembly = context.LoadPackageAssembly(assemblyName);
@@ -134,12 +135,5 @@ internal static class ConnectorCodeChecker
             detail = ex.Message;
             return "loadFailed";
         }
-    }
-
-    /// <summary>Splits <c>Assembly::Namespace.Type</c> (format enforced by the manifest schema).</summary>
-    public static (string Assembly, string Type) SplitClass(string connectorClass)
-    {
-        var parts = connectorClass.Split("::", 2);
-        return parts.Length == 2 ? (parts[0], parts[1]) : (connectorClass, string.Empty);
     }
 }

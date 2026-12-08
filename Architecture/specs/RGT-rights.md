@@ -35,16 +35,18 @@ Watchpoint.Rights/
 │   ├── RightGrant.cs, GrantScope.cs, GrantConstraints.cs, GrantSource.cs
 │   ├── IRightsEvaluator.cs, AuthorizationDecision.cs, IVisibleScope.cs
 │   ├── UserGroup.cs, IUserGroupService.cs
-│   ├── RightsCopy/CopyRequest.cs, CopyPreview.cs, CopyOperation.cs, IRightsCopyService.cs
-│   ├── IDriftService.cs
+│   ├── RightsCopy/CopyRequest.cs, CopyPreview.cs (+ CopyOperation), IRightsCopyService.cs
+│   ├── IDriftService.cs, IDirectoryRightsMapping.cs
 │   └── RightsErrors.cs
 ├── Internal/
 │   ├── Catalogue/PermissionCatalogue.cs, CommandPermissionGenerator.cs
 │   ├── Evaluation/RightsEvaluator.cs, ScopeIndex.cs (device bitsets), GrantMatcher.cs, ScheduleEpochs.cs
 │   ├── Groups/UserGroupService.cs
-│   ├── Copy/RightsCopyService.cs, ScopeTranslator.cs, GrantIdentity.cs, PreviewBuilder.cs
+│   ├── Copy/RightsCopyService.cs, CopyEngine.cs (combine, diff, fields, warnings), ScopeTranslator.cs, CopyJson.cs, ICopyDirectory.cs
+│   ├── Configuration/GrantsObjectType.cs, GrantsDocument.cs, RightsConfigApplier.cs (CFG applier of `rights.grants`)
 │   ├── Drift/DriftService.cs
 │   ├── Escalation/EscalationGuard.cs
+│   ├── Api/RightsEndpoints.cs, RightsCopyEndpoints.cs
 │   ├── Adapters/CommandAuthorizer.cs, CurrentUserPermissions.cs
 │   └── Storage/RightsDbContext.cs (+ Postgres subclass)
 ├── RightsModule.cs
@@ -242,9 +244,26 @@ public sealed record TargetPreview(UserId User, string DisplayName, TargetStatus
     IReadOnlyList<GrantDiff> Grants, IReadOnlyList<FieldDiff> Fields, IReadOnlyList<SkippedGrant> SkippedGrants);
 public sealed record GrantDiff(DiffKind Kind /* Added | Removed | Changed */, RightGrant? Before, RightGrant? After);
 public sealed record SkippedGrant(RightGrant Grant, string ReasonCode /* rights.copy.actor_lacks_permission, rights.copy.scope_not_translatable */);
-public sealed record CopyOperation(Guid Id, CopyRequest Request, UserId Actor, DateTimeOffset At, long ConfigVersion,
-    IReadOnlyList<TargetPreview> Applied, Guid? UndoneBy, Guid? UndoOf);
+public sealed record CopyOperation(Guid Id, CopyRequest Request, UserId Actor, DateTimeOffset At, long ConfigVersion /* 0 while awaiting approval */,
+    IReadOnlyList<TargetPreview> Applied, Guid? UndoneBy, Guid? UndoOf, DraftId? AwaitingDraft = null /* CFG draft waiting for approval */,
+    IReadOnlyList<FieldWriteFailure>? FieldFailures = null /* §8.1 step 7 */);
+public sealed record FieldWriteFailure(string Kind /* user | group */, Guid Id, string Code);
+
+// Used by IDN directory sync (group → template mapping): merges the template's grants into the user, source DirectoryMapping,
+// written to the grant store directly (system change, no CFG version). Returns the number of grants added.
+public interface IDirectoryRightsMapping
+{
+    Task<Result<int>> ApplyTemplateAsync(UserId user, UserId templateUser, Guid providerId, string groupDn, CancellationToken ct);
+}
 ```
+
+Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_source`,
+`rights.self_change_forbidden` (the actor), `rights.copy.target_administrator`,
+`rights.copy.target_disabled`. Warnings (`Problem` codes, severity Warning):
+`rights.copy.warning.sensitive_gained` (args `permission`, `count` of users), `….configuration_gained`
+(`count`), `….constraints_relaxed` (`permission`, `constraint`, `count`), `….no_change` (`count`),
+`….untranslated` (`kind`, `id`: a scope id with no mapping while mappings were given),
+`….location_kind_changed` (`from`, `to`).
 
 ### 8.1 Algorithm
 
@@ -252,8 +271,10 @@ public sealed record CopyOperation(Guid Id, CopyRequest Request, UserId Actor, D
    minus exclusions (administrators, disabled), minus the actor (users cannot change their own
    rights — `rights.self_change_forbidden` as a skip reason).
 2. Source grants → **translate scopes** with `ScopeTranslation` (replace ids; a scope referencing
-   an id without mapping is kept as is; mapping a location to a location of a different kind is
-   allowed with a warning). Translated grants get source `CopiedFrom(source, operationId, now,
+   an id without mapping is kept as is, with an `untranslated` warning when mappings were given;
+   mapping a location to a location of a different kind is allowed with a warning; a grant
+   referencing a mapping whose target does not exist is skipped with
+   `rights.copy.scope_not_translatable`). Translated grants get source `CopiedFrom(source, operationId, now,
    sourceIsTemplate)`.
 3. Escalation guard (§10) on each translated grant for the **actor**: grants the actor could not
    create are **skipped** with reason (never silently granted).
@@ -266,17 +287,43 @@ public sealed record CopyOperation(Guid Id, CopyRequest Request, UserId Actor, D
    copy on Replace and Merge; untouched on Remove).
 6. Diff per target → preview; warnings: sensitive permissions gained (by target), users gaining
    configuration permissions, constraints relaxed (e.g. four-eyes removed), targets with no change.
-7. **Apply**: build a CFG draft with one `rights.grants` entry per changed target plus
-   `identity.user` / `rights.userGroup` entries for other fields → publish (one configuration
-   version; approval rules apply) → store `CopyOperation` with the applied diff and config version.
-   Preview must be fresh: if any target's rights changed since the preview → `rights.copy.stale_preview`.
-8. **Undo**: CFG rollback of that configuration version **restricted to the operation's entries**,
-   validated against current state (conflicts reported if targets changed meanwhile).
+7. **Apply**: `IQuickEdit` with one `rights.grants` entry per target whose grants change → one
+   configuration version, published through `RightsConfigApplier` (§8.2) → store `CopyOperation`
+   with the applied diff and config version (audit `rights.copyApplied`, sensitive). When approval
+   is required the operation is stored with `AwaitingDraft` and `ConfigVersion` 0, and the API
+   answers 202. Previews are held in memory for 15 minutes, for the actor who made them
+   (`rights.copy.preview_expired` otherwise); if any target's grants, fields or groups changed
+   since the preview → `rights.copy.stale_preview` (args `users`).
+   **Other `What` fields** (client access, workstations, session policy, language, MFA policy via
+   IDN `IUserDirectory.UpdateAsync`; group memberships via `IUserGroupService`) are written
+   directly after the version is published, **outside the configuration version, until T3.02b2**
+   adds `identity.user` / `rights.userGroup` object types: undo and the published-version audit
+   trail do **not** cover these fields yet (the operation's `Fields` diff records them). Each write
+   is retried once on a version conflict, from a fresh read; a write that still fails logs 2812 and
+   is returned in `CopyOperation.FieldFailures` (`FieldWriteFailure(Kind user|group, Id, Code)`,
+   stored with the operation, `fieldFailures` in the API and the audit details): the copy is not
+   failed, since its grant version is already published, so the caller must check it.
+8. **Undo**: the grant part only. Reads the operation's configuration version; for each target, if
+   its current grants differ (by `GrantIdentity`) from what the version applied →
+   `rights.copy.undo_conflict` (args `users`); otherwise a reverse quick edit restores each target's
+   grants from the version's `Before` content (a new configuration version). Stores an operation
+   with `UndoOf`, marks the original `UndoneBy` (audit `rights.copyUndone`). An operation still
+   awaiting approval cannot be undone (`undo_conflict`); `rights.copy.not_found`,
+   `rights.copy.already_undone`.
 9. **Re-apply**: new preview from the stored request (same source, current source rights).
 
 Limits: 2,000 targets per operation (`rights.copy.too_many_targets`).
 
-### 8.2 Compare
+### 8.2 Configuration applier
+
+`RightsConfigApplier` (module `Rights`) applies `rights.grants` entries of a CFG publish: it
+stamps new grants (a grant identical to an existing one keeps its id, creation time and author;
+new grants get the publish time and actor), runs the escalation guard (§10) for the publishing
+actor, writes the user's grants in the publish transaction, and swaps the in-memory store on
+complete (reload on abort). `AppliedEntry.Before`/`After` hold the full grant documents (used by
+undo). The entry version of `rights.grants` is the user's grant count (T3.04 scheme).
+
+### 8.3 Compare
 
 `CompareAsync(a, b)`: grants grouped by permission family: only in A, only in B, in both with
 different scopes/constraints/schedules, identical; plus field differences.
@@ -315,6 +362,12 @@ action.
   when no administrator exists, `wpctl reset-admin` (IDN) creates one.
 - Removing grants from others is allowed with `config.rights.edit` (no containment needed).
 
+Denial reasons (`rights.escalation.denied` arg `reason`): `actor_unknown`, `rights_edit_required`,
+`permission_not_held`, `schedule_not_held`, `scope_wider`, `constraints_weaker`. The guard runs in
+the rights copy (per grant, skip), in `PUT /users/{id}/grants` and in `RightsConfigApplier` (every
+CFG publish of `rights.grants`, since draft validation has no actor) on the grants **added** by the
+change.
+
 ## 11. Data (`wp_rights`)
 
 | Table | Columns |
@@ -322,8 +375,9 @@ action.
 | `grants` | id, user_id, permission, scope jsonb, schedule_calendar, constraints jsonb, source jsonb, identity_hash char(64), created_at, created_by — unique (user_id, identity_hash); index user_id |
 | `user_groups` | id, name jsonb, description, managers uuid[], row_version, timestamps |
 | `user_group_members` | group_id, user_id — PK both |
-| `copy_operations` | id, request jsonb, actor, at, config_version, applied jsonb, undone_by, undo_of |
-| `copy_previews` | id, request jsonb, actor, created_at, expires_at, preview jsonb, target_versions jsonb (stale detection) |
+| `copy_operations` | id, request jsonb, actor, at, config_version, applied jsonb (targets + grant identities given, for drift), undone_by, undo_of, awaiting_draft — index at |
+
+Previews are not persisted (in memory, 15 minutes): a restart only expires open previews.
 
 ## 12. API
 
@@ -336,7 +390,7 @@ action.
 | `GET /api/v1/me/permissions` | authenticated | Permission codes held (with "anywhere" semantics) for UI gating; also in `/auth/me` |
 | `GET/POST/PATCH/DELETE /api/v1/user-groups…`, `POST …/bulk` | `config.users.view/edit` or group manager | |
 | `POST /api/v1/rights-copy/preview` | `config.rights.edit` | `CopyRequest` → preview |
-| `POST /api/v1/rights-copy/apply` | `config.rights.edit` | `{ previewId, reason }` |
+| `POST /api/v1/rights-copy/apply` | `config.rights.edit` | `{ previewId, reason }` → operation (200), or 202 with `awaitingDraft` when approval is required |
 | `GET /api/v1/rights-copy/operations` | `config.rights.view` | History |
 | `POST /api/v1/rights-copy/operations/{id}/undo` / `reapply-preview` | `config.rights.edit` | |
 | `GET /api/v1/rights-copy/compare?a=&b=` | `config.rights.view` | |
@@ -345,12 +399,15 @@ action.
 ## 13. Errors
 
 `rights.permission.unknown`, `rights.grant.invalid_scope`, `rights.grant.constraint_not_allowed`,
-`rights.grant.duplicate`, `rights.outside_schedule`, `rights.client_kind`,
+`rights.grant.duplicate`, `rights.grant.invalid_document` (arg `reason`: `missing` or `unreadable`),
+`rights.outside_schedule`, `rights.client_kind`,
 `rights.self_change_forbidden`, `rights.escalation.denied` (args `permission`, `reason`),
-`rights.copy.too_many_targets`, `rights.copy.stale_preview`, `rights.copy.preview_expired`,
-`rights.copy.undo_conflict`, `rights.group.not_found`, `rights.grant.group_target` (a grants PUT
-targeted a group id, not a user id), `rights.group.bulk_not_supported` (arg `action`: that bulk
-action is not supported on user groups).
+`rights.copy.too_many_targets` (args `count`, `max`), `rights.copy.stale_preview` (`users`),
+`rights.copy.preview_expired`, `rights.copy.undo_conflict` (`users`), `rights.copy.not_found`,
+`rights.copy.source_unknown`, `rights.copy.already_undone`, `rights.group.not_found`,
+`rights.grant.group_target` (a grants PUT targeted a group id, not a user id),
+`rights.group.bulk_not_supported` (arg `action`: that bulk action is not supported on user
+groups). Skip reasons and warnings: §8.
 
 ## 14. Observability
 
@@ -360,6 +417,7 @@ action is not supported on user groups).
 | 2802 | Warning | Could not publish rights.changed |
 | 2810 | Information | Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed} |
 | 2811 | Information | Rights copy {OperationId} undone by {Actor} |
+| 2812 | Warning | Rights copy {OperationId}: fields of {Target} not written ({Code}) |
 | 2820 | Warning | Escalation denied for {Actor}: {Permission} ({Reason}) |
 
 Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rights.cache.hits`

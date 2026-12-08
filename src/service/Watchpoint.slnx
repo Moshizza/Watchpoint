@@ -6,20 +6,26 @@
     <File Path="../../.editorconfig" />
   </Folder>
   <Folder Name="/src/">
+    <Project Path="Watchpoint.Alarms/Watchpoint.Alarms.csproj" />
     <Project Path="Watchpoint.Api/Watchpoint.Api.csproj" />
     <Project Path="Watchpoint.Audit.Contracts/Watchpoint.Audit.Contracts.csproj" />
     <Project Path="Watchpoint.Audit/Watchpoint.Audit.csproj" />
     <Project Path="Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
+    <Project Path="Watchpoint.Cluster/Watchpoint.Cluster.csproj" />
     <Project Path="Watchpoint.Events/Watchpoint.Events.csproj" />
     <Project Path="Watchpoint.Expressions/Watchpoint.Expressions.csproj" />
     <Project Path="Watchpoint.History/Watchpoint.History.csproj" />
     <Project Path="Watchpoint.Host/Watchpoint.Host.csproj" />
     <Project Path="Watchpoint.Hosting/Watchpoint.Hosting.csproj" />
     <Project Path="Watchpoint.Identity/Watchpoint.Identity.csproj" />
+    <Project Path="Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj" />
+    <Project Path="Watchpoint.Integrations.Hosting/Watchpoint.Integrations.Hosting.csproj" />
+    <Project Path="Watchpoint.Integrations.Loading/Watchpoint.Integrations.Loading.csproj" />
     <Project Path="Watchpoint.Integrations/Watchpoint.Integrations.csproj" />
     <Project Path="Watchpoint.Analyzers/Watchpoint.Analyzers.csproj" />
     <Project Path="Watchpoint.Analyzers.CodeFixes/Watchpoint.Analyzers.CodeFixes.csproj" />
     <Project Path="Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <Project Path="Watchpoint.Kernel.Protobuf/Watchpoint.Kernel.Protobuf.csproj" />
     <Project Path="Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
     <Project Path="Watchpoint.Maintenance/Watchpoint.Maintenance.csproj" />
     <Project Path="Watchpoint.Model/Watchpoint.Model.csproj" />
@@ -42,15 +48,19 @@
     <Project Path="../integrations/Watchpoint.Integration.Simulator/Watchpoint.Integration.Simulator.csproj" />
     <Project Path="../integrations/Watchpoint.Integration.Modbus/Watchpoint.Integration.Modbus.csproj" />
     <Project Path="../integrations/Watchpoint.Integration.Mqtt/Watchpoint.Integration.Mqtt.csproj" />
+    <Project Path="../integrations/Watchpoint.Integration.Ping/Watchpoint.Integration.Ping.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="../../tests/integrations/Watchpoint.Integration.Abstractions.Tests/Watchpoint.Integration.Abstractions.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Mqtt.Tests/Watchpoint.Integration.Mqtt.Tests.csproj" />
+    <Project Path="../../tests/integrations/Watchpoint.Integration.Ping.Tests/Watchpoint.Integration.Ping.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Sdk.Tests/Watchpoint.Integration.Sdk.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Simulator.Tests/Watchpoint.Integration.Simulator.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Modbus.Tests/Watchpoint.Integration.Modbus.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Audit.Tests/Watchpoint.Audit.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.History.Tests/Watchpoint.History.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Alarms.Tests/Watchpoint.Alarms.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Cluster.Tests/Watchpoint.Cluster.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Events.Tests/Watchpoint.Events.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Api.Tests/Watchpoint.Api.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Hosting.Tests/Watchpoint.Hosting.Tests.csproj" />
@@ -60,6 +70,7 @@
     <Project Path="../../tests/service/Watchpoint.Expressions.Tests/Watchpoint.Expressions.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.IntegrationTests/Watchpoint.IntegrationTests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Identity.Tests/Watchpoint.Identity.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Integrations.Hosting.Tests/Watchpoint.Integrations.Hosting.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
     <Project Path="../../tests/service/Watchpoint.Integrations.Tests/Watchpoint.Integrations.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Kernel.Tests/Watchpoint.Kernel.Tests.csproj" />

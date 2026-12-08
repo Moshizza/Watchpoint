@@ -11,6 +11,7 @@ using Watchpoint.Integrations.Internal.Connections;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -83,6 +84,9 @@ internal sealed class ConnectionHarness : IAsyncDisposable
     public ConnectorContextFactory Contexts => new(Ingest, Registry, Vault, Router, Meter, Options, Clock, _loggers);
 
     public ConnectionManager Manager => _manager ??= Build();
+
+    /// <summary>Gets the cluster ownership of the node (default: a single node owning everything).</summary>
+    public IWorkOwnership? Ownership { get; init; }
 
     public ILogger Logger => _loggers.CreateLogger("test");
 
@@ -186,7 +190,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var recorder = new ConnectionStateRecorder(Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
         var manager = new ConnectionManager(Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
-            _loggers.CreateLogger<ConnectionManager>(), () => 0.5);
+            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
@@ -292,6 +296,11 @@ internal sealed class FakeHost : IConnectionHost
 
     public HostMode Mode => HostMode.InProcess;
 
+    /// <summary>Gets the host modes this fake serves (in-process only unless a test adds isolated).</summary>
+    public HashSet<HostMode> Modes { get; } = [HostMode.InProcess];
+
+    public bool Supports(HostMode mode) => Modes.Contains(mode);
+
     public int Released;
 
     public IReadOnlyList<FakeConnector> Created
@@ -331,12 +340,14 @@ internal sealed class FakePackages : IPackageCatalog
 {
     public string Isolation { get; set; } = "inProcessAllowed";
 
+    public bool SignedByDevelopmentKey { get; set; }
+
     public PackageState State { get; set; } = PackageState.Active;
 
     public event EventHandler<PackageChangedEventArgs>? Changed;
 
     public PackageInfo Info => new(ConnectionHarness.Package, ConnectionHarness.Version, State, "Acme", "generic", PackageInfo.UserSource, null,
-        [new ConnectorInfo(ConnectionHarness.ServerType, [], "*", false)], new LicenceRequirement("included", null), ["linux-x64"], Isolation, [], false,
+        [new ConnectorInfo(ConnectionHarness.ServerType, [], "*", false)], new LicenceRequirement("included", null), ["linux-x64"], Isolation, [], SignedByDevelopmentKey,
         DateTimeOffset.UnixEpoch);
 
     public static ConnectionSettingsSchema Schema { get; } = new(ConnectionHarness.ServerType, ConnectionHarness.Json("""

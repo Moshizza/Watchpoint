@@ -4,6 +4,7 @@ using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Hosting;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;

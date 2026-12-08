@@ -55,7 +55,7 @@ Watchpoint.Alarms/
 public sealed record AlarmRule
 {
     public required AlarmRuleId Id { get; init; }
-    public required string Key { get; init; }                 // ^[a-z][a-z0-9.-]{1,99}$ unique; templates: "std.ac.door.forced"
+    public required string Key { get; init; }                 // ^[a-z][a-zA-Z0-9.-]{1,99}$ unique; templates: "std.ac.door.forced", "std.ac.door.heldOpen"
     public required LocalizedName Name { get; init; }
     public string? DescriptionKeyOrText { get; init; }
     public bool Enabled { get; init; } = true;

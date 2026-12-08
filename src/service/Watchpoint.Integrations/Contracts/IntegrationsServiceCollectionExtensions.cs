@@ -1,4 +1,5 @@
 using Microsoft.Extensions.DependencyInjection;
+using Watchpoint.Api.Contracts.Live;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Integrations.Internal;
 using Watchpoint.Integrations.Internal.Connections;
@@ -66,7 +67,17 @@ public static class IntegrationsServiceCollectionExtensions
         services.TryAddSingleton<IConnectionRepository, EfConnectionRepository>();
         services.TryAddSingleton<IConnectionStoreRepository, EfConnectionStoreRepository>();
         services.TryAddSingleton<IConnectionAdmission, AllowAllConnectionAdmission>();
-        services.AddSingleton<IConnectionHost, InProcessHost>();
+        services.AddSingleton<InProcessHost>();
+        services.AddSingleton<IConnectionHost>(sp =>
+        {
+            List<IConnectionHost> hosts = [sp.GetRequiredService<InProcessHost>()];
+            if (sp.GetService<Hosting.Contracts.IIsolatedHosts>() is { } isolated)
+            {
+                hosts.Add(new IsolatedHost(sp.GetRequiredService<PackageCatalog>(), isolated));
+            }
+
+            return new ConnectionHostRouter(hosts);
+        });
         services.AddSingleton<ConnectorContextFactory>();
         services.AddSingleton<InventoryCoordinator>();
         services.AddSingleton(sp => new ConnectionStateRecorder(sp.GetRequiredService<IConnectionRepository>(), sp.GetRequiredService<IObservationIngest>(),
@@ -75,6 +86,8 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton(sp => ActivatorUtilities.CreateInstance<ConnectionManager>(sp));
         services.AddSingleton<IConnectionManager>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<IConnectionTransactionalWriter>(sp => sp.GetRequiredService<ConnectionManager>());
+        services.AddSingleton<Live.IConnectionStatusFeed, Live.ConnectionManagerStatusFeed>();
+        services.AddLiveTopic<Live.ConnectionsTopic>();
         services.AddSingleton<IConnectionCommandChannel>(sp => sp.GetRequiredService<ConnectionManager>());
         services.AddSingleton<IConnectionsLifecycle>(sp => sp.GetRequiredService<ConnectionManager>());
 

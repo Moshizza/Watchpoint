@@ -1,0 +1,225 @@
+using System.Text.Json;
+using MessagePack;
+using Microsoft.Extensions.Logging.Abstractions;
+using System.Diagnostics.Metrics;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Time.Testing;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Api.Internal.Auth;
+using Watchpoint.Api.Internal.Live;
+using Watchpoint.Api.Tests.Support;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Testing.Async;
+using Xunit;
+using CurrentUser = Watchpoint.Api.Internal.Auth.CurrentUser;
+
+namespace Watchpoint.Api.Tests.Live;
+
+/// <summary>A delta item that merges: the union of changed values, the latest wins.</summary>
+[MessagePackObject]
+public sealed record TestDelta([property: Key(0)] string Id, [property: Key(1)] Dictionary<string, int> Changed) : ILiveDeltaItem
+{
+    public object Merge(object later)
+    {
+        var next = (TestDelta)later;
+        var merged = new Dictionary<string, int>(Changed);
+        foreach (var (k, v) in next.Changed)
+        {
+            merged[k] = v;
+        }
+
+        return new TestDelta(Id, merged);
+    }
+}
+
+/// <summary>A client that records what the server sends.</summary>
+internal sealed class RecordingClient : ILiveHubClient
+{
+    private readonly List<object> _messages = [];
+
+    public IReadOnlyList<object> Messages
+    {
+        get
+        {
+            lock (_messages)
+            {
+                return [.. _messages];
+            }
+        }
+    }
+
+    public IEnumerable<T> Of<T>() => Messages.OfType<T>();
+
+    public Task Snapshot(SnapshotMessage message) => Add(message);
+
+    public Task Delta(DeltaMessage message) => Add(message);
+
+    public Task Resync(ResyncMessage message) => Add(message);
+
+    public Task Notice(NoticeMessage message) => Add(message);
+
+    public Task Closing(ClosingMessage message) => Add(message);
+
+    public Task WaitForAsync(Func<IReadOnlyList<object>, bool> condition, string because) =>
+        Eventually.UntilAsync(() => condition(Messages), because: because, ct: TestContext.Current.CancellationToken);
+
+    public TestDelta[] Deltas(string subscription) =>
+        [.. Of<DeltaMessage>().Where(d => d.SubscriptionId == subscription).SelectMany(d => LiveSerializer.Deserialize<TestDelta>(d.ItemsMsgPack))];
+
+    private Task Add(object message)
+    {
+        lock (_messages)
+        {
+            _messages.Add(message);
+        }
+
+        return Task.CompletedTask;
+    }
+}
+
+/// <summary>A scriptable topic; its subscriptions keep the sink so tests can push messages.</summary>
+internal sealed class ScriptTopic(string name, bool coalescable, PermissionCode? permission = null, int? maxPerConnection = null) : ILiveTopic
+{
+    public List<ScriptSubscription> Subscriptions { get; } = [];
+
+    public string Name => name;
+
+    public PermissionCode? Permission => permission;
+
+    public bool Coalescable => coalescable;
+
+    public int? MaxPerConnection => maxPerConnection;
+
+    public Func<JsonElement, Error?> Validate { get; set; } = _ => null;
+
+    public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
+    {
+        if (Validate(filter) is { } error)
+        {
+            return ValueTask.FromResult<Result<ILiveSubscription>>(error);
+        }
+
+        var subscription = new ScriptSubscription(sink, filter, resumeFrom);
+        lock (Subscriptions)
+        {
+            Subscriptions.Add(subscription);
+        }
+
+        return ValueTask.FromResult(Result.Success<ILiveSubscription>(subscription));
+    }
+}
+
+internal sealed class ScriptSubscription(ILiveSink sink, JsonElement filter, long? resumeFrom) : ILiveSubscription
+{
+    public ILiveSink Sink => sink;
+
+    public JsonElement Filter { get; private set; } = filter;
+
+    public List<string> Resyncs { get; } = [];
+
+    public bool Disposed { get; private set; }
+
+    public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
+    {
+        if (resumeFrom is { } from)
+        {
+            return ValueTask.FromResult(new SubscribeOutcome(true, from));
+        }
+
+        sink.SendSnapshot(1, [new TestDelta("snap", new Dictionary<string, int> { ["v"] = 0 })]);
+        return ValueTask.FromResult(new SubscribeOutcome(false, 1));
+    }
+
+    public ValueTask<Result> UpdateFilterAsync(JsonElement newFilter, CancellationToken ct)
+    {
+        Filter = newFilter;
+        return ValueTask.FromResult(Result.Success());
+    }
+
+    public ValueTask ResyncAsync(string reason, CancellationToken ct)
+    {
+        Resyncs.Add(reason);
+        sink.Resync(reason);
+        sink.SendSnapshot(2, [new TestDelta("snap", new Dictionary<string, int> { ["v"] = 1 })]);
+        return ValueTask.CompletedTask;
+    }
+
+    public ValueTask DisposeAsync()
+    {
+        Disposed = true;
+        return ValueTask.CompletedTask;
+    }
+
+    public void Push(long sequence, string key, int value) =>
+        sink.Delta(sequence, new TestDelta(key, new Dictionary<string, int> { ["v"] = value }), key);
+
+    public void Push(long sequence, string key, string path, int value) =>
+        sink.Delta(sequence, new TestDelta(key, new Dictionary<string, int> { [path] = value }), key);
+}
+
+/// <summary>Real-time pauses for negative assertions (nothing happened), through the system time provider.</summary>
+internal static class Real
+{
+    public static Task PauseAsync(int milliseconds = 100) => Task.Delay(TimeSpan.FromMilliseconds(milliseconds), TimeProvider.System, TestContext.Current.CancellationToken);
+
+    /// <summary>Advances fake time one step at a time until <paramref name="condition"/> holds, giving background loops a moment to run after each step.</summary>
+    public static async Task AdvanceUntilAsync(FakeTimeProvider time, TimeSpan step, Func<bool> condition, int maxSteps = 4000)
+    {
+        for (var i = 0; i < maxSteps && !condition(); i++)
+        {
+            time.Advance(step);
+            await PauseAsync(5);
+        }
+    }
+}
+
+/// <summary>A connection on fake time with a recording client.</summary>
+internal sealed class LiveHarness : IAsyncDisposable
+{
+    private int _aborted;
+
+    public LiveHarness(IEnumerable<ILiveTopic> topics, Action<LiveOptions>? configure = null, bool admin = false, DateTimeOffset? tokenExpiresAt = null, UserId? user = null, SessionId? session = null)
+    {
+        Time = TestTime.CreateProvider();
+        Options = new LiveOptions();
+        configure?.Invoke(Options);
+        Sessions = new FakeSessions();
+        var metrics = new LiveMetrics(new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>());
+        Metrics = metrics;
+        var claims = new AccessTokenClaims(user ?? UserId.New(), session ?? SessionId.New(), ClientKind.Desktop, null, admin, "en", "urn:test", "watchpoint", Time.GetUtcNow(), Time.GetUtcNow().AddMinutes(10), "jti");
+        User = CurrentUser.Of(new FallbackPermissionEvaluator(), claims);
+        Client = new RecordingClient();
+        var deps = new LiveDependencies(topics.ToDictionary(t => t.Name, StringComparer.Ordinal), Options, Time, Sessions, NullLogger.Instance, metrics);
+        Connection = new LiveConnection("c1", User, tokenExpiresAt ?? claims.ExpiresAt, Client, () => Interlocked.Exchange(ref _aborted, 1), deps);
+        Connection.Start();
+    }
+
+    public FakeTimeProvider Time { get; }
+
+    public LiveOptions Options { get; }
+
+    public FakeSessions Sessions { get; }
+
+    public LiveMetrics Metrics { get; }
+
+    public ICurrentUser User { get; }
+
+    public RecordingClient Client { get; }
+
+    public LiveConnection Connection { get; }
+
+    public bool Aborted => Volatile.Read(ref _aborted) != 0;
+
+    public Task<SubscribeResult> SubscribeAsync(string topic, string? filter = null, string? id = "s1", long? resumeFrom = null) =>
+        Connection.SubscribeAsync(new SubscriptionRequest(topic, filter, resumeFrom, id), TestContext.Current.CancellationToken);
+
+    public async ValueTask DisposeAsync()
+    {
+        await Connection.DisposeAsync();
+        Metrics.Dispose();
+    }
+}

@@ -6,6 +6,7 @@ using Shouldly;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Packages;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Values;
@@ -165,7 +166,7 @@ public sealed class LoadContextTests
         var version = Model.Documents.SemVersion.Parse(package.Version).Value;
         var (packageDir, manifest) = h.Catalog.GetLoadable(id, version).Value;
         var connectorClass = manifest.Connectors[0].Class;
-        var lease = h.Pool.Acquire(id, version, packageDir, ConnectorCodeChecker.SplitClass(connectorClass).Assembly);
+        var lease = h.Pool.Acquire(id, version, packageDir, ConnectorClass.Split(connectorClass).Assembly);
         return (lease, lease.CreateConnector(connectorClass));
     }
 

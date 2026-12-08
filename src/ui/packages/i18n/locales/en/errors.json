@@ -232,6 +232,15 @@
     "request": {
       "invalid": "The request could not be read.",
       "too_large": "The request is too large (at most {max} bytes)."
+    },
+    "live": {
+      "protocol_unsupported": "This live protocol version is not supported (use version {supported}).",
+      "too_many_connections": "This session already has the maximum number of live connections ({max}).",
+      "too_many_subscriptions": "Too many live subscriptions (at most {max}).",
+      "too_many_devices": "The selection contains too many devices (at most {max}).",
+      "topic_unknown": "The live topic {topic} does not exist.",
+      "filter_invalid": "The live subscription filter is not valid.",
+      "subscription_unknown": "The live subscription {id} does not exist."
     }
   },
   "audit": {
@@ -418,6 +427,9 @@
     "observation": {
       "malformed": "The observation is malformed."
     },
+    "partition": {
+      "not_owned": "Partition {partition} is handled by another node; try again on that node."
+    },
     "record": {
       "invalid": "The record {recordId} is not valid.",
       "too_large": "The record {recordId} is too large ({size} bytes, at most {max})."
@@ -506,7 +518,7 @@
       "constraint_not_allowed": "The constraint {constraint} cannot be used with the permission {permission}.",
       "duplicate": "The permission {permission} is already granted here.",
       "invalid_scope": "The scope of the permission {permission} is not valid ({reason}).",
-      "group_target": "Permissions can only be granted to user groups.",
+      "group_target": "Permissions cannot be granted to user groups.",
       "invalid_document": "The permission grant cannot be read ({reason}).",
       "calendar_unknown": "The calendar {calendar} does not exist."
     },
@@ -517,6 +529,33 @@
     "outside_schedule": "You may not do this at this time.",
     "permission": {
       "unknown": "The permission {permission} does not exist."
+    },
+    "self_change_forbidden": "You cannot change your own rights.",
+    "escalation": {
+      "denied": "You cannot grant the permission {permission} ({reason})."
+    },
+    "copy": {
+      "too_many_targets": "A rights copy can change at most {max} users ({count} selected).",
+      "stale_preview": "The rights of {users} users changed since the preview: preview again.",
+      "preview_expired": "The preview has expired: preview again.",
+      "undo_conflict": "The rights of {users} users changed since this copy: it cannot be undone.",
+      "not_found": "Rights copy {id} was not found.",
+      "source_unknown": "User {id} was not found.",
+      "already_undone": "Rights copy {id} has already been undone.",
+      "actor_lacks_permission": "You cannot grant this permission yourself.",
+      "scope_not_translatable": "The scope refers to an object that does not exist.",
+      "target_administrator": "Administrators are not changed.",
+      "target_disabled": "Disabled users are not changed.",
+      "target_is_source": "The source user is not changed.",
+      "target_unknown": "This user does not exist.",
+      "warning": {
+        "sensitive_gained": "{count} users gain the sensitive permission {permission}.",
+        "configuration_gained": "{count} users gain configuration permissions.",
+        "constraints_relaxed": "The constraint {constraint} of {permission} is relaxed for {count} users.",
+        "no_change": "{count} users are not changed.",
+        "untranslated": "No mapping for {kind} {id}: it is kept as is.",
+        "location_kind_changed": "A location is mapped to a location of another kind ({from} → {to})."
+      }
     }
   },
   "events": {
@@ -542,5 +581,43 @@
     "confirmation_required": "The impact must be confirmed before starting maintenance.",
     "not_found": "Maintenance period {id} was not found.",
     "already_ended": "This maintenance period has already ended."
+  },
+  "cluster": {
+    "no_quorum": "This node has lost contact with the rest of the cluster; changes are refused until it is back.",
+    "join": {
+      "token_invalid": "The join token is unknown, already used or expired."
+    },
+    "node": {
+      "not_found": "Node {node} was not found in the cluster."
+    },
+    "lease": {
+      "held": "{key} is held by node {owner}.",
+      "lost": "This node no longer holds {key}."
+    },
+    "fence": {
+      "stale_token": "This node no longer owns {key}; the write was refused."
+    },
+    "site": {
+      "mismatch": "This node belongs to site {actual}, not to site {expected}."
+    }
+  },
+  "iho": {
+    "host": {
+      "unavailable": "No integration host is available for this connection.",
+      "start_failed": "The integration host could not start."
+    },
+    "protocol": {
+      "version_unsupported": "The integration host speaks no protocol version this node supports ({min} to {max})."
+    },
+    "session": {
+      "refused": "The integration host {host} was refused: unknown host or invalid start token."
+    },
+    "link": {
+      "timeout": "The integration host did not reply in time.",
+      "lost": "The link to the integration host was lost before the reply."
+    },
+    "secret": {
+      "undeclared": "The connector asked for the secret field {field}, which its settings do not declare."
+    }
   }
 }

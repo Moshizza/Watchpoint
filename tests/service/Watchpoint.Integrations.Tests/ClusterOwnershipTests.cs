@@ -1,0 +1,69 @@
+using Shouldly;
+using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Tests.Support;
+using Watchpoint.Kernel.Testing;
+
+namespace Watchpoint.Integrations.Tests;
+
+/// <summary>Connections in a cluster (spec CLU §5–§6, CLU-U-024, CLU-U-030).</summary>
+public sealed class ClusterOwnershipTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task CLU_U_024_A_command_runs_only_with_the_connections_current_lease_token()
+    {
+        var ownership = new TestWorkOwnership();
+        await using var h = new ConnectionHarness { Ownership = ownership };
+        var id = await h.CreateAsync();
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(server, "d1");
+        h.Registry.AddDevice(server, "d2");
+        ownership.Gain(id, 50);
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var channel = h.Manager;
+        var deadline = h.Clock.GetUtcNow().AddSeconds(5);
+
+        (await channel.ExecuteAsync(id, ConnectionRuntimeTests.Command("d1", deadline), 50, Ct)).Outcome.ShouldBe(CommandOutcome.Succeeded);
+        foreach (var token in new ulong?[] { 49, 51, null })
+        {
+            var refused = await channel.ExecuteAsync(id, ConnectionRuntimeTests.Command("d1", deadline), token, Ct);
+            refused.Failure.ShouldBe(FailureCategory.ConnectionDown);
+            refused.Message!.Key.ShouldBe("cluster.fence.stale_token");
+        }
+
+        var batch = await channel.ExecuteBatchAsync(id, [ConnectionRuntimeTests.Command("d1", deadline), ConnectionRuntimeTests.Command("d2", deadline)], 49, Ct);
+        batch.ShouldAllBe(r => r.Message!.Key == "cluster.fence.stale_token");
+
+        // Another node took the connection: the old owner refuses even its former token.
+        ownership.Lose(id);
+        ownership.HeldElsewhere(id, 60);
+        (await channel.ExecuteAsync(id, ConnectionRuntimeTests.Command("d1", deadline), 50, Ct)).Message!.Key.ShouldBe("cluster.fence.stale_token");
+    }
+
+    [Fact]
+    public async Task CLU_U_030_The_connection_manager_runs_only_owned_connections_and_follows_ownership_changes()
+    {
+        var ownership = new TestWorkOwnership();
+        await using var h = new ConnectionHarness { Ownership = ownership };
+        var id = await h.CreateAsync();
+        var disabled = await h.CreateAsync("Disabled", startNow: false);
+        ownership.Declared.ShouldBe([id]);
+
+        await h.Manager.ActivateAsync(Ct);
+        h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Configured);
+        h.Host.Created.ShouldBeEmpty();
+
+        ownership.Gain(id, 7);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+
+        ownership.Lose(id);
+        await h.WaitForAsync(id, ConnectionState.Configured, occurrence: 2);
+        h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Configured);
+
+        (await h.Manager.DeleteAsync(disabled, deleteDevices: false, ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();
+        ownership.Declared.ShouldBe([id]);
+    }
+}

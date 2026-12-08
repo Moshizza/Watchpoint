@@ -95,12 +95,18 @@ public sealed class HostUnitTests
         var settings = new NodeSettings();
         settings.Nats.Port = 0; // invalid port
         settings.Nats.Url = "not a valid url"; // invalid URL
+        settings.Nats.ClusterPort = settings.Nats.Port;
+        settings.Nats.Routes = ["nats://10.0.0.2:6222"];
+        settings.Nats.ServerName = "has space";
 
         var validationResults = settings.Validate(new ValidationContext(settings)).ToList();
 
         validationResults.Count.ShouldBeGreaterThanOrEqualTo(2);
         validationResults.ShouldContain(r => r.ErrorMessage != null && r.ErrorMessage.Contains("Nats:Port"));
         validationResults.ShouldContain(r => r.ErrorMessage != null && r.ErrorMessage.Contains("Nats:Url"));
+        validationResults.ShouldContain(r => r.ErrorMessage != null && r.ErrorMessage.Contains("Nats:ClusterPort"));
+        validationResults.ShouldContain(r => r.ErrorMessage != null && r.ErrorMessage.Contains("Nats:Routes"));
+        validationResults.ShouldContain(r => r.ErrorMessage != null && r.ErrorMessage.Contains("Nats:ServerName"));
     }
 
     [Fact]
