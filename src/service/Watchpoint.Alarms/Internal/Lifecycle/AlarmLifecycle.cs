@@ -1,0 +1,457 @@
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
+
+namespace Watchpoint.Alarms.Internal.Lifecycle;
+
+/// <summary>One transition of an alarm: the record kind (<c>alarm.acknowledged</c>…), the alarm after it, who caused it and what is kept in the timeline.</summary>
+/// <param name="Kind">The record kind.</param>
+/// <param name="Alarm">The alarm after the transition.</param>
+/// <param name="Actor">The actor.</param>
+/// <param name="At">When.</param>
+/// <param name="Detail">Kind-specific detail for the timeline.</param>
+internal sealed record AlarmTransition(string Kind, Alarm Alarm, AlarmActor Actor, DateTimeOffset At, IReadOnlyDictionary<string, object?>? Detail = null);
+
+/// <summary>What a raise needs to know of its rule (the part of <see cref="AlarmRule"/> that ends up in the alarm).</summary>
+/// <param name="Rule">The rule.</param>
+internal sealed record RaiseSpec(AlarmRule Rule)
+{
+    /// <summary>The title of the alarms: the rule name.</summary>
+    public Message Title => Message.Of("alarms.title", ("name", Rule.Name.ToString()));
+}
+
+/// <summary>
+/// The alarms of one partition and their transitions (spec ALM §7.2). Not thread-safe: a partition is processed by one worker at a
+/// time, and operator actions are posted to it (<c>IPartitionDispatcher</c>).
+/// </summary>
+internal sealed class AlarmLifecycle(int partition)
+{
+    /// <summary>The longest comment.</summary>
+    public const int MaxCommentLength = 2000;
+
+    /// <summary>The longest shelving when the rule has no limit.</summary>
+    public static readonly TimeSpan DefaultMaxShelve = TimeSpan.FromHours(24);
+
+    private readonly Dictionary<AlarmId, Alarm> _alarms = [];
+    private readonly Dictionary<(AlarmRuleId, DeviceId?), List<AlarmId>> _open = [];
+    private readonly HashSet<AlarmId> _changed = [];
+    private readonly HashSet<AlarmId> _removed = [];
+
+    /// <summary>Gets the partition.</summary>
+    public int Partition => partition;
+
+    /// <summary>Gets every alarm, open and closed (closed ones until <see cref="TakeChanges"/> reports their removal).</summary>
+    public IEnumerable<Alarm> All => _alarms.Values;
+
+    /// <summary>Gets an alarm.</summary>
+    /// <param name="id">The id.</param>
+    /// <returns>The alarm, or <see langword="null"/>.</returns>
+    public Alarm? Find(AlarmId id) => _alarms.GetValueOrDefault(id);
+
+    /// <summary>Loads an alarm at recovery.</summary>
+    /// <param name="alarm">The alarm.</param>
+    public void Load(Alarm alarm)
+    {
+        ArgumentNullException.ThrowIfNull(alarm);
+        _alarms[alarm.Id] = alarm;
+        if (alarm.IsOpen)
+        {
+            Index(alarm);
+        }
+    }
+
+    /// <summary>Returns the alarms changed and the ones removed since the previous call (snapshot contribution).</summary>
+    /// <returns>The changes.</returns>
+    public (IReadOnlyList<Alarm> Upserts, IReadOnlyList<AlarmId> Deletes) TakeChanges()
+    {
+        var upserts = _changed.Where(id => _alarms.TryGetValue(id, out var a) && a.IsOpen).Select(id => _alarms[id]).ToList();
+        var deletes = _removed.ToList();
+        _changed.Clear();
+        _removed.Clear();
+        return (upserts, deletes);
+    }
+
+    /// <summary>Applies a raise request.</summary>
+    /// <param name="spec">The rule.</param>
+    /// <param name="source">The source.</param>
+    /// <param name="priority">The effective priority.</param>
+    /// <param name="at">When.</param>
+    /// <param name="triggerRecord">The envelope id of the record that caused the raise.</param>
+    /// <param name="alarmId">The id of a new alarm; a replay passes the id of the original so it is idempotent.</param>
+    /// <returns>The transitions.</returns>
+    public IReadOnlyList<AlarmTransition> Raise(RaiseSpec spec, AlarmSource source, int priority, DateTimeOffset at, Guid triggerRecord, AlarmId? alarmId = null)
+    {
+        var rule = spec.Rule;
+        var key = (rule.Id, source.Device);
+        if (rule.Lifecycle.Repeat == RepeatBehaviour.Counter && _open.TryGetValue(key, out var ids) && ids.Count > 0)
+        {
+            var existing = _alarms[ids[^1]];
+            var state = existing.State switch
+            {
+                AlarmState.Resolved => AlarmState.Acknowledged,
+                AlarmState.ActiveResolved => AlarmState.Active,
+                _ => existing.State,
+            };
+            var occurred = existing with { State = state, Count = existing.Count + 1, LastOccurrenceAt = at, ConditionActive = true, ResolvedAt = null };
+            return [Store(new AlarmTransition("alarm.occurred", occurred, AlarmActor.System, at))];
+        }
+
+        var alarm = new Alarm
+        {
+            Id = alarmId ?? AlarmId.New(),
+            RuleId = rule.Id,
+            RuleVersion = rule.Version,
+            RuleKey = rule.Key,
+            Source = source,
+            Partition = partition,
+            State = AlarmState.Active,
+            Priority = priority,
+            InitialPriority = priority,
+            Title = spec.Title,
+            RaisedAt = at,
+            LastOccurrenceAt = at,
+            Procedure = rule.Procedure,
+            TriggerRecordId = triggerRecord,
+            Audience = rule.Audience,
+            Policy = rule.Lifecycle,
+        };
+        return [Store(new AlarmTransition("alarm.raised", alarm, AlarmActor.System, at))];
+    }
+
+    /// <summary>Applies a resolve request: the condition of the open alarms of (rule, source) ended.</summary>
+    /// <param name="rule">The rule.</param>
+    /// <param name="source">The source.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transitions.</returns>
+    public IReadOnlyList<AlarmTransition> Resolve(AlarmRuleId rule, AlarmSource source, DateTimeOffset at)
+    {
+        var result = new List<AlarmTransition>();
+        if (!_open.TryGetValue((rule, source.Device), out var ids))
+        {
+            return result;
+        }
+
+        foreach (var id in ids.ToList())
+        {
+            var alarm = _alarms[id];
+            switch (alarm.State)
+            {
+                case AlarmState.Shelved:
+                    _alarms[id] = alarm with { ConditionActive = false };
+                    _changed.Add(id);
+                    break;
+                case AlarmState.Active or AlarmState.Acknowledged:
+                    var resolved = alarm with
+                    {
+                        ConditionActive = false,
+                        ResolvedAt = at,
+                        State = alarm.State == AlarmState.Active && alarm.Policy.AcknowledgeRequired ? AlarmState.ActiveResolved : AlarmState.Resolved,
+                    };
+                    result.Add(Store(new AlarmTransition("alarm.resolved", resolved, AlarmActor.System, at)));
+                    AutoClose(result, resolved, at);
+                    break;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Acknowledges an alarm.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transitions, or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> Acknowledge(AlarmId id, AlarmActor actor, DateTimeOffset at)
+    {
+        if (Open(id) is not { } alarm)
+        {
+            return NotFound(id);
+        }
+
+        if (alarm.State is AlarmState.Acknowledged or AlarmState.Resolved)
+        {
+            return Error.Conflict(AlarmErrors.AlreadyAcknowledged, ("by", alarm.AcknowledgedBy?.ToString()), ("at", alarm.AcknowledgedAt?.ToString("O")));
+        }
+
+        if (alarm.State is not (AlarmState.Active or AlarmState.ActiveResolved))
+        {
+            return Invalid(alarm);
+        }
+
+        var next = alarm with
+        {
+            State = alarm.State == AlarmState.Active ? AlarmState.Acknowledged : AlarmState.Resolved,
+            AcknowledgedAt = at,
+            AcknowledgedBy = actor.User,
+        };
+        var result = new List<AlarmTransition> { Store(new AlarmTransition("alarm.acknowledged", next, actor, at)) };
+        AutoClose(result, next, at);
+        return result;
+    }
+
+    /// <summary>Closes an alarm.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="report">The report.</param>
+    /// <param name="at">When.</param>
+    /// <param name="mayCloseWithoutReport">The actor may close without a report although the rule requires one.</param>
+    /// <returns>The transitions, or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> Close(AlarmId id, AlarmActor actor, string? report, DateTimeOffset at, bool mayCloseWithoutReport = false)
+    {
+        if (Open(id) is not { } alarm)
+        {
+            return NotFound(id);
+        }
+
+        if (alarm.State == AlarmState.Acknowledged && alarm.ConditionActive)
+        {
+            if (!alarm.Policy.AllowCloseWhileActive)
+            {
+                return Error.Conflict(AlarmErrors.CloseWhileActive);
+            }
+        }
+        else if (alarm.State != AlarmState.Resolved)
+        {
+            return Invalid(alarm);
+        }
+
+        if (alarm.Policy.ReportRequired && string.IsNullOrWhiteSpace(report) && !mayCloseWithoutReport)
+        {
+            return Error.Unprocessable(AlarmErrors.CloseReportRequired);
+        }
+
+        return Single(Close(alarm, actor, report, at));
+    }
+
+    /// <summary>Adds a comment.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="text">The text.</param>
+    /// <param name="attachments">The attached files.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transitions, or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> Comment(AlarmId id, AlarmActor actor, string text, IReadOnlyList<FileId>? attachments, DateTimeOffset at)
+    {
+        if (Open(id) is not { } alarm)
+        {
+            return NotFound(id);
+        }
+
+        if (string.IsNullOrWhiteSpace(text) || text.Length > MaxCommentLength)
+        {
+            return Error.Validation(AlarmErrors.CommentLength, [new FieldError("/text", ErrorCode.FromTrusted(AlarmErrors.CommentLength), new Dictionary<string, object?>())]);
+        }
+
+        return Single(new AlarmTransition("alarm.commented", alarm, actor, at,
+            new Dictionary<string, object?> { ["text"] = text, ["attachments"] = (attachments ?? []).Select(f => f.Value.ToString()).ToList() }));
+    }
+
+    /// <summary>Transfers an alarm to a user or a group.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="to">The new owner.</param>
+    /// <param name="message">A message for the new owner.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transitions, or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> Transfer(AlarmId id, AlarmActor actor, AlarmOwner to, string? message, DateTimeOffset at)
+    {
+        if (Open(id) is not { } alarm)
+        {
+            return NotFound(id);
+        }
+
+        if ((to.User is null) == (to.Group is null))
+        {
+            return Error.Validation(AlarmErrors.TransferTarget, [new FieldError("/to", ErrorCode.FromTrusted(AlarmErrors.TransferTarget), new Dictionary<string, object?>())]);
+        }
+
+        return Single(Store(new AlarmTransition("alarm.transferred", alarm with { Owner = to }, actor, at,
+            new Dictionary<string, object?> { ["message"] = message, ["to"] = to.User?.ToString() ?? to.Group?.ToString() })));
+    }
+
+    /// <summary>Takes ownership of an alarm.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transitions, or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> TakeOwnership(AlarmId id, AlarmActor actor, DateTimeOffset at) =>
+        actor.User is { } user
+            ? Transfer(id, actor, new AlarmOwner(user, null), null, at)
+            : Error.Validation(AlarmErrors.TransferTarget, [new FieldError("/to", ErrorCode.FromTrusted(AlarmErrors.TransferTarget), new Dictionary<string, object?>())]);
+
+    /// <summary>Shelves an alarm.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="duration">For how long.</param>
+    /// <param name="reason">Why.</param>
+    /// <param name="at">When.</param>
+    /// <param name="actorMax">The longest the actor may shelve (their permission).</param>
+    /// <returns>The transitions, or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> Shelve(AlarmId id, AlarmActor actor, TimeSpan duration, string reason, DateTimeOffset at, TimeSpan? actorMax = null)
+    {
+        if (Open(id) is not { } alarm)
+        {
+            return NotFound(id);
+        }
+
+        if (alarm.State == AlarmState.Shelved)
+        {
+            return Invalid(alarm);
+        }
+
+        if (duration <= TimeSpan.Zero)
+        {
+            return Error.Validation(AlarmErrors.ShelveDuration, [new FieldError("/duration", ErrorCode.FromTrusted(AlarmErrors.ShelveDuration), new Dictionary<string, object?>())]);
+        }
+
+        var max = alarm.Policy.MaxShelve ?? DefaultMaxShelve;
+        if (actorMax is { } limit && limit < max)
+        {
+            max = limit;
+        }
+
+        if (duration > max)
+        {
+            return Error.Unprocessable(AlarmErrors.ShelveTooLong, ("max", max.ToString("c")));
+        }
+
+        var shelved = alarm with
+        {
+            State = AlarmState.Shelved,
+            StateBeforeShelve = alarm.State,
+            ShelvedUntil = at + duration,
+            ShelvedBy = actor.User,
+            ShelveReason = reason,
+        };
+        return Single(Store(new AlarmTransition("alarm.shelved", shelved, actor, at,
+            new Dictionary<string, object?> { ["duration"] = duration.ToString("c"), ["reason"] = reason })));
+    }
+
+    /// <summary>Ends the shelving of an alarm (by an operator, or the system at expiry).</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transitions, or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> Unshelve(AlarmId id, AlarmActor actor, DateTimeOffset at)
+    {
+        if (Open(id) is not { State: AlarmState.Shelved } alarm)
+        {
+            return _alarms.TryGetValue(id, out var a) && a.IsOpen ? Invalid(a) : NotFound(id);
+        }
+
+        var before = alarm.StateBeforeShelve ?? AlarmState.Active;
+        var restored = alarm with { ShelvedUntil = null, ShelvedBy = null, ShelveReason = null, StateBeforeShelve = null };
+        var result = new List<AlarmTransition>();
+        if (alarm.ConditionActive)
+        {
+            restored = restored with { State = before is AlarmState.Active or AlarmState.ActiveResolved ? AlarmState.Active : AlarmState.Acknowledged };
+            result.Add(Store(new AlarmTransition("alarm.unshelved", restored, actor, at)));
+        }
+        else if (!alarm.Policy.AcknowledgeRequired)
+        {
+            restored = restored with { State = AlarmState.Resolved, ResolvedAt = at };
+            result.Add(Store(new AlarmTransition("alarm.unshelved", restored, actor, at)));
+            result.Add(Close(restored, AlarmActor.System, null, at));
+        }
+        else
+        {
+            restored = restored with { State = AlarmState.Resolved, ResolvedAt = at };
+            result.Add(Store(new AlarmTransition("alarm.unshelved", restored, actor, at)));
+        }
+
+        return result;
+    }
+
+    /// <summary>Ends the shelving of the alarms whose time is up.</summary>
+    /// <param name="now">The time.</param>
+    /// <returns>The transitions.</returns>
+    public IReadOnlyList<AlarmTransition> ExpireShelving(DateTimeOffset now)
+    {
+        var due = _alarms.Values.Where(a => a is { State: AlarmState.Shelved, ShelvedUntil: { } until } && until <= now).Select(a => a.Id).ToList();
+        return [.. due.SelectMany(id => Unshelve(id, AlarmActor.System, now).TryGetValue(out var t, out _) ? t : [])];
+    }
+
+    /// <summary>Records a procedure answer.</summary>
+    /// <param name="id">The alarm.</param>
+    /// <param name="actor">The actor.</param>
+    /// <param name="stepId">The step.</param>
+    /// <param name="answer">The answer.</param>
+    /// <param name="at">When.</param>
+    /// <returns>The transitions, or the reason it is refused.</returns>
+    public Result<IReadOnlyList<AlarmTransition>> AnswerProcedureStep(AlarmId id, AlarmActor actor, string stepId, ProcedureAnswer answer, DateTimeOffset at)
+    {
+        if (Open(id) is not { } alarm)
+        {
+            return NotFound(id);
+        }
+
+        var answers = new Dictionary<string, ProcedureAnswer>(alarm.ProcedureAnswers) { [stepId] = answer };
+        return Single(Store(new AlarmTransition("alarm.procedureAnswered", alarm with { ProcedureAnswers = answers }, actor, at,
+            new Dictionary<string, object?> { ["step"] = stepId, ["answer"] = answer.Value, ["falseAlarm"] = answer.FalseAlarm })));
+    }
+
+    private static Result<IReadOnlyList<AlarmTransition>> Single(AlarmTransition t) => new[] { t };
+
+    private static Error NotFound(AlarmId id) => Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString()));
+
+    private static Error Invalid(Alarm alarm) => Error.Conflict(AlarmErrors.InvalidState, ("state", alarm.State.ToString()));
+
+    private Alarm? Open(AlarmId id) => _alarms.TryGetValue(id, out var a) && a.IsOpen ? a : null;
+
+    private void AutoClose(List<AlarmTransition> result, Alarm alarm, DateTimeOffset at)
+    {
+        if (alarm.State != AlarmState.Resolved)
+        {
+            return;
+        }
+
+        if (!alarm.Policy.AcknowledgeRequired || (alarm.Policy.AutoCloseWhenResolvedAndAcknowledged && !alarm.Policy.ReportRequired))
+        {
+            result.Add(Close(alarm, AlarmActor.System, null, at));
+        }
+    }
+
+    private AlarmTransition Close(Alarm alarm, AlarmActor actor, string? report, DateTimeOffset at)
+    {
+        var closed = alarm with { State = AlarmState.Closed, ClosedAt = at, ClosedBy = actor.User, Report = report };
+        return Store(new AlarmTransition("alarm.closed", closed, actor, at));
+    }
+
+    private AlarmTransition Store(AlarmTransition t)
+    {
+        var alarm = t.Alarm;
+        _alarms[alarm.Id] = alarm;
+        _changed.Add(alarm.Id);
+        if (alarm.IsOpen)
+        {
+            Index(alarm);
+        }
+        else
+        {
+            var key = (alarm.RuleId, alarm.Source.Device);
+            if (_open.TryGetValue(key, out var ids) && ids.Remove(alarm.Id) && ids.Count == 0)
+            {
+                _open.Remove(key);
+            }
+
+            _removed.Add(alarm.Id);
+        }
+
+        return t;
+    }
+
+    private void Index(Alarm alarm)
+    {
+        var key = (alarm.RuleId, alarm.Source.Device);
+        if (!_open.TryGetValue(key, out var ids))
+        {
+            _open[key] = ids = [];
+        }
+
+        if (!ids.Contains(alarm.Id))
+        {
+            ids.Add(alarm.Id);
+        }
+    }
+}

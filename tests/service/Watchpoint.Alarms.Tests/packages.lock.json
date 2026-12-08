@@ -457,6 +457,7 @@
         "type": "Project",
         "dependencies": {
           "Watchpoint.Expressions": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
           "Watchpoint.Model.Documents": "[1.0.0, )",
