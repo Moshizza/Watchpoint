@@ -23,15 +23,20 @@ Console.CancelKeyPress += (_, e) =>
     stop.Cancel();
 };
 
-using var channel = HostLinkChannel.Create(options.Endpoint);
-var client = new HostLink.HostLinkClient(channel);
 await using var session = new HostSession(options, TimeProvider.System, loggers);
-using var call = client.Session(cancellationToken: stop.Token);
-return await session.RunAsync(call.ResponseStream, call.RequestStream, stop.Token).ConfigureAwait(false);
+return await session.RunAsync(ct => HostLinkChannel.Open(options.Endpoint, ct), stop.Token).ConfigureAwait(false);
 
 /// <summary>The channel to the node's local host link endpoint.</summary>
 internal static class HostLinkChannel
 {
+    /// <summary>Opens a link (a new channel and call) to the node.</summary>
+    public static HostLinkCall Open(string endpoint, CancellationToken ct)
+    {
+        var channel = Create(endpoint);
+        var call = new HostLink.HostLinkClient(channel).Session(cancellationToken: ct);
+        return new HostLinkCall(call.ResponseStream, call.RequestStream, new LinkOwner(call, channel));
+    }
+
     public static GrpcChannel Create(string endpoint)
     {
         var handler = new SocketsHttpHandler
@@ -61,5 +66,15 @@ internal static class HostLinkChannel
             KeepAlivePingTimeout = TimeSpan.FromSeconds(10),
         };
         return GrpcChannel.ForAddress("http://localhost", new GrpcChannelOptions { HttpHandler = handler, MaxReceiveMessageSize = 64 * 1024 * 1024 });
+    }
+}
+
+/// <summary>Disposes a link's call, then its channel.</summary>
+internal sealed class LinkOwner(IDisposable call, IDisposable channel) : IDisposable
+{
+    public void Dispose()
+    {
+        call.Dispose();
+        channel.Dispose();
     }
 }

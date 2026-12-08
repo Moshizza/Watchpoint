@@ -21,11 +21,13 @@ internal sealed partial class HostSession : IAsyncDisposable
     private readonly Channel<HostToNode> _outgoing = Channel.CreateUnbounded<HostToNode>(new UnboundedChannelOptions { SingleReader = true });
     private readonly ConcurrentDictionary<string, HostedInstance> _instances = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<ulong, CancellationTokenSource> _requests = new();
-    private readonly ConcurrentDictionary<ulong, TaskCompletionSource<ContextReply>> _contextCalls = new();
+    private readonly ConcurrentDictionary<ulong, (ContextRequest Request, TaskCompletionSource<ContextReply> Reply)> _contextCalls = new();
     private readonly CancellationTokenSource _closed = new();
     private long _contextIds;
     private ulong _seq;
     private volatile bool _shutdown;
+    private string? _resumeToken;
+    private ulong _lastNodeSeq;
 
     public HostSession(HostOptions options, TimeProvider time, ILoggerFactory loggers)
     {
@@ -53,92 +55,202 @@ internal sealed partial class HostSession : IAsyncDisposable
     /// <summary>Gets the instances currently loaded (tests).</summary>
     public int InstanceCount => _instances.Count;
 
-    /// <summary>Runs the session until the node shuts the host down or the link is lost.</summary>
+    /// <summary>Runs the session on one link (no reconnection) until the node shuts the host down or the link is lost.</summary>
     /// <param name="reader">Messages from the node.</param>
     /// <param name="writer">Messages to the node.</param>
     /// <param name="ct">Stops the session (the process is stopping).</param>
     /// <returns>The exit code (<see cref="HostExitCodes"/>).</returns>
-    public async Task<int> RunAsync(IAsyncStreamReader<NodeToHost> reader, IAsyncStreamWriter<HostToNode> writer, CancellationToken ct)
+    public Task<int> RunAsync(IAsyncStreamReader<NodeToHost> reader, IAsyncStreamWriter<HostToNode> writer, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(reader);
-        ArgumentNullException.ThrowIfNull(writer);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, _closed.Token);
-        var writing = WriteLoopAsync(writer, linked.Token);
-        Send(new HostToNode
-        {
-            Hello = new Hello
-            {
-                HostId = _options.HostId,
-                MinProtocol = HostOptions.MinProtocol,
-                MaxProtocol = HostOptions.MaxProtocol,
-                Kind = HostKind.Isolated,
-                HostVersion = typeof(HostSession).Assembly.GetName().Version?.ToString() ?? "0.0.0",
-                Os = RuntimeInformation.OSDescription,
-                Arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
-                ProcessId = Environment.ProcessId,
-                SessionToken = _options.SessionToken,
-            },
-        });
+        var calls = new Queue<HostLinkCall>([new HostLinkCall(reader, writer)]);
+        return RunAsync(_ => calls.TryDequeue(out var call) ? call : throw new IOException("This link cannot be opened again."), ct);
+    }
 
+    /// <summary>
+    /// Runs the session until the node shuts the host down, refuses it, or its link stays lost: a link that drops is opened again
+    /// every <see cref="HostOptions.ReconnectDelay"/> and the session resumed (IHO §5.4) — instances keep running meanwhile —
+    /// for at most <see cref="HostOptions.ResumeWindow"/>.
+    /// </summary>
+    /// <param name="connect">Opens a link to the node.</param>
+    /// <param name="ct">Stops the session (the process is stopping).</param>
+    /// <returns>The exit code (<see cref="HostExitCodes"/>).</returns>
+    public async Task<int> RunAsync(Func<CancellationToken, HostLinkCall> connect, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(connect);
+        using var stopping = CancellationTokenSource.CreateLinkedTokenSource(ct, _closed.Token);
         var exit = HostExitCodes.LinkLost;
         try
         {
-            if (!await reader.MoveNext(linked.Token).ConfigureAwait(false))
+            var welcomed = false;
+            var lostAt = 0L;
+            while (true)
             {
-                return exit;
-            }
+                var end = await RunLinkAsync(connect, welcomed, stopping.Token).ConfigureAwait(false);
+                if (end is LinkEnd.Shutdown or LinkEnd.Refused || stopping.IsCancellationRequested)
+                {
+                    exit = end == LinkEnd.Refused ? HostExitCodes.Refused
+                        : end == LinkEnd.Shutdown || _shutdown || ct.IsCancellationRequested ? HostExitCodes.Shutdown : HostExitCodes.LinkLost;
+                    break;
+                }
 
-            if (reader.Current.BodyCase != NodeToHost.BodyOneofCase.Welcome || !reader.Current.Welcome.Accepted)
-            {
-                LogRefused(_logger, reader.Current.Welcome?.Refusal?.Code ?? reader.Current.BodyCase.ToString());
-                return exit = HostExitCodes.Refused;
-            }
+                if (end == LinkEnd.Lost)
+                {
+                    welcomed = true;
+                    lostAt = Time.GetTimestamp();
+                    if (_resumeToken is null)
+                    {
+                        break;
+                    }
+                }
+                else if (!welcomed || Time.GetElapsedTime(lostAt) >= _options.ResumeWindow)
+                {
+                    break;
+                }
 
-            var welcome = reader.Current.Welcome;
-            if (welcome.Limits is { } limits)
-            {
-                Observations.MaxBatchItems = limits.MaxBatchItems > 0 ? (int)limits.MaxBatchItems : Observations.MaxBatchItems;
-                Logs.EventsPerSecond = limits.LogEventsPerSecond > 0 ? (int)limits.LogEventsPerSecond : Logs.EventsPerSecond;
+                LogReconnecting(_logger, _options.ReconnectDelay);
+                await Task.Delay(_options.ReconnectDelay, Time, stopping.Token).ConfigureAwait(false);
             }
-
-            LogWelcomed(_logger, welcome.SessionId, welcome.Protocol);
-            var status = StatusLoopAsync(TimeSpan.FromSeconds(welcome.Limits?.StatusIntervalSeconds is > 0 and var s ? s : 10), linked.Token);
-            while (await reader.MoveNext(linked.Token).ConfigureAwait(false))
-            {
-                Dispatch(reader.Current);
-            }
-
-            exit = _shutdown ? HostExitCodes.Shutdown : HostExitCodes.LinkLost;
-            await status.ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is OperationCanceledException or RpcException or IOException)
+        catch (OperationCanceledException)
         {
             exit = _shutdown || ct.IsCancellationRequested ? HostExitCodes.Shutdown : HostExitCodes.LinkLost;
         }
         finally
         {
             await StopAllAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
-            foreach (var call in _contextCalls.Values)
-            {
-                call.TrySetException(new OperationCanceledException("The link to the node is closed."));
-            }
-
+            FailContextCalls("The link to the node is closed.");
             Observations.Close();
             _outgoing.Writer.TryComplete();
-            await linked.CancelAsync().ConfigureAwait(false);
-            try
-            {
-                await writing.ConfigureAwait(false);
-            }
-            catch (Exception ex) when (ex is OperationCanceledException or RpcException or IOException or InvalidOperationException)
-            {
-                // The link is gone.
-            }
-
             LogEnded(_logger, exit);
         }
 
         return exit;
+    }
+
+    private async Task<LinkEnd> RunLinkAsync(Func<CancellationToken, HostLinkCall> connect, bool resuming, CancellationToken ct)
+    {
+        HostLinkCall call;
+        try
+        {
+            call = connect(ct);
+        }
+        catch (Exception ex) when (ex is IOException or RpcException or InvalidOperationException or System.Net.Sockets.SocketException)
+        {
+            return LinkEnd.NotConnected;
+        }
+
+        using var owner = call.Owner;
+        using var link = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        Task? writing = null, status = null;
+        var welcomed = false;
+        try
+        {
+            await call.Writer.WriteAsync(new HostToNode { Hello = Hello(resuming) }, link.Token).ConfigureAwait(false);
+            if (!await call.Reader.MoveNext(link.Token).ConfigureAwait(false))
+            {
+                return LinkEnd.NotConnected;
+            }
+
+            if (call.Reader.Current.BodyCase != NodeToHost.BodyOneofCase.Welcome || !call.Reader.Current.Welcome.Accepted)
+            {
+                LogRefused(_logger, call.Reader.Current.Welcome?.Refusal?.Code ?? call.Reader.Current.BodyCase.ToString());
+                return LinkEnd.Refused;
+            }
+
+            welcomed = true;
+            var welcome = call.Reader.Current.Welcome;
+            _resumeToken = welcome.ResumeToken.Length > 0 ? welcome.ResumeToken : null;
+            if (welcome.Limits is { } limits)
+            {
+                Observations.MaxBatchItems = limits.MaxBatchItems > 0 ? (int)limits.MaxBatchItems : Observations.MaxBatchItems;
+                Logs.EventsPerSecond = limits.LogEventsPerSecond > 0 ? (int)limits.LogEventsPerSecond : Logs.EventsPerSecond;
+            }
+
+            LogWelcomed(_logger, welcome.SessionId, welcome.Protocol, welcome.Resumed);
+            if (resuming && !welcome.Resumed)
+            {
+                // A new session: the node starts its connections again from scratch.
+                await StopAllAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
+                Observations.Reset();
+                FailContextCalls("The node started a new session.");
+                _lastNodeSeq = 0;
+            }
+
+            writing = WriteLoopAsync(call.Writer, link);
+            if (welcome.Resumed)
+            {
+                // What may have been lost on the old link: the batch in flight, the context requests not answered.
+                Observations.Resend();
+                foreach (var (request, _) in _contextCalls.Values)
+                {
+                    Send(new HostToNode { Context = request });
+                }
+            }
+
+            status = StatusLoopAsync(TimeSpan.FromSeconds(welcome.Limits?.StatusIntervalSeconds is > 0 and var s ? s : 10), link.Token);
+            while (await call.Reader.MoveNext(link.Token).ConfigureAwait(false))
+            {
+                if (call.Reader.Current.Seq > 0)
+                {
+                    _lastNodeSeq = call.Reader.Current.Seq;
+                }
+
+                Dispatch(call.Reader.Current);
+            }
+
+            return _shutdown ? LinkEnd.Shutdown : LinkEnd.Lost;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or RpcException or IOException or InvalidOperationException)
+        {
+            return _shutdown || ct.IsCancellationRequested ? LinkEnd.Shutdown : welcomed ? LinkEnd.Lost : LinkEnd.NotConnected;
+        }
+        finally
+        {
+            await link.CancelAsync().ConfigureAwait(false);
+            await Quietly(writing).ConfigureAwait(false);
+            await Quietly(status).ConfigureAwait(false);
+        }
+    }
+
+    private Hello Hello(bool resuming) => new()
+    {
+        HostId = _options.HostId,
+        MinProtocol = HostOptions.MinProtocol,
+        MaxProtocol = HostOptions.MaxProtocol,
+        Kind = HostKind.Isolated,
+        HostVersion = typeof(HostSession).Assembly.GetName().Version?.ToString() ?? "0.0.0",
+        Os = RuntimeInformation.OSDescription,
+        Arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
+        ProcessId = Environment.ProcessId,
+        SessionToken = resuming ? string.Empty : _options.SessionToken,
+        ResumeToken = resuming ? _resumeToken ?? string.Empty : string.Empty,
+        LastNodeSeq = resuming ? _lastNodeSeq : 0,
+    };
+
+    private void FailContextCalls(string reason)
+    {
+        foreach (var (id, (_, reply)) in _contextCalls)
+        {
+            reply.TrySetException(new OperationCanceledException(reason));
+            _contextCalls.TryRemove(id, out _);
+        }
+    }
+
+    private static async Task Quietly(Task? task)
+    {
+        if (task is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await task.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or RpcException or IOException or InvalidOperationException)
+        {
+            // The link is gone.
+        }
     }
 
     /// <summary>Queues a message to the node.</summary>
@@ -154,7 +266,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         var id = (ulong)Interlocked.Increment(ref _contextIds);
         request.Id = id;
         var reply = new TaskCompletionSource<ContextReply>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _contextCalls[id] = reply;
+        _contextCalls[id] = (request, reply);
         try
         {
             using var registration = ct.Register(() => reply.TrySetCanceled(ct));
@@ -174,14 +286,15 @@ internal sealed partial class HostSession : IAsyncDisposable
         _closed.Dispose();
     }
 
-    private async Task WriteLoopAsync(IAsyncStreamWriter<HostToNode> writer, CancellationToken ct)
+    /// <summary>Writes the queue on one link; a write that fails ends the link (the session may resume on the next).</summary>
+    private async Task WriteLoopAsync(IAsyncStreamWriter<HostToNode> writer, CancellationTokenSource link)
     {
         try
         {
-            await foreach (var message in _outgoing.Reader.ReadAllAsync(ct).ConfigureAwait(false))
+            await foreach (var message in _outgoing.Reader.ReadAllAsync(link.Token).ConfigureAwait(false))
             {
                 message.Seq = ++_seq;
-                await writer.WriteAsync(message, ct).ConfigureAwait(false);
+                await writer.WriteAsync(message, link.Token).ConfigureAwait(false);
             }
 
             if (writer is IClientStreamWriter<HostToNode> client)
@@ -191,7 +304,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         }
         catch (Exception ex) when (ex is RpcException or IOException or InvalidOperationException)
         {
-            await _closed.CancelAsync().ConfigureAwait(false);
+            await link.CancelAsync().ConfigureAwait(false);
         }
     }
 
@@ -247,7 +360,7 @@ internal sealed partial class HostSession : IAsyncDisposable
             case NodeToHost.BodyOneofCase.ContextReply:
                 if (_contextCalls.TryRemove(message.ContextReply.Id, out var call))
                 {
-                    call.TrySetResult(message.ContextReply);
+                    call.Reply.TrySetResult(message.ContextReply);
                 }
 
                 break;
@@ -363,8 +476,11 @@ internal sealed partial class HostSession : IAsyncDisposable
     [LoggerMessage(1, LogLevel.Error, "The node refused the session: {Reason}")]
     private static partial void LogRefused(ILogger logger, string reason);
 
-    [LoggerMessage(2, LogLevel.Information, "Session {SessionId} open, protocol {Protocol}")]
-    private static partial void LogWelcomed(ILogger logger, string sessionId, uint protocol);
+    [LoggerMessage(2, LogLevel.Information, "Session {SessionId} open, protocol {Protocol}, resumed {Resumed}")]
+    private static partial void LogWelcomed(ILogger logger, string sessionId, uint protocol, bool resumed);
+
+    [LoggerMessage(6, LogLevel.Warning, "Link to the node lost; reconnecting in {Delay}")]
+    private static partial void LogReconnecting(ILogger logger, TimeSpan delay);
 
     [LoggerMessage(3, LogLevel.Information, "Session ended, exit code {ExitCode}")]
     private static partial void LogEnded(ILogger logger, int exitCode);
@@ -388,4 +504,26 @@ internal static class Faults
 
     public static Reply Of(string code, string detail, Integration.Abstractions.Model.FailureCategory failure) =>
         new() { Fault = new Fault { Code = code, Detail = detail, Failure = ((Integration.Abstractions.Model.FailureCategory?)failure).ToProto() } };
+}
+
+/// <summary>A link to the node (one call): its two streams and what to dispose with it.</summary>
+/// <param name="Reader">Messages from the node.</param>
+/// <param name="Writer">Messages to the node.</param>
+/// <param name="Owner">Disposed when the link ends (the call, its channel).</param>
+internal sealed record HostLinkCall(IAsyncStreamReader<NodeToHost> Reader, IAsyncStreamWriter<HostToNode> Writer, IDisposable? Owner = null);
+
+/// <summary>How a link ended.</summary>
+internal enum LinkEnd
+{
+    /// <summary>No Welcome came (the node is not reachable).</summary>
+    NotConnected,
+
+    /// <summary>The node refused the session.</summary>
+    Refused,
+
+    /// <summary>The link dropped after Welcome.</summary>
+    Lost,
+
+    /// <summary>The node shut the host down, or the process is stopping.</summary>
+    Shutdown,
 }

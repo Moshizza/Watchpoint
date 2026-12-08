@@ -1,8 +1,10 @@
 using System.Security.Cryptography;
 using System.Text;
+using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Hosting.Internal.Protocol;
+using Watchpoint.Integrations.HostProtocol;
 using Model = Watchpoint.Integration.Abstractions.Model;
 
 namespace Watchpoint.Integrations.Hosting.Internal.Isolated;
@@ -203,12 +205,47 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
             }
         }
 
+        session.Detached = s => OnDetached(s, generation);
         _ = WatchSessionAsync(session, generation);
         ready?.TrySetResult(session);
         foreach (var instance in restarted)
         {
             instance.OnHostRestarted(session);
         }
+    }
+
+    /// <summary>
+    /// A host whose link dropped reconnects with its resume token (IHO §5.4): within the window, its session goes on on the new
+    /// link; when the session cannot be resumed it gets a new one and its instances are initialized again. Returns
+    /// <see langword="null"/> (refused) for an unknown token or a session that has ended.
+    /// </summary>
+    public Task? Resume(Hello hello, uint protocol, IAsyncStreamReader<HostToNode> reader, IAsyncStreamWriter<NodeToHost> writer, CancellationToken ct)
+    {
+        NodeHostSession session;
+        var fresh = new NodeHostSession(Id, Options, Time, env.Logger);
+        lock (_lock)
+        {
+            if (_state != HostState.Ready || _session is not { HasEnded: false, IsAttached: false } detached || !detached.Matches(hello.ResumeToken))
+            {
+                return null;
+            }
+
+            session = detached;
+            CancelTimer();
+            if (session.TryResume(hello.LastNodeSeq, reader, writer, ct) is { } resumed)
+            {
+                Record("resumed", $"after seq {hello.LastNodeSeq}");
+                return resumed;
+            }
+
+            // What the host missed is no longer kept: a new session, the connections start again from scratch.
+            _session = fresh;
+        }
+
+        session.Close();
+        var running = fresh.RunAsync(protocol, reader, writer, ct);
+        OnSessionOpened(fresh, hello.ProcessId);
+        return running;
     }
 
     /// <summary>The host's session was refused (protocol version): this start failed.</summary>
@@ -365,13 +402,36 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
         }
     }
 
+    /// <summary>The link dropped: the host has <see cref="HostingOptions.ResumeWindow"/> to resume its session, else it is restarted.</summary>
+    private void OnDetached(NodeHostSession session, int generation)
+    {
+        lock (_lock)
+        {
+            if (generation != _generation || _state != HostState.Ready || !ReferenceEquals(session, _session))
+            {
+                return;
+            }
+
+            Record("linkLost", $"waiting {Options.ResumeWindow} for the host to resume");
+            SetTimer(Options.ResumeWindow, generation, _ =>
+            {
+                if (ReferenceEquals(session, _session) && !session.IsAttached && _process is { } process)
+                {
+                    _killReason = "linkLost";
+                    session.Close();
+                    process.Kill();
+                }
+            });
+        }
+    }
+
     private async Task WatchSessionAsync(NodeHostSession session, int generation)
     {
         await session.Ended.ConfigureAwait(false);
         lock (_lock)
         {
-            // The session ended while the process runs: without a session the host is of no use (resume: §5.4).
-            if (generation == _generation && _state == HostState.Ready && _process is { } process)
+            // The session ended while the process runs: without a session the host is of no use.
+            if (generation == _generation && _state == HostState.Ready && ReferenceEquals(session, _session) && _process is { } process)
             {
                 _killReason ??= "linkLost";
                 process.Kill();
@@ -383,7 +443,9 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
     private void OnFailure(int generation, string reason, string detail, int? exitCode, IReadOnlyList<string> stderrTail)
     {
         CancelTimer();
+        var lost = _session;
         _session = null;
+        lost?.Close();
         var now = Time.GetUtcNow();
         Record(new HostTimelineEvent(now, exitCode is null ? reason : "exited", reason == "exited" ? detail : $"{reason}, {detail}") { ExitCode = exitCode, StderrTail = stderrTail });
         _ready?.TrySetException(new HostLinkException(HostingErrors.HostStartFailed, Model.FailureCategory.InternalError, $"Host {Id} failed ({reason}: {detail})."));
@@ -476,7 +538,7 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
     {
         lock (_lock)
         {
-            if (generation != _generation || _state != HostState.Ready || _session is not { } session || _process is not { } process)
+            if (generation != _generation || _state != HostState.Ready || _session is not { IsAttached: true } session || _process is not { } process)
             {
                 return;
             }

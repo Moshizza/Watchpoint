@@ -19,6 +19,12 @@ internal sealed record HostOptions
 
     public string SessionToken { get; init; } = string.Empty;
 
+    /// <summary>How long a host whose link dropped tries to resume its session before it exits (2 min, IHO §5.4).</summary>
+    public TimeSpan ResumeWindow { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>The pause between two attempts to reconnect.</summary>
+    public TimeSpan ReconnectDelay { get; init; } = TimeSpan.FromSeconds(1);
+
     /// <summary>Items per observation batch until the node's Welcome says otherwise.</summary>
     public int MaxBatchItems { get; init; } = 500;
 

@@ -17,6 +17,7 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
     private long _enqueued;
     private ulong _nextBatch = 1;
     private ulong? _inFlight;
+    private HostToNode? _inFlightMessage;
     private bool _closed;
 
     public int MaxBatchItems { get; set; } = maxBatchItems;
@@ -102,6 +103,7 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
             }
 
             _inFlight = null;
+            _inFlightMessage = null;
             foreach (var count in ack.Counts)
             {
                 var (a, r, u) = _counts.GetValueOrDefault(count.InstanceId);
@@ -124,6 +126,35 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
 
         done.ForEach(d => d.TrySetResult());
         Send(batch);
+    }
+
+    /// <summary>The session was resumed on a new link (IHO §5.4): the batch in flight is sent again (the node ignores one it has).</summary>
+    public void Resend()
+    {
+        HostToNode? batch;
+        lock (_lock)
+        {
+            batch = _inFlightMessage is { } inFlight ? new HostToNode { Observations = inFlight.Observations } : null;
+        }
+
+        Send(batch);
+    }
+
+    /// <summary>The node started a new session: what was buffered for the old one is dropped, pending flushes fail.</summary>
+    public void Reset()
+    {
+        List<TaskCompletionSource> waiters;
+        lock (_lock)
+        {
+            _queue.Clear();
+            _counts.Clear();
+            _inFlight = null;
+            _inFlightMessage = null;
+            waiters = [.. _waiters.Select(w => w.Done)];
+            _waiters.Clear();
+        }
+
+        waiters.ForEach(w => w.TrySetException(new OperationCanceledException("The node started a new session.")));
     }
 
     /// <summary>The link is gone: pending flushes fail, nothing more is sent.</summary>
@@ -154,7 +185,7 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
         }
 
         _inFlight = batch.Batch;
-        return new HostToNode { Observations = batch };
+        return _inFlightMessage = new HostToNode { Observations = batch };
     }
 
     private void Send(HostToNode? batch)

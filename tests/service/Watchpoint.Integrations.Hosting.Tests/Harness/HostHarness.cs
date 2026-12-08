@@ -108,12 +108,9 @@ internal sealed class HostHarness : IAsyncDisposable
 
     private async Task<int> RunHostSessionAsync(HostLaunch launch, CancellationToken ct)
     {
-        using var channel = HostLinkChannel.Create(launch.Endpoint);
-        var client = new HostLink.HostLinkClient(channel);
         await using var session = new HostSession(HostOptionsOf(launch), Time, Loggers) { ConnectorFactory = init => ConnectorFactory?.Invoke(init) };
         Sessions.Enqueue(session);
-        using var call = client.Session(cancellationToken: ct);
-        return await session.RunAsync(call.ResponseStream, call.RequestStream, ct);
+        return await session.RunAsync(token => HostLinkChannel.Open(launch.Endpoint, token), ct);
     }
 }
 

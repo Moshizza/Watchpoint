@@ -62,6 +62,12 @@ internal sealed class IsolatedHostManager(HostingOptions options, IHostLauncher 
     public async Task AcceptAsync(Hello hello, IAsyncStreamReader<HostToNode> reader, IServerStreamWriter<NodeToHost> writer, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(hello);
+        if (hello.ResumeToken.Length > 0)
+        {
+            await ResumeAsync(hello, reader, writer, ct).ConfigureAwait(false);
+            return;
+        }
+
         if (!_byId.TryGetValue(hello.HostId, out var host) || !host.TakeToken(hello.SessionToken))
         {
             HostingLog.SessionRefused(_logger, hello.HostId, HostingErrors.SessionRefused);
@@ -82,6 +88,18 @@ internal sealed class IsolatedHostManager(HostingOptions options, IHostLauncher 
         var running = session.RunAsync(protocol, reader, writer, ct);
         host.OnSessionOpened(session, hello.ProcessId);
         HostingLog.HostReady(_logger, host.Id, hello.Kind.ToString(), hello.HostVersion, hello.ProcessId);
+        await running.ConfigureAwait(false);
+    }
+
+    private async Task ResumeAsync(Hello hello, IAsyncStreamReader<HostToNode> reader, IServerStreamWriter<NodeToHost> writer, CancellationToken ct)
+    {
+        if (!_byId.TryGetValue(hello.HostId, out var host) || NodeHostSession.Negotiate(hello) is not { } protocol || host.Resume(hello, protocol, reader, writer, ct) is not { } running)
+        {
+            HostingLog.SessionRefused(_logger, hello.HostId, HostingErrors.SessionRefused);
+            await NodeHostSession.RefuseAsync(writer, Error.Forbidden(HostingErrors.SessionRefused, ("host", hello.HostId))).ConfigureAwait(false);
+            return;
+        }
+
         await running.ConfigureAwait(false);
     }
 

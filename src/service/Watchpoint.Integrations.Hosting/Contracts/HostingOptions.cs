@@ -43,6 +43,9 @@ public sealed record HostingOptions
     /// <summary>Gets how long a host in a crash loop stays faulted before one more try (<c>Hosts:CrashLoop:Cooldown</c>).</summary>
     public TimeSpan CrashLoopCooldown { get; init; } = TimeSpan.FromMinutes(10);
 
+    /// <summary>Gets how long the node waits for a host whose link dropped to resume its session before it is restarted (2 min, IHO §5.4).</summary>
+    public TimeSpan ResumeWindow { get; init; } = TimeSpan.FromMinutes(2);
+
     /// <summary>Gets the consecutive request timeouts of one connector instance that make its host hung (3).</summary>
     public int HungAfterTimeouts { get; init; } = 3;
 
