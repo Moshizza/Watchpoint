@@ -7,3 +7,8 @@ packages:
 
 # Supply-chain safety: dependency install scripts run only for packages listed here.
 onlyBuiltDependencies: []
+
+# openapi-typescript declares typescript ^5 as a peer; the workspace uses TypeScript 6 and the generator runs fine with it.
+peerDependencyRules:
+  allowedVersions:
+    typescript: "6"
