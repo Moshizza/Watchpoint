@@ -221,7 +221,11 @@
           "type": "string",
           "enum": ["password", "apiKey", "certificate", "privateKey", "token"]
         },
-        "required": { "type": "boolean" }
+        "required": { "type": "boolean" },
+        "pattern": {
+          "type": "boolean",
+          "description": "When true, id is a prefix: the connection holds any number of secrets named <id>:<name> (name ^[A-Za-z0-9._-]{1,64}$), e.g. one per credential set. A pattern field cannot be required."
+        }
       },
       "required": ["id", "kind", "required"],
       "additionalProperties": false,

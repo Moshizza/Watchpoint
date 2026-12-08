@@ -357,7 +357,8 @@ internal sealed class FakePackages : IPackageCatalog
             "maxConcurrency": { "type": "integer" }
           }
         }
-        """), [new SecretFieldSchema("password", "password", true), new SecretFieldSchema("token", "token", false)], null);
+        """), [new SecretFieldSchema("password", "password", true), new SecretFieldSchema("token", "token", false),
+            new SecretFieldSchema("community", "password", false, Pattern: true)], null);
 
     public IReadOnlyList<PackageInfo> List() => [Info];
 

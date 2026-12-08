@@ -29,19 +29,22 @@
       "secretsSchema": {
         "fields": [
           {
-            "id": "community:*",
+            "id": "community",
             "kind": "password",
-            "required": false
+            "required": false,
+            "pattern": true
           },
           {
-            "id": "authKey:*",
+            "id": "authKey",
             "kind": "password",
-            "required": false
+            "required": false,
+            "pattern": true
           },
           {
-            "id": "privKey:*",
+            "id": "privKey",
             "kind": "password",
-            "required": false
+            "required": false,
+            "pattern": true
           }
         ]
       },
