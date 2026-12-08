@@ -195,12 +195,14 @@ internal sealed class InboundRouter(ILogger<InboundRouter> logger)
 /// <summary>
 /// The inbound endpoints of one connector instance (spec IRT §8): HTTP routes on the main endpoint, authenticated before
 /// the handler; TCP listeners only with the manifest permission <c>inboundTcp</c> and the settings field
-/// <c>inboundTcp: true</c>. Everything registered is released when the instance stops.
+/// <c>inboundTcp: true</c>; UDP handlers with the manifest permission <c>inboundUdp</c>, on the node-level
+/// <see cref="UdpDispatcher"/>. Everything registered is released when the instance stops.
 /// </summary>
 internal sealed class InboundEndpoints(ConnectionId connection, InboundRouter router, ISecretAccessor secrets, IReadOnlySet<string> secretFields,
-    bool tcpPermitted, bool tcpEnabled, ILogger logger) : IInboundEndpoints, IAsyncDisposable
+    bool tcpPermitted, bool tcpEnabled, ILogger logger, UdpDispatcher? udp = null, bool udpPermitted = false) : IInboundEndpoints, IAsyncDisposable
 {
     public const string InboundTcpPermission = "inboundTcp";
+    public const string InboundUdpPermission = "inboundUdp";
 
     private readonly Lock _lock = new();
     private readonly List<InboundRegistration> _registrations = [];
@@ -281,9 +283,33 @@ internal sealed class InboundEndpoints(ConnectionId connection, InboundRouter ro
         return ValueTask.FromResult(registration);
     }
 
+    /// <summary>
+    /// Registers a UDP handler on the node-level dispatcher: only with the manifest permission <c>inboundUdp</c>; the same share key
+    /// shares one socket between connections (C-SNMP §6.3).
+    /// </summary>
     public ValueTask<InboundRegistration> RegisterUdpAsync(int port, IPAddress bindAddress, string? shareKey,
-        Func<UdpDatagram, CancellationToken, ValueTask> handler, CancellationToken ct) =>
-        throw new NotSupportedException("Inbound UDP arrives with M4 (C-SNMP).");
+        Func<UdpDatagram, CancellationToken, ValueTask> handler, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(bindAddress);
+        ArgumentNullException.ThrowIfNull(handler);
+        if (!udpPermitted || udp is null)
+        {
+            throw new UnauthorizedAccessException($"The connector's manifest does not declare the permission '{InboundUdpPermission}'.");
+        }
+
+        lock (_lock)
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+        }
+
+        var registration = udp.Register(connection.Value, port, bindAddress, shareKey, handler);
+        lock (_lock)
+        {
+            _registrations.Add(registration);
+        }
+
+        return ValueTask.FromResult(registration);
+    }
 
     public async ValueTask DisposeAsync()
     {

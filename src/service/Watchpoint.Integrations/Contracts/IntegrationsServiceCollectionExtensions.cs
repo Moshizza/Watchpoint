@@ -63,6 +63,7 @@ public static class IntegrationsServiceCollectionExtensions
 
         services.AddSingleton(options);
         services.AddSingleton<InboundRouter>();
+        services.AddSingleton<UdpDispatcher>();
         services.AddSingleton(sp => new ConnectorMeter(sp.GetService<System.Diagnostics.Metrics.IMeterFactory>()));
         services.TryAddSingleton<IConnectionRepository, EfConnectionRepository>();
         services.TryAddSingleton<IConnectionStoreRepository, EfConnectionStoreRepository>();

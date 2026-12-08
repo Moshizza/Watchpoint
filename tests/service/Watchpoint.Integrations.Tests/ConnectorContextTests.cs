@@ -479,6 +479,66 @@ public sealed class ConnectorContextTests
     }
 
     [Fact]
+    public async Task SNMP_U_017_Connections_sharing_a_UDP_key_share_one_socket_and_both_receive_every_datagram()
+    {
+        await using var h = new ConnectionHarness();
+        var secrets = new SecretAccessor(ConnectionId.New(), new Dictionary<string, SecretId>(), h.Vault, new SecretRedaction([]), h.Logger);
+        InboundEndpoints Endpoints(bool permitted) =>
+            new(ConnectionId.New(), h.Router, secrets, new HashSet<string>(), false, false, h.Logger, h.Udp, permitted);
+        int FreePort()
+        {
+            using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+            return ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
+        }
+
+        var received = new[] { new List<string>(), new List<string>() };
+        Func<UdpDatagram, CancellationToken, ValueTask> Handler(int index) => async (datagram, ct) =>
+        {
+            lock (received[index])
+            {
+                received[index].Add(Encoding.ASCII.GetString(datagram.Data.Span));
+            }
+
+            if (index == 0)
+            {
+                await datagram.Reply!(Encoding.ASCII.GetBytes("ack"), ct);
+            }
+        };
+
+        // Without the inboundUdp permission: refused.
+        Should.Throw<UnauthorizedAccessException>(() => Endpoints(permitted: false).RegisterUdpAsync(0, IPAddress.Loopback, "snmp-traps", Handler(0), Ct).AsTask());
+
+        var port = FreePort();
+        await using var first = Endpoints(permitted: true);
+        await using var second = Endpoints(permitted: true);
+        var a = await first.RegisterUdpAsync(port, IPAddress.Loopback, "snmp-traps", Handler(0), Ct);
+        var b = await second.RegisterUdpAsync(port, IPAddress.Loopback, "snmp-traps", Handler(1), Ct);
+        h.Udp.Count.ShouldBe(1, "one socket per (port, bind address)");
+        a.Address.ShouldBe(b.Address);
+        Should.Throw<InvalidOperationException>(() => Endpoints(permitted: true).RegisterUdpAsync(port, IPAddress.Loopback, "other", Handler(1), Ct).AsTask());
+        Should.Throw<InvalidOperationException>(() => Endpoints(permitted: true).RegisterUdpAsync(port, IPAddress.Loopback, null, Handler(1), Ct).AsTask());
+
+        using var sender = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        await sender.SendAsync(Encoding.ASCII.GetBytes("trap-1"), new IPEndPoint(IPAddress.Loopback, port), Ct);
+        var reply = await sender.ReceiveAsync(Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System, Ct);
+        Encoding.ASCII.GetString(reply.Buffer).ShouldBe("ack", "the reply leaves from the receiving socket to the sender");
+        await Eventually.UntilAsync(() => received.All(r => r.Count == 1), because: "both connections receive the datagram", ct: Ct);
+
+        // Unregistering one connection keeps the socket for the other; the last one closes it.
+        await a.DisposeAsync();
+        await sender.SendAsync(Encoding.ASCII.GetBytes("trap-2"), new IPEndPoint(IPAddress.Loopback, port), Ct);
+        await Eventually.UntilAsync(() => received[1].Count == 2, because: "the remaining connection still receives", ct: Ct);
+        received[0].Count.ShouldBe(1);
+        await b.DisposeAsync();
+        h.Udp.Count.ShouldBe(0);
+
+        // A port used by another program fails with the socket error.
+        using var squatter = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var taken = ((IPEndPoint)squatter.Client.LocalEndPoint!).Port;
+        Should.Throw<SocketException>(() => first.RegisterUdpAsync(taken, IPAddress.Loopback, "snmp-traps", Handler(0), Ct).AsTask());
+    }
+
+    [Fact]
     public async Task IRT_U_066_Gate_size_is_the_connection_setting_then_the_manifest_limit_then_four()
     {
         await using var h = new ConnectionHarness();

@@ -52,6 +52,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         Options = new ConnectionsOptions { RestartJitter = 0 };
         configure?.Invoke(Options);
         Router = new InboundRouter(_loggers.CreateLogger<InboundRouter>());
+        Udp = new UdpDispatcher(_loggers.CreateLogger<UdpDispatcher>());
         Meter = new ConnectorMeter();
     }
 
@@ -81,7 +82,9 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     public ConnectorMeter Meter { get; }
 
-    public ConnectorContextFactory Contexts => new(Ingest, Registry, Vault, Router, Meter, Options, Clock, _loggers);
+    public ConnectorContextFactory Contexts => new(Ingest, Registry, Vault, Router, Udp, Meter, Options, Clock, _loggers);
+
+    public UdpDispatcher Udp { get; }
 
     public ConnectionManager Manager => _manager ??= Build();
 
