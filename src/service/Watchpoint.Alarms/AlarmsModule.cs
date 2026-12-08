@@ -10,6 +10,7 @@ using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.State.Contracts;
 
 namespace Watchpoint.Alarms;
 
@@ -46,11 +47,13 @@ public static class AlarmsModule
         services.AddSingleton<IAlarmDeviceSource, StateDeviceSource>();
         services.AddSingleton<ScopeResolver>();
         services.AddSingleton<OverrideResolver>();
-        services.AddSingleton<Func<RuleEvaluator>>(sp => () => new RuleEvaluator(
+        services.AddSingleton<AlarmEvaluators>(sp => new AlarmEvaluators(() => new RuleEvaluator(
             () => sp.GetRequiredService<RuleSet>().Index, sp.GetRequiredService<ScopeResolver>(), sp.GetRequiredService<OverrideResolver>(),
             sp.GetRequiredService<IDeviceFactsSource>(), sp.GetRequiredService<IAlarmDeviceSource>(), sp.GetRequiredService<ICalendarProbe>(),
-            sp.GetRequiredService<SiteTimeZone>(), tickBudget));
+            sp.GetRequiredService<SiteTimeZone>(), tickBudget)));
         services.AddSingleton<IPartitionSubscriber, AlarmSubscriber>();
+        services.AddSingleton<ISnapshotParticipant, AlarmSnapshot>();
+        services.AddSingleton<ISnapshotParticipant, AlarmEvaluationSnapshot>();
         services.AddSingleton<IHostedService>(sp => new RegisterAlarmKinds(sp.GetRequiredService<AlarmRecordCodec>()));
         return services;
     }

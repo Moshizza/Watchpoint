@@ -78,15 +78,24 @@ public abstract class AlarmRig
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    internal AlarmRule Load(string key = "forced", LifecyclePolicy? policy = null, int priority = 400)
+    internal AlarmRule Load(string key = "forced", LifecyclePolicy? policy = null, int priority = 400, TimeSpan? start = null)
     {
-        var rule = Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate()), key: key, priority: priority) with
+        var rule = Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate()), key: key, priority: priority, start: start) with
         {
             Lifecycle = policy ?? new LifecyclePolicy(),
         };
         _h.Load(rule);
         _rules.Replace(RuleIndex.Build(_h.IndexRules));
         return rule;
+    }
+
+    /// <summary>A second runtime that restores the given snapshot items (recovery) over the same rules.</summary>
+    internal AlarmRuntime Restored(RuleSet rules, AlarmRule rule, IReadOnlyList<Watchpoint.Storage.Contracts.StateItem> items, int partition)
+    {
+        var registry = _runtime.Registry;
+        var runtime = new AlarmRuntime(rules, new AlarmRecordCodec(registry), registry);
+        new AlarmSnapshot(runtime, new AlarmEvaluators(_h.NewEvaluator)).Restore(partition, items);
+        return runtime;
     }
 
     internal Alarm Raise(AlarmRule rule, DeviceId device, int priority = 400, int s = 0)

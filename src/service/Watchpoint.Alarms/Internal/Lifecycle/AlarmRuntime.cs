@@ -12,6 +12,9 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="registry">The record body registry (replay reads bodies).</param>
 internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry)
 {
+    /// <summary>Gets the record body registry.</summary>
+    public ILogRecordTypeRegistry Registry => registry;
+
     /// <summary>How long closed alarms stay available to <c>Get</c>.</summary>
     public static readonly TimeSpan ClosedCache = TimeSpan.FromHours(24);
 

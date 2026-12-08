@@ -89,6 +89,7 @@ public sealed record Alarm
     public required int InitialPriority { get; init; }
 
     /// <summary>Gets the title.</summary>
+    [System.Text.Json.Serialization.JsonConverter(typeof(AlarmMessageConverter))]
     public required Message Title { get; init; }
 
     /// <summary>Gets when it was raised.</summary>
