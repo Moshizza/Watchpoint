@@ -337,7 +337,7 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
         public async Task<HashSet<string>> ReadSysEventKindsAsync(int expected, CancellationToken ct)
         {
             var found = new HashSet<string>();
-            await using var consumer = pipeline!.Consumers.CreateDurable("mnt-i-003", LogStream.Sys, ["sysEvent"], new LogConsumerOptions(100, TimeSpan.FromMilliseconds(100)));
+            await using var consumer = pipeline!.Consumers.CreateDurable("mnt-i-003", LogStream.Sys, [Watchpoint.History.Contracts.HistoryRecordKinds.SysEvent], new LogConsumerOptions(100, TimeSpan.FromMilliseconds(100)));
 
             // LogConsumer.ReadBatchesAsync only ever yields a batch once one has messages: an idle stream never hands
             // control back on its own. A linked, timed cancellation is the only way to bound the wait cooperatively.
@@ -349,7 +349,9 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
                 {
                     foreach (var record in batch.Records)
                     {
-                        found.Add(record.Envelope.Kind == "sysEvent" ? pipeline.Registry.DeserializeBody<Watchpoint.History.Contracts.SysEventBody>("sysEvent", record.Envelope.Body).Kind : record.Envelope.Kind);
+                        found.Add(record.Envelope.Kind == Watchpoint.History.Contracts.HistoryRecordKinds.SysEvent
+                            ? pipeline.Registry.DeserializeBody<Watchpoint.History.Contracts.SysEventBody>(Watchpoint.History.Contracts.HistoryRecordKinds.SysEvent, record.Envelope.Body).Kind
+                            : record.Envelope.Kind);
                     }
 
                     await batch.AckAsync(cts.Token);
