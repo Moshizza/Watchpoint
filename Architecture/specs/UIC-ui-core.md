@@ -171,6 +171,14 @@ export function createAuthProvider(api: ApiClient, store: PlatformTokenStore, cl
   `locationPathNames(location, tree, culture)`, `displayName(entity, culture)`,
   `isConfigurationPermission(code)`.
 
+### 7.1 Implementation notes (T1.21)
+
+- **Auth** (§6) lives in `@watchpoint/api-client` (`createAuthProvider`, `createApiWithAuth` builds the client and the provider together, since each needs the other). It adds `verifyMfa` and `changePassword` to finish the `mfa` / `changePassword` sign-in outcomes. The refresh token is persisted through `PlatformTokenStore` for `desktop` and `mobile` clients only; the web keeps it in memory.
+- **Generated API types** come from `scripts/gen-api.mjs` (`pnpm gen:api`): `src/generated/schema.d.ts` (openapi-typescript) and `src/generated/idempotent.ts` (operations marked `x-wp-idempotent`). The server does not emit `x-wp-idempotent` yet, so the list is empty and no `Idempotency-Key` is sent until it does.
+- The OpenAPI document describes request bodies only (responses are "OK" without a schema), so the entity DTOs of `@watchpoint/model` (`Location`, `Device`, `Server`, `Tag`, `DeviceState`…) are written by hand after the registry and state contracts; the type documents come from `pnpm gen:types` (`wptypes gen-ts`) into `packages/model/src/generated/`.
+- **Live wire format**: hub messages are MessagePack maps with PascalCase names (`SubscriptionId`, `Chunk`, `ItemsMsgPack`…); the items inside `ItemsMsgPack` are positional arrays (`[Key(n)]` records) decoded by `@watchpoint/live` (`decode.ts`). `onClosing` in `LiveClientOptions` receives the terminal reasons (`sessionRevoked`, `maintenance`).
+- `useDeviceStates` / `useAggregates` need a `DeviceStateProvider` (a manager created with `createDeviceStateManager`); `useApiQuery` needs an `ApiClientProvider`.
+
 ## 8. Internationalisation (`@watchpoint/i18n`, T1.22)
 
 ### 8.1 Bundles and namespaces
