@@ -20,6 +20,7 @@
   "dependencies": {
     "@microsoft/signalr": "11.0.0",
     "@microsoft/signalr-protocol-msgpack": "11.0.0",
+    "@msgpack/msgpack": "2.8.0",
     "@watchpoint/api-client": "workspace:*",
     "@watchpoint/model": "workspace:*",
     "react": "19.3.1",
