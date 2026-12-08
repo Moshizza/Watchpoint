@@ -9,7 +9,7 @@ namespace Watchpoint.IntegrationTests.Testing;
 
 /// <summary>
 /// The API framework for module test nodes that run without IDN: one fixed administrator token from the desktop
-/// client (<see cref="AdminToken"/>). Real sign-in through IDN is covered by the API integration tests (API-I-001).
+/// client (<see cref="AdminToken"/>), and per-user tokens (<see cref="UserToken"/>). Real sign-in through IDN is covered by the API integration tests (API-I-001).
 /// </summary>
 internal static class TestApi
 {
@@ -22,11 +22,17 @@ internal static class TestApi
         return services.AddWatchpointApi(configuration, new SystemInfo(Guid.CreateVersion7(), "test", "development", "1.0.0", [], []), isProduction: false);
     }
 
-    public static HttpClient WithAdminToken(this HttpClient client)
+    public static HttpClient WithAdminToken(this HttpClient client) => client.WithToken(AdminToken);
+
+    public static HttpClient WithToken(this HttpClient client, string token)
     {
-        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", AdminToken);
+        client.DefaultRequestHeaders.Authorization = new System.Net.Http.Headers.AuthenticationHeaderValue("Bearer", token);
         return client;
     }
+
+    /// <summary>A token of <paramref name="user"/> from the desktop client (its session is fixed per user).</summary>
+    public static string UserToken(UserId user, bool administrator) =>
+        "test-user:" + user.Value.ToString("N") + ":" + (administrator ? "admin" : "user");
 
     private sealed class FixedTokens : ITokenService
     {
@@ -35,8 +41,23 @@ internal static class TestApi
 
         public (string Token, DateTimeOffset ExpiresAt) IssueAccessToken(Session session, User user) => throw new NotSupportedException();
 
-        public Task<Result<AccessTokenClaims>> ValidateAccessTokenAsync(string jwt) =>
-            Task.FromResult(jwt == AdminToken ? Result.Success(_admin) : (Result<AccessTokenClaims>)IdentityErrors.TokenInvalid());
+        public Task<Result<AccessTokenClaims>> ValidateAccessTokenAsync(string jwt)
+        {
+            if (jwt == AdminToken)
+            {
+                return Task.FromResult(Result.Success(_admin));
+            }
+
+            // test-user:<user id>:<admin|user> (UserToken)
+            var parts = jwt.Split(':');
+            if (parts is ["test-user", var id, "admin" or "user"] && Guid.TryParseExact(id, "N", out var user))
+            {
+                var claims = _admin with { UserId = UserId.From(user), SessionId = SessionId.From(user), Administrator = parts[2] == "admin" };
+                return Task.FromResult(Result.Success(claims));
+            }
+
+            return Task.FromResult<Result<AccessTokenClaims>>(IdentityErrors.TokenInvalid());
+        }
     }
 
     private sealed class NoSessions : ISessionRegistry

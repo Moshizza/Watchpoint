@@ -191,6 +191,7 @@ internal sealed class ConnectionNode : IAsyncDisposable
         _options.After?.Invoke(builder.Services);
         _app = builder.Build();
         _app.UseWatchpointApi();
+        _app.MapWatchpointApi(); // the live hub (/hub/v1) with the topics the modules register
         foreach (var module in modules)
         {
             module.MapEndpoints(_app);

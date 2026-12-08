@@ -225,6 +225,9 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         CommandsLog.GroupCompleted(_logger, group.Request.Id.Value, counters);
     }
 
+    /// <summary>Raised with the group id when a progress or completion record is published (under the group's lock; live <c>commandGroups</c>, CMD §11).</summary>
+    public event Action<CommandId>? Progressed;
+
     /// <summary>Appends a progress or completion record (in the background; called under the group's lock).</summary>
     private void Publish(GroupState group, string kind, DateTimeOffset now)
     {
@@ -252,6 +255,7 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
             }
         });
         group.LastAppend = append;
+        Progressed?.Invoke(group.Request.Id);
         _appends.TryAdd(append, 0);
         _ = append.ContinueWith(t => _appends.TryRemove(t, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
