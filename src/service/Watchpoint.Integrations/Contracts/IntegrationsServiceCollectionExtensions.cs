@@ -99,4 +99,25 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton<IIngestFloodingListener, LazyFloodingListener>();
         return services;
     }
+
+    /// <summary>
+    /// Adds the host registry (IHO §7): <see cref="IHostRegistry"/>, its storage (<c>wp_integrations.hosts</c>, <c>host_events</c>), the
+    /// <c>hosts</c> live topic, and its observer of the isolated hosts (<see cref="Hosting.Contracts.IIsolatedHostDirectory"/>, when
+    /// isolated hosts are registered). Start it with <see cref="IHostRegistryStartup"/> before the connections.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <returns><paramref name="services"/>.</returns>
+    public static IServiceCollection AddWatchpointHostRegistry(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<HostRegistryFeed>();
+        services.AddSingleton<Hosting.Contracts.IHostObserver>(sp => sp.GetRequiredService<HostRegistryFeed>());
+        services.TryAddSingleton<IHostRepository, EfHostRepository>();
+        services.AddSingleton(sp => new HostRegistry(sp.GetRequiredService<HostRegistryFeed>(), sp.GetRequiredService<IHostRepository>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILogger<HostRegistry>>(), sp.GetService<Hosting.Contracts.IIsolatedHostDirectory>()));
+        services.AddSingleton<IHostRegistry>(sp => sp.GetRequiredService<HostRegistry>());
+        services.AddSingleton<IHostRegistryStartup>(sp => sp.GetRequiredService<HostRegistry>());
+        services.AddLiveTopic<Live.HostsTopic>();
+        return services;
+    }
 }

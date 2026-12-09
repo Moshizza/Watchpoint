@@ -101,6 +101,9 @@ public static class HostingErrors
     /// <summary>The host is disabled by an administrator.</summary>
     public const string HostDisabled = "iho.host.disabled";
 
+    /// <summary>No host has this id.</summary>
+    public const string HostNotFound = "iho.host.not_found";
+
     /// <summary>The reason of the connections of a disabled host.</summary>
     public const string ConnectionHostDisabled = "irt.host.disabled";
 

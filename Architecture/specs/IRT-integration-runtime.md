@@ -509,6 +509,7 @@ Live stream topic `connections` (API §8): status changes.
 | `irt.connection.isolation_required` | Validation | (T1.16) §7.1 |
 | `irt.host.unavailable` | Unprocessable | (T1.16) Host mode served by no host of the node (remote until T4.02; isolated without the Hosting module) |
 | `irt.host.crash_loop` | (connection state reason) | (T4.01b) The connection's isolated host is in crash loop: the connection is `Faulted` until its instance reports `Connected` again (IHO §6.2) |
+| `irt.host.disabled` | (connection state reason) | (T4.01c) The connection's isolated host was disabled through the host registry (IHO §7): `Faulted` until the host is enabled again |
 | `irt.connection.not_running` | Unprocessable | (T1.16) Discover/diagnostics on a stopped connection |
 | `irt.store.limit` | Validation | (T1.16) Store size limits |
 | `irt.inventory.type_unknown` | (warning) | (T1.16) §7.4 |
@@ -552,6 +553,9 @@ Live stream topic `connections` (API §8): status changes.
 | 1863–1864 (T1.16) | Warning/Error | Flooding changed; watchdog check failed |
 | 1870 (T9.01) | Warning | Command for connection {ConnectionId} refused: fencing token {Token} is not the connection's lease token {Current} |
 | 1880 (T4.09) | Warning | Upgrade of {ConnectionId} to {Version} rolled back: {Reason} |
+| 1890 (T4.01c) | Information | Host {HostId} restarted by {Actor} (host registry, IHO §7) |
+| 1891 (T4.01c) | Information | Host {HostId} {Change} by {Actor} (enabled, disabled, renamed) |
+| 1892 (T4.01c) | Warning | Host registry: storing what host {HostId} reported failed |
 
 Metrics (`Watchpoint.Integrations`): `watchpoint.integrations.connections` (gauge by `state`),
 `watchpoint.integrations.restarts` (counter by `connection`), `watchpoint.integrations.sink.buffer`

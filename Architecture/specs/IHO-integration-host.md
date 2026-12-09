@@ -405,7 +405,8 @@ known, enabled and not revoked (revocation list = deleted hosts, checked per han
 `iho.host.start_failed`, `iho.pairing.code_invalid`, `iho.pairing.code_expired`,
 `iho.pairing.rate_limited`, `iho.package.transfer_failed`, `iho.package.signature_invalid`,
 `iho.protocol.version_unsupported`, `iho.session.refused`, `iho.link.timeout`, `iho.link.lost`,
-`iho.secret.undeclared`. Host replies (§5.2): `iho.request.cancelled`, `iho.connector.fault`,
+`iho.secret.undeclared`, `iho.host.disabled` (restart of a disabled host; its connections fault with `irt.host.disabled`).
+Inbound HTTP forwarding (§5.3): `iho.inbound.path_in_use`, `iho.inbound.refused`. Host replies (§5.2): `iho.request.cancelled`, `iho.connector.fault`,
 `iho.feature.not_implemented`, `iho.instance.exists`, `iho.instance.not_found`, `iho.instance.not_initialized`.
 Context requests a node cannot serve: `iho.context.unknown` (kind unknown to this node), `iho.context.failed` (store
 failure without a code of its own; store limits keep `irt.store.limit`).
