@@ -1,0 +1,48 @@
+{
+  "$schema": "https://schemas.watchpoint.dev/capability/1.json",
+  "id": "snmp",
+  "version": "1.0.0",
+  "properties": [
+    {
+      "id": "upTime",
+      "valueType": "decimal",
+      "unit": "s",
+      "decimals": 0,
+      "history": {
+        "mode": "none"
+      }
+    }
+  ],
+  "commands": [],
+  "events": [
+    {
+      "id": "restarted",
+      "severity": "info",
+      "payload": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "trapReceived",
+      "severity": "info",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "oid": {
+            "type": "string",
+            "maxLength": 256
+          },
+          "varbinds": {
+            "type": "string",
+            "maxLength": 4000
+          },
+          "source": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      }
+    }
+  ]
+}

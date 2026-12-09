@@ -1,0 +1,429 @@
+{
+  "packages": {
+    "watchpoint": {
+      "integration": {
+        "snmp": {
+          "name": "SNMP (switches, UPS, sensors)",
+          "description": "Polls SNMP v1, v2c and v3 agents with MIB-based profiles, receives traps and informs, and sets writable objects.",
+          "settings": {
+            "agents": {
+              "label": "Agents",
+              "description": "The SNMP agents to poll; each becomes a server of this connection."
+            },
+            "id": {
+              "label": "Identifier",
+              "description": "Stable identifier, used in device and secret names."
+            },
+            "name": {
+              "label": "Name",
+              "description": "Display name."
+            },
+            "address": {
+              "label": "Address",
+              "description": "Host name, IPv4 or IPv6 address of the agent."
+            },
+            "port": {
+              "label": "Port",
+              "description": "UDP port (161 for requests, 162 for traps by default)."
+            },
+            "version": {
+              "label": "SNMP version",
+              "description": "v1, v2c or v3; must match the credential set."
+            },
+            "credentials": {
+              "label": "Credential set",
+              "description": "Credential set used for this agent; default uses the community secret community:default."
+            },
+            "profiles": {
+              "label": "Profiles",
+              "description": "MIB profiles polled on this agent, or site profiles defined here."
+            },
+            "interval": {
+              "label": "Polling interval",
+              "description": "Time between two polls of an agent."
+            },
+            "timeout": {
+              "label": "Timeout",
+              "description": "Wait for each answer before a retry; must be below the interval."
+            },
+            "retries": {
+              "label": "Retries",
+              "description": "Requests sent again after a timeout."
+            },
+            "maxRepetitions": {
+              "label": "Max repetitions",
+              "description": "Rows asked per GETBULK request."
+            },
+            "maxVarbinds": {
+              "label": "Objects per request",
+              "description": "Maximum OIDs in one GET request."
+            },
+            "trapSources": {
+              "label": "Trap sources",
+              "description": "Addresses or networks (CIDR) whose traps belong to this agent, besides its own address."
+            },
+            "credentialSets": {
+              "label": "Credential sets",
+              "description": "Named SNMP credentials; secrets are entered as community:<id>, authKey:<id> and privKey:<id>."
+            },
+            "user": {
+              "label": "User name",
+              "description": "SNMPv3 USM user."
+            },
+            "authProtocol": {
+              "label": "Authentication protocol",
+              "description": "none, md5, sha1, sha256 or sha512."
+            },
+            "privProtocol": {
+              "label": "Privacy protocol",
+              "description": "none, des, aes128, aes192 or aes256; needs authentication."
+            },
+            "contextName": {
+              "label": "Context name",
+              "description": "SNMPv3 context, empty for the default context."
+            },
+            "traps": {
+              "label": "Traps",
+              "description": "Reception of traps and informs."
+            },
+            "enabled": {
+              "label": "Enabled",
+              "description": "Listen for traps and informs."
+            },
+            "bindAddress": {
+              "label": "Listen address",
+              "description": "Local address the trap port is bound to; empty for every address."
+            },
+            "acceptUnknownSources": {
+              "label": "Accept unknown sources",
+              "description": "Report traps from addresses that match no agent on an unknownSources server."
+            },
+            "mibs": {
+              "label": "Site MIBs",
+              "description": "MIB modules imported for this connection, added to the bundled ones."
+            },
+            "text": {
+              "label": "MIB text",
+              "description": "Full text of the MIB module (SMIv1 or SMIv2)."
+            }
+          },
+          "messages": {
+            "test": {
+              "summary": "{reachable} of {tested} tested agents reachable ({agents} configured); unreachable agents are warnings."
+            },
+            "agent": {
+              "unreachable": "Agent {agent} does not answer.",
+              "authenticationFailed": "Agent {agent} refuses the credentials: check the community or the SNMPv3 user, keys and protocols.",
+              "secretMissing": "The secret {secret} is not set."
+            },
+            "command": {
+              "notWritable": "The agent refused the change ({status}): the object is not writable with these credentials.",
+              "wrongValue": "The agent rejected the value ({status}).",
+              "setFailed": "The agent could not apply the change ({status}, object {index}).",
+              "timeout": "Agent {agent} did not confirm the change before the command deadline."
+            },
+            "diagnostics": {
+              "get": "Agent {agentId} ({status}):\n{values}",
+              "walk": "Agent {agentId}, {rootOid}: {count} objects (truncated: {truncated}):\n{values}",
+              "set": "Agent {agentId}, {oid}: {status}\n{values}",
+              "importMib": "Modules {modules}: {objects} objects, {notifications} notifications; errors: {errors}; missing modules: {missingModules}\n{problems}",
+              "lookup": "{name} ({oid}), {kind}, syntax {syntax} {textualConvention}, values {enums}, access {access}, units {units}, index {index}\n{description}",
+              "traps": "Last {count} notifications:\n{traps}",
+              "stats": "{agents}\nRequests {requests}, timeouts {timeouts}, undecodable {undecodable}, polls skipped {pollsSkipped}.\nTraps received {trapsReceived} (mapped {trapsMapped}, unmapped {trapsUnmapped}), unknown sources {trapsUnknownSource}, bad community {trapsBadCommunity}, undecodable {trapsUndecodable}; informs acknowledged {informsAcknowledged}, duplicates {informDuplicates}.\nBy source: {trapsBySource}"
+            }
+          },
+          "diagnostics": {
+            "agentsOnline": "Agents online",
+            "agentsUnreachable": "Agents unreachable",
+            "agentsConfigError": "Agents with a configuration error",
+            "pollsSkipped": "Polls skipped",
+            "trapPort": "Trap port",
+            "trapsReceived": "Traps received",
+            "trapsUnknownSource": "Traps from unknown sources",
+            "actions": {
+              "get": "Get objects",
+              "walk": "Walk a subtree",
+              "set": "Set an object",
+              "importMib": "Check a MIB",
+              "lookup": "Look up a MIB object",
+              "traps": "Last traps",
+              "stats": "Statistics"
+            }
+          },
+          "errors": {
+            "snmp": {
+              "settings": {
+                "profile_unknown": "Unknown profile {profile}.",
+                "credentials_unknown": "Unknown credential set {credentials}.",
+                "version_mismatch": "Credential set {credentials} is for SNMP {version}.",
+                "user_required": "SNMPv3 needs a user name.",
+                "priv_without_auth": "Privacy needs an authentication protocol.",
+                "invalid_source": "Invalid address or network {value}.",
+                "timeout_not_below_interval": "The timeout must be below the interval ({interval})."
+              },
+              "profile": {
+                "mib_missing": "MIB module {module} is not available; import it first.",
+                "oid_unresolved": "Unknown MIB object {oid}.",
+                "type_unknown": "Unknown device type {type}.",
+                "property_unknown": "Type {type} has no property {property}.",
+                "attribute_unknown": "Type {type} has no attribute {attribute}.",
+                "event_unknown": "Unknown event {event}.",
+                "command_unknown": "Unknown command {command}.",
+                "device_unknown": "Unknown device {device} in this profile.",
+                "filter_invalid": "Invalid filter: {error}",
+                "template_invalid": "Invalid template: {error}",
+                "map_invalid": "Invalid value mapping or rate.",
+                "target_required": "Give a property or an attribute."
+              },
+              "diagnostics": {
+                "unknown_agent": "Unknown agent {agentId}.",
+                "unknown_action": "Unknown diagnostic action {actionId}.",
+                "oid_unresolved": "Unknown MIB object {oid}.",
+                "invalid_value": "The value is not a valid {type}."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "net": {
+      "interface": {
+        "name": "Network interface",
+        "description": "State, speed and traffic of a network interface (IF-MIB).",
+        "properties": {
+          "operStatus": {
+            "name": "Operational status",
+            "values": {
+              "up": "Up",
+              "down": "Down",
+              "testing": "Testing",
+              "dormant": "Dormant",
+              "notPresent": "Not present",
+              "lowerLayerDown": "Lower layer down",
+              "unknown": "Unknown"
+            }
+          },
+          "adminStatus": {
+            "name": "Administrative status",
+            "values": {
+              "up": "Up",
+              "down": "Down",
+              "testing": "Testing"
+            }
+          },
+          "speed": {
+            "name": "Speed"
+          },
+          "inBitsPerSecond": {
+            "name": "Inbound traffic"
+          },
+          "outBitsPerSecond": {
+            "name": "Outbound traffic"
+          },
+          "inErrorsPerSecond": {
+            "name": "Inbound errors"
+          },
+          "outErrorsPerSecond": {
+            "name": "Outbound errors"
+          }
+        },
+        "commands": {
+          "enable": {
+            "name": "Enable",
+            "confirm": "Enable this interface?"
+          },
+          "disable": {
+            "name": "Disable",
+            "confirm": "Disable this interface? Equipment connected to it loses its link."
+          }
+        },
+        "events": {
+          "linkDown": {
+            "name": "Link down",
+            "title": "Link down on {device}"
+          },
+          "linkUp": {
+            "name": "Link up",
+            "title": "Link up on {device}"
+          }
+        }
+      }
+    },
+    "power": {
+      "ups": {
+        "name": "UPS",
+        "description": "Output source, battery and load of an uninterruptible power supply (UPS-MIB).",
+        "properties": {
+          "outputSource": {
+            "name": "Output source",
+            "values": {
+              "normal": "Mains",
+              "battery": "Battery",
+              "bypass": "Bypass",
+              "booster": "Booster",
+              "reducer": "Reducer",
+              "none": "None",
+              "other": "Other",
+              "unknown": "Unknown"
+            }
+          },
+          "batteryStatus": {
+            "name": "Battery status",
+            "values": {
+              "normal": "Normal",
+              "low": "Low",
+              "depleted": "Depleted",
+              "unknown": "Unknown"
+            }
+          },
+          "runtimeRemaining": {
+            "name": "Runtime remaining"
+          },
+          "inputVoltage": {
+            "name": "Input voltage"
+          },
+          "outputVoltage": {
+            "name": "Output voltage"
+          },
+          "outputLoad": {
+            "name": "Output load"
+          },
+          "temperature": {
+            "name": "Battery temperature"
+          }
+        },
+        "events": {
+          "onBattery": {
+            "name": "On battery",
+            "title": "{device} is running on battery"
+          },
+          "powerRestored": {
+            "name": "Power restored",
+            "title": "Mains power restored on {device}"
+          },
+          "batteryLow": {
+            "name": "Battery low",
+            "title": "Battery low on {device}"
+          },
+          "alarm": {
+            "name": "UPS alarm",
+            "title": "UPS alarm on {device}"
+          }
+        }
+      }
+    },
+    "snmp": {
+      "name": "SNMP agent",
+      "description": "Uptime, restarts and unmapped notifications of an SNMP agent.",
+      "properties": {
+        "upTime": {
+          "name": "Uptime"
+        }
+      },
+      "events": {
+        "restarted": {
+          "name": "Agent restarted",
+          "title": "{device} restarted"
+        },
+        "trapReceived": {
+          "name": "Notification received",
+          "title": "SNMP notification from {device}"
+        }
+      }
+    }
+  },
+  "types": {
+    "env": {
+      "probe": {
+        "name": "Environment probe",
+        "description": "Temperature, humidity or other sensor read over SNMP.",
+        "attributes": {
+          "unit": {
+            "name": "Unit"
+          },
+          "sensorType": {
+            "name": "Sensor type"
+          }
+        }
+      }
+    },
+    "net": {
+      "switch-port": {
+        "name": "Switch port",
+        "description": "A network interface of a switch or router.",
+        "attributes": {
+          "ifIndex": {
+            "name": "Interface index"
+          },
+          "ifName": {
+            "name": "Interface name"
+          },
+          "alias": {
+            "name": "Alias"
+          },
+          "ifType": {
+            "name": "Interface type"
+          },
+          "physAddress": {
+            "name": "MAC address"
+          }
+        }
+      }
+    },
+    "snmp": {
+      "agent": {
+        "name": "SNMP agent",
+        "description": "An SNMP agent polled by this connection.",
+        "attributes": {
+          "address": {
+            "name": "Address"
+          },
+          "port": {
+            "name": "Port"
+          },
+          "version": {
+            "name": "SNMP version"
+          },
+          "sysDescr": {
+            "name": "Description"
+          },
+          "sysObjectId": {
+            "name": "System object id"
+          },
+          "sysName": {
+            "name": "System name"
+          },
+          "sysLocation": {
+            "name": "Location"
+          },
+          "sysContact": {
+            "name": "Contact"
+          }
+        }
+      },
+      "device": {
+        "name": "SNMP agent device",
+        "description": "The agent itself as a device: its health, uptime and notifications."
+      }
+    },
+    "ups": {
+      "unit": {
+        "name": "UPS",
+        "description": "An uninterruptible power supply.",
+        "attributes": {
+          "manufacturer": {
+            "name": "Manufacturer"
+          },
+          "model": {
+            "name": "Model"
+          },
+          "firmware": {
+            "name": "Firmware"
+          }
+        }
+      }
+    }
+  }
+}

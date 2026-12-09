@@ -1,0 +1,429 @@
+{
+  "packages": {
+    "watchpoint": {
+      "integration": {
+        "snmp": {
+          "name": "SNMP (commutateurs, onduleurs, capteurs)",
+          "description": "Interroge les agents SNMP v1, v2c et v3 avec des profils fondés sur les MIB, reçoit les traps et informs, et écrit les objets modifiables.",
+          "settings": {
+            "agents": {
+              "label": "Agents",
+              "description": "Les agents SNMP à interroger ; chacun devient un serveur de cette connexion."
+            },
+            "id": {
+              "label": "Identifiant",
+              "description": "Identifiant stable, utilisé dans les noms d'équipements et de secrets."
+            },
+            "name": {
+              "label": "Nom",
+              "description": "Nom affiché."
+            },
+            "address": {
+              "label": "Adresse",
+              "description": "Nom d'hôte, adresse IPv4 ou IPv6 de l'agent."
+            },
+            "port": {
+              "label": "Port",
+              "description": "Port UDP (161 pour les requêtes, 162 pour les traps par défaut)."
+            },
+            "version": {
+              "label": "Version SNMP",
+              "description": "v1, v2c ou v3 ; doit correspondre au jeu d'identifiants."
+            },
+            "credentials": {
+              "label": "Jeu d'identifiants",
+              "description": "Jeu d'identifiants utilisé pour cet agent ; default utilise le secret community:default."
+            },
+            "profiles": {
+              "label": "Profils",
+              "description": "Profils MIB interrogés sur cet agent, ou profils du site définis ici."
+            },
+            "interval": {
+              "label": "Intervalle d'interrogation",
+              "description": "Durée entre deux interrogations d'un agent."
+            },
+            "timeout": {
+              "label": "Délai d'attente",
+              "description": "Attente de chaque réponse avant une nouvelle tentative ; doit être inférieure à l'intervalle."
+            },
+            "retries": {
+              "label": "Nouvelles tentatives",
+              "description": "Requêtes renvoyées après un délai dépassé."
+            },
+            "maxRepetitions": {
+              "label": "Répétitions maximales",
+              "description": "Lignes demandées par requête GETBULK."
+            },
+            "maxVarbinds": {
+              "label": "Objets par requête",
+              "description": "Nombre maximal d'OID dans une requête GET."
+            },
+            "trapSources": {
+              "label": "Sources de traps",
+              "description": "Adresses ou réseaux (CIDR) dont les traps appartiennent à cet agent, en plus de sa propre adresse."
+            },
+            "credentialSets": {
+              "label": "Jeux d'identifiants",
+              "description": "Identifiants SNMP nommés ; les secrets sont saisis sous community:<id>, authKey:<id> et privKey:<id>."
+            },
+            "user": {
+              "label": "Nom d'utilisateur",
+              "description": "Utilisateur USM SNMPv3."
+            },
+            "authProtocol": {
+              "label": "Protocole d'authentification",
+              "description": "none, md5, sha1, sha256 ou sha512."
+            },
+            "privProtocol": {
+              "label": "Protocole de chiffrement",
+              "description": "none, des, aes128, aes192 ou aes256 ; nécessite l'authentification."
+            },
+            "contextName": {
+              "label": "Nom de contexte",
+              "description": "Contexte SNMPv3, vide pour le contexte par défaut."
+            },
+            "traps": {
+              "label": "Traps",
+              "description": "Réception des traps et informs."
+            },
+            "enabled": {
+              "label": "Activé",
+              "description": "Écouter les traps et informs."
+            },
+            "bindAddress": {
+              "label": "Adresse d'écoute",
+              "description": "Adresse locale de l'écoute des traps ; vide pour toutes les adresses."
+            },
+            "acceptUnknownSources": {
+              "label": "Accepter les sources inconnues",
+              "description": "Signaler les traps d'adresses sans agent sur un serveur unknownSources."
+            },
+            "mibs": {
+              "label": "MIB du site",
+              "description": "Modules MIB importés pour cette connexion, ajoutés à ceux fournis."
+            },
+            "text": {
+              "label": "Texte de la MIB",
+              "description": "Texte complet du module MIB (SMIv1 ou SMIv2)."
+            }
+          },
+          "messages": {
+            "test": {
+              "summary": "{reachable} agents testés sur {tested} accessibles ({agents} configurés) ; les agents inaccessibles sont des avertissements."
+            },
+            "agent": {
+              "unreachable": "L'agent {agent} ne répond pas.",
+              "authenticationFailed": "L'agent {agent} refuse les identifiants : vérifiez la communauté ou l'utilisateur, les clés et les protocoles SNMPv3.",
+              "secretMissing": "Le secret {secret} n'est pas renseigné."
+            },
+            "command": {
+              "notWritable": "L'agent a refusé la modification ({status}) : l'objet n'est pas modifiable avec ces identifiants.",
+              "wrongValue": "L'agent a rejeté la valeur ({status}).",
+              "setFailed": "L'agent n'a pas pu appliquer la modification ({status}, objet {index}).",
+              "timeout": "L'agent {agent} n'a pas confirmé la modification avant l'échéance de la commande."
+            },
+            "diagnostics": {
+              "get": "Agent {agentId} ({status}) :\n{values}",
+              "walk": "Agent {agentId}, {rootOid} : {count} objets (tronqué : {truncated}) :\n{values}",
+              "set": "Agent {agentId}, {oid} : {status}\n{values}",
+              "importMib": "Modules {modules} : {objects} objets, {notifications} notifications ; erreurs : {errors} ; modules manquants : {missingModules}\n{problems}",
+              "lookup": "{name} ({oid}), {kind}, syntaxe {syntax} {textualConvention}, valeurs {enums}, accès {access}, unités {units}, index {index}\n{description}",
+              "traps": "{count} dernières notifications :\n{traps}",
+              "stats": "{agents}\nRequêtes {requests}, délais dépassés {timeouts}, illisibles {undecodable}, interrogations sautées {pollsSkipped}.\nTraps reçus {trapsReceived} (associés {trapsMapped}, non associés {trapsUnmapped}), sources inconnues {trapsUnknownSource}, communauté erronée {trapsBadCommunity}, illisibles {trapsUndecodable} ; informs acquittés {informsAcknowledged}, doublons {informDuplicates}.\nPar source : {trapsBySource}"
+            }
+          },
+          "diagnostics": {
+            "agentsOnline": "Agents en ligne",
+            "agentsUnreachable": "Agents inaccessibles",
+            "agentsConfigError": "Agents en erreur de configuration",
+            "pollsSkipped": "Interrogations sautées",
+            "trapPort": "Port des traps",
+            "trapsReceived": "Traps reçus",
+            "trapsUnknownSource": "Traps de sources inconnues",
+            "actions": {
+              "get": "Lire des objets",
+              "walk": "Parcourir une branche",
+              "set": "Écrire un objet",
+              "importMib": "Vérifier une MIB",
+              "lookup": "Rechercher un objet MIB",
+              "traps": "Derniers traps",
+              "stats": "Statistiques"
+            }
+          },
+          "errors": {
+            "snmp": {
+              "settings": {
+                "profile_unknown": "Profil {profile} inconnu.",
+                "credentials_unknown": "Jeu d'identifiants {credentials} inconnu.",
+                "version_mismatch": "Le jeu d'identifiants {credentials} est prévu pour SNMP {version}.",
+                "user_required": "SNMPv3 nécessite un nom d'utilisateur.",
+                "priv_without_auth": "Le chiffrement nécessite un protocole d'authentification.",
+                "invalid_source": "Adresse ou réseau {value} invalide.",
+                "timeout_not_below_interval": "Le délai d'attente doit être inférieur à l'intervalle ({interval})."
+              },
+              "profile": {
+                "mib_missing": "Le module MIB {module} n'est pas disponible ; importez-le d'abord.",
+                "oid_unresolved": "Objet MIB {oid} inconnu.",
+                "type_unknown": "Type d'équipement {type} inconnu.",
+                "property_unknown": "Le type {type} n'a pas de propriété {property}.",
+                "attribute_unknown": "Le type {type} n'a pas d'attribut {attribute}.",
+                "event_unknown": "Événement {event} inconnu.",
+                "command_unknown": "Commande {command} inconnue.",
+                "device_unknown": "Équipement {device} inconnu dans ce profil.",
+                "filter_invalid": "Filtre invalide : {error}",
+                "template_invalid": "Modèle invalide : {error}",
+                "map_invalid": "Correspondance de valeurs ou débit invalide.",
+                "target_required": "Indiquez une propriété ou un attribut."
+              },
+              "diagnostics": {
+                "unknown_agent": "Agent {agentId} inconnu.",
+                "unknown_action": "Action de diagnostic {actionId} inconnue.",
+                "oid_unresolved": "Objet MIB {oid} inconnu.",
+                "invalid_value": "La valeur n'est pas un {type} valide."
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "capabilities": {
+    "net": {
+      "interface": {
+        "name": "Interface réseau",
+        "description": "État, débit et trafic d'une interface réseau (IF-MIB).",
+        "properties": {
+          "operStatus": {
+            "name": "État opérationnel",
+            "values": {
+              "up": "Actif",
+              "down": "Inactif",
+              "testing": "En test",
+              "dormant": "En veille",
+              "notPresent": "Absente",
+              "lowerLayerDown": "Couche inférieure inactive",
+              "unknown": "Inconnu"
+            }
+          },
+          "adminStatus": {
+            "name": "État administratif",
+            "values": {
+              "up": "Actif",
+              "down": "Inactif",
+              "testing": "En test"
+            }
+          },
+          "speed": {
+            "name": "Débit"
+          },
+          "inBitsPerSecond": {
+            "name": "Trafic entrant"
+          },
+          "outBitsPerSecond": {
+            "name": "Trafic sortant"
+          },
+          "inErrorsPerSecond": {
+            "name": "Erreurs en entrée"
+          },
+          "outErrorsPerSecond": {
+            "name": "Erreurs en sortie"
+          }
+        },
+        "commands": {
+          "enable": {
+            "name": "Activer",
+            "confirm": "Activer cette interface ?"
+          },
+          "disable": {
+            "name": "Désactiver",
+            "confirm": "Désactiver cette interface ? Les équipements qui y sont raccordés perdent leur lien."
+          }
+        },
+        "events": {
+          "linkDown": {
+            "name": "Lien coupé",
+            "title": "Lien coupé sur {device}"
+          },
+          "linkUp": {
+            "name": "Lien rétabli",
+            "title": "Lien rétabli sur {device}"
+          }
+        }
+      }
+    },
+    "power": {
+      "ups": {
+        "name": "Onduleur",
+        "description": "Source de sortie, batterie et charge d'un onduleur (UPS-MIB).",
+        "properties": {
+          "outputSource": {
+            "name": "Source de sortie",
+            "values": {
+              "normal": "Secteur",
+              "battery": "Batterie",
+              "bypass": "Dérivation",
+              "booster": "Survolteur",
+              "reducer": "Dévolteur",
+              "none": "Aucune",
+              "other": "Autre",
+              "unknown": "Inconnu"
+            }
+          },
+          "batteryStatus": {
+            "name": "État de la batterie",
+            "values": {
+              "normal": "Normal",
+              "low": "Faible",
+              "depleted": "Épuisée",
+              "unknown": "Inconnu"
+            }
+          },
+          "runtimeRemaining": {
+            "name": "Autonomie restante"
+          },
+          "inputVoltage": {
+            "name": "Tension d'entrée"
+          },
+          "outputVoltage": {
+            "name": "Tension de sortie"
+          },
+          "outputLoad": {
+            "name": "Charge de sortie"
+          },
+          "temperature": {
+            "name": "Température de la batterie"
+          }
+        },
+        "events": {
+          "onBattery": {
+            "name": "Sur batterie",
+            "title": "{device} fonctionne sur batterie"
+          },
+          "powerRestored": {
+            "name": "Secteur rétabli",
+            "title": "Secteur rétabli sur {device}"
+          },
+          "batteryLow": {
+            "name": "Batterie faible",
+            "title": "Batterie faible sur {device}"
+          },
+          "alarm": {
+            "name": "Alarme onduleur",
+            "title": "Alarme onduleur sur {device}"
+          }
+        }
+      }
+    },
+    "snmp": {
+      "name": "Agent SNMP",
+      "description": "Durée de fonctionnement, redémarrages et notifications non associées d'un agent SNMP.",
+      "properties": {
+        "upTime": {
+          "name": "Durée de fonctionnement"
+        }
+      },
+      "events": {
+        "restarted": {
+          "name": "Agent redémarré",
+          "title": "{device} a redémarré"
+        },
+        "trapReceived": {
+          "name": "Notification reçue",
+          "title": "Notification SNMP de {device}"
+        }
+      }
+    }
+  },
+  "types": {
+    "env": {
+      "probe": {
+        "name": "Sonde d'environnement",
+        "description": "Capteur de température, d'humidité ou autre lu en SNMP.",
+        "attributes": {
+          "unit": {
+            "name": "Unité"
+          },
+          "sensorType": {
+            "name": "Type de capteur"
+          }
+        }
+      }
+    },
+    "net": {
+      "switch-port": {
+        "name": "Port de commutateur",
+        "description": "Une interface réseau d'un commutateur ou d'un routeur.",
+        "attributes": {
+          "ifIndex": {
+            "name": "Index d'interface"
+          },
+          "ifName": {
+            "name": "Nom d'interface"
+          },
+          "alias": {
+            "name": "Alias"
+          },
+          "ifType": {
+            "name": "Type d'interface"
+          },
+          "physAddress": {
+            "name": "Adresse MAC"
+          }
+        }
+      }
+    },
+    "snmp": {
+      "agent": {
+        "name": "Agent SNMP",
+        "description": "Un agent SNMP interrogé par cette connexion.",
+        "attributes": {
+          "address": {
+            "name": "Adresse"
+          },
+          "port": {
+            "name": "Port"
+          },
+          "version": {
+            "name": "Version SNMP"
+          },
+          "sysDescr": {
+            "name": "Description"
+          },
+          "sysObjectId": {
+            "name": "Identifiant d'objet système"
+          },
+          "sysName": {
+            "name": "Nom système"
+          },
+          "sysLocation": {
+            "name": "Emplacement"
+          },
+          "sysContact": {
+            "name": "Contact"
+          }
+        }
+      },
+      "device": {
+        "name": "Équipement de l'agent SNMP",
+        "description": "L'agent lui-même vu comme un équipement : son état, sa durée de fonctionnement et ses notifications."
+      }
+    },
+    "ups": {
+      "unit": {
+        "name": "Onduleur",
+        "description": "Une alimentation sans interruption.",
+        "attributes": {
+          "manufacturer": {
+            "name": "Fabricant"
+          },
+          "model": {
+            "name": "Modèle"
+          },
+          "firmware": {
+            "name": "Micrologiciel"
+          }
+        }
+      }
+    }
+  }
+}

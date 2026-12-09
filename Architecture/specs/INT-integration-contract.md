@@ -352,7 +352,11 @@ public sealed record InboundResponse(int StatusCode, ReadOnlyMemory<byte> Body =
     public static InboundResponse Ok { get; }
     public static InboundResponse NoContent { get; }
 }
-public sealed record UdpDatagram(ReadOnlyMemory<byte> Data, IPEndPoint Remote);
+public sealed record UdpDatagram(ReadOnlyMemory<byte> Data, IPEndPoint Remote)
+{
+    // Sends a datagram back to Remote from the receiving socket (SNMP inform acknowledgements, v3 reports); null where replies are impossible.
+    public Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask>? Reply { get; init; }
+}
 
 public interface IConnectorMetrics
 {

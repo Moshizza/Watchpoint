@@ -65,6 +65,39 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
+    public async Task SNMP_U_013_Pattern_secret_fields_accept_any_named_instance_and_nothing_else()
+    {
+        await using var h = new ConnectionHarness();
+        var field = new SecretFieldSchema("community", "password", false, Pattern: true);
+        field.Matches("community:default").ShouldBeTrue();
+        field.Matches("community:core-sw.2_b").ShouldBeTrue();
+        field.Matches("community").ShouldBeFalse("a pattern field has no instance without a name");
+        field.Matches("community:").ShouldBeFalse();
+        field.Matches("community:bad name").ShouldBeFalse();
+        field.Matches("communityX:a").ShouldBeFalse();
+        field.Matches("community:" + new string('a', 65)).ShouldBeFalse();
+        new SecretFieldSchema("password", "password", true).Matches("password:a").ShouldBeFalse();
+
+        var created = await h.Manager.CreateAsync(h.NewConnection(secrets: new Dictionary<string, string>
+        {
+            ["password"] = "S3cret-value!",
+            ["community:default"] = "public",
+            ["community:rw"] = "private",
+        }), ConnectionHarness.Ctx, Ct);
+        created.IsSuccess.ShouldBeTrue();
+        (await h.Repository.ListAsync(Ct)).ShouldHaveSingleItem().Secrets.Keys.ShouldBe(["community:default", "community:rw", "password"], ignoreOrder: true);
+
+        var refused = await h.Manager.CreateAsync(h.NewConnection(name: "Other", secrets: new Dictionary<string, string>
+        {
+            ["password"] = "S3cret-value!",
+            ["community:"] = "x",
+            ["other:rw"] = "y",
+        }), ConnectionHarness.Ctx, Ct);
+        refused.Error.FieldErrors!.Select(f => (f.Path, f.Code.Value)).ShouldBe(
+            [("/secrets/community:", IntegrationErrors.SecretUnknown), ("/secrets/other:rw", IntegrationErrors.SecretUnknown)], ignoreOrder: true);
+    }
+
+    [Fact]
     public async Task IRT_U_029_Isolation_required_refused_in_process()
     {
         await using var h = new ConnectionHarness();

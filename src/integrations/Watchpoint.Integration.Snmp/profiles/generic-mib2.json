@@ -1,0 +1,49 @@
+{
+  "id": "generic-mib2",
+  "name": {
+    "en": "System (SNMPv2-MIB)",
+    "fr": "Système (SNMPv2-MIB)",
+    "ar": "النظام (SNMPv2-MIB)"
+  },
+  "requires": [
+    "SNMPv2-MIB"
+  ],
+  "scalars": [
+    {
+      "oid": "SNMPv2-MIB::sysUpTime.0",
+      "property": "snmp.upTime",
+      "scale": 0.01,
+      "unit": "s"
+    },
+    {
+      "oid": "SNMPv2-MIB::sysDescr.0",
+      "attribute": "sysDescr"
+    },
+    {
+      "oid": "SNMPv2-MIB::sysObjectID.0",
+      "attribute": "sysObjectId"
+    },
+    {
+      "oid": "SNMPv2-MIB::sysName.0",
+      "attribute": "sysName"
+    },
+    {
+      "oid": "SNMPv2-MIB::sysLocation.0",
+      "attribute": "sysLocation"
+    },
+    {
+      "oid": "SNMPv2-MIB::sysContact.0",
+      "attribute": "sysContact"
+    }
+  ],
+  "traps": [
+    {
+      "notification": "SNMPv2-MIB::coldStart",
+      "event": "snmp.restarted"
+    },
+    {
+      "notification": "SNMPv2-MIB::warmStart",
+      "event": "snmp.restarted"
+    }
+  ]
+}
