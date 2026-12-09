@@ -53,6 +53,46 @@ internal sealed class RuleEvaluator
         _onError = onError;
     }
 
+    /// <summary>Exports the evaluation state (delays, count windows, sequences, open event alarms) for the snapshot (ALM §9).</summary>
+    /// <returns>The state.</returns>
+    public EvaluationSnapshot Export() => new(
+        [.. _states.Select(p => new StateSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, (int)p.Value.Phase, p.Value.Since, p.Value.Cause))],
+        [.. _counts.Select(p => new CountSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, [.. p.Value]))],
+        [.. _sequences.Select(p => new SequenceSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Position, p.Value.StartedAt, p.Value.Source?.Value))],
+        [.. _open.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))]);
+
+    /// <summary>Restores the evaluation state exported by <see cref="Export"/> (recovery, before the replay).</summary>
+    /// <param name="snapshot">The state.</param>
+    public void Import(EvaluationSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(snapshot);
+        _states.Clear();
+        _counts.Clear();
+        _sequences.Clear();
+        _open.Clear();
+        foreach (var s in snapshot.States)
+        {
+            _states[Key_(s.Rule, s.Device)] = new StateEntry((Phase)s.Phase, s.Since, s.Cause);
+        }
+
+        foreach (var c in snapshot.Counts)
+        {
+            _counts[Key_(c.Rule, c.Device)] = [.. c.Times];
+        }
+
+        foreach (var q in snapshot.Sequences)
+        {
+            _sequences[Key_(q.Rule, q.Device)] = new SequenceProgress(q.Position, q.StartedAt, q.Source is { } d ? DeviceId.From(d) : null);
+        }
+
+        foreach (var k in snapshot.Open)
+        {
+            _open.Add(Key_(k.Rule, k.Device));
+        }
+    }
+
+    private static Key Key_(Guid rule, Guid? device) => new(AlarmRuleId.From(rule), device is { } d ? DeviceId.From(d) : null);
+
     /// <summary>Gets the number of expressions that failed at run time (each counted as false).</summary>
     public long EvaluationErrors { get; private set; }
 

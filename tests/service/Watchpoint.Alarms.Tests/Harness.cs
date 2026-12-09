@@ -181,6 +181,8 @@ internal sealed class Harness
         }
     }
 
+    public IReadOnlyList<CompiledRule> IndexRules => _index.Rules;
+
     public FakeFacts Facts { get; } = new();
 
     public FakeEnvironment Environment { get; } = new();
