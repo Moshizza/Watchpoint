@@ -397,5 +397,39 @@
         }
       }
     }
+  },
+  "signIn": {
+    "title": "تسجيل الدخول",
+    "login": "اسم المستخدم",
+    "password": "كلمة المرور",
+    "showPassword": "إظهار كلمة المرور",
+    "hidePassword": "إخفاء كلمة المرور",
+    "submit": "دخول",
+    "language": "اللغة",
+    "sessionRevoked": "تم إغلاق جلستك. يرجى تسجيل الدخول مجدداً.",
+    "mfaUnavailable": "التحقق بخطوتين غير متاح في هذا الإصدار من التطبيق.",
+    "maintenance": {
+      "title": "الصيانة جارية",
+      "initiator": "بدأها {startedBy}",
+      "reason": "السبب: {reason}",
+      "expectedEnd": "النهاية المتوقعة: {expectedEnd}"
+    }
+  },
+  "changePassword": {
+    "title": "اختر كلمة مرور جديدة",
+    "newPassword": "كلمة المرور الجديدة",
+    "confirm": "تأكيد كلمة المرور الجديدة",
+    "mismatch": "كلمتا المرور غير متطابقتين.",
+    "submit": "تغيير كلمة المرور"
+  },
+  "lock": {
+    "title": "الجلسة مقفلة",
+    "body": "أدخل كلمة مرور {login} للمتابعة.",
+    "unlock": "فتح القفل"
+  },
+  "language": {
+    "en": "English",
+    "fr": "Français",
+    "ar": "العربية"
   }
 }

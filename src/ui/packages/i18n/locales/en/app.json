@@ -397,5 +397,39 @@
         }
       }
     }
+  },
+  "signIn": {
+    "title": "Sign in",
+    "login": "Login",
+    "password": "Password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "submit": "Sign in",
+    "language": "Language",
+    "sessionRevoked": "Your session was closed. Please sign in again.",
+    "mfaUnavailable": "Two-step verification is not available in this version of the application.",
+    "maintenance": {
+      "title": "Maintenance in progress",
+      "initiator": "Started by {startedBy}",
+      "reason": "Reason: {reason}",
+      "expectedEnd": "Expected end: {expectedEnd}"
+    }
+  },
+  "changePassword": {
+    "title": "Choose a new password",
+    "newPassword": "New password",
+    "confirm": "Confirm new password",
+    "mismatch": "The passwords do not match.",
+    "submit": "Change password"
+  },
+  "lock": {
+    "title": "Session locked",
+    "body": "Enter the password of {login} to continue.",
+    "unlock": "Unlock"
+  },
+  "language": {
+    "en": "English",
+    "fr": "Français",
+    "ar": "العربية"
   }
 }

@@ -15,10 +15,18 @@ export interface OperationAppProps extends Omit<OperationServices, 'extensions'>
 
 /** Root of the operation UI: providers and the route tree. The hosting app supplies the platform adapter. */
 export function OperationApp(props: OperationAppProps) {
-  const { platform, api, auth, live, extensions = [], initialEntries, queryClient } = props;
+  const { platform, api, auth, live, extensions = [], sessionEvents, idleLockMs, initialEntries, queryClient } = props;
   const services = useMemo<OperationServices>(
-    () => ({ platform, api, auth, live, extensions }),
-    [platform, api, auth, live, extensions],
+    () => ({
+      platform,
+      api,
+      auth,
+      live,
+      extensions,
+      ...(sessionEvents ? { sessionEvents } : {}),
+      ...(idleLockMs === undefined ? {} : { idleLockMs }),
+    }),
+    [platform, api, auth, live, extensions, sessionEvents, idleLockMs],
   );
   const client = useMemo(
     () => queryClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } }),

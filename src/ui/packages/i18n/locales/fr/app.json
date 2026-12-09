@@ -397,5 +397,39 @@
         }
       }
     }
+  },
+  "signIn": {
+    "title": "Connexion",
+    "login": "Identifiant",
+    "password": "Mot de passe",
+    "showPassword": "Afficher le mot de passe",
+    "hidePassword": "Masquer le mot de passe",
+    "submit": "Se connecter",
+    "language": "Langue",
+    "sessionRevoked": "Votre session a été fermée. Veuillez vous reconnecter.",
+    "mfaUnavailable": "La vérification en deux étapes n'est pas disponible dans cette version de l'application.",
+    "maintenance": {
+      "title": "Maintenance en cours",
+      "initiator": "Démarrée par {startedBy}",
+      "reason": "Motif : {reason}",
+      "expectedEnd": "Fin prévue : {expectedEnd}"
+    }
+  },
+  "changePassword": {
+    "title": "Choisissez un nouveau mot de passe",
+    "newPassword": "Nouveau mot de passe",
+    "confirm": "Confirmer le nouveau mot de passe",
+    "mismatch": "Les mots de passe ne correspondent pas.",
+    "submit": "Changer le mot de passe"
+  },
+  "lock": {
+    "title": "Session verrouillée",
+    "body": "Saisissez le mot de passe de {login} pour continuer.",
+    "unlock": "Déverrouiller"
+  },
+  "language": {
+    "en": "English",
+    "fr": "Français",
+    "ar": "العربية"
   }
 }

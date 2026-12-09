@@ -1,4 +1,178 @@
-/** Sign-in page (spec UIO §4.1). Filled in by T1.23. */
+import { ApiError, type SignInResult } from '@watchpoint/api-client';
+import { useCulture, useT } from '@watchpoint/i18n';
+import { Eye, EyeOff } from 'lucide-react';
+import { type FormEvent, useState } from 'react';
+import { useLocation, useNavigate } from 'react-router';
+import { useOperation } from '../app/context.tsx';
+import { useErrorText } from '../shared/errors.ts';
+import { useSiteInfo } from '../shared/queries.ts';
+import { ChangePasswordStep } from './ChangePasswordStep.tsx';
+
+const cultures = ['en', 'fr', 'ar'] as const;
+export const inputClass =
+  'w-full rounded-md border border-wp-border bg-wp-bg px-3 py-2 text-wp-text focus:outline-none focus:ring-2 focus:ring-wp-accent';
+export const buttonClass =
+  'rounded-md bg-wp-accent px-4 py-2 font-medium text-wp-accent-fg disabled:opacity-50 focus:outline-none focus:ring-2 focus:ring-wp-accent';
+
+interface LocationState {
+  from?: string;
+  reason?: string;
+}
+
+/** `/sign-in` (spec UIO §4.1): login and password, language, change-password step, maintenance message. */
 export function SignInPage() {
-  return <main />;
+  const t = useT('app');
+  const { culture, setCulture } = useCulture();
+  const { auth, platform } = useOperation();
+  const navigate = useNavigate();
+  const state = (useLocation().state ?? {}) as LocationState;
+  const errorText = useErrorText();
+  const site = useSiteInfo();
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [reveal, setReveal] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<unknown>();
+  const [step, setStep] = useState<SignInResult & { status: 'changePassword' | 'mfa' | 'mfaEnrolment' }>();
+
+  const done = (result: SignInResult) => {
+    if (result.status !== 'signed') {
+      setStep(result);
+      return;
+    }
+    const userId = result.session.user?.id ?? 'anonymous';
+    const last = platform.storage.get(`wp.${userId}.lastRoute`);
+    void navigate(state.from ?? (last ? (JSON.parse(last) as string) : '/explore'), { replace: true });
+  };
+
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    setError(undefined);
+    try {
+      done(await auth.signIn(login, password));
+    } catch (cause) {
+      setError(cause);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const changeLanguage = (next: string) => {
+    platform.storage.set('wp.language', next);
+    void setCulture(next);
+  };
+
+  if (error instanceof ApiError && error.code === 'maintenance.active') {
+    const args = error.args as Record<string, string>;
+    return (
+      <main className="flex min-h-screen flex-col items-center justify-center gap-2 bg-wp-bg p-8 text-wp-text">
+        <h1 className="text-2xl font-semibold">{t('signIn.maintenance.title')}</h1>
+        <p>{t('signIn.maintenance.initiator', { startedBy: args['startedBy'] ?? '' })}</p>
+        <p>{t('signIn.maintenance.reason', { reason: args['reason'] ?? '' })}</p>
+        <p>{t('signIn.maintenance.expectedEnd', { expectedEnd: args['expectedEnd'] ?? '' })}</p>
+      </main>
+    );
+  }
+
+  const text = error === undefined ? undefined : errorText(error);
+  return (
+    <main className="flex min-h-screen items-center justify-center bg-wp-bg p-4 text-wp-text">
+      <div className="w-full max-w-sm space-y-4 rounded-lg border border-wp-border bg-wp-surface p-6">
+        <header className="space-y-1">
+          <p data-testid="site-name" className="text-sm text-wp-text-muted">
+            {site.data?.siteName ?? platform.serverProfile().siteName ?? ''}
+          </p>
+          <h1 className="text-xl font-semibold">{t('signIn.title')}</h1>
+        </header>
+
+        <label className="block space-y-1 text-sm">
+          <span>{t('signIn.language')}</span>
+          <select
+            className={inputClass}
+            value={cultures.includes(culture as (typeof cultures)[number]) ? culture : 'en'}
+            onChange={(event) => {
+              changeLanguage(event.target.value);
+            }}
+          >
+            {cultures.map((c) => (
+              <option key={c} value={c}>
+                {t(`language.${c}`)}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        {state.reason === 'sessionRevoked' && (
+          <p role="status" className="rounded-md bg-wp-state-warning-bg p-2 text-sm text-wp-state-warning-fg">
+            {t('signIn.sessionRevoked')}
+          </p>
+        )}
+
+        {step?.status === 'changePassword' ? (
+          <ChangePasswordStep changeToken={step.changeToken} onDone={done} />
+        ) : step ? (
+          <p role="alert">{t('signIn.mfaUnavailable')}</p>
+        ) : (
+          <form
+            className="space-y-3"
+            onSubmit={(event) => {
+              void submit(event);
+            }}
+          >
+            <label className="block space-y-1 text-sm">
+              <span>{t('signIn.login')}</span>
+              <input
+                className={inputClass}
+                value={login}
+                autoComplete="username"
+                required
+                onChange={(event) => {
+                  setLogin(event.target.value);
+                }}
+              />
+            </label>
+            <div className="space-y-1 text-sm">
+              <label htmlFor="signin-password">{t('signIn.password')}</label>
+              <div className="flex gap-2">
+                <input
+                  id="signin-password"
+                  className={inputClass}
+                  type={reveal ? 'text' : 'password'}
+                  value={password}
+                  autoComplete="current-password"
+                  required
+                  onChange={(event) => {
+                    setPassword(event.target.value);
+                  }}
+                />
+                <button
+                  type="button"
+                  aria-label={t(reveal ? 'signIn.hidePassword' : 'signIn.showPassword')}
+                  className="rounded-md border border-wp-border px-2"
+                  onClick={() => {
+                    setReveal(!reveal);
+                  }}
+                >
+                  {reveal ? (
+                    <EyeOff className="h-4 w-4" aria-hidden="true" />
+                  ) : (
+                    <Eye className="h-4 w-4" aria-hidden="true" />
+                  )}
+                </button>
+              </div>
+            </div>
+            {text && (
+              <p role="alert" className="text-sm text-wp-state-alarm-fg">
+                {text.title}
+              </p>
+            )}
+            <button type="submit" className={buttonClass} disabled={busy}>
+              {t('signIn.submit')}
+            </button>
+          </form>
+        )}
+      </div>
+    </main>
+  );
 }
