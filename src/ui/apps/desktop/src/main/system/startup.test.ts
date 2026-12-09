@@ -2,6 +2,8 @@ import { EventEmitter } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { OfflineRetry } from '../connect/OfflineRetry.ts';
 import { acquireSingleInstance } from './SingleInstance.ts';
+import { memoryJsonFiles } from './files.ts';
+import { machinePolicyFile, policyAllowsDevTools, policyFiles, userDataOverride } from './policy.ts';
 
 function fakeApp(lock: boolean) {
   const emitter = new EventEmitter();
@@ -98,5 +100,28 @@ describe('offline page', () => {
     await vi.advanceTimersByTimeAsync(60_000);
     expect(attempt).toHaveBeenCalledTimes(2);
     expect(await retry.retryNow()).toBe(false);
+  });
+});
+
+describe('launch flags', () => {
+  it('DSK-U-020 --user-data-dir isolates the profile store; --profile-file comes before the machine policy', () => {
+    expect(userDataOverride(['watchpoint', '--user-data-dir=/tmp/e2e-1'])).toBe('/tmp/e2e-1');
+    expect(userDataOverride(['watchpoint', '--user-data-dir='])).toBeUndefined();
+    expect(userDataOverride(['watchpoint'])).toBeUndefined();
+    expect(policyFiles(['watchpoint', '--profile-file=/srv/p.json'], '/etc/watchpoint/desktop-profiles.json')).toEqual([
+      '/srv/p.json',
+      '/etc/watchpoint/desktop-profiles.json',
+    ]);
+    expect(machinePolicyFile('win32', 'D:\\ProgramData')).toContain('Watchpoint');
+    expect(machinePolicyFile('linux')).toBe('/etc/watchpoint/desktop-profiles.json');
+  });
+
+  it('DSK-U-020 only the machine-wide policy file can allow DevTools', () => {
+    const files = memoryJsonFiles({ '/etc/p.json': { allowDevTools: true }, '/srv/p.json': { allowDevTools: true } });
+    expect(policyAllowsDevTools(files, '/etc/p.json')).toBe(true);
+    expect(policyAllowsDevTools(memoryJsonFiles({ '/etc/p.json': { allowDevTools: 'yes' } }), '/etc/p.json')).toBe(
+      false,
+    );
+    expect(policyAllowsDevTools(memoryJsonFiles(), '/etc/p.json')).toBe(false);
   });
 });

@@ -18,7 +18,7 @@ import {
 import { Shell } from './Shell.ts';
 import { nodeJsonFiles } from './system/files.ts';
 import { clientInstanceId } from './system/InstanceId.ts';
-import { machinePolicyFile, policyAllowsDevTools, policyFiles } from './system/policy.ts';
+import { machinePolicyFile, policyAllowsDevTools, policyFiles, userDataOverride } from './system/policy.ts';
 import { acquireSingleInstance } from './system/SingleInstance.ts';
 import { mainTexts } from './texts.ts';
 import { TokenVault } from './tokens/TokenVault.ts';
@@ -31,6 +31,10 @@ import { WindowManager } from './windows/WindowManager.ts';
 
 const development = !app.isPackaged;
 const here = import.meta.dirname;
+const userDataDir = userDataOverride(process.argv);
+if (userDataDir !== undefined) {
+  app.setPath('userData', userDataDir);
+}
 const userData = app.getPath('userData');
 
 // Logs (spec DSK §7, §13): userData/logs/shell.log, 5 × 5 MB, every message redacted.
@@ -49,6 +53,9 @@ log.hooks.push((message) => ({
 }));
 const info = (message: string) => log.info(message);
 const warn = (message: string) => log.warn(message);
+
+// No background calls to Chromium's component updater: the shell talks to its nodes only.
+app.commandLine.appendSwitch('disable-component-update');
 
 protocol.registerSchemesAsPrivileged([
   { scheme: 'app', privileges: { standard: true, secure: true, supportFetchAPI: false, corsEnabled: false } },

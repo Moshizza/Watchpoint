@@ -31,3 +31,13 @@ export function policyAllowsDevTools(files: JsonFiles, machineFile: string): boo
   const parsed = devToolsPolicy.safeParse(files.read(machineFile));
   return parsed.success && parsed.data.allowDevTools === true;
 }
+
+/**
+ * `--user-data-dir=<path>`: a separate profile store, vault and logs (end-to-end tests start from an empty
+ * store, kiosk setups run one instance per screen). Only the user's own data moves; policy files do not.
+ */
+export function userDataOverride(argv: readonly string[]): string | undefined {
+  const flag = argv.find((arg) => arg.startsWith('--user-data-dir='));
+  const path = flag?.slice('--user-data-dir='.length);
+  return path ? path : undefined;
+}
