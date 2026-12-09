@@ -460,6 +460,8 @@ Script, name "Alarm actions").
 | 2610 | Warning | Rule {RuleKey} evaluation errors: {Count} in the last minute ({Sample}) |
 | 2611 | Warning | Tick budget exhausted; {Remaining} evaluations deferred |
 | 2620 | Warning | Composite window for rule {RuleKey} evicted keys |
+| 2640 | Warning | Rule {RuleId} does not compile and does not run: {Problems} |
+| 2641 | Warning | Template {TemplateKey} could not be installed: {Code} |
 | 2630 | Warning | Alarm action {Kind} for {AlarmId} failed: {Error} |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by

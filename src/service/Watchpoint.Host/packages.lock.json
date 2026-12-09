@@ -479,6 +479,23 @@
         "resolved": "10.0.14",
         "contentHash": "riMCsgbGKGonluQzaRRrx5ney0QNkEmepNTrHD3QpqU/ICZpCJsyAWNi6JESTxqYkc+9kNQ55aZaH/n3xOjSlg=="
       },
+      "watchpoint.alarms": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Events": "[1.0.0, )",
+          "Watchpoint.Expressions": "[1.0.0, )",
+          "Watchpoint.History": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Model.Documents": "[1.0.0, )",
+          "Watchpoint.Pipeline": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.State": "[1.0.0, )",
+          "Watchpoint.Storage": "[1.0.0, )"
+        }
+      },
       "watchpoint.api": {
         "type": "Project",
         "dependencies": {
@@ -561,6 +578,14 @@
           "Watchpoint.Pipeline": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
           "Watchpoint.State": "[1.0.0, )"
+        }
+      },
+      "watchpoint.expressions": {
+        "type": "Project",
+        "dependencies": {
+          "NodaTime": "[3.3.7, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )"
         }
       },
       "watchpoint.history": {

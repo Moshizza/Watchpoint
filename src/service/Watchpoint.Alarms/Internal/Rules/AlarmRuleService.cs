@@ -8,12 +8,12 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <param name="Code">The code.</param>
 /// <param name="Path">The JSON pointer.</param>
 /// <param name="Args">The arguments.</param>
-public sealed record AlarmRuleProblem(string Code, string Path, IReadOnlyDictionary<string, object?> Args);
+internal sealed record AlarmRuleProblem(string Code, string Path, IReadOnlyDictionary<string, object?> Args);
 
 /// <summary>The outcome of checking a rule without saving it.</summary>
 /// <param name="Valid">Whether it compiles without problems.</param>
 /// <param name="Problems">The problems.</param>
-public sealed record AlarmRuleValidation(bool Valid, IReadOnlyList<AlarmRuleProblem> Problems);
+internal sealed record AlarmRuleValidation(bool Valid, IReadOnlyList<AlarmRuleProblem> Problems);
 
 /// <summary>Creates, changes and deletes rules and overrides, and keeps the rule index of the engine current (spec ALM §4, §8).</summary>
 /// <param name="store">The store.</param>

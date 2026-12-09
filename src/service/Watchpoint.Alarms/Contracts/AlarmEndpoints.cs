@@ -82,7 +82,7 @@ public static class AlarmEndpoints
 
             if (h.ExpectedVersion() is { } expected && s.Get(AlarmRuleId.From(id)).TryGetValue(out var current, out _) && current.Version != expected)
             {
-                return HttpResults.Problem(Error.Conflict("common.version_conflict"));
+                return HttpResults.Problem(CommonErrors.VersionConflict(expected.ToString(CultureInfo.InvariantCulture), current.Version.ToString(CultureInfo.InvariantCulture)));
             }
 
             return HttpResults.From(await s.SaveAsync(body with { Id = AlarmRuleId.From(id) }, create: false, h.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(r, r.Version));

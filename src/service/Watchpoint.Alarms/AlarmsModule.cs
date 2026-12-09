@@ -10,6 +10,7 @@ using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Kernel.Time;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.State.Contracts;
 
@@ -18,6 +19,18 @@ namespace Watchpoint.Alarms;
 /// <summary>Registration of the alarms module (spec ALM).</summary>
 public static class AlarmsModule
 {
+    /// <summary>Stores the rules and overrides in the module schema (<c>wp_alarms</c>) instead of memory.</summary>
+    /// <param name="services">The services.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddWatchpointAlarmsStorage(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddModuleStorage<AlarmsDbContext>(AlarmsDbContext.ModuleName, p => p.Add<AlarmsPostgresDbContext>("postgres"));
+        services.RemoveAll<IAlarmRuleStore>();
+        services.AddSingleton<IAlarmRuleStore, EfAlarmRuleStore>();
+        return services;
+    }
+
     /// <summary>
     /// Adds the rule evaluation of the alarms module (T2.09): the scope and override resolvers, the registry and state sources, and the
     /// partition subscriber (order 300). The host registers an <see cref="ICalendarProbe"/> over the scheduling module; the lifecycle
