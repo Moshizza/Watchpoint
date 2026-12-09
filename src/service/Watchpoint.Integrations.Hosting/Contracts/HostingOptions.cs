@@ -21,6 +21,46 @@ public sealed record HostingOptions
     /// </summary>
     public string HostProgram { get; init; } = string.Empty;
 
+    /// <summary>Gets how long a ready host may stay without sending its status before it is killed as hung (<c>Hosts:Isolated:LivenessTimeout</c>).</summary>
+    public TimeSpan LivenessTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
+    /// <summary>Gets the interval of the hosts' status messages (10 s; sent in Welcome).</summary>
+    public TimeSpan StatusInterval { get; init; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Gets how long a host runs without connector instances before it is stopped (<c>Hosts:Isolated:IdleStopDelay</c>).</summary>
+    public TimeSpan IdleStopDelay { get; init; } = TimeSpan.FromSeconds(60);
+
+    /// <summary>Gets the delays before restarting a host that failed, in order; the last repeats (1, 2, 4, 8, 16, 32, 60 s).</summary>
+    public IReadOnlyList<TimeSpan> RestartDelays { get; init; } =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(4), TimeSpan.FromSeconds(8), TimeSpan.FromSeconds(16), TimeSpan.FromSeconds(32), TimeSpan.FromSeconds(60)];
+
+    /// <summary>Gets the failures within <see cref="CrashLoopWindow"/> that make a crash loop (<c>Hosts:CrashLoop:Count</c>).</summary>
+    public int CrashLoopCount { get; init; } = 5;
+
+    /// <summary>Gets the window of <see cref="CrashLoopCount"/> (<c>Hosts:CrashLoop:Window</c>).</summary>
+    public TimeSpan CrashLoopWindow { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Gets how long a host in a crash loop stays faulted before one more try (<c>Hosts:CrashLoop:Cooldown</c>).</summary>
+    public TimeSpan CrashLoopCooldown { get; init; } = TimeSpan.FromMinutes(10);
+
+    /// <summary>Gets how long the node waits for a host whose link dropped to resume its session before it is restarted (2 min, IHO §5.4).</summary>
+    public TimeSpan ResumeWindow { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Gets the consecutive request timeouts of one connector instance that make its host hung (3).</summary>
+    public int HungAfterTimeouts { get; init; } = 3;
+
+    /// <summary>
+    /// Gets the 32-bit host program for packages declaring <c>hostArchitecture: x86</c> (Windows only). Empty:
+    /// <c>integration-host-x86/Watchpoint.IntegrationHost.exe</c> under the node's folder.
+    /// </summary>
+    public string HostProgramX86 { get; init; } = string.Empty;
+
+    /// <summary>
+    /// Gets the cgroup v2 folder (delegated to the service) under which Linux hosts get their own cgroup. Empty: the service's own
+    /// cgroup. When it cannot be used, the managed heap limit is the fallback (event 1955).
+    /// </summary>
+    public string CgroupRoot { get; init; } = string.Empty;
+
     /// <summary>Gets the items per observation batch (500).</summary>
     public int MaxBatchItems { get; init; } = 500;
 
@@ -33,6 +73,9 @@ public static class HostingErrors
 {
     /// <summary><c>iho.host.unavailable</c>: the host is not running and could not be reached.</summary>
     public const string HostUnavailable = "iho.host.unavailable";
+
+    /// <summary><c>iho.host.crash_loop</c>: the host failed too often; it is faulted until its cooldown ends or it is restarted by hand.</summary>
+    public const string HostCrashLoop = "iho.host.crash_loop";
 
     /// <summary><c>iho.host.start_failed</c>: the host process did not start or did not open its session in time.</summary>
     public const string HostStartFailed = "iho.host.start_failed";

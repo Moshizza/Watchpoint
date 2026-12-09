@@ -214,9 +214,14 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 }
 
 /// <summary>A connector whose behaviour the test sets; by default it connects on start and stops at once.</summary>
-internal sealed class FakeConnector : IConnector, ICommandExecutor
+internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.Integrations.Hosting.Contracts.IHostedInstance
 {
     private static int _count;
+
+    public event EventHandler<Watchpoint.Integrations.Hosting.Contracts.HostFaultedEventArgs>? HostFaulted;
+
+    /// <summary>Plays the host of an isolated instance reporting that it cannot run it (crash loop).</summary>
+    public void RaiseHostFaulted(string code) => HostFaulted?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.HostFaultedEventArgs(code));
 
     public FakeConnector() => Number = Interlocked.Increment(ref _count);
 

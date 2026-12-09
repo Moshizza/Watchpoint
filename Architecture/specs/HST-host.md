@@ -317,7 +317,7 @@ Rules of the contract:
   `State`); cancelling `ct` before that stops the child (killed without grace) and throws. It throws
   `SupervisorException` (`host.process.executable_missing`) when the executable does not exist, and
   `InvalidOperationException` for a name already supervised or after shutdown began. `Name` is
-  `^[a-z0-9][a-z0-9._-]{0,63}$` (it names the pid file). `Limits` is refused (`NotSupportedException`) until T4.01.
+  `^[a-z0-9][a-z0-9._-]{0,63}$` (it names the pid file). `Limits` is refused (`NotSupportedException`): isolated integration hosts are supervised and limited by IHO itself (IHO §6.2, §6.3); SCR may use it later.
 - `StopAsync` is final (`Stopped` is terminal, the handle leaves `Processes`); it never hangs: graceful signal,
   kill after `StopGracePeriod`, and a process that survives the kill is given up after 5 s (event 1157).
   Cancelling `ct` skips the rest of the grace period (immediate kill) instead of abandoning the child.

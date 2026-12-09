@@ -85,6 +85,22 @@ public sealed class HostResolutionTests
         router.Create(Connection(HostMode.Remote)).Error.Code.Value.ShouldBe(IntegrationErrors.HostUnavailable);
     }
 
+    [Fact]
+    public async Task IHO_U_021_Host_crash_loop_faults_the_connection_until_its_instance_is_back()
+    {
+        await using var h = new ConnectionHarness();
+        var id = await h.StartedAsync();
+        var connector = h.Host.Created.Single();
+
+        connector.RaiseHostFaulted("irt.host.crash_loop");
+        (await h.WaitForAsync(id, ConnectionState.Faulted)).Reason!.Key.ShouldBe("irt.host.crash_loop");
+
+        // The instance stays: once its host is back it initializes itself again and reports Connected.
+        connector.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
+        await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
+        h.Host.Created.Count.ShouldBe(1);
+    }
+
     private static Connection Connection(HostMode mode) =>
         ConnectionRuntimeTests.TestConnection(ConnectionId.New(), LocationId.New()) with { HostMode = mode };
 }

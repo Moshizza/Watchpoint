@@ -284,7 +284,8 @@ Secrets are **never** in parameter schemas; they are declared separately (§5.3)
 |---|---|
 | `isolation` | `inProcessAllowed`, `isolatedRecommended`, `isolatedRequired`; must be `isolatedRequired` if `nativeCode` is true |
 | `permissions` | Optional; subset of `inboundTcp`, `inboundUdp`, no repeats. What the connectors of the package may ask the runtime for (IRT §8): TCP/UDP listeners. A package that declares none is granted none |
-| `connectors[].limits` | `devicesPerConnection`, `commandsPerSecond` (integers ≥ 1), `maxConcurrency` (1–256: size of the connector's request gate unless the connection settings set one), `silenceTimeout` (ISO 8601 duration > 0: how long a connected connector may stay silent before the warning, replacing `Connections:SilenceTimeout`) |
+| `connectors[].limits` | `devicesPerConnection`, `commandsPerSecond` (integers ≥ 1), `maxConcurrency` (1–256: size of the connector's request gate unless the connection settings set one), `silenceTimeout` (ISO 8601 duration > 0: how long a connected connector may stay silent before the warning, replacing `Connections:SilenceTimeout`), `memoryLimitMb` (64–65536, default 1024) and `cpuWeight` (`low`, `normal`: default) of the isolated host running it (IHO §6.3) |
+| `hostArchitecture` | `any` (default) or `x86`: the connector needs the 32-bit host build (Windows only; IHO §6.2) |
 | `platforms` | Subset of `win-x64`, `win-x86`, `linux-x64`, `linux-arm64` |
 | `licence.class` | `included` (no licence needed), `standard`, `advanced` |
 | `connectors[].class` | `"<AssemblyName>::<FullTypeName>"`; assembly must be listed in `files` under `lib/` |
