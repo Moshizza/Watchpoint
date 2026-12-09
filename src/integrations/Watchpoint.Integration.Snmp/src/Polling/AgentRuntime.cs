@@ -32,6 +32,7 @@ internal sealed class AgentRuntime(SnmpAgent agent, int position, IReadOnlyList<
     public const int MissingPollsBeforeRemoval = 2;
 
     private int _running;
+    private TaskCompletionSource? _done;
 
     public SnmpAgent Agent { get; } = agent;
 
@@ -77,9 +78,26 @@ internal sealed class AgentRuntime(SnmpAgent agent, int position, IReadOnlyList<
 
     public IReadOnlyList<string> LastProblems { get; set; } = [];
 
-    public bool TryEnter() => Interlocked.CompareExchange(ref _running, 1, 0) == 0;
+    /// <summary>Gets the poll running now, completed when it ends (a refresh waits for it instead of starting another).</summary>
+    public Task Running => Volatile.Read(ref _done)?.Task ?? Task.CompletedTask;
 
-    public void Exit() => Volatile.Write(ref _running, 0);
+    public bool TryEnter()
+    {
+        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
+        {
+            return false;
+        }
+
+        Volatile.Write(ref _done, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        return true;
+    }
+
+    public void Exit()
+    {
+        var done = Interlocked.Exchange(ref _done, null);
+        Volatile.Write(ref _running, 0);
+        done?.TrySetResult();
+    }
 
     /// <summary>
     /// Applies an observation to the inventory: new or changed devices are taken at once, devices missing from

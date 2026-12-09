@@ -526,6 +526,13 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
 
         if (!runtime.TryEnter())
         {
+            if (priority != CommandPriority.Background)
+            {
+                // A refresh or command read: the running poll is as fresh as a new one, so wait for its result.
+                await runtime.Running.WaitAsync(ct).ConfigureAwait(false);
+                return;
+            }
+
             var skipped = Interlocked.Increment(ref _skipped);
             SnmpLog.PollSkipped(Logger, runtime.Agent.Id);
             Context.Metrics.SetGauge("polls_skipped", skipped);
