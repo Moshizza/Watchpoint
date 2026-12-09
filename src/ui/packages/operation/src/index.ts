@@ -1,0 +1,8 @@
+/** Name of this package (workspace smoke test UIC-U-003). */
+export const packageName = '@watchpoint/operation';
+
+export * from './app/OperationApp.tsx';
+export * from './app/context.tsx';
+export * from './app/extensions.ts';
+export * from './app/routes.tsx';
+export * from './platform.ts';

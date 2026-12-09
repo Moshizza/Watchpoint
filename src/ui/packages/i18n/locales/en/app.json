@@ -397,5 +397,171 @@
         }
       }
     }
+  },
+  "signIn": {
+    "title": "Sign in",
+    "login": "Login",
+    "password": "Password",
+    "showPassword": "Show password",
+    "hidePassword": "Hide password",
+    "submit": "Sign in",
+    "language": "Language",
+    "sessionRevoked": "Your session was closed. Please sign in again.",
+    "mfaUnavailable": "Two-step verification is not available in this version of the application.",
+    "maintenance": {
+      "title": "Maintenance in progress",
+      "initiator": "Started by {startedBy}",
+      "reason": "Reason: {reason}",
+      "expectedEnd": "Expected end: {expectedEnd}"
+    }
+  },
+  "changePassword": {
+    "title": "Choose a new password",
+    "newPassword": "New password",
+    "confirm": "Confirm new password",
+    "mismatch": "The passwords do not match.",
+    "submit": "Change password"
+  },
+  "lock": {
+    "title": "Session locked",
+    "body": "Enter the password of {login} to continue.",
+    "unlock": "Unlock"
+  },
+  "language": {
+    "en": "English",
+    "fr": "Français",
+    "ar": "العربية"
+  },
+  "shell": {
+    "product": "Watchpoint",
+    "back": "Back",
+    "forward": "Forward",
+    "tabs": "Tabs",
+    "closeTab": "Close tab",
+    "newTab": "New tab",
+    "navigator": "Navigator",
+    "context": "Selection details",
+    "live": {
+      "connected": "Live connection OK",
+      "connecting": "Connecting…",
+      "reconnecting": "Reconnecting…",
+      "disconnected": "Disconnected"
+    },
+    "noSelection": "Select a device to see its summary"
+  },
+  "search": {
+    "label": "Global search",
+    "placeholder": "Search devices and locations (Ctrl+K)",
+    "devices": "Device",
+    "locations": "Location",
+    "empty": "No results"
+  },
+  "userMenu": {
+    "label": "User menu",
+    "language": "Language",
+    "theme": "Theme",
+    "themes": {
+      "dark": "Dark",
+      "light": "Light",
+      "high-contrast": "High contrast"
+    },
+    "timeDisplay": "Time display",
+    "timeUser": "My time zone",
+    "timeSite": "Site time zone",
+    "about": "{product} version {version}",
+    "signOut": "Sign out"
+  },
+  "navigator": {
+    "tabs": "Navigator views",
+    "locations": "Locations",
+    "servers": "Servers",
+    "favourites": "Favourites",
+    "connection": "Connection",
+    "noFavourites": "No favourites yet"
+  },
+  "deviceList": {
+    "title": "Devices",
+    "favourite": "Favourite",
+    "addFavourite": "Add {name} to favourites",
+    "removeFavourite": "Remove {name} from favourites",
+    "state": "State",
+    "name": "Name",
+    "type": "Type",
+    "location": "Location",
+    "server": "Server",
+    "primaryValue": "Value",
+    "lastChange": "Last change",
+    "filters": {
+      "text": "Text",
+      "category": "Category",
+      "type": "Type",
+      "tag": "Tag",
+      "state": "State",
+      "states": {
+        "alarm": "Alarm",
+        "fault": "Fault",
+        "warning": "Warning",
+        "offline": "Offline"
+      },
+      "maintenance": "In maintenance",
+      "disabled": "Disabled"
+    }
+  },
+  "notFound": {
+    "title": "Page not found",
+    "back": "Back to the explorer"
+  },
+  "device": {
+    "summary": "Device summary",
+    "open": "Open device",
+    "notFound": "Device not found",
+    "loading": "Loading…",
+    "noState": "No state received yet",
+    "cause": "Cause: {cause}",
+    "breadcrumb": "Location",
+    "server": "Server",
+    "flags": {
+      "title": "Flags",
+      "maintenance": "Maintenance",
+      "disabled": "Disabled",
+      "orphaned": "Orphaned",
+      "serverUnavailable": "Server unavailable"
+    },
+    "tabs": {
+      "title": "Device sections",
+      "overview": "Overview",
+      "children": "Children",
+      "links": "Links",
+      "attributes": "Attributes"
+    },
+    "quality": {
+      "uncertain": "Uncertain",
+      "bad": "Bad quality"
+    },
+    "health": {
+      "title": "Health",
+      "connectivity": "Connectivity",
+      "faults": "Faults",
+      "noFaults": "No faults",
+      "lastContact": "Last contact"
+    },
+    "events": {
+      "title": "Last events",
+      "none": "No events"
+    },
+    "attributes": {
+      "attributes": "Attributes",
+      "customFields": "Custom fields",
+      "none": "None"
+    },
+    "links": {
+      "none": "No linked devices"
+    }
+  },
+  "tabs": {
+    "explorer": "Explorer",
+    "device": "Device",
+    "location": "Location",
+    "server": "Server"
   }
 }
