@@ -446,7 +446,8 @@
       "connecting": "Connexion…",
       "reconnecting": "Reconnexion…",
       "disconnected": "Déconnecté"
-    }
+    },
+    "noSelection": "Sélectionnez un équipement pour voir son résumé"
   },
   "search": {
     "label": "Recherche globale",
@@ -505,5 +506,62 @@
       "maintenance": "En maintenance",
       "disabled": "Désactivé"
     }
+  },
+  "notFound": {
+    "title": "Page introuvable",
+    "back": "Retour à l'explorateur"
+  },
+  "device": {
+    "summary": "Résumé de l'équipement",
+    "open": "Ouvrir l'équipement",
+    "notFound": "Équipement introuvable",
+    "loading": "Chargement…",
+    "noState": "Aucun état reçu pour le moment",
+    "cause": "Cause : {cause}",
+    "breadcrumb": "Emplacement",
+    "server": "Serveur",
+    "flags": {
+      "title": "Indicateurs",
+      "maintenance": "Maintenance",
+      "disabled": "Désactivé",
+      "orphaned": "Orphelin",
+      "serverUnavailable": "Serveur indisponible"
+    },
+    "tabs": {
+      "title": "Sections de l'équipement",
+      "overview": "Aperçu",
+      "children": "Enfants",
+      "links": "Liens",
+      "attributes": "Attributs"
+    },
+    "quality": {
+      "uncertain": "Incertain",
+      "bad": "Mauvaise qualité"
+    },
+    "health": {
+      "title": "Santé",
+      "connectivity": "Connectivité",
+      "faults": "Défauts",
+      "noFaults": "Aucun défaut",
+      "lastContact": "Dernier contact"
+    },
+    "events": {
+      "title": "Derniers événements",
+      "none": "Aucun événement"
+    },
+    "attributes": {
+      "attributes": "Attributs",
+      "customFields": "Champs personnalisés",
+      "none": "Aucun"
+    },
+    "links": {
+      "none": "Aucun équipement lié"
+    }
+  },
+  "tabs": {
+    "explorer": "Explorateur",
+    "device": "Équipement",
+    "location": "Lieu",
+    "server": "Serveur"
   }
 }

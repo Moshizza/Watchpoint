@@ -446,7 +446,8 @@
       "connecting": "جارٍ الاتصال…",
       "reconnecting": "جارٍ إعادة الاتصال…",
       "disconnected": "غير متصل"
-    }
+    },
+    "noSelection": "اختر جهازاً لعرض ملخصه"
   },
   "search": {
     "label": "بحث عام",
@@ -505,5 +506,62 @@
       "maintenance": "قيد الصيانة",
       "disabled": "معطل"
     }
+  },
+  "notFound": {
+    "title": "الصفحة غير موجودة",
+    "back": "العودة إلى المستكشف"
+  },
+  "device": {
+    "summary": "ملخص الجهاز",
+    "open": "فتح الجهاز",
+    "notFound": "الجهاز غير موجود",
+    "loading": "جارٍ التحميل…",
+    "noState": "لم تصل أي حالة بعد",
+    "cause": "السبب: {cause}",
+    "breadcrumb": "الموقع",
+    "server": "الخادم",
+    "flags": {
+      "title": "المؤشرات",
+      "maintenance": "صيانة",
+      "disabled": "معطل",
+      "orphaned": "يتيم",
+      "serverUnavailable": "الخادم غير متاح"
+    },
+    "tabs": {
+      "title": "أقسام الجهاز",
+      "overview": "نظرة عامة",
+      "children": "الأبناء",
+      "links": "الروابط",
+      "attributes": "الخصائص"
+    },
+    "quality": {
+      "uncertain": "غير مؤكد",
+      "bad": "جودة سيئة"
+    },
+    "health": {
+      "title": "الحالة الصحية",
+      "connectivity": "الاتصال",
+      "faults": "الأعطال",
+      "noFaults": "لا أعطال",
+      "lastContact": "آخر اتصال"
+    },
+    "events": {
+      "title": "آخر الأحداث",
+      "none": "لا أحداث"
+    },
+    "attributes": {
+      "attributes": "الخصائص",
+      "customFields": "الحقول المخصصة",
+      "none": "لا شيء"
+    },
+    "links": {
+      "none": "لا أجهزة مرتبطة"
+    }
+  },
+  "tabs": {
+    "explorer": "المستكشف",
+    "device": "جهاز",
+    "location": "موقع",
+    "server": "خادم"
   }
 }

@@ -7,6 +7,8 @@ import { useOperation } from '../app/context.tsx';
 import { SessionGuard } from '../auth/SessionGuard.tsx';
 import { usePreferences } from '../shared/preferences.ts';
 import { useSiteInfo } from '../shared/queries.ts';
+import { DeviceSummaryCard } from '../device/DeviceSummaryCard.tsx';
+import { SelectionProvider, useSelection } from './selection.tsx';
 import { FavouritesProvider } from '../explorer/favourites.tsx';
 import { Navigator } from '../explorer/Navigator.tsx';
 import { GlobalSearch } from './GlobalSearch.tsx';
@@ -43,15 +45,28 @@ function Banner() {
   );
 }
 
-function Frame() {
+function ContextPanel() {
   const t = useT('app');
+  const { deviceId } = useSelection();
+  return (
+    <div aria-label={t('shell.context')} className="flex-1">
+      {deviceId === undefined ? (
+        <p className="p-3 text-sm text-wp-text-muted">{t('shell.noSelection')}</p>
+      ) : (
+        <DeviceSummaryCard id={deviceId} />
+      )}
+    </div>
+  );
+}
+
+function Frame() {
   const { extensions } = useOperation();
   const bottom = extensions.find((extension) => extension.bottomPanel !== undefined)?.bottomPanel;
   return (
     <AppShell
       header={<Header />}
       navigator={<Navigator />}
-      contextPanel={<div aria-label={t('shell.context')} className="p-2" />}
+      contextPanel={<ContextPanel />}
       {...(bottom === undefined ? {} : { bottomPanel: bottom })}
     >
       <Banner />
@@ -76,9 +91,11 @@ export function ShellLayout() {
   return (
     <SessionGuard>
       <FavouritesProvider>
-        <TabsProvider initialPath={start} onPath={onPath}>
-          <Frame />
-        </TabsProvider>
+        <SelectionProvider>
+          <TabsProvider initialPath={start} onPath={onPath}>
+            <Frame />
+          </TabsProvider>
+        </SelectionProvider>
       </FavouritesProvider>
     </SessionGuard>
   );

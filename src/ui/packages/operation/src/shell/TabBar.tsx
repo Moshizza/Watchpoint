@@ -1,6 +1,30 @@
-import { useT } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
+import { displayName } from '@watchpoint/model';
 import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react';
+import { deviceTitle } from '../shared/names.ts';
+import { useDevice, useLocations } from '../shared/queries.ts';
 import { useTabs } from './tabs.tsx';
+
+/** Human title of a tab: the device or location name, else the section. */
+function TabTitle(props: { path: string }) {
+  const t = useT('app');
+  const { culture } = useCulture();
+  const device = /^\/devices\/([^/?]+)/.exec(props.path)?.[1];
+  const location = /^\/explore\/locations\/([^/?]+)/.exec(props.path)?.[1];
+  const deviceQuery = useDevice(device ?? '');
+  const locations = useLocations();
+  if (device !== undefined) {
+    return <>{deviceQuery.data === undefined ? t('tabs.device') : deviceTitle(deviceQuery.data, culture)}</>;
+  }
+  if (location !== undefined) {
+    const found = locations.data?.items.find((l) => l.id === location);
+    return <>{found === undefined ? t('tabs.location') : displayName(found, culture)}</>;
+  }
+  if (props.path.startsWith('/explore/servers/')) {
+    return <>{t('tabs.server')}</>;
+  }
+  return <>{props.path.startsWith('/explore') ? t('tabs.explorer') : props.path}</>;
+}
 
 const iconButton =
   'rounded p-1 text-wp-text hover:bg-wp-surface-raised disabled:opacity-40 focus:outline-none focus:ring-2 focus:ring-wp-accent';
@@ -9,7 +33,6 @@ const iconButton =
 export function TabBar() {
   const t = useT('app');
   const { tabs, activeId, activate, close, back, forward, canGoBack, canGoForward, openInNewTab } = useTabs();
-  const title = (path: string) => path.replace(/^\//, '') || '/';
   return (
     <div className="mb-2 flex items-center gap-1 border-b border-wp-border pb-1">
       <button type="button" className={iconButton} aria-label={t('shell.back')} disabled={!canGoBack} onClick={back}>
@@ -41,7 +64,7 @@ export function TabBar() {
                   activate(tab.id);
                 }}
               >
-                {title(tab.entries[tab.index] ?? '')}
+                <TabTitle path={tab.entries[tab.index] ?? ''} />
               </button>
               {tabs.length > 1 && (
                 <button

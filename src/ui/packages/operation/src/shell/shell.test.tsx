@@ -44,17 +44,17 @@ describe('shell', () => {
     const user = userEvent.setup();
     await renderOperation({ signedIn: true, routes: locations, initialEntries: ['/explore'] });
     await screen.findByRole('tablist');
-    expect(tabNames()).toEqual(['explore']);
+    expect(tabNames()).toEqual(['Explorer']);
 
     await user.click(screen.getByRole('button', { name: 'New tab' }));
-    expect(tabNames()).toEqual(['explore', 'explore']);
+    expect(tabNames()).toEqual(['Explorer', 'Explorer']);
 
     // History is per tab: go somewhere in tab 2, then switch to tab 1, which is unaffected.
     await user.click(screen.getByRole('combobox', { name: 'Global search' }));
     await user.type(screen.getByRole('combobox', { name: 'Global search' }), 'Ware');
     await user.click(await screen.findByRole('option', { name: /Warehouse/ }));
     await waitFor(() => {
-      expect(tabNames()).toEqual(['explore', 'explore/locations/loc-1']);
+      expect(tabNames()).toEqual(['Explorer', 'Warehouse']);
     });
     expect((screen.getByRole('button', { name: 'Back' }) as HTMLButtonElement).disabled).toBe(false);
 
@@ -64,16 +64,16 @@ describe('shell', () => {
 
     await user.click(screen.getByRole('button', { name: 'Back' }));
     await waitFor(() => {
-      expect(tabNames()).toEqual(['explore', 'explore']);
+      expect(tabNames()).toEqual(['Explorer', 'Explorer']);
     });
     expect((screen.getByRole('button', { name: 'Forward' }) as HTMLButtonElement).disabled).toBe(false);
     await user.click(screen.getByRole('button', { name: 'Forward' }));
     await waitFor(() => {
-      expect(tabNames()).toEqual(['explore', 'explore/locations/loc-1']);
+      expect(tabNames()).toEqual(['Explorer', 'Warehouse']);
     });
 
     await user.click(screen.getAllByRole('button', { name: 'Close tab' })[1] as HTMLElement);
-    expect(tabNames()).toEqual(['explore']);
+    expect(tabNames()).toEqual(['Explorer']);
   });
 
   it('UIO-U-009 Ctrl-click and middle-click open a new tab', async () => {
@@ -86,7 +86,7 @@ describe('shell', () => {
     const link = await screen.findByRole('link', { name: 'open device' });
     await user.click(link);
     await waitFor(() => {
-      expect(tabNames()).toEqual(['devices/d1']);
+      expect(tabNames()).toEqual(['Device']);
     });
     await user.click(screen.getByRole('button', { name: 'Back' }));
     const again = await screen.findByRole('link', { name: 'open device' });
@@ -94,7 +94,7 @@ describe('shell', () => {
     await user.click(again);
     await user.keyboard('{/Control}');
     await waitFor(() => {
-      expect(tabNames()).toEqual(['ext', 'devices/d1']);
+      expect(tabNames()).toEqual(['/ext', 'Device']);
     });
     await user.click(screen.getAllByRole('tab')[0] as HTMLElement);
     fireEvent(
@@ -150,7 +150,7 @@ describe('shell', () => {
     ).toBe(true);
     await user.keyboard('{ArrowDown}{Enter}');
     await waitFor(() => {
-      expect(tabNames()).toEqual(['explore/locations/loc-1']);
+      expect(tabNames()).toEqual(['Warehouse']);
     });
   });
 

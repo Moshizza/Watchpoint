@@ -36,12 +36,25 @@ export function deviceTitle(
   );
 }
 
+/** Text from the `types` bundle by key, or `fallback` when the bundle has no translation. */
+export function useTypesText(): (key: string, fallback: string) => string {
+  const t = useT('types');
+  return (key, fallback) => {
+    const text = t(key);
+    return text === key || text.startsWith('⟦') ? fallback : text;
+  };
+}
+
 /** Translates a device type id through the `types` bundle (`types.<id>.name`), else shows the id. */
 export function useTypeName(): (typeId: string) => string {
-  const t = useT('types');
-  return (typeId) => {
-    const key = `types.${typeId}.name`;
-    const text = t(key);
-    return text === key || text.startsWith('⟦') ? typeId : text;
-  };
+  const text = useTypesText();
+  return (typeId) => text(`types.${typeId}.name`, typeId);
+}
+
+/** Splits a state property path `<capabilityId>.<propertyId>` (capability ids contain dots). */
+export function splitPropertyPath(path: string): { capabilityId: string; propertyId: string } {
+  const at = path.lastIndexOf('.');
+  return at < 0
+    ? { capabilityId: '', propertyId: path }
+    : { capabilityId: path.slice(0, at), propertyId: path.slice(at + 1) };
 }

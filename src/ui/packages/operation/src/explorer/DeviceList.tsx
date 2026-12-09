@@ -11,6 +11,7 @@ import { deviceTitle, useTypeName, type DeviceRow } from '../shared/names.ts';
 import { useDeviceList, useLocations, useServers, type DeviceListQuery } from '../shared/queries.ts';
 import { toBadgeState } from '../shared/states.ts';
 import { TabLink } from '../shell/TabLink.tsx';
+import { useSelection } from '../shell/selection.tsx';
 import { useTabs } from '../shell/tabs.tsx';
 import { useFavourites } from './favourites.tsx';
 
@@ -63,11 +64,12 @@ function LastChangeCell(props: { id: string }) {
 }
 
 /** The device list of the selected scope (spec UIO §5.2). */
-export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 'server'> }) {
+export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 'server' | 'parent'> }) {
   const t = useT('app');
   const { culture } = useCulture();
   const typeName = useTypeName();
   const { navigate } = useTabs();
+  const { select } = useSelection();
   const favourites = useFavourites();
   const locations = useLocations();
   const servers = useServers();
@@ -312,6 +314,12 @@ export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 's
             void list.fetchNextPage();
           }}
           onSortingChange={onSorting}
+          onRowSelectionChange={(selected) => {
+            const last = selected.at(-1);
+            if (last !== undefined) {
+              select(last.id);
+            }
+          }}
           getRowId={(device) => device.id}
         />
       </div>

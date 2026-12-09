@@ -1,7 +1,7 @@
 import { useInfiniteQuery } from '@tanstack/react-query';
 import type { ApiClient } from '@watchpoint/api-client';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
-import type { Location, LocalizedName } from '@watchpoint/model';
+import type { Location, LocalizedName, WpValue } from '@watchpoint/model';
 import type { DeviceRow } from './names.ts';
 
 export interface SiteInfo {
@@ -101,4 +101,40 @@ export function useDeviceList(query: DeviceListQuery, pageSize = 100) {
       fetchDevices(api, query, { limit: String(pageSize), ...(pageParam ? { cursor: pageParam } : {}) }),
     getNextPageParam: (last) => last.nextCursor ?? undefined,
   });
+}
+
+/** Full device record from `GET /devices/{id}` (404 → registry.device.not_found). */
+export interface DeviceDetail extends DeviceRow {
+  tags: string[];
+  attributes: Record<string, WpValue>;
+  customFields: Record<string, WpValue>;
+}
+
+export function useDevice(id: string) {
+  return useApiQuery<DeviceDetail>('/api/v1/devices/{id}', { path: { id } }, { retry: false, enabled: id !== '' });
+}
+
+export interface LastEvent {
+  time: string;
+  severity: string;
+}
+
+/** REST state of a device; the live stream carries everything but `lastEvents`. */
+export function useDeviceRestState(id: string) {
+  return useApiQuery<{ lastEvents?: Record<string, LastEvent> }>(
+    '/api/v1/devices/{id}/state',
+    { path: { id } },
+    { retry: false },
+  );
+}
+
+export interface DeviceLink {
+  id: string;
+  kind: string;
+  fromId: string;
+  toId: string;
+}
+
+export function useDeviceLinks(id: string) {
+  return useApiQuery<Page<DeviceLink>>('/api/v1/devices/{id}/links', { path: { id } }, { retry: false });
 }

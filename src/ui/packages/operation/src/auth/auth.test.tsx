@@ -30,6 +30,10 @@ describe('sign-in', () => {
       expect(screen.queryByLabelText('Login')).toBeNull();
     });
     expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/auth/sign-in')).toBe(true);
+    // The last route was opened: the device page asked for that device.
+    await waitFor(() => {
+      expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/devices/abc')).toBe(true);
+    });
   });
 
   it('UIO-U-001 without a last route sign-in goes to the explorer', async () => {

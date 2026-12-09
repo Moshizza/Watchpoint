@@ -127,6 +127,6 @@ describe('navigator', () => {
       expect(devicesRequests(h).some((q) => q.get('location') === 'loc-a')).toBe(true);
     });
     expect(await screen.findByText('Door one')).not.toBeNull();
-    expect(screen.getAllByRole('tab')[0]?.textContent).toBe('explore/locations/loc-a');
+    expect(screen.getAllByRole('tab')[0]?.textContent).toBe('Campus');
   });
 });
