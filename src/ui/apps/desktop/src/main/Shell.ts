@@ -1,5 +1,5 @@
 import { failover, selectReachable, type Probe, type Reachable } from './connect/Failover.ts';
-import { OfflineRetry, type OfflineState, type Timers } from './connect/OfflineRetry.ts';
+import { OfflineRetry, type Timers } from './connect/OfflineRetry.ts';
 import {
   desktopAppUrl,
   isAllowedNodeUrl,
@@ -11,6 +11,7 @@ import {
 import { localOrigin } from './security/Hardening.ts';
 import { formatFingerprint } from './trust/certificates.ts';
 import type { PinMismatch } from './trust/TrustManager.ts';
+import type { OfflineView, ProbeOutcome, ProfileView } from '../shared/shell.ts';
 import { ProbeError, type ProbeResult } from './trust/TrustProbe.ts';
 import { TrustPrompts, type TrustPageModel } from './trust/TrustPrompts.ts';
 
@@ -52,23 +53,6 @@ export interface ShellOptions {
   /** `WATCHPOINT_DEV_URL`: development only, used as the start profile. */
   developmentUrl?: string | undefined;
   log?: (message: string) => void;
-}
-
-export type ProbeOutcome =
-  | { kind: 'connected'; profileId: string }
-  | { kind: 'trust' }
-  | { kind: 'error'; code: 'invalidUrl' | ProbeError['code'] };
-
-/** A profile as the profiles page lists it (no CA material). */
-export interface ProfileView {
-  id: string;
-  name: string;
-  urls: string[];
-  trustMode: SiteProfile['trustMode'];
-  formattedFingerprint: string | undefined;
-  readOnly: boolean;
-  active: boolean;
-  lastUsedAt: string | undefined;
 }
 
 /**
@@ -234,6 +218,13 @@ export class Shell {
     return { kind: 'trust' };
   }
 
+  /** Menu: the profiles or about page; the node connection is dropped until the user connects again. */
+  async showPage(page: 'profiles' | 'about'): Promise<void> {
+    this.connecting++;
+    this.stopRetry();
+    await this.showLocal(page);
+  }
+
   trustModel(): TrustPageModel | undefined {
     return this.trust;
   }
@@ -268,7 +259,7 @@ export class Shell {
     }
   }
 
-  offlineState(): { profileName: string | undefined; retry: OfflineState | undefined } {
+  offlineState(): OfflineView {
     return { profileName: this.activeProfile()?.name, retry: this.retry?.state };
   }
 

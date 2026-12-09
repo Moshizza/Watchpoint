@@ -41,6 +41,7 @@ export const channels = {
   trustReject: 'wp:trust.reject',
   offlineRetry: 'wp:offline.retry',
   offlineState: 'wp:offline.state',
+  about: 'wp:about',
 } as const;
 
 export type Channel = (typeof channels)[keyof typeof channels];

@@ -21,6 +21,7 @@ export interface BridgeServices {
     rejectTrust(promptId: string): void;
     offlineState(): unknown;
     retryNow(): Promise<void>;
+    about(): unknown;
   };
 }
 
@@ -64,6 +65,7 @@ export function createBridgeRoutes(
     }),
     [channels.offlineState]: route('local', z.tuple([]), () => services.local.offlineState()),
     [channels.offlineRetry]: route('local', z.tuple([]), () => services.local.retryNow()),
+    [channels.about]: route('local', z.tuple([]), () => services.local.about()),
   };
   return routes as unknown as Partial<Record<(typeof channels)[keyof typeof channels], Route>>;
 }

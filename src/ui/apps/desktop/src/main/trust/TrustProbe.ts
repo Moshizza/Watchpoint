@@ -57,7 +57,7 @@ export async function probeSite(
       callback(verifyResult.reject);
       return;
     }
-    presented ??= { chain: chainOf(request.certificate), chromiumTrusted: request.verificationResult === 'net::OK' };
+    presented ??= { chain: chainOf(request.certificate), chromiumTrusted: request.errorCode === 0 };
     callback(verifyResult.accept);
   });
 

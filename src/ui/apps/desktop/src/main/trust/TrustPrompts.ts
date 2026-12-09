@@ -1,4 +1,7 @@
+import type { TrustPageModel } from '../../shared/shell.ts';
 import type { NewSiteProfile, SiteProfile } from '../profiles/profile.ts';
+
+export type { TrustPageModel };
 
 export interface PendingTrust {
   id: string;
@@ -8,11 +11,6 @@ export interface PendingTrust {
   formattedFingerprint: string;
   caCertificatePem: string;
 }
-
-/** What the trust page shows: a first-time prompt (accept or reject) or a blocking "fingerprint changed" page. */
-export type TrustPageModel =
-  | { kind: 'prompt'; promptId: string; siteName: string | undefined; url: string; formattedFingerprint: string }
-  | { kind: 'changed'; profileName: string; expected: string; presented: string | undefined };
 
 /**
  * Pending trust decisions (spec DSK §4.3). Only an explicit acceptance of a pending first-time prompt

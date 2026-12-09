@@ -27,7 +27,7 @@ function fakeSession(chain: string[], chromium: string, routes: Record<string, u
           hostname,
           certificate: { data: first ?? '', issuerCert: certificate },
           verificationResult: chromium,
-          errorCode: 0,
+          errorCode: chromium === 'net::OK' ? 0 : -202,
         },
         (n) => decisions.push(n),
       );

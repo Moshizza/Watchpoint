@@ -6,6 +6,11 @@
   "license": "UNLICENSED",
   "type": "module",
   "main": "./out/main/main.js",
+  "scripts": {
+    "dev": "electron-vite dev",
+    "build": "electron-vite build",
+    "package:dir": "electron-vite build && electron-builder --dir --config electron-builder.yml"
+  },
   "dependencies": {
     "electron-log": "5.4.4",
     "zod": "4.6.7"
