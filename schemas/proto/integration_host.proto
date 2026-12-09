@@ -243,6 +243,9 @@ message Fault {
   // Exception type and message (masked in the host).
   string detail = 2;
   FailureCategory failure = 3;
+  // iho.connector.fault: the type name of the connector's exception (e.g. InvalidOperationException), so the node names it
+  // in the connection's fault reason as for an in-process connector (T4.01c).
+  string exception_type = 4;
 }
 
 message InitializeReply {

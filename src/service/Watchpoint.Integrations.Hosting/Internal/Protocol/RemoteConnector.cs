@@ -523,9 +523,18 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
         if (reply.BodyCase == Reply.BodyOneofCase.Fault)
         {
             ct.ThrowIfCancellationRequested();
-            throw reply.Fault.Code == "iho.request.cancelled"
-                ? new OperationCanceledException(reply.Fault.Detail)
-                : new HostLinkException(reply.Fault.Code, reply.Fault.Failure.ToModel() ?? FailureCategory.InternalError, reply.Fault.Detail);
+            if (reply.Fault.Code == "iho.request.cancelled")
+            {
+                throw new OperationCanceledException(reply.Fault.Detail);
+            }
+
+            var fault = new HostLinkException(reply.Fault.Code, reply.Fault.Failure.ToModel() ?? FailureCategory.InternalError, reply.Fault.Detail);
+            if (reply.Fault.ExceptionType.Length > 0)
+            {
+                fault.Data[HostingErrors.ConnectorExceptionTypeKey] = reply.Fault.ExceptionType;
+            }
+
+            throw fault;
         }
 
         return reply;

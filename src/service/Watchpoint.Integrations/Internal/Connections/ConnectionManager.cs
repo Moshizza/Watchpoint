@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Packages;
@@ -490,7 +491,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         catch (Exception ex)
         {
             IntegrationLog.ConnectorFaulted(_logger, id.Value, "test: " + ex.GetType().FullName + ": " + ex.Message);
-            return ConnectionTestResult.Failed(FailureCategory.InternalError, ConnectorMessage.Of("connectorError", ("exception", ex.GetType().Name)));
+            return ConnectionTestResult.Failed(FailureCategory.InternalError, ConnectorMessage.Of("connectorError", ("exception", HostingErrors.ExceptionTypeOf(ex))));
         }
         finally
         {

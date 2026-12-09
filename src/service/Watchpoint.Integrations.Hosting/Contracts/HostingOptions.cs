@@ -98,6 +98,21 @@ public static class HostingErrors
     /// <summary><c>iho.secret.undeclared</c>: a connector asked for a secret field its connection does not declare.</summary>
     public const string SecretUndeclared = "iho.secret.undeclared";
 
+    /// <summary>
+    /// The <see cref="Exception.Data"/> key under which an exception thrown for a connector fault in an isolated host carries the
+    /// type name of the connector's own exception (e.g. <c>InvalidOperationException</c>).
+    /// </summary>
+    public const string ConnectorExceptionTypeKey = "watchpoint.connectorExceptionType";
+
+    /// <summary>The type name to show for a connector exception: the connector's own type when it ran in an isolated host.</summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns>The type name.</returns>
+    public static string ExceptionTypeOf(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return exception.Data[ConnectorExceptionTypeKey] as string ?? exception.GetType().Name;
+    }
+
     /// <summary>The host is disabled by an administrator.</summary>
     public const string HostDisabled = "iho.host.disabled";
 

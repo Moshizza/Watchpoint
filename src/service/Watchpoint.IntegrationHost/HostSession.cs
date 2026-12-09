@@ -430,6 +430,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         {
             var detail = _instances.TryGetValue(request.InstanceId, out var faulted) ? faulted.Mask(ex) : ex.GetType().FullName + ": " + ex.Message;
             reply = Faults.Of(Faults.ConnectorFault, detail, Integration.Abstractions.Model.FailureCategory.InternalError);
+            reply.Fault.ExceptionType = ex.GetType().Name;
         }
         finally
         {
