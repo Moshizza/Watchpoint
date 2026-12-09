@@ -344,9 +344,7 @@ describe('alarm details', () => {
     await waitFor(() => expect(posts(h)[0]?.body).toEqual({ durationSeconds: 14_400, reason: 'Maintenance' }));
     // The server enforces the maximum; its refusal is shown.
     expect(
-      await screen.findByText(
-        (text) => plain(text).startsWith('alarms.shelve.too_long') || plain(text).includes('too long'),
-      ),
+      await screen.findByText((text) => plain(text).includes('The shelving duration exceeds what you are allowed.')),
     ).toBeTruthy();
   });
 
