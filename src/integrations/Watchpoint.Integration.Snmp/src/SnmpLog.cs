@@ -34,4 +34,7 @@ internal static partial class SnmpLog
 
     [LoggerMessage(EventId = 5430, Level = LogLevel.Warning, Message = "UDP port {Port} unavailable: {Error}")]
     public static partial void PortUnavailable(ILogger logger, int port, string error);
+
+    [LoggerMessage(EventId = 5440, Level = LogLevel.Warning, Message = "Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value}")]
+    public static partial void DiagnosticSet(ILogger logger, string agentId, string oid, string type, string value);
 }

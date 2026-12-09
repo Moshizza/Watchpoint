@@ -15,6 +15,8 @@ internal sealed class ScriptedClient(ISnmpClient inner) : ISnmpClient
 
     public List<SnmpRequest> Sent { get; } = [];
 
+    public SnmpClientStats? Stats => inner.Stats;
+
     public ValueTask<SnmpResponse> SendAsync(AgentSession session, SnmpRequest request, CancellationToken ct)
     {
         lock (Sent)

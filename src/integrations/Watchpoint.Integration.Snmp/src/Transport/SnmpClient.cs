@@ -89,6 +89,9 @@ internal interface ISnmpClient
 {
     /// <summary>Sends a request with the session's timeout and retries; throws <see cref="SnmpRequestException"/> on failure.</summary>
     ValueTask<SnmpResponse> SendAsync(AgentSession session, SnmpRequest request, CancellationToken ct);
+
+    /// <summary>Gets the request counters, when the client keeps them.</summary>
+    SnmpClientStats? Stats => null;
 }
 
 /// <summary>Per-agent protocol state: endpoint, credentials, v3 engine parameters.</summary>

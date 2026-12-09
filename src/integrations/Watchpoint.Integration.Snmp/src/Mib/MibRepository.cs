@@ -383,7 +383,8 @@ internal sealed class MibRepository
             CheckImports(module);
         }
 
-        foreach (var module in _modules.Values)
+        // SMIv2 modules first, so their names win over the SMIv1 aliases of the same OIDs (sysDescr is SNMPv2-MIB, not RFC1213-MIB).
+        foreach (var module in _modules.Values.OrderBy(m => m.Imports.ContainsValue("RFC1155-SMI") ? 1 : 0))
         {
             foreach (var node in module.Nodes)
             {
@@ -403,7 +404,7 @@ internal sealed class MibRepository
 
                 named.Add(node);
 
-                // The first definition of an OID wins (SMIv2 over SMIv1 aliases, which load earlier only by file order).
+                // The first definition of an OID wins.
                 if (_byOid.TryAdd(oid, node))
                 {
                     var dot = oid.LastIndexOf('.');

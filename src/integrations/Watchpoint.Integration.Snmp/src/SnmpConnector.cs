@@ -29,7 +29,7 @@ namespace Watchpoint.Integration.Snmp;
 /// devices and properties, polled on a schedule; profile commands become SET requests.
 /// </summary>
 [Connector("snmp.agent")]
-public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, ICommandExecutor
+public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, ICommandExecutor, IDiagnostics
 {
     internal const string InventoryHashKey = "inventory.hash";
     internal const string TypeVersion = "1.0.0";
@@ -739,6 +739,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             TrapStats.Count(ref TrapCounters.UnknownSources);
             var now = Context.Time.GetUtcNow();
             var key = source.ToString();
+            TrapCounters.Record(new TrapRecord(now, key, string.Empty, string.Empty, "unknown source"));
             if (!_unknownLogged.TryGetValue(key, out var logged) || now - logged >= UnknownSourceLogInterval)
             {
                 _unknownLogged[key] = now;
@@ -759,6 +760,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             if (decoded.Problem is not null)
             {
                 TrapStats.Count(ref TrapCounters.Undecodable);
+                TrapCounters.Record(new TrapRecord(Context.Time.GetUtcNow(), source.ToString(), string.Empty, string.Empty, decoded.Problem));
             }
 
             return;
@@ -768,6 +770,8 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         if (runtime is not null && notification.Community is { } community && runtime.Session?.Community?.ToString() != community)
         {
             TrapStats.Count(ref TrapCounters.BadCommunity);
+            TrapCounters.Record(new TrapRecord(Context.Time.GetUtcNow(), source.ToString(), SnmpSettingsParser.VersionText(notification.Version),
+                _mibs.NameOf(notification.Oid), "wrong community"));
             return;
         }
 
@@ -801,6 +805,8 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         }
 
         TrapStats.Count(ref events.Any(e => e.Event != TrapMapper.TrapReceived) ? ref TrapCounters.Mapped : ref TrapCounters.Unmapped);
+        TrapCounters.Record(new TrapRecord(at, sourceText, SnmpSettingsParser.VersionText(notification.Version), _mibs.NameOf(notification.Oid),
+            string.Join(", ", events.Select(e => server + "/" + e.Device + " " + e.Event))));
         if (notification.IsInform)
         {
             // Acknowledge once the event is durable (or rejected): an unacknowledged inform is sent again.
