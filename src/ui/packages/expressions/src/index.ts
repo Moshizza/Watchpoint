@@ -13,3 +13,4 @@ export * from './suggestions.ts';
 export * from './time.ts';
 export * from './types.ts';
 export * from './values.ts';
+export * from './editor.ts';

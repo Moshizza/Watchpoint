@@ -397,5 +397,108 @@
         }
       }
     }
+  },
+  "expressions": {
+    "kinds": {
+      "unknown": "قيمة",
+      "null": "لا شيء",
+      "bool": "صواب/خطأ",
+      "int": "عدد صحيح",
+      "decimal": "عدد",
+      "string": "نص",
+      "timestamp": "تاريخ ووقت",
+      "duration": "مدة",
+      "list": "قائمة",
+      "object": "كائن"
+    },
+    "roots": {
+      "device": "الجهاز الذي تنطبق عليه القاعدة",
+      "now": "التاريخ والوقت الحاليان",
+      "event": "الحدث الذي أطلق القاعدة",
+      "refs": "أجهزة أخرى حسب اسم المرجع"
+    },
+    "deviceMembers": {
+      "health": "الحالة الصحية",
+      "overall": "الحالة العامة",
+      "attributes": "السمات",
+      "tags": "الوسوم",
+      "location": "الموقع",
+      "type": "النوع",
+      "name": "الاسم",
+      "maintenance": "قيد الصيانة",
+      "enabled": "مفعّل",
+      "connectivity": "الاتصال",
+      "faults": "الأعطال"
+    },
+    "eventMembers": {
+      "kind": "نوع الحدث",
+      "severity": "الخطورة",
+      "sourceTime": "وقت الحدث",
+      "payload": "بيانات الحدث"
+    },
+    "functions": {
+      "size": "عدد الأحرف أو العناصر",
+      "has": "ما إذا كانت القيمة معروفة",
+      "int": "يحوّل إلى عدد صحيح",
+      "decimal": "يحوّل إلى عدد",
+      "string": "يحوّل إلى نص",
+      "duration": "مدة، مثلاً \"PT5M\" لخمس دقائق",
+      "timestamp": "تاريخ ووقت، مثلاً \"2026-01-01T08:00:00Z\"",
+      "ago": "اللحظة التي تسبق الآن بهذه المدة",
+      "inSchedule": "ما إذا كان التقويم نشطاً الآن",
+      "abs": "القيمة دون إشارتها",
+      "min": "الأصغر بين عددين",
+      "max": "الأكبر بين عددين",
+      "round": "يقرّب عدداً",
+      "contains": "ما إذا كان النص يحتوي على نص آخر",
+      "startsWith": "ما إذا كان النص يبدأ بنص آخر",
+      "endsWith": "ما إذا كان النص ينتهي بنص آخر",
+      "lower": "النص بأحرف صغيرة",
+      "upper": "النص بأحرف كبيرة",
+      "matches": "ما إذا كان النص يطابق تعبيراً نمطياً",
+      "hour": "ساعة اليوم (0 إلى 23)",
+      "minute": "دقيقة الساعة (0 إلى 59)",
+      "dayOfWeek": "يوم الأسبوع (1 = الاثنين، 7 = الأحد)",
+      "quality": "جودة قيمة الخاصية",
+      "changedAgo": "الوقت منذ آخر تغيير للخاصية",
+      "isA": "ما إذا كان الجهاز من نوع معيّن"
+    },
+    "keywords": {
+      "true": "نعم",
+      "false": "لا",
+      "null": "قيمة غير معروفة"
+    },
+    "describe": {
+      "and": "{left} و{right}",
+      "or": "{left} أو {right}",
+      "not": "ليس ({operand})",
+      "eq": "{left} هو {right}",
+      "ne": "{left} ليس {right}",
+      "lt": "{left} أقل من {right}",
+      "le": "{left} على الأكثر {right}",
+      "gt": "{left} أكبر من {right}",
+      "ge": "{left} على الأقل {right}",
+      "in": "{left} أحد {items}",
+      "listSeparator": "، ",
+      "conditional": "إذا {condition} فإن {whenTrue}، وإلا {whenFalse}",
+      "has": "{value} معروف",
+      "inSchedule": "التقويم {key} نشط",
+      "ago": "منذ {duration}",
+      "now": "الآن",
+      "ofRef": "{property} لـ {ref}",
+      "true": "نعم",
+      "false": "لا",
+      "null": "غير معروف",
+      "hourOf": "ساعة {value}",
+      "minuteOf": "دقيقة {value}",
+      "dayOfWeekOf": "يوم الأسبوع لـ {value}",
+      "quality": "جودة {property}",
+      "changedAgo": "الوقت منذ تغيّر {property}",
+      "isA": "الجهاز من نوع {type}",
+      "days": "{count, plural, zero {# يوم} one {يوم واحد} two {يومان} few {# أيام} many {# يوماً} other {# يوم}}",
+      "hours": "{count, plural, zero {# ساعة} one {ساعة واحدة} two {ساعتان} few {# ساعات} many {# ساعة} other {# ساعة}}",
+      "minutes": "{count, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}}",
+      "seconds": "{count, plural, zero {# ثانية} one {ثانية واحدة} two {ثانيتان} few {# ثوانٍ} many {# ثانية} other {# ثانية}}"
+    }
   }
 }

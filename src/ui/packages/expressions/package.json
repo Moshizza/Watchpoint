@@ -2,7 +2,7 @@
   "name": "@watchpoint/expressions",
   "version": "0.0.0",
   "private": true,
-  "description": "Expression language (CEL subset) for the UI: compiler, evaluator, editor services (spec EXP §8).",
+  "description": "Expression language (CEL subset) for the UI: compiler, evaluator, editor services (spec EXP \u00a78).",
   "license": "UNLICENSED",
   "type": "module",
   "sideEffects": false,
@@ -13,6 +13,7 @@
     "@watchpoint/model": "workspace:*"
   },
   "devDependencies": {
+    "@watchpoint/i18n": "workspace:*",
     "vite": "8.3.6",
     "vitest": "5.1.0"
   }
