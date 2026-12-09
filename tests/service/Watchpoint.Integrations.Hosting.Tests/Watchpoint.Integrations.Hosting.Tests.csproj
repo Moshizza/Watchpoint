@@ -20,6 +20,7 @@
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Simulator.Engine/Watchpoint.Integration.Simulator.Engine.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Testing/Watchpoint.Integration.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
+    <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Protobuf/Watchpoint.Kernel.Protobuf.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
   </ItemGroup>
