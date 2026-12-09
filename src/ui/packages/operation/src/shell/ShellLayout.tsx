@@ -8,6 +8,7 @@ import { SessionGuard } from '../auth/SessionGuard.tsx';
 import { usePreferences } from '../shared/preferences.ts';
 import { useSiteInfo } from '../shared/queries.ts';
 import { DeviceSummaryCard } from '../device/DeviceSummaryCard.tsx';
+import { MyCommandsProvider } from '../commands/MyCommands.tsx';
 import { SelectionProvider, useSelection } from './selection.tsx';
 import { FavouritesProvider } from '../explorer/favourites.tsx';
 import { Navigator } from '../explorer/Navigator.tsx';
@@ -93,7 +94,9 @@ export function ShellLayout() {
       <FavouritesProvider>
         <SelectionProvider>
           <TabsProvider initialPath={start} onPath={onPath}>
-            <Frame />
+            <MyCommandsProvider>
+              <Frame />
+            </MyCommandsProvider>
           </TabsProvider>
         </SelectionProvider>
       </FavouritesProvider>

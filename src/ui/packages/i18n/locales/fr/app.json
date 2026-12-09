@@ -398,107 +398,144 @@
       }
     }
   },
-  "expressions": {
-    "kinds": {
-      "unknown": "valeur",
-      "null": "rien",
-      "bool": "vrai/faux",
-      "int": "nombre entier",
-      "decimal": "nombre",
-      "string": "texte",
-      "timestamp": "date et heure",
-      "duration": "durée",
-      "list": "liste",
-      "object": "objet"
+  "commands": {
+    "title": "Commandes",
+    "none": "Aucune commande disponible",
+    "send": "Envoyer",
+    "parameters": "Paramètres",
+    "reason": "Motif",
+    "reasonOptional": "Motif (facultatif)",
+    "reasonRequired": "Un motif est obligatoire.",
+    "confirmTitle": "{command} — {device}",
+    "confirmFallback": "Exécuter « {command} » sur {device} ?",
+    "critical": "Commande critique : elle est enregistrée avec votre motif.",
+    "stepUp": {
+      "title": "Confirmez votre identité",
+      "description": "Cette commande exige une nouvelle authentification.",
+      "password": "Mot de passe",
+      "totp": "Code d'authentification",
+      "usePassword": "Utiliser le mot de passe",
+      "useTotp": "Utiliser un code d'authentification",
+      "verify": "Vérifier"
     },
-    "roots": {
-      "device": "L’équipement auquel s’applique la règle",
-      "now": "La date et l’heure actuelles",
-      "event": "L’événement qui a déclenché la règle",
-      "refs": "Autres équipements, par nom de référence"
+    "status": {
+      "sending": "Envoi…",
+      "waitingApproval": "En attente d'approbation",
+      "queued": "En file d'attente",
+      "sent": "Envoyée",
+      "succeeded": "Réussie",
+      "verified": "Vérifiée",
+      "failed": "Échec",
+      "timedOut": "Délai dépassé",
+      "rejected": "Refusée",
+      "unverified": "Non vérifiée",
+      "expired": "Expirée",
+      "cancelled": "Annulée",
+      "withReason": "{status} : {reason}"
     },
-    "deviceMembers": {
-      "health": "Santé",
-      "overall": "État global",
-      "attributes": "Attributs",
-      "tags": "Étiquettes",
-      "location": "Emplacement",
-      "type": "Type",
-      "name": "Nom",
-      "maintenance": "En maintenance",
-      "enabled": "Activé",
-      "connectivity": "Connectivité",
-      "faults": "Défauts"
+    "approval": {
+      "hint": "Un autre opérateur habilité doit approuver cette commande avant {time}.",
+      "cancel": "Annuler la commande"
     },
-    "eventMembers": {
-      "kind": "Type d’événement",
+    "failure": {
+      "unknown": "Échec ({category})"
+    },
+    "bulk": {
+      "title": "{count, plural, one {Commande sur # équipement} other {Commande sur # équipements}}",
+      "none": "Aucune commande n'est disponible sur tous les équipements sélectionnés.",
+      "progress": "{done} sur {total} terminées",
+      "retryFailed": "Relancer les échecs",
+      "device": "Équipement",
+      "result": "Résultat"
+    },
+    "journal": {
+      "title": "Journal des commandes",
+      "mine": "Mes commandes",
+      "all": "Toutes les commandes",
+      "filterText": "Rechercher",
+      "filterState": "État",
+      "anyState": "Tous les états",
+      "empty": "Aucune commande",
+      "columns": {
+        "time": "Heure",
+        "device": "Équipement",
+        "command": "Commande",
+        "arguments": "Arguments",
+        "issuer": "Émetteur",
+        "status": "État",
+        "reason": "Motif",
+        "duration": "Durée"
+      }
+    }
+  },
+  "eventJournal": {
+    "title": "Journal des événements",
+    "tab": "Événements",
+    "live": "Direct",
+    "history": "Historique",
+    "pause": "Pause",
+    "resume": "Reprendre",
+    "newEvents": "{count, plural, one {# nouvel événement} other {# nouveaux événements}}",
+    "from": "Du",
+    "to": "Au",
+    "apply": "Appliquer",
+    "loadMore": "Charger la suite",
+    "empty": "Aucun événement",
+    "receivedAt": "Reçu à {time}",
+    "system": "Système",
+    "maskedPerson": "Porteur n° {ref}",
+    "masked": "Données personnelles masquées",
+    "columns": {
+      "time": "Heure",
       "severity": "Gravité",
-      "sourceTime": "Heure de l’événement",
-      "payload": "Données de l’événement"
+      "device": "Équipement",
+      "title": "Événement",
+      "location": "Emplacement",
+      "details": "Détails"
     },
-    "functions": {
-      "size": "Nombre de caractères ou d’éléments",
-      "has": "Indique si une valeur est connue",
-      "int": "Convertit en nombre entier",
-      "decimal": "Convertit en nombre",
-      "string": "Convertit en texte",
-      "duration": "Une durée, par exemple \"PT5M\" pour 5 minutes",
-      "timestamp": "Une date et heure, par exemple \"2026-01-01T08:00:00Z\"",
-      "ago": "Le moment situé cette durée avant maintenant",
-      "inSchedule": "Indique si un calendrier est actif maintenant",
-      "abs": "Valeur sans son signe",
-      "min": "Le plus petit de deux nombres",
-      "max": "Le plus grand de deux nombres",
-      "round": "Arrondit un nombre (moitié vers l’extérieur)",
-      "contains": "Indique si le texte contient un autre texte",
-      "startsWith": "Indique si le texte commence par un autre texte",
-      "endsWith": "Indique si le texte se termine par un autre texte",
-      "lower": "Le texte en minuscules",
-      "upper": "Le texte en majuscules",
-      "matches": "Indique si le texte correspond à une expression régulière",
-      "hour": "Heure du jour (0 à 23)",
-      "minute": "Minute de l’heure (0 à 59)",
-      "dayOfWeek": "Jour de la semaine (1 = lundi, 7 = dimanche)",
-      "quality": "Qualité de la valeur d’une propriété",
-      "changedAgo": "Temps écoulé depuis le dernier changement d’une propriété",
-      "isA": "Indique si l’équipement est d’un type donné"
+    "filters": {
+      "text": "Rechercher",
+      "category": "Catégorie",
+      "kind": "Type d'événement",
+      "minSeverity": "Gravité minimale",
+      "location": "Emplacement",
+      "server": "Serveur",
+      "device": "Équipement",
+      "tag": "Étiquette",
+      "person": "Référence de personne",
+      "operator": "Opérateur",
+      "any": "Tous"
     },
-    "keywords": {
-      "true": "Oui",
-      "false": "Non",
-      "null": "Valeur inconnue"
+    "category": {
+      "device": "Équipement",
+      "health": "Santé",
+      "system": "Système",
+      "operator": "Opérateur"
     },
-    "describe": {
-      "and": "{left} et {right}",
-      "or": "{left} ou {right}",
-      "not": "non ({operand})",
-      "eq": "{left} est {right}",
-      "ne": "{left} n’est pas {right}",
-      "lt": "{left} est inférieur à {right}",
-      "le": "{left} est au plus {right}",
-      "gt": "{left} est supérieur à {right}",
-      "ge": "{left} est au moins {right}",
-      "in": "{left} est l’un de {items}",
-      "listSeparator": ", ",
-      "conditional": "si {condition} alors {whenTrue}, sinon {whenFalse}",
-      "has": "{value} est connu",
-      "inSchedule": "le calendrier {key} est actif",
-      "ago": "il y a {duration}",
-      "now": "maintenant",
-      "ofRef": "{property} de {ref}",
-      "true": "oui",
-      "false": "non",
-      "null": "inconnu",
-      "hourOf": "heure de {value}",
-      "minuteOf": "minute de {value}",
-      "dayOfWeekOf": "jour de la semaine de {value}",
-      "quality": "qualité de {property}",
-      "changedAgo": "temps depuis le changement de {property}",
-      "isA": "l’équipement est un {type}",
-      "days": "{count, plural, one {# jour} other {# jours}}",
-      "hours": "{count, plural, one {# heure} other {# heures}}",
-      "minutes": "{count, plural, one {# minute} other {# minutes}}",
-      "seconds": "{count, plural, one {# seconde} other {# secondes}}"
+    "severity": {
+      "unknown": "Inconnue",
+      "normal": "Normal",
+      "normalActive": "Actif",
+      "warning": "Avertissement",
+      "offline": "Hors ligne",
+      "fault": "Défaut",
+      "alarm": "Alarme"
+    },
+    "export": {
+      "title": "Exporter",
+      "csv": "CSV",
+      "xlsx": "Excel (XLSX)",
+      "running": "Préparation de l'export… {progress} %",
+      "ready": "Télécharger l'export",
+      "failed": "L'export a échoué"
+    },
+    "note": {
+      "add": "Ajouter une note",
+      "text": "Note",
+      "device": "Équipement (facultatif)",
+      "location": "Emplacement (facultatif)",
+      "save": "Enregistrer la note",
+      "saved": "Note ajoutée"
     }
   },
   "signIn": {
@@ -666,5 +703,108 @@
     "device": "Équipement",
     "location": "Lieu",
     "server": "Serveur"
+  },
+  "expressions": {
+    "kinds": {
+      "unknown": "valeur",
+      "null": "rien",
+      "bool": "vrai/faux",
+      "int": "nombre entier",
+      "decimal": "nombre",
+      "string": "texte",
+      "timestamp": "date et heure",
+      "duration": "durée",
+      "list": "liste",
+      "object": "objet"
+    },
+    "roots": {
+      "device": "L’équipement auquel s’applique la règle",
+      "now": "La date et l’heure actuelles",
+      "event": "L’événement qui a déclenché la règle",
+      "refs": "Autres équipements, par nom de référence"
+    },
+    "deviceMembers": {
+      "health": "Santé",
+      "overall": "État global",
+      "attributes": "Attributs",
+      "tags": "Étiquettes",
+      "location": "Emplacement",
+      "type": "Type",
+      "name": "Nom",
+      "maintenance": "En maintenance",
+      "enabled": "Activé",
+      "connectivity": "Connectivité",
+      "faults": "Défauts"
+    },
+    "eventMembers": {
+      "kind": "Type d’événement",
+      "severity": "Gravité",
+      "sourceTime": "Heure de l’événement",
+      "payload": "Données de l’événement"
+    },
+    "functions": {
+      "size": "Nombre de caractères ou d’éléments",
+      "has": "Indique si une valeur est connue",
+      "int": "Convertit en nombre entier",
+      "decimal": "Convertit en nombre",
+      "string": "Convertit en texte",
+      "duration": "Une durée, par exemple \"PT5M\" pour 5 minutes",
+      "timestamp": "Une date et heure, par exemple \"2026-01-01T08:00:00Z\"",
+      "ago": "Le moment situé cette durée avant maintenant",
+      "inSchedule": "Indique si un calendrier est actif maintenant",
+      "abs": "Valeur sans son signe",
+      "min": "Le plus petit de deux nombres",
+      "max": "Le plus grand de deux nombres",
+      "round": "Arrondit un nombre (moitié vers l’extérieur)",
+      "contains": "Indique si le texte contient un autre texte",
+      "startsWith": "Indique si le texte commence par un autre texte",
+      "endsWith": "Indique si le texte se termine par un autre texte",
+      "lower": "Le texte en minuscules",
+      "upper": "Le texte en majuscules",
+      "matches": "Indique si le texte correspond à une expression régulière",
+      "hour": "Heure du jour (0 à 23)",
+      "minute": "Minute de l’heure (0 à 59)",
+      "dayOfWeek": "Jour de la semaine (1 = lundi, 7 = dimanche)",
+      "quality": "Qualité de la valeur d’une propriété",
+      "changedAgo": "Temps écoulé depuis le dernier changement d’une propriété",
+      "isA": "Indique si l’équipement est d’un type donné"
+    },
+    "keywords": {
+      "true": "Oui",
+      "false": "Non",
+      "null": "Valeur inconnue"
+    },
+    "describe": {
+      "and": "{left} et {right}",
+      "or": "{left} ou {right}",
+      "not": "non ({operand})",
+      "eq": "{left} est {right}",
+      "ne": "{left} n’est pas {right}",
+      "lt": "{left} est inférieur à {right}",
+      "le": "{left} est au plus {right}",
+      "gt": "{left} est supérieur à {right}",
+      "ge": "{left} est au moins {right}",
+      "in": "{left} est l’un de {items}",
+      "listSeparator": ", ",
+      "conditional": "si {condition} alors {whenTrue}, sinon {whenFalse}",
+      "has": "{value} est connu",
+      "inSchedule": "le calendrier {key} est actif",
+      "ago": "il y a {duration}",
+      "now": "maintenant",
+      "ofRef": "{property} de {ref}",
+      "true": "oui",
+      "false": "non",
+      "null": "inconnu",
+      "hourOf": "heure de {value}",
+      "minuteOf": "minute de {value}",
+      "dayOfWeekOf": "jour de la semaine de {value}",
+      "quality": "qualité de {property}",
+      "changedAgo": "temps depuis le changement de {property}",
+      "isA": "l’équipement est un {type}",
+      "days": "{count, plural, one {# jour} other {# jours}}",
+      "hours": "{count, plural, one {# heure} other {# heures}}",
+      "minutes": "{count, plural, one {# minute} other {# minutes}}",
+      "seconds": "{count, plural, one {# seconde} other {# secondes}}"
+    }
   }
 }
