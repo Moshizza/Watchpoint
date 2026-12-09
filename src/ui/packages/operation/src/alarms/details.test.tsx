@@ -1,3 +1,4 @@
+import axe from 'axe-core';
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { device, liveState, loc } from '../test-support/fixtures.ts';
@@ -468,5 +469,35 @@ describe('alarm details', () => {
     expect(plain(screen.getAllByTestId('timeline-detail')[0]?.textContent)).toBe('Escalated to level 2');
     act(() => h.live.emitDelta('alarms', { ...item, escalationLevel: 2 }, 2));
     await waitFor(() => expect(plain(screen.getByTestId('details-escalation').textContent)).toBe('Escalation level 2'));
+  });
+
+  it('UIO-U-070 accessibility checks (axe) on console and details', async () => {
+    await openDetails({
+      item: alarm({ id: 'al-a11y', priority: 20, band: 'critical' }),
+      timeline: [
+        {
+          time: '2026-12-09T10:00:00Z',
+          recordId: 'r1',
+          kind: 'alarm.raised',
+          actorUser: null,
+          actorSession: null,
+          clientKind: null,
+          body: {},
+        },
+      ],
+      procedure: procedure([
+        { id: 'look', kind: 'instruction', label: 'Look at the camera', mandatory: true },
+        { id: 'check', kind: 'checklist', label: 'Check', mandatory: false, parameters: { items: ['Door', 'Lock'] } },
+        { id: 'badge', kind: 'input', label: 'Badge number', mandatory: false, parameters: { type: 'number' } },
+      ]),
+    });
+    await screen.findAllByTestId('procedure-step');
+    for (const target of [screen.getByTestId('alarm-console'), screen.getByTestId('alarm-details')]) {
+      const results = await axe.run(target, { rules: { 'color-contrast': { enabled: false } } });
+      const serious = results.violations
+        .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+        .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+      expect(serious).toEqual([]);
+    }
   });
 });
