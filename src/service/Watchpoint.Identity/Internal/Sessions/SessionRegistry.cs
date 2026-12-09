@@ -136,6 +136,8 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             clientKind = ClientKind.Desktop;
         }
 
+        // SessionEntity has no Side column yet (tracked separately before persisting it); a session reloaded after
+        // a restart maps back to the default Operation side regardless of what it was signed in as.
         return new Session(
             entity.Id,
             entity.UserId,

@@ -27,6 +27,10 @@ public sealed record SignInRequest(string Login, string Password, ClientContext 
 /// Whether the workstation proved its identity with its certificate (mTLS endpoint, spec IDN §12). Only meaningful for
 /// <see cref="ClientKind.Desktop"/>; ignored for other kinds.
 /// </param>
+/// <param name="Side">
+/// Which UI the session is for, as declared by the client (spec MNT §5.1, §5.2). Only meaningful for
+/// <see cref="ClientKind.Desktop"/>, which can sign in to either; use <see cref="EffectiveSide"/> to read it.
+/// </param>
 public sealed record ClientContext(
     ClientKind Kind,
     string ClientInstanceId,
@@ -35,7 +39,15 @@ public sealed record ClientContext(
     string? UserAgent = null,
     string? AppVersion = null,
     string? BrowserOrigin = null,
-    bool WorkstationVerified = false);
+    bool WorkstationVerified = false,
+    SessionSide Side = SessionSide.Operation)
+{
+    /// <summary>
+    /// Gets the side that actually applies: <see cref="Side"/> for <see cref="ClientKind.Desktop"/>, otherwise always
+    /// <see cref="SessionSide.Operation"/> (Web, Mobile and Api have no configuration UI).
+    /// </summary>
+    public SessionSide EffectiveSide => Kind == ClientKind.Desktop ? Side : SessionSide.Operation;
+}
 
 /// <summary>Outcome of a sign-in operation (spec IDN §6.1).</summary>
 public abstract record SignInOutcome
