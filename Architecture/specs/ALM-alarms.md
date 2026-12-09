@@ -448,7 +448,8 @@ Script, name "Alarm actions").
 `alarms.rule.scope_empty`, `alarms.not_found`, `alarms.already_acknowledged`, `alarms.not_open`,
 `alarms.close.report_required`, `alarms.close.condition_active`, `alarms.procedure.incomplete`,
 `alarms.procedure.step_unknown`, `alarms.procedure.answer_invalid`, `alarms.shelve.too_long`,
-`alarms.transfer.target_invalid`, `alarms.batch.too_large`.
+`alarms.transfer.target_invalid`, `alarms.batch.too_large`, `alarms.forbidden`, `alarms.shelve.duration_invalid`,
+`alarms.comment.length`.
 
 ## 17. Observability
 

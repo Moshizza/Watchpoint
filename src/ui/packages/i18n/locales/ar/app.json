@@ -500,5 +500,171 @@
       "minutes": "{count, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}}",
       "seconds": "{count, plural, zero {# ثانية} one {ثانية واحدة} two {ثانيتان} few {# ثوانٍ} many {# ثانية} other {# ثانية}}"
     }
+  },
+  "signIn": {
+    "title": "تسجيل الدخول",
+    "login": "اسم المستخدم",
+    "password": "كلمة المرور",
+    "showPassword": "إظهار كلمة المرور",
+    "hidePassword": "إخفاء كلمة المرور",
+    "submit": "دخول",
+    "language": "اللغة",
+    "sessionRevoked": "تم إغلاق جلستك. يرجى تسجيل الدخول مجدداً.",
+    "mfaUnavailable": "التحقق بخطوتين غير متاح في هذا الإصدار من التطبيق.",
+    "maintenance": {
+      "title": "الصيانة جارية",
+      "initiator": "بدأها {startedBy}",
+      "reason": "السبب: {reason}",
+      "expectedEnd": "النهاية المتوقعة: {expectedEnd}"
+    }
+  },
+  "changePassword": {
+    "title": "اختر كلمة مرور جديدة",
+    "newPassword": "كلمة المرور الجديدة",
+    "confirm": "تأكيد كلمة المرور الجديدة",
+    "mismatch": "كلمتا المرور غير متطابقتين.",
+    "submit": "تغيير كلمة المرور"
+  },
+  "lock": {
+    "title": "الجلسة مقفلة",
+    "body": "أدخل كلمة مرور {login} للمتابعة.",
+    "unlock": "فتح القفل"
+  },
+  "language": {
+    "en": "English",
+    "fr": "Français",
+    "ar": "العربية"
+  },
+  "shell": {
+    "product": "واتش بوينت",
+    "back": "رجوع",
+    "forward": "تقدم",
+    "tabs": "علامات التبويب",
+    "closeTab": "إغلاق التبويب",
+    "newTab": "تبويب جديد",
+    "navigator": "المستعرض",
+    "context": "تفاصيل التحديد",
+    "live": {
+      "connected": "الاتصال المباشر سليم",
+      "connecting": "جارٍ الاتصال…",
+      "reconnecting": "جارٍ إعادة الاتصال…",
+      "disconnected": "غير متصل"
+    },
+    "noSelection": "اختر جهازاً لعرض ملخصه"
+  },
+  "search": {
+    "label": "بحث عام",
+    "placeholder": "ابحث عن الأجهزة والمواقع (Ctrl+K)",
+    "devices": "جهاز",
+    "locations": "موقع",
+    "empty": "لا نتائج"
+  },
+  "userMenu": {
+    "label": "قائمة المستخدم",
+    "language": "اللغة",
+    "theme": "السمة",
+    "themes": {
+      "dark": "داكن",
+      "light": "فاتح",
+      "high-contrast": "تباين عالٍ"
+    },
+    "timeDisplay": "عرض الوقت",
+    "timeUser": "منطقتي الزمنية",
+    "timeSite": "المنطقة الزمنية للموقع",
+    "about": "{product} الإصدار {version}",
+    "signOut": "تسجيل الخروج"
+  },
+  "navigator": {
+    "tabs": "عروض المستعرض",
+    "locations": "المواقع",
+    "servers": "الخوادم",
+    "favourites": "المفضلة",
+    "connection": "اتصال",
+    "noFavourites": "لا توجد مفضلات بعد"
+  },
+  "deviceList": {
+    "title": "الأجهزة",
+    "favourite": "مفضل",
+    "addFavourite": "إضافة {name} إلى المفضلة",
+    "removeFavourite": "إزالة {name} من المفضلة",
+    "state": "الحالة",
+    "name": "الاسم",
+    "type": "النوع",
+    "location": "الموقع",
+    "server": "الخادم",
+    "primaryValue": "القيمة",
+    "lastChange": "آخر تغيير",
+    "filters": {
+      "text": "نص",
+      "category": "الفئة",
+      "type": "النوع",
+      "tag": "وسم",
+      "state": "الحالة",
+      "states": {
+        "alarm": "إنذار",
+        "fault": "عطل",
+        "warning": "تحذير",
+        "offline": "غير متصل"
+      },
+      "maintenance": "قيد الصيانة",
+      "disabled": "معطل"
+    }
+  },
+  "notFound": {
+    "title": "الصفحة غير موجودة",
+    "back": "العودة إلى المستكشف"
+  },
+  "device": {
+    "summary": "ملخص الجهاز",
+    "open": "فتح الجهاز",
+    "notFound": "الجهاز غير موجود",
+    "loading": "جارٍ التحميل…",
+    "noState": "لم تصل أي حالة بعد",
+    "cause": "السبب: {cause}",
+    "breadcrumb": "الموقع",
+    "server": "الخادم",
+    "flags": {
+      "title": "المؤشرات",
+      "maintenance": "صيانة",
+      "disabled": "معطل",
+      "orphaned": "يتيم",
+      "serverUnavailable": "الخادم غير متاح"
+    },
+    "tabs": {
+      "title": "أقسام الجهاز",
+      "overview": "نظرة عامة",
+      "children": "الأبناء",
+      "links": "الروابط",
+      "attributes": "الخصائص"
+    },
+    "quality": {
+      "uncertain": "غير مؤكد",
+      "bad": "جودة سيئة"
+    },
+    "health": {
+      "title": "الحالة الصحية",
+      "connectivity": "الاتصال",
+      "faults": "الأعطال",
+      "noFaults": "لا أعطال",
+      "lastContact": "آخر اتصال"
+    },
+    "events": {
+      "title": "آخر الأحداث",
+      "none": "لا أحداث"
+    },
+    "attributes": {
+      "attributes": "الخصائص",
+      "customFields": "الحقول المخصصة",
+      "none": "لا شيء"
+    },
+    "links": {
+      "none": "لا أجهزة مرتبطة"
+    }
+  },
+  "tabs": {
+    "explorer": "المستكشف",
+    "device": "جهاز",
+    "location": "موقع",
+    "server": "خادم"
   }
 }
