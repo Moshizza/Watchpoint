@@ -21,7 +21,7 @@ when they differ from the examples here.
 
 ## 2. Dependencies
 
-`@watchpoint/api-client`, `live`, `model`, `i18n`, `ui`; React Router 7 (MIT) for routing.
+`@watchpoint/api-client`, `live`, `model`, `i18n`, `ui`; React Router 8 (MIT) for routing (8.5.3 at T1.23; the 7 → 8 differences do not touch the APIs used).
 
 ## 3. Package layout
 
@@ -52,6 +52,28 @@ export interface OperationPlatform {
   storage: { get(key: string): string | null; set(key: string, v: string): void }; // per-user UI preferences
 }
 ```
+
+### 3.2 Implementation notes (T1.23)
+
+- `OperationApp` takes the services (`platform`, `api`, `auth`, `live`, `liveStatus`, `sessionEvents`, `idleLockMs`, `extensions`);
+  the host passes `liveStatus.set` as the live client's `onStatus` and forwards terminal live reasons to `sessionEvents`.
+- `idleLockMs` is a prop: `SessionPolicy.IdleLock` is not exposed by the API. The idle unlock signs in again with the session's
+  login and the typed password (a fresh session), it does not reuse the session.
+- Tabs: the outer router holds `/sign-in` and `/*` (the shell). Each tab has its own history (50 entries) and renders through
+  `useRoutes(tabRoutes, tabLocation)`; React Router forbids nested routers. Pages navigate through `useTabs()` / `TabLink`.
+  Extensions add routes (`routes`), device tabs (`deviceTabs`) and the bottom panel (`bottomPanel`).
+- The location tree is a small own component (`NavTree`), not `VirtualTree`, because aggregates are requested for the visible
+  nodes only and `VirtualTree` does not expose them. Only expanded nodes are rendered.
+- Device list: live state is read by the cell components, so only rows the grid renders are subscribed. The state filter is
+  client-side (there is no state parameter on `GET /devices`) and subscribes the loaded rows only while it is active.
+- Primary value: the type's `display.primaryProperty` is not available to the client yet; the list shows the first property
+  (by path). Open item for the types endpoint.
+- Server tree: servers are grouped by `connectionId`; connection names come from `GET /connections`, which needs a
+  configuration permission, so operators without it see a generic "Connection" label. Open item: a read endpoint for operators.
+- Fault and enum labels come from the `types` bundle (`capabilities.health.properties.faults.values.<code>`,
+  `capabilities.<id>.properties.<prop>.values.<code>`); missing texts fall back to the code.
+- i18n placeholders use single braces (`{name}`).
+- MFA steps are not implemented (M3); the sign-in page shows a "not available" message.
 
 ## 4. Sign-in and shell (part 1, T1.23)
 
