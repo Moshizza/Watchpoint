@@ -26,7 +26,10 @@ export interface FakeLiveSubscription<TItem = unknown, TDelta = unknown> {
 }
 
 export class FakeLiveHub {
+  /** The latest open subscription of each topic; emits go to it. */
   public subscriptions = new Map<string, FakeLiveSubscription>();
+  /** Every open subscription, oldest first (several components may subscribe to one topic). */
+  public open: FakeLiveSubscription[] = [];
   public serverTimeOffsetMs = 0;
   public status: 'connected' | 'connecting' | 'reconnecting' | 'disconnected' = 'connected';
 
@@ -46,12 +49,22 @@ export class FakeLiveHub {
       lastSequence: 0,
     };
     this.subscriptions.set(topic, sub);
+    this.open.push(sub);
     return {
       update: async (f: unknown) => {
         sub.filter = f;
       },
       close: async () => {
-        this.subscriptions.delete(topic);
+        // The topic's entry falls back to the topic's previous open subscription, if any.
+        this.open = this.open.filter((candidate) => candidate !== sub);
+        if (this.subscriptions.get(topic) === sub) {
+          const previous = this.open.filter((candidate) => candidate.topic === topic).at(-1);
+          if (previous === undefined) {
+            this.subscriptions.delete(topic);
+          } else {
+            this.subscriptions.set(topic, previous);
+          }
+        }
       },
       lastSequence: sub.lastSequence,
     };

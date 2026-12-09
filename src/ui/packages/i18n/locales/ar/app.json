@@ -806,5 +806,197 @@
       "minutes": "{count, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}}",
       "seconds": "{count, plural, zero {# ثانية} one {ثانية واحدة} two {ثانيتان} few {# ثوانٍ} many {# ثانية} other {# ثانية}}"
     }
+  },
+  "alarms": {
+    "title": "الإنذارات",
+    "console": "وحدة الإنذارات",
+    "tab": "الإنذارات",
+    "loading": "جارٍ تحميل الإنذارات…",
+    "empty": "لا توجد إنذارات",
+    "counters": {
+      "label": "عدادات الإنذارات",
+      "active": "نشطة",
+      "unacknowledged": "غير مُقرّ بها",
+      "mine": "الخاصة بي",
+      "clear": "عرض الكل"
+    },
+    "bands": {
+      "critical": "حرجة",
+      "high": "عالية",
+      "medium": "متوسطة",
+      "low": "منخفضة",
+      "info": "معلومات"
+    },
+    "states": {
+      "active": "نشط",
+      "acknowledged": "مُقرّ به",
+      "activeResolved": "نشط، تمت معالجته",
+      "resolved": "تمت معالجته",
+      "shelved": "مؤجل",
+      "closed": "مغلق"
+    },
+    "columns": {
+      "priority": "الأولوية",
+      "time": "الوقت",
+      "source": "المصدر",
+      "location": "الموقع",
+      "title": "الإنذار",
+      "state": "الحالة",
+      "owner": "المسؤول",
+      "count": "العدد",
+      "actions": "الإجراءات",
+      "site": "الموقع العام"
+    },
+    "list": "قائمة الإنذارات",
+    "count": "×{count}",
+    "siteTime": "توقيت الموقع ({zone})",
+    "noOwner": "—",
+    "ownerGroup": "المجموعة {id}",
+    "unknownUser": "المستخدم {id}",
+    "select": "تحديد {title}",
+    "selected": "{count} محدد",
+    "filters": {
+      "label": "عوامل تصفية الإنذارات",
+      "minPriority": "الأولوية من",
+      "maxPriority": "الأولوية إلى",
+      "state": "الحالة",
+      "anyState": "كل الحالات",
+      "location": "الموقع (معرّفات مفصولة بفواصل)",
+      "category": "الفئة",
+      "anyCategory": "كل الفئات",
+      "mine": "الخاصة بي",
+      "unassigned": "غير مُسندة",
+      "apply": "تطبيق",
+      "reset": "إعادة تعيين"
+    },
+    "presets": {
+      "label": "عوامل التصفية المحفوظة",
+      "none": "عوامل التصفية المحفوظة…",
+      "name": "اسم عامل التصفية",
+      "save": "حفظ عامل التصفية",
+      "delete": "حذف عامل التصفية المحفوظ"
+    },
+    "actions": {
+      "acknowledge": "إقرار",
+      "acknowledgeSelected": "إقرار المحدد ({count})",
+      "acknowledgeNext": "إقرار الأكثر إلحاحًا (A)",
+      "open": "فتح التفاصيل",
+      "comment": "تعليق",
+      "transfer": "تحويل",
+      "take": "تولي المسؤولية",
+      "shelve": "تأجيل",
+      "unshelve": "إلغاء التأجيل",
+      "close": "إغلاق",
+      "undock": "فتح في نافذة جديدة"
+    },
+    "toast": {
+      "acknowledged": "تم الإقرار بالإنذار",
+      "acknowledgedMany": "تم الإقرار بـ {count} إنذار",
+      "alreadyAcknowledged": "أقرّ به {name} مسبقًا",
+      "someoneElse": "مستخدم آخر",
+      "failed": "تعذر الإقرار بـ {count} إنذار"
+    },
+    "transfer": {
+      "title": "تحويل الإنذار",
+      "to": "تحويل إلى",
+      "user": "مستخدم",
+      "group": "مجموعة",
+      "pick": "اختر…",
+      "message": "رسالة (اختياري)",
+      "confirm": "تحويل"
+    },
+    "shelve": {
+      "title": "تأجيل الإنذار",
+      "duration": "المدة",
+      "reason": "السبب (إلزامي)",
+      "confirm": "تأجيل",
+      "minutes": "{count} د",
+      "hours": "{count} س"
+    },
+    "close": {
+      "title": "إغلاق الإنذار",
+      "report": "التقرير",
+      "reportRequired": "التقرير (إلزامي)",
+      "confirm": "إغلاق",
+      "blocked": "أجب أولًا عن خطوات الإجراء الإلزامية: {steps}"
+    },
+    "details": {
+      "title": "تفاصيل الإنذار",
+      "summary": "الملخص",
+      "priority": "الأولوية {priority}",
+      "rule": "القاعدة",
+      "source": "المصدر",
+      "raised": "وقت الإطلاق",
+      "acknowledged": "وقت الإقرار",
+      "resolved": "وقت المعالجة",
+      "firstOccurrence": "أول حدوث",
+      "lastOccurrence": "آخر حدوث",
+      "owner": "المسؤول",
+      "occurrences": "مرات الحدوث",
+      "escalation": "مستوى التصعيد {level}",
+      "notFound": "هذا الإنذار لم يعد موجودًا.",
+      "closeDetails": "إغلاق التفاصيل",
+      "personalHidden": "البيانات الشخصية مخفية"
+    },
+    "timeline": {
+      "title": "التسلسل الزمني",
+      "empty": "لا شيء بعد",
+      "by": "بواسطة {name}",
+      "kinds": {
+        "alarm.raised": "أُطلق",
+        "alarm.acknowledged": "أُقرّ به",
+        "alarm.resolved": "عولج",
+        "alarm.reactivated": "نشط من جديد",
+        "alarm.repeated": "تكرر",
+        "alarm.commented": "تعليق",
+        "alarm.transferred": "حُوّل",
+        "alarm.ownership_taken": "تولي المسؤولية",
+        "alarm.shelved": "أُجّل",
+        "alarm.unshelved": "أُلغي التأجيل",
+        "alarm.closed": "أُغلق",
+        "alarm.escalated": "صُعّد",
+        "alarm.procedure_answered": "إجابة إجراء",
+        "alarm.action_executed": "إجراء",
+        "alarm.notified": "أُرسل إشعار",
+        "alarm.priority_changed": "تغيرت الأولوية"
+      },
+      "escalatedTo": "صُعّد إلى المستوى {level}",
+      "answer": "{step}: {value}"
+    },
+    "comment": {
+      "label": "إضافة تعليق",
+      "send": "إرسال",
+      "length": "{count} / {max}",
+      "tooLong": "{max} حرفًا كحد أقصى",
+      "photo": "إرفاق صورة"
+    },
+    "procedure": {
+      "title": "الإجراء",
+      "progress": "{done} من {total} خطوات",
+      "mandatory": "إلزامي",
+      "done": "تم",
+      "confirm": "تأكيد",
+      "save": "حفظ",
+      "call": "الاتصال بـ {phone}",
+      "intercom": "الاتصال بالإنترفون",
+      "contactLocation": "جهة اتصال الموقع",
+      "run": "تنفيذ",
+      "actionRefused": "غير مسموح لك بتنفيذ هذا الإجراء",
+      "wait": "انتظر {remaining}",
+      "waitDone": "انتهى الانتظار",
+      "startWait": "بدء المؤقت",
+      "photo": "صورة",
+      "photoAttached": "تم إرفاق الصورة",
+      "falseAlarm": "إنذار كاذب"
+    },
+    "sound": {
+      "mute": "كتم 5 دقائق",
+      "muted": "الأصوات مكتومة حتى {time}",
+      "unmute": "إلغاء الكتم",
+      "enable": "انقر لتفعيل أصوات الإنذار"
+    },
+    "popup": {
+      "notification": "إنذار {band}: {title}"
+    }
   }
 }

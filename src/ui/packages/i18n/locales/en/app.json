@@ -806,5 +806,197 @@
       "minutes": "{count, plural, one {# minute} other {# minutes}}",
       "seconds": "{count, plural, one {# second} other {# seconds}}"
     }
+  },
+  "alarms": {
+    "title": "Alarms",
+    "console": "Alarm console",
+    "tab": "Alarms",
+    "loading": "Loading alarms…",
+    "empty": "No alarms",
+    "counters": {
+      "label": "Alarm counters",
+      "active": "Active",
+      "unacknowledged": "Unacknowledged",
+      "mine": "Mine",
+      "clear": "Show all"
+    },
+    "bands": {
+      "critical": "Critical",
+      "high": "High",
+      "medium": "Medium",
+      "low": "Low",
+      "info": "Info"
+    },
+    "states": {
+      "active": "Active",
+      "acknowledged": "Acknowledged",
+      "activeResolved": "Active, resolved",
+      "resolved": "Resolved",
+      "shelved": "Shelved",
+      "closed": "Closed"
+    },
+    "columns": {
+      "priority": "Priority",
+      "time": "Time",
+      "source": "Source",
+      "location": "Location",
+      "title": "Alarm",
+      "state": "State",
+      "owner": "Owner",
+      "count": "Count",
+      "actions": "Actions",
+      "site": "Site"
+    },
+    "list": "Alarms list",
+    "count": "×{count}",
+    "siteTime": "Site time ({zone})",
+    "noOwner": "—",
+    "ownerGroup": "Group {id}",
+    "unknownUser": "User {id}",
+    "select": "Select {title}",
+    "selected": "{count} selected",
+    "filters": {
+      "label": "Alarm filters",
+      "minPriority": "Priority from",
+      "maxPriority": "Priority to",
+      "state": "State",
+      "anyState": "Any state",
+      "location": "Location (ids, comma-separated)",
+      "category": "Category",
+      "anyCategory": "Any category",
+      "mine": "Mine",
+      "unassigned": "Unassigned",
+      "apply": "Apply",
+      "reset": "Reset"
+    },
+    "presets": {
+      "label": "Saved filters",
+      "none": "Saved filters…",
+      "name": "Preset name",
+      "save": "Save filter",
+      "delete": "Delete saved filter"
+    },
+    "actions": {
+      "acknowledge": "Acknowledge",
+      "acknowledgeSelected": "Acknowledge selected ({count})",
+      "acknowledgeNext": "Acknowledge next most urgent (A)",
+      "open": "Open details",
+      "comment": "Comment",
+      "transfer": "Transfer",
+      "take": "Take ownership",
+      "shelve": "Shelve",
+      "unshelve": "Unshelve",
+      "close": "Close",
+      "undock": "Open in a new window"
+    },
+    "toast": {
+      "acknowledged": "Alarm acknowledged",
+      "acknowledgedMany": "{count, plural, one {# alarm acknowledged} other {# alarms acknowledged}}",
+      "alreadyAcknowledged": "Already acknowledged by {name}",
+      "someoneElse": "another user",
+      "failed": "{count, plural, one {# alarm could not be acknowledged} other {# alarms could not be acknowledged}}"
+    },
+    "transfer": {
+      "title": "Transfer alarm",
+      "to": "Transfer to",
+      "user": "User",
+      "group": "Group",
+      "pick": "Choose…",
+      "message": "Message (optional)",
+      "confirm": "Transfer"
+    },
+    "shelve": {
+      "title": "Shelve alarm",
+      "duration": "Duration",
+      "reason": "Reason (required)",
+      "confirm": "Shelve",
+      "minutes": "{count} min",
+      "hours": "{count} h"
+    },
+    "close": {
+      "title": "Close alarm",
+      "report": "Report",
+      "reportRequired": "Report (required)",
+      "confirm": "Close",
+      "blocked": "Answer the mandatory procedure steps first: {steps}"
+    },
+    "details": {
+      "title": "Alarm details",
+      "summary": "Summary",
+      "priority": "Priority {priority}",
+      "rule": "Rule",
+      "source": "Source",
+      "raised": "Raised",
+      "acknowledged": "Acknowledged",
+      "resolved": "Resolved",
+      "firstOccurrence": "First occurrence",
+      "lastOccurrence": "Last occurrence",
+      "owner": "Owner",
+      "occurrences": "Occurrences",
+      "escalation": "Escalation level {level}",
+      "notFound": "This alarm no longer exists.",
+      "closeDetails": "Close details",
+      "personalHidden": "Personal data hidden"
+    },
+    "timeline": {
+      "title": "Timeline",
+      "empty": "Nothing yet",
+      "by": "by {name}",
+      "kinds": {
+        "alarm.raised": "Raised",
+        "alarm.acknowledged": "Acknowledged",
+        "alarm.resolved": "Resolved",
+        "alarm.reactivated": "Active again",
+        "alarm.repeated": "Occurred again",
+        "alarm.commented": "Comment",
+        "alarm.transferred": "Transferred",
+        "alarm.ownership_taken": "Ownership taken",
+        "alarm.shelved": "Shelved",
+        "alarm.unshelved": "Unshelved",
+        "alarm.closed": "Closed",
+        "alarm.escalated": "Escalated",
+        "alarm.procedure_answered": "Procedure answer",
+        "alarm.action_executed": "Action",
+        "alarm.notified": "Notification sent",
+        "alarm.priority_changed": "Priority changed"
+      },
+      "escalatedTo": "Escalated to level {level}",
+      "answer": "{step}: {value}"
+    },
+    "comment": {
+      "label": "Add a comment",
+      "send": "Send",
+      "length": "{count} / {max}",
+      "tooLong": "At most {max} characters",
+      "photo": "Attach photo"
+    },
+    "procedure": {
+      "title": "Procedure",
+      "progress": "{done} of {total} steps",
+      "mandatory": "Mandatory",
+      "done": "Done",
+      "confirm": "Confirm",
+      "save": "Save",
+      "call": "Call {phone}",
+      "intercom": "Call intercom",
+      "contactLocation": "Contact of the location",
+      "run": "Run",
+      "actionRefused": "You may not run this action",
+      "wait": "Wait {remaining}",
+      "waitDone": "Wait over",
+      "startWait": "Start timer",
+      "photo": "Photo",
+      "photoAttached": "Photo attached",
+      "falseAlarm": "False alarm"
+    },
+    "sound": {
+      "mute": "Mute 5 min",
+      "muted": "Sounds muted until {time}",
+      "unmute": "Unmute",
+      "enable": "Click to enable alarm sounds"
+    },
+    "popup": {
+      "notification": "{band} alarm: {title}"
+    }
   }
 }

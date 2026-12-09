@@ -1,7 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { AppShell, ConnectionBanner } from '@watchpoint/ui';
 import { Circle } from 'lucide-react';
-import { useCallback } from 'react';
+import { useCallback, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { SessionGuard } from '../auth/SessionGuard.tsx';
@@ -77,6 +77,14 @@ function Frame() {
   );
 }
 
+/** The extensions' providers, first extension outermost. */
+function ExtensionProviders(props: { children: ReactNode }) {
+  const { extensions } = useOperation();
+  return (
+    <>{extensions.reduceRight<ReactNode>((child, extension) => extension.provider?.(child) ?? child, props.children)}</>
+  );
+}
+
 /** Top bar, navigator, tabs, context panel and bottom panel (spec UIO §4.2). */
 export function ShellLayout() {
   const location = useLocation();
@@ -95,7 +103,9 @@ export function ShellLayout() {
         <SelectionProvider>
           <TabsProvider initialPath={start} onPath={onPath}>
             <MyCommandsProvider>
-              <Frame />
+              <ExtensionProviders>
+                <Frame />
+              </ExtensionProviders>
             </MyCommandsProvider>
           </TabsProvider>
         </SelectionProvider>

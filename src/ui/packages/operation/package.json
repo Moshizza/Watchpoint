@@ -12,6 +12,7 @@
   "dependencies": {
     "@tanstack/react-query": "5.107.1",
     "@tanstack/react-table": "8.21.3",
+    "@tanstack/react-virtual": "3.14.26",
     "@watchpoint/api-client": "workspace:*",
     "@watchpoint/i18n": "workspace:*",
     "@watchpoint/live": "workspace:*",
