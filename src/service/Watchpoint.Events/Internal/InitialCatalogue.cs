@@ -19,6 +19,7 @@ internal static class InitialCatalogue
         Add(catalogue, "identity.breakGlassUsed", Severity.Fault, ("user", "string"), personal: ["user"]);
         Add(catalogue, "integrations.connectionStateChanged", Severity.Normal, ("connection", "string"), ("state", "string"));
         Add(catalogue, "integrations.connectionFaulted", Severity.Fault, ("connection", "string"), ("reason", "string"));
+        Add(catalogue, "integrations.hostCrashLoop", Severity.Fault, ("host", "string"), ("group", "string"), ("cooldownSeconds", "integer"));
         Add(catalogue, "integrations.packageInstalled", Severity.Normal, ("package", "string"), ("version", "string"));
         Add(catalogue, "pipeline.flooding", Severity.Warning, ("connection", "string"), ("pending", "integer"));
         Add(catalogue, "host.childProcessFailed", Severity.Fault, ("process", "string"), ("exitCode", "integer"));

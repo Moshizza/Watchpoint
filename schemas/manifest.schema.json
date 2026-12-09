@@ -55,6 +55,10 @@
       "type": "string",
       "enum": ["inProcessAllowed", "isolatedRecommended", "isolatedRequired"]
     },
+    "hostArchitecture": {
+      "type": "string",
+      "enum": ["any", "x86"]
+    },
     "permissions": {
       "type": "array",
       "items": { "type": "string", "enum": ["inboundTcp", "inboundUdp"] },
@@ -196,7 +200,9 @@
             "devicesPerConnection": { "type": "integer", "minimum": 1 },
             "commandsPerSecond": { "type": "integer", "minimum": 1 },
             "maxConcurrency": { "type": "integer", "minimum": 1, "maximum": 256 },
-            "silenceTimeout": { "$ref": "#/$defs/isoDuration" }
+            "silenceTimeout": { "$ref": "#/$defs/isoDuration" },
+            "memoryLimitMb": { "type": "integer", "minimum": 64, "maximum": 65536 },
+            "cpuWeight": { "type": "string", "enum": ["low", "normal"] }
           },
           "additionalProperties": false,
           "patternProperties": {

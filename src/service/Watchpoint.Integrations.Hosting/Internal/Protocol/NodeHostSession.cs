@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Security.Cryptography;
 using System.Threading.Channels;
 using Grpc.Core;
 using Microsoft.Extensions.Logging;
@@ -31,8 +32,17 @@ internal sealed class NodeHostSession
     private readonly HostingOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly LinkedList<NodeToHost> _replay = new();
+    private readonly byte[] _resumeToken = RandomNumberGenerator.GetBytes(32);
     private long _requestIds;
+    private long _lastStatus;
     private ulong _seq;
+    private ulong _lastIngestedBatch;
+    private uint _protocol;
+    private volatile bool _attached;
+    private volatile bool _closing;
+    private Task? _ingesting;
+    private CancellationTokenSource? _link;
 
     public NodeHostSession(string hostId, HostingOptions options, TimeProvider time, ILogger logger)
     {
@@ -41,6 +51,7 @@ internal sealed class NodeHostSession
         _options = options;
         _time = time;
         _logger = logger;
+        _lastStatus = time.GetTimestamp();
     }
 
     public string HostId { get; }
@@ -50,7 +61,22 @@ internal sealed class NodeHostSession
     /// <summary>Gets the last status the host sent.</summary>
     public HostStatus? LastStatus { get; private set; }
 
-    /// <summary>Gets whether the session has ended (link lost or closed).</summary>
+    /// <summary>Gets when the host last sent its status (or the session opened), as a timestamp of the node's clock.</summary>
+    public long LastStatusTimestamp => Interlocked.Read(ref _lastStatus);
+
+    /// <summary>Gets the token a host gives to resume this session on a new link (IHO §5.4).</summary>
+    public string ResumeToken => Convert.ToBase64String(_resumeToken);
+
+    /// <summary>Gets whether a link to the host is open. A session whose link dropped waits to be resumed until it ends.</summary>
+    public bool IsAttached => _attached;
+
+    /// <summary>Gets or sets what is told when the link drops and the session waits to be resumed.</summary>
+    public Action<NodeHostSession>? Detached { get; set; }
+
+    /// <summary>Gets the messages kept for a resume (written to the host, newest last; at most <see cref="ReplayCapacity"/>).</summary>
+    internal const int ReplayCapacity = 4096;
+
+    /// <summary>Gets whether the session has ended (closed, or its link lost without resume).</summary>
     public bool HasEnded => _ended.Task.IsCompleted;
 
     /// <summary>Gets a task that completes when the session ends.</summary>
@@ -71,51 +97,82 @@ internal sealed class NodeHostSession
     public static Task RefuseAsync(IServerStreamWriter<NodeToHost> writer, Error refusal) =>
         writer.WriteAsync(new NodeToHost { Seq = 1, Welcome = new Welcome { Accepted = false, Refusal = refusal.ToProto() } });
 
-    /// <summary>Runs an accepted session until the link drops or <paramref name="ct"/> is cancelled.</summary>
+    /// <summary>Runs an accepted session on its first link, until the link drops or <paramref name="ct"/> is cancelled.</summary>
     /// <param name="protocol">The negotiated protocol.</param>
     /// <param name="reader">The host's messages after Hello.</param>
     /// <param name="writer">The messages to the host.</param>
     /// <param name="ct">Ends the session.</param>
-    public async Task RunAsync(uint protocol, IAsyncStreamReader<HostToNode> reader, IAsyncStreamWriter<NodeToHost> writer, CancellationToken ct)
+    public Task RunAsync(uint protocol, IAsyncStreamReader<HostToNode> reader, IAsyncStreamWriter<NodeToHost> writer, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(reader);
         ArgumentNullException.ThrowIfNull(writer);
-        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        Send(new NodeToHost
-        {
-            Welcome = new Welcome
-            {
-                Accepted = true,
-                Protocol = protocol,
-                SessionId = SessionId,
-                NodeTimeUs = WpValueProto.ToMicroseconds(_time.GetUtcNow()),
-                Limits = new HostLimits { MaxBatchItems = (uint)_options.MaxBatchItems, LogEventsPerSecond = (uint)_options.LogEventsPerSecond, StatusIntervalSeconds = 10 },
-            },
-        });
-        var writing = WriteLoopAsync(writer, linked.Token);
-        var ingesting = IngestLoopAsync(linked.Token);
+        _protocol = protocol;
+        _ingesting = IngestLoopAsync();
+        return RunLinkAsync(reader, writer, [Welcome(resumed: false)], ct);
+    }
+
+    /// <summary>Whether <paramref name="token"/> resumes this session (constant time).</summary>
+    public bool Matches(string token)
+    {
         try
         {
-            while (await reader.MoveNext(linked.Token).ConfigureAwait(false))
-            {
-                Dispatch(reader.Current);
-            }
+            return CryptographicOperations.FixedTimeEquals(_resumeToken, Convert.FromBase64String(token));
         }
-        catch (Exception ex) when (ex is OperationCanceledException or RpcException or IOException or InvalidOperationException)
+        catch (FormatException)
         {
-            // Link dropped or node stopping.
-        }
-        finally
-        {
-            End();
-            await linked.CancelAsync().ConfigureAwait(false);
-            await Task.WhenAll(Quietly(writing), Quietly(ingesting)).ConfigureAwait(false);
+            return false;
         }
     }
 
-    /// <summary>Asks the host to stop its connections and exit.</summary>
-    public void Shutdown(string reason, TimeSpan grace) =>
+    /// <summary>
+    /// Resumes a session that waits for its host (IHO §5.4) on a new link: the node sends again what the host did not receive
+    /// (after <paramref name="lastNodeSeq"/>; requests excepted, they were failed when the link dropped). Returns
+    /// <see langword="null"/> when that cannot be done (the session ended, or those messages are no longer kept).
+    /// </summary>
+    public Task? TryResume(ulong lastNodeSeq, IAsyncStreamReader<HostToNode> reader, IAsyncStreamWriter<NodeToHost> writer, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(writer);
+        List<NodeToHost> prefix = [Welcome(resumed: true)];
+        lock (_replay)
+        {
+            if (HasEnded || _attached || lastNodeSeq > _seq || (_replay.First is { } oldest && oldest.Value.Seq > lastNodeSeq + 1) || (_replay.First is null && _seq > lastNodeSeq))
+            {
+                return null;
+            }
+
+            prefix.AddRange(_replay.Where(m => m.Seq > lastNodeSeq && !IsRequest(m)));
+        }
+
+        Interlocked.Exchange(ref _lastStatus, _time.GetTimestamp());
+        return RunLinkAsync(reader, writer, prefix, ct);
+    }
+
+    /// <summary>Ends the session: what waited for the host fails, its instances learn the link is lost. Idempotent.</summary>
+    public void Close()
+    {
+        _closing = true;
+        try
+        {
+            _link?.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // The link just ended by itself.
+        }
+
+        End();
+    }
+
+    /// <summary>Drops the current link without ending the session (tests: the host resumes it).</summary>
+    internal void DropLink() => _link?.Cancel();
+
+    /// <summary>Asks the host to stop its connections and exit; the session ends with this link.</summary>
+    public void Shutdown(string reason, TimeSpan grace)
+    {
+        _closing = true;
         Send(new NodeToHost { Shutdown = new Shutdown { Reason = reason, GraceSeconds = (uint)Math.Max(1, grace.TotalSeconds) } });
+    }
 
     public void Register(RemoteConnector instance) => _instances[instance.InstanceId] = instance;
 
@@ -135,7 +192,7 @@ internal sealed class NodeHostSession
         request.Id = id;
         var reply = new TaskCompletionSource<Reply>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pending[id] = reply;
-        if (HasEnded)
+        if (HasEnded || !_attached)
         {
             _pending.TryRemove(id, out _);
             throw new HostLinkException(HostingErrors.LinkLost, Model.FailureCategory.ConnectionDown, $"The link to host {HostId} is down.");
@@ -208,6 +265,7 @@ internal sealed class NodeHostSession
                 break;
             case HostToNode.BodyOneofCase.Status:
                 LastStatus = message.Status;
+                Interlocked.Exchange(ref _lastStatus, _time.GetTimestamp());
                 break;
             default:
                 HostingLog.MessageIgnored(_logger, HostId, message.BodyCase.ToString());
@@ -232,10 +290,18 @@ internal sealed class NodeHostSession
     }
 
     /// <summary>Batches in order: each item goes to its instance's node sink; once the sinks are flushed (durable), the ack goes back.</summary>
-    private async Task IngestLoopAsync(CancellationToken ct)
+    private async Task IngestLoopAsync()
     {
+        var ct = CancellationToken.None;
         await foreach (var batch in _batches.Reader.ReadAllAsync(ct).ConfigureAwait(false))
         {
+            if (batch.Batch <= _lastIngestedBatch)
+            {
+                // Sent again after a resume: its ack was replayed (or is on its way).
+                continue;
+            }
+
+            _lastIngestedBatch = batch.Batch;
             List<RemoteConnector> touched = [];
             foreach (var item in batch.Items)
             {
@@ -260,11 +326,108 @@ internal sealed class NodeHostSession
         }
     }
 
-    private async Task WriteLoopAsync(IAsyncStreamWriter<NodeToHost> writer, CancellationToken ct)
+    private async Task RunLinkAsync(IAsyncStreamReader<HostToNode> reader, IAsyncStreamWriter<NodeToHost> writer, IReadOnlyList<NodeToHost> prefix, CancellationToken ct)
     {
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        _link = linked;
+        _attached = true;
+        var writing = WriteLoopAsync(writer, prefix, linked.Token);
+        try
+        {
+            while (await reader.MoveNext(linked.Token).ConfigureAwait(false))
+            {
+                Dispatch(reader.Current);
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or RpcException or IOException or InvalidOperationException)
+        {
+            // Link dropped or node stopping.
+        }
+        finally
+        {
+            _attached = false;
+            await linked.CancelAsync().ConfigureAwait(false);
+            await Quietly(writing).ConfigureAwait(false);
+            _link = null;
+            // The call's own token is cancelled whenever the host's end goes away: that is a dropped link too, not the end of
+            // the session (Close and Shutdown end it).
+            if (_closing || _options.ResumeWindow <= TimeSpan.Zero)
+            {
+                End();
+            }
+            else
+            {
+                Detach();
+            }
+        }
+
+        if (HasEnded && _ingesting is { } ingesting)
+        {
+            await Quietly(ingesting).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>The link dropped, the session waits to be resumed: requests outstanding fail (never sent again), instances keep running.</summary>
+    private void Detach()
+    {
+        foreach (var (id, pending) in _pending)
+        {
+            pending.TrySetException(new HostLinkException(HostingErrors.LinkLost, Model.FailureCategory.ConnectionDown, $"The link to host {HostId} dropped before the reply."));
+            _pending.TryRemove(id, out _);
+        }
+
+        Detached?.Invoke(this);
+    }
+
+    private NodeToHost Welcome(bool resumed) => new()
+    {
+        Welcome = new Welcome
+        {
+            Accepted = true,
+            Protocol = _protocol,
+            SessionId = SessionId,
+            ResumeToken = ResumeToken,
+            Resumed = resumed,
+            NodeTimeUs = WpValueProto.ToMicroseconds(_time.GetUtcNow()),
+            Limits = new HostLimits
+            {
+                MaxBatchItems = (uint)_options.MaxBatchItems,
+                LogEventsPerSecond = (uint)_options.LogEventsPerSecond,
+                StatusIntervalSeconds = (uint)Math.Max(1, _options.StatusInterval.TotalSeconds),
+            },
+        },
+    };
+
+    private static bool IsRequest(NodeToHost message) => message.BodyCase == NodeToHost.BodyOneofCase.Request && message.Request.KindCase != Request.KindOneofCase.Cancel;
+
+    /// <summary>
+    /// Writes the link's prefix (Welcome, seq 0; replayed messages, their own seq), then the queue: each message gets the next seq
+    /// and is kept for a resume. Requests already failed (the link dropped while they waited in the queue) are not sent.
+    /// </summary>
+    private async Task WriteLoopAsync(IAsyncStreamWriter<NodeToHost> writer, IReadOnlyList<NodeToHost> prefix, CancellationToken ct)
+    {
+        foreach (var message in prefix)
+        {
+            await writer.WriteAsync(message, ct).ConfigureAwait(false);
+        }
+
         await foreach (var message in _outgoing.Reader.ReadAllAsync(ct).ConfigureAwait(false))
         {
-            message.Seq = ++_seq;
+            if (IsRequest(message) && !_pending.ContainsKey(message.Request.Id))
+            {
+                continue;
+            }
+
+            lock (_replay)
+            {
+                message.Seq = ++_seq;
+                _replay.AddLast(message);
+                if (_replay.Count > ReplayCapacity)
+                {
+                    _replay.RemoveFirst();
+                }
+            }
+
             await writer.WriteAsync(message, ct).ConfigureAwait(false);
         }
     }
