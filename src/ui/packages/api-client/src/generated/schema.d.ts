@@ -1754,9 +1754,9 @@ export interface operations {
     Types_ListTypes: {
         parameters: {
             query?: {
-                role?: string;
-                category?: string;
                 capability?: string;
+                category?: string;
+                role?: string;
                 source?: string;
             };
             header?: never;
@@ -1929,8 +1929,8 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                symbolId: string;
                 state: string;
+                symbolId: string;
             };
             cookie?: never;
         };
@@ -4432,8 +4432,8 @@ export interface operations {
             header?: never;
             path: {
                 id: string;
-                version: string;
                 path: string;
+                version: string;
             };
             cookie?: never;
         };
@@ -4499,8 +4499,8 @@ export interface operations {
             header?: never;
             path: {
                 id: string;
-                version: string;
                 serverType: string;
+                version: string;
             };
             cookie?: never;
         };
@@ -6246,8 +6246,8 @@ export interface operations {
     Rights_Effective: {
         parameters: {
             query: {
-                permission: string;
                 device?: string;
+                permission: string;
             };
             header?: never;
             path: {
@@ -6884,10 +6884,10 @@ export interface operations {
     RightsCopy_History: {
         parameters: {
             query?: {
-                limit?: number;
-                cursor?: string;
-                user?: string;
                 actor?: string;
+                cursor?: string;
+                limit?: number;
+                user?: string;
             };
             header?: never;
             path?: never;
