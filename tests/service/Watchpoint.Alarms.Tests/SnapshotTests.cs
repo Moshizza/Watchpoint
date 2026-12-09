@@ -1,0 +1,86 @@
+using Shouldly;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Engine;
+using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Pipeline.Contracts;
+using Xunit;
+
+namespace Watchpoint.Alarms.Tests;
+
+/// <summary>Persistence of the active state (spec ALM §9, ALM-U-067…069).</summary>
+public sealed class SnapshotTests : AlarmRig
+{
+    private readonly AlarmEvaluators _evaluators;
+    private readonly AlarmSnapshot _alarms;
+    private readonly AlarmEvaluationSnapshot _evaluation;
+
+    public SnapshotTests()
+    {
+        _evaluators = new AlarmEvaluators(_h.NewEvaluator);
+        _alarms = new AlarmSnapshot(_runtime, _evaluators);
+        _evaluation = new AlarmEvaluationSnapshot(_evaluators);
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_067_Snapshot_serialises_open_alarms_and_evaluation_state()
+    {
+        var rule = Load(start: TimeSpan.FromSeconds(30));
+        var alarm = Raise(rule, Ids.D1);
+        await _service.TakeOwnershipAsync(alarm.Id, _op, TestContext.Current.CancellationToken);
+        _h.Evaluator.Process(Harness.Event("doorPosition.forced", Ids.D2));
+        _evaluators.For(0).Import(_h.Evaluator.Export());
+        _evaluators.Advance(alarm.Partition, 42);
+
+        var contribution = _alarms.Collect(alarm.Partition);
+        var eval = _evaluation.Collect(0);
+
+        contribution.Upserts.Single().Kind.ShouldBe("alarm");
+        contribution.Upserts.Single().Sequence.ShouldBe(42);
+        eval.Upserts.Single().Kind.ShouldBe("alarm-eval");
+        _evaluation.Collect(0).Upserts.ShouldBeEmpty();
+        _alarms.Collect(alarm.Partition).Upserts.ShouldBeEmpty();
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_068_Recovery_restores_alarms_before_replay_and_replay_is_idempotent()
+    {
+        var rule = Load();
+        var alarm = Raise(rule, Ids.D1);
+        await _service.AcknowledgeAsync(alarm.Id, _op, TestContext.Current.CancellationToken);
+        await _service.TakeOwnershipAsync(alarm.Id, _op, TestContext.Current.CancellationToken);
+        var items = _alarms.Collect(alarm.Partition).Upserts;
+        var records = _partitions.Records;
+
+        var other = Restored(_rules, rule, items, alarm.Partition);
+        other.Find(alarm.Id)!.State.ShouldBe(AlarmState.Acknowledged);
+        other.Find(alarm.Id)!.Owner!.User.ShouldBe(_op.User);
+
+        // replaying the records after the checkpoint leaves the same alarm
+        foreach (var record in records.Select((e, i) => new LogRecord(i + 1, e)))
+        {
+            other.Replay(alarm.Partition, record);
+        }
+
+        other.Partitions.SelectMany(p => p.All).Count(a => a.IsOpen).ShouldBe(1);
+        other.Find(alarm.Id)!.State.ShouldBe(AlarmState.Acknowledged);
+        other.Find(alarm.Id)!.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_069_Closed_alarms_are_removed_from_snapshots()
+    {
+        var rule = Load();
+        var alarm = Raise(rule, Ids.D1);
+        _alarms.Collect(alarm.Partition).Upserts.Count.ShouldBe(1);
+        await _service.AcknowledgeAsync(alarm.Id, _op, TestContext.Current.CancellationToken);
+        _runtime.Handle(new FakeEmitter(alarm.Partition, _t0, _partitions.Records), [new AlarmRequest.Resolve(rule.Id, Ids.D1, _t0.AddSeconds(5), false)]);
+
+        var contribution = _alarms.Collect(alarm.Partition);
+
+        contribution.Upserts.ShouldBeEmpty();
+        contribution.Deletes.Single().Key.ShouldBe(alarm.Id.Value);
+    }
+}

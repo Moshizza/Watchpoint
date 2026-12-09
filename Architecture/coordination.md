@@ -126,10 +126,12 @@ closes only when the architect says so.
    whether the session needs a model switch for the task you have in mind (its current model
    may not be the right tier — see architect.md's model-tier guidance). Only once he approves,
    rename to `ongoing/<TASKS>+<NEW_TASK>__ongoing.md` and write the assignment (task id, what to
-   read, anything task-specific) in a log entry — the same way you'd answer `needs-help`. Pick
-   idle sessions before suggesting a brand new one for available work. An idle session with
-   nothing coming for a while is not a problem; leave it idle rather than closing it unless
-   Mohcine asks you to stand it down.
+   read, anything task-specific) in a log entry — the same way you'd answer `needs-help`. Every
+   such entry also recaps the full agent rules (§4), not just the task's own specifics: don't
+   assume the session remembers coordination.md from whenever it last read it, especially rule
+   3/4's check-in cadence and never self-assigning. Pick idle sessions before suggesting a brand
+   new one for available work. An idle session with nothing coming for a while is not a problem;
+   leave it idle rather than closing it unless Mohcine asks you to stand it down.
 
 ## 6. Security
 
