@@ -398,107 +398,144 @@
       }
     }
   },
-  "expressions": {
-    "kinds": {
-      "unknown": "value",
-      "null": "nothing",
-      "bool": "true/false",
-      "int": "whole number",
-      "decimal": "number",
-      "string": "text",
-      "timestamp": "date and time",
-      "duration": "duration",
-      "list": "list",
-      "object": "object"
+  "commands": {
+    "title": "Commands",
+    "none": "No commands available",
+    "send": "Send",
+    "parameters": "Parameters",
+    "reason": "Reason",
+    "reasonOptional": "Reason (optional)",
+    "reasonRequired": "A reason is required.",
+    "confirmTitle": "{command} — {device}",
+    "confirmFallback": "Run \"{command}\" on {device}?",
+    "critical": "Critical command: it is recorded with your reason.",
+    "stepUp": {
+      "title": "Confirm your identity",
+      "description": "This command requires you to sign in again.",
+      "password": "Password",
+      "totp": "Authenticator code",
+      "usePassword": "Use password",
+      "useTotp": "Use authenticator code",
+      "verify": "Verify"
     },
-    "roots": {
-      "device": "The device the rule applies to",
-      "now": "The current date and time",
-      "event": "The event that triggered the rule",
-      "refs": "Other devices, by reference name"
+    "status": {
+      "sending": "Sending…",
+      "waitingApproval": "Waiting for approval",
+      "queued": "Queued",
+      "sent": "Sent",
+      "succeeded": "Succeeded",
+      "verified": "Verified",
+      "failed": "Failed",
+      "timedOut": "Timed out",
+      "rejected": "Rejected",
+      "unverified": "Not verified",
+      "expired": "Expired",
+      "cancelled": "Cancelled",
+      "withReason": "{status}: {reason}"
     },
-    "deviceMembers": {
-      "health": "Health",
-      "overall": "Overall state",
-      "attributes": "Attributes",
-      "tags": "Tags",
-      "location": "Location",
-      "type": "Type",
-      "name": "Name",
-      "maintenance": "In maintenance",
-      "enabled": "Enabled",
-      "connectivity": "Connectivity",
-      "faults": "Faults"
+    "approval": {
+      "hint": "Another authorised operator must approve this command before {time}.",
+      "cancel": "Cancel command"
     },
-    "eventMembers": {
-      "kind": "Event kind",
+    "failure": {
+      "unknown": "Failure ({category})"
+    },
+    "bulk": {
+      "title": "{count, plural, one {Command on # device} other {Command on # devices}}",
+      "none": "No command is available on all selected devices.",
+      "progress": "{done} of {total} done",
+      "retryFailed": "Retry failed",
+      "device": "Device",
+      "result": "Result"
+    },
+    "journal": {
+      "title": "Command journal",
+      "mine": "My commands",
+      "all": "All commands",
+      "filterText": "Search commands",
+      "filterState": "Status",
+      "anyState": "Any status",
+      "empty": "No commands",
+      "columns": {
+        "time": "Time",
+        "device": "Device",
+        "command": "Command",
+        "arguments": "Arguments",
+        "issuer": "Issuer",
+        "status": "Status",
+        "reason": "Reason",
+        "duration": "Duration"
+      }
+    }
+  },
+  "eventJournal": {
+    "title": "Event journal",
+    "tab": "Events",
+    "live": "Live",
+    "history": "History",
+    "pause": "Pause",
+    "resume": "Resume",
+    "newEvents": "{count, plural, one {# new event} other {# new events}}",
+    "from": "From",
+    "to": "To",
+    "apply": "Apply",
+    "loadMore": "Load more",
+    "empty": "No events",
+    "receivedAt": "Received {time}",
+    "system": "System",
+    "maskedPerson": "Cardholder #{ref}",
+    "masked": "Personal data hidden",
+    "columns": {
+      "time": "Time",
       "severity": "Severity",
-      "sourceTime": "Event time",
-      "payload": "Event data"
+      "device": "Device",
+      "title": "Event",
+      "location": "Location",
+      "details": "Details"
     },
-    "functions": {
-      "size": "Number of characters or items",
-      "has": "Whether a value is known",
-      "int": "Converts to a whole number",
-      "decimal": "Converts to a number",
-      "string": "Converts to text",
-      "duration": "A duration, for example \"PT5M\" for 5 minutes",
-      "timestamp": "A date and time, for example \"2026-01-01T08:00:00Z\"",
-      "ago": "The moment that long before now",
-      "inSchedule": "Whether a calendar is active now",
-      "abs": "Value without its sign",
-      "min": "The smaller of two numbers",
-      "max": "The larger of two numbers",
-      "round": "Rounds a number, half away from zero",
-      "contains": "Whether the text contains another text",
-      "startsWith": "Whether the text starts with another text",
-      "endsWith": "Whether the text ends with another text",
-      "lower": "The text in lower case",
-      "upper": "The text in upper case",
-      "matches": "Whether the text matches a regular expression",
-      "hour": "Hour of the day (0 to 23)",
-      "minute": "Minute of the hour (0 to 59)",
-      "dayOfWeek": "Day of the week (1 = Monday, 7 = Sunday)",
-      "quality": "Quality of a property value",
-      "changedAgo": "Time since a property last changed",
-      "isA": "Whether the device is of a type"
+    "filters": {
+      "text": "Search",
+      "category": "Category",
+      "kind": "Event type",
+      "minSeverity": "Minimum severity",
+      "location": "Location",
+      "server": "Server",
+      "device": "Device",
+      "tag": "Tag",
+      "person": "Person reference",
+      "operator": "Operator",
+      "any": "Any"
     },
-    "keywords": {
-      "true": "Yes",
-      "false": "No",
-      "null": "Unknown value"
+    "category": {
+      "device": "Device",
+      "health": "Health",
+      "system": "System",
+      "operator": "Operator"
     },
-    "describe": {
-      "and": "{left} and {right}",
-      "or": "{left} or {right}",
-      "not": "not ({operand})",
-      "eq": "{left} is {right}",
-      "ne": "{left} is not {right}",
-      "lt": "{left} is less than {right}",
-      "le": "{left} is at most {right}",
-      "gt": "{left} is greater than {right}",
-      "ge": "{left} is at least {right}",
-      "in": "{left} is one of {items}",
-      "listSeparator": ", ",
-      "conditional": "if {condition} then {whenTrue}, otherwise {whenFalse}",
-      "has": "{value} is known",
-      "inSchedule": "calendar {key} is active",
-      "ago": "{duration} ago",
-      "now": "now",
-      "ofRef": "{property} of {ref}",
-      "true": "yes",
-      "false": "no",
-      "null": "unknown",
-      "hourOf": "hour of {value}",
-      "minuteOf": "minute of {value}",
-      "dayOfWeekOf": "day of the week of {value}",
-      "quality": "quality of {property}",
-      "changedAgo": "time since {property} changed",
-      "isA": "the device is a {type}",
-      "days": "{count, plural, one {# day} other {# days}}",
-      "hours": "{count, plural, one {# hour} other {# hours}}",
-      "minutes": "{count, plural, one {# minute} other {# minutes}}",
-      "seconds": "{count, plural, one {# second} other {# seconds}}"
+    "severity": {
+      "unknown": "Unknown",
+      "normal": "Normal",
+      "normalActive": "Active",
+      "warning": "Warning",
+      "offline": "Offline",
+      "fault": "Fault",
+      "alarm": "Alarm"
+    },
+    "export": {
+      "title": "Export",
+      "csv": "CSV",
+      "xlsx": "Excel (XLSX)",
+      "running": "Preparing export… {progress}%",
+      "ready": "Download export",
+      "failed": "Export failed"
+    },
+    "note": {
+      "add": "Add note",
+      "text": "Note",
+      "device": "Device (optional)",
+      "location": "Location (optional)",
+      "save": "Save note",
+      "saved": "Note added"
     }
   },
   "signIn": {
@@ -666,5 +703,108 @@
     "device": "Device",
     "location": "Location",
     "server": "Server"
+  },
+  "expressions": {
+    "kinds": {
+      "unknown": "value",
+      "null": "nothing",
+      "bool": "true/false",
+      "int": "whole number",
+      "decimal": "number",
+      "string": "text",
+      "timestamp": "date and time",
+      "duration": "duration",
+      "list": "list",
+      "object": "object"
+    },
+    "roots": {
+      "device": "The device the rule applies to",
+      "now": "The current date and time",
+      "event": "The event that triggered the rule",
+      "refs": "Other devices, by reference name"
+    },
+    "deviceMembers": {
+      "health": "Health",
+      "overall": "Overall state",
+      "attributes": "Attributes",
+      "tags": "Tags",
+      "location": "Location",
+      "type": "Type",
+      "name": "Name",
+      "maintenance": "In maintenance",
+      "enabled": "Enabled",
+      "connectivity": "Connectivity",
+      "faults": "Faults"
+    },
+    "eventMembers": {
+      "kind": "Event kind",
+      "severity": "Severity",
+      "sourceTime": "Event time",
+      "payload": "Event data"
+    },
+    "functions": {
+      "size": "Number of characters or items",
+      "has": "Whether a value is known",
+      "int": "Converts to a whole number",
+      "decimal": "Converts to a number",
+      "string": "Converts to text",
+      "duration": "A duration, for example \"PT5M\" for 5 minutes",
+      "timestamp": "A date and time, for example \"2026-01-01T08:00:00Z\"",
+      "ago": "The moment that long before now",
+      "inSchedule": "Whether a calendar is active now",
+      "abs": "Value without its sign",
+      "min": "The smaller of two numbers",
+      "max": "The larger of two numbers",
+      "round": "Rounds a number, half away from zero",
+      "contains": "Whether the text contains another text",
+      "startsWith": "Whether the text starts with another text",
+      "endsWith": "Whether the text ends with another text",
+      "lower": "The text in lower case",
+      "upper": "The text in upper case",
+      "matches": "Whether the text matches a regular expression",
+      "hour": "Hour of the day (0 to 23)",
+      "minute": "Minute of the hour (0 to 59)",
+      "dayOfWeek": "Day of the week (1 = Monday, 7 = Sunday)",
+      "quality": "Quality of a property value",
+      "changedAgo": "Time since a property last changed",
+      "isA": "Whether the device is of a type"
+    },
+    "keywords": {
+      "true": "Yes",
+      "false": "No",
+      "null": "Unknown value"
+    },
+    "describe": {
+      "and": "{left} and {right}",
+      "or": "{left} or {right}",
+      "not": "not ({operand})",
+      "eq": "{left} is {right}",
+      "ne": "{left} is not {right}",
+      "lt": "{left} is less than {right}",
+      "le": "{left} is at most {right}",
+      "gt": "{left} is greater than {right}",
+      "ge": "{left} is at least {right}",
+      "in": "{left} is one of {items}",
+      "listSeparator": ", ",
+      "conditional": "if {condition} then {whenTrue}, otherwise {whenFalse}",
+      "has": "{value} is known",
+      "inSchedule": "calendar {key} is active",
+      "ago": "{duration} ago",
+      "now": "now",
+      "ofRef": "{property} of {ref}",
+      "true": "yes",
+      "false": "no",
+      "null": "unknown",
+      "hourOf": "hour of {value}",
+      "minuteOf": "minute of {value}",
+      "dayOfWeekOf": "day of the week of {value}",
+      "quality": "quality of {property}",
+      "changedAgo": "time since {property} changed",
+      "isA": "the device is a {type}",
+      "days": "{count, plural, one {# day} other {# days}}",
+      "hours": "{count, plural, one {# hour} other {# hours}}",
+      "minutes": "{count, plural, one {# minute} other {# minutes}}",
+      "seconds": "{count, plural, one {# second} other {# seconds}}"
+    }
   }
 }

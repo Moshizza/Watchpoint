@@ -194,6 +194,7 @@ requested resume point is older than the log retention).
 | 2520 | Information | Export {JobId} completed: {Rows} rows |
 | 2530 | Debug | Event record {RecordId} of kind {Kind} could not be projected |
 | 2531 | Warning | Live system event feed stopped; restarting |
+| 2532 | Warning | Live events snapshot failed; sending an empty snapshot |
 
 Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 `watchpoint.events.live.subscriptions` (gauge).
@@ -222,6 +223,8 @@ Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 | EVT-U-018 | U | Alarm/command activity included only when requested |
 | EVT-U-019 | U | Title for Arabic culture with bidi-isolated device name (formatting in UI; server provides key+args) |
 | EVT-U-020 | U | Event types endpoint lists device and system definitions |
+| EVT-U-027 | U | `events` hub topic: snapshot then masked deltas within the caller's scope (T2.15) |
+| EVT-U-028 | U | `events` hub topic: filter validation and filter update (T2.15) |
 | EVT-I-001 | I | Simulator events appear in live topic and in history |
 | EVT-I-002 | I | Health events derived end-to-end (simulator device offline) |
 | EVT-I-003 | I | Journal query with cursor over 10,000 events |
@@ -246,7 +249,12 @@ Where the implementation refines this spec (`docs-mismatch`):
 - Initial catalogue: identity, integrations, pipeline and host kinds are registered by `InitialCatalogue`. `IdentitySystemEventSink` implements
   IDN's `ISystemEventSink` and keeps the `identity.*` / `rights.changed` definitions in step with the keys identity sends.
 - Live topic: `EventsTopic` (subscriptions, matching, snapshot, `ResumeAsync` from a WP_LOG sequence, `events.live.resume_expired` when older than
-  the retention) is in place; the WebSocket topic registration belongs to the live channel task and calls these classes.
+  the retention) is in place. The hub registration (`EventsLiveTopic`, `AddLiveTopic`) was missing after T1.20 and was added by T2.15: filter
+  fields `category`, `kind`, `minSeverity`, `location`, `server`, `entity`, `alarms`, `commands`, `includeHealth` (the history-only filters
+  `tag`, `person`, `operator`, `text` are not matched live); items are `EventLiveItem(Id, ReceivedTime, EventJson)` where `EventJson` is the
+  masked REST DTO, so clients read one shape for live and history; visibility follows the caller's `operate.events.view` scope and
+  `admin.systemEvents.view`, masking `operate.personalData.view`. Hub subscriptions are **not resumable** (each gets its own sequence; device
+  records and WP_SYS records have separate sequences): a reconnect gets a fresh snapshot, which the client merges by event id.
 - Export: `POST /api/v1/events/export` starts the job; the finished job result names the file, served by
   `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour. CSV is UTF-8 with BOM and neutralises formula prefixes.
 

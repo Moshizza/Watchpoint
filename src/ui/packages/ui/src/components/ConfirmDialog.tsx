@@ -13,6 +13,10 @@ export interface ConfirmDialogProps {
   confirmLabel?: string;
   cancelLabel?: string;
   isDestructive?: boolean;
+  /** Extra content between the description and the buttons (e.g. a reason field). */
+  children?: ReactNode;
+  /** Disables the confirm button (e.g. while a mandatory reason is empty). */
+  confirmDisabled?: boolean;
 }
 
 export function ConfirmDialog({
@@ -24,6 +28,8 @@ export function ConfirmDialog({
   confirmLabel,
   cancelLabel,
   isDestructive = false,
+  children,
+  confirmDisabled = false,
 }: ConfirmDialogProps) {
   const { dir } = useCulture();
   const t = useT('app');
@@ -56,6 +62,8 @@ export function ConfirmDialog({
             </div>
           </div>
 
+          {children}
+
           <div className="flex justify-end gap-2 pt-2">
             <button
               type="button"
@@ -68,12 +76,14 @@ export function ConfirmDialog({
             <button
               type="button"
               data-testid="dialog-confirm"
+              disabled={confirmDisabled}
               onClick={() => {
                 onConfirm();
                 onOpenChange(false);
               }}
               className={cn(
                 'px-4 py-2 rounded text-sm font-medium text-wp-text-inverse cursor-pointer transition-colors',
+                'disabled:opacity-50 disabled:cursor-not-allowed',
                 isDestructive
                   ? 'bg-wp-state-alarm hover:opacity-90 text-white'
                   : 'bg-wp-state-normal hover:opacity-90 text-white',
