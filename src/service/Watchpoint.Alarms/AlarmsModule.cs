@@ -86,6 +86,11 @@ public static class AlarmsModule
             () => sp.GetRequiredService<RuleSet>().Index, sp.GetRequiredService<ScopeResolver>(), sp.GetRequiredService<OverrideResolver>(),
             sp.GetRequiredService<IDeviceFactsSource>(), sp.GetRequiredService<IAlarmDeviceSource>(), sp.GetRequiredService<ICalendarProbe>(),
             sp.GetRequiredService<SiteTimeZone>(), tickBudget)));
+        services.TryAddSingleton<GlobalSystemAlarmLog>();
+        services.TryAddSingleton<ISystemAlarmLog>(sp => sp.GetRequiredService<GlobalSystemAlarmLog>());
+        services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<GlobalSystemAlarmLog>());
+        services.TryAddSingleton<SystemAlarmProcessor>();
+        services.AddSingleton<IHostedService, SystemAlarmWorker>();
         services.AddSingleton<IPartitionSubscriber, AlarmSubscriber>();
         services.AddSingleton<ISnapshotParticipant, AlarmSnapshot>();
         services.AddSingleton<ISnapshotParticipant, AlarmEvaluationSnapshot>();

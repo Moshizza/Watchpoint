@@ -16,4 +16,7 @@ internal static partial class AlarmsLog
 
     [LoggerMessage(EventId = 2641, Level = LogLevel.Warning, Message = "Template {TemplateKey} could not be installed: {Code}")]
     public static partial void TemplateInvalid(ILogger logger, string templateKey, string code);
+
+    [LoggerMessage(EventId = 2642, Level = LogLevel.Warning, Message = "The system alarm worker stopped and will retry")]
+    public static partial void SystemStreamStopped(ILogger logger, Exception exception);
 }
