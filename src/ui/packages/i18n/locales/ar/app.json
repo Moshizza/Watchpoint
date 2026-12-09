@@ -431,5 +431,43 @@
     "en": "English",
     "fr": "Français",
     "ar": "العربية"
+  },
+  "shell": {
+    "product": "واتش بوينت",
+    "back": "رجوع",
+    "forward": "تقدم",
+    "tabs": "علامات التبويب",
+    "closeTab": "إغلاق التبويب",
+    "newTab": "تبويب جديد",
+    "navigator": "المستعرض",
+    "context": "تفاصيل التحديد",
+    "live": {
+      "connected": "الاتصال المباشر سليم",
+      "connecting": "جارٍ الاتصال…",
+      "reconnecting": "جارٍ إعادة الاتصال…",
+      "disconnected": "غير متصل"
+    }
+  },
+  "search": {
+    "label": "بحث عام",
+    "placeholder": "ابحث عن الأجهزة والمواقع (Ctrl+K)",
+    "devices": "جهاز",
+    "locations": "موقع",
+    "empty": "لا نتائج"
+  },
+  "userMenu": {
+    "label": "قائمة المستخدم",
+    "language": "اللغة",
+    "theme": "السمة",
+    "themes": {
+      "dark": "داكن",
+      "light": "فاتح",
+      "high-contrast": "تباين عالٍ"
+    },
+    "timeDisplay": "عرض الوقت",
+    "timeUser": "منطقتي الزمنية",
+    "timeSite": "المنطقة الزمنية للموقع",
+    "about": "{{product}} الإصدار {{version}}",
+    "signOut": "تسجيل الخروج"
   }
 }

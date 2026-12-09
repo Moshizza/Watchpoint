@@ -1,14 +1,81 @@
-import { AppShell } from '@watchpoint/ui';
-import { Outlet } from 'react-router';
+import { useT } from '@watchpoint/i18n';
+import { AppShell, ConnectionBanner } from '@watchpoint/ui';
+import { Circle } from 'lucide-react';
+import { useCallback } from 'react';
+import { useLocation } from 'react-router';
+import { useOperation } from '../app/context.tsx';
 import { SessionGuard } from '../auth/SessionGuard.tsx';
+import { usePreferences } from '../shared/preferences.ts';
+import { useSiteInfo } from '../shared/queries.ts';
+import { GlobalSearch } from './GlobalSearch.tsx';
+import { TabBar } from './TabBar.tsx';
+import { TabView, TabsProvider } from './tabs.tsx';
+import { UserMenu } from './UserMenu.tsx';
+import { useLiveStatus } from './useLiveStatus.ts';
 
-/** Top bar, navigator, main area, context panel and bottom panel (spec UIO §4.2). Filled in by T1.23. */
+function Header() {
+  const t = useT('app');
+  const site = useSiteInfo();
+  const { status } = useLiveStatus();
+  return (
+    <div className="flex w-full items-center gap-4">
+      <span className="font-semibold">{site.data?.siteName ?? t('shell.product')}</span>
+      <div className="flex flex-1 justify-center">
+        <GlobalSearch />
+      </div>
+      <span role="img" aria-label={t(`shell.live.${status}`)} data-status={status} title={t(`shell.live.${status}`)}>
+        <Circle size={12} className={status === 'connected' ? 'fill-wp-state-normal-fg' : 'fill-wp-state-alarm-fg'} />
+      </span>
+      <UserMenu />
+    </div>
+  );
+}
+
+function Banner() {
+  const { status, lastUpdateAt } = useLiveStatus();
+  return (
+    <ConnectionBanner
+      status={status}
+      {...(lastUpdateAt === undefined ? {} : { lastUpdateAt: new Date(lastUpdateAt) })}
+    />
+  );
+}
+
+function Frame() {
+  const t = useT('app');
+  const { extensions } = useOperation();
+  const bottom = extensions.find((extension) => extension.bottomPanel !== undefined)?.bottomPanel;
+  return (
+    <AppShell
+      header={<Header />}
+      navigator={<nav aria-label={t('shell.navigator')} className="p-2" />}
+      contextPanel={<div aria-label={t('shell.context')} className="p-2" />}
+      {...(bottom === undefined ? {} : { bottomPanel: bottom })}
+    >
+      <Banner />
+      <TabBar />
+      <TabView />
+    </AppShell>
+  );
+}
+
+/** Top bar, navigator, tabs, context panel and bottom panel (spec UIO §4.2). */
 export function ShellLayout() {
+  const location = useLocation();
+  const prefs = usePreferences();
+  const start =
+    location.pathname === '/' || location.pathname === '' ? '/explore' : location.pathname + location.search;
+  const onPath = useCallback(
+    (path: string) => {
+      prefs.write('lastRoute', path);
+    },
+    [prefs],
+  );
   return (
     <SessionGuard>
-      <AppShell>
-        <Outlet />
-      </AppShell>
+      <TabsProvider initialPath={start} onPath={onPath}>
+        <Frame />
+      </TabsProvider>
     </SessionGuard>
   );
 }

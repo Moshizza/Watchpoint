@@ -431,5 +431,43 @@
     "en": "English",
     "fr": "Français",
     "ar": "العربية"
+  },
+  "shell": {
+    "product": "Watchpoint",
+    "back": "Back",
+    "forward": "Forward",
+    "tabs": "Tabs",
+    "closeTab": "Close tab",
+    "newTab": "New tab",
+    "navigator": "Navigator",
+    "context": "Selection details",
+    "live": {
+      "connected": "Live connection OK",
+      "connecting": "Connecting…",
+      "reconnecting": "Reconnecting…",
+      "disconnected": "Disconnected"
+    }
+  },
+  "search": {
+    "label": "Global search",
+    "placeholder": "Search devices and locations (Ctrl+K)",
+    "devices": "Device",
+    "locations": "Location",
+    "empty": "No results"
+  },
+  "userMenu": {
+    "label": "User menu",
+    "language": "Language",
+    "theme": "Theme",
+    "themes": {
+      "dark": "Dark",
+      "light": "Light",
+      "high-contrast": "High contrast"
+    },
+    "timeDisplay": "Time display",
+    "timeUser": "My time zone",
+    "timeSite": "Site time zone",
+    "about": "{{product}} version {{version}}",
+    "signOut": "Sign out"
   }
 }

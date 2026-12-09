@@ -4,9 +4,11 @@ import { DeviceStateProvider, createDeviceStateManager } from '@watchpoint/live'
 import { useMemo } from 'react';
 import { RouterProvider, createBrowserRouter, createMemoryRouter } from 'react-router';
 import { OperationContext, type OperationServices } from './context.tsx';
+import { createLiveStatusFeed } from '../shared/liveStatus.ts';
 import { createOperationRoutes } from './routes.tsx';
 
-export interface OperationAppProps extends Omit<OperationServices, 'extensions'> {
+export interface OperationAppProps extends Omit<OperationServices, 'extensions' | 'liveStatus'> {
+  liveStatus?: OperationServices['liveStatus'];
   extensions?: OperationServices['extensions'];
   /** Memory history for tests and the desktop shell; the browser history otherwise. */
   initialEntries?: string[];
@@ -15,7 +17,19 @@ export interface OperationAppProps extends Omit<OperationServices, 'extensions'>
 
 /** Root of the operation UI: providers and the route tree. The hosting app supplies the platform adapter. */
 export function OperationApp(props: OperationAppProps) {
-  const { platform, api, auth, live, extensions = [], sessionEvents, idleLockMs, initialEntries, queryClient } = props;
+  const {
+    platform,
+    api,
+    auth,
+    live,
+    extensions = [],
+    liveStatus: suppliedStatus,
+    sessionEvents,
+    idleLockMs,
+    initialEntries,
+    queryClient,
+  } = props;
+  const liveStatus = useMemo(() => suppliedStatus ?? createLiveStatusFeed(), [suppliedStatus]);
   const services = useMemo<OperationServices>(
     () => ({
       platform,
@@ -23,10 +37,11 @@ export function OperationApp(props: OperationAppProps) {
       auth,
       live,
       extensions,
+      liveStatus,
       ...(sessionEvents ? { sessionEvents } : {}),
       ...(idleLockMs === undefined ? {} : { idleLockMs }),
     }),
-    [platform, api, auth, live, extensions, sessionEvents, idleLockMs],
+    [platform, api, auth, live, extensions, liveStatus, sessionEvents, idleLockMs],
   );
   const client = useMemo(
     () => queryClient ?? new QueryClient({ defaultOptions: { queries: { retry: false } } }),
@@ -34,9 +49,9 @@ export function OperationApp(props: OperationAppProps) {
   );
   const manager = useMemo(() => createDeviceStateManager({ client: live }), [live]);
   const router = useMemo(() => {
-    const routes = createOperationRoutes(extensions);
+    const routes = createOperationRoutes();
     return initialEntries === undefined ? createBrowserRouter(routes) : createMemoryRouter(routes, { initialEntries });
-  }, [extensions, initialEntries]);
+  }, [initialEntries]);
 
   return (
     <OperationContext.Provider value={services}>

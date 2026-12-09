@@ -5,6 +5,7 @@ import { render, type RenderResult } from '@testing-library/react';
 import { OperationApp, type OperationAppProps } from '../app/OperationApp.tsx';
 import type { OperationExtension } from '../app/extensions.ts';
 import type { OperationPlatform } from '../platform.ts';
+import { createLiveStatusFeed, type LiveStatusFeed } from '../shared/liveStatus.ts';
 import { createSessionEvents, type SessionEvents } from '../shared/session.ts';
 
 export type Handler = (call: {
@@ -95,6 +96,7 @@ export interface Harness extends RenderResult {
   auth: AuthProvider;
   storage: ReturnType<typeof memoryStorage>;
   sessionEvents: SessionEvents;
+  liveStatus: LiveStatusFeed;
   platform: OperationPlatform;
 }
 
@@ -145,16 +147,18 @@ export async function renderOperation(options: HarnessOptions = {}): Promise<Har
   });
   const live = new FakeLiveHub();
   const sessionEvents = createSessionEvents();
+  const liveStatus = createLiveStatusFeed();
   const props: OperationAppProps = {
     platform,
     api,
     auth,
     live,
     sessionEvents,
+    liveStatus,
     initialEntries: options.initialEntries ?? ['/explore'],
     ...(options.extensions ? { extensions: options.extensions } : {}),
     ...(options.idleLockMs === undefined ? {} : { idleLockMs: options.idleLockMs }),
   };
   const result = render(<OperationApp {...props} />);
-  return Object.assign(result, { server, live, auth, storage, sessionEvents, platform });
+  return Object.assign(result, { server, live, auth, storage, sessionEvents, liveStatus, platform });
 }

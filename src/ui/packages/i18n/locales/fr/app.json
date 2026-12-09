@@ -431,5 +431,43 @@
     "en": "English",
     "fr": "Français",
     "ar": "العربية"
+  },
+  "shell": {
+    "product": "Watchpoint",
+    "back": "Précédent",
+    "forward": "Suivant",
+    "tabs": "Onglets",
+    "closeTab": "Fermer l'onglet",
+    "newTab": "Nouvel onglet",
+    "navigator": "Navigateur",
+    "context": "Détails de la sélection",
+    "live": {
+      "connected": "Connexion en direct OK",
+      "connecting": "Connexion…",
+      "reconnecting": "Reconnexion…",
+      "disconnected": "Déconnecté"
+    }
+  },
+  "search": {
+    "label": "Recherche globale",
+    "placeholder": "Rechercher équipements et lieux (Ctrl+K)",
+    "devices": "Équipement",
+    "locations": "Lieu",
+    "empty": "Aucun résultat"
+  },
+  "userMenu": {
+    "label": "Menu utilisateur",
+    "language": "Langue",
+    "theme": "Thème",
+    "themes": {
+      "dark": "Sombre",
+      "light": "Clair",
+      "high-contrast": "Contraste élevé"
+    },
+    "timeDisplay": "Affichage de l'heure",
+    "timeUser": "Mon fuseau horaire",
+    "timeSite": "Fuseau horaire du site",
+    "about": "{{product}} version {{version}}",
+    "signOut": "Se déconnecter"
   }
 }
