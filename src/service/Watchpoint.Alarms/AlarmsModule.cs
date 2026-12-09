@@ -12,6 +12,7 @@ using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 
 namespace Watchpoint.Alarms;
@@ -65,6 +66,9 @@ public static class AlarmsModule
         services.TryAddSingleton<AlarmRuleLoader>();
         services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton(sp => SiteTimeZone.FromIana(sp.GetRequiredService<IRegistryReader>().Site.DefaultTimezone) is { IsSuccess: true } zone
+            ? zone.Value
+            : SiteTimeZone.FromIana("UTC").Value);
         services.TryAddSingleton<AlarmQuery>();
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
