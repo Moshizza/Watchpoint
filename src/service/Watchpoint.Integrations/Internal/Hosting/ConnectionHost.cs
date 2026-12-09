@@ -106,6 +106,8 @@ internal sealed class IsolatedHost(PackageCatalog catalog, IIsolatedHosts hosts)
             connection.Settings, [.. schema.Secrets.Select(s => s.Id)], permissions)
         {
             ProtocolTraceUntil = connection.ProtocolTraceUntil,
+            Limits = HostResourceLimits.From(definition.Limits?.MemoryLimitMb, definition.Limits?.CpuWeight),
+            HostArchitecture = manifest.HostArchitecture ?? IsolationGroups.AnyArchitecture,
         };
         return new HostedConnector(hosts.CreateConnector(spec), permissions, null) { Limits = definition.Limits };
     }
