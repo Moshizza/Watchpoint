@@ -48,11 +48,45 @@ public static class AlarmErrors
     /// <summary>A trigger has no event kind, or a health trigger matches nothing.</summary>
     public const string RuleTriggerEmpty = "alarms.rule.trigger_empty";
 
+    /// <summary>The alarm does not exist (argument <c>id</c>).</summary>
+    public const string NotFound = "alarms.not_found";
+
+    /// <summary>The alarm is already acknowledged (arguments <c>by</c>, <c>at</c>).</summary>
+    public const string AlreadyAcknowledged = "alarms.already_acknowledged";
+
+    /// <summary>The action does not apply in the state of the alarm (arguments <c>state</c>).</summary>
+    public const string InvalidState = "alarms.not_open";
+
+    /// <summary>The alarm needs a report to be closed.</summary>
+    public const string CloseReportRequired = "alarms.close.report_required";
+
+    /// <summary>The condition still holds and the rule does not allow closing then.</summary>
+    public const string CloseWhileActive = "alarms.close.condition_active";
+
+    /// <summary>The shelving is longer than allowed (argument <c>max</c>).</summary>
+    public const string ShelveTooLong = "alarms.shelve.too_long";
+
+    /// <summary>The shelving duration is not positive.</summary>
+    public const string ShelveDuration = "alarms.shelve.duration_invalid";
+
+    /// <summary>The comment is empty or longer than 2,000 characters.</summary>
+    public const string CommentLength = "alarms.comment.length";
+
+    /// <summary>A transfer needs exactly one of a user and a group.</summary>
+    public const string TransferTarget = "alarms.transfer.target_invalid";
+
+    /// <summary>A batch has more than 500 alarms.</summary>
+    public const string BatchTooLarge = "alarms.batch.too_large";
+
+    /// <summary>The actor may not do this (argument <c>permission</c>).</summary>
+    public const string Forbidden = "alarms.forbidden";
+
     /// <summary>Gets every code of this module.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         RuleScopeEmpty, RuleKeyInvalid, RuleKeyDuplicate, RulePriorityRange, RuleDelayRange, RuleEventKindUnknown, RuleCalendarUnknown,
         RuleProcedureUnknown, RuleCountRange, RuleStepsRange, RuleAbsentPosition, RuleEscalationOrder, RuleExpressionInvalid, RuleConditionNotBool,
-        RuleTriggerEmpty,
+        RuleTriggerEmpty, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
+        CommentLength, TransferTarget, BatchTooLarge, Forbidden,
     ];
 }

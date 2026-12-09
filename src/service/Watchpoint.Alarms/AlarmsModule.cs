@@ -1,10 +1,16 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Alarms.Live;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.State.Contracts;
 
 namespace Watchpoint.Alarms;
 
@@ -22,25 +28,34 @@ public static class AlarmsModule
     public static IServiceCollection AddWatchpointAlarms(this IServiceCollection services, int tickBudget = 5000)
     {
         ArgumentNullException.ThrowIfNull(services);
-        services.TryAddSingleton<IAlarmRequestSink, DiscardingSink>();
-        services.TryAddSingleton<RuleSet>();
+                services.TryAddSingleton<RuleSet>();
+        services.TryAddSingleton<AlarmRecordCodec>();
+        services.TryAddSingleton<AlarmRuntime>();
+        services.TryAddSingleton<PriorityBands>();
+        services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<AlarmQuery>();
+        services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
+        services.TryAddSingleton<IAlarmService, AlarmService>();
+        services.TryAddSingleton<IAlarmNoticeSender, DiscardingNoticeSender>();
+        services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
+            sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>()));
+        services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
+        services.TryAddSingleton<IAlarmRequestSink, RuntimeSink>();
+        services.TryAddSingleton<IAlarmPartitions, PipelineAlarmPartitions>();
         services.AddSingleton<IDeviceFactsSource, RegistryDeviceFactsSource>();
         services.AddSingleton<IAlarmDeviceSource, StateDeviceSource>();
         services.AddSingleton<ScopeResolver>();
         services.AddSingleton<OverrideResolver>();
-        services.AddSingleton<Func<RuleEvaluator>>(sp => () => new RuleEvaluator(
+        services.AddSingleton<AlarmEvaluators>(sp => new AlarmEvaluators(() => new RuleEvaluator(
             () => sp.GetRequiredService<RuleSet>().Index, sp.GetRequiredService<ScopeResolver>(), sp.GetRequiredService<OverrideResolver>(),
             sp.GetRequiredService<IDeviceFactsSource>(), sp.GetRequiredService<IAlarmDeviceSource>(), sp.GetRequiredService<ICalendarProbe>(),
-            sp.GetRequiredService<SiteTimeZone>(), tickBudget));
+            sp.GetRequiredService<SiteTimeZone>(), tickBudget)));
         services.AddSingleton<IPartitionSubscriber, AlarmSubscriber>();
+        services.AddSingleton<ISnapshotParticipant, AlarmSnapshot>();
+        services.AddSingleton<ISnapshotParticipant, AlarmEvaluationSnapshot>();
+        services.AddSingleton<IHostedService>(sp => new RegisterAlarmKinds(sp.GetRequiredService<AlarmRecordCodec>()));
         return services;
-    }
-
-    private sealed class DiscardingSink : IAlarmRequestSink
-    {
-        public void Handle(PartitionContext context, IReadOnlyList<AlarmRequest> requests)
-        {
-        }
     }
 }
 
@@ -58,5 +73,23 @@ internal sealed class RuleSet
     {
         ArgumentNullException.ThrowIfNull(index);
         _index = index;
+    }
+}
+
+internal sealed class RegisterAlarmKinds(AlarmRecordCodec codec) : IHostedService
+{
+    public Task StartAsync(CancellationToken cancellationToken)
+    {
+        codec.Register();
+        return Task.CompletedTask;
+    }
+
+    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
+}
+
+internal sealed class DiscardingNoticeSender : IAlarmNoticeSender
+{
+    public void Send(Watchpoint.Kernel.Ids.SessionId session, NoticeMessage notice)
+    {
     }
 }

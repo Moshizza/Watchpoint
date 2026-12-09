@@ -10,19 +10,72 @@ internal interface IAlarmRequestSink
     /// <param name="context">The partition context (follow-up records are emitted through it).</param>
     /// <param name="requests">The requests.</param>
     void Handle(PartitionContext context, IReadOnlyList<AlarmRequest> requests);
+
+    /// <summary>Time passed on a partition: shelvings expire.</summary>
+    /// <param name="context">The partition context.</param>
+    void Tick(PartitionContext context)
+    {
+    }
+
+    /// <summary>An <c>alarm.*</c> record is replayed at recovery: the alarm is set to the state it records.</summary>
+    /// <param name="context">The partition context.</param>
+    /// <param name="record">The record.</param>
+    void Replay(PartitionContext context, LogRecord record)
+    {
+    }
+}
+
+/// <summary>The evaluation engines of the partitions and the log sequence each has processed (the recovery checkpoint of the <c>alarms</c> consumer).</summary>
+/// <param name="factory">Creates the evaluator of a partition.</param>
+internal sealed class AlarmEvaluators(Func<RuleEvaluator> factory)
+{
+    private readonly Dictionary<int, (RuleEvaluator Evaluator, long[] Sequence)> _partitions = [];
+
+    /// <summary>Gets the evaluator of a partition.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The evaluator.</returns>
+    public RuleEvaluator For(int partition) => Entry(partition).Evaluator;
+
+    /// <summary>Gets the sequence of the last record of a partition the alarms processed.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The sequence.</returns>
+    public long Sequence(int partition) => Volatile.Read(ref Entry(partition).Sequence[0]);
+
+    /// <summary>Raises the sequence of a partition (never lowers it).</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="sequence">The sequence.</param>
+    public void Advance(int partition, long sequence)
+    {
+        var cell = Entry(partition).Sequence;
+        if (sequence > Volatile.Read(ref cell[0]))
+        {
+            Volatile.Write(ref cell[0], sequence);
+        }
+    }
+
+    private (RuleEvaluator Evaluator, long[] Sequence) Entry(int partition)
+    {
+        lock (_partitions)
+        {
+            if (!_partitions.TryGetValue(partition, out var entry))
+            {
+                _partitions[partition] = entry = (factory(), new long[1]);
+            }
+
+            return entry;
+        }
+    }
 }
 
 /// <summary>
 /// The alarm subscriber of the partition pipeline, order 300 (spec ALM §5): maps the records of its partition to evaluation inputs and hands
 /// the requests to the lifecycle. Every partition has its own evaluator (a partition is processed by one thread at a time).
 /// </summary>
-/// <param name="evaluators">Creates the evaluator of a partition.</param>
+/// <param name="evaluators">The evaluators of the partitions.</param>
 /// <param name="registry">The record body registry.</param>
 /// <param name="sink">The lifecycle.</param>
-internal sealed class AlarmSubscriber(Func<RuleEvaluator> evaluators, ILogRecordTypeRegistry registry, IAlarmRequestSink sink) : IPartitionSubscriber
+internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordTypeRegistry registry, IAlarmRequestSink sink) : IPartitionSubscriber
 {
-    private readonly Dictionary<int, RuleEvaluator> _evaluators = [];
-
     /// <inheritdoc />
     public int Order => 300;
 
@@ -38,6 +91,13 @@ internal sealed class AlarmSubscriber(Func<RuleEvaluator> evaluators, ILogRecord
         var requests = new List<AlarmRequest>();
         foreach (var record in records)
         {
+            evaluators.Advance(context.Partition, record.Sequence);
+            if (context.IsRecovering && record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal))
+            {
+                sink.Replay(context, record);
+                continue;
+            }
+
             if (Map(record, context.IsRecovering) is { } input)
             {
                 requests.AddRange(evaluator.Process(input));
@@ -51,9 +111,13 @@ internal sealed class AlarmSubscriber(Func<RuleEvaluator> evaluators, ILogRecord
     }
 
     /// <inheritdoc />
+    public long? GetRecoveryCheckpoint(int partition) => evaluators.Sequence(partition);
+
+    /// <inheritdoc />
     public void OnTick(PartitionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        sink.Tick(context);
         var requests = For(context.Partition).Process(new AlarmInput.TickInput(context.Now, context.IsRecovering));
         if (requests.Count > 0)
         {
@@ -61,18 +125,7 @@ internal sealed class AlarmSubscriber(Func<RuleEvaluator> evaluators, ILogRecord
         }
     }
 
-    private RuleEvaluator For(int partition)
-    {
-        lock (_evaluators)
-        {
-            if (!_evaluators.TryGetValue(partition, out var evaluator))
-            {
-                _evaluators[partition] = evaluator = evaluators();
-            }
-
-            return evaluator;
-        }
-    }
+    private RuleEvaluator For(int partition) => evaluators.For(partition);
 
     private AlarmInput? Map(LogRecord record, bool replay)
     {
