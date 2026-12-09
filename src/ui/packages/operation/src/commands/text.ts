@@ -1,0 +1,43 @@
+import { useT } from '@watchpoint/i18n';
+import { useCallback } from 'react';
+import { commandKey, type CommandFailure } from './model.ts';
+
+type Translate = (key: string, args?: Record<string, unknown>) => string;
+
+/** True when i18next found no text: it answers the key itself, or `⟦key⟧` outside production. */
+function missing(result: string, key: string): boolean {
+  const bare = key.includes(':') ? key.slice(key.indexOf(':') + 1) : key;
+  return result === key || result === bare || result.startsWith('⟦');
+}
+
+/** Translates `key`, or returns `fallback` when the key has no text (device type bundles may lack a key). */
+export function translateOr(t: Translate, key: string, fallback: string, args?: Record<string, unknown>): string {
+  const result = t(key, args);
+  return missing(result, key) ? fallback : result;
+}
+
+/** `useT('app')` plus the helpers the command and event components share. */
+export function useOperationText() {
+  const t = useT('app');
+  const commandName = useCallback((command: string) => translateOr(t, commandKey(command), command), [t]);
+  /** The failure's own message key (`errors.<code>` or `packages.<id>.<key>`), else its category. */
+  const failureText = useCallback(
+    (failure: CommandFailure | null) => {
+      if (failure === null) {
+        return '';
+      }
+      const key = failure.messageKey.startsWith('errors.')
+        ? `errors:${failure.messageKey.slice('errors.'.length)}`
+        : `types:${failure.messageKey}`;
+      return translateOr(t, key, t('commands.failure.unknown', { category: failure.category }), failure.args);
+    },
+    [t],
+  );
+  /** The translated problem of a refused request (`errors:<code>` with its arguments). */
+  const errorText = useCallback(
+    (error: { code: string; args?: Readonly<Record<string, unknown>> } | null | undefined) =>
+      error == null ? '' : translateOr(t, `errors:${error.code}`, error.code, { ...error.args }),
+    [t],
+  );
+  return { t, commandName, failureText, errorText };
+}

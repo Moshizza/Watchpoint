@@ -1,0 +1,209 @@
+import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { BulkCommands } from './BulkCommands.tsx';
+import { CommandJournal } from './CommandJournal.tsx';
+import { commonBatchableCommands } from './hooks.ts';
+import type { CommandGroupItem, CommandState } from './model.ts';
+import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
+import { available, commandItem, fakeServer, json, renderOperation } from './test-utils.tsx';
+
+afterEach(cleanup);
+
+function group(id: string, counters: Partial<CommandGroupItem> = {}): CommandGroupItem {
+  return {
+    id,
+    command: 'openable.open',
+    issuerUser: 'user-1',
+    requestedAt: '2026-12-09T10:00:00Z',
+    total: 2,
+    succeeded: 0,
+    failed: 0,
+    timedOut: 0,
+    verified: 0,
+    unverified: 0,
+    rejected: 0,
+    pending: 2,
+    retryOf: null,
+    completedAt: null,
+    ...counters,
+  };
+}
+
+const devices = [
+  { id: 'd1', name: 'Door 1' },
+  { id: 'd2', name: 'Door 2' },
+];
+
+describe('bulk commands', () => {
+  it('UIO-U-082 bulk command availability = intersection of batchable commands', async () => {
+    expect(
+      commonBatchableCommands([
+        [available('openable.open'), available('openable.release'), available('lockable.lock', { batchable: false })],
+        [available('openable.open'), available('lockable.lock', { batchable: false })],
+      ]).map((a) => a.command),
+    ).toEqual(['openable.open']);
+    expect(commonBatchableCommands([])).toEqual([]);
+
+    const server = fakeServer();
+    server.on('GET /api/v1/devices/d1/commands', () =>
+      json([
+        available('openable.open'),
+        available('openable.release'),
+        available('lockable.lock', { batchable: false }),
+      ]),
+    );
+    server.on('GET /api/v1/devices/d2/commands', () =>
+      json([available('openable.open'), available('lockable.lock', { batchable: false })]),
+    );
+    await renderOperation(<BulkCommands devices={devices} />, { server });
+    await waitFor(() => expect(screen.getAllByTestId('bulk-command-button')).toHaveLength(1));
+    expect(screen.getByTestId('bulk-command-button').textContent).toBe('Open');
+  });
+
+  it('UIO-U-082 no common command', async () => {
+    const server = fakeServer();
+    server.on('GET /api/v1/devices/d1/commands', () => json([available('openable.open')]));
+    server.on('GET /api/v1/devices/d2/commands', () => json([available('armable.disarm')]));
+    await renderOperation(<BulkCommands devices={devices} />, { server });
+    expect(await screen.findByText('No command is available on all selected devices.')).toBeTruthy();
+  });
+
+  it('UIO-U-083 bulk progress panel and retry failed', async () => {
+    const server = fakeServer();
+    server.on('GET /api/v1/devices/:id/commands', () => json([available('openable.open')]));
+    server.on('POST /api/v1/commands', () => json({ id: 'g1', isGroup: true, state: 'queued', targetCount: 2 }, 202));
+    const children: Record<string, { deviceId: string; commandId: string; state: CommandState }[]> = {
+      g1: [
+        { deviceId: 'd1', commandId: 'c1', state: 'queued' },
+        { deviceId: 'd2', commandId: 'c2', state: 'queued' },
+      ],
+      g2: [{ deviceId: 'd2', commandId: 'c3', state: 'queued' }],
+    };
+    server.on('GET /api/v1/command-groups/:id', (r) => {
+      const id = r.path.split('/').pop() ?? '';
+      return json({ id, command: 'openable.open', children: children[id] ?? [] });
+    });
+    server.on('POST /api/v1/command-groups/:id/retry', () =>
+      json({ id: 'g2', isGroup: true, state: 'queued', targetCount: 1 }, 202),
+    );
+    const view = await renderOperation(<BulkCommands devices={devices} />, { server });
+    fireEvent.click(await screen.findByTestId('bulk-command-button'));
+    await waitFor(() => expect(server.calls('POST', '/api/v1/commands')).toHaveLength(1));
+    expect(server.calls('POST', '/api/v1/commands')[0]?.body).toMatchObject({
+      target: { deviceIds: ['d1', 'd2'] },
+      command: 'openable.open',
+    });
+
+    await screen.findByTestId('bulk-progress');
+    expect(view.live.subscriptions.get('commandGroups')?.filter).toEqual({ ids: ['g1'] });
+    act(() => view.live.emitSnapshot('commandGroups', [group('g1')], 1));
+    expect(screen.getByTestId('bulk-progress-text').textContent).toBe('0 of 2 done');
+    expect(screen.queryByTestId('bulk-retry')).toBeNull();
+
+    // Both end: one succeeds, one fails; the children are fetched again and shown per device.
+    children['g1'] = [
+      { deviceId: 'd1', commandId: 'c1', state: 'succeeded' },
+      { deviceId: 'd2', commandId: 'c2', state: 'failed' },
+    ];
+    act(() =>
+      view.live.emitDelta(
+        'commandGroups',
+        group('g1', { succeeded: 1, failed: 1, pending: 0, completedAt: '2026-12-09T10:00:05Z' }),
+        2,
+      ),
+    );
+    await waitFor(() => expect(screen.getByTestId('bulk-progress-text').textContent).toBe('2 of 2 done'));
+    await waitFor(() =>
+      expect(screen.getAllByTestId('bulk-row').map((r) => [r.textContent?.replace(/[⁨⁩]/g, '')])).toEqual([
+        ['Door 1Succeeded ✓'],
+        ['Door 2Failed ✗'],
+      ]),
+    );
+
+    fireEvent.click(screen.getByTestId('bulk-retry'));
+    await waitFor(() => expect(server.calls('POST', '/api/v1/command-groups/g1/retry')).toHaveLength(1));
+    // The panel now follows the retry group.
+    await waitFor(() => expect(view.live.subscriptions.get('commandGroups')?.filter).toEqual({ ids: ['g2'] }));
+  });
+});
+
+describe('command journal', () => {
+  it('UIO-U-084 command journal own commands live', async () => {
+    const view = await renderOperation(
+      <CommandJournal canViewAll={false} deviceName={(id) => (id === 'dev-1' ? 'Door 1' : undefined)} />,
+    );
+    expect(view.live.subscriptions.get('commands')?.filter).toEqual({ mine: true });
+    expect(screen.queryByTestId('journal-view-all')).toBeNull();
+    act(() =>
+      view.live.emitSnapshot(
+        'commands',
+        [
+          commandItem({
+            id: 'a',
+            requestedAt: '2026-12-09T10:00:00Z',
+            completedAt: '2026-12-09T10:01:05Z',
+            state: 'succeeded',
+            arguments: { duration: { k: 'i32', v: 5 } },
+            reason: 'Visitor',
+          }),
+          commandItem({ id: 'b', requestedAt: '2026-12-09T10:02:00Z', state: 'queued' }),
+        ],
+        1,
+      ),
+    );
+    // Newest first; a delta adds a row live.
+    expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toEqual(['b', 'a']);
+    const first = screen.getAllByTestId('journal-row')[1];
+    expect(first?.textContent).toContain('Door 1');
+    expect(first?.textContent).toContain('Open');
+    expect(first?.textContent).toContain('duration=5');
+    expect(first?.textContent).toContain('Visitor');
+    expect(first?.textContent).toContain('1 min 5 s');
+    act(() => view.live.emitDelta('commands', commandItem({ id: 'c', requestedAt: '2026-12-09T10:03:00Z' }), 2));
+    expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toEqual(['c', 'b', 'a']);
+
+    // Filters: status and text.
+    fireEvent.change(screen.getByTestId('journal-filter-state'), { target: { value: 'succeeded' } });
+    expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toEqual(['a']);
+    fireEvent.change(screen.getByTestId('journal-filter-state'), { target: { value: '' } });
+    fireEvent.change(screen.getByTestId('journal-filter-text'), { target: { value: 'visitor' } });
+    expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toEqual(['a']);
+  });
+
+  it('UIO-U-085 command journal all commands with permission', async () => {
+    const view = await renderOperation(<CommandJournal canViewAll userName={(id) => `User ${id}`} />);
+    act(() => view.live.emitSnapshot('commands', [commandItem({ id: 'own' })], 1));
+    fireEvent.click(screen.getByTestId('journal-view-all'));
+    await waitFor(() => expect(view.live.subscriptions.get('commands')?.filter).toEqual({ all: true }));
+    act(() =>
+      view.live.emitSnapshot(
+        'commands',
+        [commandItem({ id: 'other', issuerUser: 'u-9' }), commandItem({ id: 'own2', issuerUser: 'user-1' })],
+        1,
+      ),
+    );
+    await waitFor(() => expect(screen.getAllByTestId('journal-row')).toHaveLength(2));
+    expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toContain('other');
+    expect(screen.getByText('User u-9')).toBeTruthy();
+  });
+
+  it('UIO-U-085 the all-commands view is gated by the caller permissions', async () => {
+    function Gated() {
+      const permissions = usePermissions();
+      return permissions.ready ? (
+        <CommandJournal canViewAll={permissions.has(operationPermissions.commandsViewAll)} />
+      ) : null;
+    }
+    const server = fakeServer();
+    server.on('GET /api/v1/me/permissions', () => json({ permissions: ['operate.events.view'] }));
+    await renderOperation(<Gated />, { server });
+    await waitFor(() => expect(screen.getByTestId('journal-filter-text')).toBeTruthy());
+    expect(screen.queryByTestId('journal-view-all')).toBeNull();
+
+    const allowed = fakeServer();
+    allowed.on('GET /api/v1/me/permissions', () => json({ permissions: [operationPermissions.commandsViewAll] }));
+    cleanup();
+    await renderOperation(<Gated />, { server: allowed });
+    await waitFor(() => expect(screen.getByTestId('journal-view-all')).toBeTruthy());
+  });
+});

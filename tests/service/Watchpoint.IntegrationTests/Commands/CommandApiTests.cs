@@ -193,7 +193,7 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             var open = forAlice.Single(c => c!["command"]!.GetValue<string>() == "openable.open")!;
             open["effectiveRisk"]!.GetValue<string>().ShouldBe("sensitive");
             open["requiresApproval"]!.GetValue<bool>().ShouldBeFalse();
-            open["parameters"].ShouldNotBeNull();
+            open["parameters"]!["type"]!.GetValue<string>().ShouldBe("object"); // the JSON schema itself (UIO §10.1)
             (await GetArrayAsync(stranger, $"api/v1/devices/{doors[0].Value}/commands")).ShouldBeEmpty();
             (await GetArrayAsync(bob, $"api/v1/devices/{Guid.CreateVersion7()}/commands")).ShouldBeEmpty();
 
