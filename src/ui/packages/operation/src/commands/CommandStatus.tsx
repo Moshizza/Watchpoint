@@ -22,16 +22,18 @@ const labels: Record<CommandState, { key: string; mark: string; tone: 'busy' | '
 export interface CommandStatusProps {
   /** The command as the live topic last showed it; absent while the request is on its way. */
   item: CommandItem | undefined;
+  /** A state known without the item (e.g. a child of a command group). */
+  state?: CommandState;
   /** Shown for a four-eyes command while it waits (UIO-U-077). */
   onCancel?: () => void;
   className?: string;
 }
 
 /** Inline status of one command, with the translated failure reason and the four-eyes hint (UIO §10.1). */
-export function CommandStatus({ item, onCancel, className }: CommandStatusProps) {
+export function CommandStatus({ item, state: knownState, onCancel, className }: CommandStatusProps) {
   const { t, failureText } = useOperationText();
   const { culture } = useCulture();
-  const state: CommandState = item?.state ?? 'requested';
+  const state: CommandState = knownState ?? item?.state ?? 'requested';
   const label = labels[state];
   const status = t(label.key);
   const reason = item?.failure != null ? failureText(item.failure) : '';
