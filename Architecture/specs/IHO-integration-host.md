@@ -105,11 +105,13 @@ Each proxy is one **instance** (`instance_id`, a new GUID): a connection's test 
 instance coexist in the same host.
 
 Default `HostMode` of a new connection (or of a test without a connection) when isolated hosts are present:
-`Isolated` for `isolatedRecommended` and `isolatedRequired` packages and for development-signed packages
-([ADR-003](../decisions/ADR-003-connector-isolation.md); since T4.01b, hosts being supervised), `InProcess` for
-other `inProcessAllowed` ones; without isolated hosts, `InProcess`. Builtin packages are development-signed in
-development builds, so their connections run isolated there too. Until T4.01c a development-signed package that
-needs inbound endpoints is set to `InProcess` by hand.
+`Isolated` for `isolatedRecommended` and `isolatedRequired` packages, `InProcess` for `inProcessAllowed` ones;
+without isolated hosts, `InProcess`. Target rule ([ADR-003](../decisions/ADR-003-connector-isolation.md)):
+development-signed `inProcessAllowed` packages default to `Isolated` too — with T4.01c, once inbound endpoints
+work in isolated hosts and commands are verified end to end through them (IHO-I-007). Tried in T4.01b: builtin
+packages are development-signed in development builds, so every development and end-to-end connection moved to
+isolated hosts and the end-to-end suite showed what T4.01c still has to bring (inbound webhooks, command
+verification at scale).
 `isolatedRequired` packages refuse `InProcess` (`irt.connection.isolation_required`, unchanged). IHO-U-026.
 
 ## 5. Protocol (`integration_host.proto`)
