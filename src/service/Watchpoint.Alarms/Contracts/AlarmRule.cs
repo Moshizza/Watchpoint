@@ -96,7 +96,7 @@ public sealed record CalendarPriority(string Calendar, int Priority);
 /// <param name="System">The rule is on system events (no device).</param>
 public sealed record RuleScope(
     IReadOnlyList<DeviceId>? Devices = null,
-    IReadOnlyList<TypeId>? Types = null,
+    [property: System.Text.Json.Serialization.JsonIgnore] IReadOnlyList<TypeId>? Types = null,
     IReadOnlyList<Category>? Categories = null,
     IReadOnlyList<LocationId>? LocationsSubtree = null,
     IReadOnlyList<ServerId>? Servers = null,
@@ -105,12 +105,43 @@ public sealed record RuleScope(
     IReadOnlyList<TagId>? TagsExclude = null,
     bool System = false)
 {
+    /// <summary>Initializes a scope from its stored form (<paramref name="typeKeys"/> as text).</summary>
+    /// <param name="devices">Devices.</param>
+    /// <param name="typeKeys">Device type ids as text.</param>
+    /// <param name="categories">Categories.</param>
+    /// <param name="locationsSubtree">Locations.</param>
+    /// <param name="servers">Servers.</param>
+    /// <param name="tagsAll">Tags all.</param>
+    /// <param name="tagsAny">Tags any.</param>
+    /// <param name="tagsExclude">Tags excluded.</param>
+    /// <param name="system">System scope.</param>
+    [System.Text.Json.Serialization.JsonConstructor]
+    public RuleScope(IReadOnlyList<DeviceId>? devices, IReadOnlyList<string>? typeKeys, IReadOnlyList<Category>? categories, IReadOnlyList<LocationId>? locationsSubtree,
+        IReadOnlyList<ServerId>? servers, IReadOnlyList<TagId>? tagsAll, IReadOnlyList<TagId>? tagsAny, IReadOnlyList<TagId>? tagsExclude, bool system)
+        : this(devices, typeKeys?.Select(TypeId.FromTrusted).ToList(), categories, locationsSubtree, servers, tagsAll, tagsAny, tagsExclude, system)
+    {
+    }
+
+    /// <summary>Gets or sets <see cref="Types"/> as text, the form stored in documents (string ids have no source-generated JSON converter).</summary>
+    [System.Text.Json.Serialization.JsonPropertyName("types")]
+    public IReadOnlyList<string>? TypeKeys
+    {
+        get => Types?.Select(t => t.Value).ToList();
+        init => Types = value?.Select(TypeId.FromTrusted).ToList();
+    }
+
     /// <summary>Gets a value indicating whether the scope selects nothing (invalid).</summary>
     public bool IsEmpty => !System && Devices is null && Types is null && Categories is null && LocationsSubtree is null && Servers is null
         && TagsAll is null && TagsAny is null && TagsExclude is null;
 }
 
-/// <summary>What starts an alarm (spec ALM §4.1).</summary>
+/// <summary>What starts an alarm (spec ALM §4.1). Serialised with a <c>type</c> discriminator.</summary>
+[System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(OnEvent), "event")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(OnState), "state")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(OnHealth), "health")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(OnCount), "count")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(OnSequence), "sequence")]
 public abstract record RuleTrigger
 {
     /// <summary>An event of one of the kinds (<c>doorPosition.forced</c>, <c>sysevent:identity.accountLocked</c>), optionally filtered on its payload.</summary>
@@ -151,7 +182,12 @@ public abstract record RuleTrigger
 /// <param name="Absent">The step is "and no such event" between its neighbours.</param>
 public sealed record SequenceStep(IReadOnlyList<string> Kinds, string? PayloadCondition, bool Absent);
 
-/// <summary>How the alarm of an event-type trigger ends.</summary>
+/// <summary>How the alarm of an event-type trigger ends. Serialised with a <c>type</c> discriminator.</summary>
+[System.Text.Json.Serialization.JsonPolymorphic(TypeDiscriminatorPropertyName = "type")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(Immediate), "immediate")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(OnEvent), "event")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(OnCondition), "condition")]
+[System.Text.Json.Serialization.JsonDerivedType(typeof(Manual), "manual")]
 public abstract record EndMode
 {
     /// <summary>Resolved right after raising (event alarms).</summary>

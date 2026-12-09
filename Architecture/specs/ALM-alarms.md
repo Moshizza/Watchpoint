@@ -599,6 +599,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-124 | Unverified command alarm template |
 | ALM-U-125 | Break-glass system alarm template |
 | ALM-U-126 | Replayed event records (flag `replayed`) do not raise event-type alarms; state triggers evaluate (T4.02) |
+| ALM-U-127 | Rule and override documents round-trip through JSON (every trigger and end mode) (T2.10b) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Crash during alarm actions → no duplicate actions |
@@ -622,3 +623,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10 | §7–§9 | ALM-U-036…ALM-U-070, ALM-I-001…ALM-I-010 |
 | T2.11 | §10–§13 | ALM-U-071…ALM-U-110 |
 | T2.12 | §14–§15 | ALM-U-111…ALM-U-125, ALM-I-011…ALM-I-014 |
+| T2.10b | §3, §4, §8 | ALM-U-127… (persistence, rule service, templates, REST), ALM-I-001…ALM-I-010 |
