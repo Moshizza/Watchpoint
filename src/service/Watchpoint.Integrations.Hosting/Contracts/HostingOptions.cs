@@ -98,6 +98,12 @@ public static class HostingErrors
     /// <summary><c>iho.secret.undeclared</c>: a connector asked for a secret field its connection does not declare.</summary>
     public const string SecretUndeclared = "iho.secret.undeclared";
 
+    /// <summary>The host is disabled by an administrator.</summary>
+    public const string HostDisabled = "iho.host.disabled";
+
+    /// <summary>The reason of the connections of a disabled host.</summary>
+    public const string ConnectionHostDisabled = "irt.host.disabled";
+
     /// <summary>An inbound HTTP path the instance already registered.</summary>
     public const string InboundPathInUse = "iho.inbound.path_in_use";
 

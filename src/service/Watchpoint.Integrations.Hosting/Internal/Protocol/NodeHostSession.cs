@@ -75,6 +75,9 @@ internal sealed class NodeHostSession
     /// <summary>Gets or sets what is told when the link drops and the session waits to be resumed.</summary>
     public Action<NodeHostSession>? Detached { get; set; }
 
+    /// <summary>Gets or sets what runs when the host sent its status (after <see cref="LastStatus"/> is updated).</summary>
+    public Action? StatusReceived { get; set; }
+
     /// <summary>Gets the messages kept for a resume (written to the host, newest last; at most <see cref="ReplayCapacity"/>).</summary>
     internal const int ReplayCapacity = 4096;
 
@@ -307,6 +310,7 @@ internal sealed class NodeHostSession
             case HostToNode.BodyOneofCase.Status:
                 LastStatus = message.Status;
                 Interlocked.Exchange(ref _lastStatus, _time.GetTimestamp());
+                StatusReceived?.Invoke();
                 break;
             default:
                 HostingLog.MessageIgnored(_logger, HostId, message.BodyCase.ToString());

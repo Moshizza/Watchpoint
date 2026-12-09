@@ -458,8 +458,8 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
     /// <summary>The host came back after a failure: the instance is initialized (and started, if it ran) again in the new process.</summary>
     internal void OnHostRestarted(NodeHostSession session) => _ = ReinitializeAsync(session);
 
-    /// <summary>The host is in a crash loop: the runtime shows the connection faulted until the host comes back.</summary>
-    internal void OnHostFaulted() => HostFaulted?.Invoke(this, new HostFaultedEventArgs("irt.host.crash_loop"));
+    /// <summary>The host cannot run the instance (crash loop, disabled): the runtime shows the connection faulted until the host comes back.</summary>
+    internal void OnHostFaulted(string code = "irt.host.crash_loop") => HostFaulted?.Invoke(this, new HostFaultedEventArgs(code));
 
     private async Task ReinitializeAsync(NodeHostSession session)
     {
