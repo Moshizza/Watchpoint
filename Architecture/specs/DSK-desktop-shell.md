@@ -74,13 +74,14 @@ interface SiteProfile {
   name: string;                  // user label, default = site name from /system/info
   urls: string[];                // node base URLs in priority order, e.g. ["https://wp1.site.local:8443", "https://wp2.site.local:8443"]
   caFingerprintSha256?: string;  // pinned site CA (SEC §7) or undefined when the site uses a publicly trusted / enterprise certificate
+  caCertificatePem?: string;     // the accepted site CA itself (public), to complete chains whose server omits the root; used only if its own fingerprint equals the pin
   trustMode: "pinnedCa" | "system";
   lastUsedAt?: string;
   lastLogin?: string;            // convenience only
 }
 ```
 
-Stored in `userData/profiles.json` (no secrets). Command-line / policy file can pre-provision
+Stored in `userData/profiles.json` (no secrets; written atomically, mode 0600). Command-line / policy file can pre-provision
 profiles: `--profile-file=<path>` or `C:\ProgramData\Watchpoint\desktop-profiles.json`
 (Windows) / `/etc/watchpoint/desktop-profiles.json` (Linux) / `/Library/Application
 Support/Watchpoint/desktop-profiles.json` (macOS), merged read-only (mass deployment).
@@ -113,6 +114,17 @@ Support/Watchpoint/desktop-profiles.json` (macOS), merged read-only (mass deploy
   the pin. A changed fingerprint later → blocking warning page, no "continue anyway" button
   (an administrator must remove and re-add the profile).
 - Certificate errors are never ignored globally (`app.on('certificate-error')` always rejects).
+- Implementation notes (T1.24): pinned chains are verified in the main process with `node:crypto`
+  (leaf non-CA and valid for the host by SAN, every link `checkIssued` + signature, every issuer
+  CA:TRUE and within its validity, accepted only when an **issuer** fingerprint equals the pin;
+  Chromium's own result never bypasses a pin). Not checked for pinned hosts: revocation and
+  Chromium's weak-algorithm policy (M1 limit). The first connection runs in an isolated in-memory
+  session; "trusted by Chromium" means the verify request's `errorCode` is 0; the fingerprint is
+  computed locally (never taken from the server) and the CA is offered only if the presented chain
+  ends in it. Prompts are single-use and expire after 10 min.
+- **Open item**: `GET /api/v1/system/ca` (SEC §7) is not implemented on the node yet; the shell
+  expects `{ "pem": "-----BEGIN CERTIFICATE-----…" }` (`certificate` accepted as an alias). The
+  trust-prompt half of DSK-U-020 stays `fixme` until it exists.
 
 ## 5. UI hosting on the node (part 1, node side)
 
@@ -132,16 +144,26 @@ style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' b
 The desktop bundle is reachable by any authenticated or anonymous browser (it is just code);
 **all authorisation is server-side** (API §5.3 — configuration endpoints require `ck=desktop`).
 
+Implementation notes (T1.24): the bundle folder is `Api:UiRoot` (default `<install>/ui`); a missing
+`desktop/` or `web/` folder gives 404. Files under `assets/` are the hashed ones; everything else is
+`no-cache`. `connect-src` lists `wss://<host>` (`ws://` over plain HTTP in Development) only when the
+`Host` header is a well-formed host[:port], so a forged header never reaches the CSP; `X-Frame-Options:
+DENY` is added. The desktop UI uses memory history (the page URL stays `/app/desktop/?profile=…`), so
+the node needs no client-route fallback. Development alternative: Vite serves the bundle on port 5173
+and proxies `/api` and `/hub` to the node (§8).
+
 ## 6. Hardening (part 1)
 
 | Setting | Value |
 |---|---|
 | `BrowserWindow.webPreferences` | `contextIsolation: true`, `sandbox: true`, `nodeIntegration: false`, `webSecurity: true`, `allowRunningInsecureContent: false`, `spellcheck: false`, `devTools: false` in production builds (enabled with `--devtools` only if a local policy file allows it) |
 | Navigation | `will-navigate` / `will-redirect`: allowed only within the active profile origin and `app://local`; external links (`https://` other origins) opened in the system browser after confirmation; `window.open` → handled by `setWindowOpenHandler`: internal routes become shell windows (M2), others denied |
-| Permissions | `session.setPermissionRequestHandler`: allow `notifications`, `media` (audio/video playback for intercom later), `fullscreen`; deny everything else (geolocation, camera/microphone unless intercom feature enabled in M6+, clipboard-read, etc.) |
+| Permissions | `session.setPermissionRequestHandler` (and the matching check handler): allow `notifications`, `media` without capture types (playback), `fullscreen`, from the active profile origin only; deny everything else (geolocation, camera/microphone capture unless intercom feature enabled in M6+, clipboard-read, etc.); device permissions (HID, serial, USB, Bluetooth) always denied |
 | Webviews | Disabled (`will-attach-webview` → prevent) |
 | Protocols | `app://local` registered as privileged standard scheme serving packaged local pages only |
-| IPC | Every handler checks `event.senderFrame.url` origin ∈ {active profile origin, `app://local`} and validates arguments with zod; unknown channels ignored |
+| IPC | Every handler checks that the sender is a shell window, the message comes from its top frame, and `event.senderFrame.url`'s origin is the one the window shows **and** the channel's audience: the §7 bridge (`watchpointDesktop`) answers the active profile origin only; profile, trust and offline channels (`watchpointShell`, exposed on `app://local` pages only) answer `app://local` only. Arguments are validated with strict zod tuples; the profile id always comes from the sender window, never from an argument; unknown channels are not registered |
+| Navigation (detail) | A page can navigate only within its own origin: switching between a node and `app://local` is done by the main process only; `will-frame-navigate` is guarded too |
+| Background traffic | Chromium's component updater is disabled (`--disable-component-update`): the shell talks to its nodes only |
 | Downloads | `will-download`: save dialog, only from the profile origin |
 | Updates of Electron | Quarterly or on security advisories (DEP) |
 
@@ -166,10 +188,13 @@ interface WatchpointDesktopBridge {
 ```
 
 - `clientInstanceId`: UUID generated at first launch, stored in `userData/instance.json`.
+- `getInfo()` also returns `tokensPersistent: boolean` (false when the vault keeps tokens in memory
+  only), so the UI can show the notice below. Tokens are stored per (profileId, userKey); the
+  operation UI uses the single key `session`.
 - `TokenVault`: refresh tokens per (profileId, userKey) encrypted with
   `safeStorage.encryptString` (DPAPI on Windows, Keychain on macOS, libsecret/kwallet on
   Linux) in `userData/tokens.bin`. If `safeStorage.isEncryptionAvailable()` is false (headless
-  Linux without a keyring), tokens are **not persisted** (user signs in at each start) and the
+  Linux without a keyring, or Linux's `basic_text` backend, which is a fixed key), tokens are **not persisted** (user signs in at each start) and the
   UI shows an informational notice.
 - Logs: `electron-log` to `userData/logs/shell.log` (rotation 5 × 5 MB), never tokens or URLs with
   query strings.
@@ -181,6 +206,10 @@ interface WatchpointDesktopBridge {
   allowed without TLS (flag shown in the title bar).
 - The desktop UI bundle in development is served by Vite with a proxy to the node (`/api`,
   `/hub`) so the same-origin model holds.
+- The Electron binary is not downloaded by `pnpm install` (workspace `onlyBuiltDependencies`);
+  run `node node_modules/electron/install.js` once in `apps/desktop` before `dev` (unit tests and
+  builds do not need it). `--user-data-dir=<path>` gives a separate profile store, vault and logs
+  (end-to-end tests, kiosk screens). See `apps/desktop/README.md`.
 - Dev packaging (`pnpm --filter desktop package:dir`) produces unpacked apps for manual testing;
   signed installers are DEP's job.
 
@@ -266,7 +295,7 @@ Unit tests with Vitest for main-process modules (Electron APIs mocked); end-to-e
 | DSK-U-017 | U | Offline page retry every 10 s |
 | DSK-U-018 | U | Node static hosting headers (CSP, cache) — node-side test in `Watchpoint.Api.Tests` |
 | DSK-U-019 | U | Development mode allows http://localhost with title flag; production refuses http |
-| DSK-U-020 | E | Playwright-Electron: add profile, trust prompt, sign in, explorer visible (part of E-001) |
+| DSK-U-020 | E | Playwright-Electron: add profile, trust prompt, sign in, explorer visible (part of E-001). Scenario `tests/e2e/scenarios/M1/E-001-desktop.spec.ts` written in T1.24, run by the T1.25 harness; the trust-prompt half is `fixme` until `/system/ca` exists (§4.3) |
 | DSK-U-021 | U | openWindow creates window on requested monitor with same origin |
 | DSK-U-022 | U | Window bounds persisted and restored; missing monitor → primary |
 | DSK-U-023 | U | Closing main window asks to close all |

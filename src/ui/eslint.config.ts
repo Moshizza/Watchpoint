@@ -11,6 +11,7 @@ export default defineConfig(
   globalIgnores([
     '**/node_modules/',
     '**/dist/',
+    '**/out/',
     '**/coverage/',
     'packages/eslint-plugin-watchpoint/fixtures/',
     'packages/api-client/src/generated/',

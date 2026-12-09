@@ -14,6 +14,12 @@ public sealed class ApiOptions
 
     /// <summary>Gets or sets a value indicating whether the node runs in Production (HSTS, HTTPS redirection; OpenAPI off).</summary>
     public bool IsProduction { get; set; } = true;
+
+    /// <summary>
+    /// Gets or sets the folder holding the UI bundles (<c>Api:UiRoot</c>, spec DSK §5): <c>desktop/</c> served at
+    /// <c>/app/desktop/</c> and <c>web/</c> at <c>/app/web/</c>; empty: <c>&lt;install&gt;/ui</c>.
+    /// </summary>
+    public string? UiRoot { get; set; }
 }
 
 /// <summary>Rate limits (API §4.2).</summary>
