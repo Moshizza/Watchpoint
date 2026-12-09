@@ -14,7 +14,11 @@ using Xunit;
 
 namespace Watchpoint.Integrations.Hosting.Tests;
 
-/// <summary>Real <c>Watchpoint.IntegrationHost</c> processes running compiled test packages (IHO §6.1, §6.4).</summary>
+/// <summary>
+/// Real <c>Watchpoint.IntegrationHost</c> processes running compiled test packages (IHO §6.1, §6.4). They run alone, after the
+/// parallel tests: IHO-I-006 measures timings that concurrent host processes would distort.
+/// </summary>
+[Collection(SerialHostTiming.Name)]
 public sealed class IsolatedPackageTests
 {
     private const string HumanizerMembers = """
@@ -217,4 +221,12 @@ public sealed class IsolatedPackageTests
             _root.Delete(recursive: true);
         }
     }
+}
+
+/// <summary>Classes measuring isolated host timings run alone.</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class SerialHostTiming
+{
+    /// <summary>The collection name.</summary>
+    public const string Name = "Serial host timing";
 }
