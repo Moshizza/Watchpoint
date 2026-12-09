@@ -14,7 +14,7 @@
         "operationId": "Types_ListTypes",
         "parameters": [
           {
-            "name": "role",
+            "name": "capability",
             "in": "query",
             "schema": {
               "type": "string"
@@ -28,7 +28,7 @@
             }
           },
           {
-            "name": "capability",
+            "name": "role",
             "in": "query",
             "schema": {
               "type": "string"
@@ -194,7 +194,7 @@
         "operationId": "Types_GetSymbol",
         "parameters": [
           {
-            "name": "symbolId",
+            "name": "state",
             "in": "path",
             "required": true,
             "schema": {
@@ -202,7 +202,7 @@
             }
           },
           {
-            "name": "state",
+            "name": "symbolId",
             "in": "path",
             "required": true,
             "schema": {
@@ -2249,7 +2249,7 @@
             }
           },
           {
-            "name": "version",
+            "name": "path",
             "in": "path",
             "required": true,
             "schema": {
@@ -2257,7 +2257,7 @@
             }
           },
           {
-            "name": "path",
+            "name": "version",
             "in": "path",
             "required": true,
             "schema": {
@@ -2319,7 +2319,7 @@
             }
           },
           {
-            "name": "version",
+            "name": "serverType",
             "in": "path",
             "required": true,
             "schema": {
@@ -2327,7 +2327,7 @@
             }
           },
           {
-            "name": "serverType",
+            "name": "version",
             "in": "path",
             "required": true,
             "schema": {
@@ -3852,19 +3852,19 @@
             }
           },
           {
-            "name": "permission",
-            "in": "query",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
             "name": "device",
             "in": "query",
             "schema": {
               "type": "string",
               "format": "uuid"
+            }
+          },
+          {
+            "name": "permission",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -4391,11 +4391,11 @@
         "operationId": "RightsCopy_History",
         "parameters": [
           {
-            "name": "limit",
+            "name": "actor",
             "in": "query",
             "schema": {
-              "type": "integer",
-              "format": "int32"
+              "type": "string",
+              "format": "uuid"
             }
           },
           {
@@ -4406,15 +4406,15 @@
             }
           },
           {
-            "name": "user",
+            "name": "limit",
             "in": "query",
             "schema": {
-              "type": "string",
-              "format": "uuid"
+              "type": "integer",
+              "format": "int32"
             }
           },
           {
-            "name": "actor",
+            "name": "user",
             "in": "query",
             "schema": {
               "type": "string",
