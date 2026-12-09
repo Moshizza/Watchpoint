@@ -397,5 +397,144 @@
         }
       }
     }
+  },
+  "commands": {
+    "title": "الأوامر",
+    "none": "لا توجد أوامر متاحة",
+    "send": "إرسال",
+    "parameters": "المعاملات",
+    "reason": "السبب",
+    "reasonOptional": "السبب (اختياري)",
+    "reasonRequired": "السبب مطلوب.",
+    "confirmTitle": "{command} — {device}",
+    "confirmFallback": "تنفيذ «{command}» على {device}؟",
+    "critical": "أمر حرج: يُسجَّل مع السبب الذي تذكره.",
+    "stepUp": {
+      "title": "أكّد هويتك",
+      "description": "يتطلب هذا الأمر إعادة تسجيل الدخول.",
+      "password": "كلمة المرور",
+      "totp": "رمز المصادقة",
+      "usePassword": "استخدام كلمة المرور",
+      "useTotp": "استخدام رمز المصادقة",
+      "verify": "تحقق"
+    },
+    "status": {
+      "sending": "جارٍ الإرسال…",
+      "waitingApproval": "بانتظار الموافقة",
+      "queued": "في قائمة الانتظار",
+      "sent": "أُرسل",
+      "succeeded": "نجح",
+      "verified": "تم التحقق",
+      "failed": "فشل",
+      "timedOut": "انتهت المهلة",
+      "rejected": "مرفوض",
+      "unverified": "لم يتم التحقق",
+      "expired": "منتهي الصلاحية",
+      "cancelled": "أُلغي",
+      "withReason": "{status}: {reason}"
+    },
+    "approval": {
+      "hint": "يجب أن يوافق مشغّل آخر مخوَّل على هذا الأمر قبل {time}.",
+      "cancel": "إلغاء الأمر"
+    },
+    "failure": {
+      "unknown": "فشل ({category})"
+    },
+    "bulk": {
+      "title": "{count, plural, one {أمر على جهاز واحد} other {أمر على # أجهزة}}",
+      "none": "لا يوجد أمر متاح على جميع الأجهزة المحددة.",
+      "progress": "اكتمل {done} من {total}",
+      "retryFailed": "إعادة محاولة الفاشلة",
+      "device": "الجهاز",
+      "result": "النتيجة"
+    },
+    "journal": {
+      "title": "سجل الأوامر",
+      "mine": "أوامري",
+      "all": "كل الأوامر",
+      "filterText": "بحث في الأوامر",
+      "filterState": "الحالة",
+      "anyState": "أي حالة",
+      "empty": "لا توجد أوامر",
+      "columns": {
+        "time": "الوقت",
+        "device": "الجهاز",
+        "command": "الأمر",
+        "arguments": "الوسائط",
+        "issuer": "المُصدِر",
+        "status": "الحالة",
+        "reason": "السبب",
+        "duration": "المدة"
+      }
+    }
+  },
+  "eventJournal": {
+    "title": "سجل الأحداث",
+    "live": "مباشر",
+    "history": "السجل",
+    "pause": "إيقاف مؤقت",
+    "resume": "استئناف",
+    "newEvents": "{count, plural, one {حدث جديد واحد} other {# أحداث جديدة}}",
+    "from": "من",
+    "to": "إلى",
+    "apply": "تطبيق",
+    "loadMore": "تحميل المزيد",
+    "empty": "لا توجد أحداث",
+    "receivedAt": "استُلم في {time}",
+    "system": "النظام",
+    "maskedPerson": "حامل البطاقة رقم {ref}",
+    "masked": "البيانات الشخصية مخفية",
+    "columns": {
+      "time": "الوقت",
+      "severity": "الخطورة",
+      "device": "الجهاز",
+      "title": "الحدث",
+      "location": "الموقع",
+      "details": "التفاصيل"
+    },
+    "filters": {
+      "text": "بحث",
+      "category": "الفئة",
+      "kind": "نوع الحدث",
+      "minSeverity": "الحد الأدنى للخطورة",
+      "location": "الموقع",
+      "server": "الخادم",
+      "device": "الجهاز",
+      "tag": "الوسم",
+      "person": "مرجع الشخص",
+      "operator": "المشغّل",
+      "any": "الكل"
+    },
+    "category": {
+      "device": "جهاز",
+      "health": "السلامة",
+      "system": "النظام",
+      "operator": "المشغّل"
+    },
+    "severity": {
+      "unknown": "غير معروف",
+      "normal": "عادي",
+      "normalActive": "نشط",
+      "warning": "تحذير",
+      "offline": "غير متصل",
+      "fault": "عطل",
+      "alarm": "إنذار"
+    },
+    "export": {
+      "title": "تصدير",
+      "csv": "CSV",
+      "xlsx": "Excel (XLSX)",
+      "running": "جارٍ تجهيز التصدير… {progress}%",
+      "ready": "تنزيل ملف التصدير",
+      "failed": "فشل التصدير"
+    },
+    "note": {
+      "add": "إضافة ملاحظة",
+      "text": "الملاحظة",
+      "device": "الجهاز (اختياري)",
+      "location": "الموقع (اختياري)",
+      "save": "حفظ الملاحظة",
+      "saved": "تمت إضافة الملاحظة"
+    }
   }
 }

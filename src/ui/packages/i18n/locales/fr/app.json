@@ -397,5 +397,144 @@
         }
       }
     }
+  },
+  "commands": {
+    "title": "Commandes",
+    "none": "Aucune commande disponible",
+    "send": "Envoyer",
+    "parameters": "Paramètres",
+    "reason": "Motif",
+    "reasonOptional": "Motif (facultatif)",
+    "reasonRequired": "Un motif est obligatoire.",
+    "confirmTitle": "{command} — {device}",
+    "confirmFallback": "Exécuter « {command} » sur {device} ?",
+    "critical": "Commande critique : elle est enregistrée avec votre motif.",
+    "stepUp": {
+      "title": "Confirmez votre identité",
+      "description": "Cette commande exige une nouvelle authentification.",
+      "password": "Mot de passe",
+      "totp": "Code d'authentification",
+      "usePassword": "Utiliser le mot de passe",
+      "useTotp": "Utiliser un code d'authentification",
+      "verify": "Vérifier"
+    },
+    "status": {
+      "sending": "Envoi…",
+      "waitingApproval": "En attente d'approbation",
+      "queued": "En file d'attente",
+      "sent": "Envoyée",
+      "succeeded": "Réussie",
+      "verified": "Vérifiée",
+      "failed": "Échec",
+      "timedOut": "Délai dépassé",
+      "rejected": "Refusée",
+      "unverified": "Non vérifiée",
+      "expired": "Expirée",
+      "cancelled": "Annulée",
+      "withReason": "{status} : {reason}"
+    },
+    "approval": {
+      "hint": "Un autre opérateur habilité doit approuver cette commande avant {time}.",
+      "cancel": "Annuler la commande"
+    },
+    "failure": {
+      "unknown": "Échec ({category})"
+    },
+    "bulk": {
+      "title": "{count, plural, one {Commande sur # équipement} other {Commande sur # équipements}}",
+      "none": "Aucune commande n'est disponible sur tous les équipements sélectionnés.",
+      "progress": "{done} sur {total} terminées",
+      "retryFailed": "Relancer les échecs",
+      "device": "Équipement",
+      "result": "Résultat"
+    },
+    "journal": {
+      "title": "Journal des commandes",
+      "mine": "Mes commandes",
+      "all": "Toutes les commandes",
+      "filterText": "Rechercher",
+      "filterState": "État",
+      "anyState": "Tous les états",
+      "empty": "Aucune commande",
+      "columns": {
+        "time": "Heure",
+        "device": "Équipement",
+        "command": "Commande",
+        "arguments": "Arguments",
+        "issuer": "Émetteur",
+        "status": "État",
+        "reason": "Motif",
+        "duration": "Durée"
+      }
+    }
+  },
+  "eventJournal": {
+    "title": "Journal des événements",
+    "live": "Direct",
+    "history": "Historique",
+    "pause": "Pause",
+    "resume": "Reprendre",
+    "newEvents": "{count, plural, one {# nouvel événement} other {# nouveaux événements}}",
+    "from": "Du",
+    "to": "Au",
+    "apply": "Appliquer",
+    "loadMore": "Charger la suite",
+    "empty": "Aucun événement",
+    "receivedAt": "Reçu à {time}",
+    "system": "Système",
+    "maskedPerson": "Porteur n° {ref}",
+    "masked": "Données personnelles masquées",
+    "columns": {
+      "time": "Heure",
+      "severity": "Gravité",
+      "device": "Équipement",
+      "title": "Événement",
+      "location": "Emplacement",
+      "details": "Détails"
+    },
+    "filters": {
+      "text": "Rechercher",
+      "category": "Catégorie",
+      "kind": "Type d'événement",
+      "minSeverity": "Gravité minimale",
+      "location": "Emplacement",
+      "server": "Serveur",
+      "device": "Équipement",
+      "tag": "Étiquette",
+      "person": "Référence de personne",
+      "operator": "Opérateur",
+      "any": "Tous"
+    },
+    "category": {
+      "device": "Équipement",
+      "health": "Santé",
+      "system": "Système",
+      "operator": "Opérateur"
+    },
+    "severity": {
+      "unknown": "Inconnue",
+      "normal": "Normal",
+      "normalActive": "Actif",
+      "warning": "Avertissement",
+      "offline": "Hors ligne",
+      "fault": "Défaut",
+      "alarm": "Alarme"
+    },
+    "export": {
+      "title": "Exporter",
+      "csv": "CSV",
+      "xlsx": "Excel (XLSX)",
+      "running": "Préparation de l'export… {progress} %",
+      "ready": "Télécharger l'export",
+      "failed": "L'export a échoué"
+    },
+    "note": {
+      "add": "Ajouter une note",
+      "text": "Note",
+      "device": "Équipement (facultatif)",
+      "location": "Emplacement (facultatif)",
+      "save": "Enregistrer la note",
+      "saved": "Note ajoutée"
+    }
   }
 }

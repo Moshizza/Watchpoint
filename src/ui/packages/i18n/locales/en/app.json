@@ -397,5 +397,144 @@
         }
       }
     }
+  },
+  "commands": {
+    "title": "Commands",
+    "none": "No commands available",
+    "send": "Send",
+    "parameters": "Parameters",
+    "reason": "Reason",
+    "reasonOptional": "Reason (optional)",
+    "reasonRequired": "A reason is required.",
+    "confirmTitle": "{command} — {device}",
+    "confirmFallback": "Run \"{command}\" on {device}?",
+    "critical": "Critical command: it is recorded with your reason.",
+    "stepUp": {
+      "title": "Confirm your identity",
+      "description": "This command requires you to sign in again.",
+      "password": "Password",
+      "totp": "Authenticator code",
+      "usePassword": "Use password",
+      "useTotp": "Use authenticator code",
+      "verify": "Verify"
+    },
+    "status": {
+      "sending": "Sending…",
+      "waitingApproval": "Waiting for approval",
+      "queued": "Queued",
+      "sent": "Sent",
+      "succeeded": "Succeeded",
+      "verified": "Verified",
+      "failed": "Failed",
+      "timedOut": "Timed out",
+      "rejected": "Rejected",
+      "unverified": "Not verified",
+      "expired": "Expired",
+      "cancelled": "Cancelled",
+      "withReason": "{status}: {reason}"
+    },
+    "approval": {
+      "hint": "Another authorised operator must approve this command before {time}.",
+      "cancel": "Cancel command"
+    },
+    "failure": {
+      "unknown": "Failure ({category})"
+    },
+    "bulk": {
+      "title": "{count, plural, one {Command on # device} other {Command on # devices}}",
+      "none": "No command is available on all selected devices.",
+      "progress": "{done} of {total} done",
+      "retryFailed": "Retry failed",
+      "device": "Device",
+      "result": "Result"
+    },
+    "journal": {
+      "title": "Command journal",
+      "mine": "My commands",
+      "all": "All commands",
+      "filterText": "Search commands",
+      "filterState": "Status",
+      "anyState": "Any status",
+      "empty": "No commands",
+      "columns": {
+        "time": "Time",
+        "device": "Device",
+        "command": "Command",
+        "arguments": "Arguments",
+        "issuer": "Issuer",
+        "status": "Status",
+        "reason": "Reason",
+        "duration": "Duration"
+      }
+    }
+  },
+  "eventJournal": {
+    "title": "Event journal",
+    "live": "Live",
+    "history": "History",
+    "pause": "Pause",
+    "resume": "Resume",
+    "newEvents": "{count, plural, one {# new event} other {# new events}}",
+    "from": "From",
+    "to": "To",
+    "apply": "Apply",
+    "loadMore": "Load more",
+    "empty": "No events",
+    "receivedAt": "Received {time}",
+    "system": "System",
+    "maskedPerson": "Cardholder #{ref}",
+    "masked": "Personal data hidden",
+    "columns": {
+      "time": "Time",
+      "severity": "Severity",
+      "device": "Device",
+      "title": "Event",
+      "location": "Location",
+      "details": "Details"
+    },
+    "filters": {
+      "text": "Search",
+      "category": "Category",
+      "kind": "Event type",
+      "minSeverity": "Minimum severity",
+      "location": "Location",
+      "server": "Server",
+      "device": "Device",
+      "tag": "Tag",
+      "person": "Person reference",
+      "operator": "Operator",
+      "any": "Any"
+    },
+    "category": {
+      "device": "Device",
+      "health": "Health",
+      "system": "System",
+      "operator": "Operator"
+    },
+    "severity": {
+      "unknown": "Unknown",
+      "normal": "Normal",
+      "normalActive": "Active",
+      "warning": "Warning",
+      "offline": "Offline",
+      "fault": "Fault",
+      "alarm": "Alarm"
+    },
+    "export": {
+      "title": "Export",
+      "csv": "CSV",
+      "xlsx": "Excel (XLSX)",
+      "running": "Preparing export… {progress}%",
+      "ready": "Download export",
+      "failed": "Export failed"
+    },
+    "note": {
+      "add": "Add note",
+      "text": "Note",
+      "device": "Device (optional)",
+      "location": "Location (optional)",
+      "save": "Save note",
+      "saved": "Note added"
+    }
   }
 }
