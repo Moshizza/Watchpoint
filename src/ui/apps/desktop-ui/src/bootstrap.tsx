@@ -72,6 +72,7 @@ export async function startDesktopUi(env: {
   // Resume the session from the stored refresh token; without one the sign-in page shows.
   await auth.refresh().catch(() => false);
 
+  // Memory history: the page URL stays /app/desktop/?profile=… (the shell owns navigation, DSK §6).
   createRoot(env.root).render(
     <StrictMode>
       <OperationApp
@@ -81,6 +82,7 @@ export async function startDesktopUi(env: {
         live={live}
         liveStatus={liveStatus}
         sessionEvents={sessionEvents}
+        initialEntries={['/explore']}
       />
     </StrictMode>,
   );
