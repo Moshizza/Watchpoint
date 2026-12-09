@@ -6,6 +6,7 @@ import { createContext, useCallback, useContext, useMemo, useState, type ReactNo
 import { useSession } from '../auth/useSession.ts';
 import { deviceTitle } from '../shared/names.ts';
 import { useDevice, useLocations } from '../shared/queries.ts';
+import { AlarmAlerts } from './AlarmAlerts.tsx';
 import { useLiveAlarms, type LiveAlarms } from './hooks.ts';
 
 interface AlarmsContextValue {
@@ -42,6 +43,7 @@ export function AlarmsProvider(props: { children: ReactNode }) {
   return (
     <AlarmsContext.Provider value={value}>
       {props.children}
+      <AlarmAlerts />
       <Toaster />
     </AlarmsContext.Provider>
   );

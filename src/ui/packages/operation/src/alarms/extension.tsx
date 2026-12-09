@@ -1,22 +1,61 @@
+import { useParams } from 'react-router';
+import { useOperation } from '../app/context.tsx';
 import type { OperationExtension } from '../app/extensions.ts';
 import { AlarmConsole } from './AlarmConsole.tsx';
 import { AlarmDetails } from './AlarmDetails.tsx';
 import { AlarmsProvider, useAlarms } from './AlarmsContext.tsx';
 import { DeviceAlarms } from './DeviceAlarms.tsx';
+import { useAlarmText } from './text.ts';
 
 /** The alarm workspace of the bottom panel: the console, and the open alarm's details beside it (UIO §7–§8). */
-export function AlarmWorkspace() {
+export function AlarmWorkspace(props: { undocked?: boolean }) {
   const { openId, close } = useAlarms();
+  const { platform } = useOperation();
+  const { t } = useAlarmText();
+  const openWindow = props.undocked === true ? undefined : platform.openInNewWindow;
   return (
     <div className="flex h-full min-h-[240px] gap-2">
-      <div className="min-w-0 flex-1">
-        <AlarmConsole />
+      <div className="flex min-w-0 flex-1 flex-col">
+        {openWindow === undefined ? null : (
+          <div className="flex justify-end">
+            <button
+              type="button"
+              data-testid="alarm-undock"
+              className="text-sm underline"
+              onClick={() => openWindow('/alarms')}
+            >
+              {t('alarms.actions.undock')}
+            </button>
+          </div>
+        )}
+        <div className="min-h-0 flex-1">
+          <AlarmConsole />
+        </div>
       </div>
       {openId === undefined ? null : (
         <aside className="w-[28rem] max-w-[50%] shrink-0 overflow-auto border-s border-wp-border ps-2">
           <AlarmDetails key={openId} id={openId} onClose={close} />
         </aside>
       )}
+    </div>
+  );
+}
+
+/** `/alarms`: the console on its own, e.g. in an undocked desktop window (UIO §7). */
+function AlarmsPage() {
+  return (
+    <div className="h-full p-2" data-testid="alarms-page">
+      <AlarmWorkspace undocked />
+    </div>
+  );
+}
+
+/** `/alarms/:id`: one alarm's details, e.g. from an OS notification (UIO §9). */
+function AlarmPage() {
+  const { id = '' } = useParams();
+  return (
+    <div className="h-full overflow-auto p-2" data-testid="alarm-page">
+      <AlarmDetails key={id} id={id} />
     </div>
   );
 }
@@ -28,6 +67,10 @@ export function AlarmWorkspace() {
 export const alarmsExtension: OperationExtension = {
   id: 'alarms',
   provider: (children) => <AlarmsProvider>{children}</AlarmsProvider>,
+  routes: [
+    { path: 'alarms', element: <AlarmsPage /> },
+    { path: 'alarms/:id', element: <AlarmPage /> },
+  ],
   bottomPanel: <AlarmWorkspace />,
   deviceTabs: [
     { id: 'alarms', labelKey: 'alarms.tab', render: ({ deviceId }) => <DeviceAlarms deviceId={deviceId} /> },

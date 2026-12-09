@@ -88,6 +88,8 @@ export interface HarnessOptions {
   idleLockMs?: number;
   storage?: Record<string, string>;
   typesBundle?: object;
+  /** Overrides of the fake platform adapter (kind, sounds, notifications, windows…). */
+  platform?: Partial<OperationPlatform>;
 }
 
 export interface Harness extends RenderResult {
@@ -121,6 +123,7 @@ export async function renderOperation(options: HarnessOptions = {}): Promise<Har
     serverProfile: () => ({ baseUrl: 'https://wp.test' }),
     playSound: () => ({ stop: () => undefined }),
     storage,
+    ...options.platform,
   };
   const holder: { auth?: AuthProvider } = {};
   const api = createApiClient({
