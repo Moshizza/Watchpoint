@@ -333,7 +333,8 @@ and the subscriber reports its recovery checkpoint from then on (until then no r
   `command.verified` (via `PartitionContext.Emit`), remove watcher.
 - On `OnTick` past deadline → `command.unverified`.
 - The current state is also checked immediately at success time (the effect may already be
-  visible before the result arrives).
+  visible before the result arrives: always so for a connector in an isolated host, whose reports made during the call
+  reach the node before its reply, IHO §5.2; verification therefore needs STA in the node).
 - Verification failures can raise alarms through ALM rules on `command.unverified` records.
 - Details (T2.03): an expected effect without `within` uses 10 s. The value is compared whatever its quality. The current
   value comes from STA's live store (`IStateReader`; STA applies a batch before the commands subscriber, order 100 < 200).

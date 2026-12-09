@@ -171,7 +171,9 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
     public async Task CMD_I_005_Thousand_door_group_batched_all_verified_with_progress_records()
     {
         var batches = new BatchCounter();
-        await using var node = await StartAsync("i005", batches);
+        // STA gives verification the current state at success (CMD §9): a connector in an isolated host reports what a
+        // command did before its result arrives (IHO §5.2), so the property records precede command.succeeded.
+        await using var node = await StartAsync("i005", batches, new StateModule());
         await Diagnosed(node, async () =>
         {
             // The campus profile has 400 doors; a custom site gives the 1,000 doors of the test.
