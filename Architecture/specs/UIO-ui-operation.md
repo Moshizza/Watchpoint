@@ -210,6 +210,32 @@ Route `/events`, also embedded in the device page.
 | Export | CSV/XLSX/PDF of the current query (job, M5 for PDF) |
 | Operator notes | "Add note" with optional device and location; appears as an operator event |
 
+### 11.1 As built (T2.15)
+
+- **Live data**: `@watchpoint/live` exposes `LiveClientProvider` / `useLiveClient`, `useLiveSubscription` (re-subscribes
+  when the filter's JSON changes) and `useLiveCollection` (keyed snapshot + upsert deltas). `MyCommandsProvider`
+  (`commands/MyCommands.tsx`) holds the one `commands` `{ mine: true }` subscription shared by every command button and the
+  journal's "my commands" view; the shell mounts both once.
+- **Commands** (`commands/`): `DeviceCommands` (device page tab) lists `GET /devices/{id}/commands`; `useCommandPrompt`
+  runs parameters → confirmation by risk → step-up for single and bulk commands. A critical risk or `requiresReason`
+  makes the reason mandatory. Step-up offers password or authenticator code (`POST /auth/step-up`); passkeys come with
+  the M3 MFA UI. Command names, confirmations and parameter names use the device type keys of SCM §3.2 (`types`
+  namespace) with the command path as fallback; failure texts use the failure's `messageKey` (`errors.<code>` or a
+  package key), else the failure category. `BulkCommands` takes the selection as `{ id, name }[]`; the progress panel
+  follows the `commandGroups` topic and re-reads `GET /command-groups/{id}` when the counters move; "retry failed" goes
+  through the same prompt (a fresh step-up proof when required). `CommandJournal` has no paging: it shows what the
+  `commands` topic holds (newest 1,000).
+- **Event journal** (`events/`): live items carry the REST event DTO (EVT §11 as built), so one `JournalEventDto` type
+  serves both modes. Live mode keeps the newest 500 rows. The topic matches only `category`, `kind`, `minSeverity`,
+  `location`, `server`, `entity`, so `text`, `tag`, `person` and `operator` are disabled in live mode. Ids and event
+  paths are typed comma-separated until the explorer pickers can be embedded. The history range defaults to the last
+  24 h (the server limits a query to 31 days). Export covers the fields the export endpoint takes (time, category, kind,
+  minimum severity, text) and is offered in history mode. A masked person shows "Cardholder #<ref>" when the payload
+  carries a non-personal reference (`personRef`, `cardholderRef`, `holderRef`, `ref`), otherwise "Personal data
+  hidden"; the masked value is never shown.
+- **Shell integration**: T2.15 plugs in through T1.23's `OperationExtension`: route `/events` and the device page tabs
+  *Commands* and *Events*. The *Alarms* tab is T2.14's.
+
 ## 12. Tests
 
 Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`; end-to-end
