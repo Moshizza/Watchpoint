@@ -179,11 +179,25 @@ public sealed class SupervisorIntegrationTests
             var fresh = await WaitForBundledNatsAsync(next, natsPort, differentFrom: leftover);
             fresh.ShouldNotBe(leftover);
 
-            var killedLog = await Eventually.UntilAsync(
-                () => ReadHostLog(data).FirstOrDefault(l => l["Properties"]?["EventId"]?["Id"]?.GetValue<int>() == 1154),
-                _limit,
-                "event 1154 is logged",
-                ct: Ct);
+            JsonNode? killedLog;
+            try
+            {
+                killedLog = await Eventually.UntilAsync(
+                    () => ReadHostLog(data).FirstOrDefault(l => l["Properties"]?["EventId"]?["Id"]?.GetValue<int>() == 1154),
+                    _limit,
+                    "event 1154 is logged",
+                    ct: Ct);
+            }
+            catch (Watchpoint.Testing.TestAssertionException ex)
+            {
+                // Flaky in CI only (T0.20d): 1154 is logged only when the janitor kills the leftover itself. Show what the
+                // supervisor logged (1150–1159) so a failure tells whether the leftover was already gone at cleanup.
+                var supervision = ReadHostLog(data)
+                    .Where(l => l["Properties"]?["EventId"]?["Id"]?.GetValue<int>() is >= 1150 and <= 1159 and not 1156)
+                    .Select(l => l.ToJsonString());
+                throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} Leftover {leftover}. Supervision events: {string.Join(" | ", supervision)}");
+            }
+
             killedLog["Level"]!.GetValue<string>().ShouldBe("Warning");
             killedLog["Properties"]!["Pid"]!.GetValue<int>().ShouldBe(leftover);
             killedLog["Properties"]!["Name"]!.GetValue<string>().ShouldBe("nats");
