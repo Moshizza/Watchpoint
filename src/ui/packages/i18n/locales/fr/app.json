@@ -470,6 +470,7 @@
   },
   "eventJournal": {
     "title": "Journal des événements",
+    "tab": "Événements",
     "live": "Direct",
     "history": "Historique",
     "pause": "Pause",
