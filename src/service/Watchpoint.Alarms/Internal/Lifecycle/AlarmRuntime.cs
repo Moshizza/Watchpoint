@@ -10,7 +10,8 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="rules">The rules in force.</param>
 /// <param name="codec">The record codec.</param>
 /// <param name="registry">The record body registry (replay reads bodies).</param>
-internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry)
+/// <param name="systemLog">Where the records of system alarms (no device) go: the global system stream; <see langword="null"/> drops them.</param>
+internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry, ISystemAlarmLog? systemLog = null)
 {
     /// <summary>Gets the record body registry.</summary>
     public ILogRecordTypeRegistry Registry => registry;
@@ -49,7 +50,16 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         ArgumentNullException.ThrowIfNull(context);
         for (var i = 0; i < transitions.Count; i++)
         {
-            context.Emit(codec.Envelope(transitions[i], i));
+            var envelope = codec.Envelope(transitions[i], i);
+            if (transitions[i].Alarm.Source.Device is null)
+            {
+                systemLog?.Append(envelope);
+            }
+            else
+            {
+                context.Emit(envelope);
+            }
+
             Transitioned?.Invoke(transitions[i]);
         }
     }
@@ -62,11 +72,18 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         var lifecycle = Partition(context.Partition);
         foreach (var request in requests)
         {
-            if (Rule(request.Rule) is not { } rule || request.Source is not { } device)
+            if (Rule(request.Rule) is not { } rule)
             {
                 continue;
             }
 
+            // System alarms (no device) live in the partition of their rule; another partition's evaluator must not raise them.
+            if (request.Source is null && AlarmFunctions.SystemPartition(rule.Id) != context.Partition)
+            {
+                continue;
+            }
+
+            var device = request.Source;
             var source = new AlarmSource(device);
             switch (request)
             {
@@ -98,9 +115,9 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
         Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)));
     }
 
-    private static AlarmId NewId(AlarmRuleId rule, DeviceId device, DateTimeOffset at)
+    private static AlarmId NewId(AlarmRuleId rule, DeviceId? device, DateTimeOffset at)
     {
-        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{rule.Value:N}|{device.Value:N}|{at.UtcTicks}"));
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{rule.Value:N}|{(device?.Value ?? Guid.Empty):N}|{at.UtcTicks}"));
         var bytes = hash.AsSpan(0, 16).ToArray();
         bytes[6] = (byte)((bytes[6] & 0x0F) | 0x70);
         bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);

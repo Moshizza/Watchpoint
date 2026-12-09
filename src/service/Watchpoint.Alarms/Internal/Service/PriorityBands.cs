@@ -15,7 +15,29 @@ internal sealed class PriorityBands
         new("critical", 1, 99), new("high", 100, 299), new("medium", 300, 599), new("low", 600, 899), new("info", 900, 1000),
     ];
 
+    /// <summary>The key of the setting that stores the bands.</summary>
+    public const string SettingKey = "priorityBands";
+
     private volatile IReadOnlyList<PriorityBand> _bands = Default;
+
+    /// <summary>Loads the bands from their stored JSON; a document that is not valid is ignored.</summary>
+    /// <param name="json">The JSON array of bands.</param>
+    /// <returns><see langword="true"/> when loaded.</returns>
+    public bool TryLoad(string json)
+    {
+        try
+        {
+            return System.Text.Json.JsonSerializer.Deserialize(json, Lifecycle.AlarmJson.Info<List<PriorityBand>>()) is { } list && TryReplace(list);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>Gets the bands as the JSON that is stored.</summary>
+    /// <returns>The JSON array.</returns>
+    public string ToJson() => System.Text.Json.JsonSerializer.Serialize(_bands.ToList(), Lifecycle.AlarmJson.Info<List<PriorityBand>>());
 
     /// <summary>Gets the bands in force.</summary>
     public IReadOnlyList<PriorityBand> Bands => _bands;

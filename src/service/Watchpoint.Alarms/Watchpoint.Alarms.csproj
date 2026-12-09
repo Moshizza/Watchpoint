@@ -19,6 +19,8 @@
     <ProjectReference Include="../Watchpoint.Expressions/Watchpoint.Expressions.csproj" />
     <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
     <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
+    <ProjectReference Include="../Watchpoint.Events/Watchpoint.Events.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
   </ItemGroup>
 

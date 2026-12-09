@@ -42,12 +42,13 @@ public sealed class HistoryRunnerTests
         using var h = new HistoryHarness();
         var definitions = h.Writers.Create();
 
-        // The five consumers of spec HIS §5, each with its stream and kind filter.
+        // The six consumers of spec HIS §5, each with its stream and kind filter.
         definitions.Select(d => (d.Name, d.Stream, string.Join(",", d.Kinds), d.Table)).ShouldBe(
         [
             ("his-events", LogStream.Log, "event,sysevent,operator.note", "events"),
             ("his-events-sys", LogStream.Sys, "sysevent,operator.note", "events"),
             ("his-alarms", LogStream.Log, "alarm.*", "alarms"),
+            ("his-alarms-sys", LogStream.Sys, "alarm.*", "alarms"),
             ("his-commands", LogStream.Log, "command.*", "commands"),
             ("his-properties", LogStream.Log, "property", "property_changes"),
         ]);

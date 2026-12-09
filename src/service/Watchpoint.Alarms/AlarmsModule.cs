@@ -8,8 +8,11 @@ using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Kernel.Time;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 
 namespace Watchpoint.Alarms;
@@ -17,6 +20,28 @@ namespace Watchpoint.Alarms;
 /// <summary>Registration of the alarms module (spec ALM).</summary>
 public static class AlarmsModule
 {
+    /// <summary>Loads the stored rules, restores the priority bands and installs the default rules. The host runs it once the schema is migrated.</summary>
+    /// <param name="services">The service provider.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public static Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<AlarmRuleLoader>().StartAsync(cancellationToken);
+    }
+
+    /// <summary>Stores the rules and overrides in the module schema (<c>wp_alarms</c>) instead of memory.</summary>
+    /// <param name="services">The services.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddWatchpointAlarmsStorage(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddModuleStorage<AlarmsDbContext>(AlarmsDbContext.ModuleName, p => p.Add<AlarmsPostgresDbContext>("postgres"));
+        services.RemoveAll<IAlarmRuleStore>();
+        services.AddSingleton<IAlarmRuleStore, EfAlarmRuleStore>();
+        return services;
+    }
+
     /// <summary>
     /// Adds the rule evaluation of the alarms module (T2.09): the scope and override resolvers, the registry and state sources, and the
     /// partition subscriber (order 300). The host registers an <see cref="ICalendarProbe"/> over the scheduling module; the lifecycle
@@ -32,8 +57,18 @@ public static class AlarmsModule
         services.TryAddSingleton<AlarmRecordCodec>();
         services.TryAddSingleton<AlarmRuntime>();
         services.TryAddSingleton<PriorityBands>();
+        services.TryAddSingleton<IAlarmRuleStore, InMemoryAlarmRuleStore>();
+        services.TryAddSingleton<IRuleEnvironment, SiteRuleEnvironment>();
+        services.TryAddSingleton<RuleCompiler>();
+        services.TryAddSingleton<AlarmRuleService>();
+        services.TryAddSingleton<IDefaultRuleDemand, SiteDefaultRuleDemand>();
+        services.TryAddSingleton<TemplateInstaller>();
+        services.TryAddSingleton<AlarmRuleLoader>();
         services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();
         services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton(sp => SiteTimeZone.FromIana(sp.GetRequiredService<IRegistryReader>().Site.DefaultTimezone) is { IsSuccess: true } zone
+            ? zone.Value
+            : SiteTimeZone.FromIana("UTC").Value);
         services.TryAddSingleton<AlarmQuery>();
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
@@ -51,6 +86,11 @@ public static class AlarmsModule
             () => sp.GetRequiredService<RuleSet>().Index, sp.GetRequiredService<ScopeResolver>(), sp.GetRequiredService<OverrideResolver>(),
             sp.GetRequiredService<IDeviceFactsSource>(), sp.GetRequiredService<IAlarmDeviceSource>(), sp.GetRequiredService<ICalendarProbe>(),
             sp.GetRequiredService<SiteTimeZone>(), tickBudget)));
+        services.TryAddSingleton<GlobalSystemAlarmLog>();
+        services.TryAddSingleton<ISystemAlarmLog>(sp => sp.GetRequiredService<GlobalSystemAlarmLog>());
+        services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<GlobalSystemAlarmLog>());
+        services.TryAddSingleton<SystemAlarmProcessor>();
+        services.AddSingleton<IHostedService, SystemAlarmWorker>();
         services.AddSingleton<IPartitionSubscriber, AlarmSubscriber>();
         services.AddSingleton<ISnapshotParticipant, AlarmSnapshot>();
         services.AddSingleton<ISnapshotParticipant, AlarmEvaluationSnapshot>();

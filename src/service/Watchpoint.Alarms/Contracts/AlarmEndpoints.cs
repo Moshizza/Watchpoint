@@ -1,0 +1,280 @@
+using System.Globalization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Alarms.Live;
+using Watchpoint.Api.Contracts;
+using Watchpoint.History.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Model.Documents;
+
+namespace Watchpoint.Alarms.Contracts;
+
+/// <summary>Permission codes of the alarms endpoints (spec ALM §8).</summary>
+public static class AlarmPermissions
+{
+    /// <summary>See active alarms.</summary>
+    public const string View = "alarms.view";
+
+    /// <summary>Acknowledge alarms.</summary>
+    public const string Acknowledge = "alarms.acknowledge";
+
+    /// <summary>See rules.</summary>
+    public const string ConfigView = "config.alarms.view";
+
+    /// <summary>Change rules and settings.</summary>
+    public const string ConfigEdit = "config.alarms.edit";
+}
+
+/// <summary>The HTTP endpoints of the alarms (spec ALM §8).</summary>
+public static class AlarmEndpoints
+{
+    /// <summary>Maps the endpoints.</summary>
+    /// <param name="endpoints">The route builder.</param>
+    /// <returns>The same builder.</returns>
+    public static IEndpointRouteBuilder MapAlarmEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        var g = endpoints.MapGroup("/api/v1/alarms").WithTags("Alarms");
+        g.MapGet("/", ListAsync).RequirePermission(AlarmPermissions.View).WithName("Alarms_List").WithSummary("Active alarms");
+        g.MapGet("/counters", CountersAsync).RequirePermission(AlarmPermissions.View).WithName("Alarms_Counters").WithSummary("Counters of active alarms");
+        g.MapGet("/{id:guid}", GetAsync).RequirePermission(AlarmPermissions.View).WithName("Alarms_Get").WithSummary("An alarm with its timeline");
+        g.MapPost("/acknowledge", AcknowledgeManyAsync).RequirePermission(AlarmPermissions.Acknowledge).WithName("Alarms_AcknowledgeMany").WithSummary("Acknowledge several alarms");
+        g.MapPost("/{id:guid}/acknowledge", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.AcknowledgeAsync(AlarmId.From(id), a, ct)))
+            .RequirePermission(AlarmPermissions.Acknowledge).WithName("Alarms_Acknowledge").WithSummary("Acknowledge an alarm");
+        g.MapPost("/{id:guid}/comment", (Guid id, CommentBody? b, HttpContext h, [FromServices] IAlarmService s) =>
+            Run(h, s, id, (a, ct) => s.CommentAsync(AlarmId.From(id), a, b?.Text ?? string.Empty, b?.Attachments?.Select(FileId.From).ToList(), ct)))
+            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Comment").WithSummary("Comment on an alarm");
+        g.MapPost("/{id:guid}/transfer", (Guid id, TransferBody? b, HttpContext h, [FromServices] IAlarmService s) =>
+            Run(h, s, id, (a, ct) => s.TransferAsync(AlarmId.From(id), a, new AlarmOwner(b?.User is { } u ? UserId.From(u) : null, b?.Group is { } gr ? UserGroupId.From(gr) : null), b?.Message, ct)))
+            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Transfer").WithSummary("Transfer an alarm to a user or group");
+        g.MapPost("/{id:guid}/take", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.TakeOwnershipAsync(AlarmId.From(id), a, ct)))
+            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Take").WithSummary("Take ownership of an alarm");
+        g.MapPost("/{id:guid}/shelve", (Guid id, ShelveBody? b, HttpContext h, [FromServices] IAlarmService s) =>
+            Run(h, s, id, (a, ct) => s.ShelveAsync(AlarmId.From(id), a, TimeSpan.FromSeconds(b?.DurationSeconds ?? 0), b?.Reason ?? string.Empty, ct)))
+            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Shelve").WithSummary("Shelve an alarm");
+        g.MapPost("/{id:guid}/unshelve", (Guid id, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.UnshelveAsync(AlarmId.From(id), a, ct)))
+            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Unshelve").WithSummary("End the shelving of an alarm");
+        g.MapPost("/{id:guid}/close", (Guid id, CloseBody? b, HttpContext h, [FromServices] IAlarmService s) => Run(h, s, id, (a, ct) => s.CloseAsync(AlarmId.From(id), a, b?.Report, ct)))
+            .RequirePermission(AlarmPermissions.View).WithName("Alarms_Close").WithSummary("Close an alarm");
+        g.MapPost("/{id:guid}/procedure/{stepId}", (Guid id, string stepId, AnswerBody? b, HttpContext h, [FromServices] IAlarmService s) =>
+            Run(h, s, id, (a, ct) => s.AnswerProcedureStepAsync(AlarmId.From(id), a, stepId, new ProcedureAnswer(b?.Value ?? string.Empty, b?.FalseAlarm ?? false), ct)))
+            .RequirePermission(AlarmPermissions.View).WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
+
+        var rules = endpoints.MapGroup("/api/v1/alarm-rules").WithTags("Alarm rules");
+        rules.MapGet("/", (AlarmRuleService s) => Results.Json(s.List(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_List").WithSummary("List rules");
+        rules.MapGet("/{id:guid}", (Guid id, AlarmRuleService s) => HttpResults.From(s.Get(AlarmRuleId.From(id)), r => HttpResults.Versioned(r, r.Version)))
+            .RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_Get").WithSummary("One rule");
+        rules.MapPost("/", async (AlarmRule? body, AlarmRuleService s, HttpContext h) =>
+            body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
+                : HttpResults.From(await s.SaveAsync(body, create: true, h.RequestAborted).ConfigureAwait(false), r => HttpResults.CreatedVersioned("/api/v1/alarm-rules/" + r.Id.Value, r, r.Version)))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Create").WithSummary("Create a rule");
+        rules.MapPatch("/{id:guid}", async (Guid id, AlarmRule? body, AlarmRuleService s, HttpContext h) =>
+        {
+            if (body is null)
+            {
+                return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]));
+            }
+
+            if (h.ExpectedVersion() is { } expected && s.Get(AlarmRuleId.From(id)).TryGetValue(out var current, out _) && current.Version != expected)
+            {
+                return HttpResults.Problem(CommonErrors.VersionConflict(expected.ToString(CultureInfo.InvariantCulture), current.Version.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            return HttpResults.From(await s.SaveAsync(body with { Id = AlarmRuleId.From(id) }, create: false, h.RequestAborted).ConfigureAwait(false), r => HttpResults.Versioned(r, r.Version));
+        }).RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Replace").WithSummary("Replace a rule (the whole document)");
+        rules.MapDelete("/{id:guid}", async (Guid id, AlarmRuleService s, HttpContext h) =>
+            HttpResults.From(await s.DeleteAsync(AlarmRuleId.From(id), h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Delete").WithSummary("Delete a rule");
+        rules.MapPost("/validate", (AlarmRule? body, AlarmRuleService s) =>
+            body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")])) : Results.Json(s.Validate(body), ApiJson.Options))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Validate").WithSummary("Compile a rule without saving it");
+
+        var overrides = endpoints.MapGroup("/api/v1/alarm-rule-overrides").WithTags("Alarm rules");
+        overrides.MapGet("/", (AlarmRuleService s) => Results.Json(s.Overrides(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmOverrides_List").WithSummary("List overrides");
+        overrides.MapPost("/", async (RuleOverride? body, AlarmRuleService s, HttpContext h) =>
+            body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
+                : HttpResults.From(await s.SaveOverrideAsync(body, create: true, h.RequestAborted).ConfigureAwait(false), o => Results.Json(o, ApiJson.Options, statusCode: StatusCodes.Status201Created)))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmOverrides_Create").WithSummary("Create an override");
+        overrides.MapPatch("/{id:guid}", async (Guid id, RuleOverride? body, AlarmRuleService s, HttpContext h) =>
+            body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
+                : HttpResults.From(await s.SaveOverrideAsync(body with { Id = id }, create: false, h.RequestAborted).ConfigureAwait(false), o => Results.Json(o, ApiJson.Options)))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmOverrides_Replace").WithSummary("Replace an override");
+        overrides.MapDelete("/{id:guid}", async (Guid id, AlarmRuleService s, HttpContext h) =>
+            HttpResults.From(await s.DeleteOverrideAsync(id, h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmOverrides_Delete").WithSummary("Delete an override");
+
+        endpoints.MapGet("/api/v1/alarm-rule-templates", (IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService s) => Results.Json(Templates(sources, s), ApiJson.Options))
+            .RequirePermission(AlarmPermissions.ConfigView).WithTags("Alarm rules").WithName("AlarmTemplates_List").WithSummary("Rule templates with their changed-since-creation flags");
+
+        var settings = endpoints.MapGroup("/api/v1/alarm-settings").WithTags("Alarm rules");
+        settings.MapGet("/", (PriorityBands bands) => Results.Json(new SettingsDto([.. bands.Bands]), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmSettings_Get").WithSummary("Priority bands");
+        settings.MapPut("/", async (SettingsDto? body, PriorityBands bands, IAlarmRuleStore store, HttpContext h) =>
+        {
+            if (body?.Bands is not { } list || !bands.TryReplace(list))
+            {
+                return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/bands", CommonErrorCodes.ValueInvalidFormat, ("expected", "bands covering 1 to 1000"))]));
+            }
+
+            await store.SetSettingAsync(PriorityBands.SettingKey, bands.ToJson(), h.RequestAborted).ConfigureAwait(false);
+            return Results.Json(new SettingsDto([.. bands.Bands]), ApiJson.Options);
+        }).RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmSettings_Put").WithSummary("Replace the priority bands");
+        return endpoints;
+    }
+
+    internal sealed record CommentBody(string? Text, IReadOnlyList<Guid>? Attachments);
+
+    internal sealed record TransferBody(Guid? User, Guid? Group, string? Message);
+
+    internal sealed record ShelveBody(double? DurationSeconds, string? Reason);
+
+    internal sealed record CloseBody(string? Report);
+
+    internal sealed record AnswerBody(string? Value, bool? FalseAlarm);
+
+    internal sealed record AcknowledgeBody(IReadOnlyList<Guid>? Ids);
+
+    internal sealed record SettingsDto(IReadOnlyList<PriorityBand> Bands);
+
+    internal sealed record TemplateDto(string Key, AlarmRule Template, Guid? RuleId, bool Installed, bool Changed);
+
+    internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<AlarmTimelineEntry> Timeline);
+
+    private static IReadOnlyList<TemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules)
+    {
+        var installed = rules.List();
+        return [.. sources.SelectMany(s => s.Templates).Select(t =>
+        {
+            var rule = installed.FirstOrDefault(r => r.TemplateKey == t.Key);
+            return new TemplateDto(t.Key, t, rule?.Id.Value, rule is not null, rule is not null && !Same(rule, t));
+        })];
+    }
+
+    private static bool Same(AlarmRule rule, AlarmRule template) =>
+        System.Text.Json.JsonSerializer.Serialize(Normalise(rule), Internal.Lifecycle.AlarmJson.Info<AlarmRule>()) == System.Text.Json.JsonSerializer.Serialize(Normalise(template), Internal.Lifecycle.AlarmJson.Info<AlarmRule>());
+
+    private static AlarmRule Normalise(AlarmRule r) => r with { Id = default, Version = 0, TemplateKey = null, Enabled = true };
+
+    private static async Task<IResult> Run(HttpContext http, IAlarmService service, Guid id, Func<AlarmActor, CancellationToken, Task<Result>> action)
+    {
+        _ = service;
+        _ = id;
+        var user = http.CurrentUser();
+        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, http.Request.Headers["X-Workstation"].FirstOrDefault());
+        return HttpResults.From(await action(actor, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
+    }
+
+    private static async Task<IResult> AcknowledgeManyAsync(AcknowledgeBody? body, HttpContext http, [FromServices] IAlarmService service)
+    {
+        if (body?.Ids is not { } ids)
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/ids")]));
+        }
+
+        var user = http.CurrentUser();
+        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, http.Request.Headers["X-Workstation"].FirstOrDefault());
+        var result = await service.AcknowledgeManyAsync([.. ids.Select(AlarmId.From)], actor, http.RequestAborted).ConfigureAwait(false);
+        return HttpResults.From(result, r => Results.Json(
+            new { results = r.Items.Select(i => new { id = i.Id.Value, ok = i.Error is null, error = i.Error is null ? null : new { code = i.Error.Code.Value, args = i.Error.Args } }) }, ApiJson.Options));
+    }
+
+    private static async Task<IResult> ListAsync(HttpContext http, [FromServices] IAlarmQuery query, [FromServices] AlarmsTopic dto)
+    {
+        var user = http.CurrentUser();
+        var filter = Bind(http, user);
+        if (!filter.TryGetValue(out var f, out var error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
+        return Results.Json(query.GetActive(f, scope).Select(a => dto.Dto(a)).ToList(), ApiJson.Options);
+    }
+
+    private static async Task<IResult> CountersAsync(HttpContext http, [FromServices] IAlarmQuery query)
+    {
+        var user = http.CurrentUser();
+        var filter = Bind(http, user);
+        if (!filter.TryGetValue(out var f, out var error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
+        return Results.Json(query.GetCounters(f, scope), ApiJson.Options);
+    }
+
+    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IAlarmQuery query, [FromServices] AlarmsTopic dto, [FromServices] IHistoryQueries history)
+    {
+        var user = http.CurrentUser();
+        if (!query.Get(AlarmId.From(id)).TryGetValue(out var alarm, out var error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
+        if (!scope.IsEverything && (alarm.Source.Device is not { } d || scope.Devices?.Contains(d) != true))
+        {
+            return HttpResults.Problem(Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString())));
+        }
+
+        var timeline = await history.GetAlarmTimelineAsync(alarm.Id, http.RequestAborted).ConfigureAwait(false);
+        return Results.Json(new DetailDto(dto.Dto(alarm), timeline.TryGetValue(out var entries, out _) ? entries : []), ApiJson.Options);
+    }
+
+    internal static Result<AlarmFilter> Bind(HttpContext http, ICurrentUser user)
+    {
+        var q = http.Request.Query;
+        List<FieldError> errors = [];
+
+        int? Int(string name)
+        {
+            if (!q.TryGetValue(name, out var v))
+            {
+                return null;
+            }
+
+            if (int.TryParse(v, NumberStyles.Integer, CultureInfo.InvariantCulture, out var n))
+            {
+                return n;
+            }
+
+            errors.Add(CommonErrors.InvalidFormatAt("/query/" + name, "integer"));
+            return null;
+        }
+
+        bool? Flag(string name) => q.TryGetValue(name, out var v) ? string.Equals(v, "true", StringComparison.OrdinalIgnoreCase) : null;
+
+        List<T> Many<T>(string name, Func<string, T?> parse)
+            where T : struct
+        {
+            List<T> list = [];
+            foreach (var text in q[name].SelectMany(v => (v ?? string.Empty).Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)))
+            {
+                if (parse(text) is { } value)
+                {
+                    list.Add(value);
+                }
+                else
+                {
+                    errors.Add(CommonErrors.InvalidFormatAt("/query/" + name, "value"));
+                }
+            }
+
+            return list;
+        }
+
+        var states = Many("state", t => Enum.TryParse<AlarmState>(t, ignoreCase: true, out var s) && Enum.IsDefined(s) ? s : (AlarmState?)null);
+        var locations = Many("location", t => Guid.TryParse(t, out var g) ? LocationId.From(g) : (LocationId?)null);
+        var categories = Many("category", t => Enum.TryParse<Category>(t, ignoreCase: true, out var c) && Enum.IsDefined(c) ? c : (Category?)null);
+        var rules = Many("rule", t => Guid.TryParse(t, out var g) ? AlarmRuleId.From(g) : (AlarmRuleId?)null);
+        var filter = new AlarmFilter(
+            Int("minPriority"), Int("maxPriority"), states.Count > 0 ? states : null, locations.Count > 0 ? locations : null, categories.Count > 0 ? categories : null,
+            Flag("mine"), Flag("unassigned"), user.UserId, rules.Count > 0 ? rules : null);
+        return errors.Count > 0 ? CommonErrors.ValidationFailed(errors) : filter;
+    }
+}

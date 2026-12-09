@@ -1,0 +1,22 @@
+using Microsoft.Extensions.Logging;
+
+namespace Watchpoint.Alarms;
+
+/// <summary>Log messages of the alarms module, event ids 2600–2699 (spec ALM §17).</summary>
+internal static partial class AlarmsLog
+{
+    [LoggerMessage(EventId = 2600, Level = LogLevel.Information, Message = "Alarm {AlarmId} raised by rule {RuleKey} on {Source} priority {Priority}")]
+    public static partial void Raised(ILogger logger, Guid alarmId, string ruleKey, string source, int priority);
+
+    [LoggerMessage(EventId = 2601, Level = LogLevel.Information, Message = "Alarm {AlarmId} {Transition} by {Actor}")]
+    public static partial void Transition(ILogger logger, Guid alarmId, string transition, string actor);
+
+    [LoggerMessage(EventId = 2640, Level = LogLevel.Warning, Message = "Rule {RuleId} does not compile and does not run: {Problems}")]
+    public static partial void RuleNotCompiled(ILogger logger, Guid ruleId, string problems);
+
+    [LoggerMessage(EventId = 2641, Level = LogLevel.Warning, Message = "Template {TemplateKey} could not be installed: {Code}")]
+    public static partial void TemplateInvalid(ILogger logger, string templateKey, string code);
+
+    [LoggerMessage(EventId = 2642, Level = LogLevel.Warning, Message = "The system alarm worker stopped and will retry")]
+    public static partial void SystemStreamStopped(ILogger logger, Exception exception);
+}

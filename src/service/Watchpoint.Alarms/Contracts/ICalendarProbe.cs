@@ -8,4 +8,9 @@ public interface ICalendarProbe
     /// <param name="at">The time.</param>
     /// <returns>Whether it is active.</returns>
     bool IsActive(string calendar, DateTimeOffset at);
+
+    /// <summary>Whether a calendar with the key exists.</summary>
+    /// <param name="calendar">The calendar key.</param>
+    /// <returns>Whether it exists.</returns>
+    bool Exists(string calendar);
 }

@@ -249,3 +249,48 @@ public sealed class RuntimeTests : AlarmRig
         _bands.Bands.Count.ShouldBe(2);
     }
 }
+
+/// <summary>System alarms: records go to the system stream, not to a device partition (spec ALM §5).</summary>
+[Trait("layer", "U")]
+[Trait("spec", "ALM")]
+public sealed class SystemAlarmTests : AlarmRig
+{
+    private sealed class CapturingLog : ISystemAlarmLog
+    {
+        public List<LogEnvelope> Records { get; } = [];
+
+        public void Append(LogEnvelope record) => Records.Add(record);
+
+        public bool WroteHere(Guid id) => Records.Any(r => r.Id == id);
+    }
+
+    [Fact]
+    public async Task ALM_U_134_A_system_event_raises_an_alarm_in_the_partition_of_the_rule_with_its_record_in_the_system_stream()
+    {
+        var rule = _h.Load(Harness.Rule(new RuleTrigger.OnEvent(["sysevent:identity.accountLocked"], null, new EndMode.Manual()), key: "std.system.accountLocked",
+            scope: new RuleScope(System: true), priority: 600));
+        _rules.Replace(RuleIndex.Build(_h.IndexRules));
+        var log = new CapturingLog();
+        var runtime = new AlarmRuntime(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry, log);
+        var evaluators = new AlarmEvaluators(_h.NewEvaluator);
+        var processor = new SystemAlarmProcessor(_rules, evaluators, runtime, _partitions);
+
+        await processor.ProcessAsync(new SysEventBody("identity.accountLocked", new Dictionary<string, Watchpoint.Kernel.Values.WpValue>()), _t0, false, TestContext.Current.CancellationToken);
+
+        var partition = AlarmFunctions.SystemPartition(rule.Rule.Id);
+        _partitions.Ran.ShouldBe([partition]);
+        var alarm = runtime.Partition(partition).All.ShouldHaveSingleItem();
+        alarm.Source.Device.ShouldBeNull();
+        alarm.State.ShouldBe(AlarmState.Active);
+        alarm.Priority.ShouldBe(600);
+        var record = log.Records.ShouldHaveSingleItem();
+        record.P.ShouldBe(0);
+        record.Dev.ShouldBeNull();
+        record.Srv.ShouldBeNull();
+        record.Validate(LogStream.Sys).IsSuccess.ShouldBeTrue();
+        _partitions.Records.ShouldBeEmpty("a system alarm is not a follow-up of a device partition");
+
+        await processor.ProcessAsync(new SysEventBody("other.event", new Dictionary<string, Watchpoint.Kernel.Values.WpValue>()), _t0.AddSeconds(1), false, TestContext.Current.CancellationToken);
+        runtime.Partition(partition).All.ShouldHaveSingleItem();
+    }
+}
