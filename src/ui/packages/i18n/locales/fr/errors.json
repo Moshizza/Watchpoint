@@ -573,6 +573,15 @@
       "resume_expired": "Le flux d'événements ne peut pas reprendre : le journal commence à la séquence {firstAvailable}."
     }
   },
+  "maintenance": {
+    "active": "La maintenance est active (démarrée par {startedBy}, jusqu'à {expectedEnd}) : {reason}",
+    "already_active": "Une période de maintenance est déjà active sur ce périmètre.",
+    "expected_end_invalid": "La fin prévue doit être comprise entre 5 minutes et 30 jours à partir de maintenant.",
+    "reason_required": "Un motif d'au moins 5 caractères est requis.",
+    "confirmation_required": "L'impact doit être confirmé avant de démarrer la maintenance.",
+    "not_found": "La période de maintenance {id} est introuvable.",
+    "already_ended": "Cette période de maintenance est déjà terminée."
+  },
   "cluster": {
     "no_quorum": "Ce nœud a perdu le contact avec le reste du cluster ; les modifications sont refusées jusqu'à son retour.",
     "join": {

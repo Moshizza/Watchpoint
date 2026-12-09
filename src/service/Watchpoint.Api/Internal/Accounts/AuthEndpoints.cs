@@ -46,9 +46,9 @@ internal static class AuthEndpoints
         users.MapGet("/{id:guid}", GetUser).WithName("Users_GetUser").WithSummary("One user");
     }
 
-    internal sealed record SignInBody(string? Login, string? Password, string? ClientKind, string? ClientInstanceId, string? WorkstationId);
+    internal sealed record SignInBody(string? Login, string? Password, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null);
 
-    internal sealed record RefreshBody(string? RefreshToken, string? ClientKind, string? ClientInstanceId, string? WorkstationId);
+    internal sealed record RefreshBody(string? RefreshToken, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null);
 
     internal sealed record ChangePasswordBody(string? Current, string? New, string? ChangeToken);
 
@@ -61,7 +61,7 @@ internal static class AuthEndpoints
         var fields = new List<FieldError>();
         Required(body.Login, "/login", fields);
         Required(body.Password, "/password", fields);
-        var client = Client(http, body.ClientKind, body.ClientInstanceId, body.WorkstationId, fields);
+        var client = Client(http, body.ClientKind, body.ClientInstanceId, body.WorkstationId, body.Side, fields);
         if (fields.Count > 0)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
@@ -75,7 +75,7 @@ internal static class AuthEndpoints
     {
         var fields = new List<FieldError>();
         Required(body.RefreshToken, "/refreshToken", fields);
-        var client = Client(http, body.ClientKind, body.ClientInstanceId, body.WorkstationId, fields);
+        var client = Client(http, body.ClientKind, body.ClientInstanceId, body.WorkstationId, body.Side, fields);
         if (fields.Count > 0)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
@@ -133,7 +133,7 @@ internal static class AuthEndpoints
             fields.Add(FieldError.Create("/method", CommonErrorCodes.ValueNotAllowed));
         }
 
-        var client = Client(http, body.ClientKind, body.ClientInstanceId, null, fields);
+        var client = Client(http, body.ClientKind, body.ClientInstanceId, null, null, fields);
         if (fields.Count > 0)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
@@ -147,7 +147,7 @@ internal static class AuthEndpoints
     {
         var fields = new List<FieldError>();
         Required(body.EnrolmentToken, "/enrolmentToken", fields);
-        var client = Client(http, body.ClientKind, body.ClientInstanceId, null, fields);
+        var client = Client(http, body.ClientKind, body.ClientInstanceId, null, null, fields);
         if (fields.Count > 0)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
@@ -162,7 +162,7 @@ internal static class AuthEndpoints
         var fields = new List<FieldError>();
         Required(body.EnrolmentToken, "/enrolmentToken", fields);
         Required(body.Code, "/code", fields);
-        var client = Client(http, body.ClientKind, body.ClientInstanceId, null, fields);
+        var client = Client(http, body.ClientKind, body.ClientInstanceId, null, null, fields);
         if (fields.Count > 0)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
@@ -209,7 +209,7 @@ internal static class AuthEndpoints
         }
     }
 
-    private static ClientContext? Client(HttpContext http, string? kind, string? instanceId, string? workstationId, List<FieldError> fields)
+    private static ClientContext? Client(HttpContext http, string? kind, string? instanceId, string? workstationId, string? side, List<FieldError> fields)
     {
         if (!Enum.TryParse<ClientKind>(kind, ignoreCase: true, out var clientKind) || !Enum.IsDefined(clientKind) || int.TryParse(kind, out _))
         {
@@ -223,8 +223,15 @@ internal static class AuthEndpoints
             return null;
         }
 
+        var sessionSide = SessionSide.Operation;
+        if (!string.IsNullOrEmpty(side) && (!Enum.TryParse(side, ignoreCase: true, out sessionSide) || !Enum.IsDefined(sessionSide) || int.TryParse(side, out _)))
+        {
+            fields.Add(FieldError.Create("/side", CommonErrorCodes.ValueNotAllowed));
+            return null;
+        }
+
         return new ClientContext(clientKind, instanceId, workstationId, http.Connection.RemoteIpAddress,
-            http.Request.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null);
+            http.Request.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null, Side: sessionSide);
     }
 
     internal sealed record TokensDto(string AccessToken, DateTimeOffset AccessExpiresAt, string RefreshToken, DateTimeOffset RefreshExpiresAt, Guid SessionId, UserDto? User)

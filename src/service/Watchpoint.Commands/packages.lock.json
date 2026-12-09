@@ -37,8 +37,7 @@
         "resolved": "2.85.0",
         "contentHash": "JN5nbheButtbUO5kJ/h/JfOnSp5O6/Zf75n019BwC7e1oXfxPPwVolrr98SP4AGYwVDlrR0yn+X/Is2zwAeIzw==",
         "dependencies": {
-          "Grpc.Net.Client": "2.85.0",
-          "Microsoft.Extensions.Http": "8.0.1"
+          "Grpc.Net.Client": "2.85.0"
         }
       },
       "Grpc.Net.Common": {
@@ -443,8 +442,7 @@
         "resolved": "2.85.0",
         "contentHash": "BPMA5mb96ihVQfXTuIUpC1aie2I0ODBD6QCc0UXYS5zQMK6sJW5yck8NZ2ffvGHfOanWyn2Yg0tJbYY3nV+zIw==",
         "dependencies": {
-          "Grpc.Net.Common": "2.85.0",
-          "Microsoft.Extensions.Logging.Abstractions": "8.0.1"
+          "Grpc.Net.Common": "2.85.0"
         }
       },
       "Grpc.Tools": {

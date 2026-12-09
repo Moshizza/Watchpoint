@@ -782,7 +782,8 @@ internal sealed class AuthenticationService : IAuthenticationService
             sessionExpiresAt,
             null,
             null,
-            IsWorkstationVerified(client));
+            IsWorkstationVerified(client),
+            client.EffectiveSide);
 
         await _sessionRegistry.RegisterNewSessionAsync(session, ct).ConfigureAwait(false);
         var (accessToken, accessExpiresAt) = _tokenService.IssueAccessToken(session, user);
