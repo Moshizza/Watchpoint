@@ -1010,7 +1010,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return;
         }
 
-        foreach (var field in values.Keys.Where(k => schema.Secrets.All(s => s.Id != k)))
+        foreach (var field in values.Keys.Where(k => !schema.Secrets.Any(s => s.Matches(k))))
         {
             fields.Add(FieldError.Create("/secrets/" + field, ErrorCode.FromTrusted(IntegrationErrors.SecretUnknown)));
         }
@@ -1063,7 +1063,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         var stored = new Dictionary<string, SecretId>(StringComparer.Ordinal);
         foreach (var (field, value) in values.Where(v => v.Value.Length > 0).OrderBy(v => v.Key, StringComparer.Ordinal))
         {
-            var kind = schema.Secrets.FirstOrDefault(s => s.Id == field)?.Kind;
+            var kind = schema.Secrets.FirstOrDefault(s => s.Matches(field))?.Kind;
             var bytes = Encoding.UTF8.GetBytes(value);
             Result<SecretId> created;
             try

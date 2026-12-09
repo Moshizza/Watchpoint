@@ -610,7 +610,8 @@ public sealed class DocumentReader : IDocumentReader
                     sFields.Add(new SecretFieldDoc(
                         f.GetProperty("id").GetString()!,
                         f.GetProperty("kind").GetString()!,
-                        f.GetProperty("required").GetBoolean()));
+                        f.GetProperty("required").GetBoolean(),
+                        f.TryGetProperty("pattern", out var pattern) && pattern.ValueKind == JsonValueKind.True));
                 }
                 secrets = new SecretsSchemaDoc(sFields);
             }

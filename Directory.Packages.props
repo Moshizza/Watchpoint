@@ -67,6 +67,7 @@
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.14" />
 
     <!-- Integration SDK & resilience -->
+    <PackageVersion Include="Lextm.SharpSnmpLib" Version="12.5.8" />
     <PackageVersion Include="MQTTnet" Version="4.3.7.1207" />
     <PackageVersion Include="Polly.Core" Version="8.9.1" />
 

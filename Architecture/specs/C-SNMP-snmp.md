@@ -42,16 +42,16 @@ Log event ids: 5400–5499 ([README §8](../README.md#8-observability-convention
 ```
 Watchpoint.Integration.Snmp/
 ├── manifest.json, settings/snmp.settings.json
-├── types/snmp.agent.json (server per agent), net.switch-port.json, ups.unit.json, env.probe.json (package types)
-├── capabilities/net.interface.json, power.ups.json
+├── types/snmp.agent.json (server per agent), snmp.device.json (the agent device), net.switch-port.json, ups.unit.json, env.probe.json (package types)
+├── capabilities/net.interface.json, power.ups.json, snmp.json (upTime, restarted, trapReceived)
 ├── profiles/   built-in device profiles: generic-mib2.json, if-mib-ports.json, ups-mib-rfc1628.json, host-resources.json
 ├── mibs/       bundled public IETF MIBs (SNMPv2-SMI, SNMPv2-TC, SNMPv2-MIB, IF-MIB, UPS-MIB, HOST-RESOURCES-MIB, ENTITY-MIB) — licences permit redistribution
 ├── i18n/, docs/
 └── src/
-    ├── SnmpConnector.cs, AgentSession.cs (per agent: credentials, engine discovery v3, request ids)
+    ├── SnmpConnector.cs, Transport/ (UdpSnmpClient, AgentSession: credentials, engine discovery v3, request ids; UsmChecks)
     ├── Polling/PollPlanner.cs (GET batching by max varbinds, GETBULK walks), TableWalker.cs
     ├── Profiles/DeviceProfile.cs, ProfileLoader.cs, ValueMapper.cs
-    ├── Traps/TrapReceiver.cs, TrapMapper.cs, TrapDispatcher.cs (node-level, see §6.3)
+    ├── Traps/TrapReceiver.cs, TrapMapper.cs, TrapStats.cs (the node-level dispatcher is the service's UdpDispatcher, §6.3)
     ├── Mib/MibLexer.cs, MibParser.cs, MibModule.cs, MibRepository.cs (OID ⇄ names, enums, TCs, notifications)
     ├── Commands/SetMapper.cs
     ├── SnmpDiagnostics.cs, SnmpLog.cs
@@ -95,11 +95,13 @@ Watchpoint.Integration.Snmp/
 | Field | Rules |
 |---|---|
 | OIDs | Symbolic `MODULE::name[.suffix]` (resolved through the MIB repository) or numeric `1.3.6.1…` |
-| `scalars[]` | Values attached to the **agent device** (the server) or to a named device (`device`) |
+| `devices[]` | Fixed devices of the profile `{ nativeId, type, name }` (e.g. the UPS of UPS-MIB), referenced by `scalars[].device` |
+| `scalars[]` | Values attached to the **agent device** `agent` (type `snmp.device`: properties of `snmp.device`, attributes of the `snmp.agent` server) or to a named device (`device`) |
 | `tables[]` | One device per row (index from the table's INDEX; `{index}` = full index suffix); `include` filter (CEL-like subset: `in`, `==`, `!=`, `&&`, `||` over column values) |
 | `map` | Raw integer/string → property enum/boolean; MIB enum labels used automatically when a column is an enumerated INTEGER and no map is given (label → enum value of the same name if it exists) |
 | `rate` | `counter32`, `counter64`: property = Δvalue / Δtime × scale (wrap handled, discontinuity on agent restart detected by sysUpTime decrease) |
 | `scale`, `offset`, `unit` | numeric conversion |
+| `percentOf` | value × 100 / the value of another OID of the same row (e.g. storage used / size) |
 | `mode: contactOnly` | the value is not stored, it only proves contact (updates `lastContact`) |
 | `traps[]` | `notification` (MIB name or OID), `device` (template over varbinds), `event` path, `payload` (varbind → event field map) |
 
@@ -144,16 +146,18 @@ Modbus templates. Validation as C-MODBUS §5.2 (`knownTypes.json`), plus MIB sym
 | `profiles` | array of site profiles | [] | |
 | `mibs` | array of `{ name, text }` | [] | site MIBs |
 
-Secrets are declared dynamically: the manifest declares secret field **patterns**
-`community:*`, `authKey:*`, `privKey:*` (INT secrets schema gains `pattern` fields — added to
-SCM manifest schema by T4.07).
+Secrets are declared dynamically: the manifest declares secret fields `community`, `authKey`,
+`privKey` with `"pattern": true`, which accept `<id>:<suffix>` (suffix `[A-Za-z0-9._-]{1,64}`, SCM
+manifest schema). A missing secret makes that agent `configError` (Degraded, reason names the field).
 
 ### 6.2 Polling
 
 - Per agent `PollingLoop` with spread offsets (as C-PING). Plan: scalars batched into GET
   requests of ≤ `maxVarbinds`; tables walked with GETBULK (v2c/v3) or GETNEXT (v1) limited to
   the profile's columns; walk results cached per cycle.
-- Rows appearing/disappearing → inventory changes (debounced, as C-MQTT §6.1). Row identity =
+- Rows appearing/disappearing → inventory changes (a row is removed after missing two polls; the
+  report is debounced 2 s and is the complete snapshot; per-agent inventory persisted at
+  `inventory/<agentId>`). Row identity =
   index; devices for vanished rows become orphaned through REG reconciliation (not deleted).
 - Errors: `noSuchObject`/`noSuchInstance` → point unsupported (retried every 30 min);
   timeouts after retries → agent offline (devices unknown with reason `agentUnreachable`);
@@ -161,17 +165,27 @@ SCM manifest schema by T4.07).
 - v3 engine discovery and time synchronisation per agent; engine boots/time cached in
   `IConnectionStore`.
 
-### 6.3 Traps (`TrapDispatcher`, node-level)
+### 6.3 Traps (IRT `UdpDispatcher`, node-level)
 
-- The first SNMP connection registers UDP `traps.port` through `RegisterUdpAsync` with
-  `shared: true` key `snmp-traps`; IRT keeps one socket per (port, bind address) and fans out
-  datagrams to every connection registered under the same share key (in-process). Isolated/
+- Every SNMP connection registers UDP `traps.port` through `RegisterUdpAsync` with share key
+  `snmp-traps`; IRT's `UdpDispatcher` keeps one socket per (port, bind address) and fans out
+  datagrams to every connection registered under the same share key (in-process, bounded queue
+  of 1,024 per subscriber, drops logged as 1848). Replies (inform acknowledgements, v3 reports)
+  go through `UdpDatagram.Reply` from the shared socket. Isolated/
   remote hosts own their own socket (one per host).
 - Each connection decodes datagrams whose source matches one of its agents' `trapSources`;
   v3 traps require a matching USM user (authoritative engine = sender); informs are
   acknowledged with a Response PDU after the sink accepted the event.
-- Trap → profile `traps[]` mapping → event on the device (or on the agent server device when no
-  mapping matches: generic event `snmp.trapReceived { oid, varbinds (≤ 20, values as strings) }`).
+- Trap → profile `traps[]` mapping → event on the device (or on the agent device `agent` when no
+  mapping matches: generic event `snmp.trapReceived { oid, varbinds (≤ 20, values as strings), source }`).
+- Unknown sources are counted and logged (5421, at most every 10 min per source); with
+  `acceptUnknownSources` their traps go to an extra server `unknownSources` (device `agent`).
+- v3: the receiver is the authoritative engine for informs (engine id derived from the connection
+  id, boots persisted under `engine.boots`), answers discovery with a report, and enforces the
+  digest and the credential set's minimum security level itself (SharpSnmpLib only flags a wrong
+  digest).
+- The inform Response echoes the request's msgID, request id, contextEngineID and contextName
+  (net-snmp puts its own engine id in contextEngineID and drops a reply that does not echo it).
 - Duplicate informs (retransmissions, same request id within 30 s) are acknowledged again but not
   re-reported.
 
@@ -179,8 +193,12 @@ SCM manifest schema by T4.07).
 
 Profile `commands` map capability commands to SET requests (typed: Integer32, OctetString,
 IpAddress, Unsigned32, TimeTicks, Counter64 not allowed); the agent's response error status maps
-to failures (`noAccess`/`notWritable` → `NotPermitted`; `wrongValue` → `InvalidArguments`);
-read-back GET of the same OIDs immediately after.
+to failures: `noAccess`, `notWritable`, `readOnly`, `authorizationError`, `noCreation` →
+`RefusedBySystem` (`messages.command.notWritable`); `wrongValue`, `badValue`, `wrongType`,
+`wrongLength`, `wrongEncoding`, `inconsistentValue` → `InvalidState` (`messages.command.wrongValue`);
+others → `RefusedBySystem` (`messages.command.setFailed`); the vendor code is the status name. The
+command deadline bounds the SET and read-back (`Timeout`, `messages.command.timeout`). Read-back
+GET of the same OIDs immediately after, reported with `causedByCommand`.
 
 ## 7. Connection test
 
@@ -195,8 +213,8 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 |---|---|---|
 | `get` | `{ agentId, oids[] }` | Values with types, MIB names, enum labels |
 | `walk` | `{ agentId, rootOid, max = 1000 }` | Varbinds (helps writing profiles) |
-| `set` | `{ agentId, oid, type, value }` | Audited, confirmation in UI |
-| `importMib` | `{ text }` | Parse result and problems; adds to settings (draft) |
+| `set` | `{ agentId, oid, type, value }` | Audited (log 5440 with agent, OID, type and value; the API records who), confirmation in UI |
+| `importMib` | `{ text }` | Parse result and problems (with the site MIBs of the settings); the UI adds it to the settings (draft) |
 | `lookup` | `{ nameOrOid }` | MIB node details |
 | `traps` | `{ last = 50 }` | Recent traps received (decoded, matched or not) |
 | `stats` | — | Requests, timeouts, errors by agent, traps by source |
@@ -208,10 +226,14 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5400 | Information | SNMP connector started: {Agents} agents, {Profiles} profiles, traps on UDP {Port} |
 | 5401 | Warning | Agent {AgentId} unreachable after {Retries} retries |
 | 5402 | Warning | Agent {AgentId} authentication failed ({Report}) |
+| 5403 | Information | Agent {AgentId} reachable again |
+| 5404 | Debug | Agent {AgentId} mapping problem: {Problem} |
+| 5405 | Warning | Poll of agent {AgentId} skipped (previous still running) |
 | 5410 | Information | MIB {Module} imported ({Objects} objects, {Problems} problems) |
 | 5420 | Debug | Trap {Oid} from {Source} mapped to {Device} |
 | 5421 | Warning | Trap from unknown source {Source} |
 | 5430 | Warning | UDP port {Port} unavailable: {Error} |
+| 5440 | Warning | Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value} |
 
 ## 10. Tests
 

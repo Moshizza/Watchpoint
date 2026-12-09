@@ -8,7 +8,7 @@ public enum ManifestLicenceClass { Included, Standard, Advanced }
 
 public sealed record ManifestLicenceDoc(ManifestLicenceClass Class, string? FeatureKey = null);
 
-public sealed record SecretFieldDoc(string Id, string Kind, bool Required);
+public sealed record SecretFieldDoc(string Id, string Kind, bool Required, bool Pattern = false);
 
 public sealed record SecretsSchemaDoc(IReadOnlyList<SecretFieldDoc> Fields);
 

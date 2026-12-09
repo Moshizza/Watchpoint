@@ -93,6 +93,11 @@ public static class PackageJson
             writer.WriteString("id", field.Id);
             writer.WriteString("kind", field.Kind);
             writer.WriteBoolean("required", field.Required);
+            if (field.Pattern)
+            {
+                writer.WriteBoolean("pattern", true);
+            }
+
             writer.WriteEndObject();
         }
 

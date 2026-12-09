@@ -41,7 +41,7 @@ internal sealed class InstanceServices
 
 /// <summary>Assembles the connector context of an instance (spec IRT §8) from the node's services.</summary>
 internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegistryReader registry, ISecretVault vault, InboundRouter router,
-    ConnectorMeter meter, ConnectionsOptions options, TimeProvider time, ILoggerFactory loggers)
+    UdpDispatcher udp, ConnectorMeter meter, ConnectionsOptions options, TimeProvider time, ILoggerFactory loggers)
 {
     public const string AllowInsecureHttpSetting = "allowInsecureHttp";
     public const string InboundTcpSetting = "inboundTcp";
@@ -82,7 +82,8 @@ internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegist
         var gate = new RequestGate(maxConcurrency);
         var scheduler = new ConnectorScheduler(sink, time);
         var inbound = new InboundEndpoints(id, router, secrets, schema.Secrets.Select(s => s.Id).ToHashSet(StringComparer.Ordinal),
-            hosted.Permissions.Contains(InboundEndpoints.InboundTcpPermission), Flag(settings, InboundTcpSetting), logger);
+            hosted.Permissions.Contains(InboundEndpoints.InboundTcpPermission), Flag(settings, InboundTcpSetting), logger, udp,
+            hosted.Permissions.Contains(InboundEndpoints.InboundUdpPermission));
         var traceUntil = connection.ProtocolTraceUntil;
         var logging = new ConnectorLoggerFactory(loggers, id.Value, package, redaction, () => traceUntil is { } until && until > time.GetUtcNow());
         var context = new ConnectorContext(
