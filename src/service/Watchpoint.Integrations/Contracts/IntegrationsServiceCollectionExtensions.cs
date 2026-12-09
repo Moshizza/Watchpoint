@@ -1,12 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts.Live;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Integrations.Internal;
 using Watchpoint.Integrations.Internal.Connections;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Packages;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Documents.Library;
 using Watchpoint.Pipeline.Contracts;
@@ -63,7 +65,7 @@ public static class IntegrationsServiceCollectionExtensions
 
         services.AddSingleton(options);
         services.AddSingleton<InboundRouter>();
-        services.AddSingleton<UdpDispatcher>();
+        services.AddSingleton(sp => new UdpDispatcher(sp.GetRequiredService<ILoggerFactory>().CreateLogger<UdpDispatcher>()));
         services.AddSingleton(sp => new ConnectorMeter(sp.GetService<System.Diagnostics.Metrics.IMeterFactory>()));
         services.TryAddSingleton<IConnectionRepository, EfConnectionRepository>();
         services.TryAddSingleton<IConnectionStoreRepository, EfConnectionStoreRepository>();

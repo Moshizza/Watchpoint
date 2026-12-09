@@ -4,14 +4,14 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Context;
 
-namespace Watchpoint.Integrations.Internal.Context;
+namespace Watchpoint.Integrations.Loading;
 
 /// <summary>
-/// The node-level inbound UDP sockets (spec IRT §8, C-SNMP §6.3): one socket per (bind address, port). Registrations with the same
+/// The inbound UDP sockets of a process (the node, or an isolated host: spec IRT §8, C-SNMP §6.3, IHO §5.3): one socket per (bind address, port). Registrations with the same
 /// share key fan the socket's datagrams out to every handler; a registration without a share key owns its socket alone. Each
 /// handler has its own bounded queue, so a slow connection never delays another; a full queue drops the datagram (logged).
 /// </summary>
-internal sealed class UdpDispatcher(ILogger<UdpDispatcher> logger)
+public sealed partial class UdpDispatcher(ILogger logger)
 {
     /// <summary>The datagrams a handler may be behind before new ones are dropped.</summary>
     public const int QueueCapacity = 1024;
@@ -202,7 +202,7 @@ internal sealed class UdpDispatcher(ILogger<UdpDispatcher> logger)
         {
             if (!_queue.Writer.TryWrite(datagram))
             {
-                IntegrationLog.UdpDatagramDropped(_logger, _connection, _endpoint, _queue.Reader.Count);
+                DatagramDropped(_logger, _connection, _endpoint, _queue.Reader.Count);
             }
         }
 
@@ -226,7 +226,7 @@ internal sealed class UdpDispatcher(ILogger<UdpDispatcher> logger)
                     }
                     catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
                     {
-                        IntegrationLog.InboundHandlerFailed(_logger, ex, _connection, "udp");
+                        HandlerFailed(_logger, ex, _connection, "udp");
                     }
                 }
             }
@@ -236,4 +236,10 @@ internal sealed class UdpDispatcher(ILogger<UdpDispatcher> logger)
             }
         }
     }
+
+    [LoggerMessage(EventId = 1847, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the inbound handler for {Path} failed")]
+    private static partial void HandlerFailed(ILogger logger, Exception exception, Guid connectionId, string path);
+
+    [LoggerMessage(EventId = 1848, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: UDP datagram on {Endpoint} dropped, the handler is {Backlog} datagrams behind")]
+    private static partial void DatagramDropped(ILogger logger, Guid connectionId, string endpoint, int backlog);
 }

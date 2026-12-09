@@ -20,10 +20,62 @@ public sealed class TestSecureHttp : ISecureHttp
 /// </summary>
 public sealed class TestInboundEndpoints : IInboundEndpoints
 {
+    private readonly Dictionary<string, TestHttpRegistration> _http = new(StringComparer.Ordinal);
+
+    /// <summary>Gets the active HTTP registrations, by path (without leading or trailing slash).</summary>
+    public IReadOnlyDictionary<string, TestHttpRegistration> Http
+    {
+        get
+        {
+            lock (_http)
+            {
+                return new Dictionary<string, TestHttpRegistration>(_http, StringComparer.Ordinal);
+            }
+        }
+    }
+
     /// <inheritdoc />
     public ValueTask<InboundRegistration> RegisterHttpAsync(string path, InboundAuth auth, Func<InboundRequest, CancellationToken, ValueTask<InboundResponse>> handler, CancellationToken ct)
     {
-        return ValueTask.FromResult(new InboundRegistration($"http://localhost/inbound/{path}", () => ValueTask.CompletedTask));
+        ArgumentNullException.ThrowIfNull(path);
+        var key = path.Trim('/');
+        var registration = new TestHttpRegistration(key, auth, handler);
+        lock (_http)
+        {
+            if (!_http.TryAdd(key, registration))
+            {
+                throw new InvalidOperationException($"Inbound path '{key}' is already registered.");
+            }
+        }
+
+        return ValueTask.FromResult(new InboundRegistration($"http://localhost/inbound/{key}", () =>
+        {
+            lock (_http)
+            {
+                _http.Remove(key);
+            }
+
+            return ValueTask.CompletedTask;
+        }));
+    }
+
+    /// <summary>
+    /// Delivers a request to the HTTP registration of its path, as the runtime does once the caller is authenticated (the
+    /// registration's <see cref="InboundAuth"/> is not checked here): 404 when no handler is registered there.
+    /// </summary>
+    /// <param name="request">The request (its path without leading or trailing slash).</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The handler's response.</returns>
+    public async ValueTask<InboundResponse> DeliverHttpAsync(InboundRequest request, CancellationToken ct = default)
+    {
+        ArgumentNullException.ThrowIfNull(request);
+        TestHttpRegistration? registration;
+        lock (_http)
+        {
+            _http.TryGetValue(request.Path.Trim('/'), out registration);
+        }
+
+        return registration is null ? new InboundResponse(404) : await registration.Handler(request, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -96,3 +148,9 @@ public sealed class TestInboundEndpoints : IInboundEndpoints
 /// <param name="ShareKey">The share key, if any.</param>
 /// <param name="Handler">The datagram handler.</param>
 public sealed record TestUdpRegistration(int Port, IPAddress BindAddress, string? ShareKey, Func<UdpDatagram, CancellationToken, ValueTask> Handler);
+
+/// <summary>An HTTP registration recorded by <see cref="TestInboundEndpoints"/>.</summary>
+/// <param name="Path">The path (without leading or trailing slash).</param>
+/// <param name="Auth">How callers are to be authenticated.</param>
+/// <param name="Handler">The request handler.</param>
+public sealed record TestHttpRegistration(string Path, InboundAuth Auth, Func<InboundRequest, CancellationToken, ValueTask<InboundResponse>> Handler);

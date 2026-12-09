@@ -46,6 +46,9 @@ public sealed record HostingOptions
     /// <summary>Gets how long the node waits for a host whose link dropped to resume its session before it is restarted (2 min, IHO §5.4).</summary>
     public TimeSpan ResumeWindow { get; init; } = TimeSpan.FromMinutes(2);
 
+    /// <summary>Gets how long the node waits for a host's answer to an inbound HTTP call before it answers 504 (30 s, IHO §5.3).</summary>
+    public TimeSpan InboundTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Gets the consecutive request timeouts of one connector instance that make its host hung (3).</summary>
     public int HungAfterTimeouts { get; init; } = 3;
 
@@ -94,4 +97,10 @@ public static class HostingErrors
 
     /// <summary><c>iho.secret.undeclared</c>: a connector asked for a secret field its connection does not declare.</summary>
     public const string SecretUndeclared = "iho.secret.undeclared";
+
+    /// <summary>An inbound HTTP path the instance already registered.</summary>
+    public const string InboundPathInUse = "iho.inbound.path_in_use";
+
+    /// <summary>An inbound HTTP route the node cannot serve (bad auth, undeclared secret field, connection stopping).</summary>
+    public const string InboundRefused = "iho.inbound.refused";
 }
