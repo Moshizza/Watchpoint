@@ -4,6 +4,7 @@ import { BulkCommands } from './BulkCommands.tsx';
 import { CommandJournal } from './CommandJournal.tsx';
 import { commonBatchableCommands } from './hooks.ts';
 import type { CommandGroupItem, CommandState } from './model.ts';
+import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { available, commandItem, fakeServer, json, renderOperation } from './test-utils.tsx';
 
 afterEach(cleanup);
@@ -184,5 +185,25 @@ describe('command journal', () => {
     await waitFor(() => expect(screen.getAllByTestId('journal-row')).toHaveLength(2));
     expect(screen.getAllByTestId('journal-row').map((r) => r.dataset['command'])).toContain('other');
     expect(screen.getByText('User u-9')).toBeTruthy();
+  });
+
+  it('UIO-U-085 the all-commands view is gated by the caller permissions', async () => {
+    function Gated() {
+      const permissions = usePermissions();
+      return permissions.ready ? (
+        <CommandJournal canViewAll={permissions.has(operationPermissions.commandsViewAll)} />
+      ) : null;
+    }
+    const server = fakeServer();
+    server.on('GET /api/v1/me/permissions', () => json({ permissions: ['operate.events.view'] }));
+    await renderOperation(<Gated />, { server });
+    await waitFor(() => expect(screen.getByTestId('journal-filter-text')).toBeTruthy());
+    expect(screen.queryByTestId('journal-view-all')).toBeNull();
+
+    const allowed = fakeServer();
+    allowed.on('GET /api/v1/me/permissions', () => json({ permissions: [operationPermissions.commandsViewAll] }));
+    cleanup();
+    await renderOperation(<Gated />, { server: allowed });
+    await waitFor(() => expect(screen.getByTestId('journal-view-all')).toBeTruthy());
   });
 });
