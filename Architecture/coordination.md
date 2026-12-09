@@ -73,22 +73,32 @@ PIP wins; fix CMD §6.2 in your PR (docs-mismatch).
    wait (background command, no foreground sleep). When its status is `architect-replied`, read
    the newest architect entry, act on it, and rename back to `ongoing` (or `blocked` /
    `needs-help` if the answer is not enough).
-4. Touch only your own file. Push with
+4. Never pick up a new task on your own initiative once your current one(s) are merged — not
+   even one that `tools/next-task.py` shows as available. Go `idle` (§4a) and wait for the
+   architect to write the next assignment; this applies to every session, standing or not, named
+   in a task prompt or not. New work always comes from the architect, never from your own
+   judgment of what is next.
+5. Log generously, not just at `needs-help`/`blocked`/`waiting-approval` moments: scope calls you
+   made on your own, surprising findings, spec gaps, risks, anything that might matter to the
+   architect even if it didn't block you. The architect would rather read one log entry too many
+   than miss one that mattered.
+6. Touch only your own file. Push with
    `git fetch origin coordination && git rebase origin/coordination && git push origin HEAD:coordination`
    (use a separate worktree or a temporary clone for the `coordination` branch so your task branch
    is not disturbed); on a rejected push, fetch, rebase and retry.
-5. The file is not a substitute for the pull request: PR descriptions keep the full decisions and
+7. The file is not a substitute for the pull request: PR descriptions keep the full decisions and
    follow-ups.
 
 ### 4a. Standing sessions (stay alive between tasks)
 
-A session whose prompt says so is a **standing session**: it never closes on its own. When every
-task it currently has is merged, it does not stop — it renames its file to `idle` (keeping the
-same `<TASKS>` so its history stays attached) with a one-line log entry, then watches
-`coordination` for the architect to assign it more work, the same way it already watches for
-`architect-replied` (rule 3): a background loop, no foreground sleep, polling at least every 30
-minutes. Nothing else changes: it still talks only to the architect, never to Mohcine, and the
-merge gate (architect.md §2.1) still applies to whatever it picks up next.
+Every session covered by this protocol is a **standing session**: it never closes on its own,
+with or without a prompt that says so. When every task it currently has is merged, it does not
+stop and it does not look for its own next task (rule 4) — it renames its file to `idle`
+(keeping the same `<TASKS>` so its history stays attached) with a one-line log entry, then
+watches `coordination` for the architect to assign it more work, the same way it already
+watches for `architect-replied` (rule 3): a background loop, no foreground sleep, polling at
+least every 30 minutes. Nothing else changes: it still talks only to the architect, never to
+Mohcine, and the merge gate (architect.md §2.1) still applies to whatever it picks up next.
 
 When the architect appends a new task — renaming the file to
 `ongoing/<TASKS>+<NEW_TASK>__ongoing.md` with the assignment written in the log — the session
@@ -108,15 +118,18 @@ closes only when the architect says so.
    Only ask in the architect's chat first when there's an actual problem (architect.md §2.1): a
    real bug, an unattributed CI failure, or a scope/policy question the task's prompt doesn't
    already answer.
-4. On `done`: check every merged PR (no deleted files, scope, CI). If it's a standing session
-   (§4a), expect it to rename itself to `idle` next — leave the file; otherwise close the session
-   (archive it directly if reachable, otherwise tell it to close itself in the file), then delete
-   the file (its history stays on the branch).
-5. On `idle`: when you have a task for it, rename to `ongoing/<TASKS>+<NEW_TASK>__ongoing.md` and
-   write the assignment (task id, what to read, anything task-specific) in a log entry — the same
-   way you'd answer `needs-help`. Pick idle sessions before suggesting a brand new one for
-   available work. An idle session with nothing coming for a while is not a problem; leave it
-   idle rather than closing it unless Mohcine asks you to stand it down.
+4. On `done`: check every merged PR (no deleted files, scope, CI), then expect the session to
+   rename itself to `idle` next (§4a) — leave the file. Close a session only when Mohcine asks
+   you to stand it down (archive it directly if reachable, otherwise tell it to close itself in
+   the file), then delete the file (its history stays on the branch).
+5. On `idle`: before writing a new assignment, ask Mohcine in the architect's own chat and say
+   whether the session needs a model switch for the task you have in mind (its current model
+   may not be the right tier — see architect.md's model-tier guidance). Only once he approves,
+   rename to `ongoing/<TASKS>+<NEW_TASK>__ongoing.md` and write the assignment (task id, what to
+   read, anything task-specific) in a log entry — the same way you'd answer `needs-help`. Pick
+   idle sessions before suggesting a brand new one for available work. An idle session with
+   nothing coming for a while is not a problem; leave it idle rather than closing it unless
+   Mohcine asks you to stand it down.
 
 ## 6. Security
 
