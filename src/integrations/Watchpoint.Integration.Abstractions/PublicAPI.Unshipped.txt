@@ -1,1 +1,3 @@
 #nullable enable
+Watchpoint.Integration.Abstractions.Context.UdpDatagram.Reply.get -> System.Func<System.ReadOnlyMemory<byte>, System.Threading.CancellationToken, System.Threading.Tasks.ValueTask>?
+Watchpoint.Integration.Abstractions.Context.UdpDatagram.Reply.init -> void

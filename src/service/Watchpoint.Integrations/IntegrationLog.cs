@@ -112,6 +112,9 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1847, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the inbound handler for {Path} failed")]
     public static partial void InboundHandlerFailed(ILogger logger, Exception exception, Guid connectionId, string path);
 
+    [LoggerMessage(EventId = 1848, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: UDP datagram on {Endpoint} dropped, the handler is {Backlog} datagrams behind")]
+    public static partial void UdpDatagramDropped(ILogger logger, Guid connectionId, string endpoint, int backlog);
+
     [LoggerMessage(EventId = 1850, Level = LogLevel.Error, Message = "Connector {ConnectionId} faulted: {Exception}")]
     public static partial void ConnectorFaulted(ILogger logger, Guid connectionId, string exception);
 

@@ -76,7 +76,14 @@ public sealed record InboundResponse(int StatusCode, ReadOnlyMemory<byte> Body =
 /// <summary>A received UDP datagram.</summary>
 /// <param name="Data">The payload.</param>
 /// <param name="Remote">The sender.</param>
-public sealed record UdpDatagram(ReadOnlyMemory<byte> Data, IPEndPoint Remote);
+public sealed record UdpDatagram(ReadOnlyMemory<byte> Data, IPEndPoint Remote)
+{
+    /// <summary>
+    /// Gets the function that sends a datagram back to <see cref="Remote"/> from the socket that received this one (for example an
+    /// SNMP inform acknowledgement), or null when the runtime cannot reply.
+    /// </summary>
+    public Func<ReadOnlyMemory<byte>, CancellationToken, ValueTask>? Reply { get; init; }
+}
 
 /// <summary>
 /// How callers of an inbound HTTP endpoint authenticate. Serialised as JSON with a <c>kind</c> discriminator
