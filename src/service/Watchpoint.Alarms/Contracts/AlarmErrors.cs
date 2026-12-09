@@ -48,6 +48,15 @@ public static class AlarmErrors
     /// <summary>A trigger has no event kind, or a health trigger matches nothing.</summary>
     public const string RuleTriggerEmpty = "alarms.rule.trigger_empty";
 
+    /// <summary>The rule does not exist (argument <c>id</c>).</summary>
+    public const string RuleNotFound = "alarms.rule.not_found";
+
+    /// <summary>The rule has problems (one field error per problem).</summary>
+    public const string RuleInvalid = "alarms.rule.invalid";
+
+    /// <summary>The override does not exist (argument <c>id</c>).</summary>
+    public const string OverrideNotFound = "alarms.override.not_found";
+
     /// <summary>The alarm does not exist (argument <c>id</c>).</summary>
     public const string NotFound = "alarms.not_found";
 
@@ -86,7 +95,7 @@ public static class AlarmErrors
     [
         RuleScopeEmpty, RuleKeyInvalid, RuleKeyDuplicate, RulePriorityRange, RuleDelayRange, RuleEventKindUnknown, RuleCalendarUnknown,
         RuleProcedureUnknown, RuleCountRange, RuleStepsRange, RuleAbsentPosition, RuleEscalationOrder, RuleExpressionInvalid, RuleConditionNotBool,
-        RuleTriggerEmpty, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
+        RuleTriggerEmpty, RuleNotFound, RuleInvalid, OverrideNotFound, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
         CommentLength, TransferTarget, BatchTooLarge, Forbidden,
     ];
 }

@@ -86,6 +86,8 @@ internal sealed class FakeCalendars : ICalendarProbe
     public HashSet<string> Active { get; } = [];
 
     public bool IsActive(string calendar, DateTimeOffset at) => Active.Contains(calendar);
+
+    public bool Exists(string calendar) => Active.Contains(calendar);
 }
 
 internal sealed class FakeEnvironment : IRuleEnvironment

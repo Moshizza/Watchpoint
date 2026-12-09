@@ -18,6 +18,7 @@ export default defineConfig({
   test: {
     projects: [
       'packages/*',
+      'apps/*',
       {
         test: {
           name: 'workspace',

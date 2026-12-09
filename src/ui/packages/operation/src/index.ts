@@ -5,4 +5,8 @@ export * from './app/OperationApp.tsx';
 export * from './app/context.tsx';
 export * from './app/extensions.ts';
 export * from './app/routes.tsx';
+export * from './journals/extension.tsx';
+export * from './permissions/permissions.ts';
 export * from './platform.ts';
+export * from './shared/liveStatus.ts';
+export * from './shared/session.ts';

@@ -628,5 +628,50 @@
       "path_in_use": "Une autre connexion reçoit déjà les requêtes sur ce chemin.",
       "refused": "Le point d'entrée a été refusé ({reason})."
     }
+  },
+  "alarms": {
+    "already_acknowledged": "Cette alarme est déjà acquittée.",
+    "batch": {
+      "too_large": "Trop d'alarmes dans une seule requête."
+    },
+    "close": {
+      "condition_active": "La condition de l'alarme est toujours active ; elle ne peut pas être clôturée.",
+      "report_required": "Un rapport est requis pour clôturer cette alarme."
+    },
+    "comment": {
+      "length": "Le commentaire est trop long."
+    },
+    "forbidden": "Vous n'êtes pas autorisé à effectuer cette action sur cette alarme.",
+    "not_found": "Alarme introuvable.",
+    "not_open": "Cette alarme n'est pas ouverte.",
+    "override": {
+      "not_found": "Dérogation de règle d'alarme introuvable."
+    },
+    "rule": {
+      "absent_position": "La position de l'étape d'absence n'est pas valide.",
+      "calendar_unknown": "Ce calendrier n'existe pas.",
+      "condition_not_bool": "La condition doit valoir vrai ou faux.",
+      "count_range": "Le nombre est hors limites.",
+      "delay_range": "Le délai est hors limites.",
+      "escalation_order": "Les étapes d'escalade doivent être en ordre croissant.",
+      "event_kind_unknown": "Ce type d'événement est inconnu.",
+      "expression_invalid": "L'expression n'est pas valide.",
+      "invalid": "La règle d'alarme n'est pas valide.",
+      "key_duplicate": "Une autre règle utilise déjà cette clé.",
+      "key_invalid": "La clé de la règle n'est pas valide.",
+      "not_found": "Règle d'alarme introuvable.",
+      "priority_range": "La priorité doit être comprise entre 1 et 1000.",
+      "procedure_unknown": "Cette procédure n'existe pas.",
+      "scope_empty": "La portée de la règle ne sélectionne rien.",
+      "steps_range": "Le nombre d'étapes est hors limites.",
+      "trigger_empty": "Le déclencheur est vide."
+    },
+    "shelve": {
+      "duration_invalid": "La durée de mise en sommeil n'est pas valide.",
+      "too_long": "La durée de mise en sommeil dépasse ce qui vous est permis."
+    },
+    "transfer": {
+      "target_invalid": "Cette cible de transfert n'est pas valide."
+    }
   }
 }

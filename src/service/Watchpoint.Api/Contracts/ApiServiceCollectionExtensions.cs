@@ -66,7 +66,7 @@ public static class ApiServiceCollectionExtensions
             o.EnableForHttps = true;
             o.Providers.Add<BrotliCompressionProvider>();
             o.Providers.Add<GzipCompressionProvider>();
-            o.MimeTypes = ["application/json", "application/problem+json", "image/svg+xml"];
+            o.MimeTypes = ["application/json", "application/problem+json", "image/svg+xml", "text/html", "text/css", "text/javascript"];
         });
         services.Configure<BrotliCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
         services.Configure<GzipCompressionProviderOptions>(o => o.Level = CompressionLevel.Fastest);
@@ -118,6 +118,8 @@ public static class ApiServiceCollectionExtensions
         app.UseRouting();
         app.UseMiddleware<RequestLoggingMiddleware>();
         app.UseResponseCompression();
+        // UI bundles (DSK §5): public files, served before authentication and rate limiting.
+        UiHosting.Use(app, options.UiRoot, options.IsProduction);
         app.UseMiddleware<AuthenticationMiddleware>();
         app.UseMiddleware<Internal.Live.LiveGateMiddleware>();
         app.UseRateLimiter();

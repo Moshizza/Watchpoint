@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal;
 using Watchpoint.Events.Internal.Export;
@@ -39,6 +40,7 @@ public static class EventsModule
         services.AddSingleton<IEventSourceResolver, RegistryEventSourceResolver>();
         services.AddSingleton<RecordProjector>();
         services.AddSingleton<EventsTopic>();
+        services.AddLiveTopic<EventsLiveTopic>();
         services.AddSingleton<IPartitionSubscriber, LiveEventSubscriber>();
         services.AddHostedService<SystemStreamFeeder>();
         services.AddSingleton<EventExporter>();

@@ -321,6 +321,51 @@
         }
       }
     },
+    "/api/v1/alarm-rule-templates": {
+      "get": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Rule templates with their changed-since-creation flags",
+        "operationId": "AlarmTemplates_List",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.view"
+      }
+    },
     "/api/v1/devices/{id}/commands": {
       "get": {
         "tags": [
@@ -2082,6 +2127,1428 @@
           }
         },
         "x-wp-permission": "operate.events.export"
+      }
+    },
+    "/api/v1/alarms": {
+      "get": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Active alarms",
+        "operationId": "Alarms_List",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarms/counters": {
+      "get": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Counters of active alarms",
+        "operationId": "Alarms_Counters",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarms/{id}": {
+      "get": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "An alarm with its timeline",
+        "operationId": "Alarms_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarms/acknowledge": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Acknowledge several alarms",
+        "operationId": "Alarms_AcknowledgeMany",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AcknowledgeBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.acknowledge"
+      }
+    },
+    "/api/v1/alarms/{id}/acknowledge": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Acknowledge an alarm",
+        "operationId": "Alarms_Acknowledge",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.acknowledge"
+      }
+    },
+    "/api/v1/alarms/{id}/comment": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Comment on an alarm",
+        "operationId": "Alarms_Comment",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CommentBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarms/{id}/transfer": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Transfer an alarm to a user or group",
+        "operationId": "Alarms_Transfer",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/TransferBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarms/{id}/take": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Take ownership of an alarm",
+        "operationId": "Alarms_Take",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarms/{id}/shelve": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Shelve an alarm",
+        "operationId": "Alarms_Shelve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/ShelveBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarms/{id}/unshelve": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "End the shelving of an alarm",
+        "operationId": "Alarms_Unshelve",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarms/{id}/close": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Close an alarm",
+        "operationId": "Alarms_Close",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/CloseBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarms/{id}/procedure/{stepId}": {
+      "post": {
+        "tags": [
+          "Alarms"
+        ],
+        "summary": "Answer a procedure step",
+        "operationId": "Alarms_AnswerStep",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "stepId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AnswerBody"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "alarms.view"
+      }
+    },
+    "/api/v1/alarm-rules": {
+      "get": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "List rules",
+        "operationId": "AlarmRules_List",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.view"
+      },
+      "post": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Create a rule",
+        "operationId": "AlarmRules_Create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AlarmRule"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.edit"
+      }
+    },
+    "/api/v1/alarm-rules/{id}": {
+      "get": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "One rule",
+        "operationId": "AlarmRules_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.view"
+      },
+      "patch": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Replace a rule (the whole document)",
+        "operationId": "AlarmRules_Replace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AlarmRule"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.edit"
+      },
+      "delete": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Delete a rule",
+        "operationId": "AlarmRules_Delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.edit"
+      }
+    },
+    "/api/v1/alarm-rules/validate": {
+      "post": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Compile a rule without saving it",
+        "operationId": "AlarmRules_Validate",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/AlarmRule"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.edit"
+      }
+    },
+    "/api/v1/alarm-rule-overrides": {
+      "get": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "List overrides",
+        "operationId": "AlarmOverrides_List",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.view"
+      },
+      "post": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Create an override",
+        "operationId": "AlarmOverrides_Create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleOverride"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.edit"
+      }
+    },
+    "/api/v1/alarm-rule-overrides/{id}": {
+      "patch": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Replace an override",
+        "operationId": "AlarmOverrides_Replace",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/RuleOverride"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.edit"
+      },
+      "delete": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Delete an override",
+        "operationId": "AlarmOverrides_Delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.edit"
+      }
+    },
+    "/api/v1/alarm-settings": {
+      "get": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Priority bands",
+        "operationId": "AlarmSettings_Get",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.edit"
+      },
+      "put": {
+        "tags": [
+          "Alarm rules"
+        ],
+        "summary": "Replace the priority bands",
+        "operationId": "AlarmSettings_Put",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "oneOf": [
+                  {
+                    "type": "null"
+                  },
+                  {
+                    "$ref": "#/components/schemas/SettingsDto"
+                  }
+                ]
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.alarms.edit"
       }
     },
     "/api/v1/packages": {
@@ -6038,6 +7505,24 @@
   },
   "components": {
     "schemas": {
+      "AcknowledgeBody": {
+        "required": [
+          "ids"
+        ],
+        "type": "object",
+        "properties": {
+          "ids": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
       "AggregatesBody": {
         "required": [
           "scopes"
@@ -6052,6 +7537,213 @@
             "items": {
               "$ref": "#/components/schemas/ScopeBody"
             }
+          }
+        }
+      },
+      "AlarmActionKind": {
+        "enum": [
+          "command",
+          "automation",
+          "notify",
+          "snapshot",
+          "popup",
+          "bookmark",
+          "script"
+        ]
+      },
+      "AlarmActionOn": {
+        "enum": [
+          "raised",
+          "acknowledged",
+          "resolved",
+          "closed",
+          "escalated"
+        ]
+      },
+      "AlarmActionSpec": {
+        "required": [
+          "on",
+          "kind",
+          "parameters"
+        ],
+        "type": "object",
+        "properties": {
+          "on": {
+            "$ref": "#/components/schemas/AlarmActionOn"
+          },
+          "kind": {
+            "$ref": "#/components/schemas/AlarmActionKind"
+          },
+          "parameters": {
+            "$ref": "#/components/schemas/JsonElement"
+          }
+        }
+      },
+      "AlarmAudience": {
+        "required": [
+          "userGroups",
+          "workstations"
+        ],
+        "type": "object",
+        "properties": {
+          "userGroups": {
+            "type": "array"
+          },
+          "workstations": {
+            "type": "array"
+          }
+        }
+      },
+      "AlarmDisplay": {
+        "type": "object",
+        "properties": {
+          "sound": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "popup": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "color": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "AlarmRule": {
+        "required": [
+          "id",
+          "key",
+          "name",
+          "scope",
+          "trigger",
+          "priority",
+          "lifecycle"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/AlarmRuleId"
+          },
+          "key": {
+            "type": "string"
+          },
+          "name": {
+            "$ref": "#/components/schemas/LocalizedName"
+          },
+          "descriptionKeyOrText": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "enabled": {
+            "type": "boolean"
+          },
+          "templateKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "scope": {
+            "$ref": "#/components/schemas/RuleScope"
+          },
+          "trigger": {
+            "$ref": "#/components/schemas/RuleTrigger"
+          },
+          "condition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "activeCalendar": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "activeCalendarInverted": {
+            "type": "boolean"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "priorityByCalendar": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CalendarPriority"
+            }
+          },
+          "startDelay": { },
+          "endDelay": { },
+          "lifecycle": {
+            "$ref": "#/components/schemas/LifecyclePolicy"
+          },
+          "procedure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProcedureId"
+              }
+            ]
+          },
+          "actions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AlarmActionSpec"
+            }
+          },
+          "escalation": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/EscalationStep"
+            }
+          },
+          "audience": {
+            "$ref": "#/components/schemas/AlarmAudience"
+          },
+          "display": {
+            "$ref": "#/components/schemas/AlarmDisplay"
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "AlarmRuleId": {
+        "description": "Identifier of a alarm rule (prefix `arule`)."
+      },
+      "AnswerBody": {
+        "required": [
+          "value",
+          "falseAlarm"
+        ],
+        "type": "object",
+        "properties": {
+          "value": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "falseAlarm": {
+            "type": [
+              "null",
+              "boolean"
+            ]
           }
         }
       },
@@ -6107,6 +7799,37 @@
           }
         }
       },
+      "CalendarPriority": {
+        "required": [
+          "calendar",
+          "priority"
+        ],
+        "type": "object",
+        "properties": {
+          "calendar": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "Category": {
+        "enum": [
+          "accessControl",
+          "video",
+          "intrusion",
+          "fire",
+          "intercomAudio",
+          "perimeter",
+          "buildingManagement",
+          "smartCity",
+          "itInfrastructure",
+          "generic",
+          "system"
+        ]
+      },
       "ChangePasswordBody": {
         "required": [
           "current",
@@ -6135,6 +7858,20 @@
           }
         }
       },
+      "CloseBody": {
+        "required": [
+          "report"
+        ],
+        "type": "object",
+        "properties": {
+          "report": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "CommandPriority": {
         "enum": [
           "critical",
@@ -6143,6 +7880,40 @@
           "background",
           null
         ]
+      },
+      "CommentBody": {
+        "required": [
+          "text",
+          "attachments"
+        ],
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "attachments": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        }
+      },
+      "Connectivity": {
+        "enum": [
+          "online",
+          "degraded",
+          "offline",
+          "unknown"
+        ],
+        "description": "Connectivity of a device or server (shared by MOD, PIP, STA and the integration contract)."
       },
       "ConstraintsDto": {
         "type": "object",
@@ -6297,6 +8068,90 @@
       "CopyWhat": {
         "type": "string"
       },
+      "EndMode": {
+        "required": [
+          "type"
+        ],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/EndModeImmediate"
+          },
+          {
+            "$ref": "#/components/schemas/EndModeOnEvent"
+          },
+          {
+            "$ref": "#/components/schemas/EndModeOnCondition"
+          },
+          {
+            "$ref": "#/components/schemas/EndModeManual"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "immediate": "#/components/schemas/EndModeImmediate",
+            "event": "#/components/schemas/EndModeOnEvent",
+            "condition": "#/components/schemas/EndModeOnCondition",
+            "manual": "#/components/schemas/EndModeManual"
+          }
+        }
+      },
+      "EndModeImmediate": {
+        "properties": {
+          "type": {
+            "enum": [
+              "immediate"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "EndModeManual": {
+        "properties": {
+          "type": {
+            "enum": [
+              "manual"
+            ],
+            "type": "string"
+          }
+        }
+      },
+      "EndModeOnCondition": {
+        "required": [
+          "condition"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "condition"
+            ],
+            "type": "string"
+          },
+          "condition": {
+            "type": "string"
+          }
+        }
+      },
+      "EndModeOnEvent": {
+        "required": [
+          "kinds"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "event"
+            ],
+            "type": "string"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
       "EnrolmentBody": {
         "required": [
           "enrolmentToken",
@@ -6331,6 +8186,51 @@
             ]
           }
         }
+      },
+      "EscalationStep": {
+        "required": [
+          "after",
+          "when",
+          "raisePriorityTo",
+          "notifyGroups",
+          "louderSound",
+          "repeatCountThreshold"
+        ],
+        "type": "object",
+        "properties": {
+          "after": { },
+          "when": {
+            "$ref": "#/components/schemas/EscalationWhen"
+          },
+          "raisePriorityTo": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "notifyGroups": {
+            "type": "array"
+          },
+          "louderSound": {
+            "type": "boolean"
+          },
+          "repeatCountThreshold": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          }
+        }
+      },
+      "EscalationWhen": {
+        "enum": [
+          "notAcknowledged",
+          "notResolved",
+          "notClosed",
+          "repeatedCount"
+        ]
       },
       "ExportBody": {
         "required": [
@@ -6673,6 +8573,31 @@
         }
       },
       "JsonElement": { },
+      "LifecyclePolicy": {
+        "type": "object",
+        "properties": {
+          "acknowledgeRequired": {
+            "type": "boolean",
+            "default": true
+          },
+          "reportRequired": {
+            "type": "boolean",
+            "default": false
+          },
+          "autoCloseWhenResolvedAndAcknowledged": {
+            "type": "boolean",
+            "default": true
+          },
+          "allowCloseWhileActive": {
+            "type": "boolean",
+            "default": false
+          },
+          "repeat": {
+            "$ref": "#/components/schemas/RepeatBehaviour"
+          },
+          "maxShelve": { }
+        }
+      },
       "LocalizedName": {
         "required": [
           "default",
@@ -6773,6 +8698,28 @@
           }
         }
       },
+      "PriorityBand": {
+        "required": [
+          "name",
+          "min",
+          "max"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          },
+          "min": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "max": {
+            "type": "integer",
+            "format": "int32"
+          }
+        }
+      },
+      "ProcedureId": { },
       "ReasonBody": {
         "required": [
           "reason"
@@ -6827,6 +8774,13 @@
             ]
           }
         }
+      },
+      "RepeatBehaviour": {
+        "enum": [
+          "counter",
+          "newAlarm"
+        ],
+        "default": "counter"
       },
       "RequestBody": {
         "required": [
@@ -6920,6 +8874,312 @@
               "null",
               "string"
             ]
+          }
+        }
+      },
+      "RuleOverride": {
+        "required": [
+          "id",
+          "rule",
+          "appliesTo",
+          "enabled",
+          "priority",
+          "startDelay",
+          "endDelay",
+          "procedure",
+          "version"
+        ],
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "rule": {
+            "$ref": "#/components/schemas/AlarmRuleId"
+          },
+          "appliesTo": {
+            "$ref": "#/components/schemas/RuleScope"
+          },
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "priority": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "startDelay": { },
+          "endDelay": { },
+          "procedure": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProcedureId"
+              }
+            ]
+          },
+          "version": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "RuleScope": {
+        "required": [
+          "devices",
+          "types",
+          "categories",
+          "locationsSubtree",
+          "servers",
+          "tagsAll",
+          "tagsAny",
+          "tagsExclude",
+          "system"
+        ],
+        "type": "object",
+        "properties": {
+          "devices": {
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "types": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
+          },
+          "categories": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/Category"
+            }
+          },
+          "locationsSubtree": {
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "servers": {
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "tagsAll": {
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "tagsAny": {
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "tagsExclude": {
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "system": {
+            "type": "boolean"
+          },
+          "isEmpty": {
+            "type": "boolean"
+          }
+        }
+      },
+      "RuleTrigger": {
+        "required": [
+          "type"
+        ],
+        "type": "object",
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/RuleTriggerOnEvent"
+          },
+          {
+            "$ref": "#/components/schemas/RuleTriggerOnState"
+          },
+          {
+            "$ref": "#/components/schemas/RuleTriggerOnHealth"
+          },
+          {
+            "$ref": "#/components/schemas/RuleTriggerOnCount"
+          },
+          {
+            "$ref": "#/components/schemas/RuleTriggerOnSequence"
+          }
+        ],
+        "discriminator": {
+          "propertyName": "type",
+          "mapping": {
+            "event": "#/components/schemas/RuleTriggerOnEvent",
+            "state": "#/components/schemas/RuleTriggerOnState",
+            "health": "#/components/schemas/RuleTriggerOnHealth",
+            "count": "#/components/schemas/RuleTriggerOnCount",
+            "sequence": "#/components/schemas/RuleTriggerOnSequence"
+          }
+        }
+      },
+      "RuleTriggerOnCount": {
+        "required": [
+          "kinds",
+          "payloadCondition",
+          "count",
+          "within",
+          "perDevice",
+          "end"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "count"
+            ],
+            "type": "string"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "payloadCondition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "format": "int32"
+          },
+          "within": { },
+          "perDevice": {
+            "type": "boolean"
+          },
+          "end": {
+            "$ref": "#/components/schemas/EndMode"
+          }
+        }
+      },
+      "RuleTriggerOnEvent": {
+        "required": [
+          "kinds",
+          "payloadCondition",
+          "end"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "event"
+            ],
+            "type": "string"
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "payloadCondition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "end": {
+            "$ref": "#/components/schemas/EndMode"
+          }
+        }
+      },
+      "RuleTriggerOnHealth": {
+        "required": [
+          "connectivity",
+          "anyFaults"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "health"
+            ],
+            "type": "string"
+          },
+          "connectivity": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Connectivity"
+            }
+          },
+          "anyFaults": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "RuleTriggerOnSequence": {
+        "required": [
+          "steps",
+          "within",
+          "sameDevice",
+          "end"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "sequence"
+            ],
+            "type": "string"
+          },
+          "steps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SequenceStep"
+            }
+          },
+          "within": { },
+          "sameDevice": {
+            "type": "boolean"
+          },
+          "end": {
+            "$ref": "#/components/schemas/EndMode"
+          }
+        }
+      },
+      "RuleTriggerOnState": {
+        "required": [
+          "condition"
+        ],
+        "properties": {
+          "type": {
+            "enum": [
+              "state"
+            ],
+            "type": "string"
+          },
+          "condition": {
+            "type": "string"
           }
         }
       },
@@ -7057,6 +9317,67 @@
           "to": {
             "type": "string",
             "format": "uuid"
+          }
+        }
+      },
+      "SequenceStep": {
+        "required": [
+          "kinds",
+          "payloadCondition",
+          "absent"
+        ],
+        "type": "object",
+        "properties": {
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "payloadCondition": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "absent": {
+            "type": "boolean"
+          }
+        }
+      },
+      "SettingsDto": {
+        "required": [
+          "bands"
+        ],
+        "type": "object",
+        "properties": {
+          "bands": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PriorityBand"
+            }
+          }
+        }
+      },
+      "ShelveBody": {
+        "required": [
+          "durationSeconds",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "durationSeconds": {
+            "type": [
+              "null",
+              "number"
+            ],
+            "format": "double"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -7201,6 +9522,36 @@
           }
         }
       },
+      "TransferBody": {
+        "required": [
+          "user",
+          "group",
+          "message"
+        ],
+        "type": "object",
+        "properties": {
+          "user": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "group": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "format": "uuid"
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
       "VerificationBody": {
         "required": [
           "chainId",
@@ -7241,6 +9592,9 @@
       "name": "Events"
     },
     {
+      "name": "Alarm rules"
+    },
+    {
       "name": "Commands"
     },
     {
@@ -7272,6 +9626,9 @@
     },
     {
       "name": "Audit"
+    },
+    {
+      "name": "Alarms"
     },
     {
       "name": "Packages"

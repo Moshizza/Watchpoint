@@ -628,5 +628,50 @@
       "path_in_use": "Another connection already receives requests on this path.",
       "refused": "The inbound endpoint was refused ({reason})."
     }
+  },
+  "alarms": {
+    "already_acknowledged": "This alarm is already acknowledged.",
+    "batch": {
+      "too_large": "Too many alarms in one request."
+    },
+    "close": {
+      "condition_active": "The alarm condition is still active, so it cannot be closed.",
+      "report_required": "A report is required to close this alarm."
+    },
+    "comment": {
+      "length": "The comment is too long."
+    },
+    "forbidden": "You are not allowed to do this on this alarm.",
+    "not_found": "Alarm not found.",
+    "not_open": "This alarm is not open.",
+    "override": {
+      "not_found": "Alarm rule override not found."
+    },
+    "rule": {
+      "absent_position": "The absent step position is not valid.",
+      "calendar_unknown": "This calendar does not exist.",
+      "condition_not_bool": "The condition must evaluate to true or false.",
+      "count_range": "The count is out of range.",
+      "delay_range": "The delay is out of range.",
+      "escalation_order": "Escalation steps must be in increasing order.",
+      "event_kind_unknown": "This event kind is unknown.",
+      "expression_invalid": "The expression is not valid.",
+      "invalid": "The alarm rule is not valid.",
+      "key_duplicate": "Another rule already uses this key.",
+      "key_invalid": "The rule key is not valid.",
+      "not_found": "Alarm rule not found.",
+      "priority_range": "The priority must be between 1 and 1000.",
+      "procedure_unknown": "This procedure does not exist.",
+      "scope_empty": "The rule scope selects nothing.",
+      "steps_range": "The number of steps is out of range.",
+      "trigger_empty": "The trigger is empty."
+    },
+    "shelve": {
+      "duration_invalid": "The shelving duration is not valid.",
+      "too_long": "The shelving duration exceeds what you are allowed."
+    },
+    "transfer": {
+      "target_invalid": "This transfer target is not valid."
+    }
   }
 }

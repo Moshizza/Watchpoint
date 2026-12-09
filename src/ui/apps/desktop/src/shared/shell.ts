@@ -1,0 +1,54 @@
+/**
+ * The API of the shell's own pages (`app://local`: profiles, trust, offline, about), exposed by the
+ * preload as `window.watchpointShell` on those pages only. The node UI never gets it (spec DSK §6 "IPC").
+ */
+
+export interface ProfileView {
+  id: string;
+  name: string;
+  urls: string[];
+  trustMode: 'pinnedCa' | 'system';
+  /** Pinned site CA in groups of 4, as `wpctl status` shows it. */
+  formattedFingerprint: string | undefined;
+  /** Provisioned by a policy file: cannot be removed here. */
+  readOnly: boolean;
+  active: boolean;
+  lastUsedAt: string | undefined;
+}
+
+export type ProbeErrorCode = 'invalidUrl' | 'unreachable' | 'notANode' | 'invalidCa' | 'caMismatch';
+
+export type ProbeOutcome =
+  { kind: 'connected'; profileId: string } | { kind: 'trust' } | { kind: 'error'; code: ProbeErrorCode };
+
+/** What the trust page shows: a first-time prompt (accept or reject) or a blocking "fingerprint changed" page. */
+export type TrustPageModel =
+  | { kind: 'prompt'; promptId: string; siteName: string | undefined; url: string; formattedFingerprint: string }
+  | { kind: 'changed'; profileName: string; expected: string; presented: string | undefined };
+
+export interface OfflineView {
+  profileName: string | undefined;
+  retry: { attempts: number; nextAttemptAt: number | undefined; attempting: boolean } | undefined;
+}
+
+export interface AboutInfo {
+  shellVersion: string;
+  electron: string;
+  chrome: string;
+  node: string;
+  clientInstanceId: string;
+  tokensPersistent: boolean;
+}
+
+export interface ShellPagesApi {
+  profiles(): Promise<ProfileView[]>;
+  probe(url: string): Promise<ProbeOutcome>;
+  connect(profileId: string): Promise<void>;
+  remove(profileId: string): Promise<void>;
+  trustModel(): Promise<TrustPageModel | undefined>;
+  acceptTrust(promptId: string, name: string): Promise<{ ok: boolean }>;
+  rejectTrust(promptId: string): Promise<void>;
+  offlineState(): Promise<OfflineView>;
+  retryNow(): Promise<void>;
+  about(): Promise<AboutInfo>;
+}

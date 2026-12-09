@@ -444,7 +444,7 @@ Script, name "Alarm actions").
 
 ## 16. Errors
 
-`alarms.rule.not_found`, `alarms.rule.key_taken`, `alarms.rule.invalid` (with diagnostics),
+`alarms.rule.not_found`, `alarms.override.not_found`, `alarms.rule.key_taken`, `alarms.rule.invalid` (with diagnostics),
 `alarms.rule.scope_empty`, `alarms.not_found`, `alarms.already_acknowledged`, `alarms.not_open`,
 `alarms.close.report_required`, `alarms.close.condition_active`, `alarms.procedure.incomplete`,
 `alarms.procedure.step_unknown`, `alarms.procedure.answer_invalid`, `alarms.shelve.too_long`,
@@ -460,6 +460,9 @@ Script, name "Alarm actions").
 | 2610 | Warning | Rule {RuleKey} evaluation errors: {Count} in the last minute ({Sample}) |
 | 2611 | Warning | Tick budget exhausted; {Remaining} evaluations deferred |
 | 2620 | Warning | Composite window for rule {RuleKey} evicted keys |
+| 2640 | Warning | Rule {RuleId} does not compile and does not run: {Problems} |
+| 2641 | Warning | Template {TemplateKey} could not be installed: {Code} |
+| 2642 | Warning | The system alarm worker stopped and will retry |
 | 2630 | Warning | Alarm action {Kind} for {AlarmId} failed: {Error} |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
@@ -599,6 +602,14 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-124 | Unverified command alarm template |
 | ALM-U-125 | Break-glass system alarm template |
 | ALM-U-126 | Replayed event records (flag `replayed`) do not raise event-type alarms; state triggers evaluate (T4.02) |
+| ALM-U-127 | Rule and override documents round-trip through JSON (every trigger and end mode) (T2.10b) |
+| ALM-U-128 | Rule service creates, replaces (version + 1) and deletes rules and updates the engine's index (T2.10b) |
+| ALM-U-129 | Rule service refuses invalid rules and duplicate keys with one field error per problem; `validate` saves nothing (T2.10b) |
+| ALM-U-130 | Overrides: create, replace, delete, and unknown rule; the engine uses them (T2.10b) |
+| ALM-U-131 | Stored rules are loaded at start; a rule that no longer compiles stays stored and does not run (T2.10b) |
+| ALM-U-132 | TemplateInstaller creates one rule per wanted template, never modifies or duplicates existing ones (T2.10b) |
+| ALM-U-133 | Priority bands persist and restore (T2.10b) |
+| ALM-U-134 | System event raises a system alarm in the rule partition, record in WP_SYS (T2.10b) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Crash during alarm actions → no duplicate actions |
@@ -622,3 +633,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10 | §7–§9 | ALM-U-036…ALM-U-070, ALM-I-001…ALM-I-010 |
 | T2.11 | §10–§13 | ALM-U-071…ALM-U-110 |
 | T2.12 | §14–§15 | ALM-U-111…ALM-U-125, ALM-I-011…ALM-I-014 |
+| T2.10b | §3, §4, §8 | ALM-U-127…134 (persistence, rule service, templates, REST), ALM-I-001…ALM-I-010 |

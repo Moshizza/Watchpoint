@@ -11,7 +11,6 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
-using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Commands.Contracts;
@@ -83,7 +82,7 @@ public static class CommandsEndpoints
     internal sealed record FailureDto(FailureCategory Category, string MessageKey, IReadOnlyDictionary<string, string?> Args, string? VendorCode);
 
     /// <summary>A command a caller may run on a device.</summary>
-    internal sealed record AvailableDto(string Command, ParameterSchema Parameters, Risk EffectiveRisk, bool RequiresReason, bool RequiresStepUp,
+    internal sealed record AvailableDto(string Command, JsonElement Parameters, Risk EffectiveRisk, bool RequiresReason, bool RequiresStepUp,
         bool RequiresApproval, bool Batchable);
 
     /// <summary>A group with its counters and children.</summary>
@@ -403,7 +402,7 @@ public static class CommandsEndpoints
 
     private static IResult Available(Guid id, HttpContext http, [FromServices] ICommandService commands) =>
         ApiResults.Ok(commands.GetAvailable(DeviceId.From(id), IssuerOf(http.CurrentUser()))
-            .Select(a => new AvailableDto(a.Path.Value, a.Parameters, a.EffectiveRisk, a.RequiresReason, a.RequiresStepUp, a.RequiresApproval, a.Batchable))
+            .Select(a => new AvailableDto(a.Path.Value, a.Parameters.RawElement, a.EffectiveRisk, a.RequiresReason, a.RequiresStepUp, a.RequiresApproval, a.Batchable))
             .ToList());
 
     private static async Task<IResult> GetGroupAsync(Guid id, HttpContext http, [FromServices] ICommandService commands, CancellationToken ct)
