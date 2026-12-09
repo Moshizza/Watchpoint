@@ -1,6 +1,7 @@
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Alarms;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Expressions;
 using Watchpoint.Hosting;
 using Watchpoint.Scheduling;
 
@@ -18,6 +19,7 @@ public sealed class AlarmsModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(context);
         services.TryAddSingleton<ICalendarProbe>(sp => sp.GetService<ICalendarService>() is { } calendars ? new SchedulingProbe(calendars) : NoCalendars.Instance);
+        services.AddWatchpointExpressions();
         services.AddWatchpointAlarms();
         services.AddWatchpointAlarmsStorage();
     }
