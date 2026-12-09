@@ -27,11 +27,11 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
     public LogEnvelope Envelope(AlarmTransition t, int sequenceKey)
     {
         var a = t.Alarm;
-        var device = a.Source.Device ?? throw new InvalidOperationException("A system alarm has no device.");
+        var device = a.Source.Device;
         var body = Body(t);
         var origin = t.Actor.User is { } user ? new RecordOrigin(RecordOriginType.User, user.Value) : RecordOrigin.System;
         return new LogEnvelope(
-            DeterministicId(a.Id, t.Kind, t.At, sequenceKey), t.Kind, t.At, null, Partitioning.Of(device), device, null, origin,
+            DeterministicId(a.Id, t.Kind, t.At, sequenceKey), t.Kind, t.At, null, device is { } d ? Partitioning.Of(d) : 0, device, null, origin,
             new RecordCorrelation(Alarm: a.Id), registry.SerializeBody(t.Kind, body));
     }
 
