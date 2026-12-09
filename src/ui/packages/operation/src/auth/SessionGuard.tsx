@@ -14,6 +14,7 @@ export function SessionGuard(props: { children: ReactNode }) {
   const location = useLocation();
   const navigate = useNavigate();
   const [restored, setRestored] = useState(false);
+  const [endedBy, setEndedBy] = useState<string>();
 
   useEffect(() => {
     if (session !== undefined || restored) {
@@ -33,6 +34,7 @@ export function SessionGuard(props: { children: ReactNode }) {
   useEffect(
     () =>
       sessionEvents?.subscribe((reason) => {
+        setEndedBy(reason);
         void auth.signOut().finally(() => {
           void navigate('/sign-in', { replace: true, state: { reason } });
         });
@@ -41,7 +43,9 @@ export function SessionGuard(props: { children: ReactNode }) {
   );
 
   if (session === undefined) {
-    return !restored ? null : <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search }} />;
+    return !restored ? null : (
+      <Navigate to="/sign-in" replace state={{ from: location.pathname + location.search, reason: endedBy }} />
+    );
   }
   return (
     <>
