@@ -536,5 +536,171 @@
       "save": "Enregistrer la note",
       "saved": "Note ajoutée"
     }
+  },
+  "signIn": {
+    "title": "Connexion",
+    "login": "Identifiant",
+    "password": "Mot de passe",
+    "showPassword": "Afficher le mot de passe",
+    "hidePassword": "Masquer le mot de passe",
+    "submit": "Se connecter",
+    "language": "Langue",
+    "sessionRevoked": "Votre session a été fermée. Veuillez vous reconnecter.",
+    "mfaUnavailable": "La vérification en deux étapes n'est pas disponible dans cette version de l'application.",
+    "maintenance": {
+      "title": "Maintenance en cours",
+      "initiator": "Démarrée par {startedBy}",
+      "reason": "Motif : {reason}",
+      "expectedEnd": "Fin prévue : {expectedEnd}"
+    }
+  },
+  "changePassword": {
+    "title": "Choisissez un nouveau mot de passe",
+    "newPassword": "Nouveau mot de passe",
+    "confirm": "Confirmer le nouveau mot de passe",
+    "mismatch": "Les mots de passe ne correspondent pas.",
+    "submit": "Changer le mot de passe"
+  },
+  "lock": {
+    "title": "Session verrouillée",
+    "body": "Saisissez le mot de passe de {login} pour continuer.",
+    "unlock": "Déverrouiller"
+  },
+  "language": {
+    "en": "English",
+    "fr": "Français",
+    "ar": "العربية"
+  },
+  "shell": {
+    "product": "Watchpoint",
+    "back": "Précédent",
+    "forward": "Suivant",
+    "tabs": "Onglets",
+    "closeTab": "Fermer l'onglet",
+    "newTab": "Nouvel onglet",
+    "navigator": "Navigateur",
+    "context": "Détails de la sélection",
+    "live": {
+      "connected": "Connexion en direct OK",
+      "connecting": "Connexion…",
+      "reconnecting": "Reconnexion…",
+      "disconnected": "Déconnecté"
+    },
+    "noSelection": "Sélectionnez un équipement pour voir son résumé"
+  },
+  "search": {
+    "label": "Recherche globale",
+    "placeholder": "Rechercher équipements et lieux (Ctrl+K)",
+    "devices": "Équipement",
+    "locations": "Lieu",
+    "empty": "Aucun résultat"
+  },
+  "userMenu": {
+    "label": "Menu utilisateur",
+    "language": "Langue",
+    "theme": "Thème",
+    "themes": {
+      "dark": "Sombre",
+      "light": "Clair",
+      "high-contrast": "Contraste élevé"
+    },
+    "timeDisplay": "Affichage de l'heure",
+    "timeUser": "Mon fuseau horaire",
+    "timeSite": "Fuseau horaire du site",
+    "about": "{product} version {version}",
+    "signOut": "Se déconnecter"
+  },
+  "navigator": {
+    "tabs": "Vues du navigateur",
+    "locations": "Lieux",
+    "servers": "Serveurs",
+    "favourites": "Favoris",
+    "connection": "Connexion",
+    "noFavourites": "Aucun favori"
+  },
+  "deviceList": {
+    "title": "Équipements",
+    "favourite": "Favori",
+    "addFavourite": "Ajouter {name} aux favoris",
+    "removeFavourite": "Retirer {name} des favoris",
+    "state": "État",
+    "name": "Nom",
+    "type": "Type",
+    "location": "Lieu",
+    "server": "Serveur",
+    "primaryValue": "Valeur",
+    "lastChange": "Dernier changement",
+    "filters": {
+      "text": "Texte",
+      "category": "Catégorie",
+      "type": "Type",
+      "tag": "Étiquette",
+      "state": "État",
+      "states": {
+        "alarm": "Alarme",
+        "fault": "Défaut",
+        "warning": "Avertissement",
+        "offline": "Hors ligne"
+      },
+      "maintenance": "En maintenance",
+      "disabled": "Désactivé"
+    }
+  },
+  "notFound": {
+    "title": "Page introuvable",
+    "back": "Retour à l'explorateur"
+  },
+  "device": {
+    "summary": "Résumé de l'équipement",
+    "open": "Ouvrir l'équipement",
+    "notFound": "Équipement introuvable",
+    "loading": "Chargement…",
+    "noState": "Aucun état reçu pour le moment",
+    "cause": "Cause : {cause}",
+    "breadcrumb": "Emplacement",
+    "server": "Serveur",
+    "flags": {
+      "title": "Indicateurs",
+      "maintenance": "Maintenance",
+      "disabled": "Désactivé",
+      "orphaned": "Orphelin",
+      "serverUnavailable": "Serveur indisponible"
+    },
+    "tabs": {
+      "title": "Sections de l'équipement",
+      "overview": "Aperçu",
+      "children": "Enfants",
+      "links": "Liens",
+      "attributes": "Attributs"
+    },
+    "quality": {
+      "uncertain": "Incertain",
+      "bad": "Mauvaise qualité"
+    },
+    "health": {
+      "title": "Santé",
+      "connectivity": "Connectivité",
+      "faults": "Défauts",
+      "noFaults": "Aucun défaut",
+      "lastContact": "Dernier contact"
+    },
+    "events": {
+      "title": "Derniers événements",
+      "none": "Aucun événement"
+    },
+    "attributes": {
+      "attributes": "Attributs",
+      "customFields": "Champs personnalisés",
+      "none": "Aucun"
+    },
+    "links": {
+      "none": "Aucun équipement lié"
+    }
+  },
+  "tabs": {
+    "explorer": "Explorateur",
+    "device": "Équipement",
+    "location": "Lieu",
+    "server": "Serveur"
   }
 }
