@@ -1,4 +1,3 @@
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Alarms.Contracts;
 
@@ -10,9 +9,11 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <param name="store">The store.</param>
 /// <param name="bands">The priority bands.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller installer, IAlarmRuleStore store, Service.PriorityBands bands, ILogger<AlarmRuleLoader> logger) : IHostedService
+internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller installer, IAlarmRuleStore store, Service.PriorityBands bands, ILogger<AlarmRuleLoader> logger)
 {
-    /// <inheritdoc />
+    /// <summary>Loads the rules.</summary>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
     public async Task StartAsync(CancellationToken cancellationToken)
     {
         if (await store.GetSettingAsync(Service.PriorityBands.SettingKey, cancellationToken).ConfigureAwait(false) is { } json)
@@ -27,7 +28,4 @@ internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller 
 
         await installer.InstallAsync(cancellationToken).ConfigureAwait(false);
     }
-
-    /// <inheritdoc />
-    public Task StopAsync(CancellationToken cancellationToken) => Task.CompletedTask;
 }

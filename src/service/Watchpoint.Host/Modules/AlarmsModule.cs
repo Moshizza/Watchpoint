@@ -22,10 +22,21 @@ public sealed class AlarmsModule : IWatchpointModule
         services.AddWatchpointExpressions();
         services.AddWatchpointAlarms();
         services.AddWatchpointAlarmsStorage();
+        services.AddStartupTask<AlarmsStartupTask>();
     }
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapAlarmEndpoints();
+
+    /// <summary>Phase <c>Configuration</c>: loads the rules once the schema migrations have run.</summary>
+    private sealed class AlarmsStartupTask(IServiceProvider services) : IStartupTask
+    {
+        public StartupPhase Phase => StartupPhase.Configuration;
+
+        public string Name => "Alarms: load rules";
+
+        public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Alarms.AlarmsModule.LoadAsync(services, ct);
+    }
 
     private sealed class SchedulingProbe(ICalendarService calendars) : ICalendarProbe
     {

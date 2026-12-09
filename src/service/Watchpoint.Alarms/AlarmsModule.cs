@@ -19,6 +19,16 @@ namespace Watchpoint.Alarms;
 /// <summary>Registration of the alarms module (spec ALM).</summary>
 public static class AlarmsModule
 {
+    /// <summary>Loads the stored rules, restores the priority bands and installs the default rules. The host runs it once the schema is migrated.</summary>
+    /// <param name="services">The service provider.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public static Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<AlarmRuleLoader>().StartAsync(cancellationToken);
+    }
+
     /// <summary>Stores the rules and overrides in the module schema (<c>wp_alarms</c>) instead of memory.</summary>
     /// <param name="services">The services.</param>
     /// <returns>The same collection.</returns>
@@ -52,7 +62,7 @@ public static class AlarmsModule
         services.TryAddSingleton<AlarmRuleService>();
         services.TryAddSingleton<IDefaultRuleDemand, SiteDefaultRuleDemand>();
         services.TryAddSingleton<TemplateInstaller>();
-        services.AddSingleton<IHostedService, AlarmRuleLoader>();
+        services.TryAddSingleton<AlarmRuleLoader>();
         services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<AlarmQuery>();
