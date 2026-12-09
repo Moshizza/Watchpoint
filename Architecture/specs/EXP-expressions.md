@@ -231,20 +231,46 @@ labels (user typed "porte" → suggests `doorPosition`).
 
 ## 8. TypeScript implementation (T2.07)
 
-- Same grammar, AST (identical JSON), checker, diagnostics codes and evaluator semantics.
-- Decimals via `decimal.js-light`; timestamps as `Temporal`-free numeric epoch ms + helpers;
-  time zones via `Intl.DateTimeFormat` (IANA).
+Package `@watchpoint/expressions` (`src/ui/packages/expressions`).
+
+- Same grammar, AST (identical JSON, including System.Text.Json escaping), checker, diagnostics
+  codes and arguments, and evaluator semantics; the shared vectors (§9) are the proof.
+- Numbers: `int` is a `bigint` with .NET `long` wrap-around (`MinValue / -1`, `MinValue % -1` and
+  `abs(MinValue)` are eval errors); `decimal` is an own `bigint`-based implementation of
+  `System.Decimal` (96-bit mantissa, scale 0–28, same rounding and `ToString`), not
+  `decimal.js-light`, whose precision and rounding differ.
+- Time: timestamps are epoch ms (ticks kept for durations); `timestamp("…")` accepts ISO 8601
+  only (`yyyy-MM-dd[THH:mm[:ss[.fffffff]][Z|±hh:mm]]`, also in C#); `duration("…")` follows
+  `XmlConvert.ToTimeSpan` (Y = 365 days, M = 30 days, no weeks); time zones via
+  `Intl.DateTimeFormat` (IANA), an unknown zone falls back to the site zone as in C#.
+- Regex: the portable subset is translated to a JavaScript `v`-flag `RegExp` with .NET meanings
+  (Unicode `\d \w \s \b`, `.` without `\n`, `$` before a final `\n`, a leading `(?i)`).
+  Constructs it cannot map (other inline options, `\p{IsBlock}`, class subtraction) get
+  `expr.regex.unsupported` in TypeScript only. JavaScript has no regex timeout:
+  `expr.eval.regex_timeout` is server-only.
 - Editor services (for Monaco, used by UIF and SYN):
 
 ```ts
+export type TFunction = (key: string, args?: Record<string, unknown>) => string;   // i18next `t`
 export function compile(source: string, env: ExpressionEnvironment, expected: "bool" | "any"): CompileResult;
 export function complete(source: string, offset: number, env: ExpressionEnvironment, t: TFunction): CompletionItem[];
 export function hover(source: string, offset: number, env: ExpressionEnvironment, t: TFunction): HoverInfo | undefined;
 export function describe(compiled: CompiledExpression, t: TFunction): string;   // plain-language rendering: "Door position is Open and Lock state is Unlocked"
+
+interface CompletionItem { insertText: string; label: string; kind: CompletionKind; documentation: string; detail: string; replaceStart: number; replaceLength: number }
+interface HoverInfo { start: number; length: number; title: string; type: string; description?: string }
 ```
 
-- Completion offers members (with translated labels and types), enum values after `==` on enum
-  properties (`"open"` with label "Open"), functions with signatures, calendar keys.
+- Completion offers members (with translated labels and types), enum values after `==`, `!=`
+  and `in [` on enum properties (`"open"` with label "Open"), functions and methods with
+  signatures, calendar keys in `inSchedule(`, variables, custom functions and keywords. Typed
+  text matches the identifier or the translated label ("porte" finds `doorPosition` in French).
+- Hover works on expressions with type errors as long as they parse.
+- Texts: model labels from the `types` bundle (`types:capabilities.<cap>.name`,
+  `…properties.<prop>.name`, `…values.<code>`, `types:types.<typeId>.name`); editor texts in
+  `app:expressions.*` (`kinds`, `roots`, `deviceMembers`, `eventMembers`, `functions`,
+  `keywords`, `describe` with ICU plurals for durations). A missing text falls back to the
+  identifier or the source text.
 
 ## 9. Conformance vectors (shared)
 
@@ -260,9 +286,14 @@ export function describe(compiled: CompiledExpression, t: TFunction): string;   
 ```
 
 or with `"diagnostics": [{ "code": "expr.type.mismatch", "start": 0, "length": 26 }]` or
-`"evalError": "expr.eval.division_by_zero"`. Target: ≥ 400 vectors covering every grammar rule,
-operator, type rule, function, limit and diagnostic. Both test suites load all vectors; a
-vector failing in one implementation fails CI (`EXP-C-001`).
+`"evalError": "expr.eval.division_by_zero"`. Outputs compared: `type` and `ast` (canonical JSON)
+on success, every diagnostic in order (`code`, `start`, `length`, `severity` for warnings,
+`args` except regex-engine messages), and `result` (`WpValue` JSON) or `evalError`. The full
+field list is in `tests/expressions/vectors/README.md`. Authors write the inputs only and fill
+in the outputs with the C# suite in update mode (`WATCHPOINT_UPDATE_VECTORS=1`), then review
+the diff. Target: ≥ 400 vectors covering every grammar rule, operator, type rule, function,
+limit and diagnostic (873 at T2.07). Both test suites load all vectors; a vector failing in
+one implementation fails CI (`EXP-C-001`).
 
 ## 10. Tests
 

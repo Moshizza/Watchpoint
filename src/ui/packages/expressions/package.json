@@ -1,0 +1,21 @@
+{
+  "name": "@watchpoint/expressions",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Expression language (CEL subset) for the UI: compiler, evaluator, editor services (spec EXP \u00a78).",
+  "license": "UNLICENSED",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@watchpoint/model": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "24.19.2",
+    "@watchpoint/i18n": "workspace:*",
+    "vite": "8.3.6",
+    "vitest": "5.1.0"
+  }
+}

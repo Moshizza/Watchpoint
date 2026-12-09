@@ -469,7 +469,7 @@ internal struct Evaluator
                 if (args.Count == 1 && args[0] is LiteralNode { Kind: WpValueKind.String } tsLit)
                 {
                     var tsStr = (string)tsLit.Value!;
-                    if (DateTimeOffset.TryParse(tsStr, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal | DateTimeStyles.AdjustToUniversal, out var dto))
+                    if (IsoTimestamp.TryParse(tsStr, out var dto))
                     {
                         return new EvalResult(WpValue.Timestamp(dto), null);
                     }
