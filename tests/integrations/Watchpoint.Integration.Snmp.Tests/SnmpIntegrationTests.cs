@@ -81,7 +81,7 @@ public sealed class SnmpIntegrationTests(NetSnmpFixture netSnmp) : IClassFixture
             var inventory = live.Connector.Describe();
             inventory.Servers.Single().VendorAttributes["sysName"].ShouldBe(WpValue.String("netsnmp-test"), version);
             var port = inventory.Devices.First(d => d.TypeId == "net.switch-port");
-            inventory.Devices.ShouldContain(d => d.NativeId.StartsWith("cpu", StringComparison.Ordinal), version);
+            inventory.Devices.ShouldContain(d => d.NativeId.StartsWith("storage", StringComparison.Ordinal), version);
             live.Context.Sink.Properties.ShouldContain(p => p.Device.NativeId == port.NativeId && p.PropertyPath == "net.interface.operStatus"
                 && p.Value == WpValue.Enum("up"), version);
             live.Context.Sink.Properties.ShouldContain(p => p.Device.NativeId == "agent" && p.PropertyPath == "snmp.upTime", version);

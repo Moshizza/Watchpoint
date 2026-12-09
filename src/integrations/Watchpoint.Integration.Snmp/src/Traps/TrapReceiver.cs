@@ -97,7 +97,7 @@ internal sealed class TrapReceiver(UserRegistry users, OctetString engineId, int
         var level = message.Header.SecurityLevel & ~Levels.Reportable;
         var parameters = new SecurityParameters(engineId, new Integer32(engineBoots), new Integer32(EngineTime), message.Parameters!.UserName,
             privacy.AuthenticationProvider.CleanDigest, privacy.Salt);
-        var scope = new Scope(engineId, message.Scope!.ContextName!, new ResponsePdu(message.RequestId(), ErrorCode.NoError, 0, variables));
+        var scope = new Scope(message.Scope!.ContextEngineId ?? engineId, message.Scope!.ContextName!, new ResponsePdu(message.RequestId(), ErrorCode.NoError, 0, variables));
         return new ResponseMessage(VersionCode.V3, new Header(new Integer32(message.MessageId()), new Integer32(Messenger.MaxMessageSize), level),
             parameters, scope, privacy, level.HasFlag(Levels.Authentication), null).ToBytes();
     }

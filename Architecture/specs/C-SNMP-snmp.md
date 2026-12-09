@@ -184,6 +184,8 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
   id, boots persisted under `engine.boots`), answers discovery with a report, and enforces the
   digest and the credential set's minimum security level itself (SharpSnmpLib only flags a wrong
   digest).
+- The inform Response echoes the request's msgID, request id, contextEngineID and contextName
+  (net-snmp puts its own engine id in contextEngineID and drops a reply that does not echo it).
 - Duplicate informs (retransmissions, same request id within 30 s) are acknowledged again but not
   re-reported.
 
