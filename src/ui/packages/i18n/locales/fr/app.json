@@ -808,7 +808,7 @@
     }
   },
   "alarms": {
-    "title": "Alarmes",
+    "title": "{name}",
     "console": "Console d'alarmes",
     "tab": "Alarmes",
     "loading": "Chargement des alarmes…",
@@ -943,22 +943,19 @@
       "empty": "Rien pour l'instant",
       "by": "par {name}",
       "kinds": {
-        "alarm.raised": "Déclenchée",
-        "alarm.acknowledged": "Acquittée",
-        "alarm.resolved": "Résolue",
-        "alarm.reactivated": "De nouveau active",
-        "alarm.repeated": "Nouvelle occurrence",
-        "alarm.commented": "Commentaire",
-        "alarm.transferred": "Transférée",
-        "alarm.ownership_taken": "Prise en charge",
-        "alarm.shelved": "Mise en attente",
-        "alarm.unshelved": "Reprise",
-        "alarm.closed": "Close",
-        "alarm.escalated": "Escaladée",
-        "alarm.procedure_answered": "Réponse de procédure",
-        "alarm.action_executed": "Action",
-        "alarm.notified": "Notification envoyée",
-        "alarm.priority_changed": "Priorité modifiée"
+        "raised": "Déclenchée",
+        "occurred": "Nouvelle occurrence",
+        "resolved": "Résolue",
+        "acknowledged": "Acquittée",
+        "commented": "Commentaire",
+        "transferred": "Transférée",
+        "shelved": "Mise en attente",
+        "unshelved": "Reprise",
+        "procedureAnswered": "Réponse de procédure",
+        "closed": "Close",
+        "escalated": "Escaladée",
+        "actionExecuted": "Action",
+        "notified": "Notification envoyée"
       },
       "escalatedTo": "Escaladée au niveau {level}",
       "answer": "{step} : {value}"
@@ -997,6 +994,7 @@
     },
     "popup": {
       "notification": "Alarme {band} : {title}"
-    }
+    },
+    "heading": "Alarmes"
   }
 }

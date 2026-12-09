@@ -808,7 +808,7 @@
     }
   },
   "alarms": {
-    "title": "الإنذارات",
+    "title": "{name}",
     "console": "وحدة الإنذارات",
     "tab": "الإنذارات",
     "loading": "جارٍ تحميل الإنذارات…",
@@ -943,22 +943,19 @@
       "empty": "لا شيء بعد",
       "by": "بواسطة {name}",
       "kinds": {
-        "alarm.raised": "أُطلق",
-        "alarm.acknowledged": "أُقرّ به",
-        "alarm.resolved": "عولج",
-        "alarm.reactivated": "نشط من جديد",
-        "alarm.repeated": "تكرر",
-        "alarm.commented": "تعليق",
-        "alarm.transferred": "حُوّل",
-        "alarm.ownership_taken": "تولي المسؤولية",
-        "alarm.shelved": "أُجّل",
-        "alarm.unshelved": "أُلغي التأجيل",
-        "alarm.closed": "أُغلق",
-        "alarm.escalated": "صُعّد",
-        "alarm.procedure_answered": "إجابة إجراء",
-        "alarm.action_executed": "إجراء",
-        "alarm.notified": "أُرسل إشعار",
-        "alarm.priority_changed": "تغيرت الأولوية"
+        "raised": "أُطلق",
+        "occurred": "تكرر",
+        "resolved": "عولج",
+        "acknowledged": "أُقرّ به",
+        "commented": "تعليق",
+        "transferred": "حُوّل",
+        "shelved": "أُجّل",
+        "unshelved": "أُلغي التأجيل",
+        "procedureAnswered": "إجابة إجراء",
+        "closed": "أُغلق",
+        "escalated": "صُعّد",
+        "actionExecuted": "إجراء",
+        "notified": "أُرسل إشعار"
       },
       "escalatedTo": "صُعّد إلى المستوى {level}",
       "answer": "{step}: {value}"
@@ -997,6 +994,7 @@
     },
     "popup": {
       "notification": "إنذار {band}: {title}"
-    }
+    },
+    "heading": "الإنذارات"
   }
 }

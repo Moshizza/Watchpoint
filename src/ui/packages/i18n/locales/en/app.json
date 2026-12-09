@@ -808,7 +808,7 @@
     }
   },
   "alarms": {
-    "title": "Alarms",
+    "title": "{name}",
     "console": "Alarm console",
     "tab": "Alarms",
     "loading": "Loading alarms…",
@@ -943,22 +943,19 @@
       "empty": "Nothing yet",
       "by": "by {name}",
       "kinds": {
-        "alarm.raised": "Raised",
-        "alarm.acknowledged": "Acknowledged",
-        "alarm.resolved": "Resolved",
-        "alarm.reactivated": "Active again",
-        "alarm.repeated": "Occurred again",
-        "alarm.commented": "Comment",
-        "alarm.transferred": "Transferred",
-        "alarm.ownership_taken": "Ownership taken",
-        "alarm.shelved": "Shelved",
-        "alarm.unshelved": "Unshelved",
-        "alarm.closed": "Closed",
-        "alarm.escalated": "Escalated",
-        "alarm.procedure_answered": "Procedure answer",
-        "alarm.action_executed": "Action",
-        "alarm.notified": "Notification sent",
-        "alarm.priority_changed": "Priority changed"
+        "raised": "Raised",
+        "occurred": "Occurred again",
+        "resolved": "Resolved",
+        "acknowledged": "Acknowledged",
+        "commented": "Comment",
+        "transferred": "Transferred",
+        "shelved": "Shelved",
+        "unshelved": "Unshelved",
+        "procedureAnswered": "Procedure answer",
+        "closed": "Closed",
+        "escalated": "Escalated",
+        "actionExecuted": "Action",
+        "notified": "Notification sent"
       },
       "escalatedTo": "Escalated to level {level}",
       "answer": "{step}: {value}"
@@ -997,6 +994,7 @@
     },
     "popup": {
       "notification": "{band} alarm: {title}"
-    }
+    },
+    "heading": "Alarms"
   }
 }
