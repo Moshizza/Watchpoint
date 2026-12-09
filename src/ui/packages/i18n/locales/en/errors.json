@@ -115,7 +115,8 @@
       "server_type_unknown": "The server type {serverType} does not exist."
     },
     "host": {
-      "unavailable": "Connections cannot run in mode {hostMode} on this installation."
+      "unavailable": "Connections cannot run in mode {hostMode} on this installation.",
+      "crash_loop": "The integration host keeps crashing; the connection is faulted until it is back."
     },
     "inventory": {
       "invalid": "The inventory reported by the system is not valid.",
@@ -595,7 +596,8 @@
   "iho": {
     "host": {
       "unavailable": "No integration host is available for this connection.",
-      "start_failed": "The integration host could not start."
+      "start_failed": "The integration host could not start.",
+      "crash_loop": "The integration host keeps crashing; it is stopped for a while before one more try."
     },
     "protocol": {
       "version_unsupported": "The integration host speaks no protocol version this node supports ({min} to {max})."

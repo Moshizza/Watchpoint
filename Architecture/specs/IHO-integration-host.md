@@ -105,10 +105,11 @@ Each proxy is one **instance** (`instance_id`, a new GUID): a connection's test 
 instance coexist in the same host.
 
 Default `HostMode` of a new connection (or of a test without a connection) when isolated hosts are present:
-`Isolated` for `isolatedRecommended` and `isolatedRequired` packages, `InProcess` for `inProcessAllowed` ones;
-without isolated hosts, `InProcess`. Target rule ([ADR-003](../decisions/ADR-003-connector-isolation.md)):
-development-signed `inProcessAllowed` packages default to `Isolated` too — from T4.01b, once hosts are supervised
-and inbound endpoints work in them (T4.01c); until then they would lose their inbound endpoints.
+`Isolated` for `isolatedRecommended` and `isolatedRequired` packages and for development-signed packages
+([ADR-003](../decisions/ADR-003-connector-isolation.md); since T4.01b, hosts being supervised), `InProcess` for
+other `inProcessAllowed` ones; without isolated hosts, `InProcess`. Builtin packages are development-signed in
+development builds, so their connections run isolated there too. Until T4.01c a development-signed package that
+needs inbound endpoints is set to `InProcess` by hand.
 `isolatedRequired` packages refuse `InProcess` (`irt.connection.isolation_required`, unchanged). IHO-U-026.
 
 ## 5. Protocol (`integration_host.proto`)
@@ -191,7 +192,7 @@ replies `iho.connector.fault` with its masked text; a feature the connector lack
 
 Lost replies (link drop) → the node treats the request as failed with
 `FailureCategory.ConnectionDown` (`iho.link.lost`; a command result `Failed(ConnectionDown, hostLink)`),
-and reports the connection `Disconnected` (`hostLinkLost`); commands may have been executed: CMD marks them
+and reports the connection `Disconnected` (`hostRestarted`); commands may have been executed: CMD marks them
 `Unverified` if not observed (CMD rules), never re-sends automatically (IHO-U-014).
 
 ### 5.3 Bridged context services
@@ -212,12 +213,17 @@ needs inbound endpoints runs `InProcess` (allowed unless `isolatedRequired`).
 
 ### 5.4 Sessions and resume
 
-- `Hello` carries `resumeToken` and `lastNodeSeq` when reconnecting. Within 2 minutes (isolated) or
-  `Hosts:ResumeWindow` (remote, default 24 h) the node resumes: running connections keep running
-  in the host; un-acked observations are re-sent from the host's buffer; requests outstanding at
-  the drop are failed (§5.2).
-- After the window, or after a node restart, the node sends `Welcome{resume=false}` and restarts
-  every connection assigned to that host from scratch.
+- `Welcome` gives the host a resume token (32 random bytes). `Hello` carries `resumeToken` and `lastNodeSeq`
+  when reconnecting; the host retries every second. Within 2 minutes (isolated) or `Hosts:ResumeWindow`
+  (remote, default 24 h) the node resumes: running connections keep running in the host; the node re-sends what
+  it wrote after `lastNodeSeq` (it keeps its last 4096 messages, requests excepted); un-acked observations are
+  re-sent from the host's buffer (a batch already ingested is ignored); requests outstanding at the drop are
+  failed (§5.2) and the connections report `Disconnected` (`hostRestarted`) until they are back.
+- A wrong token is refused (`iho.session.refused`). When the node no longer has what the host missed, or after a
+  node restart, the node accepts with `Welcome{resumed=false}` and a new session: the host stops its instances
+  and every connection assigned to that host is initialized again from scratch.
+- A host that does not come back within the window is killed (`linkLost`) and restarted (§6.2). A link drop
+  never ends the session by itself: only a shutdown or the window does. IHO-U-015.
 
 ## 6. Isolated hosts (T4.01, T4.01b)
 
@@ -229,38 +235,53 @@ public enum IsolationGrouping { PerPackage /* default */, PerConnection, Named }
 
 Connection settings `isolationGroup` (`perPackage`, default, → key `pkg:<packageId>@<version>`;
 `perConnection` → `conn:<connectionId>`; `named` → `grp:<isolationGroupName>`, trimmed; `named` without a
-name, or an unknown value, → `perPackage`). One host process per key, started on first use (IHO-U-016).
-Stopping it 60 s after its last instance is disposed, and restarting it with delays: T4.01b; in T4.01 a host
-whose process or session is gone is started again on next use, and every host is shut down with the node
-(`Shutdown`, then killed after `ShutdownGrace`).
+name, or an unknown value, → `perPackage`); packages whose manifest says `hostArchitecture: x86` get `|x86`
+after their key (an x86 host never shares a process with x64 instances). One host process per key, started on
+first use (IHO-U-016), supervised (§6.2), stopped `Hosts:Isolated:IdleStopDelay` (60 s) after its last
+instance is disposed.
 
-### 6.2 Process supervisor (`ProcessSupervisor`, reused by SCR)
+### 6.2 Process supervisor (`IsolatedHost`, Watchpoint.Integrations.Hosting)
 
-- Start: `<install>/bin/watchpoint-integration-host[.exe] --isolated --pipe <name> --token <one-time>`
-  (pipe/socket ACL: service account only; token single-use, 30 s). Architecture variant: if the
-  package manifest declares `hostArchitecture: x86`, the x86 host build is used (Windows only).
-- Readiness: `Hello` within 15 s, else kill and count a failure.
-- Liveness: `HostStatus` every 10 s; missing for 30 s → host **hung** → kill (process tree) →
-  restart. The heartbeat does not see a hung connector thread ([ADR-003](../decisions/ADR-003-connector-isolation.md)):
-  3 consecutive request timeouts (§5.2) for a connection, or a `StopConnection` timeout, also kill
-  the host.
-- Restart policy: delays 1, 2, 4, 8, 16, 32, 60 s; **crash loop** = 5 failures in 10 min → host
+One state machine per group key (`Stopped`, `Starting`, `Ready`, `Backoff`, `Faulted`, `Stopping`). It does
+not reuse HST's `Supervisor` (§7 of HST): readiness is the `Hello` handshake, liveness the `HostStatus`
+heartbeat, the crash loop has a cooldown retry, and hosts come and go with their groups.
+
+- Start: `integration-host/Watchpoint.IntegrationHost[.exe] --isolated --host-id <id> --endpoint <socket|pipe>`
+  under the node's folder (`Hosts:Isolated:HostProgram`), the one-time token (32 random bytes, single use,
+  a new one per start) in its environment only (endpoint ACL: service account only). Architecture variant: a
+  package declaring `hostArchitecture: x86` runs in the x86 build, `integration-host-x86/`
+  (`Hosts:Isolated:HostProgramX86`), Windows only; elsewhere its start fails (`iho.host.start_failed`).
+- Readiness: `Hello` within 15 s (`Hosts:Isolated:ReadyTimeout`), else kill and count a failure.
+- Liveness (while instances are attached): `HostStatus` every 10 s; missing for 30 s
+  (`Hosts:Isolated:LivenessTimeout`) → host **hung** → kill (process tree) → restart. The heartbeat does not see
+  a hung connector thread ([ADR-003](../decisions/ADR-003-connector-isolation.md)): 3 consecutive request
+  timeouts (§5.2) of an instance, or a `stop` timeout, also kill the host (event 1953).
+- Restart policy (only while instances are attached; a host without instances stays stopped until next use):
+  delays 1, 2, 4, 8, 16, 32, 60 s; **crash loop** = 5 failures in 10 min (`Hosts:CrashLoop:*`) → host
   `Faulted` for 10 min (connections `Faulted` with reason `irt.host.crash_loop`), system event
-  `integrations.hostCrashLoop` (alarm-able), then one retry; manual "restart host" available.
-- Crash: exit code and last 200 lines of stderr captured into the host's event timeline;
-  connections restarted after the host comes back (IRT connection state `Reconnecting` with
-  reason `hostRestarted`).
-- Service stop: `Shutdown` → host stops connections (20 s) → exits; killed after 30 s.
+  `integrations.hostCrashLoop` (`host`, `group`, `cooldownSeconds`; severity Fault, alarm-able), then one retry
+  (failing again → `Faulted` at once); manual restart (`Restart()`, the API with T4.01c).
+- Crash: exit code, reason and last 200 lines of stderr in the host's event timeline (last 200 events: `starting`,
+  `startFailed`, `ready`, `readyTimeout`, `hung`, `linkLost`, `resumed`, `exited`, `restartScheduled`,
+  `crashLoop`, `idleStop`, `stopped`; observers: `IHostObserver`). Connections report `Disconnected`
+  (`hostRestarted`) and initialize (and start) themselves again once the host is back.
+- Service stop: `Shutdown` → host stops connections (`ShutdownGrace`, 20 s) → exits; killed 10 s later.
 
 ### 6.3 Resource limits
 
 | Setting (per group, defaults from manifest `limits`) | Windows | Linux |
 |---|---|---|
-| `memoryLimitMb` (default 1024) | Job Object `JOB_OBJECT_LIMIT_PROCESS_MEMORY` + kill on job close | cgroup v2 `memory.max` under the service's delegated slice; fallback `RLIMIT_AS` ×2 with warning 1955 |
-| `cpuWeight` (default normal) | Process priority class (BelowNormal for `low`) | cgroup `cpu.weight` (fallback `nice`) |
-| Exceeding memory | Process killed by OS → counted as crash with reason `memoryLimit` | same |
+| `memoryLimitMb` (default 1024) | Job Object `JOB_OBJECT_LIMIT_PROCESS_MEMORY` + kill on job close | cgroup v2 `memory.max` in `<root>/wp-host-<id>`; `<root>` is `Hosts:Isolated:CgroupRoot`, else the service's own cgroup, and must be delegated with the memory controller available to its children |
+| `cpuWeight` (default normal) | Process priority class (BelowNormal for `low`) | cgroup `cpu.weight` 50 / 100 (priority class without the cpu controller) |
+| Exceeding memory | Allocation fails → the host ends → counted as a crash with reason `memoryLimit` | Killed by the kernel (`oom_kill` in `memory.events`) → same |
 
-`ResourceLimiter` chosen at start-up by capability probe; the choice is shown in host details.
+Fallback (no Job Object, no usable cgroup v2): the .NET managed heap hard limit (`DOTNET_GCHeapHardLimit`) at
+`memoryLimitMb`, process priority for CPU, warning 1955. `RLIMIT_AS` is not used: the .NET GC reserves far more
+address space than it uses. A host that gets an `OutOfMemoryException` while serving a request fails fast; its
+stderr makes the exit reason `memoryLimit`. The limiter is chosen at start-up by capability probe (Job Object,
+cgroup v2, fallback) and shown in host details; limits that cannot be applied to one host are logged (1968) and
+the host runs without them. Instances sharing a host get the largest memory limit and `low` CPU only if all are
+`low`. IHO-U-024, IHO-I-004.
 
 ### 6.4 Performance targets (confirmed on Linux by spike T0.11, [ADR-003](../decisions/ADR-003-connector-isolation.md))
 
@@ -364,6 +385,8 @@ known, enabled and not revoked (revocation list = deleted hosts, checked per han
 | Key | Default |
 |---|---|
 | `Hosts:Isolated:ReadyTimeout` / `LivenessTimeout` | 15 s / 30 s |
+| `Hosts:Isolated:HostProgramX86` | empty: `integration-host-x86/Watchpoint.IntegrationHost.exe` under the node's folder (Windows) |
+| `Hosts:Isolated:CgroupRoot` | empty: the service's own cgroup v2 (Linux) |
 | `Hosts:Isolated:Endpoint` | empty: a socket `wp-hostlink-<pid>-<random>.sock` in the temp folder (Linux, macOS, mode 0600) or a pipe `watchpoint-hostlink-<pid>-<random>` of the current user (Windows) |
 | `Hosts:Isolated:HostProgram` | empty: `integration-host/Watchpoint.IntegrationHost[.exe]` under the node's folder; a `.dll` runs with the current `dotnet` |
 | `Hosts:Isolated:IdleStopDelay` | 60 s |
@@ -392,7 +415,7 @@ failure without a code of its own; store limits keep `irt.store.limit`).
 | 1950 | Information | Host {HostId} ({Kind}) ready, version {Version}, pid {Pid} |
 | 1951 | Warning | Host {HostId} exited with code {ExitCode} ({Reason}); restart in {Delay} |
 | 1952 | Error | Host {HostId} crash loop; faulted for {Cooldown} |
-| 1953 | Warning | Host {HostId} hung (no status for {Elapsed}); killing |
+| 1953 | Warning | Host {HostId} hung ({Reason}); killing |
 | 1955 | Warning | Resource limiter {Limiter} unavailable; using {Fallback} |
 | 1956 | Information | Host {HostId} session {SessionId} ended |
 | 1957 | Warning | Host session refused for host {HostId}: {Code} |
@@ -405,6 +428,9 @@ failure without a code of its own; store limits keep `irt.store.limit`).
 | 1964 | Information | Host {HostId} starting for group {GroupKey} |
 | 1965 | Debug | Host {HostId}: ignored message {Kind} |
 | 1966 | Information | Host link listening on {Endpoint} |
+| 1967 | Warning | Host {HostId}: a host observer failed |
+| 1968 | Warning | Host {HostId}: limits not applied by {Limiter}: {Reason} |
+| 1969 | Warning | Host {HostId}: system event {Kind} not published |
 | 1970 | Information | Connection {ConnectionId} failed over to backup host {HostId} |
 
 Metrics: `watchpoint.hosts.state` (gauge per host), `watchpoint.hosts.restarts` (counter),
