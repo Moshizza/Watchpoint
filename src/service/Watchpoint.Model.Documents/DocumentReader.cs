@@ -636,7 +636,9 @@ public sealed class DocumentReader : IDocumentReader
                     limElem.TryGetProperty("devicesPerConnection", out var dpc) ? dpc.GetInt32() : null,
                     limElem.TryGetProperty("commandsPerSecond", out var cps) ? cps.GetInt32() : null,
                     limElem.TryGetProperty("maxConcurrency", out var mc) ? mc.GetInt32() : null,
-                    silence);
+                    silence,
+                    limElem.TryGetProperty("memoryLimitMb", out var mem) ? mem.GetInt32() : null,
+                    limElem.TryGetProperty("cpuWeight", out var cpu) ? cpu.GetString() : null);
             }
 
             connectors.Add(new ConnectorDefinitionDoc(
@@ -700,7 +702,8 @@ public sealed class DocumentReader : IDocumentReader
             root.TryGetProperty("privacy", out var priv) && priv.TryGetProperty("personalData", out var pd)
                 ? new PackagePrivacyDoc(pd.EnumerateArray().Select(x => x.GetString()!).ToList())
                 : null,
-            root.TryGetProperty("permissions", out var perms) ? perms.EnumerateArray().Select(x => x.GetString()!).ToList() : []);
+            root.TryGetProperty("permissions", out var perms) ? perms.EnumerateArray().Select(x => x.GetString()!).ToList() : [],
+            root.TryGetProperty("hostArchitecture", out var arch) ? arch.GetString() : null);
     }
 
     private static Result<TimeSpan> ParseIsoDuration(string input)

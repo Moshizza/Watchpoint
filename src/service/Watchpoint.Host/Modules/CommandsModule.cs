@@ -1,11 +1,13 @@
 using Watchpoint.Commands;
+using Watchpoint.Commands.Contracts;
 using Watchpoint.Hosting;
 
 namespace Watchpoint.Host.Modules;
 
 /// <summary>
 /// Commands module (spec CMD §3, HST §5.2): command service, its partition subscriber (order 200), the dispatch of
-/// queued commands to the connections (CMD §7–§8) and the fallback command authorizer until RGT.
+/// queued commands to the connections (CMD §7–§8), the fallback command authorizer until RGT, and the endpoints and live
+/// topics of CMD §11.
 /// </summary>
 public sealed class CommandsModule : IWatchpointModule
 {
@@ -27,4 +29,7 @@ public sealed class CommandsModule : IWatchpointModule
             throw new InvalidSettingsException(Name, ex.Message);
         }
     }
+
+    /// <inheritdoc />
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapCommandsEndpoints();
 }

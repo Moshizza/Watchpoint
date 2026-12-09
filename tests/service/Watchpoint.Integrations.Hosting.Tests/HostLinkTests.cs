@@ -401,7 +401,7 @@ public sealed class HostLinkTests
         result.Failure.ShouldBe(FailureCategory.ConnectionDown);
         result.Message!.Key.ShouldBe("hostLink");
         await WaitUntilAsync(() => node.Health.Status == ModelConnectionStatus.Disconnected, ct);
-        node.Health.Reason!.Key.ShouldBe("hostLinkLost");
+        node.Health.Reason!.Key.ShouldBe("hostRestarted");
         harness.Launcher.Launches.Count.ShouldBe(1, "nothing is resent: no new host was started for the lost command");
     }
 

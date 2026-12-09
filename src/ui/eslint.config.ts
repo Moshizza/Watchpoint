@@ -8,7 +8,14 @@ import tseslint from 'typescript-eslint';
 
 // ESLint configuration of the UI workspace (spec UIC §3, §3.1).
 export default defineConfig(
-  globalIgnores(['**/node_modules/', '**/dist/', '**/coverage/', 'packages/eslint-plugin-watchpoint/fixtures/']),
+  globalIgnores([
+    '**/node_modules/',
+    '**/dist/',
+    '**/coverage/',
+    'packages/eslint-plugin-watchpoint/fixtures/',
+    'packages/api-client/src/generated/',
+    'packages/model/src/generated/',
+  ]),
   js.configs.recommended,
   tseslint.configs.strict,
   reactHooks.configs.flat['recommended-latest'],

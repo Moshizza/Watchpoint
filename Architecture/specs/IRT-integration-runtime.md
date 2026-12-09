@@ -508,6 +508,7 @@ Live stream topic `connections` (API §8): status changes.
 | `irt.connection.not_found` | NotFound | (T1.16) |
 | `irt.connection.isolation_required` | Validation | (T1.16) §7.1 |
 | `irt.host.unavailable` | Unprocessable | (T1.16) Host mode served by no host of the node (remote until T4.02; isolated without the Hosting module) |
+| `irt.host.crash_loop` | (connection state reason) | (T4.01b) The connection's isolated host is in crash loop: the connection is `Faulted` until its instance reports `Connected` again (IHO §6.2) |
 | `irt.connection.not_running` | Unprocessable | (T1.16) Discover/diagnostics on a stopped connection |
 | `irt.store.limit` | Validation | (T1.16) Store size limits |
 | `irt.inventory.type_unknown` | (warning) | (T1.16) §7.4 |

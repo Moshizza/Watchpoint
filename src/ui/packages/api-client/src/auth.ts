@@ -1,0 +1,236 @@
+import type { ApiClient } from './client.ts';
+
+/** Where the app runs; decides how the refresh token is kept (spec UIC §6). */
+export interface ClientDescriptor {
+  kind: 'desktop' | 'web' | 'mobile';
+  /** Generated once and persisted by the platform. */
+  clientInstanceId: string;
+  appVersion: string;
+  workstationId?: string;
+}
+
+/** The signed-in user as returned by the API (opaque to the client except for the id). */
+export interface SessionUser {
+  readonly id: string;
+  readonly [key: string]: unknown;
+}
+
+export interface SessionInfo {
+  readonly sessionId: string;
+  readonly user: SessionUser | undefined;
+  readonly clientKind: ClientDescriptor['kind'];
+  /** Expiry of the current access token (epoch milliseconds). */
+  readonly accessExpiresAt: number;
+}
+
+/** Outcome of a sign-in step: either a session or the next step the user must complete. */
+export type SignInResult =
+  | { readonly status: 'signed'; readonly session: SessionInfo }
+  | { readonly status: 'mfa'; readonly mfaToken: string; readonly methods: readonly string[] }
+  | { readonly status: 'changePassword'; readonly changeToken: string }
+  | { readonly status: 'mfaEnrolment'; readonly enrolmentToken: string };
+
+export interface AuthProvider {
+  /** The access token; refreshes first when it expires within 60 s. */
+  getAccessToken(): Promise<string | undefined>;
+  refresh(): Promise<boolean>;
+  signIn(login: string, password: string): Promise<SignInResult>;
+  /** Completes a sign-in that answered `mfa`. */
+  verifyMfa(mfaToken: string, method: string, code: string): Promise<SignInResult>;
+  /** Completes a sign-in that answered `changePassword`. */
+  changePassword(changeToken: string, newPassword: string): Promise<SignInResult>;
+  signOut(): Promise<void>;
+  readonly session: SessionInfo | undefined;
+  subscribe(listener: (session: SessionInfo | undefined) => void): () => void;
+}
+
+/** Provided by the app: the desktop keeps the refresh token in the OS keychain; the web keeps none. */
+export interface PlatformTokenStore {
+  loadRefreshToken(): Promise<string | undefined>;
+  saveRefreshToken(token: string | undefined): Promise<void>;
+}
+
+export interface AuthProviderOptions {
+  /** Called when a refresh failed and the session is gone. */
+  onUnauthorized?: () => void;
+  /** Clock in epoch milliseconds (tests). */
+  now?: () => number;
+}
+
+interface TokensBody {
+  accessToken: string;
+  accessExpiresAt: string;
+  refreshToken: string;
+  sessionId: string;
+  user?: SessionUser | null;
+}
+
+interface OutcomeBody {
+  next?: string;
+  mfaToken?: string;
+  methods?: string[];
+  changeToken?: string;
+  enrolmentToken?: string;
+}
+
+const refreshMarginMs = 60_000;
+
+/** Creates the authentication provider: tokens live in memory only; single-flight refresh (spec UIC §6). */
+export function createAuthProvider(
+  api: Pick<ApiClient, 'request'>,
+  store: PlatformTokenStore,
+  client: ClientDescriptor,
+  options: AuthProviderOptions = {},
+): AuthProvider {
+  const now = options.now ?? (() => Date.now());
+  const listeners = new Set<(session: SessionInfo | undefined) => void>();
+  let accessToken: string | undefined;
+  let refreshToken: string | undefined;
+  let session: SessionInfo | undefined;
+  let refreshing: Promise<boolean> | undefined;
+  let restored = false;
+
+  const identity = () => ({
+    clientKind: client.kind,
+    clientInstanceId: client.clientInstanceId,
+    workstationId: client.workstationId ?? null,
+  });
+  // The web keeps its refresh token in memory only; desktop and mobile persist it through the platform store.
+  const persists = client.kind !== 'web';
+
+  const publish = (next: SessionInfo | undefined) => {
+    session = next;
+    for (const listener of [...listeners]) {
+      listener(next);
+    }
+  };
+
+  const clear = async () => {
+    accessToken = undefined;
+    refreshToken = undefined;
+    if (persists) {
+      await store.saveRefreshToken(undefined);
+    }
+    publish(undefined);
+  };
+
+  const accept = async (tokens: TokensBody): Promise<SessionInfo> => {
+    accessToken = tokens.accessToken;
+    refreshToken = tokens.refreshToken;
+    if (persists) {
+      await store.saveRefreshToken(tokens.refreshToken);
+    }
+    const next: SessionInfo = {
+      sessionId: tokens.sessionId,
+      user: tokens.user ?? session?.user,
+      clientKind: client.kind,
+      accessExpiresAt: Date.parse(tokens.accessExpiresAt),
+    };
+    publish(next);
+    return next;
+  };
+
+  const outcome = async (body: OutcomeBody): Promise<SignInResult> => {
+    switch (body.next) {
+      case 'mfa':
+        return { status: 'mfa', mfaToken: body.mfaToken ?? '', methods: body.methods ?? [] };
+      case 'changePassword':
+        return { status: 'changePassword', changeToken: body.changeToken ?? '' };
+      case 'mfaEnrolment':
+        return { status: 'mfaEnrolment', enrolmentToken: body.enrolmentToken ?? '' };
+      default:
+        return { status: 'signed', session: await accept(body as unknown as TokensBody) };
+    }
+  };
+
+  const doRefresh = async (): Promise<boolean> => {
+    if (!restored) {
+      restored = true;
+      if (persists && refreshToken === undefined) {
+        refreshToken = await store.loadRefreshToken();
+      }
+    }
+    if (refreshToken === undefined) {
+      return false;
+    }
+    try {
+      await accept(
+        (await api.request('POST', '/api/v1/auth/refresh', {
+          body: { refreshToken, ...identity() },
+          anonymous: true,
+        })) as TokensBody,
+      );
+      return true;
+    } catch {
+      await clear();
+      options.onUnauthorized?.();
+      return false;
+    }
+  };
+
+  const refresh = (): Promise<boolean> => {
+    refreshing ??= doRefresh().finally(() => {
+      refreshing = undefined;
+    });
+    return refreshing;
+  };
+
+  return {
+    async getAccessToken() {
+      if (accessToken === undefined && !restored) {
+        await refresh();
+      } else if (
+        accessToken !== undefined &&
+        session !== undefined &&
+        session.accessExpiresAt - now() < refreshMarginMs
+      ) {
+        await refresh();
+      }
+      return accessToken;
+    },
+    refresh,
+    async signIn(login, password) {
+      restored = true;
+      return outcome(
+        (await api.request('POST', '/api/v1/auth/sign-in', {
+          body: { login, password, ...identity() },
+          anonymous: true,
+        })) as OutcomeBody,
+      );
+    },
+    async verifyMfa(mfaToken, method, code) {
+      return outcome(
+        (await api.request('POST', '/api/v1/auth/mfa/verify', {
+          body: { mfaToken, method, code, assertion: null, ...identity() },
+          anonymous: true,
+        })) as OutcomeBody,
+      );
+    },
+    async changePassword(changeToken, newPassword) {
+      return outcome(
+        (await api.request('POST', '/api/v1/auth/change-password', {
+          body: { changeToken, new: newPassword, current: null },
+          anonymous: true,
+        })) as OutcomeBody,
+      );
+    },
+    async signOut() {
+      try {
+        if (accessToken !== undefined) {
+          await api.request('POST', '/api/v1/auth/sign-out', {});
+        }
+      } finally {
+        await clear();
+      }
+    },
+    get session() {
+      return session;
+    },
+    subscribe(listener) {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
+}

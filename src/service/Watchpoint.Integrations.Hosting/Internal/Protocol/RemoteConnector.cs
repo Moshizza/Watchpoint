@@ -6,6 +6,7 @@ using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Hosting.Contracts;
+using Watchpoint.Integrations.Hosting.Internal.Isolated;
 using Watchpoint.Integrations.HostProtocol;
 using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Protobuf;
@@ -48,13 +49,17 @@ internal static class RequestTimeouts
 /// forwards the connector calls as host requests, and serves the host's context traffic with the node services of the
 /// context it was initialized with (sink, device map, store, secrets, health, metrics, logging).
 /// </summary>
-internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<CancellationToken, Task<NodeHostSession>> acquire, TimeProvider time, ILogger logger)
-    : IConnector, ICommandExecutor, IBatchCommandExecutor, IStateRefresh, IEventCatchUp, IDiagnostics, IDiscovery, ILookup, ITimeSync, IReportedFeatures
+internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost host, HostingOptions options, TimeProvider time, ILogger logger)
+    : IConnector, ICommandExecutor, IBatchCommandExecutor, IStateRefresh, IEventCatchUp, IDiagnostics, IDiscovery, ILookup, ITimeSync, IReportedFeatures, IHostedInstance
 {
     private IReadOnlySet<string> _features = new HashSet<string>(StringComparer.Ordinal);
     private NodeHostSession? _session;
     private IConnectorContext? _context;
     private int _disposed;
+    private int _timeouts;
+    private volatile bool _started;
+
+    public event EventHandler<HostFaultedEventArgs>? HostFaulted;
 
     public string InstanceId { get; } = Guid.CreateVersion7().ToString("D");
 
@@ -66,10 +71,17 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<Cancellat
     {
         ArgumentNullException.ThrowIfNull(context);
         _context = context;
-        var session = _session = await acquire(ct).ConfigureAwait(false);
+        var session = _session = await host.GetSessionAsync(ct).ConfigureAwait(false);
         session.Register(this);
+        host.Attach(this);
         context.Devices.Changed += OnDevicesChanged;
-        var init = new Initialize
+        var reply = await CallAsync(new Request { Initialize = InitializeRequest(context) }, ct).ConfigureAwait(false);
+        _features = reply.Initialized.Features.ToHashSet(StringComparer.Ordinal);
+        return reply.Initialized.Result.ToModel();
+    }
+
+    private Initialize InitializeRequest(IConnectorContext context) =>
+        new()
         {
             Info = context.Connection.ToProto(),
             PackageDir = spec.PackageDir,
@@ -83,17 +95,21 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<Cancellat
             ProtocolTraceUntilUs = spec.ProtocolTraceUntil is { } until ? WpValueProto.ToMicroseconds(until) : 0,
             Devices = { context.Devices.All.Select(d => d.ToProto()) },
         };
-        var reply = await CallAsync(new Request { Initialize = init }, ct).ConfigureAwait(false);
-        _features = reply.Initialized.Features.ToHashSet(StringComparer.Ordinal);
-        return reply.Initialized.Result.ToModel();
-    }
 
     public async ValueTask<ConnectionTestResult> TestAsync(CancellationToken ct) =>
         (await CallAsync(new Request { Test = new Empty() }, ct).ConfigureAwait(false)).Test.ToModel();
 
-    public async ValueTask StartAsync(CancellationToken ct) => await CallAsync(new Request { Start = new Empty() }, ct).ConfigureAwait(false);
+    public async ValueTask StartAsync(CancellationToken ct)
+    {
+        await CallAsync(new Request { Start = new Empty() }, ct).ConfigureAwait(false);
+        _started = true;
+    }
 
-    public async ValueTask StopAsync(CancellationToken ct) => await CallAsync(new Request { Stop = new Empty() }, ct).ConfigureAwait(false);
+    public async ValueTask StopAsync(CancellationToken ct)
+    {
+        _started = false;
+        await CallAsync(new Request { Stop = new Empty() }, ct).ConfigureAwait(false);
+    }
 
     public async ValueTask<InventorySnapshot> DescribeAsync(CancellationToken ct) =>
         (await CallAsync(new Request { Describe = new Empty() }, ct).ConfigureAwait(false)).Inventory.ToModel();
@@ -189,6 +205,7 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<Cancellat
             context.Devices.Changed -= OnDevicesChanged;
         }
 
+        host.Detach(this);
         if (_session is { HasEnded: false } session)
         {
             try
@@ -331,9 +348,46 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<Cancellat
         static ContextReply Bytes(byte[]? value) => new() { Value = value is null ? new OptionalBytes() : new OptionalBytes { Value = ByteString.CopyFrom(value) } };
     }
 
-    /// <summary>The link dropped: the connection is disconnected; the runtime reconnects (new instance, host restarted if needed).</summary>
+    /// <summary>The link dropped: the connection is disconnected until the host is restarted and the instance initialized again in it.</summary>
     internal void OnLinkLost() =>
-        _context?.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected, ConnectorMessage.Of("hostLinkLost", ("host", _session?.HostId ?? string.Empty)));
+        _context?.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected, ConnectorMessage.Of("hostRestarted", ("host", host.Id)));
+
+    /// <summary>The host came back after a failure: the instance is initialized (and started, if it ran) again in the new process.</summary>
+    internal void OnHostRestarted(NodeHostSession session) => _ = ReinitializeAsync(session);
+
+    /// <summary>The host is in a crash loop: the runtime shows the connection faulted until the host comes back.</summary>
+    internal void OnHostFaulted() => HostFaulted?.Invoke(this, new HostFaultedEventArgs("irt.host.crash_loop"));
+
+    private async Task ReinitializeAsync(NodeHostSession session)
+    {
+        if (Volatile.Read(ref _disposed) == 1 || _context is not { } context || ReferenceEquals(session, _session))
+        {
+            return;
+        }
+
+        _session = session;
+        session.Register(this);
+        Interlocked.Exchange(ref _timeouts, 0);
+        try
+        {
+            var reply = await CallAsync(new Request { Initialize = InitializeRequest(context) }, CancellationToken.None).ConfigureAwait(false);
+            if (reply.Initialized.Result.ToModel() is { IsSuccess: false } refused)
+            {
+                context.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected,
+                    ConnectorMessage.Of("hostRestartRefused", ("code", refused.Error.Code.Value)));
+                return;
+            }
+
+            if (_started)
+            {
+                await CallAsync(new Request { Start = new Empty() }, CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is HostLinkException or OperationCanceledException)
+        {
+            // The host failed again: the next restart tries again.
+        }
+    }
 
     private static string ErrorCodeOrDefault(string code) =>
         Kernel.Ids.ErrorCode.Parse(code).IsSuccess ? code : "iho.context.failed";
@@ -345,7 +399,24 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, Func<Cancellat
     {
         var session = _session ?? throw new InvalidOperationException("The connector is not initialized.");
         request.InstanceId = InstanceId;
-        var reply = await session.RequestAsync(request, timeout ?? RequestTimeouts.Of(request.KindCase), cancelAt, ct).ConfigureAwait(false);
+        Reply reply;
+        try
+        {
+            reply = await session.RequestAsync(request, timeout ?? RequestTimeouts.Of(request.KindCase), cancelAt, ct).ConfigureAwait(false);
+            Interlocked.Exchange(ref _timeouts, 0);
+        }
+        catch (HostLinkException ex) when (ex.Code == HostingErrors.LinkTimeout)
+        {
+            // A connector thread that hangs is not seen by the host's heartbeat (ADR-003): repeated timeouts, or a stop that
+            // does not return, kill the host.
+            if (Interlocked.Increment(ref _timeouts) >= options.HungAfterTimeouts || request.KindCase == Request.KindOneofCase.Stop)
+            {
+                host.ReportHung($"connection {spec.ConnectionId}: {request.KindCase} timed out");
+            }
+
+            throw;
+        }
+
         if (reply.BodyCase == Reply.BodyOneofCase.Fault)
         {
             ct.ThrowIfCancellationRequested();

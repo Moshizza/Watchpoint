@@ -115,7 +115,8 @@
       "server_type_unknown": "The server type {serverType} does not exist."
     },
     "host": {
-      "unavailable": "Connections cannot run in mode {hostMode} on this installation."
+      "unavailable": "Connections cannot run in mode {hostMode} on this installation.",
+      "crash_loop": "The integration host keeps crashing; the connection is faulted until it is back."
     },
     "inventory": {
       "invalid": "The inventory reported by the system is not valid.",
@@ -573,6 +574,15 @@
       "resume_expired": "The event feed cannot resume: the log starts at sequence {firstAvailable}."
     }
   },
+  "maintenance": {
+    "active": "Maintenance is active (started by {startedBy}, until {expectedEnd}): {reason}",
+    "already_active": "A maintenance period is already active over this scope.",
+    "expected_end_invalid": "The expected end must be between 5 minutes and 30 days from now.",
+    "reason_required": "A reason of at least 5 characters is required.",
+    "confirmation_required": "The impact must be confirmed before starting maintenance.",
+    "not_found": "Maintenance period {id} was not found.",
+    "already_ended": "This maintenance period has already ended."
+  },
   "cluster": {
     "no_quorum": "This node has lost contact with the rest of the cluster; changes are refused until it is back.",
     "join": {
@@ -595,7 +605,8 @@
   "iho": {
     "host": {
       "unavailable": "No integration host is available for this connection.",
-      "start_failed": "The integration host could not start."
+      "start_failed": "The integration host could not start.",
+      "crash_loop": "The integration host keeps crashing; it is stopped for a while before one more try."
     },
     "protocol": {
       "version_unsupported": "The integration host speaks no protocol version this node supports ({min} to {max})."

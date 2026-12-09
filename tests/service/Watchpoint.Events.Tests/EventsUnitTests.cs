@@ -178,6 +178,7 @@ public sealed class SystemEventTests
         _catalogue.Find("identity.accountLocked")!.Severity.ShouldBe(Severity.Warning);
         _catalogue.Find("pipeline.flooding").ShouldNotBeNull();
         _catalogue.Find("host.childProcessFailed")!.Severity.ShouldBe(Severity.Fault);
+        _catalogue.Find("integrations.hostCrashLoop")!.Severity.ShouldBe(Severity.Fault);
     }
 
     [Fact]

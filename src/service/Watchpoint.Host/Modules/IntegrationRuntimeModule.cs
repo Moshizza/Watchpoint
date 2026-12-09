@@ -40,7 +40,10 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
 
         services.AddWatchpointIntegrations(options);
         services.AddWatchpointConnections(BindConnections(context.Configuration.GetSection("Connections")));
-        services.AddWatchpointIsolatedHosts(BindHosts(context.Configuration.GetSection("Hosts")));
+        var hosts = BindHosts(context.Configuration.GetSection("Hosts"));
+        services.AddWatchpointIsolatedHosts(hosts);
+        services.AddSingleton<IHostObserver>(sp => new HostCrashLoopEvents(
+            () => sp.GetService<Watchpoint.Events.Contracts.ISystemEventPublisher>(), hosts.CrashLoopCooldown, sp.GetRequiredService<ILogger<HostCrashLoopEvents>>()));
         services.AddStartupTask<PackageScanStartupTask>();
         services.AddStartupTask<ConnectionsLoadStartupTask>();
         services.AddStartupTask<ConnectionsStartupTask>();
@@ -83,8 +86,17 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
         return options with
         {
             ReadyTimeout = Duration(section, "Isolated:ReadyTimeout") ?? options.ReadyTimeout,
+            LivenessTimeout = Duration(section, "Isolated:LivenessTimeout") ?? options.LivenessTimeout,
+            IdleStopDelay = Duration(section, "Isolated:IdleStopDelay") ?? options.IdleStopDelay,
             Endpoint = section["Isolated:Endpoint"] ?? options.Endpoint,
             HostProgram = section["Isolated:HostProgram"] ?? options.HostProgram,
+            HostProgramX86 = section["Isolated:HostProgramX86"] ?? options.HostProgramX86,
+            CgroupRoot = section["Isolated:CgroupRoot"] ?? options.CgroupRoot,
+            CrashLoopCount = section["CrashLoop:Count"] is { Length: > 0 } count
+                ? int.Parse(count, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture)
+                : options.CrashLoopCount,
+            CrashLoopWindow = Duration(section, "CrashLoop:Window") ?? options.CrashLoopWindow,
+            CrashLoopCooldown = Duration(section, "CrashLoop:Cooldown") ?? options.CrashLoopCooldown,
         };
     }
 
