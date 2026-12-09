@@ -467,7 +467,43 @@
     "timeDisplay": "Time display",
     "timeUser": "My time zone",
     "timeSite": "Site time zone",
-    "about": "{{product}} version {{version}}",
+    "about": "{product} version {version}",
     "signOut": "Sign out"
+  },
+  "navigator": {
+    "tabs": "Navigator views",
+    "locations": "Locations",
+    "servers": "Servers",
+    "favourites": "Favourites",
+    "connection": "Connection",
+    "noFavourites": "No favourites yet"
+  },
+  "deviceList": {
+    "title": "Devices",
+    "favourite": "Favourite",
+    "addFavourite": "Add {name} to favourites",
+    "removeFavourite": "Remove {name} from favourites",
+    "state": "State",
+    "name": "Name",
+    "type": "Type",
+    "location": "Location",
+    "server": "Server",
+    "primaryValue": "Value",
+    "lastChange": "Last change",
+    "filters": {
+      "text": "Text",
+      "category": "Category",
+      "type": "Type",
+      "tag": "Tag",
+      "state": "State",
+      "states": {
+        "alarm": "Alarm",
+        "fault": "Fault",
+        "warning": "Warning",
+        "offline": "Offline"
+      },
+      "maintenance": "In maintenance",
+      "disabled": "Disabled"
+    }
   }
 }

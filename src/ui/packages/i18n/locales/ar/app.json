@@ -467,7 +467,43 @@
     "timeDisplay": "عرض الوقت",
     "timeUser": "منطقتي الزمنية",
     "timeSite": "المنطقة الزمنية للموقع",
-    "about": "{{product}} الإصدار {{version}}",
+    "about": "{product} الإصدار {version}",
     "signOut": "تسجيل الخروج"
+  },
+  "navigator": {
+    "tabs": "عروض المستعرض",
+    "locations": "المواقع",
+    "servers": "الخوادم",
+    "favourites": "المفضلة",
+    "connection": "اتصال",
+    "noFavourites": "لا توجد مفضلات بعد"
+  },
+  "deviceList": {
+    "title": "الأجهزة",
+    "favourite": "مفضل",
+    "addFavourite": "إضافة {name} إلى المفضلة",
+    "removeFavourite": "إزالة {name} من المفضلة",
+    "state": "الحالة",
+    "name": "الاسم",
+    "type": "النوع",
+    "location": "الموقع",
+    "server": "الخادم",
+    "primaryValue": "القيمة",
+    "lastChange": "آخر تغيير",
+    "filters": {
+      "text": "نص",
+      "category": "الفئة",
+      "type": "النوع",
+      "tag": "وسم",
+      "state": "الحالة",
+      "states": {
+        "alarm": "إنذار",
+        "fault": "عطل",
+        "warning": "تحذير",
+        "offline": "غير متصل"
+      },
+      "maintenance": "قيد الصيانة",
+      "disabled": "معطل"
+    }
   }
 }

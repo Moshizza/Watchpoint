@@ -12,8 +12,8 @@ export function createTabRoutes(extensions: readonly OperationExtension[] = []):
   return [
     { index: true, element: <TabRedirect to="/explore" /> },
     { path: 'explore', element: <ExplorerPage /> },
-    { path: 'explore/locations/:id', element: <ExplorerPage /> },
-    { path: 'explore/servers/:id', element: <ExplorerPage /> },
+    { path: 'explore/locations/:id', element: <ExplorerPage scope="location" /> },
+    { path: 'explore/servers/:id', element: <ExplorerPage scope="server" /> },
     { path: 'devices/:id', element: <DevicePage /> },
     ...extensions.flatMap((extension) => extension.routes ?? []),
     { path: '*', element: <NotFoundPage /> },

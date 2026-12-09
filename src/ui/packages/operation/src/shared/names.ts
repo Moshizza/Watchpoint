@@ -1,3 +1,4 @@
+import { useT } from '@watchpoint/i18n';
 import { displayName, type LocalizedName } from '@watchpoint/model';
 
 /** The device fields the operation UI reads from the REST list and detail responses. */
@@ -33,4 +34,14 @@ export function deviceTitle(
     },
     culture,
   );
+}
+
+/** Translates a device type id through the `types` bundle (`types.<id>.name`), else shows the id. */
+export function useTypeName(): (typeId: string) => string {
+  const t = useT('types');
+  return (typeId) => {
+    const key = `types.${typeId}.name`;
+    const text = t(key);
+    return text === key || text.startsWith('⟦') ? typeId : text;
+  };
 }

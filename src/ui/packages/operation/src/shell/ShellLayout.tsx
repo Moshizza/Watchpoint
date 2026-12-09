@@ -7,6 +7,8 @@ import { useOperation } from '../app/context.tsx';
 import { SessionGuard } from '../auth/SessionGuard.tsx';
 import { usePreferences } from '../shared/preferences.ts';
 import { useSiteInfo } from '../shared/queries.ts';
+import { FavouritesProvider } from '../explorer/favourites.tsx';
+import { Navigator } from '../explorer/Navigator.tsx';
 import { GlobalSearch } from './GlobalSearch.tsx';
 import { TabBar } from './TabBar.tsx';
 import { TabView, TabsProvider } from './tabs.tsx';
@@ -48,7 +50,7 @@ function Frame() {
   return (
     <AppShell
       header={<Header />}
-      navigator={<nav aria-label={t('shell.navigator')} className="p-2" />}
+      navigator={<Navigator />}
       contextPanel={<div aria-label={t('shell.context')} className="p-2" />}
       {...(bottom === undefined ? {} : { bottomPanel: bottom })}
     >
@@ -73,9 +75,11 @@ export function ShellLayout() {
   );
   return (
     <SessionGuard>
-      <TabsProvider initialPath={start} onPath={onPath}>
-        <Frame />
-      </TabsProvider>
+      <FavouritesProvider>
+        <TabsProvider initialPath={start} onPath={onPath}>
+          <Frame />
+        </TabsProvider>
+      </FavouritesProvider>
     </SessionGuard>
   );
 }

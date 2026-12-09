@@ -467,7 +467,43 @@
     "timeDisplay": "Affichage de l'heure",
     "timeUser": "Mon fuseau horaire",
     "timeSite": "Fuseau horaire du site",
-    "about": "{{product}} version {{version}}",
+    "about": "{product} version {version}",
     "signOut": "Se déconnecter"
+  },
+  "navigator": {
+    "tabs": "Vues du navigateur",
+    "locations": "Lieux",
+    "servers": "Serveurs",
+    "favourites": "Favoris",
+    "connection": "Connexion",
+    "noFavourites": "Aucun favori"
+  },
+  "deviceList": {
+    "title": "Équipements",
+    "favourite": "Favori",
+    "addFavourite": "Ajouter {name} aux favoris",
+    "removeFavourite": "Retirer {name} des favoris",
+    "state": "État",
+    "name": "Nom",
+    "type": "Type",
+    "location": "Lieu",
+    "server": "Serveur",
+    "primaryValue": "Valeur",
+    "lastChange": "Dernier changement",
+    "filters": {
+      "text": "Texte",
+      "category": "Catégorie",
+      "type": "Type",
+      "tag": "Étiquette",
+      "state": "État",
+      "states": {
+        "alarm": "Alarme",
+        "fault": "Défaut",
+        "warning": "Avertissement",
+        "offline": "Hors ligne"
+      },
+      "maintenance": "En maintenance",
+      "disabled": "Désactivé"
+    }
   }
 }
