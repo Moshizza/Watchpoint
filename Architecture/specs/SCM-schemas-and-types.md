@@ -290,7 +290,7 @@ Secrets are **never** in parameter schemas; they are declared separately (§5.3)
 | `connectors[].class` | `"<AssemblyName>::<FullTypeName>"`; assembly must be listed in `files` under `lib/` |
 | `features` | Subset of: `discovery`, `liveObservation`, `stateRefresh`, `commandExecution`, `eventCatchUp`, `videoProvider`, `timeSync`, `lookup`, `configurationPush`, `diagnostics` |
 | `settingsSchema` | Path (relative) to a parameter schema file, or inline schema |
-| `secretsSchema.fields` | `[{ "id": "password", "kind": "password" | "apiKey" | "certificate" | "privateKey" | "token", "required": true }]` |
+| `secretsSchema.fields` | `[{ "id": "password", "kind": "password" | "apiKey" | "certificate" | "privateKey" | "token", "required": true, "pattern": false }]`; `pattern: true` (T4.07, C-SNMP) declares a family of fields `<id>:<suffix>` (suffix `[A-Za-z0-9._-]{1,64}`), e.g. `community:default`; a pattern field is never required as such |
 | `files` | Every file of the package except `manifest.json` and `signature.sig`, with SHA-256; the validator checks completeness when given a package folder |
 
 Signature format and verification are specified in IRT §5.

@@ -32,6 +32,9 @@ namespace Watchpoint.Integration.Snmp;
 public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, ICommandExecutor, IDiagnostics
 {
     internal const string InventoryHashKey = "inventory.hash";
+    /// <summary>Longest deadline given a timer; later deadlines are left to the caller's token.</summary>
+    private static readonly TimeSpan _maxDeadlineTimer = TimeSpan.FromDays(1);
+
     internal const string TypeVersion = "1.0.0";
     internal const string ProfileUnknownCode = "snmp.settings.profile_unknown";
     internal const string UnreachableReason = "agentUnreachable";
@@ -325,11 +328,12 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     }
 
     /// <summary>Gathers inventory changes for <see cref="InventoryDebounce"/>, then reports the complete inventory once and persists it.</summary>
-    private void InventoryChanged(CancellationToken ct)
+    /// <remarks>The wait follows the connection's run (not the caller's token, which may be <c>None</c> for a refresh), so stopping flushes it.</remarks>
+    private void InventoryChanged()
     {
         if (Interlocked.Exchange(ref _inventoryPending, 1) == 0)
         {
-            Track(FlushInventoryAsync(ct));
+            Track(FlushInventoryAsync(_runCts?.Token ?? Context.Stopping));
         }
     }
 
@@ -599,7 +603,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
 
         if (changed)
         {
-            InventoryChanged(ct);
+            InventoryChanged();
         }
     }
 
@@ -855,7 +859,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         var key = command.Target.Key;
         if (!_agents.TryGetValue(key.ServerNativeId, out var runtime))
         {
-            return ConnectorCommandResult.Failed(FailureCategory.InvalidState, ConnectorMessage.Of(SnmpMessages.DeviceUnknown, ("device", key.NativeId)));
+            return ConnectorCommandResult.NotSupported();   // not one of this connection's agents
         }
 
         (TableMapping Table, string Index)? row;
@@ -879,16 +883,30 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return ConnectorCommandResult.Failed(FailureCategory.InternalError, ConnectorMessage.Of(SnmpMessages.SetFailed, ("status", "template"), ("index", 0)));
         }
 
+        // The command deadline (INT §7) bounds the SET and its read-back, on the connector's clock.
+        var remaining = command.Deadline - Context.Time.GetUtcNow();
+        if (remaining <= TimeSpan.Zero)
+        {
+            return ConnectorCommandResult.Failed(FailureCategory.Timeout, ConnectorMessage.Of(SnmpMessages.CommandTimeout, ("agent", runtime.Agent.Id)));
+        }
+
+        using var deadline = remaining < _maxDeadlineTimer ? new CancellationTokenSource(remaining, Context.Time) : new CancellationTokenSource();
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, deadline.Token);
         try
         {
-            var response = await Context.Gate.RunAsync(command.Priority, c => _client.SendAsync(session, SnmpRequest.Set(varbinds), c), ct).ConfigureAwait(false);
+            var response = await Context.Gate.RunAsync(command.Priority, c => _client.SendAsync(session, SnmpRequest.Set(varbinds), c), linked.Token)
+                .ConfigureAwait(false);
             var result = SetMapper.Map(response);
             if (result.Outcome == CommandOutcome.Succeeded)
             {
-                await ReadBackAsync(runtime, session, found.Table, found.Index, key, varbinds, command, ct).ConfigureAwait(false);
+                await ReadBackAsync(runtime, session, found.Table, found.Index, key, varbinds, command, linked.Token).ConfigureAwait(false);
             }
 
             return result;
+        }
+        catch (OperationCanceledException) when (deadline.IsCancellationRequested && !ct.IsCancellationRequested)
+        {
+            return ConnectorCommandResult.Failed(FailureCategory.Timeout, ConnectorMessage.Of(SnmpMessages.CommandTimeout, ("agent", runtime.Agent.Id)));
         }
         catch (SnmpRequestException ex)
         {

@@ -117,10 +117,10 @@
               "secretMissing": "The secret {secret} is not set."
             },
             "command": {
-              "deviceUnknown": "Device {device} is not known to this connection.",
               "notWritable": "The agent refused the change ({status}): the object is not writable with these credentials.",
               "wrongValue": "The agent rejected the value ({status}).",
-              "setFailed": "The agent could not apply the change ({status}, object {index})."
+              "setFailed": "The agent could not apply the change ({status}, object {index}).",
+              "timeout": "Agent {agent} did not confirm the change before the command deadline."
             },
             "diagnostics": {
               "get": "Agent {agentId} ({status}):\n{values}",

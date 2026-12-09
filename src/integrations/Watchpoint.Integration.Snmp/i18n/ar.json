@@ -117,10 +117,10 @@
               "secretMissing": "السر {secret} غير مُعيّن."
             },
             "command": {
-              "deviceUnknown": "الجهاز {device} غير معروف لهذا الاتصال.",
               "notWritable": "رفض الوكيل التعديل ({status}): الكائن غير قابل للكتابة ببيانات الاعتماد هذه.",
               "wrongValue": "رفض الوكيل القيمة ({status}).",
-              "setFailed": "تعذّر على الوكيل تطبيق التعديل ({status}، الكائن {index})."
+              "setFailed": "تعذّر على الوكيل تطبيق التعديل ({status}، الكائن {index}).",
+              "timeout": "لم يؤكد الوكيل {agent} التعديل قبل الموعد النهائي للأمر."
             },
             "diagnostics": {
               "get": "الوكيل {agentId} ({status}):\n{values}",

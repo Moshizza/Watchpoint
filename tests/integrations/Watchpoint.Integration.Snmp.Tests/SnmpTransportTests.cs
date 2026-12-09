@@ -153,7 +153,7 @@ public sealed class SnmpTransportTests
     public async Task SNMP_U_012_V3_responses_with_a_wrong_digest_are_dropped()
     {
         // The agent knows the user with another authentication key: it decrypts the request and signs its response with its key.
-        await using var agent = new TestAgent();
+        await using var agent = new TestAgent { IgnoreDigest = true };
         agent.Set(SysDescr, SnmpValue.String("forged"));
         agent.AddUser("monitor", AgentSessions.Privacy(AuthProtocol.Sha256, "anotherkey99", PrivProtocol.Aes128, PrivKey));
         await using var client = new UdpSnmpClient(TimeProvider.System);

@@ -117,10 +117,10 @@
               "secretMissing": "Le secret {secret} n'est pas renseigné."
             },
             "command": {
-              "deviceUnknown": "L'équipement {device} est inconnu de cette connexion.",
               "notWritable": "L'agent a refusé la modification ({status}) : l'objet n'est pas modifiable avec ces identifiants.",
               "wrongValue": "L'agent a rejeté la valeur ({status}).",
-              "setFailed": "L'agent n'a pas pu appliquer la modification ({status}, objet {index})."
+              "setFailed": "L'agent n'a pas pu appliquer la modification ({status}, objet {index}).",
+              "timeout": "L'agent {agent} n'a pas confirmé la modification avant l'échéance de la commande."
             },
             "diagnostics": {
               "get": "Agent {agentId} ({status}) :\n{values}",

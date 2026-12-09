@@ -50,6 +50,12 @@ internal sealed class TestAgent : IAsyncDisposable
     /// <summary>Gets or sets an error status returned for a SET of an OID (0 accepts).</summary>
     public Func<string, SnmpValue, int>? OnSet { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether requests with a wrong digest are answered anyway (a forger, for client checks).</summary>
+    public bool IgnoreDigest { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether the next SET is ignored (a slow or lost answer).</summary>
+    public bool DropNextSet { get; set; }
+
     public int Requests => Volatile.Read(ref _requests);
 
     public List<(SnmpType Kind, IReadOnlyList<string> Oids)> Log { get; } = [];
@@ -163,6 +169,12 @@ internal sealed class TestAgent : IAsyncDisposable
         var request = MessageFactory.ParseMessages(bytes, _users)[0];
         var pdu = request.Pdu();
         var oids = pdu.Variables.Select(v => SnmpCodec.Oid(v.Id)).ToList();
+        if (DropNextSet && request.TypeCode() == SnmpType.SetRequestPdu)
+        {
+            DropNextSet = false;
+            return null;
+        }
+
         lock (_lock)
         {
             Log.Add((request.TypeCode(), oids));
@@ -195,6 +207,12 @@ internal sealed class TestAgent : IAsyncDisposable
         if (ForcedReport is { } forced)
         {
             return Report(request, UsmStats + forced, DefaultPrivacyProvider.DefaultPair, OctetString.Empty);
+        }
+
+        if (request.Parameters!.IsInvalid && !IgnoreDigest)
+        {
+            // RFC 3414 §3.2 step 6: a wrong digest is answered with usmStatsWrongDigests.
+            return Report(request, UsmStats + "5.0", DefaultPrivacyProvider.DefaultPair, OctetString.Empty);
         }
 
         if (Math.Abs(request.Parameters!.EngineTime!.ToInt32() - EngineTime) > 150 || request.Parameters!.EngineBoots!.ToInt32() != EngineBoots)

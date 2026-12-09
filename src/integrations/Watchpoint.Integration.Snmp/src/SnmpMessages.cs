@@ -7,10 +7,10 @@ internal static class SnmpMessages
     public const string AgentUnreachable = "messages.agent.unreachable";
     public const string AuthenticationFailed = "messages.agent.authenticationFailed";
     public const string SecretMissing = "messages.agent.secretMissing";
-    public const string DeviceUnknown = "messages.command.deviceUnknown";
     public const string NotWritable = "messages.command.notWritable";
     public const string WrongValue = "messages.command.wrongValue";
     public const string SetFailed = "messages.command.setFailed";
+    public const string CommandTimeout = "messages.command.timeout";
     public const string DiagnosticOnline = "diagnostics.agentsOnline";
     public const string DiagnosticUnreachable = "diagnostics.agentsUnreachable";
     public const string DiagnosticConfigError = "diagnostics.agentsConfigError";
@@ -29,7 +29,7 @@ internal static class SnmpMessages
     /// <summary>Every key above, for the translation coverage test.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        TestSummary, AgentUnreachable, AuthenticationFailed, SecretMissing, DeviceUnknown, NotWritable, WrongValue, SetFailed,
+        TestSummary, AgentUnreachable, AuthenticationFailed, SecretMissing, NotWritable, WrongValue, SetFailed, CommandTimeout,
         DiagnosticOnline, DiagnosticUnreachable, DiagnosticConfigError, DiagnosticSkipped, DiagnosticTrapPort, DiagnosticTraps,
         DiagnosticUnknownSources, GetResult, WalkResult, SetResult, ImportMibResult, LookupResult, TrapsResult, StatsResult,
     ];
