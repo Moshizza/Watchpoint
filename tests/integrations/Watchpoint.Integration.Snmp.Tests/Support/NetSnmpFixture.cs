@@ -56,7 +56,7 @@ public sealed class NetSnmpFixture : IAsyncLifetime
             .WithExtraHost("host.docker.internal", "host-gateway")
             .WithBindMount(config, "/etc/snmp/snmpd.conf", AccessMode.ReadOnly)
             .WithEntrypoint("sh", "-c")
-            .WithCommand("apk add --no-cache net-snmp net-snmp-tools >/dev/null && exec snmpd -f -Lo -C -c /etc/snmp/snmpd.conf udp:161")
+            .WithCommand("apk add --no-cache net-snmp net-snmp-tools >/dev/null && exec snmpd -f -Lo -C -c /etc/snmp/snmpd.conf")
             .WithWaitStrategy(Wait.ForUnixContainer().UntilMessageIsLogged("NET-SNMP version"))
             .Build();
         await _container.StartAsync();
