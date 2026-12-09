@@ -11,6 +11,7 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 [JsonSerializable(typeof(AlarmTransitionBody))]
 [JsonSerializable(typeof(Alarm))]
 [JsonSerializable(typeof(AlarmOwner))]
+[JsonSerializable(typeof(List<Watchpoint.Alarms.Internal.Service.PriorityBand>))]
 [JsonSerializable(typeof(AlarmRule))]
 [JsonSerializable(typeof(RuleTrigger.OnEvent), TypeInfoPropertyName = "RuleTriggerOnEvent")]
 [JsonSerializable(typeof(EndMode.OnEvent), TypeInfoPropertyName = "EndModeOnEvent")]
