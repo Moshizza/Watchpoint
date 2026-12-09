@@ -398,107 +398,144 @@
       }
     }
   },
-  "expressions": {
-    "kinds": {
-      "unknown": "قيمة",
-      "null": "لا شيء",
-      "bool": "صواب/خطأ",
-      "int": "عدد صحيح",
-      "decimal": "عدد",
-      "string": "نص",
-      "timestamp": "تاريخ ووقت",
-      "duration": "مدة",
-      "list": "قائمة",
-      "object": "كائن"
+  "commands": {
+    "title": "الأوامر",
+    "none": "لا توجد أوامر متاحة",
+    "send": "إرسال",
+    "parameters": "المعاملات",
+    "reason": "السبب",
+    "reasonOptional": "السبب (اختياري)",
+    "reasonRequired": "السبب مطلوب.",
+    "confirmTitle": "{command} — {device}",
+    "confirmFallback": "تنفيذ «{command}» على {device}؟",
+    "critical": "أمر حرج: يُسجَّل مع السبب الذي تذكره.",
+    "stepUp": {
+      "title": "أكّد هويتك",
+      "description": "يتطلب هذا الأمر إعادة تسجيل الدخول.",
+      "password": "كلمة المرور",
+      "totp": "رمز المصادقة",
+      "usePassword": "استخدام كلمة المرور",
+      "useTotp": "استخدام رمز المصادقة",
+      "verify": "تحقق"
     },
-    "roots": {
-      "device": "الجهاز الذي تنطبق عليه القاعدة",
-      "now": "التاريخ والوقت الحاليان",
-      "event": "الحدث الذي أطلق القاعدة",
-      "refs": "أجهزة أخرى حسب اسم المرجع"
+    "status": {
+      "sending": "جارٍ الإرسال…",
+      "waitingApproval": "بانتظار الموافقة",
+      "queued": "في قائمة الانتظار",
+      "sent": "أُرسل",
+      "succeeded": "نجح",
+      "verified": "تم التحقق",
+      "failed": "فشل",
+      "timedOut": "انتهت المهلة",
+      "rejected": "مرفوض",
+      "unverified": "لم يتم التحقق",
+      "expired": "منتهي الصلاحية",
+      "cancelled": "أُلغي",
+      "withReason": "{status}: {reason}"
     },
-    "deviceMembers": {
-      "health": "الحالة الصحية",
-      "overall": "الحالة العامة",
-      "attributes": "السمات",
-      "tags": "الوسوم",
-      "location": "الموقع",
-      "type": "النوع",
-      "name": "الاسم",
-      "maintenance": "قيد الصيانة",
-      "enabled": "مفعّل",
-      "connectivity": "الاتصال",
-      "faults": "الأعطال"
+    "approval": {
+      "hint": "يجب أن يوافق مشغّل آخر مخوَّل على هذا الأمر قبل {time}.",
+      "cancel": "إلغاء الأمر"
     },
-    "eventMembers": {
-      "kind": "نوع الحدث",
+    "failure": {
+      "unknown": "فشل ({category})"
+    },
+    "bulk": {
+      "title": "{count, plural, one {أمر على جهاز واحد} other {أمر على # أجهزة}}",
+      "none": "لا يوجد أمر متاح على جميع الأجهزة المحددة.",
+      "progress": "اكتمل {done} من {total}",
+      "retryFailed": "إعادة محاولة الفاشلة",
+      "device": "الجهاز",
+      "result": "النتيجة"
+    },
+    "journal": {
+      "title": "سجل الأوامر",
+      "mine": "أوامري",
+      "all": "كل الأوامر",
+      "filterText": "بحث في الأوامر",
+      "filterState": "الحالة",
+      "anyState": "أي حالة",
+      "empty": "لا توجد أوامر",
+      "columns": {
+        "time": "الوقت",
+        "device": "الجهاز",
+        "command": "الأمر",
+        "arguments": "الوسائط",
+        "issuer": "المُصدِر",
+        "status": "الحالة",
+        "reason": "السبب",
+        "duration": "المدة"
+      }
+    }
+  },
+  "eventJournal": {
+    "title": "سجل الأحداث",
+    "tab": "الأحداث",
+    "live": "مباشر",
+    "history": "السجل",
+    "pause": "إيقاف مؤقت",
+    "resume": "استئناف",
+    "newEvents": "{count, plural, one {حدث جديد واحد} other {# أحداث جديدة}}",
+    "from": "من",
+    "to": "إلى",
+    "apply": "تطبيق",
+    "loadMore": "تحميل المزيد",
+    "empty": "لا توجد أحداث",
+    "receivedAt": "استُلم في {time}",
+    "system": "النظام",
+    "maskedPerson": "حامل البطاقة رقم {ref}",
+    "masked": "البيانات الشخصية مخفية",
+    "columns": {
+      "time": "الوقت",
       "severity": "الخطورة",
-      "sourceTime": "وقت الحدث",
-      "payload": "بيانات الحدث"
+      "device": "الجهاز",
+      "title": "الحدث",
+      "location": "الموقع",
+      "details": "التفاصيل"
     },
-    "functions": {
-      "size": "عدد الأحرف أو العناصر",
-      "has": "ما إذا كانت القيمة معروفة",
-      "int": "يحوّل إلى عدد صحيح",
-      "decimal": "يحوّل إلى عدد",
-      "string": "يحوّل إلى نص",
-      "duration": "مدة، مثلاً \"PT5M\" لخمس دقائق",
-      "timestamp": "تاريخ ووقت، مثلاً \"2026-01-01T08:00:00Z\"",
-      "ago": "اللحظة التي تسبق الآن بهذه المدة",
-      "inSchedule": "ما إذا كان التقويم نشطاً الآن",
-      "abs": "القيمة دون إشارتها",
-      "min": "الأصغر بين عددين",
-      "max": "الأكبر بين عددين",
-      "round": "يقرّب عدداً",
-      "contains": "ما إذا كان النص يحتوي على نص آخر",
-      "startsWith": "ما إذا كان النص يبدأ بنص آخر",
-      "endsWith": "ما إذا كان النص ينتهي بنص آخر",
-      "lower": "النص بأحرف صغيرة",
-      "upper": "النص بأحرف كبيرة",
-      "matches": "ما إذا كان النص يطابق تعبيراً نمطياً",
-      "hour": "ساعة اليوم (0 إلى 23)",
-      "minute": "دقيقة الساعة (0 إلى 59)",
-      "dayOfWeek": "يوم الأسبوع (1 = الاثنين، 7 = الأحد)",
-      "quality": "جودة قيمة الخاصية",
-      "changedAgo": "الوقت منذ آخر تغيير للخاصية",
-      "isA": "ما إذا كان الجهاز من نوع معيّن"
+    "filters": {
+      "text": "بحث",
+      "category": "الفئة",
+      "kind": "نوع الحدث",
+      "minSeverity": "الحد الأدنى للخطورة",
+      "location": "الموقع",
+      "server": "الخادم",
+      "device": "الجهاز",
+      "tag": "الوسم",
+      "person": "مرجع الشخص",
+      "operator": "المشغّل",
+      "any": "الكل"
     },
-    "keywords": {
-      "true": "نعم",
-      "false": "لا",
-      "null": "قيمة غير معروفة"
+    "category": {
+      "device": "جهاز",
+      "health": "السلامة",
+      "system": "النظام",
+      "operator": "المشغّل"
     },
-    "describe": {
-      "and": "{left} و{right}",
-      "or": "{left} أو {right}",
-      "not": "ليس ({operand})",
-      "eq": "{left} هو {right}",
-      "ne": "{left} ليس {right}",
-      "lt": "{left} أقل من {right}",
-      "le": "{left} على الأكثر {right}",
-      "gt": "{left} أكبر من {right}",
-      "ge": "{left} على الأقل {right}",
-      "in": "{left} أحد {items}",
-      "listSeparator": "، ",
-      "conditional": "إذا {condition} فإن {whenTrue}، وإلا {whenFalse}",
-      "has": "{value} معروف",
-      "inSchedule": "التقويم {key} نشط",
-      "ago": "منذ {duration}",
-      "now": "الآن",
-      "ofRef": "{property} لـ {ref}",
-      "true": "نعم",
-      "false": "لا",
-      "null": "غير معروف",
-      "hourOf": "ساعة {value}",
-      "minuteOf": "دقيقة {value}",
-      "dayOfWeekOf": "يوم الأسبوع لـ {value}",
-      "quality": "جودة {property}",
-      "changedAgo": "الوقت منذ تغيّر {property}",
-      "isA": "الجهاز من نوع {type}",
-      "days": "{count, plural, zero {# يوم} one {يوم واحد} two {يومان} few {# أيام} many {# يوماً} other {# يوم}}",
-      "hours": "{count, plural, zero {# ساعة} one {ساعة واحدة} two {ساعتان} few {# ساعات} many {# ساعة} other {# ساعة}}",
-      "minutes": "{count, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}}",
-      "seconds": "{count, plural, zero {# ثانية} one {ثانية واحدة} two {ثانيتان} few {# ثوانٍ} many {# ثانية} other {# ثانية}}"
+    "severity": {
+      "unknown": "غير معروف",
+      "normal": "عادي",
+      "normalActive": "نشط",
+      "warning": "تحذير",
+      "offline": "غير متصل",
+      "fault": "عطل",
+      "alarm": "إنذار"
+    },
+    "export": {
+      "title": "تصدير",
+      "csv": "CSV",
+      "xlsx": "Excel (XLSX)",
+      "running": "جارٍ تجهيز التصدير… {progress}%",
+      "ready": "تنزيل ملف التصدير",
+      "failed": "فشل التصدير"
+    },
+    "note": {
+      "add": "إضافة ملاحظة",
+      "text": "الملاحظة",
+      "device": "الجهاز (اختياري)",
+      "location": "الموقع (اختياري)",
+      "save": "حفظ الملاحظة",
+      "saved": "تمت إضافة الملاحظة"
     }
   },
   "signIn": {
@@ -666,5 +703,108 @@
     "device": "جهاز",
     "location": "موقع",
     "server": "خادم"
+  },
+  "expressions": {
+    "kinds": {
+      "unknown": "قيمة",
+      "null": "لا شيء",
+      "bool": "صواب/خطأ",
+      "int": "عدد صحيح",
+      "decimal": "عدد",
+      "string": "نص",
+      "timestamp": "تاريخ ووقت",
+      "duration": "مدة",
+      "list": "قائمة",
+      "object": "كائن"
+    },
+    "roots": {
+      "device": "الجهاز الذي تنطبق عليه القاعدة",
+      "now": "التاريخ والوقت الحاليان",
+      "event": "الحدث الذي أطلق القاعدة",
+      "refs": "أجهزة أخرى حسب اسم المرجع"
+    },
+    "deviceMembers": {
+      "health": "الحالة الصحية",
+      "overall": "الحالة العامة",
+      "attributes": "السمات",
+      "tags": "الوسوم",
+      "location": "الموقع",
+      "type": "النوع",
+      "name": "الاسم",
+      "maintenance": "قيد الصيانة",
+      "enabled": "مفعّل",
+      "connectivity": "الاتصال",
+      "faults": "الأعطال"
+    },
+    "eventMembers": {
+      "kind": "نوع الحدث",
+      "severity": "الخطورة",
+      "sourceTime": "وقت الحدث",
+      "payload": "بيانات الحدث"
+    },
+    "functions": {
+      "size": "عدد الأحرف أو العناصر",
+      "has": "ما إذا كانت القيمة معروفة",
+      "int": "يحوّل إلى عدد صحيح",
+      "decimal": "يحوّل إلى عدد",
+      "string": "يحوّل إلى نص",
+      "duration": "مدة، مثلاً \"PT5M\" لخمس دقائق",
+      "timestamp": "تاريخ ووقت، مثلاً \"2026-01-01T08:00:00Z\"",
+      "ago": "اللحظة التي تسبق الآن بهذه المدة",
+      "inSchedule": "ما إذا كان التقويم نشطاً الآن",
+      "abs": "القيمة دون إشارتها",
+      "min": "الأصغر بين عددين",
+      "max": "الأكبر بين عددين",
+      "round": "يقرّب عدداً",
+      "contains": "ما إذا كان النص يحتوي على نص آخر",
+      "startsWith": "ما إذا كان النص يبدأ بنص آخر",
+      "endsWith": "ما إذا كان النص ينتهي بنص آخر",
+      "lower": "النص بأحرف صغيرة",
+      "upper": "النص بأحرف كبيرة",
+      "matches": "ما إذا كان النص يطابق تعبيراً نمطياً",
+      "hour": "ساعة اليوم (0 إلى 23)",
+      "minute": "دقيقة الساعة (0 إلى 59)",
+      "dayOfWeek": "يوم الأسبوع (1 = الاثنين، 7 = الأحد)",
+      "quality": "جودة قيمة الخاصية",
+      "changedAgo": "الوقت منذ آخر تغيير للخاصية",
+      "isA": "ما إذا كان الجهاز من نوع معيّن"
+    },
+    "keywords": {
+      "true": "نعم",
+      "false": "لا",
+      "null": "قيمة غير معروفة"
+    },
+    "describe": {
+      "and": "{left} و{right}",
+      "or": "{left} أو {right}",
+      "not": "ليس ({operand})",
+      "eq": "{left} هو {right}",
+      "ne": "{left} ليس {right}",
+      "lt": "{left} أقل من {right}",
+      "le": "{left} على الأكثر {right}",
+      "gt": "{left} أكبر من {right}",
+      "ge": "{left} على الأقل {right}",
+      "in": "{left} أحد {items}",
+      "listSeparator": "، ",
+      "conditional": "إذا {condition} فإن {whenTrue}، وإلا {whenFalse}",
+      "has": "{value} معروف",
+      "inSchedule": "التقويم {key} نشط",
+      "ago": "منذ {duration}",
+      "now": "الآن",
+      "ofRef": "{property} لـ {ref}",
+      "true": "نعم",
+      "false": "لا",
+      "null": "غير معروف",
+      "hourOf": "ساعة {value}",
+      "minuteOf": "دقيقة {value}",
+      "dayOfWeekOf": "يوم الأسبوع لـ {value}",
+      "quality": "جودة {property}",
+      "changedAgo": "الوقت منذ تغيّر {property}",
+      "isA": "الجهاز من نوع {type}",
+      "days": "{count, plural, zero {# يوم} one {يوم واحد} two {يومان} few {# أيام} many {# يوماً} other {# يوم}}",
+      "hours": "{count, plural, zero {# ساعة} one {ساعة واحدة} two {ساعتان} few {# ساعات} many {# ساعة} other {# ساعة}}",
+      "minutes": "{count, plural, zero {# دقيقة} one {دقيقة واحدة} two {دقيقتان} few {# دقائق} many {# دقيقة} other {# دقيقة}}",
+      "seconds": "{count, plural, zero {# ثانية} one {ثانية واحدة} two {ثانيتان} few {# ثوانٍ} many {# ثانية} other {# ثانية}}"
+    }
   }
 }
