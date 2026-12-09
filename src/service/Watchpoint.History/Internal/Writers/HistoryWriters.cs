@@ -76,6 +76,12 @@ internal sealed class HistoryWriters(
                     var (rows, timeline) = alarms.Fold(records, (r, why) => Skipped("his-alarms", r, why));
                     return store.WriteAlarmsAsync(rows, timeline, ct);
                 }),
+            new("his-alarms-sys", LogStream.Sys, [HistoryRecordKinds.AlarmFilter], "alarms",
+                (records, ct) =>
+                {
+                    var (rows, timeline) = alarms.Fold(records, (r, why) => Skipped("his-alarms-sys", r, why));
+                    return store.WriteAlarmsAsync(rows, timeline, ct);
+                }),
             new("his-commands", LogStream.Log, [HistoryRecordKinds.CommandFilter], "commands",
                 async (records, ct) => await store.WriteCommandsAsync(
                     await commands.FoldAsync(records, store.GetCommandTimesAsync, (r, why) => Skipped("his-commands", r, why), ct).ConfigureAwait(false), ct).ConfigureAwait(false))

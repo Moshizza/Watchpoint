@@ -170,10 +170,11 @@ Five durable consumers (PIP `ILogConsumerFactory`), each with its own name and k
 | `his-events` | WP_LOG: `event`, `sysevent`, `operator.note` | events | binary COPY into a temp table, `INSERT … SELECT … ON CONFLICT (id, time) DO NOTHING` |
 | `his-events-sys` | WP_SYS: `sysevent`, `operator.note` (`seq` stored as 0) | events | same |
 | `his-alarms` | WP_LOG: `alarm.*` | alarms (upsert) + alarm_timeline (insert) | Per batch: fold records per alarm id into one row; `INSERT … ON CONFLICT (id, time) DO UPDATE` with monotonic merge (below) |
+| `his-alarms-sys` | WP_SYS: `alarm.*` (system alarms of rules with no device, ALM §5) | alarms (upsert) + alarm_timeline (insert) | Same fold as `his-alarms` |
 | `his-commands` | WP_LOG: `command.*` | commands (upsert) | Same fold/upsert approach |
 | `his-properties` | WP_LOG: `property` | property_changes | History policy (§6) then COPY + ON CONFLICT DO NOTHING |
 
-(`his-events` and `his-events-sys` are two consumers because an events table is fed from two streams. `commandGroup.*` records
+(`his-events` and `his-events-sys`, and `his-alarms` and `his-alarms-sys`, are two consumers because a table is fed from two streams. `commandGroup.*` records
 of WP_SYS are not consumed: group rows are not stored, groups are derivable from `group_id`.)
 
 **Batch.** Up to `History:BatchSize` (5,000, at most 10,000) records, or what arrived within the consumer's `MaxWait` (1 s); one
