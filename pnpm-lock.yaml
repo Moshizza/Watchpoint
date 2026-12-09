@@ -127,6 +127,19 @@ importers:
         specifier: 5.1.0
         version: 5.1.0(@types/node@24.19.2)(happy-dom@21.0.4)(msw@3.0.4(@types/node@24.19.2)(typescript@6.0.3)(vite@8.3.6(@types/node@24.19.2)(jiti@2.7.0)))(vite@8.3.6(@types/node@24.19.2)(jiti@2.7.0))
 
+  src/ui/packages/expressions:
+    dependencies:
+      '@watchpoint/model':
+        specifier: workspace:*
+        version: link:../model
+    devDependencies:
+      vite:
+        specifier: 8.3.6
+        version: 8.3.6(@types/node@24.19.2)(jiti@2.7.0)
+      vitest:
+        specifier: 5.1.0
+        version: 5.1.0(@types/node@24.19.2)(happy-dom@21.0.4)(msw@3.0.4(@types/node@24.19.2)(typescript@6.0.3)(vite@8.3.6(@types/node@24.19.2)(jiti@2.7.0)))(vite@8.3.6(@types/node@24.19.2)(jiti@2.7.0))
+
   src/ui/packages/i18n:
     dependencies:
       i18next:
