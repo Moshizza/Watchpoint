@@ -5,9 +5,9 @@
  * Translated: literals, `.`, `^`, `$`, `\A`, `\z`, `\Z`, classes with ranges and negation, `\d \D
  * \w \W \s \S \b \B` with their Unicode .NET meaning, `\p{..}`/`\P{..}` general categories, the
  * escapes `\t \n \r \f \v \e \a \xHH \uHHHH \cX`, groups `(...)`, `(?:...)`, `(?<name>...)`,
- * `(?'name'...)`, comments `(?#...)`, alternation and all quantifiers (greedy and lazy).
+ * `(?'name'...)`, comments `(?#...)`, a leading `(?i)`, alternation and all quantifiers (greedy and lazy).
  * Rejected in both implementations: lookaround and backreferences. Rejected here only (the C#
- * engine accepts them, so vectors avoid them): inline options `(?imnsx)`, `\G`, class subtraction,
+ * engine accepts them, so vectors avoid them): other inline options, `\G`, class subtraction,
  * Unicode block names (`\p{IsGreek}`) and named backreferences.
  */
 
@@ -64,9 +64,11 @@ function isHex(text: string): boolean {
   return /^[0-9A-Fa-f]+$/.test(text);
 }
 
-/** Translates a .NET pattern to the source of a JavaScript `v`-flag RegExp; throws on anything outside the subset. */
-export function translateRegex(pattern: string): string {
-  let pos = 0;
+/** Translates a .NET pattern to a JavaScript `v`-flag RegExp source and flags; throws outside the subset. */
+export function translateRegex(pattern: string): { source: string; flags: string } {
+  // A leading (?i) becomes the `i` flag; other inline options are not supported.
+  const ignoreCase = pattern.startsWith('(?i)');
+  let pos = ignoreCase ? 4 : 0;
   let out = '';
   const fail = (message: string): never => {
     throw new UnsupportedRegexError(message);
@@ -325,7 +327,7 @@ export function translateRegex(pattern: string): string {
   if (groupDepth > 0) {
     fail('Not enough )s.');
   }
-  return out;
+  return { source: out, flags: ignoreCase ? 'iv' : 'v' };
 }
 
 const LOOKAROUND = /\(\?<?[=!]/;
@@ -340,7 +342,8 @@ export function unsupportedRegexFeature(pattern: string): string | undefined {
     return 'backreference';
   }
   try {
-    new RegExp(translateRegex(pattern), 'v');
+    const { source, flags } = translateRegex(pattern);
+    new RegExp(source, flags);
     return undefined;
   } catch (e) {
     return e instanceof Error ? e.message : String(e);
@@ -353,7 +356,8 @@ const cache = new Map<string, RegExp>();
 export function compileRegex(pattern: string): RegExp {
   let regex = cache.get(pattern);
   if (regex === undefined) {
-    regex = new RegExp(translateRegex(pattern), 'v');
+    const { source, flags } = translateRegex(pattern);
+    regex = new RegExp(source, flags);
     if (cache.size > 256) {
       cache.clear();
     }

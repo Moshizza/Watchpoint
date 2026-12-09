@@ -1,3 +1,5 @@
+import { isWhiteSpace } from './lexer.ts';
+
 /**
  * Instants and durations with the .NET semantics of the C# implementation: instants are epoch
  * milliseconds (a `WpValue` timestamp keeps milliseconds), durations are `TimeSpan` ticks (100 ns).
@@ -111,15 +113,23 @@ export function formatTimestamp(ms: number): string {
 }
 
 const XML_DURATION =
-  /^(-)?P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(?:(\d+)(?:\.(\d*))?|\.(\d+))S)?)?$/;
+  /^(-)?P(?:(\d+)Y)?(?:(\d+)M)?(?:(\d+)D)?(?:T(?:(\d+)H)?(?:(\d+)M)?(?:(?:(\d+)(?:\.(\d*))?|\.(\d*))S)?)?$/;
 const INT_MAX = 2_147_483_647n;
 
 /**
  * `duration("...")`: `XmlConvert.ToTimeSpan` (xs:duration): Y = 365 days, M = 30 days, no weeks,
- * components up to 2^31 − 1, fractions beyond 100 ns truncated, XML white space around ignored.
+ * components up to 2^31 − 1, fractions beyond 100 ns truncated, white space around ignored (`string.Trim`).
  */
 export function parseXmlDuration(text: string): bigint | undefined {
-  const trimmed = text.replace(/^[ \t\n\r]+|[ \t\n\r]+$/g, '');
+  let begin = 0;
+  let end = text.length;
+  while (begin < end && isWhiteSpace(text[begin] ?? '')) {
+    begin++;
+  }
+  while (end > begin && isWhiteSpace(text[end - 1] ?? '')) {
+    end--;
+  }
+  const trimmed = text.slice(begin, end);
   const m = XML_DURATION.exec(trimmed);
   if (m === null || trimmed.endsWith('P') || trimmed.endsWith('T')) {
     return undefined;

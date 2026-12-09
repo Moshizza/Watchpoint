@@ -1,0 +1,42 @@
+{
+  "types": {
+    "ac.door": {
+      "capabilities": ["doorPosition", "lockable"],
+      "properties": {
+        "doorPosition.position": { "valueType": "enum", "enumValues": ["closed", "open", "forced"] },
+        "lockable.lockState": { "valueType": "enum", "enumValues": ["locked", "unlocked"] }
+      }
+    },
+    "ac.reader": {
+      "capabilities": ["doorPosition", "badge"],
+      "properties": {
+        "doorPosition.position": { "valueType": "enum", "enumValues": ["closed", "open"] },
+        "badge.lastBadge": { "valueType": "string" }
+      }
+    },
+    "bms.sensor": {
+      "capabilities": ["temperature"],
+      "properties": {
+        "temperature.value": { "valueType": "decimal" },
+        "temperature.alarm": { "valueType": "boolean" }
+      }
+    },
+    "ac.area": {
+      "capabilities": ["occupancy"],
+      "properties": { "occupancy.count": { "valueType": "integer" } }
+    }
+  },
+  "device": ["ac.door", "ac.reader"],
+  "refs": { "mainDoor": ["ac.door"], "zone": ["ac.area"], "sensors": ["bms.sensor"], "nothing": [] },
+  "variables": {
+    "threshold": { "kind": "int" },
+    "label": { "kind": "string" },
+    "limits": { "kind": "list", "itemType": { "kind": "int" } },
+    "mode": { "kind": "string", "enumValues": ["day", "night"] },
+    "since": { "kind": "timestamp" }
+  },
+  "functions": {
+    "double": { "argumentCount": 1, "result": { "kind": "int" } },
+    "siteName": { "argumentCount": 0, "result": { "kind": "string" } }
+  }
+}

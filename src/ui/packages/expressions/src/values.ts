@@ -111,6 +111,11 @@ export function toWire(value: Value): WpValue {
   }
 }
 
+/** Replaces lone surrogates by U+FFFD, as System.Text.Json does when it writes a string. */
+function wellFormed(text: string): string {
+  return text.replace(/[\ud800-\udbff](?![\udc00-\udfff])|(?<![\ud800-\udbff])[\udc00-\udfff]/g, '\ufffd');
+}
+
 /** Exact JSON text of a value (`{"k":"int","v":9223372036854775807}`), as the C# `WpValueJsonConverter` writes it. */
 export function valueToJson(value: Value): string {
   switch (value.k) {
@@ -120,6 +125,9 @@ export function valueToJson(value: Value): string {
       return `{"k":"list","v":[${value.v.map(valueToJson).join(',')}]}`;
     case 'obj':
       return `{"k":"obj","v":${value.v}}`;
+    case 'str':
+    case 'enum':
+      return JSON.stringify({ k: value.k, v: wellFormed(value.v) });
     default:
       return JSON.stringify(toWire(value));
   }
