@@ -24,6 +24,9 @@ internal sealed class Parser
 
     private Token Current => _pos < _tokens.Count ? _tokens[_pos] : _tokens[^1];
 
+    /// <summary>The end of the last consumed token (the closing bracket after a call, index or list).</summary>
+    private int PreviousEnd => _pos > 0 ? _tokens[_pos - 1].Start + _tokens[_pos - 1].Length : 0;
+
     private Token Peek(int offset)
     {
         var idx = _pos + offset;
@@ -339,8 +342,7 @@ internal sealed class Parser
                         return null;
                     }
 
-                    var end = Current.Start + Current.Length; // After close paren
-                    var length = end - target.Start;
+                    var length = PreviousEnd - target.Start;
                     target = RecordNode(new CallNode(target, memberName, args, target.Start, length));
                 }
                 else
@@ -368,8 +370,7 @@ internal sealed class Parser
                     return null;
                 }
 
-                var end = Current.Start;
-                var length = end - target.Start;
+                var length = PreviousEnd - target.Start;
                 target = RecordNode(new IndexAccessNode(target, indexExpr, target.Start, length));
             }
             else
@@ -423,8 +424,7 @@ internal sealed class Parser
                         return null;
                     }
 
-                    var end = Current.Start + Current.Length;
-                    var length = end - identToken.Start;
+                    var length = PreviousEnd - identToken.Start;
                     return RecordNode(new CallNode(target, null, args, identToken.Start, length));
                 }
 
@@ -459,12 +459,12 @@ internal sealed class Parser
 
                 if (items.Count > MaxListItems)
                 {
-                    ReportError(ExpressionErrors.ListTooLarge, bracketToken.Start, Current.Start - bracketToken.Start,
+                    ReportError(ExpressionErrors.ListTooLarge, bracketToken.Start, PreviousEnd - bracketToken.Start,
                         new Dictionary<string, object?> { ["count"] = items.Count, ["max"] = MaxListItems });
                     return null;
                 }
 
-                var listLength = Current.Start - bracketToken.Start;
+                var listLength = PreviousEnd - bracketToken.Start;
                 return RecordNode(new ListNode(items, bracketToken.Start, listLength));
 
             default:

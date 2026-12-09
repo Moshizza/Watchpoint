@@ -10,6 +10,9 @@ internal sealed class ExpressionCompiler : IExpressionCompiler
     {
         WriteIndented = false,
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
+
+        // An AST of up to 500 nodes (Parser.MaxNodes) nests up to about 1,000 JSON levels; the default 64 threw.
+        MaxDepth = 2048,
     };
 
     public CompileResult Compile(string source, ExpressionEnvironment environment, ExpectedType expected)
