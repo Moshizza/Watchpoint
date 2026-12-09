@@ -55,7 +55,7 @@ public static class AlarmErrors
     public const string AlreadyAcknowledged = "alarms.already_acknowledged";
 
     /// <summary>The action does not apply in the state of the alarm (arguments <c>state</c>).</summary>
-    public const string InvalidState = "alarms.invalid_state";
+    public const string InvalidState = "alarms.not_open";
 
     /// <summary>The alarm needs a report to be closed.</summary>
     public const string CloseReportRequired = "alarms.close.report_required";
@@ -73,7 +73,7 @@ public static class AlarmErrors
     public const string CommentLength = "alarms.comment.length";
 
     /// <summary>A transfer needs exactly one of a user and a group.</summary>
-    public const string TransferTarget = "alarms.transfer.invalid_target";
+    public const string TransferTarget = "alarms.transfer.target_invalid";
 
     /// <summary>A batch has more than 500 alarms.</summary>
     public const string BatchTooLarge = "alarms.batch.too_large";
