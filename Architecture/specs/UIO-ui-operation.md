@@ -255,8 +255,17 @@ Route `/events`, also embedded in the device page.
   minimum severity, text) and is offered in history mode. A masked person shows "Cardholder #<ref>" when the payload
   carries a non-personal reference (`personRef`, `cardholderRef`, `holderRef`, `ref`), otherwise "Personal data
   hidden"; the masked value is never shown.
-- **Shell integration**: T2.15 plugs in through T1.23's `OperationExtension`: route `/events` and the device page tabs
-  *Commands* and *Events*. The *Alarms* tab is T2.14's.
+- **Shell integration**: T2.15 plugs in through T1.23's `OperationExtension` as `journalsExtension`
+  (`journals/extension.tsx`, exported by the package; the host passes it in `extensions`): routes `/events` (event
+  journal) and `/commands` (command journal), device page tabs *Commands* and *Events* (the journal fixed to the
+  device). The *Alarms* tab is T2.14's. `OperationApp` mounts `LiveClientProvider`; the shell mounts
+  `MyCommandsProvider` inside the session guard, so the `commands` subscription starts after sign-in. Navigator entries
+  for `/events` and `/commands` are not added yet (the navigator has no section for screens).
+- **Permissions**: `usePermissions()` (`permissions/permissions.ts`) reads `GET /me/permissions` (cached 5 min) for UI
+  gating only: `commands.viewAll` (all commands), `operate.events.export`, `operate.notes.create`,
+  `operate.personalData.view` (person filter). The server re-checks every call.
+- **Bulk commands**: `BulkCommands` is built and tested, but the device list (T1.23) has single selection only, so it is
+  not placed in the explorer yet; it needs a multi-selection there.
 
 ## 12. Tests
 
