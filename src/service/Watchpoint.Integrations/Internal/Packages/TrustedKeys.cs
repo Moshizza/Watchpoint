@@ -19,12 +19,9 @@ internal sealed class TrustedKeys(IntegrationsOptions options, TimeProvider time
 {
     public const int PublicKeyLength = 32;
 
-    /// <summary>
-    /// The release keys embedded in the product. None exists yet: production signature checks are complete (a package
-    /// signed with a key listed here verifies), but until the release process (wppack, key ceremony) adds the first key
-    /// every package is untrusted outside Development. Tests inject their own list.
-    /// </summary>
-    public static IReadOnlyList<TrustedKey> EmbeddedReleaseKeys { get; } = [];
+    /// <summary>The release keys embedded in the product (<see cref="Loading.Packages.EmbeddedPackageKeys"/>, shared with remote hosts).</summary>
+    public static IReadOnlyList<TrustedKey> EmbeddedReleaseKeys { get; } =
+        [.. Loading.Packages.EmbeddedPackageKeys.Release.Select(k => new TrustedKey(k.KeyId, k.PublicKey, k.Development, k.NotBefore, k.NotAfter))];
 
     private readonly IReadOnlyList<TrustedKey> _releaseKeys = releaseKeys ?? EmbeddedReleaseKeys;
 
