@@ -65,7 +65,9 @@
     <PackageVersion Include="Microsoft.IdentityModel.JsonWebTokens" Version="8.23.0" />
     <!-- Identity part 2: WebAuthn (spec IDN §10); System.Formats.Cbor and Microsoft.Extensions.Http pinned to the framework's version -->
     <PackageVersion Include="Fido2" Version="4.3.3" />
-    <PackageVersion Include="System.Formats.Cbor" Version="10.0.15" />
+    <PackageVersion Include="System.Formats.Cbor" Version="10.0.16" />
+    <!-- Transitive (Fido2 and others): 10.0.2 and System.Formats.Cbor 10.0.15 are vulnerable (GHSA-jhxf-6qff-p2jg) -->
+    <PackageVersion Include="Microsoft.Bcl.Cryptography" Version="10.0.16" />
     <PackageVersion Include="Microsoft.Extensions.Http" Version="10.0.14" />
 
     <!-- Integration SDK & resilience -->
@@ -78,6 +80,7 @@
 
     <!-- Secrets (Windows DPAPI master key provider) -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.14" />
+    <PackageVersion Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
     <!-- Spikes (tools/spikes) -->
     <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />
