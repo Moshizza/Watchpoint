@@ -94,8 +94,8 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
             node.Connections.Get(connection).Value.HostMode.ShouldBe(HostMode.Remote);
             (await HostAsync(node, hostId, h => h.Connections.Contains(connection), "the connection runs on the remote host")).State.ShouldBe(HostState.Ready);
             var doors = await Eventually.UntilAsync(() => Devices(node, "ac.door") is { Count: >= 2 } found ? found : null, _wait, "doors imported", ct: Ct);
-            await PollAsync(async () => (await node.ReadLogAsync(Ct)).Any(r => r.Envelope.Kind == RecordKinds.Event && r.Envelope.Dev is { } d && doors.Contains(d)),
-                "the simulator's events reach the log through the host link");
+            await PollAsync(async () => (await node.ReadLogAsync(Ct)).Any(r => r.Envelope.Kind == RecordKinds.Property && r.Envelope.Dev is { } d && doors.Contains(d)),
+                "the simulator's property reports reach the log through the host link");
         });
     }
 
@@ -189,7 +189,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     {
         var port = RemoteHostProcess.FreePort();
         await using var node = await StartAsync("iho-i013", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
-            new() { ["Hosts:FailoverDelay"] = "00:00:03" });
+            new() { ["Hosts:FailoverDelay"] = "PT3S" });
         var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         var (backupId, backupData) = await RemoteHostProcess.PairAsync(node, "host-b", Ct);
         await using var primary = RemoteHostProcess.Run(primaryData);
@@ -260,9 +260,10 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     private static string TickerFolder(ConnectionNode node, string name) => Directory.CreateDirectory(Path.Combine(node.Data, "ticker-" + name)).FullName;
 
     private static Task<ConnectionId> TickerAsync(ConnectionNode node, Guid hostId, string folder) =>
-        CreateAsync(node, TickerPackage.Id, TickerPackage.ServerType, new { folder }, hostId);
+        CreateAsync(node, TickerPackage.Id, TickerPackage.ServerType, new { folder }, hostId, new JsonObject { ["password"] = "Ticker-Pa55word-2026" });
 
-    private static async Task<ConnectionId> CreateAsync(ConnectionNode node, string packageId, string serverType, object settings, Guid hostId)
+    private static async Task<ConnectionId> CreateAsync(ConnectionNode node, string packageId, string serverType, object settings, Guid hostId,
+        JsonObject? secrets = null)
     {
         using var http = node.Http();
         using var created = await http.PostAsJsonAsync("api/v1/connections", new JsonObject
@@ -276,6 +277,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
             ["startNow"] = true,
             ["hostMode"] = "remote",
             ["hostId"] = hostId.ToString("D"),
+            ["secrets"] = secrets,
         }, Ct);
         var text = await created.Content.ReadAsStringAsync(Ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created, text);

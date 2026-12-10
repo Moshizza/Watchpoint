@@ -161,6 +161,7 @@ internal sealed class RemoteHost(Guid hostId, RemoteHostEnvironment env) : IConn
             _session = session;
             _generation++;
             _state = HostState.Ready;
+            _lastSeen = Time.GetUtcNow(); // seen now: its first status only comes after the status interval
             CancelTimers();
             instances = [.. _instances];
             orphans = [.. _orphans];
