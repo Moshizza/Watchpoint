@@ -42,6 +42,8 @@ if (window.location.protocol === 'app:') {
     retryNow: () => invoke(channels.offlineRetry),
     about: () => invoke(channels.about),
     discover: () => invoke(channels.profilesDiscover),
+    workstation: () => invoke(channels.workstationView),
+    enrollWorkstation: (code) => invoke(channels.workstationEnrollLocal, code),
     kioskExit: (login, password) => invoke(channels.kioskExit, login, password),
     kioskCancel: async () => {
       await invoke(channels.kioskCancel);

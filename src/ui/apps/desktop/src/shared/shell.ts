@@ -55,6 +55,16 @@ export interface DiscoveredSite {
 /** What leaving kiosk mode answered (spec DSK §12). */
 export type KioskExitResult = 'ok' | 'denied' | 'unreachable' | 'locked';
 
+/** The active profile's workstation enrolment, as the About page shows it (spec DSK §11). */
+export interface WorkstationView {
+  profileName: string;
+  state: 'notEnrolled' | 'enrolled' | 'unavailable';
+  workstationId?: string;
+  notAfter?: string;
+  expired?: boolean;
+  error?: 'invalidCode' | 'unavailable' | 'unreachable' | 'rejected' | 'invalidCertificate';
+}
+
 export interface ShellPagesApi {
   profiles(): Promise<ProfileView[]>;
   probe(url: string): Promise<ProbeOutcome>;
@@ -68,6 +78,10 @@ export interface ShellPagesApi {
   about(): Promise<AboutInfo>;
   /** Listens for nodes on the local network for 3 s (spec DSK §10). */
   discover(): Promise<DiscoveredSite[]>;
+  /** The active profile's workstation enrolment; undefined without an active profile. */
+  workstation(): Promise<WorkstationView | undefined>;
+  /** Enrols this workstation for the active profile with a one-time code (spec DSK §11). */
+  enrollWorkstation(code: string): Promise<WorkstationView | undefined>;
   /** Kiosk exit prompt only: checks an administrator with the node, then the shell quits (spec DSK §12). */
   kioskExit(login: string, password: string): Promise<KioskExitResult>;
   /** Kiosk exit prompt only: closes the prompt. */

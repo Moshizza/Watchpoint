@@ -68,6 +68,11 @@ function setup() {
       retryNow: () => Promise.resolve(),
       about: () => ({}),
       discover: () => Promise.resolve([]),
+      workstation: () => undefined,
+      enrollWorkstation: (code) => {
+        calls.push(`enroll local ${code}`);
+        return Promise.resolve(undefined);
+      },
     },
     workstation: {
       status: (id) => ({ state: 'notEnrolled', profile: id }),

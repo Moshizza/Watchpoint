@@ -284,6 +284,22 @@ export class Shell {
     }
   }
 
+  /**
+   * The node to talk to for the active profile from a shell page (workstation enrolment, DSK §11): the one
+   * shown, else the first reachable URL. Undefined without an active profile or a reachable node.
+   */
+  async activeNodeOrigin(): Promise<string | undefined> {
+    if (this.current.kind === 'remote') {
+      return this.current.origin;
+    }
+    const profile = this.activeProfile();
+    if (profile === undefined) {
+      return undefined;
+    }
+    const reachable = await selectReachable(profile.urls, this.options.probeNode, { allowed: this.allowed });
+    return reachable === undefined ? undefined : originOf(reachable.url);
+  }
+
   offlineState(): OfflineView {
     return { profileName: this.activeProfile()?.name, retry: this.retry?.state };
   }

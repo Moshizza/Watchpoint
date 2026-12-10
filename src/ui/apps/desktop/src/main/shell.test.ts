@@ -218,3 +218,19 @@ describe('kiosk mode (DSK §12)', () => {
     expect(loads).toEqual(['app://local/offline']);
   });
 });
+
+describe('workstation enrolment target (DSK §11)', () => {
+  it('DSK-U-031 enrolment talks to the node shown, else the first reachable node of the active profile', async () => {
+    const { shell, profiles } = setup({ up: new Set(['https://wp2.site:8443']) });
+    expect(await shell.activeNodeOrigin()).toBeUndefined();
+    const profile = profiles.add({
+      name: 'A',
+      urls: ['https://wp1.site:8443', 'https://wp2.site:8443'],
+      trustMode: 'system',
+    });
+    await shell.connect(profile.id);
+    expect(await shell.activeNodeOrigin()).toBe('https://wp2.site:8443');
+    await shell.showPage('about');
+    expect(await shell.activeNodeOrigin()).toBe('https://wp2.site:8443');
+  });
+});

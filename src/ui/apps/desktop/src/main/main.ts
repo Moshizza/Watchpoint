@@ -434,6 +434,22 @@ async function start(): Promise<void> {
           tokensPersistent: vault.persistent,
         }),
         discover: () => browseSites(() => new Bonjour(), { log: info }),
+        workstation: () => {
+          const profile = current.activeProfile();
+          return profile && { profileName: profile.name, ...workstation.status(profile.id) };
+        },
+        enrollWorkstation: async (code) => {
+          const profile = current.activeProfile();
+          if (profile === undefined) {
+            return undefined;
+          }
+          const origin = await current.activeNodeOrigin();
+          const status =
+            origin === undefined
+              ? { ...workstation.status(profile.id), error: 'unreachable' as const }
+              : await workstation.enroll(profile, origin, code);
+          return { profileName: profile.name, ...status };
+        },
       },
       kiosk: {
         exit: (senderId, login, password) => {

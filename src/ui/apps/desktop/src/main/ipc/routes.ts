@@ -32,6 +32,8 @@ export interface BridgeServices {
     retryNow(): Promise<void>;
     about(): unknown;
     discover(): Promise<unknown>;
+    workstation(): unknown;
+    enrollWorkstation(code: string): Promise<unknown>;
   };
   /** Workstation identity (spec DSK §11.1); `origin` is the sending window's node origin. */
   workstation: {
@@ -118,6 +120,10 @@ export function createBridgeRoutes(
     [channels.offlineRetry]: route('local', z.tuple([]), () => services.local.retryNow()),
     [channels.about]: route('local', z.tuple([]), () => services.local.about()),
     [channels.profilesDiscover]: route('local', z.tuple([]), () => services.local.discover()),
+    [channels.workstationView]: route('local', z.tuple([]), () => services.local.workstation()),
+    [channels.workstationEnrollLocal]: route('local', z.tuple([schemas.enrolmentCode]), (_context, code) =>
+      services.local.enrollWorkstation(code),
+    ),
     [channels.kioskExit]: route('local', z.tuple([schemas.login, schemas.password]), (context, login, password) =>
       services.kiosk.exit(context.senderId, login, password),
     ),

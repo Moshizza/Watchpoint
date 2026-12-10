@@ -95,6 +95,8 @@ export const channels = {
   offlineState: 'wp:offline.state',
   about: 'wp:about',
   profilesDiscover: 'wp:profiles.discover',
+  workstationView: 'wp:workstation.view',
+  workstationEnrollLocal: 'wp:workstation.enrollLocal',
   // Kiosk exit prompt only (spec DSK §12).
   kioskExit: 'wp:kiosk.exit',
   kioskCancel: 'wp:kiosk.cancel',
