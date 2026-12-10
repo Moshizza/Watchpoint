@@ -22,7 +22,15 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
           {"at":"PT5S","device":"door-0001","set":{"doorPosition.position":"forced"}},
           {"at":"PT5S","device":"door-0001","event":"doorPosition.forced"},
           {"at":"PT20S","device":"door-0001","set":{"doorPosition.position":"closed"}},
-          {"at":"PT20S","device":"door-0001","event":"doorPosition.closedAgain"}]}
+          {"at":"PT20S","device":"door-0001","event":"doorPosition.closedAgain"},
+          {"at":"PT6S","device":"ana-0001","set":{"measurement.value":95.0}},
+          {"at":"PT22S","device":"ana-0001","set":{"measurement.value":20.0}},
+          {"at":"PT7S","device":"door-0002-r1","event":"accessEvents.denied","payload":{"reason":"unauthorizedZone"}},
+          {"at":"PT8S","device":"door-0002-r1","event":"accessEvents.denied","payload":{"reason":"unauthorizedZone"}},
+          {"at":"PT9S","device":"door-0002-r1","event":"accessEvents.denied","payload":{"reason":"unauthorizedZone"}},
+          {"at":"PT10S","device":"door-0003","set":{"doorPosition.position":"forced"}},
+          {"at":"PT10S","device":"door-0003","event":"doorPosition.forced"},
+          {"at":"PT24S","device":"door-0003","set":{"doorPosition.position":"closed"}}]}
         """;
 
     internal static JsonSerializerOptions Json => ApiJson.Options;
@@ -38,6 +46,11 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
     {
         await PatchSimulatorSettingsAsync(admin, new Dictionary<string, object> { ["scenario"] = Scenario }, ct);
         await CreateRuleAsync(admin, ForcedDoorRule(), ct);
+        await CreateRuleAsync(admin, Rule("it.analog.high", new RuleTrigger.OnState("device.measurement.value > 80.0")), ct);
+        await CreateRuleAsync(admin, Rule("it.denied.burst", new RuleTrigger.OnCount(["accessEvents.denied"], null, 3, TimeSpan.FromSeconds(30), false, new EndMode.Manual())), ct);
+        await CreateRuleAsync(admin, Rule("it.forced.nogrant", new RuleTrigger.OnSequence(
+            [new SequenceStep(["doorPosition.forced"], null, false), new SequenceStep(["accessEvents.granted"], null, true)],
+            TimeSpan.FromSeconds(10), false, new EndMode.Manual())), ct);
     }
 
     /// <summary>The "forced door" rule: raised on the forced event, ended by the closed-again event.</summary>
@@ -49,6 +62,17 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
         Scope = new RuleScope(),
         Trigger = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.OnEvent(["doorPosition.closedAgain"])),
         Priority = 200,
+        Lifecycle = new LifecyclePolicy(),
+    };
+
+    private static AlarmRule Rule(string key, RuleTrigger trigger) => new()
+    {
+        Id = AlarmRuleId.New(),
+        Key = key,
+        Name = LocalizedName.Of(key),
+        Scope = new RuleScope(),
+        Trigger = trigger,
+        Priority = 300,
         Lifecycle = new LifecyclePolicy(),
     };
 

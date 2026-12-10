@@ -83,4 +83,27 @@ public sealed class AlarmApiIntegrationTests(AlarmNodeFixture node) : IClassFixt
             () => client.Deltas<AlarmDto>("alarms") is { Count: > 0 } found ? found : null, _wait, "an alarm delta", ct: Ct);
         deltas.ShouldAllBe(d => d.Item.RuleKey == "it.door.forced");
     }
+
+    [Fact]
+    public async Task ALM_I_007_Analog_threshold_alarm_is_raised_by_a_simulator_heat_spike()
+    {
+        using var admin = await AdminAsync();
+        var alarm = await UntilAsync(admin, a => a.RuleKey == "it.analog.high", "the heat spike raises an alarm");
+        alarm.Device.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task ALM_I_008_Count_rule_raises_after_repeated_denied_access()
+    {
+        using var admin = await AdminAsync();
+        var alarm = await UntilAsync(admin, a => a.RuleKey == "it.denied.burst", "three denials raise the count alarm");
+        alarm.Count.ShouldBeGreaterThanOrEqualTo(1);
+    }
+
+    [Fact]
+    public async Task ALM_I_009_Sequence_rule_raises_for_forced_without_grant()
+    {
+        using var admin = await AdminAsync();
+        await UntilAsync(admin, a => a.RuleKey == "it.forced.nogrant", "forced without a grant raises the sequence alarm");
+    }
 }
