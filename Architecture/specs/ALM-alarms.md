@@ -634,6 +634,12 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-I-012 | Alarm action command opens a door (simulator) |
 | ALM-I-013 | Escalation end-to-end with TestClock-controlled node (fake time provider in test host) |
 | ALM-I-014 | Alarms consumed into HIS history and timeline |
+| ALM-I-015 | REST: counters of active alarms (T2.10c) |
+| ALM-I-016 | REST: acknowledging an unknown alarm → 404 (T2.10c) |
+| ALM-I-017 | REST: a comment appears in the alarm timeline (T2.10c) |
+| ALM-I-018 | REST: rule validation reports diagnostics without saving (T2.10c) |
+| ALM-I-019 | REST: creating a rule with an empty scope → 400 with diagnostics (T2.10c) |
+| ALM-I-020 | REST: alarm endpoints require authentication (T2.10c) |
 
 ## 19. Tasks
 
