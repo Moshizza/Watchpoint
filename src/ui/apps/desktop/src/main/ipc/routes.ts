@@ -11,6 +11,14 @@ export interface BridgeServices {
   };
   failover(senderProfileId: string): Promise<void>;
   openExternal(url: string): Promise<boolean>;
+  /** Spec DSK §9; `senderId` is the calling window's `webContents` id. */
+  windows: {
+    open(route: string, options: { kind?: 'panel' | 'workspace' | undefined; monitor?: number | undefined }): void;
+    restore(userKey: string): void;
+    bringToFront(senderId: number): void;
+    notify(title: string, body: string, route: string | undefined): void;
+    isSoundLeader(senderId: number): boolean;
+  };
   local: {
     profiles(): unknown;
     probe(url: string): Promise<unknown>;
@@ -50,6 +58,27 @@ export function createBridgeRoutes(
     [channels.openExternal]: route('remote', z.tuple([schemas.url]), async (_context, url) => {
       await services.openExternal(url);
     }),
+    [channels.windowsOpen]: route(
+      'remote',
+      z.tuple([schemas.route, schemas.windowOptions]),
+      (_context, path, options) => {
+        services.windows.open(path, options ?? {});
+      },
+    ),
+    [channels.windowsRestore]: route('remote', z.tuple([schemas.userKey]), (_context, userKey) => {
+      services.windows.restore(userKey);
+    }),
+    [channels.windowsFront]: route('remote', z.tuple([]), (context) => {
+      services.windows.bringToFront(context.senderId);
+    }),
+    [channels.notify]: route(
+      'remote',
+      z.tuple([schemas.title, schemas.body, schemas.route.optional()]),
+      (_context, title, body, path) => {
+        services.windows.notify(title, body, path);
+      },
+    ),
+    [channels.soundLeader]: route('remote', z.tuple([]), (context) => services.windows.isSoundLeader(context.senderId)),
     [channels.profilesList]: route('local', z.tuple([]), () => services.local.profiles()),
     [channels.profilesProbe]: route('local', z.tuple([schemas.url]), (_context, url) => services.local.probe(url)),
     [channels.profilesConnect]: route('local', z.tuple([schemas.id]), (_context, id) => services.local.connect(id)),

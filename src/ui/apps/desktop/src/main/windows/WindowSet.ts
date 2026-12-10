@@ -1,3 +1,4 @@
+import { events } from '../../shared/bridge.ts';
 import type { JsonFiles } from '../system/files.ts';
 
 export interface Rect {
@@ -87,12 +88,7 @@ interface Entry {
 }
 
 /** IPC events sent to the windows. */
-export const windowEvents = {
-  /** `(leader: boolean)`: whether this window plays the alarm sounds (UIO §9). */
-  soundLeader: 'wp:event.soundLeader',
-  /** `(route: string)`: navigate the operation UI (notification clicked). */
-  navigate: 'wp:event.navigate',
-} as const;
+export const windowEvents = events;
 
 export interface WindowSetOptions {
   screen: ScreenLike;
@@ -399,5 +395,28 @@ export function centred(size: { width: number; height: number }, area: Rect): Re
     y: area.y + Math.round((area.height - height) / 2),
     width,
     height,
+  };
+}
+
+/** The secondary-window URL builder for a node UI URL (`/app/desktop/?profile=…`) the main window loaded. */
+export function remoteFromAppUrl(appUrl: string): RemoteContext | undefined {
+  let url: URL;
+  try {
+    url = new URL(appUrl);
+  } catch {
+    return undefined;
+  }
+  const profileId = url.searchParams.get('profile');
+  if (profileId === null || profileId === '') {
+    return undefined;
+  }
+  return {
+    profileId,
+    appUrl: (route, kind) => {
+      const target = new URL(url.toString());
+      target.searchParams.set('window', kind);
+      target.hash = route;
+      return target.toString();
+    },
   };
 }

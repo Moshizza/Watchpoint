@@ -22,10 +22,13 @@ export interface IpcMainLike {
   handle(channel: string, listener: (event: InvokeEventLike, ...args: unknown[]) => unknown): void;
 }
 
+/** A checked call's sender: its context, the frame's origin and the `webContents` id. */
+export type CallContext = SenderContext & { origin: string; senderId: number };
+
 export interface Route<Args extends z.ZodTuple = z.ZodTuple> {
   audience: Audience;
   args: Args;
-  handle(context: SenderContext & { origin: string }, ...args: z.infer<Args>): unknown;
+  handle(context: CallContext, ...args: z.infer<Args>): unknown;
 }
 
 export class BridgeRejection extends Error {}
@@ -34,7 +37,7 @@ export class BridgeRejection extends Error {}
 export function route<Args extends z.ZodTuple>(
   audience: Audience,
   args: Args,
-  handle: (context: SenderContext & { origin: string }, ...args: z.infer<Args>) => unknown,
+  handle: (context: CallContext, ...args: z.infer<Args>) => unknown,
 ): Route<Args> {
   return { audience, args, handle };
 }
@@ -75,7 +78,7 @@ function checkSender(
   event: InvokeEventLike,
   audience: Audience,
   senderContext: (senderId: number) => SenderContext | undefined,
-): (SenderContext & { origin: string }) | undefined {
+): CallContext | undefined {
   const frame = event.senderFrame;
   if (frame === null || frame.parent !== null) {
     return undefined;
@@ -89,7 +92,7 @@ function checkSender(
   if ((audience === 'local') !== isLocal || (audience === 'remote' && context.profileId === undefined)) {
     return undefined;
   }
-  return { ...context, origin };
+  return { ...context, origin, senderId: event.sender.id };
 }
 
 /** Argument schemas shared by the routes. */
@@ -99,4 +102,11 @@ export const schemas = {
   url: z.string().min(1).max(2_048),
   id: z.uuid(),
   name: z.string().max(200),
+  /** An operation UI route: absolute path (and query), no fragment, no whitespace. */
+  route: z.string().regex(/^\/[^\s#\\]{0,511}$/),
+  windowOptions: z
+    .strictObject({ kind: z.enum(['panel', 'workspace']).optional(), monitor: z.int().min(0).max(15).optional() })
+    .optional(),
+  title: z.string().min(1).max(200),
+  body: z.string().max(1_000),
 };

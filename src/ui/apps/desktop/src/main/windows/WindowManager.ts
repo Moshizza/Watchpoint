@@ -17,7 +17,7 @@ export interface WindowManagerOptions {
 /** ERR_ABORTED: a load replaced by another one, not a failure. */
 const aborted = -3;
 
-/** The main window (spec DSK §3; more windows and monitors in part 2). */
+/** The shell's Electron windows: the main window (spec DSK §3) and the secondary windows of part 2 (§9). */
 export class WindowManager implements ShellWindow {
   private readonly options: WindowManagerOptions;
   private window: BrowserWindow | undefined;
@@ -72,6 +72,41 @@ export class WindowManager implements ShellWindow {
       this.window = undefined;
     });
     this.window = window;
+    return window;
+  }
+
+  /**
+   * A secondary window (undocked panel, workspace) on the main window's node: same hardening and
+   * navigation guard as the main window; a failed load is logged only (no failover from here).
+   */
+  createSecondary(bounds: { x: number; y: number; width: number; height: number }): BrowserWindow {
+    const window = new BrowserWindow({
+      ...bounds,
+      minWidth: 480,
+      minHeight: 320,
+      show: false,
+      title: 'Watchpoint',
+      backgroundColor: '#0b0f14',
+      webPreferences: secureWebPreferences({ preload: this.options.preload, devTools: this.options.devTools }),
+    });
+    const contents = window.webContents;
+    guardWebContents(contents, {
+      activeOrigin: this.options.activeOrigin,
+      links: this.options.links,
+      log: this.options.log,
+    });
+    window.once('ready-to-show', () => window.show());
+    contents.on('did-fail-load', (_event, errorCode, _description, _url, isMainFrame) => {
+      if (isMainFrame && errorCode !== aborted) {
+        this.options.log(`secondary window load failed (${String(errorCode)})`);
+      }
+    });
+    contents.on('render-process-gone', (_event, details) => {
+      this.options.log(`secondary renderer gone: ${details.reason}`);
+      if (details.reason !== 'clean-exit' && !window.isDestroyed()) {
+        contents.reload();
+      }
+    });
     return window;
   }
 

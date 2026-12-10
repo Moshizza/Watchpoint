@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer } from 'electron';
-import { channels, type WatchpointDesktopBridge } from '../shared/bridge.ts';
+import { channels, events, type WatchpointDesktopBridge } from '../shared/bridge.ts';
 import type { ShellPagesApi } from '../shared/shell.ts';
 
 /**
@@ -8,6 +8,26 @@ import type { ShellPagesApi } from '../shared/shell.ts';
  * the shell's own pages get `watchpointShell`. Main checks the sender's origin and arguments again.
  */
 const invoke = (channel: string, ...args: unknown[]) => ipcRenderer.invoke(channel, ...args);
+
+/** Subscribes to a main → page event; the page sees the checked value only, never the IPC event. */
+function listen<T>(channel: string, accept: (value: unknown) => value is T, listener: (value: T) => void): () => void {
+  const handler = (_event: unknown, value: unknown) => {
+    if (accept(value)) {
+      listener(value);
+    }
+  };
+  ipcRenderer.on(channel, handler);
+  return () => {
+    ipcRenderer.removeListener(channel, handler);
+  };
+}
+
+const isBoolean = (value: unknown): value is boolean => typeof value === 'boolean';
+const isRoute = (value: unknown): value is string => typeof value === 'string' && value.startsWith('/');
+const windowKind = (): 'main' | 'panel' | 'workspace' => {
+  const kind = new URLSearchParams(window.location.search).get('window');
+  return kind === 'panel' || kind === 'workspace' ? kind : 'main';
+};
 
 if (window.location.protocol === 'app:') {
   const api: ShellPagesApi = {
@@ -38,6 +58,26 @@ if (window.location.protocol === 'app:') {
     openExternal: async (url) => {
       await invoke(channels.openExternal, url);
     },
+    windows: {
+      open: async (route, options) => {
+        await invoke(channels.windowsOpen, route, options);
+      },
+      restore: async (userKey) => {
+        await invoke(channels.windowsRestore, userKey);
+      },
+      bringToFront: async () => {
+        await invoke(channels.windowsFront);
+      },
+      kind: windowKind,
+    },
+    notify: async (title, body, route) => {
+      await invoke(channels.notify, title, body, route);
+    },
+    sound: {
+      isLeader: () => invoke(channels.soundLeader),
+      onLeaderChange: (listener) => listen(events.soundLeader, isBoolean, listener),
+    },
+    onNavigate: (listener) => listen(events.navigate, isRoute, listener),
   };
   contextBridge.exposeInMainWorld('watchpointDesktop', bridge);
 }
