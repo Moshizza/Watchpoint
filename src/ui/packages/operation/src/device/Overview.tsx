@@ -1,9 +1,13 @@
 import { useCulture, useT, formatDateTime } from '@watchpoint/i18n';
-import { formatWpValue, type PropertyState } from '@watchpoint/model';
+import { formatWpValue, unitSymbol, type PropertyState, type WpValue } from '@watchpoint/model';
 import { useDeviceState } from '@watchpoint/live';
 import { PropertyValue } from '@watchpoint/ui';
 import { splitPropertyPath, useTypesText } from '../shared/names.ts';
-import { useDeviceRestState } from '../shared/queries.ts';
+import { useDevice, useDeviceRestState } from '../shared/queries.ts';
+
+/** `measurement.value` takes its unit from the device attribute `unit` (SCM §6.1, e.g. `Cel` → °C). */
+const measurementUnit = (unit: WpValue | undefined) =>
+  unit?.k === 'str' && unit.v !== '' ? { unit: unitSymbol(unit.v) } : undefined;
 
 const when = (iso: string | null, culture: string) =>
   iso === null || iso === '' ? '' : formatDateTime(iso, { culture, timeZone: 'UTC', style: 'short' });
@@ -15,6 +19,7 @@ export function Overview(props: { deviceId: string }) {
   const text = useTypesText();
   const state = useDeviceState(props.deviceId);
   const rest = useDeviceRestState(props.deviceId);
+  const device = useDevice(props.deviceId);
   if (state === undefined) {
     return <p className="text-wp-text-muted">{t('device.noState')}</p>;
   }
@@ -44,10 +49,15 @@ export function Overview(props: { deviceId: string }) {
               const formatted =
                 property.value === null
                   ? '—'
-                  : formatWpValue(property.value, undefined, culture, {
-                      enumLabel: (code) =>
-                        text(`capabilities.${capabilityId}.properties.${propertyId}.values.${code}`, code),
-                    });
+                  : formatWpValue(
+                      property.value,
+                      path === 'measurement.value' ? measurementUnit(device.data?.attributes['unit']) : undefined,
+                      culture,
+                      {
+                        enumLabel: (code) =>
+                          text(`capabilities.${capabilityId}.properties.${propertyId}.values.${code}`, code),
+                      },
+                    );
               return (
                 <div key={path} className="contents" data-testid={`property-${path}`} data-quality={quality}>
                   <dt>{label}</dt>

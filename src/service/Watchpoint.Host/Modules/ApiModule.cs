@@ -55,6 +55,8 @@ public sealed class ApiModule : IWatchpointModule
     {
         public void RightsChanged(IReadOnlyCollection<UserId> users)
         {
+            // The alarm audience caches the user's groups and priority range (ALM §13).
+            services.GetService<Watchpoint.Alarms.Contracts.IAlarmAudienceCache>()?.Invalidate(users);
             foreach (var user in users)
             {
                 live.RightsChanged(user);

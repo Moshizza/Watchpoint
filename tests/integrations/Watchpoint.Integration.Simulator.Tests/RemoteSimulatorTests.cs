@@ -5,6 +5,8 @@ using Microsoft.AspNetCore.Hosting.Server.Features;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Wpsim;
 using Xunit;
 
@@ -42,6 +44,15 @@ public sealed class RemoteSimulatorTests
 
             await Task.Delay(TimeSpan.FromMilliseconds(200), _clock, ct);
 
+            // The refresh after connecting delivers current values (`snapshot` reply), and the root server is online.
+            for (var i = 0; i < 50 && !context.Sink.Properties.ToArray().Any(p => p.Device.NativeId == "door-0001"); i++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), _clock, ct);
+            }
+
+            context.Sink.Properties.ToArray().ShouldContain(p => p.Device.NativeId == "door-0001" && p.PropertyPath == "doorPosition.position");
+            context.Sink.ServerHealths.ToArray().ShouldContain(h => h.ServerNativeId == "sim-root" && h.Connectivity == Connectivity.Online);
+
             using var client = new HttpClient { BaseAddress = new Uri(address) };
             var injectResp = await client.PostAsJsonAsync("/control/inject", new
             {
@@ -59,6 +70,58 @@ public sealed class RemoteSimulatorTests
         }
         finally
         {
+            await app.StopAsync(ct);
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SIM_I_004_Remote_session_needs_welcome()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var app = WpsimApp.Build(0);
+        await app.StartAsync(ct);
+        var timeout = Remote.RemoteTransport.HandshakeTimeout;
+        Remote.RemoteTransport.HandshakeTimeout = TimeSpan.FromMilliseconds(500);
+
+        try
+        {
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+            await client.PostAsync("/control/pause", null, ct);
+
+            var time = new FakeTimeProvider();
+            var json = JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" });
+            var context = new TestConnectorContext(json, time);
+            var connector = new SimulatorConnector();
+            await connector.InitializeAsync(context, ct);
+            await connector.StartAsync(ct);
+
+            // The socket is accepted but `hello` is not answered: not connected, a timeout instead.
+            var health = (TestConnectionHealth)context.Health;
+            for (var i = 0; i < 100 && health.Status != ConnectionStatus.Disconnected; i++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), _clock, ct);
+            }
+
+            health.Status.ShouldBe(ConnectionStatus.Disconnected);
+            health.Reason!.Key.ShouldBe("connection.timeout");
+
+            // Answering again → the next attempt (after the back-off on the connector's clock) connects.
+            await client.PostAsync("/control/resume", null, ct);
+            for (var i = 0; i < 200 && health.Status != ConnectionStatus.Connected; i++)
+            {
+                time.Advance(TimeSpan.FromMilliseconds(500));
+                await Task.Delay(TimeSpan.FromMilliseconds(50), _clock, ct);
+            }
+
+            health.Status.ShouldBe(ConnectionStatus.Connected);
+            await connector.StopAsync(ct);
+            await connector.DisposeAsync();
+        }
+        finally
+        {
+            Remote.RemoteTransport.HandshakeTimeout = timeout;
             await app.StopAsync(ct);
             await app.DisposeAsync();
         }
@@ -94,6 +157,10 @@ public sealed class RemoteSimulatorTests
 
             using var client = new HttpClient { BaseAddress = new Uri(address) };
 
+            // Delivered live before the loss: the cursor moves past it.
+            await client.PostAsJsonAsync("/control/inject", new { device = "door-0001", @event = "test.ev0" }, ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(200), _clock, ct);
+
             await client.PostAsync("/control/drop", null, ct);
             await Task.Delay(TimeSpan.FromMilliseconds(150), _clock, ct);
 
@@ -115,10 +182,18 @@ public sealed class RemoteSimulatorTests
             await reconnected.CatchUpAsync(ct);
             await Task.Delay(TimeSpan.FromMilliseconds(250), _clock, ct);
 
-            for (int i = 1; i <= 5; i++)
+            // Exactly once (C-SIM §7, E-004): the second catch-up and the overlap with live delivery add nothing;
+            // the live event before the drop is not replayed; source times come from `at`.
+            var events = context.Sink.Events.ToArray();
+            for (int i = 0; i <= 5; i++)
             {
-                context.Sink.Events.Any(e => e.EventPath == $"test.ev{i}").ShouldBeTrue();
+                events.Count(e => e.EventPath == $"test.ev{i}").ShouldBe(1, $"test.ev{i}");
             }
+
+            events.Where(e => e.EventPath.StartsWith("test.ev", StringComparison.Ordinal)).ShouldAllBe(e => e.SourceTime != null);
+            var cursor = await context.Store.GetAsync("cursor", ct);
+            cursor.ShouldNotBeNull();
+            BitConverter.ToUInt64(cursor).ShouldBeGreaterThan(0UL);
 
             await reconnected.StopAsync(ct);
             await reconnected.DisposeAsync();

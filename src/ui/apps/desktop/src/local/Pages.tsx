@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type {
+  DiscoveredSite,
   AboutInfo,
   OfflineView,
   ProbeErrorCode,
@@ -46,19 +47,36 @@ export function ProfilesPage(props: PageProps) {
   const [url, setUrl] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ProbeErrorCode | undefined>(undefined);
+  const [found, setFound] = useState<DiscoveredSite[] | undefined>(undefined);
   const refresh = () => void api.profiles().then(setProfiles);
   useEffect(refresh, [api]);
+  // Spec DSK §10: the nodes advertised on this network, listened for 3 s when the page opens.
+  useEffect(() => {
+    let current = true;
+    api.discover().then(
+      (sites) => current && setFound(sites),
+      () => current && setFound([]),
+    );
+    return () => {
+      current = false;
+    };
+  }, [api]);
 
-  const add = async (event: FormEvent) => {
-    event.preventDefault();
+  const probe = async (target: string) => {
     setBusy(true);
     setError(undefined);
-    const outcome = await api.probe(url.trim());
+    const outcome = await api.probe(target.trim());
     setBusy(false);
     if (outcome.kind === 'error') {
       setError(outcome.code);
     }
   };
+  const add = async (event: FormEvent) => {
+    event.preventDefault();
+    await probe(url);
+  };
+  const known = new Set(profiles?.flatMap((profile) => profile.urls.map((u) => u.replace(/\/+$/, ''))) ?? []);
+  const discovered = found?.filter((site) => !known.has(site.url));
   const remove = async (profile: ProfileView) => {
     if ((props.confirm ?? ((message: string) => window.confirm(message)))(t('removeConfirm', { name: profile.name }))) {
       await api.remove(profile.id);
@@ -97,6 +115,34 @@ export function ProfilesPage(props: PageProps) {
           </li>
         ))}
       </ul>
+      <section className="found" aria-labelledby="found-title" aria-busy={found === undefined}>
+        <h2 id="found-title">{t('sitesFound')}</h2>
+        {found === undefined && <p className="muted">{t('searching')}</p>}
+        {discovered?.length === 0 && <p className="muted">{t('noSitesFound')}</p>}
+        <ul className="sites">
+          {discovered?.map((site) => (
+            <li key={site.url} className="site" data-testid="found-site">
+              <div className="site-main">
+                <strong>{site.site ?? site.name}</strong>
+                {site.node !== undefined && <div className="muted">{t('foundNode', { node: site.node })}</div>}
+                <div className="muted ltr">{site.url}</div>
+              </div>
+              <div className="actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => {
+                    setUrl(site.url);
+                    void probe(site.url);
+                  }}
+                >
+                  {t('use')}
+                </button>
+              </div>
+            </li>
+          ))}
+        </ul>
+      </section>
       <form className="add" onSubmit={(event) => void add(event)}>
         <h2>{t('addSite')}</h2>
         <label htmlFor="url">{t('siteUrl')}</label>

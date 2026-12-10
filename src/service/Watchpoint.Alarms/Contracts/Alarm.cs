@@ -158,6 +158,12 @@ public sealed record Alarm
     /// <summary>Gets the lifecycle policy of its rule when raised.</summary>
     public LifecyclePolicy Policy { get; init; } = new();
 
+    /// <summary>Gets the indexes of the rule's escalation steps that fired; each fires once (ALM §11).</summary>
+    public IReadOnlyList<int> EscalatedSteps { get; init; } = [];
+
+    /// <summary>Gets a value indicating whether an escalation step asked for a louder sound (live item flag, ALM §11).</summary>
+    public bool LouderSound { get; init; }
+
     /// <summary>Gets a value indicating whether the alarm is open (not closed).</summary>
     public bool IsOpen => State != AlarmState.Closed;
 }

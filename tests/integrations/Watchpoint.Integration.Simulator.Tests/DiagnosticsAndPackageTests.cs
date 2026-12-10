@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Shouldly;
+using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Wptypes;
 using Xunit;
 
@@ -56,6 +58,29 @@ public sealed class DiagnosticsAndPackageTests
         var diag = await connector.GetDiagnosticsAsync(CancellationToken.None);
         diag.Any(d => d.Id == "mode").ShouldBeTrue();
         diag.Any(d => d.Id == "devicesCount").ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task SIM_U_031_Embedded_connector_reports_the_root_server_online_once_connected()
+    {
+        // After a stop the runtime reported sim-root Unknown (IRT §7); the next start must undo it, or every device
+        // stays stale (C-SIM §7, found by E-003).
+        var json = JsonSerializer.SerializeToElement(new { mode = "embedded", doors = 1 });
+        var context = new TestConnectorContext(json, TestTime.CreateProvider());
+        var connector = new SimulatorConnector();
+        await connector.InitializeAsync(context, CancellationToken.None);
+        await connector.StartAsync(CancellationToken.None);
+
+        var health = (TestConnectionHealth)context.Health;
+        for (var i = 0; i < 100 && health.Status != ConnectionStatus.Connected; i++)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(20), TimeProvider.System, CancellationToken.None);
+        }
+
+        health.Status.ShouldBe(ConnectionStatus.Connected);
+        context.Sink.ServerHealths.ToArray().ShouldContain(h => h.ServerNativeId == "sim-root" && h.Connectivity == Connectivity.Online);
+        await connector.StopAsync(CancellationToken.None);
+        await connector.DisposeAsync();
     }
 
     [Fact]

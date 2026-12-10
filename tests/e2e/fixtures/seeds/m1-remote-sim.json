@@ -1,0 +1,48 @@
+{
+  "site": {
+    "name": "E2E Site",
+    "timeZone": "Europe/Paris"
+  },
+  "locations": [
+    {
+      "key": "hq",
+      "name": "HQ",
+      "kind": "site"
+    },
+    {
+      "key": "a",
+      "parent": "hq",
+      "name": "Building A",
+      "kind": "building"
+    },
+    {
+      "key": "a0",
+      "parent": "a",
+      "name": "Floor 0",
+      "kind": "floor"
+    }
+  ],
+  "users": [
+    {
+      "login": "admin",
+      "password": "E2e-Watchpoint-1!",
+      "administrator": true
+    }
+  ],
+  "connections": [
+    {
+      "package": "watchpoint.integration.simulator",
+      "serverType": "sim.server",
+      "name": "Remote simulator",
+      "location": "a0",
+      "settings": {
+        "mode": "remote",
+        "url": "ws://localhost:5090/sim",
+        "profile": "office",
+        "seed": 42
+      },
+      "secrets": {},
+      "autoImport": true
+    }
+  ]
+}

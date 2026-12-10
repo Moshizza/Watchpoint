@@ -1,4 +1,9 @@
-import type { OperationPlatform, SoundHandle } from '@watchpoint/operation';
+import {
+  createWebAudioSounds,
+  type OperationPlatform,
+  type SoundHandle,
+  type SoundLeadership,
+} from '@watchpoint/operation';
 import { sessionTokenKey, type WatchpointDesktopBridge } from '@watchpoint/desktop/bridge';
 
 /** Per-user UI preferences live in the page's local storage (same origin as the node, per profile window). */
@@ -8,8 +13,9 @@ export interface PreferenceStorage {
 }
 
 /**
- * The operation UI's platform adapter inside the desktop shell (spec DSK §3): tokens go to the shell's
+ * The operation UI's platform adapter inside the desktop shell (spec DSK §3, §9): tokens go to the shell's
  * vault through the preload bridge; the page is served by the node, so the API base URL is its origin.
+ * Windows, bring to front, OS notifications and the sound leader are the shell's (main process).
  */
 export function createDesktopPlatform(options: {
   bridge: WatchpointDesktopBridge;
@@ -19,6 +25,9 @@ export function createDesktopPlatform(options: {
   playSound?: (soundId: string, loop: boolean) => SoundHandle;
 }): OperationPlatform {
   const { bridge, origin, storage } = options;
+  const fail = (what: string) => (error: unknown) => {
+    console.warn(`desktop: ${what} failed`, error);
+  };
   return {
     kind: 'desktop',
     tokenStore: {
@@ -29,7 +38,22 @@ export function createDesktopPlatform(options: {
       baseUrl: origin,
       ...(options.siteName === undefined ? {} : { siteName: options.siteName }),
     }),
-    playSound: options.playSound ?? (() => ({ stop: () => undefined })),
+    openInNewWindow: (route, windowOptions) => {
+      bridge.windows
+        .open(route, {
+          kind: 'panel',
+          ...(windowOptions?.monitor === undefined ? {} : { monitor: windowOptions.monitor }),
+        })
+        .catch(fail('open window'));
+    },
+    bringToFront: () => {
+      bridge.windows.bringToFront().catch(fail('bring to front'));
+    },
+    showOsNotification: (title, body, route) => {
+      bridge.notify(title, body, route).catch(fail('notification'));
+    },
+    playSound: options.playSound ?? createWebAudioSounds(),
+    soundLeadership: shellSoundLeadership(bridge),
     storage: {
       get: (key) => storage.getItem(key),
       set: (key, value) => {
@@ -42,4 +66,32 @@ export function createDesktopPlatform(options: {
 /** The bridge exposed by the shell's preload script, when running inside the shell. */
 export function desktopBridge(target: object = globalThis): WatchpointDesktopBridge | undefined {
   return (target as { watchpointDesktop?: WatchpointDesktopBridge }).watchpointDesktop;
+}
+
+/** The main process's sound leader (DSK §9): asked once, then kept up to date by its events. */
+export function shellSoundLeadership(bridge: WatchpointDesktopBridge): SoundLeadership {
+  let leader = false;
+  const listeners = new Set<() => void>();
+  const set = (value: boolean) => {
+    if (value !== leader) {
+      leader = value;
+      for (const listener of listeners) {
+        listener();
+      }
+    }
+  };
+  bridge.sound.onLeaderChange(set);
+  void bridge.sound
+    .isLeader()
+    .then(set)
+    .catch(() => undefined);
+  return {
+    isLeader: () => leader,
+    subscribe: (listener) => {
+      listeners.add(listener);
+      return () => {
+        listeners.delete(listener);
+      };
+    },
+  };
 }

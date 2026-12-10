@@ -941,6 +941,16 @@ public class TypeCatalogTests
         afterEtag.ShouldNotBe(initialEtag);
         var jsonText = System.Text.Encoding.UTF8.GetString(afterBytes.Span);
         jsonText.ShouldContain("Vendor Test");
+
+        // Deep merge (T1.25): the package's `types` must not replace the standard ones; one `types` key only.
+        var initialTypes = System.Text.Json.Nodes.JsonNode.Parse(initialBytes.Span)!["types"]!.AsObject();
+        initialTypes.Count.ShouldBeGreaterThan(0);
+        var afterTypes = System.Text.Json.Nodes.JsonNode.Parse(afterBytes.Span)!["types"]!.AsObject();
+        afterTypes["vendor.pkg.test"]!["name"]!.GetValue<string>().ShouldBe("Vendor Test");
+        foreach (var (key, _) in initialTypes)
+        {
+            afterTypes.ContainsKey(key).ShouldBeTrue(key);
+        }
     }
 
     private static PropertyDefinition CreateProperty(

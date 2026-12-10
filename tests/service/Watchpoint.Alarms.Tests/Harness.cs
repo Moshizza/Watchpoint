@@ -79,6 +79,10 @@ internal sealed class FakeDevices : IAlarmDeviceSource
         Linked.GetValueOrDefault((device, linkKind, propertyPath)) ?? [];
 
     public void Position(DeviceId id, string position) => States[id] = new ExprObject().Set("doorPosition.position", WpValue.String(position));
+
+    public HashSet<DeviceId> ServerDown { get; } = [];
+
+    public bool IsServerUnavailable(DeviceId device) => ServerDown.Contains(device);
 }
 
 internal sealed class FakeCalendars : ICalendarProbe
@@ -203,7 +207,18 @@ internal sealed class Harness
 
     public List<(AlarmRuleId Rule, string Code)> Errors { get; } = [];
 
-    public RuleEvaluator NewEvaluator() => new(() => _index, Scope, Overrides, Facts, Devices, Calendars, SiteTimeZone.FromIana("UTC").Value, onError: (r, c) => Errors.Add((r, c)));
+    public List<(AlarmRuleId Rule, int Count)> Evictions { get; } = [];
+
+    public RuleEvaluator NewEvaluator() => NewEvaluator(5000);
+
+    public RuleEvaluator NewEvaluator(int tickBudget, int maxKeysPerRule = RuleEvaluator.DefaultMaxKeysPerRule) =>
+        new(() => _index, Scope, Overrides, Facts, Devices, Calendars, SiteTimeZone.FromIana("UTC").Value, tickBudget, (r, c) => Errors.Add((r, c)),
+            (r, n) => Evictions.Add((r, n)), maxKeysPerRule);
+
+    public void UseEvaluator(RuleEvaluator evaluator) => Evaluator = evaluator;
+
+    /// <summary>Replaces the whole rule set (edits, disables and deletions).</summary>
+    public void Reload(params AlarmRule[] rules) => _index = RuleIndex.Build([.. rules.Select(r => Compiler.Compile(r).Compiled!)]);
 
     public CompiledRule Load(AlarmRule rule)
     {

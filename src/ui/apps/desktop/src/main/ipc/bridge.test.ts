@@ -38,6 +38,21 @@ function setup() {
       calls.push(`external ${url}`);
       return Promise.resolve(true);
     },
+    windows: {
+      open: (route, options) => {
+        calls.push(`open ${route} ${JSON.stringify(options)}`);
+      },
+      restore: (userKey) => {
+        calls.push(`restore ${userKey}`);
+      },
+      bringToFront: (sender) => {
+        calls.push(`front ${String(sender)}`);
+      },
+      notify: (title, body, route) => {
+        calls.push(`notify ${title}|${body}|${route ?? '∅'}`);
+      },
+      isSoundLeader: (sender) => sender === 1,
+    },
     local: {
       profiles: () => [],
       probe: () => Promise.resolve({}),
@@ -52,6 +67,7 @@ function setup() {
       offlineState: () => ({}),
       retryNow: () => Promise.resolve(),
       about: () => ({}),
+      discover: () => Promise.resolve([]),
     },
   };
   // Window 1 shows the node UI of the profile; window 2 shows a shell page.
@@ -156,5 +172,43 @@ describe('IPC bridge', () => {
     const { handlers } = setup();
     expect([...handlers.keys()].sort()).toEqual(Object.values(channels).sort());
     expect(handlers.has('wp:eval')).toBe(false);
+  });
+
+  it('DSK-U-021 window, notification and sound channels: node UI only, validated, sender window passed', async () => {
+    const { invoke, calls } = setup();
+    const ui = `${site}/app/desktop/?profile=${profileId}`;
+    await invoke(channels.windowsOpen, 1, ui, '/alarms', { kind: 'panel', monitor: 1 });
+    await invoke(channels.windowsOpen, 1, ui, '/devices/d1?tab=alarms', undefined);
+    await invoke(channels.windowsRestore, 1, ui, 'user-1');
+    await invoke(channels.windowsFront, 1, ui);
+    await invoke(channels.notify, 1, ui, 'Critical alarm', 'Active', '/alarms/a1');
+    await invoke(channels.notify, 1, ui, 'Critical alarm', '');
+    expect(await invoke(channels.soundLeader, 1, ui)).toBe(true);
+    expect(calls).toEqual([
+      'open /alarms {"kind":"panel","monitor":1}',
+      'open /devices/d1?tab=alarms {}',
+      'restore user-1',
+      'front 1',
+      'notify Critical alarm|Active|/alarms/a1',
+      'notify Critical alarm||∅',
+    ]);
+    for (const args of [
+      ['alarms'],
+      ['https://evil.example/'],
+      ['//evil.example/x'.replace('//', '/\\')],
+      ['/alarms#x'],
+      ['//evil.example/x'],
+      ['/a b'],
+      ['/alarms', { kind: 'dialog' }],
+      ['/alarms', { monitor: -1 }],
+      ['/alarms', { monitor: 1.5 }],
+      ['/alarms', { kind: 'panel', url: 'https://evil.example/' }],
+    ]) {
+      await expect(invoke(channels.windowsOpen, 1, ui, ...args)).rejects.toThrow('invalid arguments');
+    }
+    await expect(invoke(channels.notify, 1, ui, '', 'body')).rejects.toThrow('invalid arguments');
+    await expect(invoke(channels.notify, 1, ui, 'x'.repeat(201), 'body')).rejects.toThrow('invalid arguments');
+    await expect(invoke(channels.windowsOpen, 2, 'app://local/profiles.html', '/alarms')).rejects.toThrow('forbidden');
+    await expect(invoke(channels.notify, 2, 'app://local/profiles.html', 'x', 'y')).rejects.toThrow('forbidden');
   });
 });

@@ -20,6 +20,7 @@ function fakeApi(overrides: Partial<ShellPagesApi> = {}): ShellPagesApi {
     offlineState: () => Promise.resolve({ profileName: 'Plant', retry: undefined }),
     retryNow: () => Promise.resolve(),
     about: () => Promise.reject(new Error('unused')),
+    discover: () => Promise.resolve([]),
     ...overrides,
   };
 }
@@ -85,6 +86,53 @@ describe('local pages', () => {
     await userEvent.type(screen.getByLabelText(t('siteUrl')), 'http://wp1.site');
     await userEvent.click(screen.getByRole('button', { name: t('add') }));
     expect((await screen.findByRole('alert')).textContent).toContain(t('errorInvalidUrl'));
+  });
+
+  it('DSK-U-027 sites found on the network are offered and go through the trust flow', async () => {
+    let finish: (sites: Awaited<ReturnType<ShellPagesApi['discover']>>) => void = () => undefined;
+    const probe = vi.fn(() => Promise.resolve({ kind: 'trust' as const }));
+    render(
+      <ProfilesPage
+        api={fakeApi({
+          profiles: () =>
+            Promise.resolve([
+              {
+                id: 'p1',
+                name: 'Plant',
+                urls: ['https://wp1.local:8443/'],
+                trustMode: 'pinnedCa',
+                formattedFingerprint: 'AAAA',
+                readOnly: false,
+                active: false,
+                lastUsedAt: undefined,
+              },
+            ]),
+          discover: () =>
+            new Promise((resolve) => {
+              finish = resolve;
+            }),
+          probe,
+        })}
+        t={t}
+      />,
+    );
+    expect(await screen.findByText(t('searching'))).toBeTruthy();
+    finish([
+      { name: 'wp1', site: 'Plant', node: 'wp1', apiVersion: '1', url: 'https://wp1.local:8443' },
+      { name: 'wp9', site: 'Warehouse', node: 'wp9', apiVersion: '1', url: 'https://wp9.local:8443' },
+    ]);
+    // The site already added is not offered again.
+    const found = await screen.findAllByTestId('found-site');
+    expect(found.map((item) => item.textContent)).toEqual([expect.stringContaining('Warehouse')]);
+    expect(found[0]?.textContent).toContain(t('foundNode', { node: 'wp9' }));
+    await userEvent.click(screen.getByRole('button', { name: t('use') }));
+    expect(probe).toHaveBeenCalledWith('https://wp9.local:8443');
+    expect((screen.getByLabelText(t('siteUrl')) as HTMLInputElement).value).toBe('https://wp9.local:8443');
+  });
+
+  it('DSK-U-027 nothing found on the network says so', async () => {
+    render(<ProfilesPage api={fakeApi()} t={t} />);
+    expect(await screen.findByText(t('noSitesFound'))).toBeTruthy();
   });
 
   it('DSK-U-017 the offline page counts down to the next attempt and retries on demand', async () => {

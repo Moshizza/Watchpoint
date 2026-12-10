@@ -392,6 +392,8 @@ public abstract class ConnectorBase : IConnector
     protected abstract ValueTask RunConnectedAsync(CancellationToken ct);   // e.g. event stream loop; return when connection lost
     protected virtual ValueTask DisconnectAsync(CancellationToken ct) => ValueTask.CompletedTask;
     protected virtual ValueTask OnConnectedAsync(CancellationToken ct);       // calls RefreshAsync/CatchUpAsync if implemented
+    // Devices added to the device map while connected (import, enable) → RefreshAsync(scope = those devices) when
+    // IStateRefresh is implemented (T1.25: they were not mapped at the connect-time refresh, INT-C-037).
     protected virtual TimeSpan GetReconnectDelay(int attempt);                // 1, 2, 4 … max 60 s, ±20 % jitter
 
     public ValueTask StartAsync(CancellationToken ct);
@@ -407,7 +409,11 @@ Behaviour guaranteed by the base class:
 - Polls registered through `Context.Scheduler` are paused while disconnected (unless
   `RunWhenDisconnected`).
 - On disconnection, the base class reports `ServerHealth(Unknown)` for the root server with
-  reason `connectionLost` (so STA marks devices stale).
+  reason `connectionLost` (so STA marks devices stale), and `ServerHealth(Online)` once reconnected
+  after such a loss (it undoes only its own report: the first connect leaves server health to the
+  connector, whose own reports may refine it). The root server's native id is
+  `protected virtual string RootServerNativeId` (default `root`; the simulator overrides it with
+  `sim-root`, T1.25).
 - `StopAsync` cancels the loop, calls `DisconnectAsync`, awaits completion within the token.
 
 ## 10. SDK — helpers
@@ -542,6 +548,9 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | INT-U-039 | Secure HTTP custom CA | Server cert chained to provided CA → success; other CA → failure |
 | INT-U-040 | Secure HTTP refuses plain HTTP unless allowed | |
 | INT-U-041 | SDK `RequestGate` priority order (T1.16b) | One slot busy; queued Background, Normal, High, Critical, High, Normal, Critical, Background → start order Critical×2, High×2, Normal×2, Background×2 (FIFO within a priority); a cancelled waiter gives up its place |
+| INT-U-042 | `ConnectorBase`: devices added to the map while connected are refreshed (T1.25) | Connected; map `Changed` with one added → `RefreshAsync` with exactly that device, no servers; nothing added → no refresh; unsubscribed at stop |
+| INT-U-043 | `ConnectorBase`: `RunConnectedAsync` returning without stop reports `Disconnected` (T1.25) | Session ended by the peer → Connecting, Connected, Disconnected (`connection.closed`), then reconnects; a stop adds no Disconnected |
+| INT-U-044 | `ConnectorBase`: root server `Unknown` (`connectionLost`) when lost, `Online` when reconnected after it, for `RootServerNativeId` (T1.25) | First connect reports nothing; overridden id used for both reports; Unknown then Online |
 
 ## 14. Tasks
 
@@ -550,4 +559,5 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | T1.13 | §4–§8, §11 | INT-U-001…INT-U-010 |
 | T1.14 | §9, §10 | INT-U-011…INT-U-040 |
 | T1.16b | §10 (gate) | INT-U-041 |
+| T1.25 | §9 (refresh of added devices; Disconnected when the session ends; root server health) | INT-U-042…INT-U-044 |
 | T4.03 | §12 | INT-C-001…INT-C-040 (run against C-SIM first) |

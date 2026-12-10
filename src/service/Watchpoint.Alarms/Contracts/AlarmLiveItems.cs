@@ -24,6 +24,7 @@ namespace Watchpoint.Alarms.Contracts;
 /// <param name="ProcedureId">The procedure.</param>
 /// <param name="EscalationLevel">The escalation level.</param>
 /// <param name="Removed">The alarm leaves the subscription.</param>
+/// <param name="LouderSound">An escalation step asked for a louder sound (ALM §11).</param>
 [MessagePackObject]
 public sealed record AlarmDto(
     [property: Key(0)] Guid Id,
@@ -46,4 +47,5 @@ public sealed record AlarmDto(
     [property: Key(17)] DateTimeOffset? ShelvedUntil,
     [property: Key(18)] Guid? ProcedureId,
     [property: Key(19)] int EscalationLevel,
-    [property: Key(20)] bool Removed = false);
+    [property: Key(20)] bool Removed = false,
+    [property: Key(21)] bool LouderSound = false);

@@ -53,7 +53,14 @@ internal abstract record AlarmRequest(AlarmRuleId Rule, DeviceId? Source, DateTi
     /// <param name="Replay">A replay.</param>
     /// <param name="Priority">The effective priority.</param>
     /// <param name="Cause">What raised it: <c>event</c>, <c>state</c>, <c>health</c>, <c>count</c> or <c>sequence</c>.</param>
-    internal sealed record Raise(AlarmRuleId Rule, DeviceId? Source, DateTimeOffset At, bool Replay, int Priority, string Cause) : AlarmRequest(Rule, Source, At, Replay);
+    internal sealed record Raise(AlarmRuleId Rule, DeviceId? Source, DateTimeOffset At, bool Replay, int Priority, string Cause) : AlarmRequest(Rule, Source, At, Replay)
+    {
+        /// <summary>Gets the procedure in force for the source (rule or override), when it differs from none.</summary>
+        public ProcedureId? Procedure { get; init; }
+
+        /// <summary>Gets the title arguments taken from the triggering event (<c>AlarmDisplay.TitleArgs</c>).</summary>
+        public IReadOnlyDictionary<string, string>? TitleArgs { get; init; }
+    }
 
     /// <summary>The condition of the alarm ended.</summary>
     /// <param name="Rule">The rule.</param>
@@ -77,4 +84,9 @@ internal interface IAlarmDeviceSource
     /// <param name="propertyPath">The property, <c>cap.prop</c>.</param>
     /// <returns>The values.</returns>
     IReadOnlyList<WpValue> LinkedState(DeviceId device, string linkKind, string propertyPath);
+
+    /// <summary>Whether the server hosting a device (or one of its ancestor servers) is unavailable (STA).</summary>
+    /// <param name="device">The device.</param>
+    /// <returns><see langword="true"/> when its server is unavailable.</returns>
+    bool IsServerUnavailable(DeviceId device) => false;
 }

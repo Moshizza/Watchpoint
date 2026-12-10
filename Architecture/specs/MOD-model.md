@@ -373,7 +373,7 @@ Unit: `tests/service/Watchpoint.Model.Tests`. Fixtures: a small library folder i
 | MOD-U-032 | U | State: measurement thresholds with hysteresis | alarmAbove 30, hysteresis 1: 30.5 → Alarm; 29.5 → still Alarm; 28.9 → Normal |
 | MOD-U-033 | U | State: stale and bad ignored; all unknown → Unknown | |
 | MOD-U-034 | U | State: disabled and maintenance flags | Disabled → `Disabled` with underlying computed; Maintenance → `Maintenance` |
-| MOD-U-035 | U | Translation bundle merge and ETag | std + package bundles merged (package keys under `types.vendor…`); ETag changes after registration |
+| MOD-U-035 | U | Translation bundle merge and ETag | std + package bundles deep-merged (package keys under `types.vendor…`; a package's `types` object adds to the standard one, never replaces it, T1.25); ETag changes after registration |
 | MOD-U-036 | U | `ParameterSchema.Validate` checks `minimum` and `maximum` (T1.16b) | Inclusive bounds for `integer` and `number`; outside → `common.value.out_of_range` at the field with `min`/`max` (null when open); wrong type → format error only; duration/string bounds not checked |
 | MOD-U-037 | U | Manifest `permissions` and connector limits (T1.16b) | `permissions` ⊆ {`inboundTcp`, `inboundUdp`}, unique; `limits.maxConcurrency` 1–256, `limits.silenceTimeout` ISO duration > 0 (`/connectors/0/limits/silenceTimeout`); absent → no permissions, no limits |
 | MOD-I-001 | I | Documents persisted on registration | Register package → rows in `wp_model.documents` with sha256 |

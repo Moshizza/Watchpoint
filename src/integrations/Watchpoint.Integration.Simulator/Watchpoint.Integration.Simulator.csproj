@@ -4,6 +4,10 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Watchpoint.Integration.Simulator.Tests" />
+  </ItemGroup>
+
+  <ItemGroup>
     <ProjectReference Include="..\..\service\Watchpoint.Kernel\Watchpoint.Kernel.csproj" />
     <ProjectReference Include="..\Watchpoint.Integration.Abstractions\Watchpoint.Integration.Abstractions.csproj" />
     <ProjectReference Include="..\Watchpoint.Integration.Sdk\Watchpoint.Integration.Sdk.csproj" />

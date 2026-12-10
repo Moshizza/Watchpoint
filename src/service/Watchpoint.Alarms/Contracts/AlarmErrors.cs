@@ -39,6 +39,9 @@ public static class AlarmErrors
     /// <summary>The escalation steps are not ordered by delay.</summary>
     public const string RuleEscalationOrder = "alarms.rule.escalation_order";
 
+    /// <summary>An escalation step is invalid: negative delay, priority out of 1–1000, or a repeated-count step without a threshold of 2–1000.</summary>
+    public const string RuleEscalationInvalid = "alarms.rule.escalation_invalid";
+
     /// <summary>An expression does not compile (arguments: the diagnostic <c>code</c> and its position).</summary>
     public const string RuleExpressionInvalid = "alarms.rule.expression_invalid";
 
@@ -90,12 +93,59 @@ public static class AlarmErrors
     /// <summary>The actor may not do this (argument <c>permission</c>).</summary>
     public const string Forbidden = "alarms.forbidden";
 
+    /// <summary>Closing is refused while mandatory reachable procedure steps are unanswered (argument <c>steps</c>: their ids, comma-separated).</summary>
+    public const string ProcedureIncomplete = "alarms.procedure.incomplete";
+
+    /// <summary>The step is not in the alarm's procedure (or the alarm has none).</summary>
+    public const string ProcedureStepUnknown = "alarms.procedure.step_unknown";
+
+    /// <summary>The answer does not fit the step's kind (argument <c>expected</c>).</summary>
+    public const string ProcedureAnswerInvalid = "alarms.procedure.answer_invalid";
+
+    /// <summary>The procedure does not exist.</summary>
+    public const string ProcedureNotFound = "alarms.procedure.not_found";
+
+    /// <summary>The procedure document is invalid (one field error per problem, codes below).</summary>
+    public const string ProcedureInvalid = "alarms.procedure.invalid";
+
+    /// <summary>A procedure needs a name and 1–100 steps.</summary>
+    public const string ProcedureStepsRange = "alarms.procedure.steps_range";
+
+    /// <summary>A step id does not match <c>^[a-z0-9-]{1,32}$</c>.</summary>
+    public const string ProcedureStepIdInvalid = "alarms.procedure.step_id_invalid";
+
+    /// <summary>Two steps have the same id.</summary>
+    public const string ProcedureStepIdDuplicate = "alarms.procedure.step_id_duplicate";
+
+    /// <summary>A branch goes to a step that does not exist.</summary>
+    public const string ProcedureBranchUnknown = "alarms.procedure.branch_unknown";
+
+    /// <summary>A branch goes back to its own step or an earlier one (a cycle).</summary>
+    public const string ProcedureBranchCycle = "alarms.procedure.branch_cycle";
+
+    /// <summary>The parameters do not fit the step's kind (argument <c>expected</c>).</summary>
+    public const string ProcedureParametersInvalid = "alarms.procedure.parameters_invalid";
+
+    /// <summary>The procedure is used by rules or overrides and cannot be deleted (argument <c>rules</c>).</summary>
+    public const string ProcedureInUse = "alarms.procedure.in_use";
+
+    /// <summary>The title key is not a translation key, or a title argument is not a camelCase name (at most 10).</summary>
+    public const string RuleTitleInvalid = "alarms.rule.title_invalid";
+
+    /// <summary>An override is invalid (one field error per problem).</summary>
+    public const string OverrideInvalid = "alarms.override.invalid";
+
+    /// <summary>An override applies to nothing, or to more than devices, locations and tags.</summary>
+    public const string OverrideScopeInvalid = "alarms.override.scope_invalid";
+
     /// <summary>Gets every code of this module.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
         RuleScopeEmpty, RuleKeyInvalid, RuleKeyDuplicate, RulePriorityRange, RuleDelayRange, RuleEventKindUnknown, RuleCalendarUnknown,
-        RuleProcedureUnknown, RuleCountRange, RuleStepsRange, RuleAbsentPosition, RuleEscalationOrder, RuleExpressionInvalid, RuleConditionNotBool,
+        RuleProcedureUnknown, RuleCountRange, RuleStepsRange, RuleAbsentPosition, RuleEscalationOrder, RuleEscalationInvalid, RuleExpressionInvalid, RuleConditionNotBool,
         RuleTriggerEmpty, RuleNotFound, RuleInvalid, OverrideNotFound, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
-        CommentLength, TransferTarget, BatchTooLarge, Forbidden,
+        CommentLength, TransferTarget, BatchTooLarge, Forbidden, ProcedureIncomplete, ProcedureStepUnknown, ProcedureAnswerInvalid, ProcedureNotFound,
+        ProcedureInvalid, ProcedureStepsRange, ProcedureStepIdInvalid, ProcedureStepIdDuplicate, ProcedureBranchUnknown, ProcedureBranchCycle,
+        ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid,
     ];
 }

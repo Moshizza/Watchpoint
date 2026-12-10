@@ -72,6 +72,9 @@ public sealed record AlarmRule
     /// <summary>Gets the display hints.</summary>
     public AlarmDisplay Display { get; init; } = new();
 
+    /// <summary>Gets a value indicating whether the rule still runs for devices in maintenance (default: skipped, ALM-U-104).</summary>
+    public bool EvaluateInMaintenance { get; init; }
+
     /// <summary>Gets the version.</summary>
     public long Version { get; init; }
 }
@@ -314,7 +317,9 @@ public sealed record AlarmAudience(IReadOnlyList<UserGroupId> UserGroups, IReadO
 /// <param name="Sound">The sound.</param>
 /// <param name="Popup">Whether to pop up.</param>
 /// <param name="Color">The colour.</param>
-public sealed record AlarmDisplay(string? Sound = null, bool? Popup = null, string? Color = null);
+/// <param name="TitleKey">The translation key of the alarm title (spec ALM §7.1, templates); <see langword="null"/> uses <c>alarms.title</c> with the rule name.</param>
+/// <param name="TitleArgs">The members of the triggering event payload passed to the title as arguments (besides <c>name</c>, the rule name).</param>
+public sealed record AlarmDisplay(string? Sound = null, bool? Popup = null, string? Color = null, string? TitleKey = null, IReadOnlyList<string>? TitleArgs = null);
 
 /// <summary>A change of a rule for a part of the site (spec ALM §4.3).</summary>
 /// <param name="Id">The id.</param>

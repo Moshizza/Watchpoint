@@ -658,7 +658,23 @@
     "not_found": "Alarme introuvable.",
     "not_open": "Cette alarme n'est pas ouverte.",
     "override": {
-      "not_found": "Dérogation de règle d'alarme introuvable."
+      "invalid": "La dérogation à la règle d'alarme n'est pas valide.",
+      "not_found": "Dérogation de règle d'alarme introuvable.",
+      "scope_invalid": "Une dérogation doit s'appliquer à des équipements, des emplacements ou des étiquettes, et à rien d'autre."
+    },
+    "procedure": {
+      "answer_invalid": "Cette réponse n'est pas valide pour cette étape.",
+      "branch_cycle": "Un branchement doit mener à une étape suivante.",
+      "branch_unknown": "Un branchement mène à une étape inconnue ou utilise une réponse inconnue.",
+      "in_use": "Cette procédure est utilisée par des règles d'alarme ou des dérogations.",
+      "incomplete": "Des étapes obligatoires de la procédure n'ont pas encore de réponse.",
+      "invalid": "La procédure n'est pas valide.",
+      "not_found": "Procédure introuvable.",
+      "parameters_invalid": "Les paramètres de l'étape ne sont pas valides.",
+      "step_id_duplicate": "Une autre étape utilise déjà cet identifiant.",
+      "step_id_invalid": "L'identifiant de l'étape n'est pas valide.",
+      "step_unknown": "Cette étape de procédure n'existe pas.",
+      "steps_range": "Une procédure comporte de 1 à 100 étapes."
     },
     "rule": {
       "absent_position": "La position de l'étape d'absence n'est pas valide.",
@@ -666,6 +682,7 @@
       "condition_not_bool": "La condition doit valoir vrai ou faux.",
       "count_range": "Le nombre est hors limites.",
       "delay_range": "Le délai est hors limites.",
+      "escalation_invalid": "Une étape d'escalade n'est pas valide.",
       "escalation_order": "Les étapes d'escalade doivent être en ordre croissant.",
       "event_kind_unknown": "Ce type d'événement est inconnu.",
       "expression_invalid": "L'expression n'est pas valide.",
@@ -677,6 +694,7 @@
       "procedure_unknown": "Cette procédure n'existe pas.",
       "scope_empty": "La portée de la règle ne sélectionne rien.",
       "steps_range": "Le nombre d'étapes est hors limites.",
+      "title_invalid": "La clé de titre de l'alarme ou ses arguments ne sont pas valides.",
       "trigger_empty": "Le déclencheur est vide."
     },
     "shelve": {

@@ -163,10 +163,79 @@ jobs:
       - name: Supervisor integration tests
         run: dotnet test --project tests/service/Watchpoint.IntegrationTests --configuration Release -- --filter-class "*SupervisorIntegrationTests"
 
+  # M1 end-to-end scenarios (Architecture/tests/e2e-scenarios.md §1): compose stack, node from source, desktop shell
+  # through Playwright for Electron on Xvfb. Runs on pull requests touching the product or the harness, and on main.
+  # The job always runs so that ci-ok sees a result; without relevant changes it stops after the diff check.
+  e2e:
+    name: E2E scenarios (M1, desktop)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Relevant changes
+        id: changes
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          if [ "${{ github.event_name }}" != "pull_request" ]; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          elif git diff --name-only "origin/$BASE_REF...HEAD" | grep -qE '^(src/|tests/e2e/|types/|tools/wpsim/)'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "No change under src/, tests/e2e/, types/ or tools/wpsim/: E2E scenarios not needed."
+            echo "run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
+        if: steps.changes.outputs.run == 'true'
+        with:
+          global-json-file: global.json
+
+      - name: Cache NuGet packages
+        if: steps.changes.outputs.run == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ env.NUGET_PACKAGES }}
+          key: nuget-${{ runner.os }}-${{ hashFiles('**/packages.lock.json', 'Directory.Packages.props') }}
+          restore-keys: nuget-${{ runner.os }}-
+
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        if: steps.changes.outputs.run == 'true'
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        if: steps.changes.outputs.run == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+
+      - name: Install
+        if: steps.changes.outputs.run == 'true'
+        run: pnpm install --frozen-lockfile
+
+      # Global setup starts the compose stack, builds the node, wpsim, the staging tool and the desktop app.
+      - name: Scenarios
+        if: steps.changes.outputs.run == 'true'
+        run: xvfb-run -a pnpm --filter @watchpoint/e2e run e2e --project=desktop
+
+      - name: Upload report
+        if: failure() && steps.changes.outputs.run == 'true'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: e2e-report
+          path: |
+            tests/e2e/reports
+            tests/e2e/.work/nodes/**/*.log
+            tests/e2e/.work/wpsim
+          if-no-files-found: ignore
+          retention-days: 7
+
   ci-ok:
     name: ci-ok
     if: always()
-    needs: [dotnet, dotnet-windows, ui, secret-scan, semgrep]
+    needs: [dotnet, dotnet-windows, ui, e2e, secret-scan, semgrep]
     runs-on: ubuntu-latest
     steps:
       - name: All jobs succeeded
