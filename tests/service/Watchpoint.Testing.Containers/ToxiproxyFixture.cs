@@ -1,97 +1,89 @@
 using System.Globalization;
+using System.Net;
 using System.Net.Http.Json;
+using System.Net.Sockets;
 using DotNet.Testcontainers.Builders;
-using DotNet.Testcontainers.Configurations;
 using DotNet.Testcontainers.Containers;
+using Xunit;
 
 namespace Watchpoint.Testing.Containers;
 
 /// <summary>
-/// A Toxiproxy server (<see cref="ContainerImages.Toxiproxy"/>) in front of ports of this machine, to cut and restore the
-/// network between a client and a server of the test (spec IHO-I-011). The container reaches this machine through
-/// Testcontainers' exposed host ports (<c>host.testcontainers.internal</c>), so the servers may listen on the loopback
-/// address only. Not shared: each test starts and disposes its own.
+/// A Toxiproxy server (<see cref="ContainerImages.Toxiproxy"/>) between a client and a server of this machine, to cut and
+/// restore the network between them (spec IHO-I-011). The container uses the host's network (Linux only; skipped
+/// elsewhere): its API and its proxies listen on the loopback address and reach servers listening there directly, with no
+/// port forwarding in between that could itself drop or keep connections. Not shared: each test starts and disposes its own.
 /// </summary>
 public sealed class ToxiproxyFixture : IAsyncDisposable
 {
-    /// <summary>The first port of the container that proxies listen on (one per proxy, in creation order).</summary>
-    private const int FirstProxyPort = 8666;
-
-    /// <summary>The number of proxies one fixture can hold.</summary>
-    private const int MaxProxies = 8;
-
-    private const int ApiPort = 8474;
     private readonly IContainer _container;
     private readonly HttpClient _api;
-    private readonly HashSet<int> _exposed;
-    private int _proxies;
 
-    private ToxiproxyFixture(IContainer container, IReadOnlyCollection<int> exposed)
+    private ToxiproxyFixture(IContainer container, int apiPort)
     {
         _container = container;
-        _exposed = [.. exposed];
-        _api = new HttpClient
-        {
-            BaseAddress = new Uri($"http://{container.Hostname}:{container.GetMappedPublicPort(ApiPort).ToString(CultureInfo.InvariantCulture)}/"),
-        };
+        _api = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{apiPort.ToString(CultureInfo.InvariantCulture)}/") };
     }
 
-    /// <summary>Gets the host name of the proxies' listening ports, as seen from this machine.</summary>
-    public string Hostname => _container.Hostname;
-
-    /// <summary>Starts a Toxiproxy server that can reach the given ports of this machine. Skips or fails the test when Docker is missing.</summary>
-    /// <param name="hostPorts">The ports of this machine the proxies will forward to; they need not be listening yet.</param>
+    /// <summary>Starts a Toxiproxy server. Skips the test when Docker is missing or the machine is not Linux (host network).</summary>
     /// <param name="options">The fixture options; the defaults when <see langword="null"/>.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The started fixture; the caller disposes it.</returns>
-    public static async Task<ToxiproxyFixture> StartAsync(IReadOnlyCollection<int> hostPorts, ContainerFixtureOptions? options, CancellationToken ct)
+    public static async Task<ToxiproxyFixture> StartAsync(ContainerFixtureOptions? options, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(hostPorts);
         DockerAvailability.Ensure(options ?? new ContainerFixtureOptions());
-        // Before the container is built: containers created afterwards resolve host.testcontainers.internal.
-        await TestcontainersSettings.ExposeHostPortsAsync([.. hostPorts.Select(p => checked((ushort)p))], ct).ConfigureAwait(false);
-        var builder = new ContainerBuilder(ContainerImages.Toxiproxy)
-            .WithPortBinding(ApiPort, true)
-            .WithWaitStrategy(Wait.ForUnixContainer().UntilHttpRequestIsSucceeded(r => r.ForPort(ApiPort).ForPath("/version")));
-        for (var i = 0; i < MaxProxies; i++)
+        if (!OperatingSystem.IsLinux())
         {
-            builder = builder.WithPortBinding(FirstProxyPort + i, true);
+            Assert.Skip("Toxiproxy uses the host's network: Linux only");
         }
 
-        var container = builder.Build();
+        var apiPort = FreePort();
+        var container = new ContainerBuilder(ContainerImages.Toxiproxy)
+            .WithCreateParameterModifier(p => (p.HostConfig ??= new Docker.DotNet.Models.HostConfig()).NetworkMode = "host")
+            .WithCommand("-host=127.0.0.1", "-port=" + apiPort.ToString(CultureInfo.InvariantCulture))
+            .Build();
         await container.StartAsync(ct).ConfigureAwait(false);
-        return new ToxiproxyFixture(container, hostPorts);
+        var fixture = new ToxiproxyFixture(container, apiPort);
+        try
+        {
+            await fixture.WaitReadyAsync(ct).ConfigureAwait(false);
+        }
+        catch
+        {
+            await fixture.DisposeAsync().ConfigureAwait(false);
+            throw;
+        }
+
+        return fixture;
     }
 
-    /// <summary>Creates an enabled proxy to a port of this machine given to <see cref="StartAsync"/>.</summary>
+    /// <summary>A free TCP port of the loopback address (to be listened on soon after; another process could take it meanwhile).</summary>
+    /// <returns>The port.</returns>
+    public static int FreePort()
+    {
+        using var listener = new TcpListener(IPAddress.Loopback, 0);
+        listener.Start();
+        return ((IPEndPoint)listener.LocalEndpoint).Port;
+    }
+
+    /// <summary>Creates an enabled proxy on a free loopback port to a loopback port of this machine.</summary>
     /// <param name="name">The proxy's name (unique in the fixture).</param>
-    /// <param name="hostPort">The port of this machine it forwards to.</param>
+    /// <param name="upstreamPort">The port it forwards to; it need not be listening yet.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The proxy.</returns>
-    public async Task<Proxy> CreateProxyAsync(string name, int hostPort, CancellationToken ct)
+    public async Task<Proxy> CreateProxyAsync(string name, int upstreamPort, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(name);
-        if (!_exposed.Contains(hostPort))
-        {
-            throw new ArgumentException($"Port {hostPort} was not given to StartAsync.", nameof(hostPort));
-        }
-
-        var index = Interlocked.Increment(ref _proxies) - 1;
-        if (index >= MaxProxies)
-        {
-            throw new InvalidOperationException($"A fixture holds at most {MaxProxies} proxies.");
-        }
-
-        var listen = FirstProxyPort + index;
+        var port = FreePort();
         using var created = await _api.PostAsJsonAsync("proxies", new Dictionary<string, object>
         {
             ["name"] = name,
-            ["listen"] = "0.0.0.0:" + listen.ToString(CultureInfo.InvariantCulture),
-            ["upstream"] = "host.testcontainers.internal:" + hostPort.ToString(CultureInfo.InvariantCulture),
+            ["listen"] = "127.0.0.1:" + port.ToString(CultureInfo.InvariantCulture),
+            ["upstream"] = "127.0.0.1:" + upstreamPort.ToString(CultureInfo.InvariantCulture),
             ["enabled"] = true,
         }, ct).ConfigureAwait(false);
         created.EnsureSuccessStatusCode();
-        return new Proxy(this, name, _container.GetMappedPublicPort(listen));
+        return new Proxy(this, name, port);
     }
 
     /// <inheritdoc />
@@ -101,6 +93,28 @@ public sealed class ToxiproxyFixture : IAsyncDisposable
         await _container.DisposeAsync().ConfigureAwait(false);
     }
 
+    private async Task WaitReadyAsync(CancellationToken ct)
+    {
+        var started = TimeProvider.System.GetTimestamp();
+        while (true)
+        {
+            try
+            {
+                using var version = await _api.GetAsync("version", ct).ConfigureAwait(false);
+                if (version.IsSuccessStatusCode)
+                {
+                    return;
+                }
+            }
+            catch (HttpRequestException) when (TimeProvider.System.GetElapsedTime(started) < TimeSpan.FromSeconds(30))
+            {
+                // Not listening yet.
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, ct).ConfigureAwait(false);
+        }
+    }
+
     private async Task SetEnabledAsync(string name, bool enabled, CancellationToken ct)
     {
         using var updated = await _api.PostAsJsonAsync("proxies/" + Uri.EscapeDataString(name), new Dictionary<string, object> { ["enabled"] = enabled }, ct)
@@ -108,7 +122,7 @@ public sealed class ToxiproxyFixture : IAsyncDisposable
         updated.EnsureSuccessStatusCode();
     }
 
-    /// <summary>A proxy of the fixture.</summary>
+    /// <summary>A proxy of the fixture, listening on <c>127.0.0.1:</c><see cref="Port"/>.</summary>
     public sealed class Proxy
     {
         private readonly ToxiproxyFixture _owner;
@@ -123,11 +137,8 @@ public sealed class ToxiproxyFixture : IAsyncDisposable
         /// <summary>Gets the proxy's name.</summary>
         public string Name { get; }
 
-        /// <summary>Gets the port of <see cref="Hostname"/> clients connect to.</summary>
+        /// <summary>Gets the loopback port clients connect to.</summary>
         public int Port { get; }
-
-        /// <summary>Gets the host name clients connect to.</summary>
-        public string Hostname => _owner.Hostname;
 
         /// <summary>Cuts the network: open connections are closed and new ones refused until <see cref="RestoreAsync"/>.</summary>
         /// <param name="ct">The cancellation token.</param>

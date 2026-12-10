@@ -40,7 +40,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_009_A_host_paired_with_a_code_establishes_its_session_over_mTLS()
     {
-        var port = RemoteHostProcess.FreePort();
+        var port = ToxiproxyFixture.FreePort();
         await using var node = await StartAsync("iho-i009", $"https://127.0.0.1:{port}", $"https://localhost:{port}");
         var (hostId, data) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         await using var host = RemoteHostProcess.Run(data);
@@ -79,7 +79,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_010_A_remote_host_receives_the_package_and_runs_the_simulator()
     {
-        var port = RemoteHostProcess.FreePort();
+        var port = ToxiproxyFixture.FreePort();
         await using var node = await StartAsync("iho-i010", $"https://127.0.0.1:{port}", $"https://localhost:{port}");
         var (hostId, data) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         await using var host = RemoteHostProcess.Run(data);
@@ -102,10 +102,10 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_011_A_network_cut_is_buffered_by_the_host_and_replayed_on_reconnect_without_loss()
     {
-        var port = RemoteHostProcess.FreePort();
-        await using var proxy = await ToxiproxyFixture.StartAsync([port], null, Ct);
+        var port = ToxiproxyFixture.FreePort();
+        await using var proxy = await ToxiproxyFixture.StartAsync(null, Ct);
         var link = await proxy.CreateProxyAsync("link", port, Ct);
-        await using var node = await StartAsync("iho-i011", $"https://[::]:{port}", $"https://{Name(link.Hostname)}:{link.Port}");
+        await using var node = await StartAsync("iho-i011", $"https://127.0.0.1:{port}", $"https://127.0.0.1:{link.Port}");
         var (hostId, data) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         await using var host = RemoteHostProcess.Run(data);
         await Diagnosed(node, [host], async () =>
@@ -148,10 +148,10 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_012_A_full_buffer_drops_the_oldest_events_and_reports_the_count()
     {
-        var port = RemoteHostProcess.FreePort();
-        await using var proxy = await ToxiproxyFixture.StartAsync([port], null, Ct);
+        var port = ToxiproxyFixture.FreePort();
+        await using var proxy = await ToxiproxyFixture.StartAsync(null, Ct);
         var link = await proxy.CreateProxyAsync("link", port, Ct);
-        await using var node = await StartAsync("iho-i012", $"https://[::]:{port}", $"https://{Name(link.Hostname)}:{link.Port}",
+        await using var node = await StartAsync("iho-i012", $"https://127.0.0.1:{port}", $"https://127.0.0.1:{link.Port}",
             new() { ["Hosts:BufferMaxMb"] = "1" });
         var (hostId, data) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         await using var host = RemoteHostProcess.Run(data);
@@ -187,7 +187,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_013_Connections_of_a_host_that_stays_down_start_on_its_backup_host()
     {
-        var port = RemoteHostProcess.FreePort();
+        var port = ToxiproxyFixture.FreePort();
         await using var node = await StartAsync("iho-i013", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
             new() { ["Hosts:FailoverDelay"] = "PT3S" });
         var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
@@ -222,7 +222,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     [Fact]
     public async Task IHO_I_014_A_deleted_host_is_revoked_and_cannot_reconnect()
     {
-        var port = RemoteHostProcess.FreePort();
+        var port = ToxiproxyFixture.FreePort();
         await using var node = await StartAsync("iho-i014", $"https://127.0.0.1:{port}", $"https://localhost:{port}");
         var (hostId, data) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
         await using var host = RemoteHostProcess.Run(data);
@@ -253,9 +253,6 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
         };
         return ConnectionNode.StartAsync(postgres, name, new NodeOptions([], all, null) { Https = true, Packages = [TickerPackage.Package()] }, Ct);
     }
-
-    /// <summary>The host name the host program connects to: <c>localhost</c> for a loopback address (the site certificate names it).</summary>
-    private static string Name(string hostname) => IPAddress.TryParse(hostname, out var ip) && IPAddress.IsLoopback(ip) ? "localhost" : hostname;
 
     private static string TickerFolder(ConnectionNode node, string name) => Directory.CreateDirectory(Path.Combine(node.Data, "ticker-" + name)).FullName;
 

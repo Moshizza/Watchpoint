@@ -2,7 +2,6 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
-using System.Net.Sockets;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
@@ -39,14 +38,6 @@ internal sealed class RemoteHostProcess : IAsyncDisposable
 
     /// <summary>Gets the last lines the program wrote (stdout and stderr), for diagnostics.</summary>
     public string Output => string.Join(Environment.NewLine, _output);
-
-    /// <summary>A free TCP port of the loopback address (a listener to start soon after; another process could take it meanwhile).</summary>
-    public static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 
     /// <summary>Creates a pairing code through the API (<c>POST /api/v1/hosts/pairing-codes</c>).</summary>
     public static async Task<(string Code, Guid HostId)> CreateCodeAsync(ConnectionNode node, string name, CancellationToken ct)

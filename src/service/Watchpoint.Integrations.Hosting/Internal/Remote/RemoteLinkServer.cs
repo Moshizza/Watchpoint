@@ -68,6 +68,9 @@ internal sealed class RemoteLinkServer(RemoteHostManager hosts, HostingOptions o
         builder.WebHost.ConfigureKestrel(kestrel =>
         {
             kestrel.AddServerHeader = false;
+            // A link that dies silently (network cut, NAT timeout) is noticed within ~40 s, as the host notices it (IHO §9).
+            kestrel.Limits.Http2.KeepAlivePingDelay = TimeSpan.FromSeconds(20);
+            kestrel.Limits.Http2.KeepAlivePingTimeout = TimeSpan.FromSeconds(20);
             foreach (var url in options.RemoteUrls)
             {
                 var uri = new Uri(url);
