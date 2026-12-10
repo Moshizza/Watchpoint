@@ -75,6 +75,7 @@ public sealed record AlarmRule
     public IReadOnlyList<EscalationStep> Escalation { get; init; } = [];
     public AlarmAudience Audience { get; init; } = AlarmAudience.Everyone;
     public AlarmDisplay Display { get; init; } = new();
+    public bool EvaluateInMaintenance { get; init; }           // default: skipped on devices in maintenance (§10)
     public long Version { get; init; }
 }
 
@@ -119,7 +120,8 @@ public enum AlarmActionKind { Command, Automation, Notify, Snapshot, Popup, Book
 
 public sealed record AlarmAudience(IReadOnlyList<UserGroupId> UserGroups, IReadOnlyList<WorkstationId> Workstations)
 { public static readonly AlarmAudience Everyone = new([], []); }
-public sealed record AlarmDisplay(string? Sound = null, bool? Popup = null, string? Color = null);
+public sealed record AlarmDisplay(string? Sound = null, bool? Popup = null, string? Color = null,
+    string? TitleKey = null, IReadOnlyList<string>? TitleArgs = null);   // title: §7.1
 
 public sealed record RuleOverride(Guid Id, AlarmRuleId Rule, RuleScope AppliesTo /* devices/locations/tags */,
     bool? Enabled, int? Priority, TimeSpan? StartDelay, TimeSpan? EndDelay, ProcedureId? Procedure, long Version);
@@ -278,7 +280,10 @@ public sealed record Alarm
 ```
 
 `Title`: `alarms.title` default = rule name; templates may provide a title key with arguments
-(event title).
+(event title): `AlarmDisplay.TitleKey` (a translation key) and `AlarmDisplay.TitleArgs` (≤10 camelCase names of
+members of the triggering event payload, copied as text, scalars only; `name` is always the rule name).
+Invalid → `alarms.rule.title_invalid`. The arguments are kept in the `alarm.raised` detail (`titleArg.<name>`)
+so replay rebuilds the title (T2.11).
 
 ### 7.2 Transitions
 
@@ -362,9 +367,13 @@ API:
 | `POST /api/v1/alarm-rules/validate` | `config.alarms.edit` | Compile without saving → diagnostics |
 | `POST /api/v1/alarm-rules/scope-preview` | `config.alarms.view` | `RuleScope` → `{ count, sample: DeviceSummary[≤50] }` (M3, used by UIF) |
 | `POST /api/v1/alarm-rules/test-condition` | `config.alarms.edit` | `{ expression, deviceId }` → `{ value, type, diagnostics }` evaluated with the device's current values (M3, used by UIF) |
-| `GET/POST/PATCH/DELETE /api/v1/alarm-rule-overrides…`, `/procedures…` | `config.alarms.edit` | |
+| `GET/POST/PATCH/DELETE /api/v1/alarm-rule-overrides…` | `config.alarms.view/edit` | Validated: `appliesTo` only devices/locations/tags (at least one), priority 1–1000, delays 0–24 h, procedure exists → `alarms.override.invalid` with field errors (`alarms.override.scope_invalid`, …) |
+| `GET/POST/PATCH/DELETE /api/v1/procedures…` | `config.alarms.view/edit` | Procedure CRUD (§12); `PATCH` with `If-Match` = version; `DELETE` refused while a rule or override uses it (`alarms.procedure.in_use`) |
 | `GET /api/v1/alarm-rule-templates` | `config.alarms.view` | Templates with "changed since rule creation" flags |
 | `GET/PUT /api/v1/alarm-settings` | `config.alarms.edit` | Priority bands, sounds per band |
+
+The session's workstation comes from the `X-Workstation` header (REST) or the `workstation` member of the
+filter (live) — see §13.
 
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =
@@ -384,7 +393,22 @@ re-applies transitions idempotently (alarm ids in records).
   PendingStart cancels it (no alarm, no record). EndDelay symmetrical for resolution.
 - For event triggers, StartDelay means "raise only if not ended within the delay" (end event or
   condition within delay cancels).
-- Composite windows memory bounded: per rule max 10,000 tracked keys; oldest evicted with log 2620.
+- Composite windows memory bounded: per rule max 10,000 tracked keys; when full, the oldest tenth
+  (by last event) is evicted with log 2620.
+- Time-dependent conditions (`now`, calendars) of `OnState` rules are re-evaluated on ticks (the
+  pairs are watched), within the tick budget, round-robin.
+- Rules are skipped on devices in maintenance (REG) unless `AlarmRule.EvaluateInMaintenance` (default
+  false). Health rules ignore devices whose server is unavailable (STA): the server's own health alarm
+  covers them (no flood).
+- Rule and device changes, applied on partition ticks (not while the partition replays its log): a
+  deleted rule (no longer stored; a stored rule that fails to compile is not deleted) or a deleted device
+  closes its open alarms by the system (`alarm.resolved` first if the condition was active, then
+  `alarm.closed`, both with detail `reason: ruleDeleted | deviceDeleted`); a disabled `OnState`/`OnHealth`
+  rule resolves its alarms (event alarms stay for the operator); the evaluator forgets their state. Rule
+  edits apply to new evaluations; open alarms keep their `RuleVersion`.
+- Record ids are deterministic UUIDv7 (unix ms of the transition, then its sequence in the batch, then a
+  hash): the timeline is ordered by (time, record id), so the transitions of one batch at the same
+  instant (raised → resolved, resolved → closed…) keep their order.
 
 ## 11. Escalation (T2.11)
 
@@ -392,7 +416,12 @@ re-applies transitions idempotently (alarm ids in records).
   (NotAcknowledged: state Active/ActiveResolved; NotResolved: ConditionActive; NotClosed: not
   Closed; RepeatedCount: Count ≥ threshold) → apply: priority raised (`alarm.priorityChanged`),
   `alarm.escalated` record with step index, notify groups (NOT hook), louder sound flag in DTO.
-- Steps fire once each; cancelled when the alarm closes.
+- Steps fire once each, when due and their `When` holds (a due step whose condition does not hold
+  yet stays pending); cancelled when the alarm closes; shelved alarms do not escalate. Escalated
+  steps and the louder-sound flag (`louderSound`, live key 21) are restored on replay. Notifications
+  go through `IAlarmNotificationHook` (M2: log 2602), not during recovery.
+- Compile checks: `After` ≥ 0, `RaisePriorityTo` 1–1000, `RepeatedCount` threshold 2–1000
+  (`alarms.rule.escalation_invalid`).
 
 ## 12. Procedures (T2.11)
 
@@ -408,7 +437,7 @@ recorded as timeline `alarm.procedureAnswered { step, answer, falseAlarm }`. Esc
 ```csharp
 public sealed record Procedure(ProcedureId Id, LocalizedName Name, IReadOnlyList<ProcedureStep> Steps, long Version);
 public sealed record ProcedureStep(string Id /* ^[a-z0-9-]{1,32}$ */, ProcedureStepKind Kind, LocalizedName Label,
-    bool Mandatory, JsonElement Parameters, IReadOnlyList<Branch>? Branches);
+    bool Mandatory, JsonElement? Parameters = null, IReadOnlyList<Branch>? Branches = null);
 public enum ProcedureStepKind { Instruction, Checklist, Question, Input, Call, Action, Wait }
 public sealed record Branch(string Answer, string GotoStepId);
 public sealed record ProcedureAnswer(JsonElement Value, UserId By, DateTimeOffset At);
@@ -418,15 +447,30 @@ Parameters per kind: Question `{ choices: [{ value, label }] }`; Input `{ type: 
 "choice" | "photo", choices? }`; Call `{ contactSource: "location" | "fixed", phone?, intercomDevice? }`;
 Action `{ command: { path, arguments } | automation: id }`; Wait `{ duration }`. Answers validated
 per kind; a step skipped by branching is not mandatory. Close is refused while mandatory reachable
-steps are unanswered (`alarms.procedure.incomplete` with step ids). The alarm stores the procedure
-version used.
+steps are unanswered (`alarms.procedure.incomplete` with step ids); auto-close waits for them too.
+The alarm stores the procedure version used (an override's procedure wins over the rule's).
+
+Procedures are versioned (create → 1, each replace +1); every version is kept so alarms render the
+version they were raised with; delete marks the procedure deleted. Validation: name, 1–100 steps, step
+ids unique, branch targets exist and go forward (no cycle), branch answers among the choices, parameters
+per kind (checklist 1–50 items; question ≥ 2 choices; call: location, or fixed with phone or intercom
+device; action: command XOR automation; wait 0 < duration ≤ PT24H) → `alarms.procedure.invalid` with field
+errors. Answer values (1–2000 chars): instruction `done`; checklist all item indexes, comma-separated;
+question/choice input a choice value; number input a number; photo input a file reference; call `called`;
+action the accepted command id (the UI sends the command through CMD with the operator's rights); wait
+`waited`. Otherwise `alarms.procedure.answer_invalid` (with `expected`). Call steps with
+`contactSource: location` get `contact` (nearest location with an address: name, address) merged into
+their parameters in the detail DTO; REG has no phone field yet, so `phone` is empty.
 
 ## 13. Audience (T2.11)
 
 Visible to a user iff: RGT scope includes the source (or system alarms permission), priority within
 the user's `alarms.view` priority range, and (audience empty, or user in one of the audience
-groups, or session workstation in audience workstations). `AudienceResolver` caches per user
-(invalidated on rights/groups changes).
+groups, or session workstation in audience workstations). A system alarm under a restricted scope
+needs `alarms.view` on the system target. `AudienceResolver` caches the viewer per user (groups from
+RGT user groups, priority range from the `alarms.view` constraints) for at most 1 minute, and is
+invalidated on rights/groups changes (`IAlarmAudienceCache`). The audience applies to what a user asks
+for (REST list/counters/detail, live topic); internal callers see everything.
 
 ## 14. Actions (T2.12)
 
@@ -458,7 +502,10 @@ Script, name "Alarm actions").
 `alarms.close.report_required`, `alarms.close.condition_active`, `alarms.procedure.incomplete`,
 `alarms.procedure.step_unknown`, `alarms.procedure.answer_invalid`, `alarms.shelve.too_long`,
 `alarms.transfer.target_invalid`, `alarms.batch.too_large`, `alarms.forbidden`, `alarms.shelve.duration_invalid`,
-`alarms.comment.length`.
+`alarms.comment.length`, `alarms.rule.escalation_invalid`, `alarms.rule.title_invalid`,
+`alarms.override.invalid`, `alarms.override.scope_invalid`, `alarms.procedure.not_found`,
+`alarms.procedure.invalid` (with field errors: `steps_range`, `step_id_invalid`, `step_id_duplicate`,
+`branch_unknown`, `branch_cycle`, `parameters_invalid`), `alarms.procedure.in_use`.
 
 ## 17. Observability
 
@@ -466,6 +513,7 @@ Script, name "Alarm actions").
 |---|---|---|
 | 2600 | Information | Alarm {AlarmId} raised by rule {RuleKey} on {Source} priority {Priority} |
 | 2601 | Information | Alarm {AlarmId} {Transition} by {Actor} |
+| 2602 | Information | Notification for alarm {AlarmId} ({Reason}) to groups {Groups} (until NOT, M5) |
 | 2610 | Warning | Rule {RuleKey} evaluation errors: {Count} in the last minute ({Sample}) |
 | 2611 | Warning | Tick budget exhausted; {Remaining} evaluations deferred |
 | 2620 | Warning | Composite window for rule {RuleKey} evicted keys |

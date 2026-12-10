@@ -645,7 +645,23 @@
     "not_found": "Alarm not found.",
     "not_open": "This alarm is not open.",
     "override": {
-      "not_found": "Alarm rule override not found."
+      "invalid": "The alarm rule override is not valid.",
+      "not_found": "Alarm rule override not found.",
+      "scope_invalid": "An override must apply to devices, locations or tags, and only to those."
+    },
+    "procedure": {
+      "answer_invalid": "This answer is not valid for this step.",
+      "branch_cycle": "A branch must lead to a later step.",
+      "branch_unknown": "A branch leads to an unknown step or uses an unknown answer.",
+      "in_use": "This procedure is used by alarm rules or overrides.",
+      "incomplete": "Mandatory procedure steps are not answered yet.",
+      "invalid": "The procedure is not valid.",
+      "not_found": "Procedure not found.",
+      "parameters_invalid": "The step parameters are not valid.",
+      "step_id_duplicate": "Another step already uses this identifier.",
+      "step_id_invalid": "The step identifier is not valid.",
+      "step_unknown": "This procedure step does not exist.",
+      "steps_range": "A procedure has 1 to 100 steps."
     },
     "rule": {
       "absent_position": "The absent step position is not valid.",
@@ -653,6 +669,7 @@
       "condition_not_bool": "The condition must evaluate to true or false.",
       "count_range": "The count is out of range.",
       "delay_range": "The delay is out of range.",
+      "escalation_invalid": "An escalation step is not valid.",
       "escalation_order": "Escalation steps must be in increasing order.",
       "event_kind_unknown": "This event kind is unknown.",
       "expression_invalid": "The expression is not valid.",
@@ -664,6 +681,7 @@
       "procedure_unknown": "This procedure does not exist.",
       "scope_empty": "The rule scope selects nothing.",
       "steps_range": "The number of steps is out of range.",
+      "title_invalid": "The alarm title key or its arguments are not valid.",
       "trigger_empty": "The trigger is empty."
     },
     "shelve": {
