@@ -23,6 +23,15 @@ export interface DeviceState {
   sequence: number;
 }
 
+export interface JournalEvent {
+  id: string;
+  sequence: number;
+  kind: string;
+  sourceTime: string | null;
+  receivedTime: string;
+  source: { entityId: string } | null;
+}
+
 export interface LocationSummary {
   id: string;
   parentId: string | null;
@@ -44,10 +53,12 @@ export interface ConnectionSummary {
 export class ApiDriver {
   readonly api: ApiClient;
   readonly auth: AuthProvider;
+  private readonly baseUrl: string;
 
-  private constructor(api: ApiClient, auth: AuthProvider) {
+  private constructor(api: ApiClient, auth: AuthProvider, baseUrl: string) {
     this.api = api;
     this.auth = auth;
+    this.baseUrl = baseUrl;
   }
 
   static async signIn(login: string, password: string, baseUrl = nodeUrl): Promise<ApiDriver> {
@@ -68,7 +79,7 @@ export class ApiDriver {
     if (result.status !== 'signed') {
       throw new Error(`sign-in of ${login} answered ${result.status}`);
     }
-    return new ApiDriver(api, auth);
+    return new ApiDriver(api, auth, baseUrl);
   }
 
   /** Untyped JSON call (the harness reads fields the scenarios need, not whole DTOs). */
@@ -78,6 +89,60 @@ export class ApiDriver {
 
   async post<T>(path: string, body?: unknown): Promise<T> {
     return (await this.api.request('POST', path, { body })) as T;
+  }
+
+  /** A request with headers (ETag / If-Match), through the same token as the client. */
+  async raw(method: string, path: string, init: { body?: unknown; headers?: Record<string, string> } = {}) {
+    const token = await this.auth.getAccessToken();
+    const response = await fetch(`${this.baseUrl}${path}`, {
+      method,
+      headers: {
+        accept: 'application/json',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+        ...init.headers,
+      },
+      ...(init.body === undefined ? {} : { body: JSON.stringify(init.body) }),
+    });
+    if (!response.ok) {
+      throw new Error(`${method} ${path}: ${response.status} ${await response.text()}`);
+    }
+    return response;
+  }
+
+  /**
+   * Versioned PATCH (API §.Versioned): `If-Match` from the ETag, or from the resource's `version` where the GET
+   * writes no ETag (connections, at the time of T1.25).
+   */
+  async patch(path: string, body: unknown): Promise<void> {
+    const response = await this.raw('GET', path);
+    const version = ((await response.json()) as { version?: number }).version;
+    const etag = response.headers.get('etag') ?? (version === undefined ? null : `"${version}"`);
+    if (!etag) {
+      throw new Error(`no ETag nor version on ${path}`);
+    }
+    await this.raw('PATCH', path, { body, headers: { 'if-match': etag } });
+  }
+
+  /** Event journal entries of one entity in a time window (EVT), oldest first. */
+  async events(entityId: string, from: Date, to: Date): Promise<JournalEvent[]> {
+    const items: JournalEvent[] = [];
+    let cursor: string | null = null;
+    do {
+      const query = new URLSearchParams({
+        from: from.toISOString(),
+        to: to.toISOString(),
+        entity: entityId,
+        limit: '500',
+      });
+      if (cursor) {
+        query.set('cursor', cursor);
+      }
+      const page: { items: JournalEvent[]; nextCursor: string | null } = await this.get(`/api/v1/events?${query}`);
+      items.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor);
+    return items.sort((a, b) => a.sequence - b.sequence);
   }
 
   async devices(): Promise<DeviceSummary[]> {

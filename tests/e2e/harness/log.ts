@@ -41,3 +41,42 @@ export async function readEventLog(stream = 'WP_LOG'): Promise<LogRecord[]> {
     await nc.close();
   }
 }
+
+/** Property observation body of a `property` record (PIP §5.2). */
+interface PropertyBody {
+  path: string;
+  value: { k: string; v: unknown } | null;
+}
+
+/**
+ * Last acknowledged value of every (device, property) whose last change in the log happened before `before`:
+ * the ground truth a node must recover after a crash (E-003 step 5). Key `<deviceId>/<path>`.
+ */
+export function lastPropertyValues(
+  records: readonly LogRecord[],
+  before: number,
+): Map<string, { value: unknown; src: string }> {
+  const last = new Map<string, { value: unknown; src: string; at: number }>();
+  for (const record of records) {
+    if (record.kind !== 'property') {
+      continue;
+    }
+    const envelope = record.envelope as { dev?: string; src?: string; ts?: string; body?: PropertyBody };
+    if (!envelope.dev || !envelope.body) {
+      continue;
+    }
+    const src = envelope.src ?? envelope.ts ?? '';
+    last.set(`${envelope.dev}/${envelope.body.path}`, {
+      value: envelope.body.value?.v ?? null,
+      src,
+      at: Date.parse(src),
+    });
+  }
+  const result = new Map<string, { value: unknown; src: string }>();
+  for (const [key, entry] of last) {
+    if (entry.at < before) {
+      result.set(key, { value: entry.value, src: entry.src });
+    }
+  }
+  return result;
+}

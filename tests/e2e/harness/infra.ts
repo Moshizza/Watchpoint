@@ -24,8 +24,8 @@ export async function resetNats(): Promise<void> {
   await compose('up', '-d', '--wait', '--force-recreate', 'nats');
 }
 
-async function psql(sql: string): Promise<void> {
-  await compose(
+async function psql(statement: string, database = 'postgres'): Promise<string> {
+  return compose(
     'exec',
     '-T',
     'postgres',
@@ -35,10 +35,18 @@ async function psql(sql: string): Promise<void> {
     '-U',
     infra.postgres.user,
     '-d',
-    'postgres',
-    '-qc',
-    sql,
+    database,
+    '-Atqc',
+    statement,
   );
+}
+
+/**
+ * Runs a statement on a scenario's database while its node is down. Only for what no API can do then
+ * (E-003: keep the restarted node's connection stopped so its recovered state can be read).
+ */
+export async function sql(database: string, statement: string): Promise<string> {
+  return psql(statement, database);
 }
 
 /** Creates an empty database for one scenario (the node migrates it at start). */

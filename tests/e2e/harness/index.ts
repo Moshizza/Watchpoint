@@ -8,10 +8,11 @@ export {
 export { launchDesktop, type Desktop } from './desktop.ts';
 export { locationAggregate, openDevice, openLocation } from './explorer.ts';
 export { untranslatedKeys } from './i18n.ts';
-export { readEventLog, type LogRecord } from './log.ts';
+export { lastPropertyValues, readEventLog, type LogRecord } from './log.ts';
 export { commonAllowedErrors, nodeUrl, startNode, type RunningNode, type StartNodeOptions } from './node.ts';
 export { Wpsim, wpsimUrl } from './wpsim.ts';
 
 /** Password of the seed administrator (fixtures/seeds/*.json). Development seed value, not a secret. */
 export const adminPassword = 'E2e-Watchpoint-1!';
 export const adminLogin = 'admin';
+export { sql } from './infra.ts';
