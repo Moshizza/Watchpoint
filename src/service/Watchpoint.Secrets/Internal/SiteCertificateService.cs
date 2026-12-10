@@ -3,6 +3,7 @@ using System.Net.NetworkInformation;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Secrets.Contracts;
 
 namespace Watchpoint.Secrets.Internal;
@@ -21,6 +22,8 @@ internal sealed class SiteCertificateService(
     public static readonly TimeSpan NodeValidity = TimeSpan.FromDays(730);
     public static readonly TimeSpan RenewBefore = TimeSpan.FromDays(30);
     public static readonly TimeSpan CaWarnBefore = TimeSpan.FromDays(365);
+    private const string P256Oid = "1.2.840.10045.3.1.7";
+    private const int MaxCsrPemLength = 8192;
 
     private readonly Lock _lock = new();
     private X509Certificate2? _ca;
@@ -51,6 +54,37 @@ internal sealed class SiteCertificateService(
         Initialize();
         using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
         return Task.FromResult(Issue(spec, key));
+    }
+
+    public Task<Result<X509Certificate2>> IssueFromCsrAsync(string csrPem, CertificateRequestSpec spec, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(spec);
+        Initialize();
+        if (string.IsNullOrWhiteSpace(csrPem) || csrPem.Length > MaxCsrPemLength)
+        {
+            return Task.FromResult<Result<X509Certificate2>>(SecretsErrors.CertificateRequestInvalid("unreadable"));
+        }
+
+        CertificateRequest csr;
+        try
+        {
+            // Default load options verify the request's self-signature: the caller holds the private key.
+            csr = CertificateRequest.LoadSigningRequestPem(csrPem, HashAlgorithmName.SHA256);
+        }
+        catch (CryptographicException)
+        {
+            return Task.FromResult<Result<X509Certificate2>>(SecretsErrors.CertificateRequestInvalid("unreadable or bad signature"));
+        }
+
+        using var publicKey = csr.PublicKey.GetECDsaPublicKey();
+        if (publicKey is null || publicKey.ExportParameters(false).Curve.Oid.Value != P256Oid)
+        {
+            return Task.FromResult<Result<X509Certificate2>>(SecretsErrors.CertificateRequestInvalid("key is not ECDSA P-256"));
+        }
+
+        // Nothing of the request but its key is used: subject, extensions and validity are ours.
+        var request = new CertificateRequest(Subject(spec), csr.PublicKey, HashAlgorithmName.SHA256);
+        return Task.FromResult<Result<X509Certificate2>>(Sign(spec, request));
     }
 
     /// <summary>Loads or creates the CA and the node certificate (idempotent).</summary>
@@ -140,8 +174,17 @@ internal sealed class SiteCertificateService(
 
     private X509Certificate2 Issue(CertificateRequestSpec spec, ECDsa key)
     {
+        using var signed = Sign(spec, new CertificateRequest(Subject(spec), key, HashAlgorithmName.SHA256));
+        using var withKey = signed.CopyWithPrivateKey(key);
+        return Portable(withKey);
+    }
+
+    private static X500DistinguishedName Subject(CertificateRequestSpec spec) =>
+        new("CN=" + spec.CommonName.Replace(",", " ", StringComparison.Ordinal));
+
+    private X509Certificate2 Sign(CertificateRequestSpec spec, CertificateRequest request)
+    {
         var ca = _ca!;
-        var request = new CertificateRequest(new X500DistinguishedName("CN=" + spec.CommonName.Replace(",", " ", StringComparison.Ordinal)), key, HashAlgorithmName.SHA256);
         var san = new SubjectAlternativeNameBuilder();
         foreach (var name in spec.DnsNames.Distinct(StringComparer.OrdinalIgnoreCase))
         {
@@ -153,7 +196,11 @@ internal sealed class SiteCertificateService(
             san.AddIpAddress(ip);
         }
 
-        request.CertificateExtensions.Add(san.Build());
+        if (spec.DnsNames.Count + spec.IpAddresses.Count > 0)
+        {
+            // An empty SAN extension is invalid (RFC 5280 §4.2.1.6): client certificates of hosts carry none.
+            request.CertificateExtensions.Add(san.Build());
+        }
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, critical: true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, critical: true));
         var usages = new OidCollection();
@@ -177,9 +224,7 @@ internal sealed class SiteCertificateService(
             notAfter = ca.NotAfter.ToUniversalTime();
         }
 
-        using var signed = request.Create(ca, now.AddMinutes(-5), notAfter, RandomNumberGenerator.GetBytes(16));
-        using var withKey = signed.CopyWithPrivateKey(key);
-        return Portable(withKey);
+        return request.Create(ca, now.AddMinutes(-5), notAfter, RandomNumberGenerator.GetBytes(16));
     }
 
     private (List<string> Dns, List<IPAddress> Ips) NodeNames()
