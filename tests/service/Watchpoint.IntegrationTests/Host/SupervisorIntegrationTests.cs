@@ -166,6 +166,16 @@ public sealed class SupervisorIntegrationTests
             {
                 leftover = await WaitForBundledNatsAsync(crashed, natsPort);
 
+                // The port accepts before nats-server writes its last start-up lines. Once the host is dead nobody reads the
+                // server's output, and its next write kills it (SIGPIPE): it would be gone before the next start could
+                // kill it, and 1154 never logged (CI flake, T0.20d). Kill the host only after the server's last start-up line.
+                await Eventually.UntilAsync(
+                    () => ReadHostLog(data).Any(l => l["Properties"]?["EventId"]?["Id"]?.GetValue<int>() == 1156
+                        && l["Properties"]?["Line"]?.GetValue<string>().Contains("Server is ready", StringComparison.Ordinal) == true),
+                    _limit,
+                    "nats-server has written its last start-up line",
+                    ct: Ct);
+
                 // The host dies without any chance to stop its child: the server and its pid file stay behind.
                 await crashed.KillHostOnlyAsync(Ct);
             }
