@@ -619,6 +619,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     CancelFaultAfter();
                     _backoffAttempt = 0;
                     Interlocked.Exchange(ref _lastConnectedTicks, _time.GetUtcNow().UtcTicks);
+
+                    // Resume the polling loops before the state is published, as the disconnect path pauses them before
+                    // it: whoever sees Connected also sees polling running (IRT-U-053 failed on the reverse order).
+                    services.Scheduler.SetConnected(true);
                     Transition(next, _flooding ? _reason : message);
 
                     // Symmetric to MarkRootServersUnknownAsync (ConnectionStateRecorder, on Faulted/Stopping/Disabled,
@@ -637,7 +641,6 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                             status == ConnectorStatus.Connected ? "irt.connection.connected" : "irt.connection.degraded"));
                     }
 
-                    services.Scheduler.SetConnected(true);
                     Volatile.Write(ref _running, instance);
                     if (firstConnect)
                     {
