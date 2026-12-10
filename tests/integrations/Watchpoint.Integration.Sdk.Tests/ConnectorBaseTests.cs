@@ -8,6 +8,7 @@ using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Integration.Sdk.Tests;
@@ -21,7 +22,7 @@ public sealed class ConnectorBaseTests
         public T GetSettings<T>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo) => throw new NotImplementedException();
         public ISecretAccessor Secrets => throw new NotImplementedException();
         public IObservationSink Sink => FakeSink;
-        public IDeviceMap Devices => throw new NotImplementedException();
+        public IDeviceMap Devices => FakeDevices;
         public IConnectionStore Store => throw new NotImplementedException();
         public IConnectorScheduler Scheduler => throw new NotImplementedException();
         public IRequestGate Gate => throw new NotImplementedException();
@@ -36,6 +37,24 @@ public sealed class ConnectorBaseTests
         public CancellationTokenSource StoppingCts { get; } = new();
         public FakeHealthReport FakeHealth { get; } = new();
         public FakeObservationSink FakeSink { get; } = new();
+        public FakeDeviceMap FakeDevices { get; } = new();
+    }
+
+    private sealed class FakeDeviceMap : IDeviceMap
+    {
+        public IReadOnlyCollection<DeviceHandle> All => [];
+
+        public bool TryGet(DeviceKey key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out DeviceHandle? handle)
+        {
+            handle = null;
+            return false;
+        }
+
+        public event EventHandler<DeviceMapChangedEventArgs>? Changed;
+
+        public bool HasSubscribers => Changed is not null;
+
+        public void Add(params DeviceHandle[] added) => Changed?.Invoke(this, new DeviceMapChangedEventArgs(added, [], []));
     }
 
     private sealed class FakeHealthReport : IConnectionHealth
@@ -78,6 +97,7 @@ public sealed class ConnectorBaseTests
         public int FailuresBeforeSuccess { get; set; }
         public int DisconnectCalls { get; private set; }
         public int RefreshCalls { get; private set; }
+        public System.Collections.Concurrent.ConcurrentQueue<RefreshScope> RefreshScopes { get; } = new();
         public int CatchUpCalls { get; private set; }
         public TaskCompletionSource ConnectedTcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -108,6 +128,7 @@ public sealed class ConnectorBaseTests
         public ValueTask RefreshAsync(RefreshScope scope, CancellationToken ct)
         {
             RefreshCalls++;
+            RefreshScopes.Enqueue(scope);
             return ValueTask.CompletedTask;
         }
 
@@ -210,6 +231,30 @@ public sealed class ConnectorBaseTests
         connector.CatchUpCalls.ShouldBe(1);
 
         await connector.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task INT_U_042_ConnectorBase_refreshes_devices_added_to_the_map_while_connected()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var context = new FakeConnectorContext();
+        var connector = new TestConnector { FailuresBeforeSuccess = 0 };
+        var door = new DeviceHandle(new DeviceKey("root", "door-1"), "ac.door", "1.0.0", new Dictionary<string, WpValue>(), []);
+
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        context.FakeDevices.Add(door);
+        context.FakeDevices.Add(); // nothing added (an update or removal): no refresh
+
+        await Eventually.UntilAsync(() => connector.RefreshScopes.Count == 2, TimeSpan.FromSeconds(5), ct: ct);
+        var scopes = connector.RefreshScopes.ToArray();
+        scopes[0].ShouldBe(RefreshScope.All);
+        scopes[1].Devices.ShouldBe([door]);
+        scopes[1].IncludeServers.ShouldBeFalse();
+
+        await connector.StopAsync(ct);
+        context.FakeDevices.HasSubscribers.ShouldBeFalse();
     }
 
     [Fact]

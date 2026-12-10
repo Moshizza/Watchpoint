@@ -18,6 +18,8 @@ public abstract class ConnectorBase : IConnector
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
     private bool _disposed;
+    private volatile bool _connected;
+    private IDeviceMap? _devices;
 
     /// <summary>Gets the connector context provided during initialization.</summary>
     protected IConnectorContext Context { get; private set; } = null!;
@@ -112,6 +114,12 @@ public abstract class ConnectorBase : IConnector
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         _loopCts = CancellationTokenSource.CreateLinkedTokenSource(ct, Context.Stopping);
+        if (this is IStateRefresh)
+        {
+            _devices = Context.Devices;
+            _devices.Changed += OnDevicesChanged;
+        }
+
         _loopTask = Task.Run(() => RunLoopAsync(_loopCts.Token), CancellationToken.None);
         return ValueTask.CompletedTask;
     }
@@ -131,6 +139,7 @@ public abstract class ConnectorBase : IConnector
                 // Successfully connected
                 attempt = 0;
                 Context.Health.Report(ConnectionStatus.Connected);
+                _connected = true;
 
                 await OnConnectedAsync(ct).ConfigureAwait(false);
                 await RunConnectedAsync(ct).ConfigureAwait(false);
@@ -146,6 +155,8 @@ public abstract class ConnectorBase : IConnector
             }
             finally
             {
+                _connected = false;
+
                 // Disconnected transition
                 try
                 {
@@ -174,6 +185,38 @@ public abstract class ConnectorBase : IConnector
         }
     }
 
+    /// <summary>
+    /// Devices added to the device map while connected (import, enable) get their current state at once (INT §9,
+    /// INT-C-037): the connection refreshed everything when it connected, before these devices were mapped, so
+    /// without this they would stay unknown until their next change.
+    /// </summary>
+    private void OnDevicesChanged(object? sender, DeviceMapChangedEventArgs e)
+    {
+        if (!_connected || e.Added.Count == 0 || this is not IStateRefresh refresh || _loopCts is not { } cts)
+        {
+            return;
+        }
+
+        var token = cts.Token;
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await refresh.RefreshAsync(new RefreshScope(e.Added, IncludeServers: false), token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    // Stopping.
+                }
+                catch (Exception ex)
+                {
+                    SdkLog.AddedDevicesRefreshFailed(Logger, ex, e.Added.Count);
+                }
+            },
+            CancellationToken.None);
+    }
+
     private int _stopped;
 
     /// <inheritdoc />
@@ -182,6 +225,11 @@ public abstract class ConnectorBase : IConnector
         if (Interlocked.Exchange(ref _stopped, 1) != 0)
         {
             return;
+        }
+
+        if (_devices is not null)
+        {
+            _devices.Changed -= OnDevicesChanged;
         }
 
         if (_loopCts is not null)
