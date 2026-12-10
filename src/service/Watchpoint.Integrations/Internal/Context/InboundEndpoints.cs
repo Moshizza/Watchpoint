@@ -342,6 +342,12 @@ internal sealed class InboundEndpoints(ConnectionId connection, InboundRouter ro
             {
                 break;
             }
+            catch (InvalidOperationException) when (ct.IsCancellationRequested)
+            {
+                // Disposal cancels then stops the listener: if that happens between the loop's check and the next accept,
+                // AcceptTcpClientAsync throws "Not listening". Outside stopping this is a real error and propagates.
+                break;
+            }
 
             clients.RemoveAll(c => c.IsCompleted);
             clients.Add(ServeAsync(client, handler, ct));
