@@ -445,6 +445,9 @@ runs without remote hosts.
   timeout and no delay between them; after a full round, backoff 1, 2, 4 … 60 s; a lost session starts again from the
   first address after 1 s; a `Welcome` resets the rounds. Refusals (disabled, unknown) are retried the same way, so a
   re-enabled host comes back on its own; the host program ends only on the node's `Shutdown` or a stop.
+- Both ends send HTTP/2 keepalive pings (20 s delay, 20 s timeout), so a link that dies silently (network cut, NAT
+  timeout) is noticed within about 40 s: the node marks the host `Unavailable` (log 1962), the host starts reconnecting
+  and buffers meanwhile (§10).
 
 ## 10. Remote hosts: buffering (T4.02)
 
