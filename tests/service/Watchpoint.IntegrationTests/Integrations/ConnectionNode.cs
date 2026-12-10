@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Net;
 using System.Text.Json.Nodes;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -18,6 +19,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
+using Watchpoint.Secrets.Contracts;
 using Watchpoint.Testing.Containers;
 using Watchpoint.Testing.Logging;
 
@@ -60,7 +62,10 @@ internal sealed class ConnectionNode : IAsyncDisposable
 
     public IRegistryReader Registry => Services.GetRequiredService<IRegistryReader>();
 
-    public Uri BaseAddress => new(Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First().TrimEnd('/') + "/");
+    public Uri BaseAddress => Address("http://");
+
+    /// <summary>Gets the API's HTTPS address (with <see cref="NodeOptions.Https"/>), served with the site certificate as the host serves it.</summary>
+    public Uri HttpsAddress => Address("https://");
 
     public LocationId Root => Registry.GetLocationTree().Single(l => l.ParentId is null).Id;
 
@@ -167,7 +172,20 @@ internal sealed class ConnectionNode : IAsyncDisposable
             ["Secrets:MasterKeyProvider"] = "file",
         });
         builder.Configuration.AddInMemoryCollection(_options.Settings);
-        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        if (_options.Https)
+        {
+            builder.WebHost.ConfigureKestrel(kestrel =>
+            {
+                kestrel.Listen(IPAddress.Loopback, 0);
+                kestrel.Listen(IPAddress.Loopback, 0, listen => listen.UseHttps(https =>
+                    https.ServerCertificateSelector = (_, _) => listen.ApplicationServices.GetRequiredService<ISiteCertificateService>().GetServerCertificate()));
+            });
+        }
+        else
+        {
+            builder.WebHost.UseUrls("http://127.0.0.1:0");
+        }
+
         builder.Logging.ClearProviders().AddProvider(Logs).SetMinimumLevel(LogLevel.Debug);
         var settings = new NodeSettings
         {
@@ -208,6 +226,9 @@ internal sealed class ConnectionNode : IAsyncDisposable
             await task.ExecuteAsync(ct);
         }
     }
+
+    private Uri Address(string scheme) => new(Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses
+        .First(a => a.StartsWith(scheme, StringComparison.Ordinal)).TrimEnd('/') + "/");
 
     private async Task EnsureLocationsAsync(CancellationToken ct)
     {
@@ -257,6 +278,9 @@ internal sealed record NodeOptions(IReadOnlyList<IWatchpointModule> Modules, IRe
         : this([], new Dictionary<string, string?>(), null)
     {
     }
+
+    /// <summary>Gets a value indicating whether the API also listens on HTTPS (<see cref="ConnectionNode.HttpsAddress"/>).</summary>
+    public bool Https { get; init; }
 }
 
 /// <summary>

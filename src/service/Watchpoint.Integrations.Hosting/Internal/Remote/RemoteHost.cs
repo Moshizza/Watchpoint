@@ -316,10 +316,11 @@ internal sealed class RemoteHost(Guid hostId, RemoteHostEnvironment env) : IConn
             }
 
             _lastSeen = Time.GetUtcNow();
-            if (session.LastStatus is { } status && (long)status.BufferDropped > _bufferDropped)
+            // The host reports the drops since its previous status (it resets its count once reported): a delta, summed here.
+            if (session.LastStatus is { BufferDropped: > 0 } status)
             {
-                dropped = (long)status.BufferDropped - _bufferDropped;
-                _bufferDropped = (long)status.BufferDropped;
+                dropped = (long)Math.Min(status.BufferDropped, long.MaxValue / 2);
+                _bufferDropped += dropped;
             }
         }
 

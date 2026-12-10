@@ -13,4 +13,8 @@ public static class ContainerImages
     /// <summary>NATS server 2.15.2 (started with JetStream enabled).</summary>
     public const string Nats =
         "nats:2.15.2-alpine@sha256:afae2fdbe2e326c65e1246cb83b9d05d319188734f3bd577ac8072daae78a10f";
+
+    /// <summary>Toxiproxy 2.13.0, to cut the network between a remote integration host and the node (IHO-I-011).</summary>
+    public const string Toxiproxy =
+        "ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa";
 }
