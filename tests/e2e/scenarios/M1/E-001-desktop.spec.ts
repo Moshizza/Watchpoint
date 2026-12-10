@@ -1,113 +1,118 @@
 /**
- * DSK-U-020 (part of E-001, Architecture/tests/e2e-scenarios.md): the desktop shell end to end with
- * Playwright-Electron — add a profile, trust prompt, sign in, explorer visible.
- *
- * Written with T1.24; wired and run by the T1.25 harness (playwright.config.ts project "desktop", which
- * builds the shell with `pnpm --filter @watchpoint/desktop build`, downloads the Electron binary once
- * with `node node_modules/electron/install.js`, and starts the seeded node). Until then this file is not
- * part of any workspace project, so it is neither type-checked nor run.
- *
- * Harness contract assumed here (T1.25 may rename): `startNode({ seed })` returns `{ url, stop }`;
- * `adminPassword` is the seed's admin password.
+ * E-001 — First start and sign-in from the desktop app (Architecture/tests/e2e-scenarios.md §2), with
+ * DSK-U-020 (the desktop shell end to end: add a profile, sign in, explorer visible; written with T1.24).
  */
-import { mkdtemp, rm } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
+import { expect, test } from '@playwright/test';
 import {
-  _electron as electron,
-  expect,
-  test,
-  type ElectronApplication,
-  type Page,
-} from "@playwright/test";
-import {
+  adminLogin,
   adminPassword,
+  launchDesktop,
   startNode,
+  untranslatedKeys,
+  type Desktop,
   type RunningNode,
-} from "../../harness/index.ts";
-
-const desktop = join(import.meta.dirname, "../../../../src/ui/apps/desktop");
+} from '../../harness/index.ts';
 
 let node: RunningNode;
-let userData: string;
-let app: ElectronApplication;
+let desktop: Desktop;
 
 test.beforeEach(async () => {
-  node = await startNode({ seed: "m1-basic.json" });
-  // Empty profile store, vault and logs for every run (E-001 step 2).
-  userData = await mkdtemp(join(tmpdir(), "wp-desktop-"));
-  app = await electron.launch({
-    args: [desktop, `--user-data-dir=${userData}`, "--new-instance"],
-    // Unpackaged: development build, so http://localhost is allowed (DSK §8); English texts for selectors.
-    env: { ...process.env, LANG: "en_US.UTF-8", WATCHPOINT_DEV_URL: "" },
-  });
+  // Step 1: compose stack (global set-up) and node with seed m1-basic; startNode waits for /health/ready (60 s).
+  node = await startNode({ seed: 'm1-basic.json' });
+  // Step 2: the shell with an empty profile store.
+  desktop = await launchDesktop();
 });
 
 test.afterEach(async () => {
-  await app.close();
-  await rm(userData, { recursive: true, force: true });
-  await node.stop();
+  await desktop?.close();
+  const errors = (await node?.unexpectedErrors()) ?? [];
+  await node?.dispose();
+  expect(errors, 'node logged unexpected errors').toEqual([]);
 });
 
-async function signIn(page: Page) {
-  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
-  await expect(page.getByTestId("site-name")).toHaveText(/E2E Site/);
-  await page.getByLabel("Login").fill("admin");
-  await page.getByLabel("Password", { exact: true }).fill(adminPassword);
-  await page.getByRole("button", { name: "Sign in" }).click();
-}
+test('E-001 first start and sign-in from the desktop app (DSK-U-020)', async () => {
+  const { page } = desktop;
+  await expect(page).toHaveURL('app://local/profiles.html');
 
-test("DSK-U-020 add a site, sign in, explorer visible (Development, no TLS)", async () => {
-  const page = await app.firstWindow();
-  await expect(page).toHaveURL("app://local/profiles.html");
-  await expect(page.getByText("No site yet.")).toBeVisible();
-
-  await page.getByLabel("Node address").fill(node.url);
-  await page.getByRole("button", { name: "Add" }).click();
-
-  // The node UI is loaded from the node itself; the window title carries the development flag.
-  await expect(page).toHaveURL(
-    new RegExp(`^${node.url}/app/desktop/\\?profile=`),
-  );
+  // Step 3: add the Development site; the node UI is served by the node itself.
+  await desktop.addSite(node.url);
+  await expect(page.getByTestId('site-name')).toHaveText(/E2E Site/, { timeout: 30_000 });
   await expect
-    .poll(() =>
-      app.evaluate(({ BrowserWindow }) =>
-        BrowserWindow.getAllWindows()[0]?.getTitle(),
-      ),
-    )
-    .toContain("DEVELOPMENT");
-  await signIn(page);
-  await expect(page.getByRole("tree")).toBeVisible();
-  await expect(page.getByRole("treeitem", { name: /HQ/ })).toBeVisible();
+    .poll(() => desktop.app.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]?.getTitle()))
+    .toContain('DEVELOPMENT');
 
-  // The page got the node bridge only; the shell API stays on app://local pages.
-  expect(
-    await page.evaluate(
-      () => typeof (window as { watchpointShell?: unknown }).watchpointShell,
-    ),
-  ).toBe("undefined");
-  expect(
-    await page.evaluate(
-      () =>
-        typeof (window as { watchpointDesktop?: unknown }).watchpointDesktop,
-    ),
-  ).toBe("object");
+  // Step 4: sign in → explorer, location tree HQ → Building A → Floor 0.
+  await desktop.signIn(adminLogin, adminPassword);
+  await expect(page.getByRole('heading', { name: 'Sign in' })).toBeHidden();
+  await expect(page.getByText('Explorer', { exact: true })).toBeVisible();
+  const tree = page.getByRole('tree').first();
+  await expect(tree.getByRole('treeitem', { name: /HQ/ })).toBeVisible();
+  await expandTo(page, ['HQ', 'Building A']);
+  await expect(tree.getByRole('treeitem', { name: /Floor 0/ })).toBeVisible();
+
+  // The node page got the node bridge only; the shell API stays on app://local pages (DSK §6).
+  expect(await page.evaluate(() => typeof (window as { watchpointShell?: unknown }).watchpointShell)).toBe('undefined');
+  expect(await page.evaluate(() => typeof (window as { watchpointDesktop?: unknown }).watchpointDesktop)).toBe(
+    'object',
+  );
+
+  // Step 5: Arabic → mirrored layout (navigator on the right), Arabic texts, no untranslated keys.
+  await page.getByRole('button', { name: 'User menu' }).click();
+  await page.getByLabel('Language').selectOption('ar');
+  await expect(page.locator('html')).toHaveAttribute('dir', 'rtl');
+  await expect(page.locator('html')).toHaveAttribute('lang', /^ar/);
+  const box = await tree.boundingBox();
+  const width = page.viewportSize()?.width ?? (await page.evaluate(() => window.innerWidth));
+  expect(box, 'navigator tree visible').not.toBeNull();
+  expect(box!.x + box!.width / 2, 'navigator on the right').toBeGreaterThan(width / 2);
+  await expect(page.getByRole('button', { name: 'قائمة المستخدم' })).toBeVisible();
+  expect(await untranslatedKeys(page)).toEqual([]);
+
+  // Step 6: sign out → sign-in page; no refresh token left in the vault.
+  await page.getByRole('button', { name: 'قائمة المستخدم' }).click();
+  await page.getByRole('menuitem', { name: 'تسجيل الخروج' }).click();
+  await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible();
+  expect(await vaultEntries(desktop.userData)).toEqual({});
 });
 
-test("DSK-U-020 trust prompt for a site CA, then sign in", async () => {
+test('DSK-U-020 trust prompt for a site CA, then sign in', async () => {
   // Needs a node on HTTPS with its own site CA and `GET /api/v1/system/ca` (SEC §7), not implemented yet:
   // enable once the harness can start such a node (tracked in DSK §4.1).
-  test.fixme(true, "node /system/ca (SEC §7) not implemented yet");
-  const page = await app.firstWindow();
-  await page.getByLabel("Node address").fill(node.url);
-  await page.getByRole("button", { name: "Add" }).click();
-  await expect(page).toHaveURL("app://local/trust.html");
-  await expect(page.getByTestId("fingerprint")).toHaveText(
-    /^([0-9A-F]{4} ){15}[0-9A-F]{4}$/,
-  );
-  await page
-    .getByRole("button", { name: "The fingerprints match: trust" })
-    .click();
-  await signIn(page);
-  await expect(page.getByRole("tree")).toBeVisible();
+  test.fixme(true, 'node /system/ca (SEC §7) not implemented yet');
+  const { page } = desktop;
+  await page.getByLabel('Node address').fill(node.url);
+  await page.getByRole('button', { name: 'Add' }).click();
+  await expect(page).toHaveURL('app://local/trust.html');
+  await expect(page.getByTestId('fingerprint')).toHaveText(/^([0-9A-F]{4} ){15}[0-9A-F]{4}$/);
+  await page.getByRole('button', { name: 'The fingerprints match: trust' }).click();
+  await desktop.signIn(adminLogin, adminPassword);
+  await expect(page.getByRole('tree').first()).toBeVisible();
 });
+
+/** Expands tree items by name, in order, with their expand button (NavTree). */
+async function expandTo(page: Desktop['page'], names: readonly string[]): Promise<void> {
+  for (const name of names) {
+    const item = page.getByRole('treeitem', { name: new RegExp(name) }).first();
+    if ((await item.getAttribute('aria-expanded')) === 'false') {
+      await item.getByRole('button').first().click();
+    }
+    await expect(item).toHaveAttribute('aria-expanded', 'true');
+  }
+}
+
+/** Entries of `userData/tokens.bin` (DSK §7); none when the file does not exist (no secure storage). */
+async function vaultEntries(userData: string): Promise<Record<string, string>> {
+  try {
+    const file = JSON.parse(await readFile(join(userData, 'tokens.bin'), 'utf8')) as {
+      entries: Record<string, string>;
+    };
+    return file.entries;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === 'ENOENT') {
+      return {};
+    }
+    throw error;
+  }
+}
