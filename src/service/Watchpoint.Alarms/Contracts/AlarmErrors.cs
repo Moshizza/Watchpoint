@@ -39,6 +39,9 @@ public static class AlarmErrors
     /// <summary>The escalation steps are not ordered by delay.</summary>
     public const string RuleEscalationOrder = "alarms.rule.escalation_order";
 
+    /// <summary>An escalation step is invalid: negative delay, priority out of 1–1000, or a repeated-count step without a threshold of 2–1000.</summary>
+    public const string RuleEscalationInvalid = "alarms.rule.escalation_invalid";
+
     /// <summary>An expression does not compile (arguments: the diagnostic <c>code</c> and its position).</summary>
     public const string RuleExpressionInvalid = "alarms.rule.expression_invalid";
 
@@ -94,7 +97,7 @@ public static class AlarmErrors
     public static IReadOnlyList<string> All { get; } =
     [
         RuleScopeEmpty, RuleKeyInvalid, RuleKeyDuplicate, RulePriorityRange, RuleDelayRange, RuleEventKindUnknown, RuleCalendarUnknown,
-        RuleProcedureUnknown, RuleCountRange, RuleStepsRange, RuleAbsentPosition, RuleEscalationOrder, RuleExpressionInvalid, RuleConditionNotBool,
+        RuleProcedureUnknown, RuleCountRange, RuleStepsRange, RuleAbsentPosition, RuleEscalationOrder, RuleEscalationInvalid, RuleExpressionInvalid, RuleConditionNotBool,
         RuleTriggerEmpty, RuleNotFound, RuleInvalid, OverrideNotFound, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
         CommentLength, TransferTarget, BatchTooLarge, Forbidden,
     ];

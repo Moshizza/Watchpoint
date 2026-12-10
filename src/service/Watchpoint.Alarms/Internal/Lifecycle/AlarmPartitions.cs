@@ -15,6 +15,9 @@ internal interface IAlarmEmitter
     /// <summary>Appends a record to the partition after the current batch.</summary>
     /// <param name="record">The record.</param>
     void Emit(LogEnvelope record);
+
+    /// <summary>Gets a value indicating whether the partition replays its log (recovery): no side effects then.</summary>
+    bool IsRecovering => false;
 }
 
 /// <summary>Runs work on the worker of a partition (spec ALM §7.2: operator actions are serialised with the evaluation).</summary>
@@ -41,6 +44,9 @@ internal sealed class PartitionEmitter(PartitionContext context) : IAlarmEmitter
 
     /// <inheritdoc />
     public void Emit(LogEnvelope record) => context.Emit(record);
+
+    /// <inheritdoc/>
+    public bool IsRecovering => context.IsRecovering;
 }
 
 /// <summary><see cref="IAlarmPartitions"/> over the pipeline's partition dispatcher.</summary>

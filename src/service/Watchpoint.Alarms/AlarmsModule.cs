@@ -73,6 +73,7 @@ public static class AlarmsModule
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
         services.TryAddSingleton<IAlarmNoticeSender, DiscardingNoticeSender>();
+        services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
             sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>()));
         services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
@@ -133,5 +134,20 @@ internal sealed class DiscardingNoticeSender : IAlarmNoticeSender
 {
     public void Send(Watchpoint.Kernel.Ids.SessionId session, NoticeMessage notice)
     {
+    }
+}
+
+/// <summary>The notification hook until NOT (M5): logs what would be sent (event 2602).</summary>
+internal sealed class LoggingNotificationHook(Microsoft.Extensions.Logging.ILogger<LoggingNotificationHook> logger) : IAlarmNotificationHook
+{
+    /// <inheritdoc/>
+    public void Notify(AlarmNotification notification)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information))
+        {
+            var groups = string.Join(",", notification.UserGroups.Select(g => g.Value));
+            AlarmsLog.NotificationLogged(logger, notification.Alarm.Id.Value, notification.Reason, groups);
+        }
     }
 }

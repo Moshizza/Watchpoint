@@ -130,6 +130,25 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
             }
         }
 
+        for (var i = 0; i < rule.Escalation.Count; i++)
+        {
+            var step = rule.Escalation[i];
+            if (step.After < TimeSpan.Zero)
+            {
+                problems.Add(Problem(AlarmErrors.RuleEscalationInvalid, $"/escalation/{i}/after"));
+            }
+
+            if (step.RaisePriorityTo is { } to && to is < 1 or > 1000)
+            {
+                problems.Add(Problem(AlarmErrors.RuleEscalationInvalid, $"/escalation/{i}/raisePriorityTo"));
+            }
+
+            if (step.When == EscalationWhen.RepeatedCount && step.RepeatCountThreshold is not (>= 2 and <= 1000))
+            {
+                problems.Add(Problem(AlarmErrors.RuleEscalationInvalid, $"/escalation/{i}/repeatCountThreshold"));
+            }
+        }
+
         var types = rule.Scope.IsEmpty ? [] : environment.TypesInScope(rule.Scope);
         var plain = Env(types, null);
         if (rule.Condition is { } condition)

@@ -75,7 +75,8 @@ internal sealed class AlarmLifecycle(int partition)
     /// <summary>Sets an alarm to the state a replayed record says it had (idempotent): used at recovery.</summary>
     /// <param name="body">The record body.</param>
     /// <param name="rule">The rule of the alarm, when it still exists (policy and title of an alarm not in the snapshot).</param>
-    public void Replay(History.Contracts.AlarmTransitionBody body, AlarmRule? rule)
+    /// <param name="kind">The record kind (escalations restore the steps that fired).</param>
+    public void Replay(History.Contracts.AlarmTransitionBody body, AlarmRule? rule, string? kind = null)
     {
         ArgumentNullException.ThrowIfNull(body);
         var id = AlarmId.From(body.Id);
@@ -115,6 +116,16 @@ internal sealed class AlarmLifecycle(int partition)
         if (body.Owner is { ValueKind: System.Text.Json.JsonValueKind.Object } owner)
         {
             alarm = alarm with { Owner = System.Text.Json.JsonSerializer.Deserialize(owner, AlarmJson.Info<AlarmOwner>()) };
+        }
+
+        if (kind == "alarm.escalated" && body.Detail is { ValueKind: System.Text.Json.JsonValueKind.Object } detail
+            && detail.TryGetProperty("step", out var stepElement) && stepElement.TryGetInt32(out var step) && !alarm.EscalatedSteps.Contains(step))
+        {
+            alarm = alarm with
+            {
+                EscalatedSteps = [.. alarm.EscalatedSteps, step],
+                LouderSound = alarm.LouderSound || (detail.TryGetProperty("louderSound", out var louder) && louder.ValueKind == System.Text.Json.JsonValueKind.True),
+            };
         }
 
         _alarms[id] = alarm;
@@ -418,6 +429,73 @@ internal sealed class AlarmLifecycle(int partition)
 
         return result;
     }
+
+    /// <summary>
+    /// Fires the due escalation steps of the open alarms (spec ALM §11): a step is due <c>After</c> its alarm was raised and fires once,
+    /// when its <c>When</c> holds (a step whose condition does not hold yet stays pending, e.g. <c>RepeatedCount</c>). Firing raises the
+    /// priority (<c>alarm.priorityChanged</c>) when asked, records <c>alarm.escalated</c> with the new level, and sets the louder-sound flag.
+    /// Shelved alarms do not escalate; closing an alarm cancels its remaining steps. The steps come from the current version of the rule.
+    /// </summary>
+    /// <param name="now">The time.</param>
+    /// <param name="rules">The current rules.</param>
+    /// <param name="fired">Receives each fired step (alarm after the step, step), for the notification hook.</param>
+    /// <returns>The transitions.</returns>
+    public IReadOnlyList<AlarmTransition> Escalate(DateTimeOffset now, Func<AlarmRuleId, AlarmRule?> rules, List<(Alarm Alarm, EscalationStep Step)>? fired = null)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var result = new List<AlarmTransition>();
+        foreach (var alarm in _alarms.Values.Where(a => a.IsOpen && a.State != AlarmState.Shelved).OrderBy(a => a.RaisedAt).ThenBy(a => a.Id.Value).ToList())
+        {
+            if (rules(alarm.RuleId) is not { Escalation.Count: > 0 } rule)
+            {
+                continue;
+            }
+
+            var current = alarm;
+            for (var i = 0; i < rule.Escalation.Count; i++)
+            {
+                var step = rule.Escalation[i];
+                if (current.EscalatedSteps.Contains(i) || current.RaisedAt + step.After > now || !Applies(step, current))
+                {
+                    continue;
+                }
+
+                if (step.RaisePriorityTo is { } to && to < current.Priority)
+                {
+                    var from = current.Priority;
+                    current = current with { Priority = to };
+                    result.Add(Store(new AlarmTransition("alarm.priorityChanged", current, AlarmActor.System, now,
+                        new Dictionary<string, object?> { ["from"] = from, ["to"] = to, ["step"] = i })));
+                }
+
+                current = current with
+                {
+                    EscalationLevel = current.EscalationLevel + 1,
+                    EscalatedSteps = [.. current.EscalatedSteps, i],
+                    LouderSound = current.LouderSound || step.LouderSound,
+                };
+                result.Add(Store(new AlarmTransition("alarm.escalated", current, AlarmActor.System, now, new Dictionary<string, object?>
+                {
+                    ["level"] = current.EscalationLevel,
+                    ["step"] = i,
+                    ["groups"] = step.NotifyGroups.Select(g => g.Value.ToString()).ToList(),
+                    ["louderSound"] = step.LouderSound,
+                })));
+                fired?.Add((current, step));
+            }
+        }
+
+        return result;
+    }
+
+    private static bool Applies(EscalationStep step, Alarm alarm) => step.When switch
+    {
+        EscalationWhen.NotAcknowledged => alarm.State is AlarmState.Active or AlarmState.ActiveResolved,
+        EscalationWhen.NotResolved => alarm.ConditionActive,
+        EscalationWhen.NotClosed => alarm.IsOpen,
+        EscalationWhen.RepeatedCount => step.RepeatCountThreshold is { } threshold && alarm.Count >= threshold,
+        _ => false,
+    };
 
     /// <summary>Forgets closed alarms older than the cache time.</summary>
     /// <param name="olderThan">Closed before this time.</param>

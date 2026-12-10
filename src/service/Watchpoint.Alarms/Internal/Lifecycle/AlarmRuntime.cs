@@ -11,7 +11,9 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="codec">The record codec.</param>
 /// <param name="registry">The record body registry (replay reads bodies).</param>
 /// <param name="systemLog">Where the records of system alarms (no device) go: the global system stream; <see langword="null"/> drops them.</param>
-internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry, ISystemAlarmLog? systemLog = null)
+/// <param name="notifications">The notification hook (escalations); <see langword="null"/> notifies nobody.</param>
+internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry, ISystemAlarmLog? systemLog = null,
+    IAlarmNotificationHook? notifications = null)
 {
     /// <summary>Gets the record body registry.</summary>
     public ILogRecordTypeRegistry Registry => registry;
@@ -103,6 +105,17 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     {
         var lifecycle = Partition(context.Partition);
         Publish(context, lifecycle.ExpireShelving(context.Now));
+        var fired = new List<(Alarm Alarm, EscalationStep Step)>();
+        Publish(context, lifecycle.Escalate(context.Now, Rule, fired));
+        foreach (var (alarm, step) in fired)
+        {
+            // Not while the partition replays its log: the notifications went out the first time.
+            if (!context.IsRecovering && step.NotifyGroups.Count > 0)
+            {
+                notifications?.Notify(new AlarmNotification(alarm, "escalated", step.NotifyGroups, alarm.EscalationLevel));
+            }
+        }
+
         lifecycle.PurgeClosed(context.Now - ClosedCache);
     }
 
@@ -112,7 +125,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public void Replay(int partition, LogRecord record)
     {
         var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
-        Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)));
+        Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind);
     }
 
     private static AlarmId NewId(AlarmRuleId rule, DeviceId? device, DateTimeOffset at)
