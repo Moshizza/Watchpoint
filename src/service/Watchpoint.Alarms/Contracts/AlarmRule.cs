@@ -72,6 +72,9 @@ public sealed record AlarmRule
     /// <summary>Gets the display hints.</summary>
     public AlarmDisplay Display { get; init; } = new();
 
+    /// <summary>Gets a value indicating whether the rule still runs for devices in maintenance (default: skipped, ALM-U-104).</summary>
+    public bool EvaluateInMaintenance { get; init; }
+
     /// <summary>Gets the version.</summary>
     public long Version { get; init; }
 }

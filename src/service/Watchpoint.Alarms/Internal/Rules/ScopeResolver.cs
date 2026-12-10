@@ -12,8 +12,9 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <param name="Server">The server.</param>
 /// <param name="Tags">The tags.</param>
 /// <param name="Enabled">Whether the device is enabled.</param>
+/// <param name="Maintenance">Whether the device is in maintenance (REG flag).</param>
 internal sealed record DeviceFacts(DeviceId Id, IReadOnlyList<TypeId> Types, Category Category, IReadOnlyList<LocationId> Locations, ServerId Server,
-    IReadOnlySet<TagId> Tags, bool Enabled = true);
+    IReadOnlySet<TagId> Tags, bool Enabled = true, bool Maintenance = false);
 
 /// <summary>The registry as the alarm rules see it.</summary>
 internal interface IDeviceFactsSource

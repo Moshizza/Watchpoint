@@ -5,7 +5,10 @@ namespace Watchpoint.Alarms.Internal.Engine;
 /// <param name="Counts">The occurrences inside each count window.</param>
 /// <param name="Sequences">The progress of each sequence.</param>
 /// <param name="Open">The (rule, source) pairs with an open event alarm.</param>
-internal sealed record EvaluationSnapshot(IReadOnlyList<StateSnapshot> States, IReadOnlyList<CountSnapshot> Counts, IReadOnlyList<SequenceSnapshot> Sequences, IReadOnlyList<KeySnapshot> Open);
+/// <param name="Pending">The event alarms waiting for their start delay.</param>
+/// <param name="Watch">The (rule, device) pairs of time-dependent rules re-evaluated on ticks.</param>
+internal sealed record EvaluationSnapshot(IReadOnlyList<StateSnapshot> States, IReadOnlyList<CountSnapshot> Counts, IReadOnlyList<SequenceSnapshot> Sequences, IReadOnlyList<KeySnapshot> Open,
+    IReadOnlyList<PendingSnapshot>? Pending = null, IReadOnlyList<KeySnapshot>? Watch = null);
 
 /// <summary>A delay state.</summary>
 /// <param name="Rule">The rule.</param>
@@ -33,3 +36,12 @@ internal sealed record SequenceSnapshot(Guid Rule, Guid? Device, int Position, D
 /// <param name="Rule">The rule.</param>
 /// <param name="Device">The source.</param>
 internal sealed record KeySnapshot(Guid Rule, Guid? Device);
+
+/// <summary>An event alarm waiting for its start delay (ALM §10).</summary>
+/// <param name="Rule">The rule.</param>
+/// <param name="Device">The source.</param>
+/// <param name="Since">When the event happened.</param>
+/// <param name="Priority">The priority of the raise.</param>
+/// <param name="Cause">The cause.</param>
+/// <param name="Immediate">Whether the alarm resolves right after it is raised.</param>
+internal sealed record PendingSnapshot(Guid Rule, Guid? Device, DateTimeOffset Since, int Priority, string Cause, bool Immediate);

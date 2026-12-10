@@ -85,7 +85,9 @@ public static class AlarmsModule
         services.AddSingleton<AlarmEvaluators>(sp => new AlarmEvaluators(() => new RuleEvaluator(
             () => sp.GetRequiredService<RuleSet>().Index, sp.GetRequiredService<ScopeResolver>(), sp.GetRequiredService<OverrideResolver>(),
             sp.GetRequiredService<IDeviceFactsSource>(), sp.GetRequiredService<IAlarmDeviceSource>(), sp.GetRequiredService<ICalendarProbe>(),
-            sp.GetRequiredService<SiteTimeZone>(), tickBudget)));
+            sp.GetRequiredService<SiteTimeZone>(), tickBudget, onEvicted: (rule, _) => AlarmsLog.CompositeEvicted(
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Watchpoint.Alarms"),
+                sp.GetRequiredService<RuleSet>().Index.Rules.FirstOrDefault(r => r.Rule.Id == rule)?.Rule.Key ?? rule.ToString()))));
         services.TryAddSingleton<GlobalSystemAlarmLog>();
         services.TryAddSingleton<ISystemAlarmLog>(sp => sp.GetRequiredService<GlobalSystemAlarmLog>());
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<GlobalSystemAlarmLog>());

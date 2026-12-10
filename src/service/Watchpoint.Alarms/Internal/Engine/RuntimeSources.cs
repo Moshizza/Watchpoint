@@ -22,7 +22,7 @@ internal sealed class RegistryDeviceFactsSource(IRegistryReader registry, ITypeC
 
         var locations = new List<LocationId> { device.LocationId };
         locations.AddRange(registry.GetAncestors(device.LocationId).Select(l => l.Id));
-        return new DeviceFacts(id, [.. type.Lineage.Select(t => t.Id)], type.Category, locations, device.ServerId, new HashSet<TagId>(device.Tags), device.Enabled);
+        return new DeviceFacts(id, [.. type.Lineage.Select(t => t.Id)], type.Category, locations, device.ServerId, new HashSet<TagId>(device.Tags), device.Enabled, device.Maintenance);
     }
 }
 
@@ -66,6 +66,9 @@ internal sealed class DeviceStateObject(DeviceState state) : IExprObject
 internal sealed class StateDeviceSource(IStateReader states, IRegistryReader registry) : IAlarmDeviceSource
 {
     public IExprObject? Find(DeviceId id) => states.Get(id.Value).TryGetValue(out var state, out _) ? new DeviceStateObject(state) : null;
+
+    /// <inheritdoc/>
+    public bool IsServerUnavailable(DeviceId device) => states.Get(device.Value).TryGetValue(out var state, out _) && state.ServerUnavailable;
 
     public IReadOnlyList<WpValue> LinkedState(DeviceId device, string linkKind, string propertyPath)
     {

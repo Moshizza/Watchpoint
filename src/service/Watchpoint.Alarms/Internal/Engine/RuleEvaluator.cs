@@ -22,12 +22,19 @@ internal sealed class RuleEvaluator
     private readonly SiteTimeZone _zone;
     private readonly int _tickBudget;
     private readonly Action<AlarmRuleId, string>? _onError;
+    private readonly Action<AlarmRuleId, int>? _onEvicted;
+    private readonly int _maxKeysPerRule;
 
     private readonly Dictionary<Key, StateEntry> _states = [];
-    private readonly Dictionary<Key, List<DateTimeOffset>> _counts = [];
-    private readonly Dictionary<Key, SequenceProgress> _sequences = [];
+    private readonly RuleKeyed<List<DateTimeOffset>> _counts = new();
+    private readonly RuleKeyed<SequenceProgress> _sequences = new();
     private readonly HashSet<Key> _open = [];
+    private readonly Dictionary<Key, PendingRaise> _pending = [];
+    private readonly HashSet<Key> _watch = [];
     private int _tickCursor;
+
+    /// <summary>The most keys (devices, or the rule itself) a composite rule tracks in its count windows or sequences (ALM §10).</summary>
+    public const int DefaultMaxKeysPerRule = 10_000;
 
     /// <summary>Initializes a new instance of the <see cref="RuleEvaluator"/> class.</summary>
     /// <param name="index">The current rule index (swapped atomically by the owner).</param>
@@ -39,9 +46,14 @@ internal sealed class RuleEvaluator
     /// <param name="zone">The site time zone.</param>
     /// <param name="tickBudget">The most (rule, device) pairs a tick evaluates (<c>Alarms:TickBudget</c>).</param>
     /// <param name="onError">Called for each evaluation that failed at run time (counted as false).</param>
+    /// <param name="onEvicted">Called when a composite rule's windows reached their bound and the oldest keys were dropped (log 2620).</param>
+    /// <param name="maxKeysPerRule">The bound of the keys a composite rule tracks.</param>
     public RuleEvaluator(Func<RuleIndex> index, ScopeResolver scope, OverrideResolver overrides, IDeviceFactsSource facts, IAlarmDeviceSource devices,
-        ICalendarProbe calendars, SiteTimeZone zone, int tickBudget = 5000, Action<AlarmRuleId, string>? onError = null)
+        ICalendarProbe calendars, SiteTimeZone zone, int tickBudget = 5000, Action<AlarmRuleId, string>? onError = null, Action<AlarmRuleId, int>? onEvicted = null,
+        int maxKeysPerRule = DefaultMaxKeysPerRule)
     {
+        _onEvicted = onEvicted;
+        _maxKeysPerRule = maxKeysPerRule;
         _index = index;
         _scope = scope;
         _overrides = overrides;
@@ -59,7 +71,9 @@ internal sealed class RuleEvaluator
         [.. _states.Select(p => new StateSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, (int)p.Value.Phase, p.Value.Since, p.Value.Cause))],
         [.. _counts.Select(p => new CountSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, [.. p.Value]))],
         [.. _sequences.Select(p => new SequenceSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Position, p.Value.StartedAt, p.Value.Source?.Value))],
-        [.. _open.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))]);
+        [.. _open.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
+        [.. _pending.Select(p => new PendingSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Since, p.Value.Priority, p.Value.Cause, p.Value.Immediate))],
+        [.. _watch.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))]);
 
     /// <summary>Restores the evaluation state exported by <see cref="Export"/> (recovery, before the replay).</summary>
     /// <param name="snapshot">The state.</param>
@@ -70,6 +84,18 @@ internal sealed class RuleEvaluator
         _counts.Clear();
         _sequences.Clear();
         _open.Clear();
+        _pending.Clear();
+        _watch.Clear();
+        foreach (var p in snapshot.Pending ?? [])
+        {
+            _pending[Key_(p.Rule, p.Device)] = new PendingRaise(p.Since, p.Priority, p.Cause, p.Immediate);
+        }
+
+        foreach (var w in snapshot.Watch ?? [])
+        {
+            _watch.Add(Key_(w.Rule, w.Device));
+        }
+
         foreach (var s in snapshot.States)
         {
             _states[Key_(s.Rule, s.Device)] = new StateEntry((Phase)s.Phase, s.Since, s.Cause);
@@ -77,12 +103,12 @@ internal sealed class RuleEvaluator
 
         foreach (var c in snapshot.Counts)
         {
-            _counts[Key_(c.Rule, c.Device)] = [.. c.Times];
+            _counts.Set(Key_(c.Rule, c.Device), [.. c.Times]);
         }
 
         foreach (var q in snapshot.Sequences)
         {
-            _sequences[Key_(q.Rule, q.Device)] = new SequenceProgress(q.Position, q.StartedAt, q.Source is { } d ? DeviceId.From(d) : null);
+            _sequences.Set(Key_(q.Rule, q.Device), new SequenceProgress(q.Position, q.StartedAt, q.Source is { } d ? DeviceId.From(d) : null));
         }
 
         foreach (var k in snapshot.Open)
@@ -168,7 +194,19 @@ internal sealed class RuleEvaluator
     private void EndOnEvent(CompiledRule compiled, DeviceId? source, AlarmInput.EventInput e, List<AlarmRequest> requests)
     {
         var end = EndOf(compiled.Rule.Trigger);
-        if (end is EndMode.OnEvent onEvent && onEvent.Kinds.Contains(e.Kind) && _open.Remove(new Key(compiled.Rule.Id, source)))
+        if (end is not EndMode.OnEvent onEvent || !onEvent.Kinds.Contains(e.Kind))
+        {
+            return;
+        }
+
+        var key = new Key(compiled.Rule.Id, source);
+        if (_pending.Remove(key))
+        {
+            // Ended within the start delay: no alarm, no record (ALM §10).
+            return;
+        }
+
+        if (_open.Remove(key))
         {
             requests.Add(new AlarmRequest.Resolve(compiled.Rule.Id, source, e.At, e.Replay));
         }
@@ -179,14 +217,15 @@ internal sealed class RuleEvaluator
         var key = new Key(compiled.Rule.Id, c.PerDevice ? e.Device : null);
         if (!_counts.TryGetValue(key, out var window))
         {
-            _counts[key] = window = [];
+            MakeRoom(_counts, key.Rule, w => w.Count == 0 ? DateTimeOffset.MinValue : w[^1]);
+            _counts.Set(key, window = []);
         }
 
         window.RemoveAll(t => t < e.At - c.Within);
         window.Add(e.At);
         if (window.Count >= c.Count)
         {
-            window.Clear();
+            _counts.Remove(key);
             Raise(compiled, e.Device, e.At, e.Replay, "count", c.End, requests);
         }
     }
@@ -240,7 +279,12 @@ internal sealed class RuleEvaluator
         }
         else
         {
-            _sequences[key] = next;
+            if (progress is null)
+            {
+                MakeRoom(_sequences, key.Rule, p => p.StartedAt);
+            }
+
+            _sequences.Set(key, next);
         }
     }
 
@@ -288,9 +332,21 @@ internal sealed class RuleEvaluator
         switch (compiled.Rule.Trigger)
         {
             case RuleTrigger.OnState state:
+                if (compiled.TimeDependent)
+                {
+                    // Re-evaluated on ticks, so that `now` and calendar edges take effect without a new record (ALM §10).
+                    _watch.Add(new Key(compiled.Rule.Id, device));
+                }
+
                 Advance(compiled, device, at, replay, StateCondition(compiled, "/trigger/condition", device, at), "state", requests);
                 break;
             case RuleTrigger.OnHealth when health is not null:
+                if (_devices.IsServerUnavailable(device))
+                {
+                    // The server is unavailable: its own health alarm covers it, its devices do not flood (ALM-U-105).
+                    break;
+                }
+
                 Advance(compiled, device, at, replay, HealthCondition(compiled, (RuleTrigger.OnHealth)compiled.Rule.Trigger, device, health, at), "health", requests);
                 break;
             case RuleTrigger.OnEvent or RuleTrigger.OnCount or RuleTrigger.OnSequence when EndOf(compiled.Rule.Trigger) is EndMode.OnCondition:
@@ -316,6 +372,13 @@ internal sealed class RuleEvaluator
     private void EndOnCondition(CompiledRule compiled, DeviceId device, DateTimeOffset at, bool replay, List<AlarmRequest> requests)
     {
         var key = new Key(compiled.Rule.Id, device);
+        if (_pending.ContainsKey(key) && Eval(compiled, "/trigger/end/condition", device, at, null))
+        {
+            // Ended within the start delay: no alarm, no record (ALM §10).
+            _pending.Remove(key);
+            return;
+        }
+
         if (_open.Contains(key) && Eval(compiled, "/trigger/end/condition", device, at, null))
         {
             _open.Remove(key);
@@ -377,34 +440,108 @@ internal sealed class RuleEvaluator
 
     private void OnTick(AlarmInput.TickInput t, List<AlarmRequest> requests)
     {
+        var rules = _index().Rules.ToDictionary(r => r.Rule.Id);
+
         // Window expiry of sequences that end with an absent step.
         foreach (var (key, progress) in _sequences.ToList())
         {
-            var compiled = _index().Rules.FirstOrDefault(r => r.Rule.Id == key.Rule);
-            if (compiled?.Rule.Trigger is RuleTrigger.OnSequence q)
+            if (rules.GetValueOrDefault(key.Rule) is { Rule.Trigger: RuleTrigger.OnSequence q } compiled)
             {
                 CompleteAbsentAtExpiry(compiled, q, progress, key, t.At, t.Replay, requests);
             }
         }
 
-        // Delays and time-dependent conditions of the (rule, device) pairs in progress, within the budget, round-robin.
-        var pairs = _states.Keys.OrderBy(k => k.Rule.Value).ThenBy(k => k.Device?.Value).ToList();
+        // Start delays of event alarms: raised once the delay passed without an end (ALM §10).
+        foreach (var (key, pending) in _pending.OrderBy(p => p.Value.Since).ThenBy(p => p.Key.Rule.Value).ThenBy(p => p.Key.Device?.Value).ToList())
+        {
+            if (rules.GetValueOrDefault(key.Rule) is not { } compiled || !Eligible(compiled, key.Device, t.At))
+            {
+                _pending.Remove(key);
+                continue;
+            }
+
+            var delay = DelaysOf(compiled.Rule, key.Device).StartDelay;
+            if (t.At - pending.Since >= delay)
+            {
+                _pending.Remove(key);
+                Emit(compiled.Rule, key.Device, pending.Since + delay, t.Replay, pending.Priority, pending.Cause, pending.Immediate, requests);
+            }
+        }
+
+        // Forget watched pairs whose rule is gone or no longer time-dependent, or whose device is gone.
+        _watch.RemoveWhere(k => rules.GetValueOrDefault(k.Rule) is not { TimeDependent: true, Rule.Trigger: RuleTrigger.OnState } || k.Device is not { } d || _facts.Find(d) is null);
+
+        // Delays and time-dependent conditions of the (rule, device) pairs in progress or watched, within the budget, round-robin.
+        var pairs = _states.Keys.Union(_watch).OrderBy(k => k.Rule.Value).ThenBy(k => k.Device?.Value).ToList();
         var budget = Math.Min(_tickBudget, pairs.Count);
-        var rules = _index().Rules.ToDictionary(r => r.Rule.Id);
         for (var i = 0; i < budget; i++)
         {
             var key = pairs[(_tickCursor + i) % pairs.Count];
             if (key.Device is { } device && rules.TryGetValue(key.Rule, out var compiled) && compiled.Rule.Trigger is RuleTrigger.OnState or RuleTrigger.OnHealth)
             {
-                var entry = _states[key];
+                var entry = _states.GetValueOrDefault(key);
                 var condition = compiled.Rule.Trigger is RuleTrigger.OnState
                     ? StateCondition(compiled, "/trigger/condition", device, t.At)
-                    : entry.Phase is Phase.Active or Phase.PendingStart;
-                Advance(compiled, device, t.At, t.Replay, condition, entry.Cause, requests);
+                    : Eligible(compiled, device, t.At) && entry?.Phase is Phase.Active or Phase.PendingStart;
+                Advance(compiled, device, t.At, t.Replay, condition, entry?.Cause ?? "state", requests);
             }
         }
 
         _tickCursor = pairs.Count == 0 ? 0 : (_tickCursor + budget) % pairs.Count;
+    }
+
+    /// <summary>Drops the evaluation state of a rule (the rule was deleted or disabled; its alarms are resolved by the caller).</summary>
+    /// <param name="rule">The rule.</param>
+    public void Forget(AlarmRuleId rule)
+    {
+        foreach (var key in _states.Keys.Where(k => k.Rule == rule).ToList())
+        {
+            _states.Remove(key);
+        }
+
+        foreach (var key in _counts.ToList().Where(p => p.Key.Rule == rule).Select(p => p.Key))
+        {
+            _counts.Remove(key);
+        }
+
+        foreach (var key in _sequences.ToList().Where(p => p.Key.Rule == rule).Select(p => p.Key))
+        {
+            _sequences.Remove(key);
+        }
+
+        _open.RemoveWhere(k => k.Rule == rule);
+        _watch.RemoveWhere(k => k.Rule == rule);
+        foreach (var key in _pending.Keys.Where(k => k.Rule == rule).ToList())
+        {
+            _pending.Remove(key);
+        }
+    }
+
+    /// <summary>Drops the evaluation state of a device (the device was deleted; its alarms are closed by the caller).</summary>
+    /// <param name="device">The device.</param>
+    public void Forget(DeviceId device)
+    {
+        foreach (var key in _states.Keys.Where(k => k.Device == device).ToList())
+        {
+            _states.Remove(key);
+        }
+
+        foreach (var key in _counts.ToList().Where(p => p.Key.Device == device).Select(p => p.Key))
+        {
+            _counts.Remove(key);
+        }
+
+        foreach (var key in _sequences.ToList().Where(p => p.Key.Device == device).Select(p => p.Key))
+        {
+            _sequences.Remove(key);
+        }
+
+        _open.RemoveWhere(k => k.Device == device);
+        _watch.RemoveWhere(k => k.Device == device);
+        foreach (var key in _pending.Keys.Where(k => k.Device == device).ToList())
+        {
+            _pending.Remove(key);
+        }
     }
 
     // ---- Helpers ----
@@ -420,8 +557,10 @@ internal sealed class RuleEvaluator
                 return false;
             }
         }
-        else if (_facts.Find(device.Value) is not { Enabled: true } || !_scope.Matches(rule.Scope, device.Value) || !_overrides.Resolve(rule, device.Value).Enabled)
+        else if (_facts.Find(device.Value) is not { Enabled: true } facts || (facts.Maintenance && !rule.EvaluateInMaintenance)
+            || !_scope.Matches(rule.Scope, device.Value) || !_overrides.Resolve(rule, device.Value).Enabled)
         {
+            // Devices in maintenance are skipped unless the rule asks otherwise (ALM-U-104).
             return false;
         }
 
@@ -441,12 +580,28 @@ internal sealed class RuleEvaluator
         return effective.Priority;
     }
 
+    private EffectiveRule DelaysOf(AlarmRule rule, DeviceId? source) =>
+        source is { } d ? _overrides.Resolve(rule, d) : new EffectiveRule(rule.Enabled, rule.Priority, rule.StartDelay, rule.EndDelay, rule.Procedure);
+
     private void Raise(CompiledRule compiled, DeviceId? source, DateTimeOffset at, bool replay, string cause, EndMode end, List<AlarmRequest> requests)
     {
         var rule = compiled.Rule;
-        var priority = source is { } d ? PriorityAt(rule, _overrides.Resolve(rule, d), at) : PriorityAt(rule, new EffectiveRule(rule.Enabled, rule.Priority, rule.StartDelay, rule.EndDelay, rule.Procedure), at);
+        var effective = DelaysOf(rule, source);
+        var priority = PriorityAt(rule, effective, at);
+        if (effective.StartDelay > TimeSpan.Zero)
+        {
+            // Event triggers with a start delay: raised only if not ended within the delay (ALM §10). A repeat while waiting changes nothing.
+            _pending.TryAdd(new Key(rule.Id, source), new PendingRaise(at, priority, cause, end is EndMode.Immediate));
+            return;
+        }
+
+        Emit(rule, source, at, replay, priority, cause, end is EndMode.Immediate, requests);
+    }
+
+    private void Emit(AlarmRule rule, DeviceId? source, DateTimeOffset at, bool replay, int priority, string cause, bool immediate, List<AlarmRequest> requests)
+    {
         requests.Add(new AlarmRequest.Raise(rule.Id, source, at, replay, priority, cause));
-        if (end is EndMode.Immediate)
+        if (immediate)
         {
             requests.Add(new AlarmRequest.Resolve(rule.Id, source, at, replay));
         }
@@ -454,6 +609,26 @@ internal sealed class RuleEvaluator
         {
             _open.Add(new Key(rule.Id, source));
         }
+    }
+
+    /// <summary>Keeps a composite rule within its bound: when a new key would exceed it, the oldest tenth of the rule's keys is dropped (log 2620).</summary>
+    private void MakeRoom<T>(RuleKeyed<T> map, AlarmRuleId rule, Func<T, DateTimeOffset> lastSeen)
+        where T : class
+    {
+        var count = map.CountFor(rule);
+        if (count < _maxKeysPerRule)
+        {
+            return;
+        }
+
+        var keep = Math.Max(0, (_maxKeysPerRule * 9 / 10) - 1);
+        var evicted = map.ToList().Where(p => p.Key.Rule == rule).OrderBy(p => lastSeen(p.Value)).ThenBy(p => p.Key.Device?.Value).Take(count - keep).Select(p => p.Key).ToList();
+        foreach (var key in evicted)
+        {
+            map.Remove(key);
+        }
+
+        _onEvicted?.Invoke(rule, evicted.Count);
     }
 
     private bool Matches(CompiledRule compiled, string path, AlarmInput.EventInput e) =>
@@ -500,4 +675,62 @@ internal sealed class RuleEvaluator
     private sealed record StateEntry(Phase Phase, DateTimeOffset Since, string Cause);
 
     private sealed record SequenceProgress(int Position, DateTimeOffset StartedAt, DeviceId? Source);
+
+    private sealed record PendingRaise(DateTimeOffset Since, int Priority, string Cause, bool Immediate);
+
+    /// <summary>A map keyed by (rule, source) that counts the keys of each rule, for the composite bound.</summary>
+    private sealed class RuleKeyed<T> : IEnumerable<KeyValuePair<Key, T>>
+        where T : class
+    {
+        private readonly Dictionary<Key, T> _map = [];
+        private readonly Dictionary<AlarmRuleId, int> _perRule = [];
+
+        public bool TryGetValue(Key key, [System.Diagnostics.CodeAnalysis.MaybeNullWhen(false)] out T value) => _map.TryGetValue(key, out value);
+
+        public T? GetValueOrDefault(Key key) => _map.GetValueOrDefault(key);
+
+        public int CountFor(AlarmRuleId rule) => _perRule.GetValueOrDefault(rule);
+
+        public void Set(Key key, T value)
+        {
+            if (_map.TryAdd(key, value))
+            {
+                _perRule[key.Rule] = CountFor(key.Rule) + 1;
+            }
+            else
+            {
+                _map[key] = value;
+            }
+        }
+
+        public bool Remove(Key key)
+        {
+            if (!_map.Remove(key))
+            {
+                return false;
+            }
+
+            var left = CountFor(key.Rule) - 1;
+            if (left == 0)
+            {
+                _perRule.Remove(key.Rule);
+            }
+            else
+            {
+                _perRule[key.Rule] = left;
+            }
+
+            return true;
+        }
+
+        public void Clear()
+        {
+            _map.Clear();
+            _perRule.Clear();
+        }
+
+        public IEnumerator<KeyValuePair<Key, T>> GetEnumerator() => _map.GetEnumerator();
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
 }

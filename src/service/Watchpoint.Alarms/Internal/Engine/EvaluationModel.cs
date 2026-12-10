@@ -77,4 +77,9 @@ internal interface IAlarmDeviceSource
     /// <param name="propertyPath">The property, <c>cap.prop</c>.</param>
     /// <returns>The values.</returns>
     IReadOnlyList<WpValue> LinkedState(DeviceId device, string linkKind, string propertyPath);
+
+    /// <summary>Whether the server hosting a device (or one of its ancestor servers) is unavailable (STA).</summary>
+    /// <param name="device">The device.</param>
+    /// <returns><see langword="true"/> when its server is unavailable.</returns>
+    bool IsServerUnavailable(DeviceId device) => false;
 }
