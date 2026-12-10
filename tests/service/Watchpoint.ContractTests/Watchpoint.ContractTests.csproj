@@ -1,0 +1,55 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Contract tests between modules and processes (Architecture/tests/integration-matrix.md): the real implementations of
+    both sides of each pair, fakes only for third parties, PostgreSQL and NATS in containers (README §9.1).
+  -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Watchpoint.ContractTests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="NATS.Net" />
+    <PackageReference Include="Npgsql" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Client" />
+    <PackageReference Include="Microsoft.AspNetCore.SignalR.Protocols.MessagePack" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/service/Watchpoint.Hosting/Watchpoint.Hosting.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Host/Watchpoint.Host.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj" ReferenceOutputAssembly="false" Private="false" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Storage/Watchpoint.Storage.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Storage.Postgres/Watchpoint.Storage.Postgres.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Model/Watchpoint.Model.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Pipeline/Watchpoint.Pipeline.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.State/Watchpoint.State.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Identity/Watchpoint.Identity.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Integrations/Watchpoint.Integrations.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Api/Watchpoint.Api.csproj" />
+    <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Simulator/Watchpoint.Integration.Simulator.csproj" />
+    <ProjectReference Include="../Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
+    <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
+    <ProjectReference Include="../Watchpoint.Testing.Containers/Watchpoint.Testing.Containers.csproj" />
+  </ItemGroup>
+
+  <!-- Shared with the integration tests: the host process runner and its NATS server binary. -->
+  <ItemGroup>
+    <Compile Include="../Watchpoint.IntegrationTests/Host/HostProcess.cs" Link="Shared/HostProcess.cs" />
+    <Compile Include="../Watchpoint.IntegrationTests/Host/NatsServerBinary.cs" Link="Shared/NatsServerBinary.cs" />
+  </ItemGroup>
+
+  <!-- The node starts isolated hosts from integration-host/ (IHO §3). -->
+  <Import Project="../../../src/service/Watchpoint.IntegrationHost/IntegrationHost.Deploy.targets" />
+
+</Project>
