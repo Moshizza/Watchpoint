@@ -14,8 +14,10 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="notifications">The notification hook (escalations); <see langword="null"/> notifies nobody.</param>
 /// <param name="procedures">The procedures (version on raise, answers, close checks); <see langword="null"/> without procedures.</param>
 /// <param name="devices">The registry facts (alarms of deleted devices are closed); <see langword="null"/> treats every device as present.</param>
+/// <param name="actions">The action runner (ALM §14); <see langword="null"/> runs no actions.</param>
 internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry, ISystemAlarmLog? systemLog = null,
-    IAlarmNotificationHook? notifications = null, Procedures.IProcedureCatalog? procedures = null, Rules.IDeviceFactsSource? devices = null)
+    IAlarmNotificationHook? notifications = null, Procedures.IProcedureCatalog? procedures = null, Rules.IDeviceFactsSource? devices = null,
+    Actions.AlarmActionRunner? actions = null) : Actions.IAlarmActionRecorder
 {
     /// <summary>Gets the record body registry.</summary>
     public ILogRecordTypeRegistry Registry => registry;
@@ -46,15 +48,16 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <returns>The rule, or <see langword="null"/>.</returns>
     public AlarmRule? Rule(AlarmRuleId id) => rules.Index.Rules.FirstOrDefault(r => r.Rule.Id == id)?.Rule;
 
-    /// <summary>Emits the records of transitions and tells the listeners.</summary>
+    /// <summary>Emits the records of transitions, tells the listeners and queues the actions they trigger (not during a recovery replay).</summary>
     /// <param name="context">The emitter.</param>
     /// <param name="transitions">The transitions.</param>
-    public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions)
+    /// <param name="key">Added to the index of each transition to make its record id (records of one alarm at one instant differ).</param>
+    public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions, int key = 0)
     {
         ArgumentNullException.ThrowIfNull(context);
         for (var i = 0; i < transitions.Count; i++)
         {
-            var envelope = codec.Envelope(transitions[i], i);
+            var envelope = codec.Envelope(transitions[i], key + i);
             if (transitions[i].Alarm.Source.Device is null)
             {
                 systemLog?.Append(envelope);
@@ -65,7 +68,22 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             }
 
             Transitioned?.Invoke(transitions[i]);
+
+            // Not while the partition replays its log: the actions ran the first time (at most once, ALM §14).
+            if (actions is not null && !context.IsRecovering)
+            {
+                actions.Schedule(context, transitions[i], Rule(transitions[i].Alarm.RuleId), this);
+            }
         }
+    }
+
+    /// <inheritdoc />
+    public void RecordAction(IAlarmEmitter context, Alarm alarm, IReadOnlyDictionary<string, object?> detail, int key)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        ArgumentNullException.ThrowIfNull(alarm);
+        var current = Partition(context.Partition).Find(alarm.Id) ?? alarm;
+        Publish(context, [new AlarmTransition("alarm.actionExecuted", current, AlarmActor.System, context.Now, detail)], key);
     }
 
     /// <summary>Applies the requests of the evaluation engine.</summary>

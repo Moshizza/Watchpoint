@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
 
-/// <summary>The <c>alarms</c> live topic and popups (spec ALM §8, ALM-U-064…066).</summary>
+/// <summary>The <c>alarms</c> live topic and popups (spec ALM §8, §14, ALM-U-064…066, ALM-U-117).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "ALM")]
 public sealed class LiveTests : AlarmRig
@@ -20,7 +20,11 @@ public sealed class LiveTests : AlarmRig
     private readonly RecordingNotices _notices = new();
     private readonly AlarmsTopic _topic;
 
-    public LiveTests() => _topic = new AlarmsTopic(Runtime, Query, Bands, _notices);
+    private static readonly UserGroupId _operators = UserGroupId.From(Guid.Parse("00000000-0000-0000-0000-0000000000c1"));
+    private static readonly UserId _member = UserId.From(Guid.Parse("00000000-0000-0000-0000-0000000000f1"));
+    private readonly Internal.Actions.AlarmPopupChannel _popups = new();
+
+    public LiveTests() => _topic = new AlarmsTopic(Runtime, Query, Bands, _notices, _popups, new Viewers());
 
     internal AlarmRuntime Runtime => _runtime;
 
@@ -35,11 +39,16 @@ public sealed class LiveTests : AlarmRig
         public void Send(SessionId session, NoticeMessage notice) => Sent.Add((session, notice));
     }
 
-    private sealed class User(SessionId session, IVisibleScope? scope = null) : ICurrentUser
+    private sealed class Viewers : IAlarmViewerDirectory
+    {
+        public AlarmViewer Viewer(UserId user) => new(user == _member ? new HashSet<UserGroupId> { _operators } : []);
+    }
+
+    private sealed class User(SessionId session, IVisibleScope? scope = null, UserId? user = null) : ICurrentUser
     {
         public bool IsAuthenticated => true;
 
-        public UserId UserId => UserId.From(Guid.Parse("00000000-0000-0000-0000-0000000000f1"));
+        public UserId UserId => user ?? _member;
 
         public SessionId SessionId => session;
 
@@ -71,10 +80,10 @@ public sealed class LiveTests : AlarmRig
         }
     }
 
-    private async Task<(ILiveSubscription Subscription, Sink Sink)> Subscribe(string filter, IVisibleScope? scope = null, SessionId? session = null)
+    private async Task<(ILiveSubscription Subscription, Sink Sink)> Subscribe(string filter, IVisibleScope? scope = null, SessionId? session = null, UserId? user = null)
     {
         var sink = new Sink();
-        var created = await _topic.CreateAsync(new User(session ?? SessionId.New(), scope), JsonDocument.Parse(filter).RootElement, null, sink, TestContext.Current.CancellationToken);
+        var created = await _topic.CreateAsync(new User(session ?? SessionId.New(), scope, user), JsonDocument.Parse(filter).RootElement, null, sink, TestContext.Current.CancellationToken);
         var subscription = created.Value;
         await subscription.StartAsync(TestContext.Current.CancellationToken);
         return (subscription, sink);
@@ -131,5 +140,35 @@ public sealed class LiveTests : AlarmRig
         session.ShouldBe(mine);
         notice.Code.ShouldBe("alarm.popup");
         notice.Args["alarmId"].ShouldBe(alarm.Id.Value.ToString("N"));
+    }
+
+    [Fact]
+    public async Task ALM_U_117_Action_Popup()
+    {
+        var rule = Load("popup.action");
+        var member = SessionId.New();
+        var other = SessionId.New();
+        var elsewhere = SessionId.New();
+        await Subscribe("{}", session: member);
+        await Subscribe("{}", session: other, user: UserId.New());
+        await Subscribe("{}", new Scope(Ids.D3), session: elsewhere);
+        var alarm = Raise(rule, Ids.D1);
+        _notices.Sent.ShouldBeEmpty("the rule's display asks for no popup");
+        var handler = new Internal.Actions.PopupActionHandler(_popups);
+
+        // To the members of the groups among the sessions that see the alarm.
+        var groups = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse($$"""{ "userGroups": ["{{_operators.Value}}"] }""").RootElement);
+        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, groups, 0), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        var (session, notice) = _notices.Sent.ShouldHaveSingleItem();
+        session.ShouldBe(member);
+        notice.Code.ShouldBe("alarm.popup");
+        notice.Args["alarmId"].ShouldBe(alarm.Id.Value.ToString("N"));
+        notice.Args["priority"].ShouldBe("400");
+
+        // No groups: everyone who sees the alarm.
+        _notices.Sent.Clear();
+        var everyone = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse("{}").RootElement);
+        (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
+        _notices.Sent.Select(n => n.Session).ShouldBe([member, other], ignoreOrder: true);
     }
 }

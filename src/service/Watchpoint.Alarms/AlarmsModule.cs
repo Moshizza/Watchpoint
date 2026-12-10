@@ -20,14 +20,32 @@ namespace Watchpoint.Alarms;
 /// <summary>Registration of the alarms module (spec ALM).</summary>
 public static class AlarmsModule
 {
-    /// <summary>Loads the stored rules, restores the priority bands and installs the default rules. The host runs it once the schema is migrated.</summary>
+    /// <summary>Loads the stored rules, restores the priority bands, installs the default rules and the action identity. The host runs it once the schema is migrated.</summary>
     /// <param name="services">The service provider.</param>
     /// <param name="cancellationToken">Cancellation.</param>
     /// <returns>A task.</returns>
     public static Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(services);
-        return services.GetRequiredService<AlarmRuleLoader>().StartAsync(cancellationToken);
+        return LoadCoreAsync(services, cancellationToken);
+    }
+
+    private static async Task LoadCoreAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        await services.GetRequiredService<AlarmRuleLoader>().StartAsync(cancellationToken).ConfigureAwait(false);
+
+        // ALM §15: the action identity exists from the first start (a failure is logged; the first command action tries again).
+        if (services.GetService<Internal.Actions.AlarmActionIdentity>() is { Available: true } identity)
+        {
+            try
+            {
+                await identity.GetAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException ex)
+            {
+                AlarmsLog.ActionIdentityFailed(services.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Watchpoint.Alarms"), ex);
+            }
+        }
     }
 
     /// <summary>Stores the rules and overrides in the module schema (<c>wp_alarms</c>) instead of memory.</summary>
@@ -87,7 +105,18 @@ public static class AlarmsModule
         services.TryAddSingleton<IAlarmNoticeSender, DiscardingNoticeSender>();
         services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
-            sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>()));
+            sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>(), sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(),
+            sp.GetService<IAlarmViewerDirectory>()));
+        services.TryAddSingleton<Internal.Actions.AlarmPopupChannel>();
+        services.TryAddSingleton<Internal.Actions.AlarmMetrics>();
+        services.TryAddSingleton<Internal.Actions.AlarmActionRunner>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.NotifyActionHandler>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.PopupActionHandler>());
+
+        // Command actions need CMD and the identity directory; without them the kind is ignored with a warning like the later modules' kinds.
+        services.TryAddSingleton<Internal.Actions.AlarmActionIdentity>();
+        services.TryAddSingleton<Internal.Actions.IAlarmActionIdentity>(sp => sp.GetRequiredService<Internal.Actions.AlarmActionIdentity>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.CommandActionHandler>());
         services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
         services.TryAddSingleton<IAlarmRequestSink, RuntimeSink>();
         services.TryAddSingleton<IAlarmPartitions, PipelineAlarmPartitions>();

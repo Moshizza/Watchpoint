@@ -22,6 +22,7 @@
     <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
     <ProjectReference Include="../Watchpoint.Events/Watchpoint.Events.csproj" />
     <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
+    <ProjectReference Include="../Watchpoint.Commands/Watchpoint.Commands.csproj" />
   </ItemGroup>
 
   <ItemGroup>

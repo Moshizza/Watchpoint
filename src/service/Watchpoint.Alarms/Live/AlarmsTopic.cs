@@ -28,14 +28,53 @@ public sealed class AlarmsTopic : ILiveTopic
     private readonly List<Subscription> _subscriptions = [];
     private long _sequence;
 
-    internal AlarmsTopic(AlarmRuntime runtime, AlarmQuery query, PriorityBands bands, IAlarmNoticeSender notices)
+    private readonly IAlarmViewerDirectory? _viewers;
+
+    internal AlarmsTopic(AlarmRuntime runtime, AlarmQuery query, PriorityBands bands, IAlarmNoticeSender notices,
+        Internal.Actions.AlarmPopupChannel? popups = null, IAlarmViewerDirectory? viewers = null)
     {
         _runtime = runtime;
         _query = query;
         _bands = bands;
         _notices = notices;
+        _viewers = viewers;
         runtime.Transitioned += OnTransition;
+        if (popups is not null)
+        {
+            popups.Requested += OnPopup;
+        }
     }
+
+    /// <summary>
+    /// A <c>Popup</c> action (ALM §14): the <c>alarm.popup</c> notice to the sessions that see the alarm, limited to members of the user groups when the
+    /// action names some. Sessions carry no workstation yet, so the workstations of the action are not applied (WKS, later).
+    /// </summary>
+    private int OnPopup(Internal.Actions.AlarmPopup popup)
+    {
+        Subscription[] targets;
+        lock (_lock)
+        {
+            targets = [.. _subscriptions];
+        }
+
+        var groups = popup.Audience.UserGroups;
+        var sent = 0;
+        foreach (var subscription in targets.Where(s => s.Matches(popup.Alarm)))
+        {
+            if (groups.Count > 0 && (_viewers is null || !_viewers.Viewer(subscription.User).Groups.Overlaps(groups)))
+            {
+                continue;
+            }
+
+            _notices.Send(subscription.Session, Notice(popup.Alarm));
+            sent++;
+        }
+
+        return sent;
+    }
+
+    private static NoticeMessage Notice(Alarm alarm) => new("alarm.popup",
+        new Dictionary<string, string> { ["alarmId"] = alarm.Id.Value.ToString("N"), ["priority"] = alarm.Priority.ToString(System.Globalization.CultureInfo.InvariantCulture) }, "warning");
 
     /// <inheritdoc />
     public string Name => "alarms";
@@ -103,8 +142,7 @@ public sealed class AlarmsTopic : ILiveTopic
         {
             foreach (var subscription in targets.Where(s => s.Matches(t.Alarm)))
             {
-                _notices.Send(subscription.Session, new NoticeMessage("alarm.popup",
-                    new Dictionary<string, string> { ["alarmId"] = t.Alarm.Id.Value.ToString("N"), ["priority"] = t.Alarm.Priority.ToString(System.Globalization.CultureInfo.InvariantCulture) }, "warning"));
+                _notices.Send(subscription.Session, Notice(t.Alarm));
             }
         }
     }
@@ -116,6 +154,8 @@ public sealed class AlarmsTopic : ILiveTopic
         private AlarmFilter _filter = filter;
 
         public SessionId Session => user.SessionId;
+
+        public UserId User => user.UserId;
 
         public bool Matches(Alarm a)
         {

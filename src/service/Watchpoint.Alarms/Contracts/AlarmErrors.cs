@@ -138,6 +138,21 @@ public static class AlarmErrors
     /// <summary>An override applies to nothing, or to more than devices, locations and tags.</summary>
     public const string OverrideScopeInvalid = "alarms.override.scope_invalid";
 
+    /// <summary>The parameters of an action do not match its kind (spec ALM §14); the field error names the parameter.</summary>
+    public const string RuleActionInvalid = "alarms.rule.action_invalid";
+
+    /// <summary>An action targets the source of an alarm that has none (a system alarm).</summary>
+    public const string ActionNoSource = "alarms.action.no_source";
+
+    /// <summary>An action did not finish within its timeout (30 s).</summary>
+    public const string ActionTimeout = "alarms.action.timeout";
+
+    /// <summary>An action kind whose module is not available yet (automations, snapshots, bookmarks, scripts): ignored.</summary>
+    public const string ActionUnavailable = "alarms.action.unavailable";
+
+    /// <summary>An action failed with an unexpected exception.</summary>
+    public const string ActionFailed = "alarms.action.failed";
+
     /// <summary>Gets every code of this module.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
@@ -146,6 +161,7 @@ public static class AlarmErrors
         RuleTriggerEmpty, RuleNotFound, RuleInvalid, OverrideNotFound, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
         CommentLength, TransferTarget, BatchTooLarge, Forbidden, ProcedureIncomplete, ProcedureStepUnknown, ProcedureAnswerInvalid, ProcedureNotFound,
         ProcedureInvalid, ProcedureStepsRange, ProcedureStepIdInvalid, ProcedureStepIdDuplicate, ProcedureBranchUnknown, ProcedureBranchCycle,
-        ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid,
+        ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid, RuleActionInvalid, ActionNoSource,
+        ActionTimeout, ActionUnavailable, ActionFailed,
     ];
 }
