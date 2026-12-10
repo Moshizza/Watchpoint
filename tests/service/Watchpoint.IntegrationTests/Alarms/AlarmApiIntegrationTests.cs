@@ -1,0 +1,86 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Net;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Http.Connections;
+using Shouldly;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.IntegrationTests.Api;
+using Watchpoint.IntegrationTests.Host;
+using Watchpoint.Testing.Async;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Alarms;
+
+/// <summary>Alarms end to end through a real host with the simulator (spec ALM §7–§9).</summary>
+[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
+[Trait("layer", "I")]
+[Trait("spec", "ALM")]
+[Collection(SerialHostProcesses.Name)]
+public sealed class AlarmApiIntegrationTests(AlarmNodeFixture node) : IClassFixture<AlarmNodeFixture>
+{
+    private static readonly TimeSpan _wait = TimeSpan.FromSeconds(120);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private async Task<HttpClient> AdminAsync() => node.Client(await node.SignInAsync("desktop", Ct));
+
+    private static async Task<List<AlarmDto>> ListAsync(HttpClient client) =>
+        (await client.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmNodeFixture.Json, Ct))!;
+
+    private static async Task<AlarmDto> UntilAsync(HttpClient client, Func<AlarmDto, bool> match, string because)
+    {
+        AlarmDto? found = null;
+        await ApiNodeFixture.PollAsync(async () => (found = (await ListAsync(client)).FirstOrDefault(match)) is not null, _wait, because, Ct);
+        return found!;
+    }
+
+    [Fact]
+    public async Task ALM_I_001_Forced_door_raises_acknowledges_resolves_and_auto_closes_the_alarm()
+    {
+        using var admin = await AdminAsync();
+
+        var raised = await UntilAsync(admin, a => a.RuleKey == "it.door.forced", "the forced door raises an alarm");
+        raised.State.ShouldBe("active");
+
+        using var ack = await admin.PostAsync($"api/v1/alarms/{raised.Id}/acknowledge", null, Ct);
+        ack.StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // closedAgain ends the condition: acknowledged + resolved → closed automatically, so it leaves the active list.
+        await ApiNodeFixture.PollAsync(async () => (await ListAsync(admin)).All(a => a.Id != raised.Id), _wait, "the alarm auto-closes", Ct);
+
+        using var detail = await admin.GetAsync($"api/v1/alarms/{raised.Id}", Ct);
+        detail.StatusCode.ShouldBe(HttpStatusCode.OK);
+        (await detail.Content.ReadAsStringAsync(Ct)).ShouldContain("closed");
+    }
+
+    [Fact]
+    public async Task ALM_I_004_Two_clients_acknowledging_the_same_alarm_have_one_winner()
+    {
+        using var first = await AdminAsync();
+        using var second = await AdminAsync();
+        var raised = await UntilAsync(first, a => a.RuleKey == "it.door.forced" && a.State == "active", "an active forced-door alarm");
+
+        var results = await Task.WhenAll(
+            first.PostAsync($"api/v1/alarms/{raised.Id}/acknowledge", null, Ct),
+            second.PostAsync($"api/v1/alarms/{raised.Id}/acknowledge", null, Ct));
+
+        // Acknowledge is idempotent for the second caller or rejected as a conflict, never a server error, and the alarm is acknowledged once.
+        results.ShouldAllBe(r => (int)r.StatusCode < 500);
+        results.ShouldContain(r => r.StatusCode == HttpStatusCode.OK);
+        var after = (await ListAsync(first)).FirstOrDefault(a => a.Id == raised.Id);
+        (after is null || after.AcknowledgedAt is not null).ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task ALM_I_005_Live_alarms_topic_streams_raised_alarms_with_a_filter()
+    {
+        await using var client = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
+
+        var subscribed = await client.SubscribeAsync("alarms", """{"ruleKeys":["it.door.forced"]}""", "alarms", Ct);
+        subscribed.Error.ShouldBeNull();
+
+        var deltas = await Eventually.UntilAsync(
+            () => client.Deltas<AlarmDto>("alarms") is { Count: > 0 } found ? found : null, _wait, "an alarm delta", ct: Ct);
+        deltas.ShouldAllBe(d => d.Item.RuleKey == "it.door.forced");
+    }
+}
