@@ -237,7 +237,7 @@ public static class AlarmEndpoints
     }
 
     private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IAlarmQuery query, [FromServices] AlarmsTopic dto, [FromServices] IHistoryQueries history,
-        [FromServices] Internal.Procedures.IProcedureCatalog procedures, [FromServices] Internal.Procedures.IAlarmContactDirectory contacts)
+        [FromServices] Internal.Procedures.IProcedureCatalog procedures, [FromServices] Internal.Procedures.IAlarmContactDirectory contacts, [FromServices] AlarmQuery visibility)
     {
         var user = http.CurrentUser();
         if (!query.Get(AlarmId.From(id)).TryGetValue(out var alarm, out var error))
@@ -246,7 +246,7 @@ public static class AlarmEndpoints
         }
 
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
-        if (!scope.IsEverything && (alarm.Source.Device is not { } d || scope.Devices?.Contains(d) != true))
+        if (!visibility.Matches(alarm, AlarmFilter.All with { ForUser = user.UserId, Workstation = Workstation(http) }, scope))
         {
             return HttpResults.Problem(Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString())));
         }
@@ -258,6 +258,12 @@ public static class AlarmEndpoints
                 procedure is null ? null : Internal.Procedures.ProcedureDto.For(procedure, alarm, contacts), procedure is null ? null : alarm.ProcedureAnswers),
             ApiJson.Options);
     }
+
+    /// <summary>The session's workstation (header <c>X-Workstation</c>, as for operator actions), for the audience check (ALM §13).</summary>
+    /// <param name="http">The request.</param>
+    /// <returns>The workstation, or <see langword="null"/>.</returns>
+    internal static WorkstationId? Workstation(HttpContext http) =>
+        Guid.TryParse(http.Request.Headers["X-Workstation"].FirstOrDefault(), out var w) && w != Guid.Empty ? WorkstationId.From(w) : null;
 
     internal static Result<AlarmFilter> Bind(HttpContext http, ICurrentUser user)
     {
@@ -307,7 +313,7 @@ public static class AlarmEndpoints
         var rules = Many("rule", t => Guid.TryParse(t, out var g) ? AlarmRuleId.From(g) : (AlarmRuleId?)null);
         var filter = new AlarmFilter(
             Int("minPriority"), Int("maxPriority"), states.Count > 0 ? states : null, locations.Count > 0 ? locations : null, categories.Count > 0 ? categories : null,
-            Flag("mine"), Flag("unassigned"), user.UserId, rules.Count > 0 ? rules : null);
+            Flag("mine"), Flag("unassigned"), user.UserId, rules.Count > 0 ? rules : null, Workstation(http));
         return errors.Count > 0 ? CommonErrors.ValidationFailed(errors) : filter;
     }
 }
