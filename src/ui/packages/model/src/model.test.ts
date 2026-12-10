@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   displayName,
   formatWpValue,
+  unitSymbol,
   isConfigurationPermission,
   locationPathNames,
   overallStateOrder,
@@ -73,6 +74,15 @@ describe('formatWpValue', () => {
 });
 
 describe('states', () => {
+  it('UIC-U-062 unitSymbol shows UCUM codes as symbols and keeps free text', () => {
+    expect(unitSymbol('Cel')).toBe('°C');
+    expect(unitSymbol('[degF]')).toBe('°F');
+    expect(unitSymbol('kW.h')).toBe('kWh');
+    expect(unitSymbol('m3/h')).toBe('m³/h');
+    expect(unitSymbol('°C')).toBe('°C');
+    expect(unitSymbol('lx')).toBe('lx');
+  });
+
   it('UIC-U-029 worstState follows the overall state order', () => {
     expect(overallStateOrder.at(-1)).toBe('alarm');
     expect(worstState(['normal', 'warning', 'normalActive'])).toBe('warning');

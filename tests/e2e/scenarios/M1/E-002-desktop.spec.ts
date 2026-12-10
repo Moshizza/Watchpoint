@@ -88,7 +88,7 @@ test('E-002 simulator devices visible and live', async () => {
   await expect(position).toContainText(/forced/i, { timeout: deadline(zero.notAfter + 40_000, 3_000) });
   await expect(badge).toHaveAttribute('data-state', 'alarm');
   await expect(page.getByTestId('state-cause')).toBeVisible();
-  // Soft: the rest of the scenario still runs when the live aggregate lags (reported together at the end).
+  // Soft until #251 (live aggregates topic misses deltas): the rest of the scenario still runs and reports.
   await expect.soft(locationAggregate(page, 'Floor 0')).toHaveAttribute('data-state', 'alarm');
   await expect.soft(locationAggregate(page, 'Floor 0')).toContainText(/\b1\b/);
   const door = await api.state((await api.device('door-0001')).id);
