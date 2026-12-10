@@ -47,7 +47,7 @@ public class AlarmFloodFixture(PostgresContainerFixture postgres) : ApiNodeFixtu
             Id = AlarmRuleId.New(),
             Key = RuleKey,
             Name = LocalizedName.Of(RuleKey),
-            Scope = new RuleScope(),
+            Scope = new RuleScope { TypeKeys = ["ac.door"] },
             Trigger = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Manual()),
             Priority = 300,
             Lifecycle = new LifecyclePolicy(Repeat: RepeatBehaviour.NewAlarm),

@@ -46,11 +46,11 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
     {
         await PatchSimulatorSettingsAsync(admin, new Dictionary<string, object> { ["scenario"] = Scenario }, ct);
         await CreateRuleAsync(admin, ForcedDoorRule(), ct);
-        await CreateRuleAsync(admin, Rule("it.analog.high", new RuleTrigger.OnState("device.measurement.value > 80.0")), ct);
-        await CreateRuleAsync(admin, Rule("it.denied.burst", new RuleTrigger.OnCount(["accessEvents.denied"], null, 3, TimeSpan.FromSeconds(30), false, new EndMode.Manual())), ct);
+        await CreateRuleAsync(admin, Rule("it.analog.high", new RuleTrigger.OnState("device.measurement.value > 80.0"), "generic.analog-input"), ct);
+        await CreateRuleAsync(admin, Rule("it.denied.burst", new RuleTrigger.OnCount(["accessEvents.denied"], null, 3, TimeSpan.FromSeconds(30), false, new EndMode.Manual()), "ac.door", "ac.reader"), ct);
         await CreateRuleAsync(admin, Rule("it.forced.nogrant", new RuleTrigger.OnSequence(
             [new SequenceStep(["doorPosition.forced"], null, false), new SequenceStep(["accessEvents.granted"], null, true)],
-            TimeSpan.FromSeconds(10), false, new EndMode.Manual())), ct);
+            TimeSpan.FromSeconds(10), false, new EndMode.Manual()), "ac.door", "ac.reader"), ct);
     }
 
     /// <summary>The "forced door" rule: raised on the forced event, ended by the closed-again event.</summary>
@@ -59,18 +59,18 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
         Id = AlarmRuleId.New(),
         Key = "it.door.forced",
         Name = LocalizedName.Of("Forced door"),
-        Scope = new RuleScope(),
+        Scope = new RuleScope { TypeKeys = ["ac.door"] },
         Trigger = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.OnEvent(["doorPosition.closedAgain"])),
         Priority = 200,
         Lifecycle = new LifecyclePolicy(),
     };
 
-    private static AlarmRule Rule(string key, RuleTrigger trigger) => new()
+    private static AlarmRule Rule(string key, RuleTrigger trigger, params string[] types) => new()
     {
         Id = AlarmRuleId.New(),
         Key = key,
         Name = LocalizedName.Of(key),
-        Scope = new RuleScope(),
+        Scope = new RuleScope { TypeKeys = types },
         Trigger = trigger,
         Priority = 300,
         Lifecycle = new LifecyclePolicy(),
