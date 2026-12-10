@@ -11,7 +11,8 @@ namespace Watchpoint.Alarms.Internal.Service;
 /// <param name="runtime">The alarms.</param>
 /// <param name="facts">The registry facts of devices (location, category).</param>
 /// <param name="bands">The priority bands.</param>
-internal sealed class AlarmQuery(AlarmRuntime runtime, IDeviceFactsSource facts, PriorityBands bands) : IAlarmQuery
+/// <param name="audience">The audience check (ALM §13); <see langword="null"/> shows every alarm in scope.</param>
+internal sealed class AlarmQuery(AlarmRuntime runtime, IDeviceFactsSource facts, PriorityBands bands, Audience.AudienceResolver? audience = null) : IAlarmQuery
 {
     /// <inheritdoc />
     public IReadOnlyList<Alarm> GetActive(AlarmFilter filter, IVisibleScope scope)
@@ -49,7 +50,17 @@ internal sealed class AlarmQuery(AlarmRuntime runtime, IDeviceFactsSource facts,
     /// <returns><see langword="true"/> when it matches.</returns>
     public bool Matches(Alarm a, AlarmFilter f, IVisibleScope scope)
     {
-        if (!scope.IsEverything && (a.Source.Device is not { } d || scope.Devices?.Contains(d) != true))
+        // The audience (ALM §13) applies to the alarms a user asks for (ForUser); internal callers pass no user.
+        var viewer = f.ForUser is { } user && audience is not null ? audience.For(user) : null;
+        if (!scope.IsEverything)
+        {
+            if (a.Source.Device is { } d ? scope.Devices?.Contains(d) != true : viewer?.SystemAlarms != true)
+            {
+                return false;
+            }
+        }
+
+        if (viewer is not null && !Audience.AudienceResolver.Admits(viewer, f.Workstation, a))
         {
             return false;
         }

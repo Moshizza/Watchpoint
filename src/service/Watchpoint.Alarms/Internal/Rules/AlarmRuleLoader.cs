@@ -9,7 +9,9 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <param name="store">The store.</param>
 /// <param name="bands">The priority bands.</param>
 /// <param name="logger">The logger.</param>
-internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller installer, IAlarmRuleStore store, Service.PriorityBands bands, ILogger<AlarmRuleLoader> logger)
+/// <param name="procedures">The procedures, loaded before the rules.</param>
+internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller installer, IAlarmRuleStore store, Service.PriorityBands bands, ILogger<AlarmRuleLoader> logger,
+    Procedures.ProcedureService? procedures = null)
 {
     /// <summary>Loads the rules.</summary>
     /// <param name="cancellationToken">Cancellation.</param>
@@ -19,6 +21,12 @@ internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller 
         if (await store.GetSettingAsync(Service.PriorityBands.SettingKey, cancellationToken).ConfigureAwait(false) is { } json)
         {
             bands.TryLoad(json);
+        }
+
+        // Procedures first: rules that name one compile only when it exists.
+        if (procedures is not null)
+        {
+            await procedures.LoadAsync(cancellationToken).ConfigureAwait(false);
         }
 
         foreach (var (rule, problems) in await rules.LoadAsync(cancellationToken).ConfigureAwait(false))

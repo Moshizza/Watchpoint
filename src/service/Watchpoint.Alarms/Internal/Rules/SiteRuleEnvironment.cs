@@ -10,7 +10,9 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <param name="catalog">The type catalogue.</param>
 /// <param name="systemEvents">The system event catalogue.</param>
 /// <param name="calendars">The calendars.</param>
-internal sealed class SiteRuleEnvironment(ITypeCatalog catalog, ISystemEventCatalogue systemEvents, ICalendarProbe calendars) : IRuleEnvironment
+/// <param name="procedures">The procedures.</param>
+internal sealed class SiteRuleEnvironment(ITypeCatalog catalog, ISystemEventCatalogue systemEvents, ICalendarProbe calendars, Procedures.IProcedureCatalog? procedures = null)
+    : IRuleEnvironment
 {
     /// <inheritdoc />
     public IReadOnlySet<string> Calendars { get; } = new CalendarSet(calendars);
@@ -61,7 +63,7 @@ internal sealed class SiteRuleEnvironment(ITypeCatalog catalog, ISystemEventCata
     }
 
     /// <inheritdoc />
-    public bool ProcedureExists(ProcedureId id) => false;
+    public bool ProcedureExists(ProcedureId id) => procedures?.Current(id) is not null;
 
     private sealed class CalendarSet(ICalendarProbe probe) : IReadOnlySet<string>
     {

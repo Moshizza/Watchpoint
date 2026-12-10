@@ -66,6 +66,12 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <returns>The overrides.</returns>
     public IReadOnlyList<RuleOverride> Overrides() => [.. _overrides];
 
+    /// <summary>The keys of the rules (and overrides, as <c>override:&lt;id&gt;</c>) that use a procedure.</summary>
+    /// <param name="procedure">The procedure.</param>
+    /// <returns>The keys.</returns>
+    public IReadOnlyList<string> UsingProcedure(ProcedureId procedure) =>
+        [.. _all.Values.Where(r => r.Procedure == procedure).Select(r => r.Key).Concat(_overrides.Where(o => o.Procedure == procedure).Select(o => "override:" + o.Id))];
+
     /// <summary>Checks a rule without saving it.</summary>
     /// <param name="rule">The rule.</param>
     /// <returns>The problems, if any.</returns>
@@ -159,6 +165,12 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
                 return Error.NotFound(AlarmErrors.RuleNotFound, ("id", value.Rule.ToString()));
             }
 
+            if (compiler.CheckOverride(value) is { Count: > 0 } problems)
+            {
+                return Error.Validation(AlarmErrors.OverrideInvalid,
+                    [.. problems.Select(p => new FieldError(p.Path, ErrorCode.FromTrusted(p.Code), p.Args))]);
+            }
+
             var existing = _overrides.FirstOrDefault(o => o.Id == value.Id);
             if (!create && existing is null)
             {
@@ -225,7 +237,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         }
 
         overrideResolver.SetOverrides(_overrides);
-        rules.Replace(RuleIndex.Build(compiled));
+        rules.Replace(RuleIndex.Build(compiled), _all.Keys.ToHashSet());
         return failed;
     }
 }
