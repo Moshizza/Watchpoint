@@ -96,7 +96,19 @@ public sealed class AlarmApiIntegrationTests(AlarmNodeFixture node) : IClassFixt
     public async Task ALM_I_008_Count_rule_raises_after_repeated_denied_access()
     {
         using var admin = await AdminAsync();
-        var alarm = await UntilAsync(admin, a => a.RuleKey == "it.denied.burst", "three denials raise the count alarm");
+        AlarmDto alarm;
+        try
+        {
+            alarm = await UntilAsync(admin, a => a.RuleKey == "it.denied.burst", "three denials raise the count alarm");
+        }
+        catch (Watchpoint.Testing.TestAssertionException)
+        {
+            // Diagnostics for CI: what the event journal and the alarm list held when the wait ran out.
+            string events = await admin.GetStringAsync("api/v1/events?limit=20&kinds=accessEvents.denied", Ct);
+            string alarms = await admin.GetStringAsync("api/v1/alarms", Ct);
+            throw new InvalidOperationException($"No count alarm. Denied events: {events}\nAlarms: {alarms}");
+        }
+
         alarm.Count.ShouldBeGreaterThanOrEqualTo(1);
     }
 
