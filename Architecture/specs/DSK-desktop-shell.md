@@ -318,6 +318,37 @@ interface WatchpointDesktopBridge {
   is **not** supported (an operator must sign in), screen saver inhibited.
 - Multi-screen walls: several kiosk windows with routes per monitor (`windows` array).
 
+### 12.1 As built (T3.16)
+
+- **Policy.** `kiosk: { enabled, profileId, route?, windows?: [{ monitor, route }], exitSequence?: string[] }`
+  (`main/kiosk/Kiosk.ts`, `readKioskPolicy`). The machine-wide file is read first and wins when it enables kiosk
+  mode; a `--profile-file` can turn kiosk mode on (it only restricts) but never off. An invalid section is ignored
+  with a log warning. Routes follow the §9.1 rule; `monitor` is the index in `screen.getAllDisplays()`.
+- **Windows.** Every shell window is created with `kiosk`, `fullscreen`, no frame, hidden menu bar, not
+  minimisable or closable; the application menu is removed. `before-input-event` swallows Alt+F4, F11 and
+  Ctrl+Q/W/N/T (Cmd on macOS, plus Cmd+H/M); `close` and `before-quit` are refused; leaving full screen puts the
+  window back in kiosk mode. OS-level shortcuts (Ctrl+Alt+Del, Alt+Tab, Win key, Cmd+Tab) cannot be blocked by
+  an application: lock them with the OS (Windows Assigned Access / shell launcher, a dedicated Linux session).
+  Display sleep is inhibited (`powerSaveBlocker` `prevent-display-sleep`).
+- **Profile.** `Shell` connects to `profileId` only (not the last used one), loads `/app/desktop/?profile=<id>#<route>`
+  and refuses, from any shell page, connecting another profile, removing one or probing a new site. A kiosk profile
+  that is not provisioned shows the offline page, never the site list. Saved window layouts are not restored
+  (`windows.restore` is a no-op): the policy fixes the windows. The `windows` entries open as `workspace` windows
+  each time the main window reaches a node.
+- **Exit.** The exit sequence (default `Ctrl+Alt+Shift+K` three times, each step within 3 s; modifier-only key
+  presses neither advance nor reset it) opens a small modal shell page `kiosk-exit.html` (administrator login and
+  password). Its IPC channels `wp:kiosk.exit(login ≤ 200, password ≤ 1024)` and `wp:kiosk.cancel()` answer that
+  prompt window only. The shell posts the credentials to the node shown in the kiosk window, through the UI
+  session (pins apply): `POST /api/v1/workstations/kiosk-exit-check { login, password }` → `204` valid
+  administrator, `401`/`403` refused, anything else (or no node) "unreachable". **Open item:** the endpoint is not
+  on the node yet (no task owns it; see the T3.16 pull request). Five refusals in a row lock the prompt for 60 s.
+  Only then does the shell quit. With the node unreachable, kiosk mode cannot be left from the shell (stop it from
+  the OS).
+- **Crash recovery** (all windows, `windows/CrashRecovery.ts`): `render-process-gone` other than `clean-exit` →
+  reload (main window: plus a notice dialog). More than 3 crashes within 60 s stops reloading: the main window goes
+  through failover (next node, else the offline page and its 10 s retry); a secondary window stays as it is.
+- **Auto sign-in** is not offered: the operator signs in on the kiosk screen like on any workstation.
+
 ## 13. Errors and observability
 
 Shell errors are local (no error codes from the node); messages translated in the local pages
@@ -364,8 +395,8 @@ Unit tests with Vitest for main-process modules (Electron APIs mocked); end-to-e
 | DSK-U-030 | U | Workstation key generation and CSR content |
 | DSK-U-031 | U | Enrolment with code; certificate stored |
 | DSK-U-032 | U | Client certificate selected only for the profile origin |
-| DSK-U-033 | U | Kiosk policy: full screen, exit sequence requires admin check |
-| DSK-U-034 | U | Renderer crash → reload with notice |
+| DSK-U-033 | U | Kiosk policy: full screen, exit sequence requires admin check (policy files, guard, Shell profile lock, exit channels, prompt page) |
+| DSK-U-034 | U | Renderer crash → reload with notice; crash loop stops reloading |
 | DSK-U-035 | E | Failover between two nodes keeps session (with CLU, M9) |
 
 ## 15. Tasks
