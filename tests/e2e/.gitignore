@@ -1,4 +1,0 @@
-# Harness work folder (staged packages, node data, logs) and Playwright output.
-.work/
-reports/
-test-results/

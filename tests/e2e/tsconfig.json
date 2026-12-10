@@ -1,9 +1,0 @@
-{
-  "extends": "../../src/ui/tsconfig.base.json",
-  "compilerOptions": {
-    "lib": ["ES2023"],
-    "types": ["node"],
-    "paths": {}
-  },
-  "include": ["*.ts", "harness", "scenarios"]
-}
