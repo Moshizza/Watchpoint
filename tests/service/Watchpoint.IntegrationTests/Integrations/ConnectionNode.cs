@@ -84,6 +84,10 @@ internal sealed class ConnectionNode : IAsyncDisposable
             key.WriteDevelopmentKey(Path.Combine(data, "integrations", "dev-keys"));
             SimulatorPackage.Stage(AppContext.BaseDirectory, Path.Combine(data, "builtin", "simulator"), key);
             RelayPackage.Package().WriteFolder(Path.Combine(data, "builtin", "relay"), key);
+            foreach (var package in options.Packages)
+            {
+                package.WriteFolder(Path.Combine(data, "builtin", package.Id), key);
+            }
         }
 
         var node = new ConnectionNode(database, nats, data, options);
@@ -278,6 +282,9 @@ internal sealed record NodeOptions(IReadOnlyList<IWatchpointModule> Modules, IRe
         : this([], new Dictionary<string, string?>(), null)
     {
     }
+
+    /// <summary>Gets more builtin packages, signed with the node's development key.</summary>
+    public IReadOnlyList<TestPackage> Packages { get; init; } = [];
 
     /// <summary>Gets a value indicating whether the API also listens on HTTPS (<see cref="ConnectionNode.HttpsAddress"/>).</summary>
     public bool Https { get; init; }
