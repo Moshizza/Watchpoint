@@ -18,6 +18,9 @@ public abstract class ConnectorBase : IConnector
     private CancellationTokenSource? _loopCts;
     private Task? _loopTask;
     private bool _disposed;
+    private volatile bool _connected;
+    private bool _rootReportedLost;
+    private IDeviceMap? _devices;
 
     /// <summary>Gets the connector context provided during initialization.</summary>
     protected IConnectorContext Context { get; private set; } = null!;
@@ -67,6 +70,13 @@ public abstract class ConnectorBase : IConnector
         }
     }
 
+    /// <summary>
+    /// Native id of the connection's root server, whose health the base class reports: <c>Unknown</c> (reason
+    /// <c>connectionLost</c>) when the connection is lost, <c>Online</c> again once reconnected after such a loss
+    /// (INT §9). Default <c>root</c>.
+    /// </summary>
+    protected virtual string RootServerNativeId => "root";
+
     /// <summary>Calculates the delay before reconnect attempt <paramref name="attempt"/> (1, 2, 4, 8, 16, 32, max 60 s ±20% jitter).</summary>
     /// <param name="attempt">The 1-based reconnect attempt number.</param>
     /// <returns>The calculated back-off delay.</returns>
@@ -112,6 +122,12 @@ public abstract class ConnectorBase : IConnector
         ObjectDisposedException.ThrowIf(_disposed, this);
 
         _loopCts = CancellationTokenSource.CreateLinkedTokenSource(ct, Context.Stopping);
+        if (this is IStateRefresh)
+        {
+            _devices = Context.Devices;
+            _devices.Changed += OnDevicesChanged;
+        }
+
         _loopTask = Task.Run(() => RunLoopAsync(_loopCts.Token), CancellationToken.None);
         return ValueTask.CompletedTask;
     }
@@ -131,9 +147,24 @@ public abstract class ConnectorBase : IConnector
                 // Successfully connected
                 attempt = 0;
                 Context.Health.Report(ConnectionStatus.Connected);
+                _connected = true;
+
+                // Undo the base class's own Unknown of the last loss (INT §9); the first connect leaves server health
+                // to the connector, and its own reports (refresh) may refine this one.
+                if (_rootReportedLost)
+                {
+                    _rootReportedLost = false;
+                    Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Online);
+                }
 
                 await OnConnectedAsync(ct).ConfigureAwait(false);
                 await RunConnectedAsync(ct).ConfigureAwait(false);
+
+                // Returned without being stopped: the peer closed the session (INT §9).
+                if (!ct.IsCancellationRequested)
+                {
+                    Context.Health.Report(ConnectionStatus.Disconnected, ConnectorMessage.Of("connection.closed"));
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
@@ -146,10 +177,13 @@ public abstract class ConnectorBase : IConnector
             }
             finally
             {
+                _connected = false;
+
                 // Disconnected transition
                 try
                 {
-                    Context.Sink.ReportServerHealth("root", Connectivity.Unknown, reason: "connectionLost");
+                    Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Unknown, reason: "connectionLost");
+                    _rootReportedLost = true;
                 }
                 catch
                 {
@@ -174,6 +208,38 @@ public abstract class ConnectorBase : IConnector
         }
     }
 
+    /// <summary>
+    /// Devices added to the device map while connected (import, enable) get their current state at once (INT §9,
+    /// INT-C-037): the connection refreshed everything when it connected, before these devices were mapped, so
+    /// without this they would stay unknown until their next change.
+    /// </summary>
+    private void OnDevicesChanged(object? sender, DeviceMapChangedEventArgs e)
+    {
+        if (!_connected || e.Added.Count == 0 || this is not IStateRefresh refresh || _loopCts is not { } cts)
+        {
+            return;
+        }
+
+        var token = cts.Token;
+        _ = Task.Run(
+            async () =>
+            {
+                try
+                {
+                    await refresh.RefreshAsync(new RefreshScope(e.Added, IncludeServers: false), token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (token.IsCancellationRequested)
+                {
+                    // Stopping.
+                }
+                catch (Exception ex)
+                {
+                    SdkLog.AddedDevicesRefreshFailed(Logger, ex, e.Added.Count);
+                }
+            },
+            CancellationToken.None);
+    }
+
     private int _stopped;
 
     /// <inheritdoc />
@@ -182,6 +248,11 @@ public abstract class ConnectorBase : IConnector
         if (Interlocked.Exchange(ref _stopped, 1) != 0)
         {
             return;
+        }
+
+        if (_devices is not null)
+        {
+            _devices.Changed -= OnDevicesChanged;
         }
 
         if (_loopCts is not null)

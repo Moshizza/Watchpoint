@@ -100,6 +100,23 @@ function numberFormat(locale: string, options: FormatOptions, format: Intl.Numbe
   return new Intl.NumberFormat(withDigits.toString(), format);
 }
 
+/** Display symbols of the UCUM codes MOD converts between (MOD §5.3); any other text is shown as given. */
+const ucumSymbols: Readonly<Record<string, string>> = {
+  Cel: '°C',
+  '[degF]': '°F',
+  'W.h': 'Wh',
+  'kW.h': 'kWh',
+  'MW.h': 'MWh',
+  m3: 'm³',
+  'm3/h': 'm³/h',
+  '1': '',
+};
+
+/** Symbol to show for a unit: a UCUM code (`Cel`) becomes its symbol (`°C`); free text (`°C`, `lx`) stays. */
+export function unitSymbol(unit: string): string {
+  return ucumSymbols[unit] ?? unit;
+}
+
 function withUnit(text: string, property: PropertyDefinitionLite | undefined): string {
   const unit = property?.unit;
   if (unit === undefined || unit === null || unit === '') {

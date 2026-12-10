@@ -5,6 +5,7 @@ import {
   formatDateTime,
   formatDuration,
   formatNumber,
+  changeCulture,
   initI18n,
   translateError,
 } from './index.ts';
@@ -95,6 +96,30 @@ describe('i18n tests', () => {
 
     const data2 = await fetchWithEtagCache('en');
     expect(data2).toEqual({ devices: { generic: { label: 'Generic Device' } } });
+  });
+
+  it('UIC-U-061 server types bundle loaded at start and on culture change, once per culture', async () => {
+    const fetched: string[] = [];
+    const bundles: Record<string, object> = {
+      en: { types: { ac: { door: { name: 'Door' } } } },
+      fr: { types: { ac: { door: { name: 'Porte' } } } },
+    };
+    const inst = await initI18n({
+      culture: 'en',
+      fetchTypesBundle: async (c) => {
+        fetched.push(c);
+        return bundles[c] ?? {};
+      },
+    });
+    expect(inst.t('types.ac.door.name', { ns: 'types' })).toBe('Door');
+
+    await changeCulture('fr');
+    expect(inst.language).toBe('fr');
+    expect(inst.t('types.ac.door.name', { ns: 'types' })).toBe('Porte');
+
+    await changeCulture('en');
+    await changeCulture('fr');
+    expect(fetched).toEqual(['en', 'fr']);
   });
 
   it('UIC-U-035 translateError uses errors.<code> with args and field messages', async () => {

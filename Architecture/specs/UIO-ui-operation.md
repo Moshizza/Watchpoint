@@ -430,6 +430,7 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-093 | Export starts job and offers download |
 | UIO-U-094 | Operator note creation |
 | UIO-U-095 | Device page events and alarms tabs filtered by device |
+| UIO-U-096 | Overview: `measurement.value` shown with the unit of the device attribute `unit` (UCUM symbol), T1.25 |
 
 ## 13. Tasks
 
@@ -438,3 +439,4 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | T1.23 | §3–§6 | UIO-U-001…UIO-U-030 |
 | T2.14 | §7–§9 | UIO-U-031…UIO-U-070 |
 | T2.15 | §10, §11 | UIO-U-071…UIO-U-095 |
+| T1.25 | §6 (measurement unit) | UIO-U-096 |

@@ -1,0 +1,65 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { _electron as electron, expect, type ElectronApplication, type Page } from '@playwright/test';
+import { desktopShell } from './paths.ts';
+
+export interface Desktop {
+  readonly app: ElectronApplication;
+  /** The shell window (profiles page, then the node UI). */
+  readonly page: Page;
+  /** The shell's user data folder: profile store, token vault, logs (DSK §7). */
+  readonly userData: string;
+  /** Adds a site profile from the profiles page; the window then loads the node UI (DSK §4). */
+  addSite(url: string): Promise<void>;
+  signIn(login: string, password: string): Promise<void>;
+  close(): Promise<void>;
+}
+
+/**
+ * Launches the built desktop shell (global set-up: `pnpm --filter @watchpoint/desktop build`) with an empty
+ * profile store: a fresh `--user-data-dir` per launch, `--new-instance` so runs never meet a running shell.
+ * Unpackaged = development build, so `http://localhost` sites are allowed (DSK §8).
+ */
+export async function launchDesktop(options: { language?: string } = {}): Promise<Desktop> {
+  const userData = await mkdtemp(join(tmpdir(), 'wp-desktop-'));
+  const language = options.language ?? 'en_US.UTF-8';
+  const env = { ...process.env, LANG: language, LC_ALL: language } as Record<string, string>;
+  delete env['WATCHPOINT_DEV_URL'];
+  const app = await electron.launch({
+    args: [
+      desktopShell,
+      `--user-data-dir=${userData}`,
+      '--new-instance',
+      ...(process.getuid?.() === 0 ? ['--no-sandbox'] : []),
+    ],
+    env,
+  });
+  const page = await app.firstWindow();
+
+  return {
+    app,
+    page,
+    userData,
+    async addSite(url: string) {
+      await expect(page.getByText('No site yet.')).toBeVisible();
+      await page.getByLabel('Node address').fill(url);
+      await page.getByRole('button', { name: 'Add' }).click();
+      await expect(page).toHaveURL(new RegExp(`^${escape(url)}/app/desktop/`), { timeout: 30_000 });
+    },
+    async signIn(login: string, password: string) {
+      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 30_000 });
+      await page.getByLabel('Login').fill(login);
+      await page.getByLabel('Password', { exact: true }).fill(password);
+      await page.getByRole('button', { name: 'Sign in' }).click();
+    },
+    async close() {
+      await app.close().catch(() => undefined);
+      await rm(userData, { recursive: true, force: true });
+    },
+  };
+}
+
+function escape(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+}

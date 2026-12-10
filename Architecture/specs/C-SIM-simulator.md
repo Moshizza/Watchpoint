@@ -199,6 +199,16 @@ WebSocket at `/sim`, JSON text messages `{ "t": "<type>", … }`:
 | S→C | `commandResult` | `{ "id": "…", "outcome": "succeeded|failed", "failure": "…"?, "message": "…"?, "args": {…}? }` |
 | both | `ping`/`pong` | every 15 s; 3 missed pongs → connection considered lost |
 
+Client rules (remote mode): the `snapshot` reply to a refresh reports the devices' current values
+(the refresh after connecting fills the state); the protocol carries no server health, so the
+connector reports `sim-root` `Online` once the session exists (embedded mode too: it undoes the
+`Unknown` the runtime reported at the last stop; simulated server outages report over it); the session exists once `welcome` arrived — no answer to `hello` within
+10 s is a connect failure (`connection.timeout`), so a server that accepts sockets but does not answer
+is not `Connected`. Events carry `seq` and `at`: `at` is the event's source time; the connector stores
+the highest applied `seq` as its `cursor` (connection store, after a sink flush), sends it as
+`catchUp.afterSeq`, and drops an event whose `seq` is at or below it (catch-up overlapping live
+delivery), so each event reaches the log exactly once.
+
 Control REST (for tests and demos, `wpsim` only, bound to localhost): `POST /control/drop`
 (close all sockets), `POST /control/pause` / `resume` (stop answering), `POST /control/latency`
 `{ "ms": 500 }`, `POST /control/inject` (event or property), `POST /control/failures` (same
@@ -275,9 +285,11 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-U-028 | U | Diagnostics actions | injectEvent/setProperty/setFailures/regenerate effects |
 | SIM-U-029 | U | Regenerate reports inventory change | `ReportInventoryChanged` with complete snapshot |
 | SIM-U-030 | U | Translations present for all keys in en/fr/ar | `wptypes validate` of the package folder with `--strict-i18n` |
+| SIM-U-031 | U | Embedded connector reports `sim-root` Online once connected (T1.25) | After start: server health `sim-root` Online (undoes the runtime's Unknown of the last stop) |
 | SIM-I-001 | I | Embedded connection end-to-end through IRT | Create connection (office, autoImport) → 52 devices imported (20 doors + 20 readers + 2 areas + 10 zones) + IO; states flowing in STA |
 | SIM-I-002 | I | Remote mode against `wpsim` | Connects, inventory, live changes |
 | SIM-I-003 | I | Remote disconnect and catch-up | `/control/drop`, inject 5 events while down, reconnect → exactly 5 events catch-up, no duplicates |
+| SIM-I-004 | I | Remote session needs `welcome` (T1.25) | wpsim paused → socket accepted, no `welcome` → `Disconnected` (`connection.timeout`), never `Connected`; resumed → connects on the next attempt |
 | SIM-I-004 | I | Rename in simulator keeps native id | `/control/rename` → registry vendor name updated, same device id |
 | SIM-I-005 | I | Stress profile sustains load | campus + stress for 60 s → no rejected observations, pipeline throughput ≥ target (PIP-I-010) |
 
@@ -288,3 +300,4 @@ The conformance suite (INT §12) runs against this connector in remote mode in T
 | Task | Sections | Tests |
 |---|---|---|
 | T1.17 | All | SIM-U-001…SIM-U-030, SIM-I-002, SIM-I-003 |
+| T1.25 | §7 (snapshot, welcome, cursor, root online; found by E-003/E-004) | SIM-U-031, SIM-I-002 (snapshot, root online), SIM-I-003 (exactly once, source time, cursor), SIM-I-004 |

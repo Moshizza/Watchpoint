@@ -1,0 +1,22 @@
+{
+  "name": "@watchpoint/e2e",
+  "version": "0.0.0",
+  "private": true,
+  "description": "End-to-end harness and scenarios (Architecture/tests/e2e-scenarios.md): compose stack, node built from source and seeded, wpsim, Playwright projects desktop and api.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "e2e": "playwright test",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "prettier --check ."
+  },
+  "devDependencies": {
+    "@nats-io/jetstream": "3.5.0",
+    "@nats-io/transport-node": "3.5.0",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.2",
+    "@watchpoint/api-client": "workspace:*",
+    "prettier": "3.9.10",
+    "typescript": "6.0.3"
+  }
+}

@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Contracts;
 
@@ -65,34 +66,30 @@ internal sealed class TypeResources : ITypeResources
 
         foreach (var culture in allCultures)
         {
+            // Deep merge: a package bundle shares top-level keys (`types`, `capabilities`) with the standard
+            // library, so writing its properties side by side would give duplicate keys and JSON readers keep
+            // only the last one, dropping every standard translation.
+            var merged = new JsonObject();
+            if (standardBundles.TryGetValue(culture, out var stdElem) && stdElem.ValueKind == JsonValueKind.Object)
+            {
+                MergeInto(merged, JsonObject.Create(stdElem)!);
+            }
+
+            if (packageBundles.TryGetValue(culture, out var pkgList))
+            {
+                foreach (var pkgDoc in pkgList)
+                {
+                    if (pkgDoc.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        MergeInto(merged, JsonObject.Create(pkgDoc.RootElement)!);
+                    }
+                }
+            }
+
             using var stream = new MemoryStream();
             using (var writer = new Utf8JsonWriter(stream, new JsonWriterOptions { Indented = false }))
             {
-                writer.WriteStartObject();
-
-                if (standardBundles.TryGetValue(culture, out var stdElem) && stdElem.ValueKind == JsonValueKind.Object)
-                {
-                    foreach (var prop in stdElem.EnumerateObject())
-                    {
-                        prop.WriteTo(writer);
-                    }
-                }
-
-                if (packageBundles.TryGetValue(culture, out var pkgList))
-                {
-                    foreach (var pkgDoc in pkgList)
-                    {
-                        if (pkgDoc.RootElement.ValueKind == JsonValueKind.Object)
-                        {
-                            foreach (var prop in pkgDoc.RootElement.EnumerateObject())
-                            {
-                                prop.WriteTo(writer);
-                            }
-                        }
-                    }
-                }
-
-                writer.WriteEndObject();
+                merged.WriteTo(writer);
             }
 
             var bytes = stream.ToArray();
@@ -103,5 +100,20 @@ internal sealed class TypeResources : ITypeResources
         }
 
         return new TypeResources(symbols, bundles, etags);
+    }
+
+    private static void MergeInto(JsonObject target, JsonObject source)
+    {
+        foreach (var (key, value) in source)
+        {
+            if (value is JsonObject sourceChild && target[key] is JsonObject targetChild)
+            {
+                MergeInto(targetChild, sourceChild);
+            }
+            else
+            {
+                target[key] = value?.DeepClone();
+            }
+        }
     }
 }
