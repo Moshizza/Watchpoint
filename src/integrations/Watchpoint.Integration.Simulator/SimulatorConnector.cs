@@ -113,9 +113,6 @@ public sealed class SimulatorConnector : ConnectorBase,
         {
             await _remoteTransport.ConnectAsync(ct);
             SimLog.SimulatorConnected(Logger, _settings.Url);
-
-            // The protocol carries no server health: the session itself is the root server's health (C-SIM §7).
-            Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Online);
         }
         else if (_embeddedTransport != null)
         {
@@ -128,6 +125,10 @@ public sealed class SimulatorConnector : ConnectorBase,
                 _settings.Seed,
                 devCount);
         }
+
+        // The root server is reachable once the session exists (C-SIM §7): this also undoes the Unknown the runtime
+        // reported when the connection last stopped. The engine's own server outages report over it.
+        Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Online);
     }
 
     protected override async ValueTask RunConnectedAsync(CancellationToken ct)
