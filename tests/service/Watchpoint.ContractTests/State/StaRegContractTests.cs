@@ -1,6 +1,7 @@
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Testing.Async;
@@ -65,5 +66,38 @@ public sealed class StaRegContractTests(PostgresContainerFixture postgres)
         await Eventually.UntilAsync(() => !states.Get(device.Id.Value).IsSuccess && Count(AggregateScopeKind.Location, b.Id.Value) == 0
             && Count(AggregateScopeKind.Tag, blue.Id.Value) == 0 && Count(AggregateScopeKind.Site, registry.Site.Id.Value) == 1,
             Within, "the deleted device has no state and is counted nowhere", ct: Ct);
+    }
+
+    [Fact]
+    public async Task X_STA_REG_C_002_Bulk_import_of_10000_devices_initialises_all_with_correct_aggregates()
+    {
+        await using var node = await ContractNode.StartAsync(postgres, nameof(X_STA_REG_C_002_Bulk_import_of_10000_devices_initialises_all_with_correct_aggregates), Ct,
+            new ContractNodeOptions { Seed = false });
+        var registry = node.Get<IRegistryReader>();
+        var states = node.Get<IStateReader>();
+        var aggregates = node.Get<IAggregateReader>();
+        await node.ApplyAsync(new RegistryChange.UpdateSite(registry.Site with { Name = LocalizedName.Of("Contract"), DefaultTimezone = "UTC" }),
+            new RegistryChange.UpsertLocation(new Location(LocationId.New(), null, LocalizedName.Of("Root"), LocationKind.Site, string.Empty, 0, null, null, null, 0, 0)));
+        var root = registry.Root();
+        var floors = Enumerable.Range(0, 4).Select(i => Builders.Location(root, "Floor " + i)).ToList();
+        var server = Builders.Server(root);
+        await node.ApplyAsync([.. floors.Select(f => new RegistryChange.UpsertLocation(f)), new RegistryChange.UpsertServer(server)]);
+
+        // One batch of 10,000 devices (REG's batch limit), spread over the four floors.
+        var devices = Enumerable.Range(0, 10_000).Select(i => Builders.Device(server.Id, floors[i % 4].Id, nativeId: "bulk-" + i)).ToList();
+        await node.ApplyAsync([.. devices.Select(d => new RegistryChange.UpsertDevice(d))]);
+
+        var site = new AggregateScope(AggregateScopeKind.Site, registry.Site.Id.Value);
+        await Eventually.UntilAsync(() => aggregates.Get(site).Total == 10_001, TestTimeouts.Container * 3, "STA counted every imported device", ct: Ct);
+        states.GetMany([.. devices.Select(d => d.Id.Value)]).Count.ShouldBe(10_000);
+        foreach (var floor in floors)
+        {
+            var counts = aggregates.Get(new AggregateScope(AggregateScopeKind.Location, floor.Id.Value));
+            counts.Total.ShouldBe(2_500);
+            counts.ByState.GetValueOrDefault(OverallState.Unknown).ShouldBe(2_500, "no device reported a value yet");
+        }
+
+        aggregates.Get(new AggregateScope(AggregateScopeKind.Server, server.Id.Value)).Total.ShouldBe(10_001);
+        aggregates.Get(new AggregateScope(AggregateScopeKind.Location, root.Value)).Total.ShouldBe(10_001);
     }
 }
