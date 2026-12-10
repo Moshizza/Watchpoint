@@ -73,6 +73,9 @@ test('E-003 restart and crash persistence', async () => {
   expect(events, 'forced event once (the new timeline reaches +40 s only later)').toHaveLength(1);
   const all = await api.events(door.id, new Date(zero.notBefore - 60_000), new Date(Date.now() + 60_000));
   expect(new Set(all.map((e) => e.id)).size, 'no duplicate journal entries').toBe(all.length);
+  // The stop reported the root server Unknown; once reconnected the devices are current again, not stale.
+  await expect.poll(async () => (await api.state(door.id)).serverUnavailable, { timeout: 30_000 }).toBe(false);
+  await expect(page.getByTestId('property-doorPosition.position')).toHaveAttribute('data-quality', 'good');
 
   // Step 4: stress activity, then SIGKILL.
   const simulator = await api.connection('Simulator');

@@ -18,6 +18,7 @@ export interface DeviceState {
   id: string;
   overall: string;
   cause: unknown;
+  serverUnavailable: boolean;
   health: { connectivity: string };
   properties: Record<string, PropertyState>;
   sequence: number;
