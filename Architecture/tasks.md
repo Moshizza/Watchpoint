@@ -193,7 +193,8 @@ spec that must exist and pass.
 | T1.22 | UI core: i18n (en/fr/ar, RTL, ICU), design system base (theme, layout, DataGrid, tree, state badges) | UIC §8–§10 | T0.08 | UIC-U-031…UIC-U-060 | [#33](https://github.com/Moshizza/Watchpoint/issues/33) | jules-1/T1.22-ui-core-12272030307080811265 | done |
 | T1.23 | UI operation part 1: app shell, sign-in, device explorer (locations/servers), device page (read-only), connection banner | UIO §4–§6 | T1.21, T1.22 | UIO-U-001…UIO-U-030 | [#34](https://github.com/Moshizza/Watchpoint/issues/34) | claude-ezza1/T1.23-operation-shell | done |
 | T1.24 | Desktop shell part 1: hardened Electron shell, site profiles, certificate pinning, token vault, preload bridge, UI hosting on the node, dev packaging | DSK §4–§8 | T1.23 | DSK-U-001…DSK-U-020 | [#35](https://github.com/Moshizza/Watchpoint/issues/35) | claude-ezza1/T1.24-hardened-desktop-shell | done |
-| T1.25 | E2E harness (compose stack, seeded node, Playwright for desktop and browser) + scenarios E-001…E-004 | tests/e2e-scenarios, tests/integration-matrix §2 | T1.24, T1.17 | E-001…E-004 | [#36](https://github.com/Moshizza/Watchpoint/issues/36) | claude-ezza1/T1.25-e2e-harness-m1-scenarios | in progress |
+| T1.25 | E2E harness (compose stack, seeded node, Playwright for desktop and browser) + scenarios E-001…E-004 + CI job | tests/e2e-scenarios §1–§2 | T1.24, T1.17 | E-001…E-004, CI job `e2e` | [#36](https://github.com/Moshizza/Watchpoint/issues/36) | claude-ezza1/T1.25-e2e-harness-m1-scenarios | in progress |
+| T1.25b | M1 contract tests: `Watchpoint.ContractTests` (§2.1–§2.11, §2.13) and `tests/ui/contract` (§2.12) | tests/integration-matrix §2 | T1.25 | X-*-C-* rows of §2 | [#253](https://github.com/Moshizza/Watchpoint/issues/253) | | todo |
 
 ### M2 — Act and react
 
