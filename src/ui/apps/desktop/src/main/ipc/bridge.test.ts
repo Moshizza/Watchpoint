@@ -196,6 +196,7 @@ describe('IPC bridge', () => {
       ['https://evil.example/'],
       ['//evil.example/x'.replace('//', '/\\')],
       ['/alarms#x'],
+      ['//evil.example/x'],
       ['/a b'],
       ['/alarms', { kind: 'dialog' }],
       ['/alarms', { monitor: -1 }],

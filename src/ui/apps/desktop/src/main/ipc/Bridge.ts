@@ -102,8 +102,8 @@ export const schemas = {
   url: z.string().min(1).max(2_048),
   id: z.uuid(),
   name: z.string().max(200),
-  /** An operation UI route: absolute path (and query), no fragment, no whitespace. */
-  route: z.string().regex(/^\/[^\s#\\]{0,511}$/),
+  /** An operation UI route: absolute path (and query), not `//…`, no fragment, backslash or whitespace. */
+  route: z.string().regex(/^\/(?:[^/\s#\\][^\s#\\]{0,510})?$/),
   windowOptions: z
     .strictObject({ kind: z.enum(['panel', 'workspace']).optional(), monitor: z.int().min(0).max(15).optional() })
     .optional(),

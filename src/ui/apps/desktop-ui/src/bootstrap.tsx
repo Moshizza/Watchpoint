@@ -2,7 +2,13 @@ import { createApiClient, createAuthProvider, type AuthProvider } from '@watchpo
 import type { WatchpointDesktopBridge } from '@watchpoint/desktop/bridge';
 import { initI18n } from '@watchpoint/i18n';
 import { createLiveClient } from '@watchpoint/live';
-import { OperationApp, createLiveStatusFeed, createSessionEvents } from '@watchpoint/operation';
+import {
+  OperationApp,
+  alarmsExtension,
+  createLiveStatusFeed,
+  createSessionEvents,
+  journalsExtension,
+} from '@watchpoint/operation';
 import { applyTheme } from '@watchpoint/ui';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
@@ -15,6 +21,15 @@ export function cultureOf(language: string): 'en' | 'fr' | 'ar' {
   return lower.startsWith('fr') ? 'fr' : lower.startsWith('ar') ? 'ar' : 'en';
 }
 
+/** The route a window opens on: the URL fragment of a secondary window (`#/alarms`), `/explore` otherwise. */
+export function initialRoute(hash: string): string {
+  const route = hash.startsWith('#') ? hash.slice(1) : hash;
+  return /^\/(?:[^/\s#\\][^\s#\\]{0,510})?$/.test(route) ? route : '/explore';
+}
+
+/** The operation UI's extensions in the desktop shell (alarms: UIO §7–§9; journals: UIO §10–§11). */
+export const desktopExtensions = [alarmsExtension, journalsExtension];
+
 /**
  * Starts the operation UI inside the shell (spec DSK §3, §4.2 step 5): the page is served by the node,
  * so the API and hub are same-origin; the refresh token lives in the shell's vault; the session resumes
@@ -26,6 +41,8 @@ export async function startDesktopUi(env: {
   storage: PreferenceStorage;
   language: string;
   root: HTMLElement;
+  /** `location.hash`: the route of a secondary window. */
+  hash?: string;
 }): Promise<void> {
   const { bridge, origin } = env;
   const info = await bridge.getInfo();
@@ -57,6 +74,16 @@ export async function startDesktopUi(env: {
     onClosing: (reason) => sessionEvents.emit(reason),
   });
   auth.subscribe((session) => void (session === undefined ? live.stop() : live.start()));
+  // DSK §9: once signed in, the main window brings back the user's other windows and their places.
+  const kind = bridge.windows.kind();
+  let restoredFor: string | undefined;
+  auth.subscribe((session) => {
+    const user = session?.user?.id;
+    if (kind === 'main' && user !== undefined && user !== restoredFor) {
+      restoredFor = user;
+      bridge.windows.restore(user).catch(() => undefined);
+    }
+  });
   watchNodeLoss({
     feed: liveStatus,
     restAlive: async () => (await api.GET('/api/v1/system/info')).response.ok,
@@ -82,7 +109,10 @@ export async function startDesktopUi(env: {
         live={live}
         liveStatus={liveStatus}
         sessionEvents={sessionEvents}
-        initialEntries={['/explore']}
+        extensions={desktopExtensions}
+        layout={kind === 'main' ? 'full' : 'panel'}
+        navigation={{ subscribe: (listener) => bridge.onNavigate(listener) }}
+        initialEntries={[initialRoute(env.hash ?? '')]}
       />
     </StrictMode>,
   );

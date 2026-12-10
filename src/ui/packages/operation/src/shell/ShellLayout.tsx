@@ -1,7 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { AppShell, ConnectionBanner } from '@watchpoint/ui';
 import { Circle } from 'lucide-react';
-import { useCallback, type ReactNode } from 'react';
+import { useCallback, useEffect, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { SessionGuard } from '../auth/SessionGuard.tsx';
@@ -14,7 +14,7 @@ import { FavouritesProvider } from '../explorer/favourites.tsx';
 import { Navigator } from '../explorer/Navigator.tsx';
 import { GlobalSearch } from './GlobalSearch.tsx';
 import { TabBar } from './TabBar.tsx';
-import { TabView, TabsProvider } from './tabs.tsx';
+import { TabView, TabsProvider, useTabs } from './tabs.tsx';
 import { UserMenu } from './UserMenu.tsx';
 import { useLiveStatus } from './useLiveStatus.ts';
 
@@ -60,8 +60,31 @@ function ContextPanel() {
   );
 }
 
+/** Host navigation requests (a clicked notification) open in the active tab. */
+function ExternalNavigation() {
+  const { navigation } = useOperation();
+  const { navigate } = useTabs();
+  useEffect(() => navigation?.subscribe((route) => navigate(route)), [navigation, navigate]);
+  return null;
+}
+
+/** A secondary window (undocked panel): the route alone, without top bar, navigator or panels. */
+function PanelFrame() {
+  return (
+    <div className="flex h-screen flex-col bg-wp-surface text-wp-text" data-testid="panel-frame">
+      <Banner />
+      <div className="min-h-0 flex-1 overflow-auto">
+        <TabView />
+      </div>
+    </div>
+  );
+}
+
 function Frame() {
-  const { extensions } = useOperation();
+  const { extensions, layout } = useOperation();
+  if (layout === 'panel') {
+    return <PanelFrame />;
+  }
   const bottom = extensions.find((extension) => extension.bottomPanel !== undefined)?.bottomPanel;
   return (
     <AppShell
@@ -104,6 +127,7 @@ export function ShellLayout() {
           <TabsProvider initialPath={start} onPath={onPath}>
             <MyCommandsProvider>
               <ExtensionProviders>
+                <ExternalNavigation />
                 <Frame />
               </ExtensionProviders>
             </MyCommandsProvider>

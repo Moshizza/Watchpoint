@@ -18,6 +18,16 @@ export interface OperationServices {
   sessionEvents?: SessionEvents;
   /** Inactivity after which the UI locks and asks for the password again (SessionPolicy.IdleLock); no lock when absent. */
   idleLockMs?: number;
+  /** `panel`: a secondary window (undocked panel) shows its route without the shell's chrome. Default `full`. */
+  layout?: 'full' | 'panel';
+  /** Navigation requests from the host (desktop: a notification was clicked), opened in the active tab. */
+  navigation?: NavigationRequests;
+}
+
+/** A source of navigation requests (`/alarms/a1`). */
+export interface NavigationRequests {
+  /** Returns the unsubscribe function. */
+  subscribe(listener: (route: string) => void): () => void;
 }
 
 export const OperationContext = createContext<OperationServices | undefined>(undefined);

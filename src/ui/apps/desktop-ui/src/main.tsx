@@ -14,5 +14,6 @@ if (bridge === undefined) {
     storage: window.localStorage,
     language: navigator.language,
     root,
+    hash: window.location.hash,
   });
 }

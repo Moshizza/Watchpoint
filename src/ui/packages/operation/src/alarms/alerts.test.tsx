@@ -62,6 +62,8 @@ async function start(
     permissions?: string[];
     storage?: Record<string, string>;
     initialEntries?: string[];
+    layout?: 'full' | 'panel';
+    navigation?: { subscribe(listener: (route: string) => void): () => void };
   } = {},
 ) {
   const h = await renderOperation({
@@ -71,6 +73,8 @@ async function start(
     routes: { ...base, 'GET /api/v1/me/permissions': () => ({ permissions: options.permissions ?? [] }) },
     platform: { windowChannel: windowBus(), ...options.platform },
     ...(options.storage === undefined ? {} : { storage: options.storage }),
+    ...(options.layout === undefined ? {} : { layout: options.layout }),
+    ...(options.navigation === undefined ? {} : { navigation: options.navigation }),
   });
   await waitFor(() => expect(h.live.subscriptions.get('alarms')).toBeDefined());
   return h;
@@ -279,5 +283,65 @@ describe('undocked console', () => {
     expect(within(page).queryByTestId('alarm-undock')).toBeNull();
     snapshot(h, [alarm({ id: 'q', priority: 150 })]);
     await waitFor(() => expect(within(page).getAllByTestId('alarm-row')).toHaveLength(1));
+  });
+});
+
+describe('desktop shell hooks (DSK §9)', () => {
+  it('DSK-U-026 the host decides the sound leader when it provides one', async () => {
+    const listeners = new Set<() => void>();
+    let leader = false;
+    const soundLeadership = {
+      isLeader: () => leader,
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    const windowChannel = vi.fn(windowBus());
+    const sounds = soundSpy();
+    const h = await start({ platform: { playSound: sounds.playSound, soundLeadership, windowChannel } });
+    expect(windowChannel).not.toHaveBeenCalled();
+    snapshot(h, []);
+    await frame();
+    delta(h, alarm({ id: 'm', band: 'medium', priority: 400 }));
+    await frame();
+    expect(sounds.played()).toEqual([]);
+    act(() => {
+      leader = true;
+      for (const listener of listeners) {
+        listener();
+      }
+    });
+    delta(h, alarm({ id: 'l', band: 'low', priority: 700 }));
+    await waitFor(() => expect(sounds.played()).toEqual(['low']));
+  });
+
+  it('DSK-U-025 a navigation request from the host opens the route in the active tab', async () => {
+    const listeners = new Set<(route: string) => void>();
+    const navigation = {
+      subscribe: (listener: (route: string) => void) => {
+        listeners.add(listener);
+        return () => listeners.delete(listener);
+      },
+    };
+    await start({ navigation });
+    await waitFor(() => expect(listeners.size).toBe(1));
+    act(() => {
+      for (const listener of listeners) {
+        listener('/alarms/a7');
+      }
+    });
+    expect((await screen.findByTestId('alarm-page')).textContent).toBeDefined();
+    await waitFor(() => expect(screen.getByTestId('details-title').textContent).toContain('Alarm a7'));
+  });
+
+  it('DSK-U-029 a panel window shows its route without the shell chrome', async () => {
+    const h = await start({ layout: 'panel', initialEntries: ['/alarms'] });
+    const frame = await screen.findByTestId('panel-frame');
+    expect(within(frame).getByTestId('alarms-page')).toBeTruthy();
+    expect(screen.getAllByTestId('alarm-console')).toHaveLength(1);
+    expect(screen.queryByTestId('alarm-undock')).toBeNull();
+    snapshot(h, [alarm({ id: 'q', priority: 150 })]);
+    await waitFor(() => expect(within(frame).getAllByTestId('alarm-row')).toHaveLength(1));
   });
 });
