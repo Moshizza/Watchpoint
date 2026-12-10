@@ -424,10 +424,11 @@ internal sealed class ObservationBuffer : IDisposable
         save.ExecuteNonQuery();
     }
 
+    /// <summary>A command for SQL made of this class's constant fragments only; every value is a parameter.</summary>
     private SqliteCommand Command(string sql)
     {
         var command = _db.CreateCommand();
-        command.CommandText = sql;
+        command.CommandText = sql; // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli
         return command;
     }
 
