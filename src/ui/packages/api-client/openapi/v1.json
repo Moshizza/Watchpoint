@@ -7898,6 +7898,21 @@
               "null",
               "string"
             ]
+          },
+          "titleKey": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "titleArgs": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

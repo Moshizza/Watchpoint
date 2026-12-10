@@ -165,6 +165,12 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
                 return Error.NotFound(AlarmErrors.RuleNotFound, ("id", value.Rule.ToString()));
             }
 
+            if (compiler.CheckOverride(value) is { Count: > 0 } problems)
+            {
+                return Error.Validation(AlarmErrors.OverrideInvalid,
+                    [.. problems.Select(p => new FieldError(p.Path, ErrorCode.FromTrusted(p.Code), p.Args))]);
+            }
+
             var existing = _overrides.FirstOrDefault(o => o.Id == value.Id);
             if (!create && existing is null)
             {
@@ -231,7 +237,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         }
 
         overrideResolver.SetOverrides(_overrides);
-        rules.Replace(RuleIndex.Build(compiled));
+        rules.Replace(RuleIndex.Build(compiled), _all.Keys.ToHashSet());
         return failed;
     }
 }

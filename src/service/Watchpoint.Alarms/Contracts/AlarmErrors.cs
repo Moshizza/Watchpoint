@@ -129,6 +129,9 @@ public static class AlarmErrors
     /// <summary>The procedure is used by rules or overrides and cannot be deleted (argument <c>rules</c>).</summary>
     public const string ProcedureInUse = "alarms.procedure.in_use";
 
+    /// <summary>The title key is not a translation key, or a title argument is not a camelCase name (at most 10).</summary>
+    public const string RuleTitleInvalid = "alarms.rule.title_invalid";
+
     /// <summary>An override is invalid (one field error per problem).</summary>
     public const string OverrideInvalid = "alarms.override.invalid";
 
@@ -143,6 +146,6 @@ public static class AlarmErrors
         RuleTriggerEmpty, RuleNotFound, RuleInvalid, OverrideNotFound, NotFound, AlreadyAcknowledged, InvalidState, CloseReportRequired, CloseWhileActive, ShelveTooLong, ShelveDuration,
         CommentLength, TransferTarget, BatchTooLarge, Forbidden, ProcedureIncomplete, ProcedureStepUnknown, ProcedureAnswerInvalid, ProcedureNotFound,
         ProcedureInvalid, ProcedureStepsRange, ProcedureStepIdInvalid, ProcedureStepIdDuplicate, ProcedureBranchUnknown, ProcedureBranchCycle,
-        ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid,
+        ProcedureParametersInvalid, ProcedureInUse, OverrideInvalid, OverrideScopeInvalid, RuleTitleInvalid,
     ];
 }

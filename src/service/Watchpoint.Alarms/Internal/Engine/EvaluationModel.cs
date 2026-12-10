@@ -57,6 +57,9 @@ internal abstract record AlarmRequest(AlarmRuleId Rule, DeviceId? Source, DateTi
     {
         /// <summary>Gets the procedure in force for the source (rule or override), when it differs from none.</summary>
         public ProcedureId? Procedure { get; init; }
+
+        /// <summary>Gets the title arguments taken from the triggering event (<c>AlarmDisplay.TitleArgs</c>).</summary>
+        public IReadOnlyDictionary<string, string>? TitleArgs { get; init; }
     }
 
     /// <summary>The condition of the alarm ended.</summary>

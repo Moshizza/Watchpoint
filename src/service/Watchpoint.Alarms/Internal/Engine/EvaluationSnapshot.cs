@@ -44,4 +44,6 @@ internal sealed record KeySnapshot(Guid Rule, Guid? Device);
 /// <param name="Priority">The priority of the raise.</param>
 /// <param name="Cause">The cause.</param>
 /// <param name="Immediate">Whether the alarm resolves right after it is raised.</param>
-internal sealed record PendingSnapshot(Guid Rule, Guid? Device, DateTimeOffset Since, int Priority, string Cause, bool Immediate);
+/// <param name="TitleArgs">The title arguments from the event.</param>
+internal sealed record PendingSnapshot(Guid Rule, Guid? Device, DateTimeOffset Since, int Priority, string Cause, bool Immediate,
+    IReadOnlyDictionary<string, string>? TitleArgs = null);

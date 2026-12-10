@@ -2085,6 +2085,8 @@ export interface components {
             sound?: null | string;
             popup?: null | boolean;
             color?: null | string;
+            titleKey?: null | string;
+            titleArgs?: null | string[];
         };
         AlarmRule: {
             id: components["schemas"]["AlarmRuleId"];

@@ -114,18 +114,29 @@ public static class AlarmsModule
 /// <summary>The compiled rules in force: the index of the current rule-set version, swapped atomically when the rules or the overrides change.</summary>
 internal sealed class RuleSet
 {
-    private volatile RuleIndex _index = RuleIndex.Empty;
+    private volatile Version _current = new(RuleIndex.Empty, new HashSet<Watchpoint.Kernel.Ids.AlarmRuleId>(), false);
 
     /// <summary>Gets the index of the current version.</summary>
-    public RuleIndex Index => _index;
+    public RuleIndex Index => _current.Index;
+
+    /// <summary>Gets whether a rule set was loaded: before that, no rule is known to be deleted.</summary>
+    public bool Loaded => _current.Loaded;
 
     /// <summary>Swaps in a new version.</summary>
     /// <param name="index">The index.</param>
-    public void Replace(RuleIndex index)
+    /// <param name="known">Every stored rule, including those that failed to compile; defaults to the rules of the index.</param>
+    public void Replace(RuleIndex index, IReadOnlySet<Watchpoint.Kernel.Ids.AlarmRuleId>? known = null)
     {
         ArgumentNullException.ThrowIfNull(index);
-        _index = index;
+        _current = new Version(index, known ?? index.Rules.Select(r => r.Rule.Id).ToHashSet(), true);
     }
+
+    /// <summary>Whether a rule was deleted: the rule set is loaded and does not store it (a rule that failed to compile is still stored).</summary>
+    /// <param name="rule">The rule.</param>
+    /// <returns><see langword="true"/> when deleted.</returns>
+    public bool IsDeleted(Watchpoint.Kernel.Ids.AlarmRuleId rule) => _current is { Loaded: true } v && !v.Known.Contains(rule);
+
+    private sealed record Version(RuleIndex Index, IReadOnlySet<Watchpoint.Kernel.Ids.AlarmRuleId> Known, bool Loaded);
 }
 
 internal sealed class RegisterAlarmKinds(AlarmRecordCodec codec) : IHostedService

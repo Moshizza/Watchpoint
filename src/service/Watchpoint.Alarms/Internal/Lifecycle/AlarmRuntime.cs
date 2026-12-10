@@ -13,8 +13,9 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="systemLog">Where the records of system alarms (no device) go: the global system stream; <see langword="null"/> drops them.</param>
 /// <param name="notifications">The notification hook (escalations); <see langword="null"/> notifies nobody.</param>
 /// <param name="procedures">The procedures (version on raise, answers, close checks); <see langword="null"/> without procedures.</param>
+/// <param name="devices">The registry facts (alarms of deleted devices are closed); <see langword="null"/> treats every device as present.</param>
 internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry, ISystemAlarmLog? systemLog = null,
-    IAlarmNotificationHook? notifications = null, Procedures.IProcedureCatalog? procedures = null)
+    IAlarmNotificationHook? notifications = null, Procedures.IProcedureCatalog? procedures = null, Rules.IDeviceFactsSource? devices = null)
 {
     /// <summary>Gets the record body registry.</summary>
     public ILogRecordTypeRegistry Registry => registry;
@@ -73,6 +74,9 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public void Handle(IAlarmEmitter context, IReadOnlyList<AlarmRequest> requests)
     {
         var lifecycle = Partition(context.Partition);
+
+        // One batch: the record ids order the transitions of one instant (raised then resolved…) in the timeline.
+        var transitions = new List<AlarmTransition>();
         foreach (var request in requests)
         {
             if (Rule(request.Rule) is not { } rule)
@@ -93,13 +97,16 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
                 case AlarmRequest.Raise raise:
                     var procedure = raise.Procedure ?? rule.Procedure;
                     var version = procedure is { } p ? procedures?.Current(p)?.Version : null;
-                    Publish(context, lifecycle.Raise(new RaiseSpec(rule, procedure, version), source, raise.Priority, raise.At, Guid.Empty, NewId(rule.Id, device, raise.At)));
+                    transitions.AddRange(lifecycle.Raise(new RaiseSpec(rule, procedure, version, raise.TitleArgs), source, raise.Priority, raise.At, Guid.Empty,
+                        NewId(rule.Id, device, raise.At)));
                     break;
                 case AlarmRequest.Resolve resolve:
-                    Publish(context, lifecycle.Resolve(rule.Id, source, resolve.At));
+                    transitions.AddRange(lifecycle.Resolve(rule.Id, source, resolve.At));
                     break;
             }
         }
+
+        Publish(context, transitions);
     }
 
     /// <summary>Time passed on a partition.</summary>
@@ -107,9 +114,19 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public void Tick(IAlarmEmitter context)
     {
         var lifecycle = Partition(context.Partition);
-        Publish(context, lifecycle.ExpireShelving(context.Now));
+
+        var transitions = new List<AlarmTransition>();
+
+        // Not while the partition replays its log: the rules and the registry are today's, the log is the past's.
+        if (!context.IsRecovering)
+        {
+            transitions.AddRange(lifecycle.Reconcile(context.Now, Rule, rules.IsDeleted, d => devices is not null && devices.Find(d) is null));
+        }
+
+        transitions.AddRange(lifecycle.ExpireShelving(context.Now));
         var fired = new List<(Alarm Alarm, EscalationStep Step)>();
-        Publish(context, lifecycle.Escalate(context.Now, Rule, fired));
+        transitions.AddRange(lifecycle.Escalate(context.Now, Rule, fired));
+        Publish(context, transitions);
         foreach (var (alarm, step) in fired)
         {
             // Not while the partition replays its log: the notifications went out the first time.

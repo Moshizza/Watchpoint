@@ -217,6 +217,9 @@ internal sealed class Harness
 
     public void UseEvaluator(RuleEvaluator evaluator) => Evaluator = evaluator;
 
+    /// <summary>Replaces the whole rule set (edits, disables and deletions).</summary>
+    public void Reload(params AlarmRule[] rules) => _index = RuleIndex.Build([.. rules.Select(r => Compiler.Compile(r).Compiled!)]);
+
     public CompiledRule Load(AlarmRule rule)
     {
         var result = Compiler.Compile(rule);

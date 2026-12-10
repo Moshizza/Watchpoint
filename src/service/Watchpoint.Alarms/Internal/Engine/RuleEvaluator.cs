@@ -72,7 +72,7 @@ internal sealed class RuleEvaluator
         [.. _counts.Select(p => new CountSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, [.. p.Value]))],
         [.. _sequences.Select(p => new SequenceSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Position, p.Value.StartedAt, p.Value.Source?.Value))],
         [.. _open.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
-        [.. _pending.Select(p => new PendingSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Since, p.Value.Priority, p.Value.Cause, p.Value.Immediate))],
+        [.. _pending.Select(p => new PendingSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Since, p.Value.Priority, p.Value.Cause, p.Value.Immediate, p.Value.TitleArgs))],
         [.. _watch.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))]);
 
     /// <summary>Restores the evaluation state exported by <see cref="Export"/> (recovery, before the replay).</summary>
@@ -88,7 +88,7 @@ internal sealed class RuleEvaluator
         _watch.Clear();
         foreach (var p in snapshot.Pending ?? [])
         {
-            _pending[Key_(p.Rule, p.Device)] = new PendingRaise(p.Since, p.Priority, p.Cause, p.Immediate);
+            _pending[Key_(p.Rule, p.Device)] = new PendingRaise(p.Since, p.Priority, p.Cause, p.Immediate, p.TitleArgs);
         }
 
         foreach (var w in snapshot.Watch ?? [])
@@ -169,7 +169,7 @@ internal sealed class RuleEvaluator
                 case RuleTrigger.OnEvent t when t.Kinds.Contains(e.Kind):
                     if (!e.Replayed && Matches(compiled, "/trigger/payloadCondition", e) && RuleCondition(compiled, e.At, source, e.Payload))
                     {
-                        Raise(compiled, source, e.At, e.Replay, "event", t.End, requests);
+                        Raise(compiled, source, e.At, e.Replay, "event", t.End, requests, TitleArgs(rule, e.Payload));
                     }
 
                     break;
@@ -442,6 +442,18 @@ internal sealed class RuleEvaluator
     {
         var rules = _index().Rules.ToDictionary(r => r.Rule.Id);
 
+        // Rules deleted or disabled and devices deleted lose their evaluation state; the lifecycle ends their alarms (ALM-U-100…103).
+        var keys = _states.Keys.Concat(_counts.Select(p => p.Key)).Concat(_sequences.Select(p => p.Key)).Concat(_open).Concat(_watch).Concat(_pending.Keys).ToList();
+        foreach (var rule in keys.Select(k => k.Rule).Distinct().Where(r => rules.GetValueOrDefault(r) is not { Rule.Enabled: true }).ToList())
+        {
+            Forget(rule);
+        }
+
+        foreach (var device in keys.Select(k => k.Device).OfType<DeviceId>().Distinct().Where(d => _facts.Find(d) is null).ToList())
+        {
+            Forget(device);
+        }
+
         // Window expiry of sequences that end with an absent step.
         foreach (var (key, progress) in _sequences.ToList())
         {
@@ -464,7 +476,7 @@ internal sealed class RuleEvaluator
             if (t.At - pending.Since >= delay)
             {
                 _pending.Remove(key);
-                Emit(compiled.Rule, key.Device, pending.Since + delay, t.Replay, pending.Priority, pending.Cause, pending.Immediate, requests);
+                Emit(compiled.Rule, key.Device, pending.Since + delay, t.Replay, pending.Priority, pending.Cause, pending.Immediate, requests, pending.TitleArgs);
             }
         }
 
@@ -583,7 +595,8 @@ internal sealed class RuleEvaluator
     private EffectiveRule DelaysOf(AlarmRule rule, DeviceId? source) =>
         source is { } d ? _overrides.Resolve(rule, d) : new EffectiveRule(rule.Enabled, rule.Priority, rule.StartDelay, rule.EndDelay, rule.Procedure);
 
-    private void Raise(CompiledRule compiled, DeviceId? source, DateTimeOffset at, bool replay, string cause, EndMode end, List<AlarmRequest> requests)
+    private void Raise(CompiledRule compiled, DeviceId? source, DateTimeOffset at, bool replay, string cause, EndMode end, List<AlarmRequest> requests,
+        IReadOnlyDictionary<string, string>? titleArgs = null)
     {
         var rule = compiled.Rule;
         var effective = DelaysOf(rule, source);
@@ -591,16 +604,45 @@ internal sealed class RuleEvaluator
         if (effective.StartDelay > TimeSpan.Zero)
         {
             // Event triggers with a start delay: raised only if not ended within the delay (ALM §10). A repeat while waiting changes nothing.
-            _pending.TryAdd(new Key(rule.Id, source), new PendingRaise(at, priority, cause, end is EndMode.Immediate));
+            _pending.TryAdd(new Key(rule.Id, source), new PendingRaise(at, priority, cause, end is EndMode.Immediate, titleArgs));
             return;
         }
 
-        Emit(rule, source, at, replay, priority, cause, end is EndMode.Immediate, requests);
+        Emit(rule, source, at, replay, priority, cause, end is EndMode.Immediate, requests, titleArgs);
     }
 
-    private void Emit(AlarmRule rule, DeviceId? source, DateTimeOffset at, bool replay, int priority, string cause, bool immediate, List<AlarmRequest> requests)
+    /// <summary>The title arguments of an event raise: the payload members the rule names, as text (scalars only).</summary>
+    private static Dictionary<string, string>? TitleArgs(AlarmRule rule, Watchpoint.Expressions.Contracts.IExprObject? payload)
     {
-        requests.Add(new AlarmRequest.Raise(rule.Id, source, at, replay, priority, cause) { Procedure = DelaysOf(rule, source).Procedure });
+        if (rule.Display.TitleArgs is not { Count: > 0 } names || payload is null)
+        {
+            return null;
+        }
+
+        var args = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var name in names)
+        {
+            if (payload.TryGetMember(name, out var value) && TitleText(value) is { } text)
+            {
+                args[name] = text;
+            }
+        }
+
+        return args.Count == 0 ? null : args;
+    }
+
+    private static string? TitleText(Watchpoint.Kernel.Values.WpValue value) => value.Kind switch
+    {
+        Watchpoint.Kernel.Values.WpValueKind.String => value.AsString(),
+        Watchpoint.Kernel.Values.WpValueKind.Enum => value.AsEnum(),
+        Watchpoint.Kernel.Values.WpValueKind.Null or Watchpoint.Kernel.Values.WpValueKind.List or Watchpoint.Kernel.Values.WpValueKind.Object => null,
+        _ => value.ToString()[(value.ToString().IndexOf(':', StringComparison.Ordinal) + 1)..],
+    };
+
+    private void Emit(AlarmRule rule, DeviceId? source, DateTimeOffset at, bool replay, int priority, string cause, bool immediate, List<AlarmRequest> requests,
+        IReadOnlyDictionary<string, string>? titleArgs = null)
+    {
+        requests.Add(new AlarmRequest.Raise(rule.Id, source, at, replay, priority, cause) { Procedure = DelaysOf(rule, source).Procedure, TitleArgs = titleArgs });
         if (immediate)
         {
             requests.Add(new AlarmRequest.Resolve(rule.Id, source, at, replay));
@@ -676,7 +718,7 @@ internal sealed class RuleEvaluator
 
     private sealed record SequenceProgress(int Position, DateTimeOffset StartedAt, DeviceId? Source);
 
-    private sealed record PendingRaise(DateTimeOffset Since, int Priority, string Cause, bool Immediate);
+    private sealed record PendingRaise(DateTimeOffset Since, int Priority, string Cause, bool Immediate, IReadOnlyDictionary<string, string>? TitleArgs = null);
 
     /// <summary>A map keyed by (rule, source) that counts the keys of each rule, for the composite bound.</summary>
     private sealed class RuleKeyed<T> : IEnumerable<KeyValuePair<Key, T>>
