@@ -104,7 +104,8 @@ public sealed class AlarmApiIntegrationTests(AlarmNodeFixture node) : IClassFixt
         catch (Watchpoint.Testing.TestAssertionException)
         {
             // Diagnostics for CI: what the event journal and the alarm list held when the wait ran out.
-            string events = await admin.GetStringAsync("api/v1/events?limit=20&kinds=accessEvents.denied", Ct);
+            string window = $"from={Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(-10).ToString("O", System.Globalization.CultureInfo.InvariantCulture))}&to={Uri.EscapeDataString(DateTimeOffset.UtcNow.AddMinutes(1).ToString("O", System.Globalization.CultureInfo.InvariantCulture))}";
+            string events = await admin.GetStringAsync($"api/v1/events?{window}&kind=accessEvents.denied&limit=20", Ct);
             string alarms = await admin.GetStringAsync("api/v1/alarms", Ct);
             throw new InvalidOperationException($"No count alarm. Denied events: {events}\nAlarms: {alarms}");
         }
