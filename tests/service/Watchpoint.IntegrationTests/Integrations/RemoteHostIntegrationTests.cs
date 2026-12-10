@@ -159,6 +159,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
         {
             const int Live = 100;
             const int Cut = 40_000;
+            const int MaxBatchItems = 500; // Hosts:MaxBatchItems sent in Welcome
             var folder = TickerFolder(node, "i012");
             await TickerAsync(node, hostId, folder);
             var door = await DoorAsync(node);
@@ -177,10 +178,16 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
             await PollAsync(async () => (await Numbers(node, door)).Count >= Live + Cut - dropped, "what was kept is replayed");
             node.Logs.Entries.ShouldContain(e => e.EventId == 1963, "HostingLog.RemoteBufferDropped");
 
-            // The oldest buffered events went first: what arrived is the live ones and the newest of the cut.
+            // The oldest buffered events went first: what arrived is the live ones and the newest of the cut, once each, in order.
+            // The batch already read for sending when the link went down may still be delivered although the limit dropped
+            // it from the buffer (counted as dropped): at most one batch of the oldest cut events besides the newest.
             var numbers = await Numbers(node, door);
-            numbers.ShouldBe(Enumerable.Range(1, Live).Concat(Enumerable.Range(Live + 1 + (int)dropped, Cut - (int)dropped)).Select(i => (long)i),
-                "the oldest buffered events were dropped, the rest kept in order");
+            numbers.Distinct().Count().ShouldBe(numbers.Count, "no event twice");
+            numbers.Where(n => n <= Live).ShouldBe(Enumerable.Range(1, Live).Select(i => (long)i), "the live events");
+            var newest = Live + 1 + (int)dropped;
+            numbers.Where(n => n >= newest).ShouldBe(Enumerable.Range(newest, Live + Cut - newest + 1).Select(i => (long)i),
+                "the newest buffered events were kept");
+            numbers.Count(n => n > Live && n < newest).ShouldBeLessThanOrEqualTo(MaxBatchItems, "only the batch in flight at the cut survives among the oldest");
         });
     }
 

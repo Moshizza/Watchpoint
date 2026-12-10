@@ -459,7 +459,9 @@ runs without remote hosts.
   latest-per-(connection, key)** (older values for the same key are dropped), then the **oldest events** are dropped,
   then the oldest of anything, down to 90 % of the limit. Drops are counted; each `HostStatus` carries the drops since
   the previous one (`buffer_dropped`), which the node sums into the host's `bufferDropped`, logs (1963) and records as
-  a `bufferDropped` timeline entry (warning in host details).
+  a `bufferDropped` timeline entry (warning in host details). The batch already read for sending when the link went
+  down is still sent on reconnect even if the limit dropped it from the buffer meanwhile, so the count can exceed what was
+  really lost by up to one batch (`MaxBatchItems`).
 - While the link is down, connectors keep running (the host is autonomous): commands are
   impossible (node unreachable) and `FlushAsync` in the host completes when data is **in the
   buffer** (durable locally) — so S4 (flush before cursor) still holds.
