@@ -806,5 +806,195 @@
       "minutes": "{count, plural, one {# minute} other {# minutes}}",
       "seconds": "{count, plural, one {# seconde} other {# secondes}}"
     }
+  },
+  "alarms": {
+    "title": "{name}",
+    "console": "Console d'alarmes",
+    "tab": "Alarmes",
+    "loading": "Chargement des alarmes…",
+    "empty": "Aucune alarme",
+    "counters": {
+      "label": "Compteurs d'alarmes",
+      "active": "Actives",
+      "unacknowledged": "Non acquittées",
+      "mine": "Les miennes",
+      "clear": "Tout afficher"
+    },
+    "bands": {
+      "critical": "Critique",
+      "high": "Haute",
+      "medium": "Moyenne",
+      "low": "Basse",
+      "info": "Info"
+    },
+    "states": {
+      "active": "Active",
+      "acknowledged": "Acquittée",
+      "activeResolved": "Active, résolue",
+      "resolved": "Résolue",
+      "shelved": "Mise en attente",
+      "closed": "Close"
+    },
+    "columns": {
+      "priority": "Priorité",
+      "time": "Heure",
+      "source": "Source",
+      "location": "Emplacement",
+      "title": "Alarme",
+      "state": "État",
+      "owner": "Responsable",
+      "count": "Nombre",
+      "actions": "Actions",
+      "site": "Site"
+    },
+    "list": "Liste des alarmes",
+    "count": "×{count}",
+    "siteTime": "Heure du site ({zone})",
+    "noOwner": "—",
+    "ownerGroup": "Groupe {id}",
+    "unknownUser": "Utilisateur {id}",
+    "select": "Sélectionner {title}",
+    "selected": "{count, plural, one {# sélectionnée} other {# sélectionnées}}",
+    "filters": {
+      "label": "Filtres d'alarmes",
+      "minPriority": "Priorité de",
+      "maxPriority": "Priorité à",
+      "state": "État",
+      "anyState": "Tous les états",
+      "location": "Emplacement (identifiants séparés par des virgules)",
+      "category": "Catégorie",
+      "anyCategory": "Toutes les catégories",
+      "mine": "Les miennes",
+      "unassigned": "Non attribuées",
+      "apply": "Appliquer",
+      "reset": "Réinitialiser"
+    },
+    "presets": {
+      "label": "Filtres enregistrés",
+      "none": "Filtres enregistrés…",
+      "name": "Nom du filtre",
+      "save": "Enregistrer le filtre",
+      "delete": "Supprimer le filtre enregistré"
+    },
+    "actions": {
+      "acknowledge": "Acquitter",
+      "acknowledgeSelected": "Acquitter la sélection ({count})",
+      "acknowledgeNext": "Acquitter la plus urgente (A)",
+      "open": "Ouvrir le détail",
+      "comment": "Commenter",
+      "transfer": "Transférer",
+      "take": "Prendre en charge",
+      "shelve": "Mettre en attente",
+      "unshelve": "Reprendre",
+      "close": "Clore",
+      "undock": "Ouvrir dans une nouvelle fenêtre"
+    },
+    "toast": {
+      "acknowledged": "Alarme acquittée",
+      "acknowledgedMany": "{count, plural, one {# alarme acquittée} other {# alarmes acquittées}}",
+      "alreadyAcknowledged": "Déjà acquittée par {name}",
+      "someoneElse": "un autre utilisateur",
+      "failed": "{count, plural, one {# alarme n'a pas pu être acquittée} other {# alarmes n'ont pas pu être acquittées}}"
+    },
+    "transfer": {
+      "title": "Transférer l'alarme",
+      "to": "Transférer à",
+      "user": "Utilisateur",
+      "group": "Groupe",
+      "pick": "Choisir…",
+      "message": "Message (facultatif)",
+      "confirm": "Transférer"
+    },
+    "shelve": {
+      "title": "Mettre l'alarme en attente",
+      "duration": "Durée",
+      "reason": "Motif (obligatoire)",
+      "confirm": "Mettre en attente",
+      "minutes": "{count} min",
+      "hours": "{count} h"
+    },
+    "close": {
+      "title": "Clore l'alarme",
+      "report": "Rapport",
+      "reportRequired": "Rapport (obligatoire)",
+      "confirm": "Clore",
+      "blocked": "Répondez d'abord aux étapes obligatoires de la procédure : {steps}"
+    },
+    "details": {
+      "title": "Détail de l'alarme",
+      "summary": "Résumé",
+      "priority": "Priorité {priority}",
+      "rule": "Règle",
+      "source": "Source",
+      "raised": "Déclenchée",
+      "acknowledged": "Acquittée",
+      "resolved": "Résolue",
+      "firstOccurrence": "Première occurrence",
+      "lastOccurrence": "Dernière occurrence",
+      "owner": "Responsable",
+      "occurrences": "Occurrences",
+      "escalation": "Niveau d'escalade {level}",
+      "notFound": "Cette alarme n'existe plus.",
+      "closeDetails": "Fermer le détail",
+      "personalHidden": "Données personnelles masquées"
+    },
+    "timeline": {
+      "title": "Chronologie",
+      "empty": "Rien pour l'instant",
+      "by": "par {name}",
+      "kinds": {
+        "raised": "Déclenchée",
+        "occurred": "Nouvelle occurrence",
+        "resolved": "Résolue",
+        "acknowledged": "Acquittée",
+        "commented": "Commentaire",
+        "transferred": "Transférée",
+        "shelved": "Mise en attente",
+        "unshelved": "Reprise",
+        "procedureAnswered": "Réponse de procédure",
+        "closed": "Close",
+        "escalated": "Escaladée",
+        "actionExecuted": "Action",
+        "notified": "Notification envoyée"
+      },
+      "escalatedTo": "Escaladée au niveau {level}",
+      "answer": "{step} : {value}"
+    },
+    "comment": {
+      "label": "Ajouter un commentaire",
+      "send": "Envoyer",
+      "length": "{count} / {max}",
+      "tooLong": "{max} caractères au maximum",
+      "photo": "Joindre une photo"
+    },
+    "procedure": {
+      "title": "Procédure",
+      "progress": "{done} étape(s) sur {total}",
+      "mandatory": "Obligatoire",
+      "done": "Fait",
+      "confirm": "Valider",
+      "save": "Enregistrer",
+      "call": "Appeler le {phone}",
+      "intercom": "Appeler l'interphone",
+      "contactLocation": "Contact de l'emplacement",
+      "run": "Exécuter",
+      "actionRefused": "Vous n'êtes pas autorisé à exécuter cette action",
+      "wait": "Attendre {remaining}",
+      "waitDone": "Attente terminée",
+      "startWait": "Démarrer le minuteur",
+      "photo": "Photo",
+      "photoAttached": "Photo jointe",
+      "falseAlarm": "Fausse alarme"
+    },
+    "sound": {
+      "mute": "Couper 5 min",
+      "muted": "Sons coupés jusqu'à {time}",
+      "unmute": "Rétablir le son",
+      "enable": "Cliquez pour activer les sons d'alarme"
+    },
+    "popup": {
+      "notification": "Alarme {band} : {title}"
+    },
+    "heading": "Alarmes"
   }
 }

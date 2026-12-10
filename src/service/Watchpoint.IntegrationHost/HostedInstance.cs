@@ -18,6 +18,7 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
     private ConnectorScheduler? _scheduler;
     private RequestGate? _gate;
     private SecretRedaction _redaction = new([]);
+    private HostInbound? _inbound;
     private int _disposed;
 
     public string Id { get; } = id;
@@ -50,7 +51,7 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
         using var settings = JsonDocument.Parse(init.SettingsJson.Length == 0 ? "{}" : init.SettingsJson);
         var context = new ConnectorContext(
             info, settings.RootElement.Clone(), new HostSecrets(Id, session, _redaction), sink, Map, new HostStore(Id, session), scheduler, _gate, health,
-            new ConnectorHttp(init.AllowInsecureHttp), new HostInbound(), new HostMetrics(Id, session), logging, session.Time, _stopping.Token);
+            new ConnectorHttp(init.AllowInsecureHttp), _inbound = new HostInbound(Id, session, init.Permissions.ToHashSet(StringComparer.Ordinal), init.InboundTcp, session.Loggers.CreateLogger("Watchpoint.Connector." + info.PackageId)), new HostMetrics(Id, session), logging, session.Time, _stopping.Token);
         var result = await _connector.InitializeAsync(context, ct).ConfigureAwait(false);
         var features = ConnectorFeatures.Of(_connector);
         return new InitializeReply { Result = result.ToProto(), Features = { ConnectorFeatures.All.Where(features.Contains) } };
@@ -135,6 +136,10 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
         await DisposeAsync().ConfigureAwait(false);
     }
 
+    /// <summary>Runs an inbound HTTP call the node forwarded (404 before the connector registered the route).</summary>
+    public Task<InboundReply> HandleInboundAsync(InboundCall call, CancellationToken ct) =>
+        _inbound is { } inbound ? inbound.HandleAsync(call, ct) : Task.FromResult(new InboundReply { Id = call.Id, StatusCode = 404 });
+
     public async ValueTask DisposeAsync()
     {
         if (Interlocked.Exchange(ref _disposed, 1) == 1)
@@ -153,6 +158,11 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
         }
         finally
         {
+            if (_inbound is { } inbound)
+            {
+                await inbound.DisposeAsync().ConfigureAwait(false);
+            }
+
             _gate?.Dispose();
             _lease?.Dispose();
             _stopping.Dispose();

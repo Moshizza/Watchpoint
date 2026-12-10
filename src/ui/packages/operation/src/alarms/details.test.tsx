@@ -1,0 +1,501 @@
+import axe from 'axe-core';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it } from 'vitest';
+import { device, liveState, loc } from '../test-support/fixtures.ts';
+import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
+import { alarmsExtension } from './extension.tsx';
+import type { TimelineEntry } from './hooks.ts';
+import type { AlarmItem } from './model.ts';
+import type { Procedure } from './procedure.ts';
+import { alarm } from './test-utils.ts';
+
+const plain = (text: string | null | undefined) => (text ?? '').replace(/[⁨⁩]/g, '');
+const noContent = () => new Response(null, { status: 204 });
+
+interface Setup {
+  item?: AlarmItem;
+  procedure?: Procedure;
+  timeline?: TimelineEntry[];
+  routes?: Record<string, Handler>;
+  typesBundle?: object;
+}
+
+async function openDetails(setup: Setup = {}) {
+  const item = setup.item ?? alarm({ id: 'al-1' });
+  const h = await renderOperation({
+    signedIn: true,
+    extensions: [alarmsExtension],
+    initialEntries: ['/explore'],
+    ...(setup.typesBundle === undefined ? {} : { typesBundle: setup.typesBundle }),
+    routes: {
+      'GET /api/v1/locations': () => ({
+        items: [loc('loc-a', null, 'Campus'), loc('loc-b', 'loc-a', 'Building B')],
+        nextCursor: null,
+      }),
+      'GET /api/v1/servers': () => ({ items: [], nextCursor: null }),
+      'GET /api/v1/devices': () => ({ items: [], nextCursor: null }),
+      'GET /api/v1/devices/{id}': ({ params }) => device(params['id'] ?? '', 'Front door'),
+      'GET /api/v1/site': () => ({ id: 's', defaultTimezone: 'UTC', version: 1 }),
+      'GET /api/v1/users/{id}': ({ params }) => ({ id: params['id'], login: 'sara', displayName: 'Sara' }),
+      'GET /api/v1/alarms/{id}': () => ({
+        alarm: item,
+        timeline: setup.timeline ?? [],
+        ...(setup.procedure === undefined ? {} : { procedure: setup.procedure, procedureAnswers: {} }),
+      }),
+      'POST /api/v1/alarms/{id}/procedure/{stepId}': noContent,
+      'POST /api/v1/alarms/{id}/take': noContent,
+      'POST /api/v1/alarms/{id}/transfer': noContent,
+      'POST /api/v1/alarms/{id}/shelve': noContent,
+      'POST /api/v1/alarms/{id}/close': noContent,
+      'POST /api/v1/alarms/{id}/comment': noContent,
+      ...setup.routes,
+    },
+  });
+  await screen.findByTestId('alarm-console');
+  await waitFor(() => expect(h.live.subscriptions.get('alarms')).toBeDefined());
+  act(() => h.live.emitSnapshot('alarms', [item], 1));
+  fireEvent.click(await screen.findByTestId('alarm-open'));
+  const details = await screen.findByTestId('alarm-details');
+  await waitFor(() => expect(h.server.requests.some((r) => r.url.pathname === `/api/v1/alarms/${item.id}`)).toBe(true));
+  return { h, item, details };
+}
+
+const posts = (h: Awaited<ReturnType<typeof openDetails>>['h'], prefix = '/api/v1/alarms') =>
+  h.server.requests.filter((r) => r.method === 'POST' && r.url.pathname.startsWith(prefix));
+
+const procedure = (steps: Procedure['steps']): Procedure => ({ id: 'p1', name: 'Door procedure', steps, version: 3 });
+
+describe('alarm details', () => {
+  it('UIO-U-045 details summary with live source state', async () => {
+    const { h } = await openDetails({ item: alarm({ id: 'al-1', priority: 42, band: 'critical', count: 3 }) });
+    expect(screen.getByTestId('details-band').textContent).toBe('Critical');
+    await waitFor(() => expect(screen.getByTestId('details-location').textContent).toBe('Campus › Building B'));
+    expect(within(screen.getByTestId('details-source')).getByText('Front door')).toBeTruthy();
+    expect(screen.getByTestId('details-count').textContent).toBe('3');
+    expect(screen.getByTestId('details-last')).toBeTruthy();
+    await waitFor(() => expect(h.live.subscriptions.has('devices')).toBe(true));
+    act(() => h.live.emitSnapshot('devices', [liveState('d1', 'alarm')], 1));
+    await waitFor(() => expect(within(screen.getByTestId('details-source')).getByText('Alarm')).toBeTruthy());
+  });
+
+  it('UIO-U-046 procedure: instruction and checklist steps saved', async () => {
+    const { h } = await openDetails({
+      procedure: procedure([
+        { id: 'look', kind: 'instruction', label: 'Look at the camera', mandatory: true },
+        { id: 'check', kind: 'checklist', label: 'Check', mandatory: false, parameters: { items: ['Door', 'Lock'] } },
+      ]),
+    });
+    expect(plain(screen.getByTestId('procedure-progress').textContent)).toBe('0 of 2 steps');
+    const steps = await screen.findAllByTestId('procedure-step');
+    fireEvent.click(within(steps[0] as HTMLElement).getByTestId('step-done'));
+    await waitFor(() =>
+      expect(posts(h).map((r) => [r.url.pathname, r.body])).toEqual([
+        ['/api/v1/alarms/al-1/procedure/look', { value: 'done' }],
+      ]),
+    );
+    const confirm = within(steps[1] as HTMLElement).getByTestId('step-confirm') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.click(screen.getByTestId('step-check-0'));
+    fireEvent.click(screen.getByTestId('step-check-1'));
+    fireEvent.click(confirm);
+    await waitFor(() => expect(posts(h)[1]?.body).toEqual({ value: '0,1' }));
+    expect(plain(screen.getByTestId('procedure-progress').textContent)).toBe('2 of 2 steps');
+  });
+
+  it('UIO-U-047 procedure: question branching', async () => {
+    const { h } = await openDetails({
+      procedure: procedure([
+        {
+          id: 'intruder',
+          kind: 'question',
+          label: 'Intruder visible?',
+          mandatory: true,
+          parameters: {
+            choices: [
+              { value: 'yes', label: 'Yes' },
+              { value: 'no', label: 'No' },
+            ],
+          },
+          branches: [{ answer: 'no', gotoStepId: 'report' }],
+        },
+        { id: 'police', kind: 'instruction', label: 'Call the police', mandatory: true },
+        { id: 'report', kind: 'instruction', label: 'Write a report', mandatory: false },
+      ]),
+    });
+    const ids = () => screen.getAllByTestId('procedure-step').map((s) => s.dataset['step']);
+    expect(ids()).toEqual(['intruder', 'police', 'report']);
+    fireEvent.click(screen.getByTestId('step-choice-no'));
+    expect(ids()).toEqual(['intruder', 'report']);
+    await waitFor(() => expect(posts(h)[0]?.body).toEqual({ value: 'no' }));
+    fireEvent.click(screen.getByTestId('step-choice-yes'));
+    expect(ids()).toEqual(['intruder', 'police', 'report']);
+  });
+
+  it('UIO-U-048 procedure: input types including photo upload (mock)', async () => {
+    const { h } = await openDetails({
+      procedure: procedure([
+        { id: 'badge', kind: 'input', label: 'Badge number', mandatory: false, parameters: { type: 'number' } },
+        {
+          id: 'cause',
+          kind: 'input',
+          label: 'Cause',
+          mandatory: false,
+          parameters: { type: 'choice', choices: [{ value: 'wind', label: 'Wind' }] },
+        },
+        { id: 'photo', kind: 'input', label: 'Photo of the door', mandatory: false, parameters: { type: 'photo' } },
+      ]),
+    });
+    const input = screen.getByTestId('step-input') as HTMLInputElement;
+    expect(input.type).toBe('number');
+    fireEvent.change(input, { target: { value: '4711' } });
+    fireEvent.click(screen.getByTestId('step-save'));
+    fireEvent.click(screen.getByTestId('step-choice-wind'));
+    const file = new File(['x'], 'door.jpg', { type: 'image/jpeg' });
+    fireEvent.change(screen.getByTestId('step-photo'), { target: { files: [file] } });
+    await waitFor(() =>
+      expect(posts(h).map((r) => [r.url.pathname.split('/').at(-1), r.body])).toEqual([
+        ['badge', { value: '4711' }],
+        ['cause', { value: 'wind' }],
+        ['photo', { value: 'door.jpg' }],
+      ]),
+    );
+    expect(plain(screen.getByTestId('step-photo-attached').textContent)).toContain('door.jpg');
+  });
+
+  it('UIO-U-049 procedure: action button executes command with rights', async () => {
+    const steps = procedure([
+      {
+        id: 'lock',
+        kind: 'action',
+        label: 'Lock the door',
+        mandatory: true,
+        parameters: { command: { path: 'lockable.lock', arguments: { mode: 'hard' } } },
+      },
+    ]);
+    const { h } = await openDetails({
+      procedure: steps,
+      routes: {
+        'GET /api/v1/devices/{id}/commands': () => [
+          {
+            command: 'lockable.lock',
+            risk: 'normal',
+            batchable: true,
+            requiresReason: false,
+            stepUp: false,
+            parameters: null,
+          },
+        ],
+        'POST /api/v1/commands': () => ({ id: 'cmd-9', state: 'requested' }),
+      },
+    });
+    const run = (await screen.findByTestId('step-run')) as HTMLButtonElement;
+    await waitFor(() => expect(run.disabled).toBe(false));
+    fireEvent.click(run);
+    await waitFor(() => {
+      const sent = posts(h, '/api/v1/commands')[0]?.body as Record<string, unknown> | undefined;
+      expect(sent?.['target']).toEqual({ deviceId: 'd1' });
+      expect(sent?.['command']).toBe('lockable.lock');
+      expect(sent?.['arguments']).toEqual({ mode: 'hard' });
+    });
+    await waitFor(() => expect(posts(h)[0]?.body).toEqual({ value: 'cmd-9' }));
+  });
+
+  it('UIO-U-049 action refused without the right to run the command', async () => {
+    await openDetails({
+      procedure: procedure([
+        {
+          id: 'lock',
+          kind: 'action',
+          label: 'Lock',
+          mandatory: false,
+          parameters: { command: { path: 'lockable.lock' } },
+        },
+      ]),
+      routes: { 'GET /api/v1/devices/{id}/commands': () => [] },
+    });
+    expect(await screen.findByTestId('step-run-refused')).toBeTruthy();
+    expect((screen.getByTestId('step-run') as HTMLButtonElement).disabled).toBe(true);
+  });
+
+  it('UIO-U-050 procedure: wait step timer', async () => {
+    const { h } = await openDetails({
+      procedure: procedure([
+        { id: 'wait', kind: 'wait', label: 'Wait for the guard', mandatory: true, parameters: { duration: 'PT1S' } },
+      ]),
+    });
+    fireEvent.click(screen.getByTestId('step-wait-start'));
+    expect(plain(screen.getByTestId('step-wait').textContent)).toBe('Wait 0:01');
+    await waitFor(() => expect(posts(h)[0]?.body).toEqual({ value: 'waited' }), { timeout: 3000 });
+    expect(screen.getByText('Wait over')).toBeTruthy();
+  });
+
+  it('UIO-U-051 mandatory steps block closing', async () => {
+    const { h } = await openDetails({
+      procedure: procedure([
+        { id: 'look', kind: 'instruction', label: 'Look at the camera', mandatory: true },
+        { id: 'extra', kind: 'instruction', label: 'Optional note', mandatory: false },
+      ]),
+    });
+    fireEvent.click(screen.getByTestId('details-close'));
+    const dialog = await screen.findByTestId('confirm-dialog');
+    expect(plain(dialog.textContent)).toContain('Answer the mandatory procedure steps first: Look at the camera');
+    expect((within(dialog).getByTestId('dialog-confirm') as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.click(within(dialog).getByTestId('dialog-cancel'));
+    fireEvent.click(screen.getAllByTestId('step-done')[0] as HTMLElement);
+    fireEvent.click(screen.getByTestId('details-close'));
+    const again = await screen.findByTestId('confirm-dialog');
+    fireEvent.click(within(again).getByTestId('dialog-confirm'));
+    await waitFor(() => expect(posts(h).some((r) => r.url.pathname === '/api/v1/alarms/al-1/close')).toBe(true));
+  });
+
+  it('UIO-U-052 timeline shows transitions, comments, answers chronologically', async () => {
+    await openDetails({
+      procedure: procedure([{ id: 'look', kind: 'instruction', label: 'Look at the camera', mandatory: false }]),
+      timeline: [
+        {
+          time: '2026-12-09T10:05:00Z',
+          recordId: 'r3',
+          kind: 'alarm.procedureAnswered',
+          actorUser: 'u-2',
+          body: { step: 'look', answer: 'done' },
+        },
+        { time: '2026-12-09T10:00:00Z', recordId: 'r1', kind: 'alarm.raised', actorUser: null, body: null },
+        {
+          time: '2026-12-09T10:02:00Z',
+          recordId: 'r2',
+          kind: 'alarm.commented',
+          actorUser: 'u-2',
+          body: { text: 'On my way' },
+        },
+        { time: '2026-12-09T10:07:00Z', recordId: 'r4', kind: 'alarm.acknowledged', actorUser: 'u-2', body: null },
+      ],
+    });
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(4));
+    expect(screen.getAllByTestId('timeline-entry').map((e) => e.dataset['kind'])).toEqual([
+      'alarm.raised',
+      'alarm.commented',
+      'alarm.procedureAnswered',
+      'alarm.acknowledged',
+    ]);
+    const details = screen.getAllByTestId('timeline-detail').map((d) => plain(d.textContent));
+    expect(details).toEqual(['On my way', 'Look at the camera: done']);
+    await waitFor(() => expect(plain(screen.getAllByTestId('timeline-entry')[1]?.textContent)).toContain('by Sara'));
+  });
+
+  it('UIO-U-053 comment length limit', async () => {
+    const { h } = await openDetails();
+    const box = screen.getByTestId('comment-text');
+    fireEvent.change(box, { target: { value: 'x'.repeat(2001) } });
+    expect((screen.getByTestId('comment-send') as HTMLButtonElement).disabled).toBe(true);
+    expect(plain(screen.getByTestId('comment-length').textContent)).toBe('At most 2000 characters');
+    fireEvent.change(box, { target: { value: 'Guard sent' } });
+    expect(plain(screen.getByTestId('comment-length').textContent)).toBe('10 / 2000');
+    fireEvent.click(screen.getByTestId('comment-send'));
+    await waitFor(() => expect(posts(h)[0]?.body).toEqual({ text: 'Guard sent' }));
+    await waitFor(() => expect((box as HTMLTextAreaElement).value).toBe(''));
+  });
+
+  it('UIO-U-054 take ownership', async () => {
+    const { h, item } = await openDetails();
+    fireEvent.click(screen.getByTestId('details-take'));
+    await waitFor(() => expect(posts(h).map((r) => r.url.pathname)).toEqual(['/api/v1/alarms/al-1/take']));
+    act(() => h.live.emitDelta('alarms', { ...item, ownerUser: 'user-1' }, 2));
+    await waitFor(() => expect(screen.queryByTestId('details-take')).toBeNull());
+    await waitFor(() => expect(screen.getByTestId('details-owner').textContent).toBe('Sara'));
+  });
+
+  it('UIO-U-040 transfer dialog with user/group picker', async () => {
+    const { h } = await openDetails({
+      routes: {
+        'GET /api/v1/users': () => ({ items: [{ id: 'u-7', login: 'omar', displayName: 'Omar' }], nextCursor: null }),
+        'GET /api/v1/user-groups': () => ({ items: [{ id: 'g-1', name: 'Night shift' }], nextCursor: null }),
+      },
+    });
+    fireEvent.click(screen.getByTestId('details-transfer'));
+    const dialog = await screen.findByTestId('confirm-dialog');
+    expect((within(dialog).getByTestId('dialog-confirm') as HTMLButtonElement).disabled).toBe(true);
+    await within(dialog).findByRole('option', { name: 'Omar' });
+    fireEvent.click(within(dialog).getByTestId('transfer-kind-group'));
+    await within(dialog).findByRole('option', { name: 'Night shift' });
+    fireEvent.change(within(dialog).getByTestId('transfer-target'), { target: { value: 'g-1' } });
+    fireEvent.change(within(dialog).getByTestId('transfer-message'), { target: { value: 'Please check' } });
+    fireEvent.click(within(dialog).getByTestId('dialog-confirm'));
+    await waitFor(() =>
+      expect(posts(h).map((r) => [r.url.pathname, r.body])).toEqual([
+        ['/api/v1/alarms/al-1/transfer', { group: 'g-1', message: 'Please check' }],
+      ]),
+    );
+  });
+
+  it('UIO-U-041 shelve requires reason and duration ≤ permission max', async () => {
+    const { h } = await openDetails({
+      routes: {
+        'POST /api/v1/alarms/{id}/shelve': () => problem(400, 'alarms.shelve.too_long', { args: { max: 'PT1H' } }),
+      },
+    });
+    fireEvent.click(screen.getByTestId('details-shelve'));
+    const dialog = await screen.findByTestId('confirm-dialog');
+    const confirm = within(dialog).getByTestId('dialog-confirm') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByTestId('shelve-duration'), { target: { value: '240' } });
+    fireEvent.change(within(dialog).getByTestId('shelve-reason'), { target: { value: 'Maintenance' } });
+    expect(confirm.disabled).toBe(false);
+    fireEvent.click(confirm);
+    await waitFor(() => expect(posts(h)[0]?.body).toEqual({ durationSeconds: 14_400, reason: 'Maintenance' }));
+    // The server enforces the maximum; its refusal is shown.
+    expect(
+      await screen.findByText((text) => plain(text).includes('The shelving duration exceeds what you are allowed.')),
+    ).toBeTruthy();
+  });
+
+  it('UIO-U-042 close requires report when the rule demands', async () => {
+    let calls = 0;
+    const { h } = await openDetails({
+      routes: {
+        'POST /api/v1/alarms/{id}/close': () => {
+          calls += 1;
+          return calls === 1 ? problem(400, 'alarms.close.report_required') : noContent();
+        },
+      },
+    });
+    fireEvent.click(screen.getByTestId('details-close'));
+    fireEvent.click(within(await screen.findByTestId('confirm-dialog')).getByTestId('dialog-confirm'));
+    await waitFor(() => expect(calls).toBe(1));
+    const dialog = await screen.findByTestId('confirm-dialog');
+    await within(dialog).findByText('Report (required)');
+    const confirm = within(dialog).getByTestId('dialog-confirm') as HTMLButtonElement;
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(within(dialog).getByTestId('close-report'), { target: { value: 'Wind opened the door' } });
+    fireEvent.click(confirm);
+    await waitFor(() => expect(posts(h)[1]?.body).toEqual({ report: 'Wind opened the door' }));
+  });
+
+  it('UIO-U-063 alarm title translated with arguments', async () => {
+    await openDetails({
+      item: alarm({ id: 'al-1', titleKey: 'capabilities.openable.alarms.forced.title', titleArgs: { door: 'North' } }),
+      typesBundle: { capabilities: { openable: { alarms: { forced: { title: 'Door {door} forced open' } } } } },
+    });
+    expect(plain(screen.getByTestId('details-title').textContent)).toBe('Door North forced open');
+    expect(plain(screen.getByTestId('alarm-title').textContent)).toBe('Door North forced open');
+  });
+
+  it('UIO-U-063 rule-name title from the server key', async () => {
+    await openDetails({ item: alarm({ id: 'al-1', titleKey: 'alarms.title', titleArgs: { name: 'Door forced' } }) });
+    expect(plain(screen.getByTestId('details-title').textContent)).toBe('Door forced');
+  });
+
+  it('UIO-U-064 personal data masked in alarm details without permission', async () => {
+    await openDetails({
+      timeline: [
+        {
+          time: '2026-12-09T10:00:00Z',
+          recordId: 'r1',
+          kind: 'alarm.raised',
+          actorUser: null,
+          body: { payload: { cardholder: '***', door: 'North' }, masked: true, personalDataFields: ['cardholder'] },
+        },
+      ],
+    });
+    const payload = await screen.findByTestId('timeline-payload');
+    expect(plain(payload.textContent)).toBe('cardholder: Personal data hidden · door: North');
+    expect(payload.textContent).not.toContain('***');
+  });
+
+  it('UIO-U-065 console keyboard navigation (up/down, Enter, A)', async () => {
+    const h = await renderOperation({
+      signedIn: true,
+      extensions: [alarmsExtension],
+      initialEntries: ['/explore'],
+      routes: {
+        'GET /api/v1/alarms/{id}': ({ params }) => ({ alarm: alarm({ id: params['id'] ?? '' }), timeline: [] }),
+        'POST /api/v1/alarms/{id}/acknowledge': noContent,
+      },
+    });
+    await screen.findByTestId('alarm-console');
+    await waitFor(() => expect(h.live.subscriptions.get('alarms')).toBeDefined());
+    act(() =>
+      h.live.emitSnapshot(
+        'alarms',
+        [
+          alarm({ id: 'k1', priority: 10, band: 'critical' }),
+          alarm({ id: 'k2', priority: 20, band: 'critical' }),
+          alarm({ id: 'k3', priority: 30, band: 'critical' }),
+        ],
+        1,
+      ),
+    );
+    const list = screen.getByTestId('alarm-list');
+    const focused = () =>
+      screen.getAllByTestId('alarm-row').find((r) => r.dataset['focused'] === 'true')?.dataset['alarm'];
+    await waitFor(() => expect(focused()).toBe('k1'));
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    fireEvent.keyDown(list, { key: 'ArrowDown' });
+    expect(focused()).toBe('k3');
+    fireEvent.keyDown(list, { key: 'ArrowUp' });
+    expect(focused()).toBe('k2');
+    fireEvent.keyDown(list, { key: 'Enter' });
+    expect((await screen.findByTestId('alarm-details')).dataset['alarm']).toBe('k2');
+    fireEvent.keyDown(list, { key: 'a' });
+    await waitFor(() =>
+      expect(
+        h.server.requests
+          .filter((r) => r.method === 'POST' && r.url.pathname.startsWith('/api/v1/alarms'))
+          .map((r) => r.url.pathname),
+      ).toEqual(['/api/v1/alarms/k1/acknowledge']),
+    );
+  });
+
+  it('UIO-U-068 alarm resolved while open → details update live', async () => {
+    const { h, item } = await openDetails();
+    expect(screen.getByTestId('details-state').textContent).toBe('Active');
+    const reads = () => h.server.requests.filter((r) => r.url.pathname === '/api/v1/alarms/al-1').length;
+    const before = reads();
+    act(() => h.live.emitDelta('alarms', { ...item, state: 'activeResolved', conditionActive: false }, 2));
+    await waitFor(() => expect(screen.getByTestId('details-state').textContent).toBe('Active, resolved'));
+    // The timeline is read again for the new entries.
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
+  it('UIO-U-069 escalation entries appear in timeline', async () => {
+    const { h, item } = await openDetails({
+      timeline: [
+        { time: '2026-12-09T10:00:00Z', recordId: 'r1', kind: 'alarm.raised', actorUser: null, body: null },
+        { time: '2026-12-09T10:15:00Z', recordId: 'r2', kind: 'alarm.escalated', actorUser: null, body: { level: 2 } },
+      ],
+    });
+    await waitFor(() => expect(screen.getAllByTestId('timeline-entry')).toHaveLength(2));
+    expect(plain(screen.getAllByTestId('timeline-detail')[0]?.textContent)).toBe('Escalated to level 2');
+    act(() => h.live.emitDelta('alarms', { ...item, escalationLevel: 2 }, 2));
+    await waitFor(() => expect(plain(screen.getByTestId('details-escalation').textContent)).toBe('Escalation level 2'));
+  });
+
+  it('UIO-U-070 accessibility checks (axe) on console and details', async () => {
+    await openDetails({
+      item: alarm({ id: 'al-a11y', priority: 20, band: 'critical' }),
+      timeline: [
+        {
+          time: '2026-12-09T10:00:00Z',
+          recordId: 'r1',
+          kind: 'alarm.raised',
+          actorUser: null,
+          actorSession: null,
+          clientKind: null,
+          body: {},
+        },
+      ],
+      procedure: procedure([
+        { id: 'look', kind: 'instruction', label: 'Look at the camera', mandatory: true },
+        { id: 'check', kind: 'checklist', label: 'Check', mandatory: false, parameters: { items: ['Door', 'Lock'] } },
+        { id: 'badge', kind: 'input', label: 'Badge number', mandatory: false, parameters: { type: 'number' } },
+      ]),
+    });
+    await screen.findAllByTestId('procedure-step');
+    for (const target of [screen.getByTestId('alarm-console'), screen.getByTestId('alarm-details')]) {
+      const results = await axe.run(target, { rules: { 'color-contrast': { enabled: false } } });
+      const serious = results.violations
+        .filter((v) => v.impact === 'serious' || v.impact === 'critical')
+        .map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(' ')).join(', ')}`);
+      expect(serious).toEqual([]);
+    }
+  });
+});

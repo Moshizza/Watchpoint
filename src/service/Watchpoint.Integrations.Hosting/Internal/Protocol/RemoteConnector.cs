@@ -58,6 +58,7 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
     private int _disposed;
     private int _timeouts;
     private volatile bool _started;
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, InboundRegistration> _routes = new(StringComparer.Ordinal);
 
     public event EventHandler<HostFaultedEventArgs>? HostFaulted;
 
@@ -206,6 +207,7 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
         }
 
         host.Detach(this);
+        DropRoutes();
         if (_session is { HasEnded: false } session)
         {
             try
@@ -334,6 +336,15 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
                         return new ContextReply { Value = secret is null ? new OptionalBytes() : new OptionalBytes { Value = secret.UseBytes(ByteString.CopyFrom) } };
                     }
 
+                case ContextRequest.KindOneofCase.InboundRegister:
+                    return await RegisterInboundAsync(context, request.InboundRegister).ConfigureAwait(false);
+                case ContextRequest.KindOneofCase.InboundUnregister:
+                    if (_routes.TryRemove(request.InboundUnregister, out var route))
+                    {
+                        await route.DisposeAsync().ConfigureAwait(false);
+                    }
+
+                    return new ContextReply { Ok = new Empty() };
                 default:
                     return new ContextReply { Error = Error.Unprocessable("iho.context.unknown", ("kind", request.KindCase.ToString())).ToProto() };
             }
@@ -348,15 +359,107 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
         static ContextReply Bytes(byte[]? value) => new() { Value = value is null ? new OptionalBytes() : new OptionalBytes { Value = ByteString.CopyFrom(value) } };
     }
 
+    /// <summary>
+    /// Serves an inbound HTTP route for the instance (IHO §5.3): the node's inbound router authenticates each call (secrets stay
+    /// on the node), then it is forwarded to the host, which has <see cref="HostingOptions.InboundTimeout"/> to answer (else 504).
+    /// </summary>
+    private async Task<ContextReply> RegisterInboundAsync(IConnectorContext context, InboundHttpRoute route)
+    {
+        InboundAuth? auth;
+        try
+        {
+            auth = JsonSerializer.Deserialize<InboundAuth>(route.AuthJson);
+        }
+        catch (JsonException)
+        {
+            auth = null;
+        }
+
+        if (auth is null)
+        {
+            return new ContextReply { Error = Error.Unprocessable(HostingErrors.InboundRefused, ("path", route.Path), ("detail", "auth")).ToProto() };
+        }
+
+        if (_routes.ContainsKey(route.Path))
+        {
+            return new ContextReply { Error = Error.Conflict(HostingErrors.InboundPathInUse, ("path", route.Path)).ToProto() };
+        }
+
+        try
+        {
+            var path = route.Path;
+            var registration = await context.Inbound.RegisterHttpAsync(path, auth, (request, ct) => ForwardInboundAsync(request, ct), CancellationToken.None)
+                .ConfigureAwait(false);
+            _routes[path] = registration;
+            return new ContextReply { Address = registration.Address };
+        }
+        catch (InvalidOperationException)
+        {
+            return new ContextReply { Error = Error.Conflict(HostingErrors.InboundPathInUse, ("path", route.Path)).ToProto() };
+        }
+        catch (Exception ex) when (ex is ArgumentException or UnauthorizedAccessException or NotSupportedException or ObjectDisposedException)
+        {
+            return new ContextReply { Error = Error.Unprocessable(HostingErrors.InboundRefused, ("path", route.Path), ("detail", ex.Message)).ToProto() };
+        }
+    }
+
+    private async ValueTask<InboundResponse> ForwardInboundAsync(InboundRequest request, CancellationToken ct)
+    {
+        if (_session is not { } session)
+        {
+            return new InboundResponse(503);
+        }
+
+        var call = new InboundCall
+        {
+            InstanceId = InstanceId,
+            Path = request.Path,
+            Method = request.Method,
+            Query = request.Query,
+            RemoteAddress = request.RemoteAddress.ToString(),
+            Body = ByteString.CopyFrom(request.Body.Span),
+        };
+        foreach (var (name, values) in request.Headers)
+        {
+            call.Headers[name] = string.Join(", ", values);
+        }
+
+        try
+        {
+            return await session.CallInboundAsync(call, options.InboundTimeout, ct).ConfigureAwait(false) is { } reply
+                ? new InboundResponse(reply.StatusCode, reply.Body.Memory, reply.ContentType.Length == 0 ? null : reply.ContentType)
+                : new InboundResponse(504);
+        }
+        catch (HostLinkException)
+        {
+            return new InboundResponse(502);
+        }
+    }
+
+    /// <summary>Releases the inbound routes served for the instance (its host process is gone; a new one registers them again).</summary>
+    private void DropRoutes()
+    {
+        foreach (var path in _routes.Keys)
+        {
+            if (_routes.TryRemove(path, out var registration))
+            {
+                _ = registration.DisposeAsync().AsTask();
+            }
+        }
+    }
+
     /// <summary>The link dropped: the connection is disconnected until the host is restarted and the instance initialized again in it.</summary>
-    internal void OnLinkLost() =>
+    internal void OnLinkLost()
+    {
+        DropRoutes();
         _context?.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected, ConnectorMessage.Of("hostRestarted", ("host", host.Id)));
+    }
 
     /// <summary>The host came back after a failure: the instance is initialized (and started, if it ran) again in the new process.</summary>
     internal void OnHostRestarted(NodeHostSession session) => _ = ReinitializeAsync(session);
 
-    /// <summary>The host is in a crash loop: the runtime shows the connection faulted until the host comes back.</summary>
-    internal void OnHostFaulted() => HostFaulted?.Invoke(this, new HostFaultedEventArgs("irt.host.crash_loop"));
+    /// <summary>The host cannot run the instance (crash loop, disabled): the runtime shows the connection faulted until the host comes back.</summary>
+    internal void OnHostFaulted(string code = "irt.host.crash_loop") => HostFaulted?.Invoke(this, new HostFaultedEventArgs(code));
 
     private async Task ReinitializeAsync(NodeHostSession session)
     {
@@ -420,9 +523,18 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
         if (reply.BodyCase == Reply.BodyOneofCase.Fault)
         {
             ct.ThrowIfCancellationRequested();
-            throw reply.Fault.Code == "iho.request.cancelled"
-                ? new OperationCanceledException(reply.Fault.Detail)
-                : new HostLinkException(reply.Fault.Code, reply.Fault.Failure.ToModel() ?? FailureCategory.InternalError, reply.Fault.Detail);
+            if (reply.Fault.Code == "iho.request.cancelled")
+            {
+                throw new OperationCanceledException(reply.Fault.Detail);
+            }
+
+            var fault = new HostLinkException(reply.Fault.Code, reply.Fault.Failure.ToModel() ?? FailureCategory.InternalError, reply.Fault.Detail);
+            if (reply.Fault.ExceptionType.Length > 0)
+            {
+                fault.Data[HostingErrors.ConnectorExceptionTypeKey] = reply.Fault.ExceptionType;
+            }
+
+            throw fault;
         }
 
         return reply;

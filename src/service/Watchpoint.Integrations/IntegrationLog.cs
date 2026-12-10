@@ -112,8 +112,6 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1847, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the inbound handler for {Path} failed")]
     public static partial void InboundHandlerFailed(ILogger logger, Exception exception, Guid connectionId, string path);
 
-    [LoggerMessage(EventId = 1848, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: UDP datagram on {Endpoint} dropped, the handler is {Backlog} datagrams behind")]
-    public static partial void UdpDatagramDropped(ILogger logger, Guid connectionId, string endpoint, int backlog);
 
     [LoggerMessage(EventId = 1850, Level = LogLevel.Error, Message = "Connector {ConnectionId} faulted: {Exception}")]
     public static partial void ConnectorFaulted(ILogger logger, Guid connectionId, string exception);
@@ -144,4 +142,13 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1870, Level = LogLevel.Warning, Message = "Command for connection {ConnectionId} refused: fencing token {Token} is not the connection's lease token {Current}")]
     public static partial void StaleFence(ILogger logger, Guid connectionId, ulong token, ulong current);
+
+    [LoggerMessage(EventId = 1890, Level = LogLevel.Information, Message = "Host {HostId} restarted by {Actor}")]
+    public static partial void HostRestartedByUser(ILogger logger, Guid hostId, UserId actor);
+
+    [LoggerMessage(EventId = 1891, Level = LogLevel.Information, Message = "Host {HostId} {Change} by {Actor}")]
+    public static partial void HostChangedByUser(ILogger logger, Guid hostId, string change, UserId actor);
+
+    [LoggerMessage(EventId = 1892, Level = LogLevel.Warning, Message = "Host registry: storing what host {HostId} reported failed")]
+    public static partial void HostStoreFailed(ILogger logger, Exception exception, Guid hostId);
 }

@@ -66,6 +66,11 @@ public sealed class LiveHubTests
                 open.Add(connection);
             }
 
+            // The gate counts registered connections, and the server registers one in OnConnectedAsync, which can complete
+            // just after the client's StartAsync returns: wait until all four are registered, or the fifth may slip through.
+            var connections = host.Services.GetRequiredService<LiveConnections>();
+            await Eventually.UntilAsync(() => connections.Count == 4, because: "four live connections", ct: Ct);
+
             var fifth = Connect(host, token);
             var ex = await Should.ThrowAsync<HttpRequestException>(() => fifth.StartAsync(Ct));
             ex.StatusCode.ShouldBe(HttpStatusCode.Conflict);
@@ -74,7 +79,7 @@ public sealed class LiveHubTests
             await otherSession.StartAsync(Ct);
             open.Add(otherSession);
             // The server registers a connection in OnConnectedAsync, which can complete just after the client's StartAsync returns.
-            await Eventually.UntilAsync(() => host.Services.GetRequiredService<LiveConnections>().Count == 5, because: "five live connections", ct: Ct);
+            await Eventually.UntilAsync(() => connections.Count == 5, because: "five live connections", ct: Ct);
         }
         finally
         {

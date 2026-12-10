@@ -86,6 +86,12 @@ public interface IHostObserver
     /// <param name="state">Its state after the event.</param>
     /// <param name="timelineEvent">The event.</param>
     void OnHostEvent(string hostId, string groupKey, HostState state, HostTimelineEvent timelineEvent);
+
+    /// <summary>Called when a host sent its status (resources, every 10 s while ready). Must not block.</summary>
+    /// <param name="hostId">The host.</param>
+    void OnHostStatus(string hostId)
+    {
+    }
 }
 
 /// <summary>

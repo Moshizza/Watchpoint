@@ -204,6 +204,61 @@ public sealed class HostSupervisorTests
     }
 
     [Fact]
+    public async Task IHO_U_028_Directory_shows_hosts_with_stable_ids_and_disables_and_enables_them()
+    {
+        var probe = new ProbeConnector();
+        var observer = new RecordingObserver();
+        await using var harness = await HostHarness.StartAsync(_ => probe, observers: [observer]);
+        IIsolatedHostDirectory directory = harness.Manager;
+        var spec = HostHarness.Spec();
+        var key = IsolationGroups.KeyOf(spec);
+        await using var proxy = harness.Connector(spec);
+        var faults = new ConcurrentQueue<string>();
+        ((IHostedInstance)proxy).HostFaulted += (_, e) => faults.Enqueue(e.Code);
+        using var node = HostHarness.Context();
+        (await proxy.InitializeAsync(node, Ct)).IsSuccess.ShouldBeTrue();
+        var host = harness.Manager.Host(key);
+
+        // Ids are stable for a group key on a machine.
+        host.HostId.ShouldBe(HostIds.Isolated(Environment.MachineName, key));
+        HostIds.Isolated(Environment.MachineName, key).ShouldNotBe(HostIds.Isolated(Environment.MachineName, "pkg:other@1.0.0"));
+        HostIds.Isolated("other-machine", key).ShouldNotBe(host.HostId);
+        var ready = directory.Find(host.HostId).ShouldNotBeNull();
+        ready.State.ShouldBe(HostState.Ready);
+        ready.Enabled.ShouldBeTrue();
+        ready.GroupKey.ShouldBe(key);
+        ready.Connections.ShouldBe([spec.ConnectionId]);
+        ready.ProcessId.ShouldNotBeNull();
+        ready.Version.ShouldNotBeNullOrEmpty();
+        directory.Hosts.Select(h => h.Id).ShouldBe([host.HostId]);
+        directory.Find(Guid.NewGuid()).ShouldBeNull();
+
+        // Disabled: stopped, its connections faulted, not restarted, not started again.
+        directory.SetEnabled(host.HostId, false);
+        faults.ShouldBe([HostingErrors.ConnectionHostDisabled]);
+        await WaitUntilAsync(() => host.State == HostState.Stopped);
+        directory.Find(host.HostId)!.Enabled.ShouldBeFalse();
+        directory.Restart(host.HostId).ShouldBeFalse();
+        (await Should.ThrowAsync<HostLinkException>(host.GetSessionAsync(Ct))).Code.ShouldBe(HostingErrors.HostDisabled);
+        var launches = harness.Launcher.Launches.Count;
+
+        // Enabled again: it starts for its instance, which initializes again in it.
+        directory.SetEnabled(host.HostId, true);
+        await WaitUntilAsync(() => host.State == HostState.Ready && harness.Launcher.Launches.Count == launches + 1);
+        observer.Events.Select(e => e.Event.Kind).ShouldContain("disabled");
+        observer.Events.Select(e => e.Event.Kind).ShouldContain("enabled");
+        directory.Restart(host.HostId).ShouldBeTrue();
+        await WaitUntilAsync(() => host.State == HostState.Ready && harness.Launcher.Launches.Count == launches + 2);
+
+        // A host disabled before this node created it starts disabled, without a timeline entry.
+        var otherKey = "pkg:other@1.0.0";
+        directory.SetEnabled(HostIds.Isolated(Environment.MachineName, otherKey), false);
+        var other = harness.Manager.Host(otherKey);
+        other.Enabled.ShouldBeFalse();
+        other.Timeline.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task IHO_U_022_Crash_records_the_exit_code_and_the_stderr_tail_in_the_timeline()
     {
         await using var harness = await HostHarness.StartAsync(host: (launch, _) =>

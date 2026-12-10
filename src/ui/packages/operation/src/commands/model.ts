@@ -112,22 +112,22 @@ export interface AcceptedCommand {
   targetCount: number;
 }
 
-type Raw = readonly unknown[];
+export type Raw = readonly unknown[];
 
-function text(value: unknown): string {
+export function text(value: unknown): string {
   return typeof value === 'string' ? value : '';
 }
 
-function maybeText(value: unknown): string | null {
+export function maybeText(value: unknown): string | null {
   return typeof value === 'string' ? value : null;
 }
 
-function num(value: unknown): number {
+export function num(value: unknown): number {
   return typeof value === 'number' ? value : typeof value === 'bigint' ? Number(value) : 0;
 }
 
 /** `DateTimeOffset` arrives as `[instant, offsetMinutes]`; a plain timestamp as a `Date`. */
-function maybeTime(value: unknown): string | null {
+export function maybeTime(value: unknown): string | null {
   const instant = Array.isArray(value) ? (value[0] as unknown) : value;
   if (instant instanceof Date) {
     return instant.toISOString();
@@ -135,7 +135,7 @@ function maybeTime(value: unknown): string | null {
   return typeof instant === 'string' ? instant : null;
 }
 
-function time(value: unknown): string {
+export function time(value: unknown): string {
   return maybeTime(value) ?? '';
 }
 

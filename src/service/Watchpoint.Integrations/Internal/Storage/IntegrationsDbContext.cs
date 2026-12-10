@@ -43,6 +43,10 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
 
     public DbSet<ConnectionEventRecord> ConnectionEvents => Set<ConnectionEventRecord>();
 
+    public DbSet<HostRecord> Hosts => Set<HostRecord>();
+
+    public DbSet<HostEventRecord> HostEvents => Set<HostEventRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         var package = modelBuilder.Entity<PackageRecord>();
@@ -64,12 +68,24 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
         events.Property(e => e.Id).ValueGeneratedOnAdd();
         events.HasIndex(e => new { e.ConnectionId, e.At });
 
+        var host = modelBuilder.Entity<HostRecord>();
+        host.ToTable("hosts");
+        host.HasKey(h => h.Id);
+        host.Property(h => h.Id).ValueGeneratedNever();
+
+        var hostEvents = modelBuilder.Entity<HostEventRecord>();
+        hostEvents.ToTable("host_events");
+        hostEvents.HasKey(e => e.Id);
+        hostEvents.Property(e => e.Id).ValueGeneratedOnAdd();
+        hostEvents.HasIndex(e => new { e.HostId, e.At });
+
         if (Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
         {
             package.Property(p => p.Problems).HasColumnType("jsonb");
             connection.Property(c => c.Settings).HasColumnType("jsonb");
             connection.Property(c => c.Secrets).HasColumnType("jsonb");
             events.Property(e => e.Reason).HasColumnType("jsonb");
+            hostEvents.Property(e => e.Details).HasColumnType("jsonb");
         }
     }
 }

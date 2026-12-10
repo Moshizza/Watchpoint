@@ -6,6 +6,7 @@ using Grpc.Core;
 using Microsoft.Extensions.Logging;
 using Watchpoint.IntegrationHost.Context;
 using Watchpoint.Integrations.HostProtocol;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Protobuf;
 
 namespace Watchpoint.IntegrationHost;
@@ -28,6 +29,7 @@ internal sealed partial class HostSession : IAsyncDisposable
     private volatile bool _shutdown;
     private string? _resumeToken;
     private ulong _lastNodeSeq;
+    private UdpDispatcher? _udp;
 
     public HostSession(HostOptions options, TimeProvider time, ILoggerFactory loggers)
     {
@@ -48,6 +50,9 @@ internal sealed partial class HostSession : IAsyncDisposable
     public LogShipper Logs { get; }
 
     public PackageContexts Packages { get; } = new();
+
+    /// <summary>Gets the inbound UDP sockets of the host's instances (one per bind address and port; shared by share key).</summary>
+    public UdpDispatcher Udp => _udp ??= new UdpDispatcher(Loggers.CreateLogger<UdpDispatcher>());
 
     /// <summary>Gets a factory that replaces package loading (tests run connectors of the test process through the full link).</summary>
     public Func<Initialize, Integration.Abstractions.IConnector?>? ConnectorFactory { get; init; }
@@ -377,10 +382,21 @@ internal sealed partial class HostSession : IAsyncDisposable
             case NodeToHost.BodyOneofCase.Shutdown:
                 _ = ShutdownAsync(message.Shutdown);
                 break;
+            case NodeToHost.BodyOneofCase.Inbound:
+                _ = AnswerInboundAsync(message.Inbound);
+                break;
             default:
                 LogIgnored(_logger, message.BodyCase.ToString());
                 break;
         }
+    }
+
+    private async Task AnswerInboundAsync(InboundCall call)
+    {
+        var reply = _instances.TryGetValue(call.InstanceId, out var instance)
+            ? await instance.HandleInboundAsync(call, _closed.Token).ConfigureAwait(false)
+            : new InboundReply { Id = call.Id, StatusCode = 404 };
+        Send(new HostToNode { InboundReply = reply });
     }
 
     private async Task ShutdownAsync(Shutdown shutdown)
@@ -414,6 +430,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         {
             var detail = _instances.TryGetValue(request.InstanceId, out var faulted) ? faulted.Mask(ex) : ex.GetType().FullName + ": " + ex.Message;
             reply = Faults.Of(Faults.ConnectorFault, detail, Integration.Abstractions.Model.FailureCategory.InternalError);
+            reply.Fault.ExceptionType = ex.GetType().Name;
         }
         finally
         {

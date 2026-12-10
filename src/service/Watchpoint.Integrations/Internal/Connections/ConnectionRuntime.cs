@@ -378,7 +378,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         catch (Exception ex)
         {
             Fault(instance, ex, operation);
-            return Error.Internal(operation + " failed: " + ex.GetType().Name);
+            return Error.Internal(operation + " failed: " + HostingErrors.ExceptionTypeOf(ex));
         }
     }
 
@@ -619,6 +619,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     CancelFaultAfter();
                     _backoffAttempt = 0;
                     Interlocked.Exchange(ref _lastConnectedTicks, _time.GetUtcNow().UtcTicks);
+
+                    // Resume the polling loops before the state is published, as the disconnect path pauses them before
+                    // it: whoever sees Connected also sees polling running (IRT-U-053 failed on the reverse order).
+                    services.Scheduler.SetConnected(true);
                     Transition(next, _flooding ? _reason : message);
 
                     // Symmetric to MarkRootServersUnknownAsync (ConnectionStateRecorder, on Faulted/Stopping/Disabled,
@@ -637,7 +641,6 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                             status == ConnectorStatus.Connected ? "irt.connection.connected" : "irt.connection.degraded"));
                     }
 
-                    services.Scheduler.SetConnected(true);
                     Volatile.Write(ref _running, instance);
                     if (firstConnect)
                     {
@@ -722,7 +725,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         _restartTimer?.Dispose();
         _restartTimer = _time.CreateTimer(_ => Post("restart timer", () => OnRestartTimer(token)), null, delay, Timeout.InfiniteTimeSpan);
         IntegrationLog.RestartScheduled(_logger, _connection.Id.Value, delay, attempt);
-        Transition(ConnectionState.Faulted, KernelMessage.Of("irt.connection.faulted", ("operation", operation), ("exception", exception.GetType().Name)));
+        Transition(ConnectionState.Faulted, KernelMessage.Of("irt.connection.faulted", ("operation", operation), ("exception", HostingErrors.ExceptionTypeOf(exception))));
     });
 
     internal TimeSpan Backoff(int attempt)
@@ -1061,7 +1064,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
                     Fault(instance, ex, "describe");
-                    return Error.Internal("describe failed: " + ex.GetType().Name);
+                    return Error.Internal("describe failed: " + HostingErrors.ExceptionTypeOf(ex));
                 }
             }
 
