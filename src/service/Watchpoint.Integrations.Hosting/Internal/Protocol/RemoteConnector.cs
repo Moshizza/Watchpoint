@@ -224,7 +224,10 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
         }
     }
 
-    internal void OnObservation(Observation item)
+    /// <summary>Hands an observation of the host to the node's sink.</summary>
+    /// <param name="item">The observation.</param>
+    /// <param name="replayed">An event replayed late from a remote host's buffer (<see cref="IReplayedEventSink"/>).</param>
+    internal void OnObservation(Observation item, bool replayed = false)
     {
         if (_context?.Sink is not { } sink)
         {
@@ -240,7 +243,15 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
                 break;
             case Observation.BodyOneofCase.Event:
                 var e = item.Event;
-                sink.ReportEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), e.HasSourceTimeUs ? WpValueProto.FromMicroseconds(e.SourceTimeUs) : null);
+                if (replayed && e.HasSourceTimeUs && sink is IReplayedEventSink late)
+                {
+                    late.ReportReplayedEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), WpValueProto.FromMicroseconds(e.SourceTimeUs));
+                }
+                else
+                {
+                    sink.ReportEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), e.HasSourceTimeUs ? WpValueProto.FromMicroseconds(e.SourceTimeUs) : null);
+                }
+
                 break;
             case Observation.BodyOneofCase.DeviceHealth:
                 var d = item.DeviceHealth;

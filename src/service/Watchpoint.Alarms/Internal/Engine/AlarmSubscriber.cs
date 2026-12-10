@@ -134,7 +134,7 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
         {
             case RecordKinds.Event when e.Dev is { } device:
                 var body = record.BodyAs<EventRecordBody>(registry);
-                return new AlarmInput.EventInput(body.Path, device, new PayloadObject(body.Path, body.Severity.ToString(), e.Src ?? e.Ts, body.Payload), e.Ts, replay);
+                return new AlarmInput.EventInput(body.Path, device, new PayloadObject(body.Path, body.Severity.ToString(), e.Src ?? e.Ts, body.Payload), e.Ts, replay, body.Replayed);
             case RecordKinds.Property when e.Dev is { } device && PropertyPath.Parse(record.BodyAs<PropertyRecordBody>(registry).Path).TryGetValue(out var path, out _):
                 return new AlarmInput.StateInput(device, [path], e.Ts, replay);
             case RecordKinds.Health when e.Dev is { } device:

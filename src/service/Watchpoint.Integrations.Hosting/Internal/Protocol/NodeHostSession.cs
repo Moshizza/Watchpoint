@@ -381,7 +381,7 @@ internal sealed class NodeHostSession
             {
                 if (Find(item.InstanceId) is { } instance)
                 {
-                    instance.OnObservation(item);
+                    instance.OnObservation(item, IsLateReplay(item, _time.GetUtcNow(), _options.ReplayAlarmCutoff));
                     if (!touched.Contains(instance))
                     {
                         touched.Add(instance);
@@ -399,6 +399,14 @@ internal sealed class NodeHostSession
             Send(new NodeToHost { Ack = ack });
         }
     }
+
+    /// <summary>
+    /// Whether an observation is an event a remote host buffered while its link was down and that happened more than
+    /// <paramref name="cutoff"/> ago (IHO §10, <c>Hosts:ReplayAlarmCutoff</c>).
+    /// </summary>
+    internal static bool IsLateReplay(Observation item, DateTimeOffset now, TimeSpan cutoff) =>
+        item.Replayed && item.BodyCase == Observation.BodyOneofCase.Event && item.Event.HasSourceTimeUs
+        && WpValueProto.FromMicroseconds(item.Event.SourceTimeUs) < now - cutoff;
 
     private async Task RunLinkAsync(IAsyncStreamReader<HostToNode> reader, IAsyncStreamWriter<NodeToHost> writer, IReadOnlyList<NodeToHost> prefix, CancellationToken ct)
     {

@@ -200,6 +200,95 @@ public sealed class ObservationBufferTests : IDisposable
         }
     }
 
+    [Fact]
+    public void IHO_U_045_Replay_is_in_order_at_most_20000_per_second_with_source_times_kept_and_offline_reports_flagged()
+    {
+        using var buffer = new ObservationBuffer(DbPath, BufferLimits.Default, _time);
+        var instances = new Dictionary<string, string>(StringComparer.Ordinal) { ["i1"] = "c1" };
+        var sent = new List<ObservationBatch>();
+        using var batcher = new ObservationBatcher(m => sent.Add(m.Observations), maxBatchItems: 500, maxBuffered: 100,
+            new ObservationDurability(buffer, i => instances.GetValueOrDefault(i), c => instances.FirstOrDefault(p => p.Value == c).Key,
+                () => [.. instances.Values]), _time);
+
+        // 45,000 events while the link is down, over three minutes; the connector gave a source time to the last one only.
+        var start = _time.GetUtcNow();
+        for (var i = 0; i < 45_000; i++)
+        {
+            if (i is 15_000 or 30_000)
+            {
+                batcher.Persist();
+                _time.Advance(TimeSpan.FromMinutes(1));
+            }
+
+            batcher.Enqueue(Event("d1", "door.forced", i));
+        }
+
+        var given = Event("d1", "door.forced", 45_000);
+        given.Event.SourceTimeUs = Watchpoint.Kernel.Protobuf.WpValueProto.ToMicroseconds(start.AddHours(-1));
+        batcher.Enqueue(given);
+        batcher.Persist();
+
+        // The node acknowledges every batch at once: what leaves within a second is bounded by the rate, not by the node.
+        var acked = 0;
+        void Acknowledge()
+        {
+            while (acked < sent.Count)
+            {
+                batcher.OnAck(new ObservationAck { Batch = sent[acked++].Batch });
+            }
+        }
+
+        batcher.SetOnline(true);
+        Acknowledge();
+        sent.Sum(b => b.Items.Count).ShouldBe(20_000);
+        _time.Advance(TimeSpan.FromMilliseconds(999));
+        Acknowledge();
+        sent.Sum(b => b.Items.Count).ShouldBe(20_000);
+        _time.Advance(TimeSpan.FromMilliseconds(1));
+        Acknowledge();
+        sent.Sum(b => b.Items.Count).ShouldBe(40_000);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Acknowledge();
+
+        var items = sent.SelectMany(b => b.Items).ToList();
+        items.Select(o => o.Event.Payload.Entries["n"].IntValue).ShouldBe(Enumerable.Range(0, 45_001).Select(n => (long)n));
+        items.ShouldAllBe(o => o.Replayed, "reported while the link was down");
+        var startUs = Watchpoint.Kernel.Protobuf.WpValueProto.ToMicroseconds(start);
+        items[0].Event.SourceTimeUs.ShouldBe(startUs, "stamped when buffered");
+        items[15_000].Event.SourceTimeUs.ShouldBe(startUs + 60_000_000);
+        items[30_000].Event.SourceTimeUs.ShouldBe(startUs + 120_000_000);
+        items[^1].Event.SourceTimeUs.ShouldBe(given.Event.SourceTimeUs, "the connector's own time is kept");
+        buffer.Count.ShouldBe(0);
+
+        // Reported while the link is up: not flagged.
+        batcher.Enqueue(Event("d1", "door.forced", 1));
+        batcher.Persist();
+        _time.Advance(TimeSpan.FromSeconds(1));
+        Acknowledge();
+        sent[^1].Items.ShouldHaveSingleItem().Replayed.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void IHO_U_045_The_node_flags_only_buffered_events_older_than_the_cutoff()
+    {
+        var now = _time.GetUtcNow();
+        var cutoff = TimeSpan.FromMinutes(15);
+        Observation At(TimeSpan ago, bool replayed)
+        {
+            var item = Event("d1", "door.forced");
+            item.Event.SourceTimeUs = Watchpoint.Kernel.Protobuf.WpValueProto.ToMicroseconds(now - ago);
+            item.Replayed = replayed;
+            return item;
+        }
+
+        Watchpoint.Integrations.Hosting.Internal.Protocol.NodeHostSession.IsLateReplay(At(TimeSpan.FromMinutes(16), true), now, cutoff).ShouldBeTrue();
+        Watchpoint.Integrations.Hosting.Internal.Protocol.NodeHostSession.IsLateReplay(At(TimeSpan.FromMinutes(14), true), now, cutoff).ShouldBeFalse("recent enough to alarm");
+        Watchpoint.Integrations.Hosting.Internal.Protocol.NodeHostSession.IsLateReplay(At(TimeSpan.FromHours(2), false), now, cutoff).ShouldBeFalse("sent live, however old its source time");
+        var property = Property("d1", "a.b", 1, Watchpoint.Kernel.Protobuf.WpValueProto.ToMicroseconds(now.AddHours(-2)));
+        property.Replayed = true;
+        Watchpoint.Integrations.Hosting.Internal.Protocol.NodeHostSession.IsLateReplay(property, now, cutoff).ShouldBeFalse("only events are flagged; states converge by source time");
+    }
+
     private static Observation Property(string device, string path, long value, long? sourceUs = null)
     {
         var report = new PropertyReport

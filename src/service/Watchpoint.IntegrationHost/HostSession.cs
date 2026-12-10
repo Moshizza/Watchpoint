@@ -48,7 +48,7 @@ internal sealed partial class HostSession : IAsyncDisposable
             buffer,
             instance => _instances.TryGetValue(instance, out var hosted) ? hosted.ConnectionId : null,
             connection => _instances.Values.FirstOrDefault(i => string.Equals(i.ConnectionId, connection, StringComparison.Ordinal))?.Id,
-            () => [.. _instances.Values.Select(i => i.ConnectionId).OfType<string>()]));
+            () => [.. _instances.Values.Select(i => i.ConnectionId).OfType<string>()]), time);
         Logs = new LogShipper(Send, options.LogEventsPerSecond, time);
     }
 
@@ -352,6 +352,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         await StopAllAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
         await _closed.CancelAsync().ConfigureAwait(false);
         _closed.Dispose();
+        Observations.Dispose();
     }
 
     /// <summary>Writes the queue on one link; a write that fails ends the link (the session may resume on the next).</summary>

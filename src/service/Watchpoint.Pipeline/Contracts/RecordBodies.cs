@@ -14,7 +14,15 @@ public sealed record PropertyRecordBody(string Path, WpValue Value, Quality Qual
 /// <param name="Path">The event path, <c>capability.member</c>.</param>
 /// <param name="Payload">The event fields.</param>
 /// <param name="Severity">The severity of the event.</param>
-public sealed record EventRecordBody(string Path, IReadOnlyDictionary<string, WpValue> Payload, Severity Severity);
+/// <param name="Replayed">
+/// The event was buffered by a remote host while its link was down and arrived later than <c>Hosts:ReplayAlarmCutoff</c> after it
+/// happened (IHO §10): journaled, but it raises no event-type alarm (ALM §5). Written only when true.
+/// </param>
+public sealed record EventRecordBody(
+    string Path,
+    IReadOnlyDictionary<string, WpValue> Payload,
+    Severity Severity,
+    [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)] bool Replayed = false);
 
 /// <summary>Body of a <see cref="RecordKinds.Health"/> record: the full health state (spec PIP §5.3).</summary>
 /// <param name="Connectivity">The connectivity.</param>

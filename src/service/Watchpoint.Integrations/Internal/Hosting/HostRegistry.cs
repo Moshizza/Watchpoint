@@ -112,6 +112,7 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
     /// </summary>
     public async Task SetCertificateAsync(Guid id, string thumbprint, DateTimeOffset notAfter, bool renewal, CancellationToken ct)
     {
+        string? name;
         await _writes.WaitAsync(ct).ConfigureAwait(false);
         try
         {
@@ -124,10 +125,29 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
             var end = renewal ? notAfter : row.CertNotAfter ?? notAfter;
             await repository.SetCertificateAsync(id, thumbprint, end, previous, ct).ConfigureAwait(false);
             _rows[id] = row with { CertThumbprint = thumbprint, CertNotAfter = end, CertPreviousThumbprint = previous };
+            if (!renewal)
+            {
+                return;
+            }
+
+            name = row.Name.Default;
         }
         finally
         {
             _writes.Release();
+        }
+
+        if (audit is not null)
+        {
+            await audit.WriteAsync(new AuditRecord(new AuditAction("integrations.hostCertificateRenewed"), AuditOutcome.Success,
+                AuditActor.System("remote-host:" + id.ToString("D")), [new AuditObjectRef("integrations.host", id)], null,
+                System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string, string?>
+                {
+                    ["name"] = name,
+                    ["thumbprint"] = thumbprint,
+                    ["notAfter"] = notAfter.ToString("O", System.Globalization.CultureInfo.InvariantCulture),
+                }),
+                AuditSeverity.Sensitive), ct).ConfigureAwait(false);
         }
     }
 
@@ -157,7 +177,14 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
         }
 
         IntegrationLog.HostRestartedByUser(logger, id.Value, actor);
-        await Task.CompletedTask.ConfigureAwait(false);
+        if (audit is not null)
+        {
+            await audit.WriteAsync(new AuditRecord(new AuditAction("integrations.hostRestarted"), AuditOutcome.Success,
+                AuditActor.User(actor.Value, actor.Value.ToString("D")), [new AuditObjectRef("integrations.host", id.Value)], null,
+                System.Text.Json.JsonSerializer.SerializeToElement(new Dictionary<string, string?> { ["name"] = info.Name.Default, ["kind"] = info.Kind.ToString() }),
+                AuditSeverity.Normal), ct).ConfigureAwait(false);
+        }
+
         return Result.Success();
     }
 

@@ -15,7 +15,7 @@ namespace Watchpoint.IntegrationHost.Context;
 /// with the connection's current instance; those of connections without one wait.
 /// </para>
 /// </summary>
-internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchItems, int maxBuffered, ObservationDurability? durable = null)
+internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchItems, int maxBuffered, ObservationDurability? durable = null, TimeProvider? time = null, int maxPerSecond = ObservationBatcher.ReplayRate) : IDisposable
 {
     private readonly Lock _lock = new();
     private readonly Queue<(long Ordinal, Observation Item)> _queue = new();
@@ -33,6 +33,13 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
     private readonly long _seqBase = durable is null ? 0 : durable.Buffer.NextSeq - 1;
     private IReadOnlyList<long> _inFlightSeqs = [];
     private bool _online = durable is null;
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private long _windowStart;
+    private int _windowCount;
+    private ITimer? _resume;
+
+    /// <summary>The most observations a remote host sends from its durable buffer per second (IHO §10: replay up to 20,000/s).</summary>
+    public const int ReplayRate = 20_000;
 
     /// <summary>Gets whether observations are written to a durable buffer (remote hosts).</summary>
     public bool IsDurable => durable is not null;
@@ -346,13 +353,30 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
             return null;
         }
 
+        // At most maxPerSecond per second: beyond, the next batch leaves when the second is over.
+        var elapsed = _time.GetElapsedTime(_windowStart);
+        if (_windowStart == 0 || elapsed >= TimeSpan.FromSeconds(1))
+        {
+            (_windowStart, _windowCount, elapsed) = (_time.GetTimestamp(), 0, TimeSpan.Zero);
+        }
+
+        var budget = maxPerSecond - _windowCount;
+        if (budget <= 0)
+        {
+            _resume ??= _time.CreateTimer(_ => Resume(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            _resume.Change(TimeSpan.FromSeconds(1) - elapsed, Timeout.InfiniteTimeSpan);
+            return null;
+        }
+
         // Write before send.
         Persist();
-        var rows = durable!.Buffer.Read(0, MaxBatchItems, durable.ServedConnections());
+        var rows = durable!.Buffer.Read(0, Math.Min(MaxBatchItems, budget), durable.ServedConnections());
         if (rows.Count == 0)
         {
             return null;
         }
+
+        _windowCount += rows.Count;
 
         var batch = new ObservationBatch { Batch = _nextBatch++ };
         foreach (var row in rows)
@@ -367,6 +391,19 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
         _inFlightSeqs = [.. rows.Select(r => r.Seq)];
         return _inFlightMessage = new HostToNode { Observations = batch };
     }
+
+    private void Resume()
+    {
+        HostToNode? batch;
+        lock (_lock)
+        {
+            batch = NextBatch();
+        }
+
+        Send(batch);
+    }
+
+    public void Dispose() => _resume?.Dispose();
 
     private void Send(HostToNode? batch)
     {

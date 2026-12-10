@@ -108,6 +108,29 @@ public sealed class RemoteHostRegistryTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task IHO_U_049_Restart_renewal_and_deletion_of_a_remote_host_are_audited()
+    {
+        // Pairing codes and pair requests (success and failure) are audited by RemoteHostPairing (RemotePairingTests).
+        await _registry.StartAsync(Ct);
+        var host = await PairAsync("OLD");
+
+        (await _registry.RestartAsync(HostId.From(host), Admin, Ct)).IsSuccess.ShouldBeTrue();
+        await _registry.SetCertificateAsync(host, "NEW", _time.GetUtcNow().AddYears(1), renewal: true, Ct);
+        await _registry.SetCertificateAsync(host, "NEW", default, renewal: false, Ct);
+        (await _registry.DeleteAsync(HostId.From(host), Admin, Ct)).IsSuccess.ShouldBeTrue();
+
+        _audit.Records.Select(r => (r.Action.Value, r.Severity)).ShouldBe([
+            ("integrations.hostRestarted", AuditSeverity.Normal),
+            ("integrations.hostCertificateRenewed", AuditSeverity.Sensitive),
+            ("integrations.hostDeleted", AuditSeverity.Sensitive)]);
+        _audit.Records.ShouldAllBe(r => r.Outcome == AuditOutcome.Success && r.Objects.Single().Id == host);
+        _audit.Records[0].Actor.ShouldBe(AuditActor.User(Admin.Value, Admin.Value.ToString("D")));
+        _audit.Records[1].Actor.ShouldBe(AuditActor.System("remote-host:" + host.ToString("D")));
+        _audit.Records[1].Details!.Value.GetProperty("thumbprint").GetString().ShouldBe("NEW");
+        _audit.Records[2].Details!.Value.GetProperty("thumbprint").GetString().ShouldBe("NEW");
+    }
+
+    [Fact]
     public async Task IHO_U_039_Backup_host_after_the_failover_delay_and_no_automatic_move_back()
     {
         await _registry.StartAsync(Ct);
