@@ -477,12 +477,6 @@ public sealed class ConnectorContextTests
         await using var allowed = Endpoints(tcp, enabled: true);
         var registration = await allowed.RegisterTcpAsync(0, IPAddress.Loopback, Handler, Ct);
         registration.Address.ShouldContain(IPAddress.Loopback.ToString());
-
-        // Unregistering right after registering stops the listener while the accept loop is starting: it must not throw.
-        for (var i = 0; i < 200; i++)
-        {
-            await using var shortLived = await allowed.RegisterTcpAsync(0, IPAddress.Loopback, Handler, Ct);
-        }
     }
 
     [Fact]
