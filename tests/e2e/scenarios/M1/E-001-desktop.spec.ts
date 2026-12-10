@@ -70,8 +70,11 @@ test('E-001 first start and sign-in from the desktop app (DSK-U-020)', async () 
   await expect(page.getByRole('button', { name: 'قائمة المستخدم' })).toBeVisible();
   expect(await untranslatedKeys(page)).toEqual([]);
 
-  // Step 6: sign out → sign-in page; no refresh token left in the vault.
-  await page.getByRole('button', { name: 'قائمة المستخدم' }).click();
+  // Step 6: sign out → sign-in page; no refresh token left in the vault. The menu is still open from step 5.
+  const userMenu = page.getByRole('button', { name: 'قائمة المستخدم' });
+  if ((await userMenu.getAttribute('aria-expanded')) !== 'true') {
+    await userMenu.click();
+  }
   await page.getByRole('menuitem', { name: 'تسجيل الخروج' }).click();
   await expect(page.getByRole('heading', { name: 'تسجيل الدخول' })).toBeVisible();
   expect(await vaultEntries(desktop.userData)).toEqual({});

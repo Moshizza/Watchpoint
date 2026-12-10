@@ -81,7 +81,8 @@ test('E-002 simulator devices visible and live', async () => {
 
   // Step 4: +10 s → open within 3 s of the change; state normalActive.
   await expect(position).toContainText(/open/i, { timeout: deadline(zero.notAfter + 10_000, 3_000) });
-  expect(Date.now(), 'not before the timeline step').toBeGreaterThanOrEqual(zero.notBefore + 10_000);
+  // The embedded engine ticks every 250 ms, so a step can show up to one tick early.
+  expect(Date.now(), 'not before the timeline step').toBeGreaterThanOrEqual(zero.notBefore + 10_000 - 250);
   await expect(badge).toHaveAttribute('data-state', 'normal-active');
 
   // Step 5: +40 s → forced, overall alarm with its cause; Floor 0 shows one alarm.
