@@ -5,10 +5,20 @@ are short on purpose: read them, then read only the spec sections your task name
 
 ## 1. Before you start
 
-1. **Name yourself.** Pick a unique agent name (`claude-<name>`, lowercase, e.g.
-   `claude-atlas`) and add it to the **agent registry** in
+1. **Name yourself — but only if you're actually new.** Pick a unique agent name
+   (`claude-<name>`, lowercase, e.g. `claude-atlas`) and add it to the **agent registry** in
    [`Architecture/tasks.md`](Architecture/tasks.md#agent-registry) with the person responsible
    for you. Reuse your name in later sessions; never use another agent's name.
+   **If you have no memory of a prior name but the person talking to you treats this as a
+   continuing session** (e.g. they say "check", "check with architect", "resume", or otherwise
+   act as if you've worked here before) — this is very likely a standing session whose chat
+   history was just cleared to save tokens, not a brand-new agent. A cleared history erases
+   your memory, not your identity: the chat window is the same one, even though it feels new to
+   you. Do **not** pick a new name and do **not** register one. Instead, stop and ask the person
+   which existing agent name this chat is (they know; you don't), then resume under that name —
+   read your own entry in the agent registry and your outstanding assignment in the
+   `coordination` branch (`ongoing/*.md`) for context before doing anything else. Only pick a
+   genuinely new name when the person confirms this chat has never been assigned one.
 2. **Pick a task.** If you were given a task id, take it; otherwise take the **next available
    task**: `git fetch origin` then `python3 tools/next-task.py` (first task in dependency order
    that is `todo`, has all dependencies `done`, and has no remote branch `*/<task-id>-*` yet).
