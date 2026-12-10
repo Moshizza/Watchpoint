@@ -144,7 +144,11 @@
         "packageRemoved": "Package removed",
         "connectionEnabled": "Connection enabled",
         "connectionDisabled": "Connection disabled",
-        "hostPaired": "Host paired"
+        "hostPaired": "Host paired",
+        "hostPairingCodeCreated": "Host pairing code created",
+        "hostDeleted": "Host deleted",
+        "hostRestarted": "Host restarted",
+        "hostCertificateRenewed": "Host certificate renewed"
       },
       "privacy": {
         "personalDataViewed": "Personal data viewed",
@@ -996,5 +1000,21 @@
       "notification": "{band} alarm: {title}"
     },
     "heading": "Alarms"
+  },
+  "hosts": {
+    "state": {
+      "stopped": "Stopped",
+      "starting": "Starting",
+      "ready": "Ready",
+      "backoff": "Waiting to restart",
+      "faulted": "Faulted",
+      "stopping": "Stopping",
+      "unavailable": "Unavailable"
+    },
+    "kind": {
+      "isolated": "Isolated",
+      "remote": "Remote"
+    },
+    "bufferDropped": "{count, plural, one {# buffered observation dropped} other {# buffered observations dropped}} while the host was offline"
   }
 }
