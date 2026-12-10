@@ -25,6 +25,11 @@
   </ItemGroup>
 
   <ItemGroup>
+    <!-- The standard alarm rule templates (spec ALM §4.4), shipped with the standard library in types/rules/. -->
+    <EmbeddedResource Include="../../../types/rules/*.json" LogicalName="rules/%(Filename)%(Extension)" />
+  </ItemGroup>
+
+  <ItemGroup>
     <InternalsVisibleTo Include="Watchpoint.Alarms.Tests" />
     <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
   </ItemGroup>

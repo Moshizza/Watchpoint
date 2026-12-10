@@ -55,7 +55,7 @@ public static class AlarmsModule
     public static IServiceCollection AddWatchpointAlarms(this IServiceCollection services, int tickBudget = 5000)
     {
         ArgumentNullException.ThrowIfNull(services);
-                services.TryAddSingleton<RuleSet>();
+        services.TryAddSingleton<RuleSet>();
         services.TryAddSingleton<AlarmRecordCodec>();
         services.TryAddSingleton<AlarmRuntime>();
         services.TryAddSingleton<PriorityBands>();
@@ -68,6 +68,7 @@ public static class AlarmsModule
         services.TryAddSingleton<RuleCompiler>();
         services.TryAddSingleton<AlarmRuleService>();
         services.TryAddSingleton<IDefaultRuleDemand, SiteDefaultRuleDemand>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IAlarmRuleTemplateSource, StandardRuleTemplates>());
         services.TryAddSingleton<TemplateInstaller>();
         services.TryAddSingleton<AlarmRuleLoader>();
         services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();

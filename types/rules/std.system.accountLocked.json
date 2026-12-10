@@ -1,0 +1,26 @@
+{
+  "key": "std.system.accountLocked",
+  "name": {
+    "default": "Account locked",
+    "translations": {
+      "fr": "Compte verrouillé"
+    }
+  },
+  "scope": {
+    "system": true
+  },
+  "trigger": {
+    "type": "event",
+    "kinds": [
+      "sysevent:identity.accountLocked"
+    ],
+    "payloadCondition": null,
+    "end": {
+      "type": "immediate"
+    }
+  },
+  "priority": 600,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}

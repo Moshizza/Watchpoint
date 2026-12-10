@@ -1,0 +1,29 @@
+{
+  "key": "std.system.connectionFaulted",
+  "name": {
+    "default": "Integration connection faulted",
+    "translations": {
+      "fr": "Connexion d'intégration en défaut"
+    }
+  },
+  "scope": {
+    "system": true
+  },
+  "trigger": {
+    "type": "event",
+    "kinds": [
+      "sysevent:integrations.connectionFaulted"
+    ],
+    "payloadCondition": null,
+    "end": {
+      "type": "event",
+      "kinds": [
+        "sysevent:integrations.connectionStateChanged"
+      ]
+    }
+  },
+  "priority": 300,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}

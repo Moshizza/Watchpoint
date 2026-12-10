@@ -125,6 +125,8 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
         }
     }
 
+    private static readonly IReadOnlyDictionary<string, Watchpoint.Kernel.Values.WpValue> _noPayload = new Dictionary<string, Watchpoint.Kernel.Values.WpValue>();
+
     private RuleEvaluator For(int partition) => evaluators.For(partition);
 
     private AlarmInput? Map(LogRecord record, bool replay)
@@ -140,6 +142,9 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
             case RecordKinds.Health when e.Dev is { } device:
                 var health = record.BodyAs<HealthRecordBody>(registry);
                 return new AlarmInput.HealthInput(device, health.Connectivity, health.Faults, e.Ts, replay);
+            // Command records are events of their kind for the rules (spec ALM §4.4 std.command.unverified): no payload.
+            case var kind when kind.StartsWith("command.", StringComparison.Ordinal) && e.Dev is { } device:
+                return new AlarmInput.EventInput(kind, device, new PayloadObject(kind, nameof(Watchpoint.Model.Contracts.Severity.Normal), e.Src ?? e.Ts, _noPayload), e.Ts, replay);
             default:
                 return null;
         }

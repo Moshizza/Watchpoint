@@ -1,0 +1,22 @@
+{
+  "key": "std.intrusion.tamper",
+  "name": {
+    "default": "Tamper",
+    "translations": {
+      "fr": "Autoprotection"
+    }
+  },
+  "scope": {
+    "types": [
+      "intrusion.zone"
+    ]
+  },
+  "trigger": {
+    "type": "state",
+    "condition": "device.tamper.tampered"
+  },
+  "priority": 200,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}

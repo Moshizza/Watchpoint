@@ -1,0 +1,35 @@
+{
+  "key": "std.health.fault",
+  "name": {
+    "default": "Device fault",
+    "translations": {
+      "fr": "Défaut équipement"
+    }
+  },
+  "scope": {
+    "categories": [
+      "accessControl",
+      "video",
+      "intrusion",
+      "fire",
+      "intercomAudio",
+      "perimeter",
+      "buildingManagement",
+      "smartCity",
+      "itInfrastructure",
+      "generic",
+      "system"
+    ]
+  },
+  "trigger": {
+    "type": "health",
+    "connectivity": [],
+    "anyFaults": [
+      "*"
+    ]
+  },
+  "priority": 600,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}
