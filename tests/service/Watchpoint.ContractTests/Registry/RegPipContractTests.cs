@@ -80,7 +80,7 @@ public sealed class RegPipContractTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>Reads <c>WP_CFG</c> until the outbox published <paramref name="revision"/>; the registry records in stream order.</summary>
-    private static async Task<List<(LogRecord Record, RegistryChangedBody Body)>> WaitForRevisionAsync(ContractNode node, long revision)
+    internal static async Task<List<(LogRecord Record, RegistryChangedBody Body)>> WaitForRevisionAsync(ContractNode node, long revision)
     {
         var types = node.Get<ILogRecordTypeRegistry>();
         List<(LogRecord, RegistryChangedBody)> records = [];
