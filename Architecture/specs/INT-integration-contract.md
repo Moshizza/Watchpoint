@@ -409,8 +409,9 @@ Behaviour guaranteed by the base class:
 - Polls registered through `Context.Scheduler` are paused while disconnected (unless
   `RunWhenDisconnected`).
 - On disconnection, the base class reports `ServerHealth(Unknown)` for the root server with
-  reason `connectionLost` (so STA marks devices stale), and `ServerHealth(Online)` once connected
-  (the connector's own reports may refine it). The root server's native id is
+  reason `connectionLost` (so STA marks devices stale), and `ServerHealth(Online)` once reconnected
+  after such a loss (it undoes only its own report: the first connect leaves server health to the
+  connector, whose own reports may refine it). The root server's native id is
   `protected virtual string RootServerNativeId` (default `root`; the simulator overrides it with
   `sim-root`, T1.25).
 - `StopAsync` cancels the loop, calls `DisconnectAsync`, awaits completion within the token.
@@ -549,7 +550,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | INT-U-041 | SDK `RequestGate` priority order (T1.16b) | One slot busy; queued Background, Normal, High, Critical, High, Normal, Critical, Background → start order Critical×2, High×2, Normal×2, Background×2 (FIFO within a priority); a cancelled waiter gives up its place |
 | INT-U-042 | `ConnectorBase`: devices added to the map while connected are refreshed (T1.25) | Connected; map `Changed` with one added → `RefreshAsync` with exactly that device, no servers; nothing added → no refresh; unsubscribed at stop |
 | INT-U-043 | `ConnectorBase`: `RunConnectedAsync` returning without stop reports `Disconnected` (T1.25) | Session ended by the peer → Connecting, Connected, Disconnected (`connection.closed`), then reconnects; a stop adds no Disconnected |
-| INT-U-044 | `ConnectorBase`: root server `Online` when connected, `Unknown` (`connectionLost`) when lost, for `RootServerNativeId` (T1.25) | Overridden id used for both reports; Online first |
+| INT-U-044 | `ConnectorBase`: root server `Unknown` (`connectionLost`) when lost, `Online` when reconnected after it, for `RootServerNativeId` (T1.25) | First connect reports nothing; overridden id used for both reports; Unknown then Online |
 
 ## 14. Tasks
 

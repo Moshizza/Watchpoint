@@ -278,24 +278,37 @@ public sealed class ConnectorBaseTests
     }
 
     [Fact]
-    public async Task INT_U_044_ConnectorBase_reports_the_root_server_Online_when_connected_and_Unknown_when_lost()
+    public async Task INT_U_044_ConnectorBase_reports_the_root_server_Unknown_when_lost_and_Online_when_reconnected()
     {
         var ct = TestContext.Current.CancellationToken;
-        var context = new FakeConnectorContext { Time = TestTime.CreateProvider() };
+        var clock = TestTime.CreateProvider();
+        var context = new FakeConnectorContext { Time = clock };
         var connector = new TestConnector { Root = "panel-1" };
         await connector.InitializeAsync(context, ct);
         await connector.StartAsync(ct);
         await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System, ct);
 
+        // The first connect leaves server health to the connector.
+        Reports().ShouldBeEmpty();
+
         connector.EndSession();
-        await Eventually.UntilAsync(() => Reports().Any(r => r.Connectivity == Connectivity.Unknown), TimeSpan.FromSeconds(5), ct: ct);
+        await Eventually.UntilAsync(() => Reports().Count == 1, TimeSpan.FromSeconds(5), ct: ct);
+
+        // Past the reconnect back-off (1 s ±20%), stepping the clock: the delay timer may not exist yet.
+        for (var i = 0; i < 400 && Reports().Count < 2; i++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(TimeSpan.FromMilliseconds(5), TimeProvider.System, ct);
+        }
+
         await connector.StopAsync(ct);
 
-        // The overridable root id is used for both reports, Online first (INT §9).
+        // The overridable root id is used for both reports: Unknown on the loss, Online once reconnected (INT §9).
         var reports = Reports();
         reports.ShouldAllBe(r => r.ServerId == "panel-1");
-        reports[0].Connectivity.ShouldBe(Connectivity.Online);
-        reports.ShouldContain(r => r.Connectivity == Connectivity.Unknown && r.Reason == "connectionLost");
+        reports[0].Connectivity.ShouldBe(Connectivity.Unknown);
+        reports[0].Reason.ShouldBe("connectionLost");
+        reports[1].Connectivity.ShouldBe(Connectivity.Online);
 
         List<(string ServerId, Connectivity Connectivity, string? Reason)> Reports()
         {

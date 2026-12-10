@@ -200,7 +200,8 @@ WebSocket at `/sim`, JSON text messages `{ "t": "<type>", … }`:
 | both | `ping`/`pong` | every 15 s; 3 missed pongs → connection considered lost |
 
 Client rules (remote mode): the `snapshot` reply to a refresh reports the devices' current values
-(the refresh after connecting fills the state); the session exists once `welcome` arrived — no answer to `hello` within
+(the refresh after connecting fills the state); the protocol carries no server health, so the
+connector reports `sim-root` `Online` once the session exists; the session exists once `welcome` arrived — no answer to `hello` within
 10 s is a connect failure (`connection.timeout`), so a server that accepts sockets but does not answer
 is not `Connected`. Events carry `seq` and `at`: `at` is the event's source time; the connector stores
 the highest applied `seq` as its `cursor` (connection store, after a sink flush), sends it as

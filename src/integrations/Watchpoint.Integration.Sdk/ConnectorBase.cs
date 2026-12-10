@@ -19,6 +19,7 @@ public abstract class ConnectorBase : IConnector
     private Task? _loopTask;
     private bool _disposed;
     private volatile bool _connected;
+    private bool _rootReportedLost;
     private IDeviceMap? _devices;
 
     /// <summary>Gets the connector context provided during initialization.</summary>
@@ -70,8 +71,9 @@ public abstract class ConnectorBase : IConnector
     }
 
     /// <summary>
-    /// Native id of the connection's root server, whose health the base class reports: <c>Online</c> once connected,
-    /// <c>Unknown</c> (reason <c>connectionLost</c>) when the connection is lost (INT §9). Default <c>root</c>.
+    /// Native id of the connection's root server, whose health the base class reports: <c>Unknown</c> (reason
+    /// <c>connectionLost</c>) when the connection is lost, <c>Online</c> again once reconnected after such a loss
+    /// (INT §9). Default <c>root</c>.
     /// </summary>
     protected virtual string RootServerNativeId => "root";
 
@@ -147,8 +149,13 @@ public abstract class ConnectorBase : IConnector
                 Context.Health.Report(ConnectionStatus.Connected);
                 _connected = true;
 
-                // Symmetric with Unknown on loss (INT §9): the connector's own reports (refresh) may refine it.
-                Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Online);
+                // Undo the base class's own Unknown of the last loss (INT §9); the first connect leaves server health
+                // to the connector, and its own reports (refresh) may refine this one.
+                if (_rootReportedLost)
+                {
+                    _rootReportedLost = false;
+                    Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Online);
+                }
 
                 await OnConnectedAsync(ct).ConfigureAwait(false);
                 await RunConnectedAsync(ct).ConfigureAwait(false);
@@ -176,6 +183,7 @@ public abstract class ConnectorBase : IConnector
                 try
                 {
                     Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Unknown, reason: "connectionLost");
+                    _rootReportedLost = true;
                 }
                 catch
                 {
