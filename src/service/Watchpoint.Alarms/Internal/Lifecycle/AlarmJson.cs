@@ -21,6 +21,7 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 [JsonSerializable(typeof(Watchpoint.Alarms.Internal.Engine.EvaluationSnapshot))]
 [JsonSerializable(typeof(AlarmFilter))]
 [JsonSerializable(typeof(Dictionary<string, object?>))]
+[JsonSerializable(typeof(Dictionary<string, Watchpoint.Alarms.Internal.Rules.TemplateState>))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(bool))]

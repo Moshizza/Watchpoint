@@ -69,7 +69,9 @@ public static class AlarmsModule
         services.TryAddSingleton<AlarmRuleService>();
         services.TryAddSingleton<IDefaultRuleDemand, SiteDefaultRuleDemand>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IAlarmRuleTemplateSource, StandardRuleTemplates>());
+        services.TryAddSingleton<TemplateStates>();
         services.TryAddSingleton<TemplateInstaller>();
+        services.AddSingleton<IHostedService, TemplateInstallTrigger>();
         services.TryAddSingleton<AlarmRuleLoader>();
         services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();
         services.TryAddSingleton(TimeProvider.System);
