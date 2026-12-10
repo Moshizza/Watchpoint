@@ -113,6 +113,10 @@ public sealed class ConnectorBaseTests
 
         private volatile TaskCompletionSource _session = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+        public string Root { get; set; } = "root";
+
+        protected override string RootServerNativeId => Root;
+
         /// <summary>Ends the current session as if the peer closed it: <c>RunConnectedAsync</c> returns normally.</summary>
         public void EndSession() => _session.TrySetResult();
 
@@ -269,6 +273,35 @@ public sealed class ConnectorBaseTests
             lock (context.FakeHealth.Reports)
             {
                 return [.. context.FakeHealth.Reports];
+            }
+        }
+    }
+
+    [Fact]
+    public async Task INT_U_044_ConnectorBase_reports_the_root_server_Online_when_connected_and_Unknown_when_lost()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var context = new FakeConnectorContext { Time = TestTime.CreateProvider() };
+        var connector = new TestConnector { Root = "panel-1" };
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System, ct);
+
+        connector.EndSession();
+        await Eventually.UntilAsync(() => Reports().Any(r => r.Connectivity == Connectivity.Unknown), TimeSpan.FromSeconds(5), ct: ct);
+        await connector.StopAsync(ct);
+
+        // The overridable root id is used for both reports, Online first (INT §9).
+        var reports = Reports();
+        reports.ShouldAllBe(r => r.ServerId == "panel-1");
+        reports[0].Connectivity.ShouldBe(Connectivity.Online);
+        reports.ShouldContain(r => r.Connectivity == Connectivity.Unknown && r.Reason == "connectionLost");
+
+        List<(string ServerId, Connectivity Connectivity, string? Reason)> Reports()
+        {
+            lock (context.FakeSink.ServerHealthReports)
+            {
+                return [.. context.FakeSink.ServerHealthReports];
             }
         }
     }

@@ -69,6 +69,12 @@ public abstract class ConnectorBase : IConnector
         }
     }
 
+    /// <summary>
+    /// Native id of the connection's root server, whose health the base class reports: <c>Online</c> once connected,
+    /// <c>Unknown</c> (reason <c>connectionLost</c>) when the connection is lost (INT §9). Default <c>root</c>.
+    /// </summary>
+    protected virtual string RootServerNativeId => "root";
+
     /// <summary>Calculates the delay before reconnect attempt <paramref name="attempt"/> (1, 2, 4, 8, 16, 32, max 60 s ±20% jitter).</summary>
     /// <param name="attempt">The 1-based reconnect attempt number.</param>
     /// <returns>The calculated back-off delay.</returns>
@@ -141,6 +147,9 @@ public abstract class ConnectorBase : IConnector
                 Context.Health.Report(ConnectionStatus.Connected);
                 _connected = true;
 
+                // Symmetric with Unknown on loss (INT §9): the connector's own reports (refresh) may refine it.
+                Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Online);
+
                 await OnConnectedAsync(ct).ConfigureAwait(false);
                 await RunConnectedAsync(ct).ConfigureAwait(false);
 
@@ -166,7 +175,7 @@ public abstract class ConnectorBase : IConnector
                 // Disconnected transition
                 try
                 {
-                    Context.Sink.ReportServerHealth("root", Connectivity.Unknown, reason: "connectionLost");
+                    Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Unknown, reason: "connectionLost");
                 }
                 catch
                 {
