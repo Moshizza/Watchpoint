@@ -1,7 +1,6 @@
 using System.Globalization;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
@@ -36,8 +35,6 @@ public sealed class StaModContractTests(PostgresContainerFixture postgres)
         var catalog = node.Get<ITypeCatalog>();
         var evaluator = node.Get<IStateSummaryEvaluator>();
         var states = node.Get<IStateReader>();
-        await node.ApplyAsync(new RegistryChange.UpdateSite(registry.Site with { Name = LocalizedName.Of("Contract"), DefaultTimezone = "UTC" }),
-            new RegistryChange.UpsertLocation(new Location(LocationId.New(), null, LocalizedName.Of("Root"), LocationKind.Site, string.Empty, 0, null, null, null, 0, 0)));
         var connection = ConnectionId.New();
         var server = Builders.Server(registry.Root(), connection);
         await node.ApplyAsync(new RegistryChange.UpsertServer(server));

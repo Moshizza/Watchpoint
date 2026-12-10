@@ -15,7 +15,10 @@ using Watchpoint.Host;
 using Watchpoint.Host.Dev;
 using Watchpoint.Hosting;
 using Watchpoint.Integrations.Testing;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Testing.Containers;
 using Watchpoint.Testing.Logging;
 
@@ -38,8 +41,9 @@ internal sealed class ContractNode : IAsyncDisposable
     private readonly Guid _siteId = Guid.CreateVersion7();
     private WebApplication? _app;
 
-    private ContractNode(PostgresDatabase database, NatsContainerFixture nats, string data, ContractNodeOptions options)
+    private ContractNode(PostgresDatabase database, NatsContainerFixture nats, string data, TestKey key, ContractNodeOptions options)
     {
+        Key = key;
         Database = database;
         Nats = nats;
         Data = data;
@@ -47,6 +51,9 @@ internal sealed class ContractNode : IAsyncDisposable
     }
 
     public PostgresDatabase Database { get; }
+
+    /// <summary>The development signing key the node trusts (packages the test installs are signed with it).</summary>
+    public TestKey Key { get; }
 
     public NatsContainerFixture Nats { get; }
 
@@ -72,14 +79,12 @@ internal sealed class ContractNode : IAsyncDisposable
         var nats = NatsContainerFixture.WithOptions(new ContainerFixtureOptions());
         await nats.StartAsync(ct);
         var data = Directory.CreateTempSubdirectory("wp-contract-").FullName;
-        using (var key = new TestKey("dev-contract"))
-        {
-            key.WriteDevelopmentKey(Path.Combine(data, "integrations", "dev-keys"));
-            SimulatorPackage.Stage(AppContext.BaseDirectory, Path.Combine(data, "builtin", "simulator"), key);
-            options?.Stage?.Invoke(Path.Combine(data, "builtin"), key);
-        }
+        var key = new TestKey("dev-contract");
+        key.WriteDevelopmentKey(Path.Combine(data, "integrations", "dev-keys"));
+        SimulatorPackage.Stage(AppContext.BaseDirectory, Path.Combine(data, "builtin", "simulator"), key);
+        options?.Stage?.Invoke(Path.Combine(data, "builtin"), key);
 
-        var node = new ContractNode(database, nats, data, options ?? new ContractNodeOptions());
+        var node = new ContractNode(database, nats, data, key, options ?? new ContractNodeOptions());
         try
         {
             await node.StartAsync(ct);
@@ -99,6 +104,12 @@ internal sealed class ContractNode : IAsyncDisposable
         await StopAsync(ct);
         await StartAsync(ct);
     }
+
+    /// <summary>Stops the node (shutdown tasks, then the host), keeping the database, NATS and folder; <see cref="StartAgainAsync"/> starts it again.</summary>
+    public Task StopForMaintenanceAsync(CancellationToken ct) => StopAsync(ct);
+
+    /// <summary>Starts a node stopped by <see cref="StopForMaintenanceAsync"/>.</summary>
+    public Task StartAgainAsync(CancellationToken ct) => StartAsync(ct);
 
     /// <summary>An API client, anonymous or with <paramref name="token"/>.</summary>
     public HttpClient Http(string? token = null)
@@ -186,6 +197,7 @@ internal sealed class ContractNode : IAsyncDisposable
             await Nats.DisposeAsync();
             await Database.DisposeAsync();
             Logs.Dispose();
+            Key.Dispose();
             try
             {
                 Directory.Delete(Data, recursive: true);
@@ -263,11 +275,36 @@ internal sealed class ContractNode : IAsyncDisposable
         await _app.StartAsync(ct);
         foreach (var task in _app.Services.GetServices<IStartupTask>().OrderBy(t => t.Phase).ThenBy(t => t.Order))
         {
+            if (task.Phase == StartupPhase.Connections && !_options.Seed)
+            {
+                await EnsureSiteAsync(ct);
+            }
+
             await task.ExecuteAsync(ct);
             StartedTasks.Add((task.Phase, task.Order, task.GetType().Name));
         }
 
         _app.Services.GetRequiredService<INodeReadiness>().SetReady();
+    }
+
+    /// <summary>Without the seed: the site's name and time zone and one root location, before connections start (as the seed would).</summary>
+    private async Task EnsureSiteAsync(CancellationToken ct)
+    {
+        var registry = Get<IRegistryReader>();
+        if (registry.GetLocationTree().Count > 0)
+        {
+            return;
+        }
+
+        var result = await Get<IRegistryWriter>().ApplyAsync(new RegistryChangeBatch(
+        [
+            new RegistryChange.UpdateSite(registry.Site with { Name = LocalizedName.Of("Contract site"), DefaultTimezone = "UTC" }),
+            new RegistryChange.UpsertLocation(new Location(LocationId.New(), null, LocalizedName.Of("HQ"), LocationKind.Site, string.Empty, 0, null, null, null, 0, 0)),
+        ]), new ChangeContext(null, "contract-test"), ct);
+        if (!result.IsSuccess)
+        {
+            throw new InvalidOperationException(result.Error.Code.Value);
+        }
     }
 
     private async Task StopAsync(CancellationToken ct)
@@ -305,7 +342,10 @@ internal sealed class ContractNode : IAsyncDisposable
 /// <summary>What a test changes in a <see cref="ContractNode"/>.</summary>
 internal sealed record ContractNodeOptions
 {
-    /// <summary>Gets a value indicating whether the development seed (site, locations, users, simulator connection) runs. Default true.</summary>
+    /// <summary>
+    /// Gets a value indicating whether the development seed (site, locations, users, simulator connection) runs. Default
+    /// true; without it the node has a site named "Contract site" (UTC) with one root location "HQ", and no user.
+    /// </summary>
     public bool Seed { get; init; } = true;
 
     /// <summary>Gets more configuration (overrides the defaults).</summary>

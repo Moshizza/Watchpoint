@@ -28,8 +28,6 @@ public sealed class StaRegContractTests(PostgresContainerFixture postgres)
         var registry = node.Get<IRegistryReader>();
         var states = node.Get<IStateReader>();
         var aggregates = node.Get<IAggregateReader>();
-        await node.ApplyAsync(new RegistryChange.UpdateSite(registry.Site with { Name = LocalizedName.Of("Contract"), DefaultTimezone = "UTC" }),
-            new RegistryChange.UpsertLocation(new Location(LocationId.New(), null, LocalizedName.Of("Root"), LocationKind.Site, string.Empty, 0, null, null, null, 0, 0)));
         var root = registry.Root();
         var a = Builders.Location(root, "A");
         var b = Builders.Location(root, "B");
@@ -76,8 +74,6 @@ public sealed class StaRegContractTests(PostgresContainerFixture postgres)
         var registry = node.Get<IRegistryReader>();
         var states = node.Get<IStateReader>();
         var aggregates = node.Get<IAggregateReader>();
-        await node.ApplyAsync(new RegistryChange.UpdateSite(registry.Site with { Name = LocalizedName.Of("Contract"), DefaultTimezone = "UTC" }),
-            new RegistryChange.UpsertLocation(new Location(LocationId.New(), null, LocalizedName.Of("Root"), LocationKind.Site, string.Empty, 0, null, null, null, 0, 0)));
         var root = registry.Root();
         var floors = Enumerable.Range(0, 4).Select(i => Builders.Location(root, "Floor " + i)).ToList();
         var server = Builders.Server(root);
