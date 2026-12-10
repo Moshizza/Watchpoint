@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;

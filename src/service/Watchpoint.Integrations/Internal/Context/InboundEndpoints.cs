@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Kernel.Ids;
 
@@ -339,6 +340,12 @@ internal sealed class InboundEndpoints(ConnectionId connection, InboundRouter ro
             }
             catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)
             {
+                break;
+            }
+            catch (InvalidOperationException) when (ct.IsCancellationRequested)
+            {
+                // Disposal cancels then stops the listener: if that happens between the loop's check and the next accept,
+                // AcceptTcpClientAsync throws "Not listening". Outside stopping this is a real error and propagates.
                 break;
             }
 

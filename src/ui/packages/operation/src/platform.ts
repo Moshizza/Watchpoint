@@ -4,6 +4,14 @@ export interface SoundHandle {
   stop(): void;
 }
 
+/** A message channel between the windows of one client instance (`BroadcastChannel`-like; UIO §9 sound leader). */
+export interface WindowChannel {
+  postMessage(message: unknown): void;
+  addEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
+  removeEventListener(type: 'message', listener: (event: { data: unknown }) => void): void;
+  close?(): void;
+}
+
 /** What the hosting app (desktop or web) provides to the operation screens (spec UIO §3.1). */
 export interface OperationPlatform {
   kind: 'desktop' | 'web';
@@ -15,6 +23,11 @@ export interface OperationPlatform {
   bringToFront?(): void;
   showOsNotification?(title: string, body: string, route?: string): void;
   playSound(soundId: string, loop: boolean): SoundHandle;
+  /**
+   * The channel the windows use to elect the one that plays alarm sounds (desktop: IPC). Omitted: a
+   * `BroadcastChannel` where the runtime has one, otherwise every window leads on its own.
+   */
+  windowChannel?(name: string): WindowChannel;
   /** Per-user UI preferences. */
   storage: { get(key: string): string | null; set(key: string, value: string): void };
 }

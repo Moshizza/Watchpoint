@@ -14,6 +14,11 @@ export interface OperationExtension {
   bottomPanel?: ReactNode;
   /** Extra tabs of the device page (`Commands`, `Events`, `Alarms`). */
   deviceTabs?: DeviceTabExtension[];
+  /**
+   * Wraps the signed-in shell (inside the session guard), for state shared by the extension's routes, tabs and
+   * bottom panel, e.g. the one `alarms` subscription behind the console, the device tab and the alarm sounds.
+   */
+  provider?: (children: ReactNode) => ReactNode;
 }
 
 export interface DeviceTabExtension {

@@ -65,6 +65,40 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
     }
 
     [Fact]
+    [Trait("spec", "IHO")]
+    public async Task IHO_I_007_Commands_through_an_isolated_host_are_dispatched_and_verified_end_to_end()
+    {
+        await using var node = await StartAsync("iho-i007", new StateModule());
+        await Diagnosed(node, async () =>
+        {
+            var (connection, doors) = await SimulatorAsync(node, new { profile = "custom", doors = 50, readersPerDoor = 0, areas = 1, zonesPerArea = 1,
+                inputs = 0, outputs = 0, analogs = 0, seed = 3, activity = "calm", commandLatency = "PT0S" }, expectedDoors: 50, hostMode: "isolated");
+            node.Connections.Get(connection).Value.HostMode.ShouldBe(HostMode.Isolated);
+            var host = await Eventually.UntilAsync(() => node.Services.GetRequiredService<IHostRegistry>().All
+                .FirstOrDefault(h => h.Connections.Contains(connection)), _wait, "the connection's isolated host is listed", ct: Ct);
+            host.State.ShouldBe(Watchpoint.Integrations.Hosting.Contracts.HostState.Ready);
+
+            // One door: dispatched through the host link, succeeded in the host, verified by the state it reported back.
+            var id = await RequestAsync(node, doors[0]);
+            await UntilAsync(node, id, c => c.State == CommandState.Verified);
+            var records = (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Corr.Command == id).ToList();
+            records.Select(r => r.Envelope.Kind).ShouldBe([CommandRecordKinds.Requested, CommandRecordKinds.Queued, CommandRecordKinds.Dispatched,
+                CommandRecordKinds.Succeeded, CommandRecordKinds.Verified]);
+
+            // A group: batched through the host, every child verified.
+            var service = node.Services.GetRequiredService<ICommandService>();
+            var issuer = new CommandIssuer.Automation(AutomationId.From(Guid.CreateVersion7()), AutomationRunId.From(Guid.CreateVersion7()),
+                UserId.From(Guid.CreateVersion7()));
+            var accepted = await service.RequestAsync(new CommandRequest(new CommandTargetSpec.Devices([.. doors.Skip(1)]), _open,
+                JsonDocument.Parse("{}").RootElement.Clone(), issuer, "isolated drill", null, null, null, null, TimeSpan.FromSeconds(60), null), Ct);
+            accepted.IsSuccess.ShouldBeTrue(accepted.IsSuccess ? null : accepted.Error.Code.Value);
+            var done = await Eventually.UntilAsync(() => service.GetGroup(accepted.Value.Id).Value is { CompletedAt: not null } g ? g : null,
+                TimeSpan.FromSeconds(120), "group completed", ct: Ct);
+            done.Counters.ShouldBe(new CommandGroupCounters(49, 49, 0, 0, 49, 0, 0, 0));
+        });
+    }
+
+    [Fact]
     public async Task CMD_I_002_Simulator_refusal_fails_with_a_package_message_key_resolvable_in_en_fr_ar()
     {
         await using var node = await StartAsync("i002");
@@ -137,7 +171,9 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
     public async Task CMD_I_005_Thousand_door_group_batched_all_verified_with_progress_records()
     {
         var batches = new BatchCounter();
-        await using var node = await StartAsync("i005", batches);
+        // STA gives verification the current state at success (CMD §9): a connector in an isolated host reports what a
+        // command did before its result arrives (IHO §5.2), so the property records precede command.succeeded.
+        await using var node = await StartAsync("i005", batches, new StateModule());
         await Diagnosed(node, async () =>
         {
             // The campus profile has 400 doors; a custom site gives the 1,000 doors of the test.
@@ -287,19 +323,26 @@ public sealed class CommandIntegrationTests(PostgresContainerFixture postgres)
         }
     }
 
-    internal static async Task<(ConnectionId Connection, List<DeviceId> Doors)> SimulatorAsync(ConnectionNode node, object settings, int expectedDoors = 1)
+    internal static async Task<(ConnectionId Connection, List<DeviceId> Doors)> SimulatorAsync(ConnectionNode node, object settings, int expectedDoors = 1,
+        string? hostMode = null)
     {
         using var http = node.Http();
-        var created = await http.PostAsJsonAsync("api/v1/connections", new
+        var body = new JsonObject
         {
-            name = "Simulator",
-            packageId = SimulatorPackage.Id,
-            serverType = "sim.server",
-            settings,
-            locationId = node.Root.Value,
-            autoImport = true,
-            startNow = true,
-        }, Ct);
+            ["name"] = "Simulator",
+            ["packageId"] = SimulatorPackage.Id,
+            ["serverType"] = "sim.server",
+            ["settings"] = JsonSerializer.SerializeToNode(settings),
+            ["locationId"] = node.Root.Value,
+            ["autoImport"] = true,
+            ["startNow"] = true,
+        };
+        if (hostMode is not null)
+        {
+            body["hostMode"] = hostMode;
+        }
+
+        var created = await http.PostAsJsonAsync("api/v1/connections", body, Ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created, await created.Content.ReadAsStringAsync(Ct));
         var id = ConnectionId.From(Guid.Parse(JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<string>()));
         await Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == ConnectionState.Connected, _wait, "connected", ct: Ct);

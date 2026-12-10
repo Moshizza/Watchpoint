@@ -116,7 +116,8 @@
     },
     "host": {
       "unavailable": "Connections cannot run in mode {hostMode} on this installation.",
-      "crash_loop": "The integration host keeps crashing; the connection is faulted until it is back."
+      "crash_loop": "The integration host keeps crashing; the connection is faulted until it is back.",
+      "disabled": "The integration host of this connection is disabled; the connection is faulted until the host is enabled again."
     },
     "inventory": {
       "invalid": "The inventory reported by the system is not valid.",
@@ -606,7 +607,9 @@
     "host": {
       "unavailable": "No integration host is available for this connection.",
       "start_failed": "The integration host could not start.",
-      "crash_loop": "The integration host keeps crashing; it is stopped for a while before one more try."
+      "crash_loop": "The integration host keeps crashing; it is stopped for a while before one more try.",
+      "not_found": "Integration host {host} was not found.",
+      "disabled": "Integration host {host} is disabled; enable it before restarting it."
     },
     "protocol": {
       "version_unsupported": "The integration host speaks no protocol version this node supports ({min} to {max})."
@@ -620,6 +623,10 @@
     },
     "secret": {
       "undeclared": "The connector asked for the secret field {field}, which its settings do not declare."
+    },
+    "inbound": {
+      "path_in_use": "Another connection already receives requests on this path.",
+      "refused": "The inbound endpoint was refused ({reason})."
     }
   },
   "alarms": {

@@ -355,7 +355,7 @@ API:
 |---|---|---|
 | `GET /api/v1/alarms?…filter…` | `alarms.view` + scope + priority range | Active alarms |
 | `GET /api/v1/alarms/counters?…filter…` | same | |
-| `GET /api/v1/alarms/{id}` | same | Alarm + timeline (HIS) + procedure definition snapshot |
+| `GET /api/v1/alarms/{id}` | same | Alarm + timeline (HIS) + procedure definition snapshot (see contract below) |
 | `POST /api/v1/alarms/{id}/acknowledge` / `comment` / `transfer` / `take` / `shelve` / `unshelve` / `close` / `procedure/{stepId}` | per action | |
 | `POST /api/v1/alarms/acknowledge` | `alarms.acknowledge` | `{ ids: [...] }` → per-id results |
 | `GET/POST/PATCH/DELETE /api/v1/alarm-rules…` | `config.alarms.view/edit` (M3 drafts) | rule CRUD with compile diagnostics |
@@ -395,6 +395,15 @@ re-applies transitions idempotently (alarm ids in records).
 - Steps fire once each; cancelled when the alarm closes.
 
 ## 12. Procedures (T2.11)
+
+**UI contract (as built by T2.14, UIO §9.1; T2.11 implements this shape).** `GET /api/v1/alarms/{id}` returns
+`{ alarm, timeline, procedure?, procedureAnswers? }`: `procedure` is the definition snapshot below in camelCase
+(`{ id, name, steps: [{ id, kind: "instruction"|"checklist"|…, label, mandatory, parameters, branches:
+[{ answer, gotoStepId }] }], version }`; checklist parameters `{ items: [label] }`; action parameters may name
+`command.device`, else the alarm's device); `procedureAnswers` maps step id → `{ value: string, falseAlarm?: bool }`.
+Answers are posted one by one: `POST /api/v1/alarms/{id}/procedure/{stepId} { value, falseAlarm? }` → `204`,
+recorded as timeline `alarm.procedureAnswered { step, answer, falseAlarm }`. Escalations appear in the timeline as
+`alarm.escalated { level }`, and the live item carries `escalationLevel`.
 
 ```csharp
 public sealed record Procedure(ProcedureId Id, LocalizedName Name, IReadOnlyList<ProcedureStep> Steps, long Version);

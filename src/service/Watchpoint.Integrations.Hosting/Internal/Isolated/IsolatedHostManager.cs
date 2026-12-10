@@ -29,8 +29,10 @@ internal sealed record HostLinkEndpoint(string Address)
 /// </summary>
 internal sealed class IsolatedHostManager(HostingOptions options, IHostLauncher launcher, HostLinkEndpoint endpoint, TimeProvider time, ILoggerFactory loggers,
     IEnumerable<IHostObserver>? observers = null)
-    : IIsolatedHosts, IAsyncDisposable
+    : IIsolatedHosts, IIsolatedHostDirectory, IAsyncDisposable
 {
+    private readonly Lock _disabledLock = new();
+    private readonly HashSet<Guid> _disabled = [];
     private readonly ConcurrentDictionary<string, IsolatedHost> _byKey = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, IsolatedHost> _byId = new(StringComparer.Ordinal);
     private readonly ILogger _logger = loggers.CreateLogger("Watchpoint.Integrations.Hosting");
@@ -38,6 +40,29 @@ internal sealed class IsolatedHostManager(HostingOptions options, IHostLauncher 
     private HostEnvironment? _environment;
 
     public IReadOnlyCollection<IsolatedHost> Hosts => [.. _byKey.Values];
+
+    IReadOnlyList<IsolatedHostSnapshot> IIsolatedHostDirectory.Hosts => [.. _byKey.Values.Select(h => h.Snapshot())];
+
+    public IsolatedHostSnapshot? Find(Guid hostId) => _byId.GetValueOrDefault(hostId.ToString("D"))?.Snapshot();
+
+    public bool Restart(Guid hostId) => _byId.GetValueOrDefault(hostId.ToString("D"))?.Restart() ?? false;
+
+    public void SetEnabled(Guid hostId, bool enabled)
+    {
+        lock (_disabledLock)
+        {
+            if (enabled)
+            {
+                _disabled.Remove(hostId);
+            }
+            else
+            {
+                _disabled.Add(hostId);
+            }
+        }
+
+        _byId.GetValueOrDefault(hostId.ToString("D"))?.SetEnabled(enabled);
+    }
 
     private HostEnvironment Environment => _environment ??= new HostEnvironment(options, launcher, endpoint, time, _logger, _observers);
 
@@ -56,6 +81,14 @@ internal sealed class IsolatedHostManager(HostingOptions options, IHostLauncher 
         _byKey.GetOrAdd(key, k =>
         {
             var host = new IsolatedHost(k, Environment);
+            lock (_disabledLock)
+            {
+                if (_disabled.Contains(host.HostId))
+                {
+                    host.StartDisabled();
+                }
+            }
+
             _byId[host.Id] = host;
             return host;
         });
@@ -86,6 +119,7 @@ internal sealed class IsolatedHostManager(HostingOptions options, IHostLauncher 
             return;
         }
 
+        host.Describe(hello.HostVersion, hello.Os, hello.Arch);
         var session = new NodeHostSession(host.Id, options, time, _logger);
         var running = session.RunAsync(protocol, reader, writer, ct);
         host.OnSessionOpened(session, hello.ProcessId);

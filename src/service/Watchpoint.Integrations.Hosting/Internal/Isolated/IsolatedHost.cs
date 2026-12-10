@@ -48,10 +48,28 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
     private ITimer? _liveness;
     private HostResourceLimits? _limits;
     private string _architecture = IsolationGroups.AnyArchitecture;
+    private bool _disabled;
+    private (string Version, string Os, string Arch)? _software;
+    private DateTimeOffset? _lastSeen;
 
     public string Key { get; } = key;
 
-    public string Id { get; } = Guid.CreateVersion7().ToString("D");
+    /// <summary>Gets the host id: stable for its group key on this machine (<see cref="HostIds.Isolated"/>).</summary>
+    public Guid HostId { get; } = HostIds.Isolated(System.Environment.MachineName, key);
+
+    public string Id => HostId.ToString("D");
+
+    /// <summary>Gets whether the host may run (an administrator can disable it, IHO §7).</summary>
+    public bool Enabled
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return !_disabled;
+            }
+        }
+    }
 
     public HostState State
     {
@@ -128,6 +146,11 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
             if (_state == HostState.Faulted)
             {
                 throw CrashLoop();
+            }
+
+            if (_disabled)
+            {
+                throw Disabled();
             }
 
             ready = Waiters();
@@ -229,6 +252,7 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
         }
 
         session.Detached = s => OnDetached(s, generation);
+        session.StatusReceived = OnStatus;
         _ = WatchSessionAsync(session, generation);
         ready?.TrySetResult(session);
         foreach (var instance in restarted)
@@ -299,14 +323,19 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
         }
     }
 
-    /// <summary>Restarts the host by hand (also from a crash loop): failures are forgotten.</summary>
-    public void Restart()
+    /// <summary>Restarts the host by hand (also from a crash loop): failures are forgotten. Returns whether it is enabled.</summary>
+    public bool Restart()
     {
         lock (_lock)
         {
+            if (_disabled)
+            {
+                return false;
+            }
+
             if (_nodeStopping)
             {
-                return;
+                return true;
             }
 
             _failures.Clear();
@@ -326,6 +355,114 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
                     _startAfterStop = true;
                     break;
             }
+        }
+
+        Record("restartRequested", "by an administrator", locked: false);
+        return true;
+    }
+
+    /// <summary>
+    /// Enables or disables the host (IHO §7). Disabled, it is stopped and not started again, and its instances' connections are
+    /// faulted (<c>irt.host.disabled</c>); enabled again, it starts for the instances it has and they initialize again in it.
+    /// </summary>
+    public void SetEnabled(bool enabled)
+    {
+        IHostProcess? stop = null;
+        RemoteConnector[] faulted = [];
+        lock (_lock)
+        {
+            if (_disabled == !enabled)
+            {
+                return;
+            }
+
+            _disabled = !enabled;
+            if (!enabled)
+            {
+                CancelTimer();
+                _ready?.TrySetException(Disabled());
+                _ready = null;
+                _startAfterStop = false;
+                faulted = [.. _instances];
+                if (_process is { } process && _state is HostState.Ready or HostState.Starting)
+                {
+                    _state = HostState.Stopping;
+                    stop = process;
+                }
+                else if (_state is HostState.Backoff or HostState.Faulted)
+                {
+                    _state = HostState.Stopped;
+                }
+
+                Record("disabled", "by an administrator");
+            }
+            else
+            {
+                _failures.Clear();
+                _restartIndex = 0;
+                _retryAfterCooldown = false;
+                Record("enabled", "by an administrator");
+                if (_instances.Count > 0 && !_nodeStopping)
+                {
+                    if (_state == HostState.Stopped)
+                    {
+                        Start();
+                    }
+                    else if (_state == HostState.Stopping)
+                    {
+                        _startAfterStop = true;
+                    }
+                }
+            }
+        }
+
+        foreach (var instance in faulted)
+        {
+            instance.OnHostFaulted(HostingErrors.ConnectionHostDisabled);
+        }
+
+        if (stop is not null)
+        {
+            _ = StopProcessAsync(stop, "disabled", Options.ShutdownGrace, CancellationToken.None);
+        }
+    }
+
+    /// <summary>Marks a host created stopped as disabled (it was disabled before this node started; nothing to record).</summary>
+    public void StartDisabled()
+    {
+        lock (_lock)
+        {
+            _disabled = true;
+        }
+    }
+
+    /// <summary>Remembers what the host reported in its Hello (shown by the registry).</summary>
+    public void Describe(string version, string os, string arch)
+    {
+        lock (_lock)
+        {
+            _software = (version, os, arch);
+        }
+    }
+
+    /// <summary>The host at this moment.</summary>
+    public IsolatedHostSnapshot Snapshot()
+    {
+        lock (_lock)
+        {
+            var status = _session?.LastStatus is { } last
+                ? new IsolatedHostStatus(last.CpuPercent, last.WorkingSetBytes, last.ManagedBytes, (int)last.Threads, (long)last.BufferedObservations)
+                : null;
+            return new IsolatedHostSnapshot(HostId, Key, _state, !_disabled, [.. _instances.Select(i => i.Spec.ConnectionId).Distinct()], Limits, Limiter)
+            {
+                ProcessId = _state == HostState.Ready ? ProcessId : null,
+                Version = _software?.Version,
+                Os = _software?.Os,
+                Arch = _software?.Arch,
+                Restarts = Restarts,
+                Status = _state == HostState.Ready ? status : null,
+                LastSeen = _lastSeen,
+            };
         }
     }
 
@@ -404,7 +541,7 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
                 _state = HostState.Stopped;
                 _process = null;
                 process.Dispose();
-                if (_startAfterStop && !_nodeStopping)
+                if (_startAfterStop && !_nodeStopping && !_disabled)
                 {
                     _startAfterStop = false;
                     Start();
@@ -591,6 +728,29 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
         }
     }
 
+    private void OnStatus()
+    {
+        lock (_lock)
+        {
+            _lastSeen = Time.GetUtcNow();
+        }
+
+        foreach (var observer in env.Observers)
+        {
+            try
+            {
+                observer.OnHostStatus(Id);
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                HostingLog.ObserverFailed(env.Logger, Id, ex);
+            }
+        }
+    }
+
+    private HostLinkException Disabled() =>
+        new(HostingErrors.HostDisabled, Model.FailureCategory.ConnectionDown, $"Host {Id} is disabled.");
+
     private HostLinkException CrashLoop() =>
         new(HostingErrors.HostCrashLoop, Model.FailureCategory.InternalError, $"Host {Id} is in a crash loop; it is faulted for {Options.CrashLoopCooldown}.");
 
@@ -615,7 +775,19 @@ internal sealed class IsolatedHost(string key, HostEnvironment env)
         _timer = null;
     }
 
-    private void Record(string kind, string detail) => Record(new HostTimelineEvent(Time.GetUtcNow(), kind, detail));
+    private void Record(string kind, string detail, bool locked = true)
+    {
+        if (locked)
+        {
+            Record(new HostTimelineEvent(Time.GetUtcNow(), kind, detail));
+            return;
+        }
+
+        lock (_lock)
+        {
+            Record(new HostTimelineEvent(Time.GetUtcNow(), kind, detail));
+        }
+    }
 
     private void Record(HostTimelineEvent timelineEvent)
     {

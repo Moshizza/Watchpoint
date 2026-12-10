@@ -27,6 +27,7 @@ public static class HostingServiceCollectionExtensions
         services.AddSingleton(sp => new IsolatedHostManager(options, sp.GetRequiredService<IHostLauncher>(), sp.GetRequiredService<HostLinkEndpoint>(),
             sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILoggerFactory>(), sp.GetServices<IHostObserver>()));
         services.AddSingleton<IIsolatedHosts>(sp => sp.GetRequiredService<IsolatedHostManager>());
+        services.AddSingleton<IIsolatedHostDirectory>(sp => sp.GetRequiredService<IsolatedHostManager>());
         services.AddSingleton<IHostedService>(sp => ActivatorUtilities.CreateInstance<HostLinkServer>(sp));
         return services;
     }

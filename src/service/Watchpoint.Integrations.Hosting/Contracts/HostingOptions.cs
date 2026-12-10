@@ -46,6 +46,9 @@ public sealed record HostingOptions
     /// <summary>Gets how long the node waits for a host whose link dropped to resume its session before it is restarted (2 min, IHO §5.4).</summary>
     public TimeSpan ResumeWindow { get; init; } = TimeSpan.FromMinutes(2);
 
+    /// <summary>Gets how long the node waits for a host's answer to an inbound HTTP call before it answers 504 (30 s, IHO §5.3).</summary>
+    public TimeSpan InboundTimeout { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Gets the consecutive request timeouts of one connector instance that make its host hung (3).</summary>
     public int HungAfterTimeouts { get; init; } = 3;
 
@@ -94,4 +97,34 @@ public static class HostingErrors
 
     /// <summary><c>iho.secret.undeclared</c>: a connector asked for a secret field its connection does not declare.</summary>
     public const string SecretUndeclared = "iho.secret.undeclared";
+
+    /// <summary>
+    /// The <see cref="Exception.Data"/> key under which an exception thrown for a connector fault in an isolated host carries the
+    /// type name of the connector's own exception (e.g. <c>InvalidOperationException</c>).
+    /// </summary>
+    public const string ConnectorExceptionTypeKey = "watchpoint.connectorExceptionType";
+
+    /// <summary>The type name to show for a connector exception: the connector's own type when it ran in an isolated host.</summary>
+    /// <param name="exception">The exception.</param>
+    /// <returns>The type name.</returns>
+    public static string ExceptionTypeOf(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+        return exception.Data[ConnectorExceptionTypeKey] as string ?? exception.GetType().Name;
+    }
+
+    /// <summary>The host is disabled by an administrator.</summary>
+    public const string HostDisabled = "iho.host.disabled";
+
+    /// <summary>No host has this id.</summary>
+    public const string HostNotFound = "iho.host.not_found";
+
+    /// <summary>The reason of the connections of a disabled host.</summary>
+    public const string ConnectionHostDisabled = "irt.host.disabled";
+
+    /// <summary>An inbound HTTP path the instance already registered.</summary>
+    public const string InboundPathInUse = "iho.inbound.path_in_use";
+
+    /// <summary>An inbound HTTP route the node cannot serve (bad auth, undeclared secret field, connection stopping).</summary>
+    public const string InboundRefused = "iho.inbound.refused";
 }

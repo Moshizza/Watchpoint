@@ -49,6 +49,7 @@ export interface OperationPlatform {
   bringToFront?(): void;                                                    // desktop only
   showOsNotification?(title: string, body: string, route?: string): void;
   playSound(soundId: string, loop: boolean): SoundHandle;                  // default Web Audio implementation
+  windowChannel?(name: string): WindowChannel;  // BroadcastChannel-like; desktop: IPC; omitted → BroadcastChannel (§9)
   storage: { get(key: string): string | null; set(key: string, v: string): void }; // per-user UI preferences
 }
 ```
@@ -188,6 +189,59 @@ Opened in the context panel or as a dialog/window (pop-up rules §9).
 | Pop-up | When a new alarm with priority band ≥ user setting (default High) arrives: desktop → `platform.bringToFront()` + details opened; background tab/web → OS/browser notification (`platform.showOsNotification`) |
 | Browser autoplay | Web: sounds enabled after the first user interaction; banner "Click to enable alarm sounds" until then |
 | Multiple windows | Only one window per client instance plays sounds (leader election through `BroadcastChannel` on web, IPC on desktop) |
+
+### 9.1 As built (T2.14)
+
+Code in `packages/operation/src/alarms/`; registered as `alarmsExtension` (`OperationExtension`, exported by the
+package): the hosting app adds it to `OperationApp`'s extensions.
+
+- **One subscription.** `alarmsExtension.provider` (new optional `OperationExtension.provider`, mounted by the shell
+  inside the session guard) holds the unfiltered `alarms` subscription shared by the bottom panel, the device page
+  *Alarms* tab, sounds and pop-ups, plus the open alarm id, the site time zone (`GET /site`) and the shared `Toaster`.
+  The console opens its own filtered subscription only while console filters are set (`AlarmFilter` JSON:
+  `minPriority`, `maxPriority`, `states`, `locationsSubtree`, `categories`, `mine`, `unassigned`). Deltas are batched
+  per animation frame; `removed` or `closed` items leave the list.
+- **Console.** Counters (active, unacknowledged, mine, per band) toggle quick filters; filter presets are stored per
+  user (`alarms.presets` preference). Rows are virtualised (`@tanstack/react-virtual`, `role="grid"`,
+  `aria-rowcount`); keys: ↑/↓/Home/End move, `Enter` opens, `A` acknowledges the next most urgent unacknowledged
+  alarm. Times use the site time zone with a marker when it differs from the user's. The site column appears only with
+  more than one site (federation). The title is the server's `titleKey`/`titleArgs` (rule alarms: `alarms.title`
+  with `{ name }`), looked up in the `types` bundle first, then `app`; the rule key otherwise.
+- **Acknowledge.** Single → `POST /alarms/{id}/acknowledge`; selection → `POST /alarms/acknowledge { ids }` (one
+  result per id). `alarms.already_acknowledged` → toast "Already acknowledged by {name}" (the alarm is re-read for
+  `acknowledgedBy`, then `GET /users/{id}`).
+- **Details.** Summary (band, state, title, source with live state, location path, raised/acknowledged/resolved from
+  the timeline, owner, count, last occurrence, escalation level); live item overrides the fetched one and a change
+  re-reads `GET /alarms/{id}` (timeline). Toolbar: acknowledge, take (hidden when already the owner), transfer (user or
+  group: `GET /users`, `GET /user-groups`), shelve (15 min…24 h + required reason → `durationSeconds`; the maximum
+  is server-enforced, `alarms.shelve.too_long`), unshelve, close (report; `alarms.close.report_required` reopens the
+  dialog with the report mandatory; unanswered mandatory reachable steps block the button). Comment ≤ 2,000
+  characters; the photo attachment is disabled until M5 files; plan/video actions are hidden until M6.
+- **Procedure runner.** Driven by the optional `procedure` and `procedureAnswers` of `GET /alarms/{id}` (ALM §8). Each
+  answer is posted at once (`POST /alarms/{id}/procedure/{stepId} { value, falseAlarm? }`) and shown optimistically
+  (reverted on error). Answer values: instruction/call `done`/`called`, checklist the ticked indexes (`0,1`),
+  question/choice the choice value, text/number as typed, photo the file name (upload: M5), action the accepted
+  command id (`POST /commands`, offered only if `GET /devices/{id}/commands` lists it), wait `waited` after the timer.
+  Branches jump to `gotoStepId` when the answer matches; skipped steps are not mandatory. Progress = answered /
+  reachable steps.
+- **Timeline.** Entries by `kind` (`alarm.raised`, `occurred`, `resolved`, `acknowledged`, `commented`,
+  `transferred`, `shelved`, `unshelved`, `procedureAnswered`, `closed`, `escalated { level }`, `actionExecuted`,
+  `notified`), oldest first, with the actor's name; personal-data fields of the raised payload are masked without
+  `operate.personalData.view`.
+- **Sounds.** Only alarms arriving after the first snapshot sound or pop up. One sound per batch, for the most urgent
+  new band (`platform.playSound(band, false)`; none for info). The critical loop (`playSound("critical", true)`) runs
+  while any critical alarm is unacknowledged (also those already in the snapshot) and restarts on each new critical.
+  "Mute 5 min" (permission `alarms.mute`) stores the end time as the per-user preference `alarms.mutedUntil`, so every
+  window shows the muted indicator, permission or not.
+- **Pop-ups.** Threshold = preference `alarms.popupBand` (default `high`); one pop-up per batch, for the most urgent
+  new alarm. Desktop: `bringToFront()` + details opened. Web: a hidden tab gets `showOsNotification("{band} alarm:
+  {title}", state, "/alarms/{id}")`; a visible tab opens the details.
+- **Autoplay.** On web, nothing plays until the first `pointerdown`/`keydown`; the banner button also unlocks.
+- **Sound leader.** Windows elect over `platform.windowChannel("watchpoint.alarm-sound")` (default
+  `BroadcastChannel`): `hello`/`alive` messages carry the window's start time, the oldest leads, heartbeats every 2 s,
+  a window silent for 3 heartbeats is dropped, `bye` on close. Only the leader plays sounds and pops up.
+- **Routes.** `/alarms` (the console alone: target of the desktop *Open in a new window* button,
+  `openInNewWindow("/alarms")`) and `/alarms/:id` (one alarm's details: OS notification target).
 
 ## 10. Commands in the UI (part 2, T2.15)
 

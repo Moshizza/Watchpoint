@@ -375,6 +375,14 @@
           "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
+      "watchpoint.testing": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.Extensions.Logging.Abstractions": "[10.0.14, )",
+          "Microsoft.Extensions.TimeProvider.Testing": "[10.11.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )"
+        }
+      },
       "Google.Protobuf": {
         "type": "CentralTransitive",
         "requested": "[3.36.2, )",

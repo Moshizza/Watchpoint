@@ -406,6 +406,24 @@ public sealed class HostLinkTests
     }
 
     [Fact]
+    public async Task IHO_U_027_A_connector_exception_in_the_host_is_named_with_its_own_type()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var hosted = new ProbeConnector { OnStart = () => throw new InvalidOperationException("device refused the session") };
+        await using var harness = await HostHarness.StartAsync(_ => hosted);
+        await using var connector = harness.Connector();
+        using var node = HostHarness.Context();
+        (await connector.InitializeAsync(node, ct)).IsSuccess.ShouldBeTrue();
+
+        var fault = await Should.ThrowAsync<HostLinkException>(async () => await connector.StartAsync(ct));
+
+        // The connection's fault reason names the connector's exception, as for an in-process connector (IRT-I-012).
+        fault.Code.ShouldBe("iho.connector.fault");
+        HostingErrors.ExceptionTypeOf(fault).ShouldBe(nameof(InvalidOperationException));
+        HostingErrors.ExceptionTypeOf(new TimeoutException()).ShouldBe(nameof(TimeoutException));
+    }
+
+    [Fact]
     public async Task IHO_U_027_Reported_features_match_the_connector_interfaces()
     {
         var ct = TestContext.Current.CancellationToken;

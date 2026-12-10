@@ -1,12 +1,14 @@
 using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts.Live;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Integrations.Internal;
 using Watchpoint.Integrations.Internal.Connections;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Packages;
 using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Documents.Library;
 using Watchpoint.Pipeline.Contracts;
@@ -63,7 +65,7 @@ public static class IntegrationsServiceCollectionExtensions
 
         services.AddSingleton(options);
         services.AddSingleton<InboundRouter>();
-        services.AddSingleton<UdpDispatcher>();
+        services.AddSingleton(sp => new UdpDispatcher(sp.GetRequiredService<ILoggerFactory>().CreateLogger<UdpDispatcher>()));
         services.AddSingleton(sp => new ConnectorMeter(sp.GetService<System.Diagnostics.Metrics.IMeterFactory>()));
         services.TryAddSingleton<IConnectionRepository, EfConnectionRepository>();
         services.TryAddSingleton<IConnectionStoreRepository, EfConnectionStoreRepository>();
@@ -95,6 +97,27 @@ public static class IntegrationsServiceCollectionExtensions
         // Resolved on first use: the manager depends on the catalogue and the ingest, which depend on these.
         services.Replace(ServiceDescriptor.Singleton<IPackageConnections, LazyPackageConnections>());
         services.AddSingleton<IIngestFloodingListener, LazyFloodingListener>();
+        return services;
+    }
+
+    /// <summary>
+    /// Adds the host registry (IHO §7): <see cref="IHostRegistry"/>, its storage (<c>wp_integrations.hosts</c>, <c>host_events</c>), the
+    /// <c>hosts</c> live topic, and its observer of the isolated hosts (<see cref="Hosting.Contracts.IIsolatedHostDirectory"/>, when
+    /// isolated hosts are registered). Start it with <see cref="IHostRegistryStartup"/> before the connections.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <returns><paramref name="services"/>.</returns>
+    public static IServiceCollection AddWatchpointHostRegistry(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddSingleton<HostRegistryFeed>();
+        services.AddSingleton<Hosting.Contracts.IHostObserver>(sp => sp.GetRequiredService<HostRegistryFeed>());
+        services.TryAddSingleton<IHostRepository, EfHostRepository>();
+        services.AddSingleton(sp => new HostRegistry(sp.GetRequiredService<HostRegistryFeed>(), sp.GetRequiredService<IHostRepository>(),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILogger<HostRegistry>>(), sp.GetService<Hosting.Contracts.IIsolatedHostDirectory>()));
+        services.AddSingleton<IHostRegistry>(sp => sp.GetRequiredService<HostRegistry>());
+        services.AddSingleton<IHostRegistryStartup>(sp => sp.GetRequiredService<HostRegistry>());
+        services.AddLiveTopic<Live.HostsTopic>();
         return services;
     }
 }
