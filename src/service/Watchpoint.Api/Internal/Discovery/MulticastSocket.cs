@@ -26,26 +26,26 @@ internal sealed class UdpMulticastSocket : IMulticastSocket
     /// <summary>The mDNS port.</summary>
     public const int Port = 5353;
 
-    private static readonly IPAddress Group = IPAddress.Parse("224.0.0.251");
-    private static readonly IPEndPoint GroupEndPoint = new(Group, Port);
-    private readonly Socket socket;
+    private static readonly IPAddress _group = IPAddress.Parse("224.0.0.251");
+    private static readonly IPEndPoint _groupEndPoint = new(_group, Port);
+    private readonly Socket _socket;
 
     public UdpMulticastSocket()
     {
-        socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
+        _socket = new Socket(AddressFamily.InterNetwork, SocketType.Dgram, ProtocolType.Udp);
         try
         {
             // Other responders (Bonjour, Avahi) share the port.
-            socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
-            socket.Bind(new IPEndPoint(IPAddress.Any, Port));
-            socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, 255);
-            socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastLoopback, true);
+            _socket.SetSocketOption(SocketOptionLevel.Socket, SocketOptionName.ReuseAddress, true);
+            _socket.Bind(new IPEndPoint(IPAddress.Any, Port));
+            _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastTimeToLive, 255);
+            _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.MulticastLoopback, true);
             var joined = 0;
             foreach (var address in InterfaceAddresses())
             {
                 try
                 {
-                    socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership, new MulticastOption(Group, address));
+                    _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership, new MulticastOption(_group, address));
                     joined++;
                 }
                 catch (SocketException)
@@ -56,12 +56,12 @@ internal sealed class UdpMulticastSocket : IMulticastSocket
 
             if (joined == 0)
             {
-                socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership, new MulticastOption(Group, IPAddress.Any));
+                _socket.SetSocketOption(SocketOptionLevel.IP, SocketOptionName.AddMembership, new MulticastOption(_group, IPAddress.Any));
             }
         }
         catch
         {
-            socket.Dispose();
+            _socket.Dispose();
             throw;
         }
     }
@@ -78,16 +78,16 @@ internal sealed class UdpMulticastSocket : IMulticastSocket
             .Distinct()];
 
     public async ValueTask SendAsync(byte[] datagram, IPEndPoint? unicastTo, CancellationToken ct) =>
-        await socket.SendToAsync(datagram, SocketFlags.None, unicastTo ?? GroupEndPoint, ct).ConfigureAwait(false);
+        await _socket.SendToAsync(datagram, SocketFlags.None, unicastTo ?? _groupEndPoint, ct).ConfigureAwait(false);
 
     public async ValueTask<(byte[] Datagram, IPEndPoint From)> ReceiveAsync(CancellationToken ct)
     {
         var buffer = new byte[9000];
-        var result = await socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), ct).ConfigureAwait(false);
+        var result = await _socket.ReceiveFromAsync(buffer, SocketFlags.None, new IPEndPoint(IPAddress.Any, 0), ct).ConfigureAwait(false);
         return (buffer[..result.ReceivedBytes], (IPEndPoint)result.RemoteEndPoint);
     }
 
-    public void Dispose() => socket.Dispose();
+    public void Dispose() => _socket.Dispose();
 
     private static IEnumerable<IPAddress> InterfaceAddresses() =>
         UnicastAddresses().Where(a => a.AddressFamily == AddressFamily.InterNetwork);

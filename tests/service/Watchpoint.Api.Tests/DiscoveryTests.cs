@@ -18,7 +18,7 @@ namespace Watchpoint.Api.Tests;
 /// <summary>Node advertiser of site discovery (spec DSK §10).</summary>
 public sealed class DiscoveryTests
 {
-    private static readonly IPAddress Lan = IPAddress.Parse("192.168.1.20");
+    private static readonly IPAddress _lan = IPAddress.Parse("192.168.1.20");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -30,7 +30,7 @@ public sealed class DiscoveryTests
         var time = new FakeTimeProvider();
         using var advertiser = new DnsSdAdvertiser(
             () => socket,
-            () => [Lan],
+            () => [_lan],
             new FakeServer("https://+:8443", "http://localhost:5080"),
             lifetime,
             new SystemInfo(Guid.NewGuid(), "wp1", "production", "1.0.0", [], []),
@@ -51,7 +51,7 @@ public sealed class DiscoveryTests
         service.Port.ShouldBe((ushort)8443);
         var txt = first.Answers.OfType<TXTRecord>().Single().Strings;
         txt.ShouldBe(["site=North campus", "node=wp1", "v=1"]);
-        first.Answers.OfType<ARecord>().Single().Address.ShouldBe(Lan);
+        first.Answers.OfType<ARecord>().Single().Address.ShouldBe(_lan);
         first.Answers.OfType<ARecord>().Single().Name.ShouldBe(service.Target);
 
         // The second announcement one second later (RFC 6762 §8.3).
@@ -59,7 +59,7 @@ public sealed class DiscoveryTests
         Message(await socket.NextSentAsync(Ct)).Answers.OfType<PTRRecord>().Count().ShouldBe(1);
 
         // A browser's PTR query is answered on the group, with SRV, TXT and A as additional records.
-        socket.Receive(Query("_watchpoint._tcp.local", DnsType.PTR), new IPEndPoint(Lan, 5353));
+        socket.Receive(Query("_watchpoint._tcp.local", DnsType.PTR), new IPEndPoint(_lan, 5353));
         var answer = Message(await socket.NextSentAsync(Ct));
         socket.LastTarget.ShouldBeNull();
         answer.Answers.OfType<PTRRecord>().Single().DomainName.ShouldBe(new DomainName("wp1._watchpoint._tcp.local"));
@@ -78,9 +78,9 @@ public sealed class DiscoveryTests
         unicast.Answers.OfType<PTRRecord>().Single().DomainName.ShouldBe(new DomainName("_watchpoint._tcp.local"));
 
         // Other services' queries and garbage are ignored.
-        socket.Receive(Query("_http._tcp.local", DnsType.PTR), new IPEndPoint(Lan, 5353));
-        socket.ReceiveRaw([1, 2, 3], new IPEndPoint(Lan, 5353));
-        socket.Receive(Query("wp1._watchpoint._tcp.local", DnsType.TXT), new IPEndPoint(Lan, 5353));
+        socket.Receive(Query("_http._tcp.local", DnsType.PTR), new IPEndPoint(_lan, 5353));
+        socket.ReceiveRaw([1, 2, 3], new IPEndPoint(_lan, 5353));
+        socket.Receive(Query("wp1._watchpoint._tcp.local", DnsType.TXT), new IPEndPoint(_lan, 5353));
         var txtOnly = Message(await socket.NextSentAsync(Ct));
         txtOnly.Answers.ShouldHaveSingleItem().ShouldBeOfType<TXTRecord>();
 
@@ -125,7 +125,7 @@ public sealed class DiscoveryTests
         using var lifetime = new FakeLifetime();
         using var advertiser = new DnsSdAdvertiser(
             () => throw new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.AddressAlreadyInUse),
-            () => [Lan],
+            () => [_lan],
             new FakeServer("https://+:8443"),
             lifetime,
             new SystemInfo(Guid.NewGuid(), "wp1", "production", "1.0.0", [], []),
@@ -136,6 +136,39 @@ public sealed class DiscoveryTests
         lifetime.Start();
         await (advertiser.ExecuteTask ?? Task.CompletedTask).WaitAsync(TimeSpan.FromSeconds(5), Ct);
         advertiser.ExecuteTask!.IsCompletedSuccessfully.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task DSK_U_028_A_receive_failure_stops_discovery_without_failing_the_node()
+    {
+        var socket = new FakeSocket();
+        var time = new FakeTimeProvider();
+        using var lifetime = new FakeLifetime();
+        using var advertiser = new DnsSdAdvertiser(
+            () => socket,
+            () => [_lan],
+            new FakeServer("https://+:8443"),
+            lifetime,
+            new SystemInfo(Guid.NewGuid(), "wp1", "production", "1.0.0", [], []),
+            null,
+            time,
+            NullLogger<DnsSdAdvertiser>.Instance);
+        await advertiser.StartAsync(Ct);
+        lifetime.Start();
+        await socket.NextSentAsync(Ct);
+        time.Advance(DnsSdAdvertiser.AnnounceInterval);
+        await socket.NextSentAsync(Ct); // Both announcements sent.
+
+        // Windows' ConnectionReset (ICMP port unreachable after a unicast answer) is ignored: queries are still answered.
+        socket.FailReceive(new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset));
+        socket.Receive(Query("_watchpoint._tcp.local", DnsType.PTR), new IPEndPoint(_lan, 5353));
+        Message(await socket.NextSentAsync(Ct)).Answers.OfType<PTRRecord>().Count().ShouldBe(1);
+
+        // Any other receive failure ends discovery; the background service completes without an exception.
+        socket.FailReceive(new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.NetworkDown));
+        await advertiser.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5), Ct);
+        advertiser.ExecuteTask.IsCompletedSuccessfully.ShouldBeTrue();
+        socket.Disposed.ShouldBeTrue();
     }
 
     private static Message Query(string name, DnsType type)
@@ -149,7 +182,7 @@ public sealed class DiscoveryTests
 
     private sealed class FakeSocket : IMulticastSocket
     {
-        private readonly Channel<(byte[], IPEndPoint)> _incoming = Channel.CreateUnbounded<(byte[], IPEndPoint)>();
+        private readonly Channel<Func<(byte[], IPEndPoint)>> _incoming = Channel.CreateUnbounded<Func<(byte[], IPEndPoint)>>();
         private readonly Channel<byte[]> _outgoing = Channel.CreateUnbounded<byte[]>();
 
         public List<byte[]> Sent { get; } = [];
@@ -160,7 +193,9 @@ public sealed class DiscoveryTests
 
         public void Receive(Message message, IPEndPoint from) => ReceiveRaw(message.ToByteArray(), from);
 
-        public void ReceiveRaw(byte[] datagram, IPEndPoint from) => _incoming.Writer.TryWrite((datagram, from));
+        public void ReceiveRaw(byte[] datagram, IPEndPoint from) => _incoming.Writer.TryWrite(() => (datagram, from));
+
+        public void FailReceive(Exception exception) => _incoming.Writer.TryWrite(() => throw exception);
 
         public async Task<byte[]> NextSentAsync(CancellationToken ct) =>
             await _outgoing.Reader.ReadAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), ct);
@@ -173,7 +208,7 @@ public sealed class DiscoveryTests
             return ValueTask.CompletedTask;
         }
 
-        public ValueTask<(byte[] Datagram, IPEndPoint From)> ReceiveAsync(CancellationToken ct) => _incoming.Reader.ReadAsync(ct);
+        public async ValueTask<(byte[] Datagram, IPEndPoint From)> ReceiveAsync(CancellationToken ct) => (await _incoming.Reader.ReadAsync(ct))();
 
         public void Dispose() => Disposed = true;
     }

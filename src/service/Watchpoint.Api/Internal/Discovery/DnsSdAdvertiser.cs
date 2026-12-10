@@ -115,7 +115,28 @@ internal sealed class DnsSdAdvertiser(
     {
         while (!ct.IsCancellationRequested)
         {
-            var (datagram, from) = await socket.ReceiveAsync(ct).ConfigureAwait(false);
+            byte[] datagram;
+            IPEndPoint from;
+            try
+            {
+                (datagram, from) = await socket.ReceiveAsync(ct).ConfigureAwait(false);
+            }
+            catch (System.Net.Sockets.SocketException ex) when (ex.SocketErrorCode == System.Net.Sockets.SocketError.ConnectionReset)
+            {
+                // Windows reports the ICMP "port unreachable" of an earlier unicast answer on the next receive.
+                continue;
+            }
+            catch (System.Net.Sockets.SocketException ex)
+            {
+                // Discovery is optional: it stops, the node does not (an unhandled exception would stop the host).
+                DiscoveryLog.ReceiveFailed(logger, ex);
+                return;
+            }
+            catch (ObjectDisposedException)
+            {
+                return;
+            }
+
             Message query;
             try
             {
@@ -191,4 +212,7 @@ internal static partial class DiscoveryLog
 
     [LoggerMessage(EventId = 2033, Level = LogLevel.Debug, Message = "Site discovery: a multicast DNS answer could not be sent")]
     public static partial void SendFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2034, Level = LogLevel.Warning, Message = "Site discovery stopped: the multicast DNS socket cannot receive")]
+    public static partial void ReceiveFailed(ILogger logger, Exception exception);
 }
