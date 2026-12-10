@@ -610,6 +610,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-132 | TemplateInstaller creates one rule per wanted template, never modifies or duplicates existing ones (T2.10b) |
 | ALM-U-133 | Priority bands persist and restore (T2.10b) |
 | ALM-U-134 | System event raises a system alarm in the rule partition, record in WP_SYS (T2.10b) |
+| ALM-U-135 | Stored rule read when jsonb moved the `type` discriminators after the other properties (T2.10c, found by ALM-I-002) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Crash during alarm actions → no duplicate actions |

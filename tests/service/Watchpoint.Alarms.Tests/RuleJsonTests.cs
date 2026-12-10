@@ -37,4 +37,27 @@ public sealed class RuleJsonTests
             back.Lifecycle.ShouldBe(rule.Lifecycle);
         }
     }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public void ALM_U_135_Stored_rule_is_read_when_jsonb_moved_the_type_discriminators_last()
+    {
+        var rule = Harness.Rule(new RuleTrigger.OnEvent(["a.b"], null, new EndMode.OnEvent(["c.d"])), scope: new RuleScope(Types: [Ids.Door]));
+        var node = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(rule, AlarmJson.Info<AlarmRule>()))!;
+        var trigger = node["trigger"]!.AsObject();
+        var end = trigger["end"]!.AsObject();
+        MoveTypeLast(end);
+        MoveTypeLast(trigger);
+
+        var back = JsonSerializer.Deserialize(node.ToJsonString(), AlarmJson.Info<AlarmRule>())!;
+
+        back.Trigger.ShouldBeOfType<RuleTrigger.OnEvent>().End.ShouldBeOfType<EndMode.OnEvent>();
+    }
+
+    private static void MoveTypeLast(System.Text.Json.Nodes.JsonObject obj)
+    {
+        var type = obj["type"]!.DeepClone();
+        obj.Remove("type");
+        obj["type"] = type;
+    }
 }

@@ -25,9 +25,9 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
           {"at":"PT20S","device":"door-0001","event":"doorPosition.closedAgain"},
           {"at":"PT6S","device":"ana-0001","set":{"measurement.value":95.0}},
           {"at":"PT22S","device":"ana-0001","set":{"measurement.value":20.0}},
-          {"at":"PT7S","device":"door-0002-r1","event":"accessEvents.denied","payload":{"reason":"unauthorizedZone"}},
-          {"at":"PT8S","device":"door-0002-r1","event":"accessEvents.denied","payload":{"reason":"unauthorizedZone"}},
-          {"at":"PT9S","device":"door-0002-r1","event":"accessEvents.denied","payload":{"reason":"unauthorizedZone"}},
+          {"at":"PT7S","device":"door-0002-r1","event":"accessEvents.denied","payload":{"credentialRef":"c-1","holderRef":"h-1","holderName":"Test Holder","reason":"unauthorizedZone"}},
+          {"at":"PT8S","device":"door-0002-r1","event":"accessEvents.denied","payload":{"credentialRef":"c-1","holderRef":"h-1","holderName":"Test Holder","reason":"unauthorizedZone"}},
+          {"at":"PT9S","device":"door-0002-r1","event":"accessEvents.denied","payload":{"credentialRef":"c-1","holderRef":"h-1","holderName":"Test Holder","reason":"unauthorizedZone"}},
           {"at":"PT10S","device":"door-0003","set":{"doorPosition.position":"forced"}},
           {"at":"PT10S","device":"door-0003","event":"doorPosition.forced"},
           {"at":"PT24S","device":"door-0003","set":{"doorPosition.position":"closed"}}]}

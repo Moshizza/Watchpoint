@@ -27,7 +27,14 @@ internal sealed partial class AlarmJsonContext : JsonSerializerContext;
 /// <summary>JSON of the alarm records.</summary>
 internal static class AlarmJson
 {
-    public static JsonSerializerOptions Options { get; } = WatchpointJson.Create(JsonProfile.Log, AlarmJsonContext.Default);
+    /// <remarks>
+    /// Stored documents live in <c>jsonb</c> columns, which do not keep the order of the properties: the <c>type</c> discriminator of a
+    /// polymorphic trigger or end mode is then no longer first, so reading must accept it anywhere.
+    /// </remarks>
+    public static JsonSerializerOptions Options { get; } = new(WatchpointJson.Create(JsonProfile.Log, AlarmJsonContext.Default))
+    {
+        AllowOutOfOrderMetadataProperties = true,
+    };
 
     public static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));
 }

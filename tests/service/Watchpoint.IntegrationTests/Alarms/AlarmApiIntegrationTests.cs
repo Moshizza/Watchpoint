@@ -43,7 +43,7 @@ public sealed class AlarmApiIntegrationTests(AlarmNodeFixture node) : IClassFixt
         raised.State.ShouldBe("active");
 
         using var ack = await admin.PostAsync($"api/v1/alarms/{raised.Id}/acknowledge", null, Ct);
-        ack.StatusCode.ShouldBe(HttpStatusCode.OK);
+        ack.StatusCode.ShouldBe(HttpStatusCode.NoContent);
 
         // closedAgain ends the condition: acknowledged + resolved → closed automatically, so it leaves the active list.
         await ApiNodeFixture.PollAsync(async () => (await ListAsync(admin)).All(a => a.Id != raised.Id), _wait, "the alarm auto-closes", Ct);
@@ -64,9 +64,9 @@ public sealed class AlarmApiIntegrationTests(AlarmNodeFixture node) : IClassFixt
             first.PostAsync($"api/v1/alarms/{raised.Id}/acknowledge", null, Ct),
             second.PostAsync($"api/v1/alarms/{raised.Id}/acknowledge", null, Ct));
 
-        // Acknowledge is idempotent for the second caller or rejected as a conflict, never a server error, and the alarm is acknowledged once.
-        results.ShouldAllBe(r => (int)r.StatusCode < 500);
-        results.ShouldContain(r => r.StatusCode == HttpStatusCode.OK);
+        // One acknowledge wins (204); the other is refused as a conflict (409) or is an idempotent repeat (204); never a server error.
+        results.ShouldAllBe(r => r.StatusCode == HttpStatusCode.NoContent || r.StatusCode == HttpStatusCode.Conflict);
+        results.ShouldContain(r => r.StatusCode == HttpStatusCode.NoContent);
         var after = (await ListAsync(first)).FirstOrDefault(a => a.Id == raised.Id);
         (after is null || after.AcknowledgedAt is not null).ShouldBeTrue();
     }
