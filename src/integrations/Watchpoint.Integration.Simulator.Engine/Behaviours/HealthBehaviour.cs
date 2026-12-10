@@ -16,6 +16,16 @@ public static class HealthBehaviour
             return;
         }
 
+        // A device with faults reports them once at its first tick, then with every connectivity change.
+        if (!state.InitialHealthReported)
+        {
+            state.InitialHealthReported = true;
+            if (state.Faults.Count > 0)
+            {
+                site.EmitHealth(state.Device.NativeId, false, "connected", [.. state.Faults], null, now);
+            }
+        }
+
         if (state.IsOnline)
         {
             double offlinePerHour = rates.DeviceOfflinePerHour * rateMultiplier;
@@ -26,7 +36,7 @@ public static class HealthBehaviour
                 int minutes = state.Random.Next(1, 11);
                 state.OfflineTimer = TimeSpan.FromMinutes(minutes);
 
-                site.EmitHealth(state.Device.NativeId, false, "disconnected", null, "connectionLost", now);
+                site.EmitHealth(state.Device.NativeId, false, "disconnected", state.Faults.Count > 0 ? [.. state.Faults] : null, "connectionLost", now);
             }
         }
         else
@@ -38,7 +48,7 @@ public static class HealthBehaviour
                 {
                     state.OfflineTimer = null;
                     state.IsOnline = true;
-                    site.EmitHealth(state.Device.NativeId, false, "connected", null, "restored", now);
+                    site.EmitHealth(state.Device.NativeId, false, "connected", state.Faults.Count > 0 ? [.. state.Faults] : null, "restored", now);
                 }
             }
         }

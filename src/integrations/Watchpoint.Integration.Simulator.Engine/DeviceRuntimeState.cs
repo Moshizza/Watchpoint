@@ -9,6 +9,12 @@ public sealed class DeviceRuntimeState
     public Dictionary<string, object?> Properties { get; } = new(StringComparer.Ordinal);
     public bool IsOnline { get; set; } = true;
 
+    /// <summary>Health fault codes of the device (MOD <c>health.faults</c>), reported with its health, never as properties.</summary>
+    public List<string> Faults { get; } = [];
+
+    /// <summary>Whether the initial health (with <see cref="Faults"/>) has been emitted.</summary>
+    public bool InitialHealthReported { get; set; }
+
     public TimeSpan? DoorCloseTimer { get; set; }
     public TimeSpan? HeldOpenTimer { get; set; }
     public bool IsInPassage { get; set; }
@@ -46,10 +52,11 @@ public sealed class DeviceRuntimeState
                 Properties["doorMode.mode"] = "normal";
                 break;
             case "ac.reader":
-                // Device health is reported through HealthBehaviour/ReportDeviceHealth (IRT §8), not a property.
+                // Battery low on 2 % of readers (C-SIM §6): a health fault reported through HealthBehaviour /
+                // ReportDeviceHealth (IRT §8), not a property — no reader type declares a battery property.
                 if (Random.NextDouble() < 0.02)
                 {
-                    Properties["battery.low"] = true;
+                    Faults.Add("batteryLow");
                 }
                 break;
             case "intrusion.area":

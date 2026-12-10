@@ -43,6 +43,30 @@ public sealed class EngineBehaviourTests
     }
 
     [Fact]
+    public void SIM_U_032_Reader_battery_low_is_a_health_fault_not_a_property()
+    {
+        var settings = new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 300, ReadersPerDoor: 1, Seed: 7);
+        var site = new SimulatedSite(settings);
+        var health = new List<SimHealthRecord>();
+        site.HealthEmitted += h => health.Add(h);
+
+        var time = TestTime.CreateProvider();
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        site.Tick(TimeSpan.FromMilliseconds(250), time.GetUtcNow());
+
+        // About 2 % of 300 readers report the health fault batteryLow at once; no reader has a battery property.
+        var batteryLow = health.Where(h => h.Faults?.Contains("batteryLow") == true).ToList();
+        batteryLow.Count.ShouldBeInRange(1, 20);
+        batteryLow.ShouldAllBe(h => !h.IsServer && h.NativeId.Contains("-r", StringComparison.Ordinal) && h.Connectivity == "connected");
+        site.GetSnapshot().Values.SelectMany(p => p.Keys).ShouldNotContain(k => k.StartsWith("battery.", StringComparison.Ordinal));
+
+        // The fault is reported once, not at every tick.
+        time.Advance(TimeSpan.FromMilliseconds(250));
+        site.Tick(TimeSpan.FromMilliseconds(250), time.GetUtcNow());
+        health.Count(h => h.Faults?.Contains("batteryLow") == true).ShouldBe(batteryLow.Count);
+    }
+
+    [Fact]
     public void SIM_U_008_Held_open_after_heldOpenAfter()
     {
         var settings = new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 1);

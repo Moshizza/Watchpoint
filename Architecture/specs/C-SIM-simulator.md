@@ -135,7 +135,7 @@ Random draws use `System.Random(seed ^ deviceIndex)` per device so runs are repr
 | Input | Toggles at the zone activation rate |
 | Output | Changes only by command |
 | Analog | Random walk around 21 °C (σ 0.2 per step), daily sine ±2 °C, occasional heat spike (+12 °C over 10 min, 0.1 %/h at normal) |
-| Health | Random offline periods (1–10 min) per device rate; battery low on 2 % of readers; root server always online in embedded mode |
+| Health | Random offline periods (1–10 min) per device rate; battery low on 2 % of readers (health fault `batteryLow`, reported with the reader's first health record and every connectivity change; no reader type has a battery property); root server always online in embedded mode |
 
 ### 6.4 Commands
 
@@ -286,6 +286,7 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-U-029 | U | Regenerate reports inventory change | `ReportInventoryChanged` with complete snapshot |
 | SIM-U-030 | U | Translations present for all keys in en/fr/ar | `wptypes validate` of the package folder with `--strict-i18n` |
 | SIM-U-031 | U | Embedded connector reports `sim-root` Online once connected (T1.25) | After start: server health `sim-root` Online (undoes the runtime's Unknown of the last stop) |
+| SIM-U-032 | U | Reader battery low is a health fault | 300 readers, seed 7 → 1–20 health records with fault `batteryLow` at the first tick, none repeated at the next; no `battery.*` property in the snapshot |
 | SIM-I-001 | I | Embedded connection end-to-end through IRT | Create connection (office, autoImport) → 52 devices imported (20 doors + 20 readers + 2 areas + 10 zones) + IO; states flowing in STA |
 | SIM-I-002 | I | Remote mode against `wpsim` | Connects, inventory, live changes |
 | SIM-I-003 | I | Remote disconnect and catch-up | `/control/drop`, inject 5 events while down, reconnect → exactly 5 events catch-up, no duplicates |
