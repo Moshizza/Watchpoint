@@ -68,6 +68,7 @@ export const channels = {
   offlineRetry: 'wp:offline.retry',
   offlineState: 'wp:offline.state',
   about: 'wp:about',
+  profilesDiscover: 'wp:profiles.discover',
 } as const;
 
 /** Events the main process sends to the node UI (main → preload; never invoked by the page). */

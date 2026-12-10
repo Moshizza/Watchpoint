@@ -30,6 +30,7 @@ export interface BridgeServices {
     offlineState(): unknown;
     retryNow(): Promise<void>;
     about(): unknown;
+    discover(): Promise<unknown>;
   };
 }
 
@@ -95,6 +96,7 @@ export function createBridgeRoutes(
     [channels.offlineState]: route('local', z.tuple([]), () => services.local.offlineState()),
     [channels.offlineRetry]: route('local', z.tuple([]), () => services.local.retryNow()),
     [channels.about]: route('local', z.tuple([]), () => services.local.about()),
+    [channels.profilesDiscover]: route('local', z.tuple([]), () => services.local.discover()),
   };
   return routes as unknown as Partial<Record<(typeof channels)[keyof typeof channels], Route>>;
 }

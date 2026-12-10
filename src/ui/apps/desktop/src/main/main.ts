@@ -15,6 +15,8 @@ import {
 } from 'electron';
 import log from 'electron-log/main';
 import type { NodeInfo, Probe } from './connect/Failover.ts';
+import { Bonjour } from 'bonjour-service';
+import { browseSites } from './discovery/MdnsBrowser.ts';
 import { registerBridge } from './ipc/Bridge.ts';
 import { createBridgeRoutes } from './ipc/routes.ts';
 import { logRotation, redact, rotate } from './log/redact.ts';
@@ -292,6 +294,7 @@ async function start(): Promise<void> {
           clientInstanceId: instanceId,
           tokensPersistent: vault.persistent,
         }),
+        discover: () => browseSites(() => new Bonjour(), { log: info }),
       },
     }),
     {

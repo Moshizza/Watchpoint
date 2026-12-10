@@ -67,6 +67,7 @@ function setup() {
       offlineState: () => ({}),
       retryNow: () => Promise.resolve(),
       about: () => ({}),
+      discover: () => Promise.resolve([]),
     },
   };
   // Window 1 shows the node UI of the profile; window 2 shows a shell page.

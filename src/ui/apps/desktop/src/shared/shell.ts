@@ -40,6 +40,18 @@ export interface AboutInfo {
   tokensPersistent: boolean;
 }
 
+/** A node found on the local network (spec DSK §10, DNS-SD `_watchpoint._tcp`). */
+export interface DiscoveredSite {
+  /** DNS-SD instance name. */
+  name: string;
+  /** TXT `site`, `node`, `v`. */
+  site: string | undefined;
+  node: string | undefined;
+  apiVersion: string | undefined;
+  /** What the "Add a site" form probes (`https://wp1.local:8443`). */
+  url: string;
+}
+
 export interface ShellPagesApi {
   profiles(): Promise<ProfileView[]>;
   probe(url: string): Promise<ProbeOutcome>;
@@ -51,4 +63,6 @@ export interface ShellPagesApi {
   offlineState(): Promise<OfflineView>;
   retryNow(): Promise<void>;
   about(): Promise<AboutInfo>;
+  /** Listens for nodes on the local network for 3 s (spec DSK §10). */
+  discover(): Promise<DiscoveredSite[]>;
 }

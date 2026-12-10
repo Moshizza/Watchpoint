@@ -41,6 +41,7 @@ if (window.location.protocol === 'app:') {
     offlineState: () => invoke(channels.offlineState),
     retryNow: () => invoke(channels.offlineRetry),
     about: () => invoke(channels.about),
+    discover: () => invoke(channels.profilesDiscover),
   };
   contextBridge.exposeInMainWorld('watchpointShell', api);
 } else {
