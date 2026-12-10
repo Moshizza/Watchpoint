@@ -133,9 +133,12 @@ class NodeProcess implements RunningNode {
     if (process.getuid?.() === 0) {
       args.push('--allow-elevated');
     }
+    // The node is a plain child process, not a service: a CI runner that is itself a systemd unit passes
+    // INVOCATION_ID (and maybe NOTIFY_SOCKET) down, and the host refuses Development under a service (HST §12).
+    const { INVOCATION_ID: _invocation, NOTIFY_SOCKET: _notify, ...env } = process.env;
     const child = spawn('dotnet', args, {
       stdio: ['ignore', 'pipe', 'pipe'],
-      env: { ...process.env, DOTNET_NOLOGO: '1' },
+      env: { ...env, DOTNET_NOLOGO: '1' },
     });
     this.child = child;
     this.log.write(`${startingMarker}\n`);
@@ -154,7 +157,8 @@ class NodeProcess implements RunningNode {
     const deadline = Date.now() + timeoutMs;
     while (Date.now() < deadline) {
       if (!this.child) {
-        throw new Error(`node exited during start-up (exit ${await this.exited}); log: ${this.logFile}`);
+        const code = await this.exited;
+        throw new Error(`node exited during start-up (exit ${code}); log: ${this.logFile}\n${await this.logTail(40)}`);
       }
       try {
         const response = await fetch(`${managementUrl}/health/ready`);
@@ -167,7 +171,13 @@ class NodeProcess implements RunningNode {
       }
       await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    throw new Error(`node not ready within ${timeoutMs / 1000} s; log: ${this.logFile}`);
+    throw new Error(`node not ready within ${timeoutMs / 1000} s; log: ${this.logFile}\n${await this.logTail(40)}`);
+  }
+
+  /** The last lines of the node log, for start-up errors (CI shows them without downloading the report). */
+  private async logTail(lines: number): Promise<string> {
+    const text = await readFile(this.logFile, 'utf8').catch(() => '');
+    return text.split('\n').slice(-lines).join('\n');
   }
 
   async stop(): Promise<number | null> {
