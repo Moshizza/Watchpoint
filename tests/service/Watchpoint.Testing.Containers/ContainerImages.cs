@@ -10,6 +10,30 @@ public static class ContainerImages
     public const string TimescaleDb =
         "timescale/timescaledb:2.31.0-pg17@sha256:b56a3f51991df1f79d0c1a0841cad5c5fa8058fdd6a3ee6886394a6d4c174538";
 
+    /// <summary>PostgreSQL 16 with TimescaleDB 2.31.0 (nightly storage matrix only).</summary>
+    public const string TimescaleDbPg16 =
+        "timescale/timescaledb:2.31.0-pg16@sha256:322ae364eca3321cf2a48f1ef31213b87843413b3cf8feeebf54e999a26bb731";
+
+    /// <summary>PostgreSQL 18 with TimescaleDB 2.31.0 (nightly storage matrix only).</summary>
+    public const string TimescaleDbPg18 =
+        "timescale/timescaledb:2.31.0-pg18@sha256:0fcff5761363809d1242f2261a3482197b5a5337407f8b97a976fb174206d579";
+
+    /// <summary>The environment variable choosing the PostgreSQL major version of the fixture: <c>16</c>, <c>17</c> or <c>18</c>.</summary>
+    public const string PostgresMajorVariable = "WATCHPOINT_TEST_POSTGRES_MAJOR";
+
+    /// <summary>
+    /// Gets the PostgreSQL image of the fixture: <see cref="TimescaleDb"/> (the bundled major) unless
+    /// <see cref="PostgresMajorVariable"/> names another supported major (spec TST §5.1).
+    /// </summary>
+    /// <exception cref="InvalidOperationException">The variable names an unsupported major version.</exception>
+    public static string Postgres => Environment.GetEnvironmentVariable(PostgresMajorVariable) switch
+    {
+        null or "" or "17" => TimescaleDb,
+        "16" => TimescaleDbPg16,
+        "18" => TimescaleDbPg18,
+        var other => throw new InvalidOperationException($"{PostgresMajorVariable}={other}: supported majors are 16, 17 and 18."),
+    };
+
     /// <summary>NATS server 2.15.2 (started with JetStream enabled).</summary>
     public const string Nats =
         "nats:2.15.2-alpine@sha256:afae2fdbe2e326c65e1246cb83b9d05d319188734f3bd577ac8072daae78a10f";

@@ -12,6 +12,7 @@ using Watchpoint.State.Internal;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
+using static Watchpoint.ContractTests.Ingest;
 
 namespace Watchpoint.ContractTests.Pipeline;
 
@@ -255,32 +256,6 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
             produced++;
             yield return observation;
         }
-    }
-
-    private static Observation Observe(DeviceId device, ConnectionId connection, PropertyPath path, WpValue value) => new()
-    {
-        Id = Guid.CreateVersion7(),
-        Kind = ObservationKind.Property,
-        Device = device,
-        Property = path,
-        Value = value,
-        Connection = connection,
-    };
-
-    private static async Task IngestAsync(ContractNode node, IReadOnlyList<Observation> observations)
-    {
-        foreach (var batch in observations.Chunk(IngestLimits.MaxBatchSize))
-        {
-            var result = await node.Get<IObservationIngest>().IngestAsync(batch, Ct);
-            result.Rejected.ShouldBeEmpty(string.Join(", ", result.Rejected.Take(3).Select(r => r.Error.Code.Value)));
-        }
-    }
-
-    private static async Task<long> WaitAppliedAsync(ContractNode node)
-    {
-        var last = await node.Get<IEventLogReader>().GetLastSequenceAsync(Ct);
-        await Eventually.UntilAsync(() => node.Get<IStateReader>().CurrentSequence >= last, TestTimeouts.Container, "STA applied every record", ct: Ct);
-        return last;
     }
 
     /// <summary>The highest sequence a persisted STA snapshot checkpoint covers (over all partitions).</summary>

@@ -66,7 +66,7 @@ public sealed class PostgresContainerFixture : IAsyncLifetime
                 return;
             }
 
-            var container = new PostgreSqlBuilder(ContainerImages.TimescaleDb)
+            var container = new PostgreSqlBuilder(ContainerImages.Postgres)
                 .WithDatabase("postgres")
                 .WithEnvironment("TIMESCALEDB_TELEMETRY", "off")
                 .WithCommand(
