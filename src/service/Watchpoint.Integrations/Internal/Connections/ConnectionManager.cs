@@ -5,6 +5,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Packages;
@@ -490,7 +491,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         catch (Exception ex)
         {
             IntegrationLog.ConnectorFaulted(_logger, id.Value, "test: " + ex.GetType().FullName + ": " + ex.Message);
-            return ConnectionTestResult.Failed(FailureCategory.InternalError, ConnectorMessage.Of("connectorError", ("exception", ex.GetType().Name)));
+            return ConnectionTestResult.Failed(FailureCategory.InternalError, ConnectorMessage.Of("connectorError", ("exception", HostingErrors.ExceptionTypeOf(ex))));
         }
         finally
         {
@@ -1035,12 +1036,10 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
     /// <summary>
     /// Where a connection of the package runs unless told otherwise (IHO §4): isolated when isolated hosts are available and the
-    /// package recommends or requires isolation; in-process otherwise (development-signed packages too, until T4.01c).
+    /// package recommends or requires isolation, or is signed with a development key (ADR-003); in-process otherwise.
     /// </summary>
-    // IHO §4: development-signed packages join them with T4.01c, once inbound endpoints and commands are proven end to end
-    // in isolated hosts (builtin packages are development-signed in development builds: every dev connection would move).
     private HostMode DefaultHostMode(PackageInfo package) =>
-        _host.Supports(HostMode.Isolated) && !string.Equals(package.Isolation, "inProcessAllowed", StringComparison.Ordinal)
+        _host.Supports(HostMode.Isolated) && (package.SignedByDevelopmentKey || !string.Equals(package.Isolation, "inProcessAllowed", StringComparison.Ordinal))
             ? HostMode.Isolated
             : HostMode.InProcess;
 

@@ -41,16 +41,20 @@ schemas/proto/descriptors/integration_host.pb  published descriptor set: compati
 Watchpoint.Kernel.Protobuf/                    values.proto messages + WpValueProto / ErrorProto conversions
 Watchpoint.Integrations.Loading/               shared by IRT and the host: PackageLoadContext, SharedAssemblies, ConnectorClass,
                                                ConnectorFeatures (+ IReportedFeatures), ConnectorContext and its local services
-                                               (scheduler, gate, HTTP, redaction), integration_host.proto messages + HostProtocol/ModelProto.cs
+                                               (scheduler, gate, HTTP, redaction), UdpDispatcher (T4.01c: shared by IRT and the host), integration_host.proto
+                                               messages + HostProtocol/ModelProto.cs
 Watchpoint.Integrations.Hosting/               (node side, a module referenced by the node)
 ├── Contracts/IIsolatedHosts.cs (IsolatedConnectorSpec, IsolationGrouping, IsolationGroups), HostingOptions.cs (+ HostingErrors),
-│             HostingServiceCollectionExtensions.cs
+│             IIsolatedHostDirectory.cs (T4.01c: IsolatedHostSnapshot, HostIds), HostingServiceCollectionExtensions.cs
 ├── Internal/
 │   ├── Isolated/IsolatedHostManager.cs (hosts per group key, accept/refuse sessions), HostLauncher.cs (ProcessHostLauncher)
 │   ├── Protocol/HostLinkServer.cs (Kestrel on the local socket/pipe), HostLinkService.cs (gRPC), NodeHostSession.cs,
 │   │            RemoteConnector.cs (node-side proxy of one connector instance)
-│   └── (T4.01b: ProcessSupervisor, ResourceLimiter; T4.01c: registry, storage, API; T4.02: Remote/)
+│   └── (T4.01b: ProcessSupervisor, ResourceLimiter; T4.02: Remote/)
 └── HostingLog.cs                              event ids 1950–1999
+Watchpoint.Integrations/                       (IRT) T4.01c host registry: Contracts/IHostRegistry.cs, HostEndpoints.cs,
+                                               Internal/Hosting/HostRegistry.cs, Internal/Storage/HostStorage.cs, Live/HostsTopic.cs
+                                               (IRT owns wp_integrations and references Api and Storage; Hosting references neither)
 Watchpoint.IntegrationHost/                    (the host program; console app; remote service/pairing modes: T4.02)
 ├── Program.cs                                 --isolated --host-id <id> --endpoint <socket|pipe> (token in WATCHPOINT_HOST_TOKEN)
 ├── HostSession.cs                             Hello, requests, cancellation, status, shutdown
@@ -105,13 +109,11 @@ Each proxy is one **instance** (`instance_id`, a new GUID): a connection's test 
 instance coexist in the same host.
 
 Default `HostMode` of a new connection (or of a test without a connection) when isolated hosts are present:
-`Isolated` for `isolatedRecommended` and `isolatedRequired` packages, `InProcess` for `inProcessAllowed` ones;
-without isolated hosts, `InProcess`. Target rule ([ADR-003](../decisions/ADR-003-connector-isolation.md)):
-development-signed `inProcessAllowed` packages default to `Isolated` too — with T4.01c, once inbound endpoints
-work in isolated hosts and commands are verified end to end through them (IHO-I-007). Tried in T4.01b: builtin
-packages are development-signed in development builds, so every development and end-to-end connection moved to
-isolated hosts and the end-to-end suite showed what T4.01c still has to bring (inbound webhooks, command
-verification at scale).
+`Isolated` for `isolatedRecommended` and `isolatedRequired` packages, and for development-signed packages
+([ADR-003](../decisions/ADR-003-connector-isolation.md); T4.01c, once inbound endpoints work in isolated hosts and
+commands are verified end to end through them, IHO-I-007); `InProcess` for other `inProcessAllowed` ones; without
+isolated hosts, `InProcess`. Builtin packages are development-signed in development builds, so development and
+end-to-end connections run in isolated hosts unless a test asks for `hostMode: inProcess`.
 `isolatedRequired` packages refuse `InProcess` (`irt.connection.isolation_required`, unchanged). IHO-U-026.
 
 ## 5. Protocol (`integration_host.proto`)
@@ -206,11 +208,8 @@ and reports the connection `Disconnected` (`hostRestarted`); commands may have b
 | Store | `ContextRequest store.get/set/delete` → node `IConnectionStore` (authoritative, replicated) |
 | Secrets | `ContextRequest secret_get(fieldId)` → node checks the field id is declared for that connection (else `iho.secret.undeclared`, event 1959; the connector gets `UnauthorizedAccessException`), returns the value **only over the link** (local socket/pipe for isolated hosts; mTLS for remote); the host copies it into the `ConnectorSecret` and clears the received bytes; never cached longer than the `Use*` call. The host masks every secret value read in its logs |
 | Health, metrics, logging | Streamed; node re-emits through the connection's context (its tags, category `Watchpoint.Connector.<packageId>`). Log text is masked in the host; events are capped at `log_events_per_second` (200) per instance and second; the next event shipped carries the count dropped (event 1958) |
-| Inbound HTTP (T4.01c) | Node hosts `https://<node>/integrations/<connectionId>/<path>`, authenticates as declared, forwards as `InboundCall`, waits ≤ 30 s for the reply |
+| Inbound HTTP (T4.01c) | The connector's `RegisterHttpAsync` in the host sends `ContextRequest inbound_register` (path, auth as JSON); the node registers the route with its own `InboundRouter` (`https://<node>/integrations/<connectionId>/<path>`) and replies with the address, or `iho.inbound.path_in_use` / `iho.inbound.refused`. The node authenticates as declared (secrets never leave the node), forwards each call as `InboundCall` (method, path, query, headers, body, remote address) and waits ≤ `InboundTimeout` (30 s) for `InboundReply` (status, body, content type): none in time → 504, link down → 502, no session → 503. Routes are dropped when the link is lost or the instance disposed; the re-initialized instance registers them again. `inbound_unregister` removes one |
 | Inbound TCP/UDP (T4.01c) | Isolated: listener runs in the host process (port declared by manifest). Remote: listener runs on the **remote machine** (that is the point of running near the devices) |
-
-Until T4.01c, `Inbound.Register*` throws `NotSupportedException` in an isolated host: a package that
-needs inbound endpoints runs `InProcess` (allowed unless `isolatedRequired`).
 | Scheduler, gate, HTTP, time | Local to the host |
 
 ### 5.4 Sessions and resume
@@ -303,30 +302,57 @@ machine before fixing the Windows transport (named pipe or Unix domain socket).
 ```csharp
 public sealed record HostInfo(HostId Id, HostKind Kind, LocalizedName Name, HostState State, string? Version, string? Os, string? Arch,
     string? Machine, DateTimeOffset? LastSeen, IReadOnlyList<ConnectionId> Connections, HostResourceStatus? Resources,
-    string? IsolationGroupKey /* isolated */, HostId? BackupHost /* remote */, bool Enabled);
+    string? IsolationGroupKey /* isolated */, HostId? BackupHost /* remote */, bool Enabled)
+{
+    public long RowVersion { get; init; }   // ETag of PATCH
+    public int Restarts { get; init; }      // since the node started
+}
 
-public interface IHostRegistry
+public sealed record HostResourceStatus(double CpuPercent, long WorkingSetBytes, long ManagedBytes, int Threads, long BufferedObservations,
+    int MemoryLimitMb, string Limiter);     // last Status of the host (§5.1) and its limits (§6.3)
+public sealed record HostTimelineEntry(DateTimeOffset At, string Kind, string Detail) { int? ExitCode; IReadOnlyList<string> StderrTail; }
+public sealed record HostUpdate(LocalizedName? Name, bool? Enabled);
+
+public interface IHostRegistry           // Watchpoint.Integrations.Contracts
 {
     IReadOnlyList<HostInfo> All { get; }
     Result<HostInfo> Get(HostId id);
     event Action<HostInfo>? Changed;
     Task<Result> RestartAsync(HostId id, UserId actor, CancellationToken ct);      // isolated: kill+start; remote: Shutdown(restart)
     Task<Result> SetEnabledAsync(HostId id, bool enabled, UserId actor, CancellationToken ct);
+    Task<Result<HostInfo>> UpdateAsync(HostId id, HostUpdate update, long? expectedVersion, UserId actor, CancellationToken ct);
+    Task<Result<IReadOnlyList<HostTimelineEntry>>> TimelineAsync(HostId id, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
 }
 ```
 
+- **Source**: the isolated hosts of the node come from `IIsolatedHostDirectory` (Hosting; snapshots, `Restart`,
+  `SetEnabled`); what they report (timeline events, status) reaches the registry through an `IHostObserver` feed (a
+  queue: observers must not block). The registry stores a host the first time it reports; its timeline events are
+  appended to `host_events` as they come and kept 30 days (purged daily). The registry is loaded by a startup task
+  (`IHostRegistryStartup`, phase Catalogue) before connections start.
+- **Ids**: an isolated host's id is stable: UUIDv5 of the machine name and the group key (§6.1), so its name, enabled
+  flag and timeline survive node restarts. Isolated hosts of other machines (other cluster nodes) are not listed.
+- **Disable**: a disabled isolated host is stopped and is not started again; its connections are `Faulted` with
+  reason `irt.host.disabled` until it is enabled; restart is refused (`iho.host.disabled`). The setting is stored and
+  applied at node start before any connection starts. Enabling starts it again when it has connections.
+- **Name**: defaults to the group key; renaming needs `If-Match` with the row version (`common.version.conflict`).
+- T4.02 adds remote hosts (pairing, certificate, `backupHost`); until then `backupHost` in PATCH is refused for
+  isolated hosts.
+
 | Method and path | Permission | Description |
 |---|---|---|
-| `GET /api/v1/hosts` / `{id}` | `config.integrations.view` | Hosts with state, resources, connections |
-| `POST /api/v1/hosts/{id}/restart` | `config.integrations.operate` | |
-| `PATCH /api/v1/hosts/{id}` | `config.integrations.edit` | name, enabled, backup host |
-| `DELETE /api/v1/hosts/{id}` | `config.integrations.edit` | Remote only; refused while connections assigned (`iho.host.in_use`); revokes certificate |
-| `POST /api/v1/hosts/pairing-codes` | `config.integrations.edit` | Remote pairing code (§8) |
-| `GET /api/v1/hosts/{id}/timeline` | `config.integrations.view` | Starts, crashes, link drops |
+| `GET /api/v1/hosts` / `{id}` | `config.integrations.view` | Hosts with state, resources, connections (`hostVersion` is the host program's version, `version` the row version) |
+| `POST /api/v1/hosts/{id}/restart` | `config.integrations.operate` | 202 with the host; desktop client (configuration endpoint) |
+| `PATCH /api/v1/hosts/{id}` | `config.integrations.edit` | name, enabled, backup host (T4.02); `If-Match`; desktop client |
+| `DELETE /api/v1/hosts/{id}` | `config.integrations.edit` | Remote only (T4.02); refused while connections assigned (`iho.host.in_use`); revokes certificate |
+| `POST /api/v1/hosts/pairing-codes` | `config.integrations.edit` | Remote pairing code (§8, T4.02) |
+| `GET /api/v1/hosts/{id}/timeline?from&to` | `config.integrations.view` | Starts, crashes, link drops, restarts and enable changes (default: the last 24 h) |
 
-Live topic `hosts` (state, resources). Data `wp_integrations.hosts` (id, kind, name jsonb,
-enabled, machine, os, arch, version, cert_thumbprint, cert_not_after, backup_host,
-isolation_group_key, last_seen, row_version) and `host_events` (host_id, at, kind, details jsonb).
+Live topic `hosts` (`config.integrations.view`; filter `{}` or `{ "ids": [...] }`): snapshot then one delta per change
+(id, state, enabled, connection count, CPU, working set, memory limit, restarts, last seen). Data `wp_integrations.hosts`
+(id, kind, name jsonb, enabled, machine, os, arch, version, cert_thumbprint, cert_not_after, backup_host,
+isolation_group_key, last_seen, row_version) and `host_events` (host_id, at, kind, details jsonb). Logs: IRT 1890–1892
+(the registry is in `Watchpoint.Integrations`).
 
 ## 8. Remote hosts: pairing (T4.02)
 
@@ -405,7 +431,8 @@ known, enabled and not revoked (revocation list = deleted hosts, checked per han
 `iho.host.start_failed`, `iho.pairing.code_invalid`, `iho.pairing.code_expired`,
 `iho.pairing.rate_limited`, `iho.package.transfer_failed`, `iho.package.signature_invalid`,
 `iho.protocol.version_unsupported`, `iho.session.refused`, `iho.link.timeout`, `iho.link.lost`,
-`iho.secret.undeclared`. Host replies (§5.2): `iho.request.cancelled`, `iho.connector.fault`,
+`iho.secret.undeclared`, `iho.host.disabled` (restart of a disabled host; its connections fault with `irt.host.disabled`).
+Inbound HTTP forwarding (§5.3): `iho.inbound.path_in_use`, `iho.inbound.refused`. Host replies (§5.2): `iho.request.cancelled`, `iho.connector.fault`,
 `iho.feature.not_implemented`, `iho.instance.exists`, `iho.instance.not_found`, `iho.instance.not_initialized`.
 Context requests a node cannot serve: `iho.context.unknown` (kind unknown to this node), `iho.context.failed` (store
 failure without a code of its own; store limits keep `irt.store.limit`).
@@ -512,7 +539,7 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-I-003 | I | Hung host (test connector blocks all threads) detected and restarted |
 | IHO-I-004 | I | Memory limit: test connector allocating beyond limit is killed (Windows Job Object / Linux cgroup or fallback) |
 | IHO-I-005 | I | Two packages with conflicting dependency versions in one PerPackage host each |
-| IHO-I-006 | I | Throughput and latency targets (§6.4) benchmark |
+| IHO-I-006 | I | §6.4 targets with a real host: start to Ready, command round trip p99, idle working set, 200,000 property reports through one host (strict limits on a developer machine or with `WATCHPOINT_STRICT_TIMING=1`, wider ceilings on shared CI; report → event log latency stays with the spike tool) |
 | IHO-I-007 | I | Commands through isolated host with verification (CMD end-to-end) |
 | IHO-I-008 | I | Service stop shuts hosts down cleanly |
 | IHO-I-009 | I | Pair a remote host (second container) with code; session established over mTLS |

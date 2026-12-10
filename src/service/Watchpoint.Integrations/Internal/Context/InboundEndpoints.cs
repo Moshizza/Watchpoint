@@ -5,6 +5,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Integrations.Loading;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Kernel.Ids;
 

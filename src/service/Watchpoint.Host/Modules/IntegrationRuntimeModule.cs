@@ -44,7 +44,9 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
         services.AddWatchpointIsolatedHosts(hosts);
         services.AddSingleton<IHostObserver>(sp => new HostCrashLoopEvents(
             () => sp.GetService<Watchpoint.Events.Contracts.ISystemEventPublisher>(), hosts.CrashLoopCooldown, sp.GetRequiredService<ILogger<HostCrashLoopEvents>>()));
+        services.AddWatchpointHostRegistry();
         services.AddStartupTask<PackageScanStartupTask>();
+        services.AddStartupTask<HostRegistryStartupTask>();
         services.AddStartupTask<ConnectionsLoadStartupTask>();
         services.AddStartupTask<ConnectionsStartupTask>();
         services.AddShutdownTask<ConnectionsShutdownTask>();
@@ -55,6 +57,7 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
     {
         endpoints.MapPackageEndpoints();
         endpoints.MapConnectionEndpoints();
+        endpoints.MapHostEndpoints();
     }
 
     /// <summary>Binds the <c>Connections:*</c> settings (IRT §9; durations in ISO 8601).</summary>
@@ -102,6 +105,23 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
 
     private static TimeSpan? Duration(IConfiguration section, string key) =>
         section[key] is { Length: > 0 } text ? System.Xml.XmlConvert.ToTimeSpan(text) : null;
+}
+
+/// <summary>Phase <c>Catalogue</c>, order 15: loads the stored integration hosts (IHO §7) before the connections, so disabled hosts stay down.</summary>
+/// <param name="registry">The host registry.</param>
+public sealed class HostRegistryStartupTask(IHostRegistryStartup registry) : IStartupTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Catalogue;
+
+    /// <inheritdoc />
+    public int Order => 15;
+
+    /// <inheritdoc />
+    public string Name => "HostRegistry";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) => registry.StartAsync(ct);
 }
 
 /// <summary>Phase <c>Catalogue</c>, order 20: loads the stored connections after the package scan, before the dev seed creates any.</summary>

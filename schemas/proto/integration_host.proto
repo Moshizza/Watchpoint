@@ -31,6 +31,7 @@ message HostToNode {
     MetricBatch metrics = 15;
     ContextRequest context = 16;
     HostStatus status = 17;
+    InboundReply inbound_reply = 18;
   }
 }
 
@@ -242,6 +243,9 @@ message Fault {
   // Exception type and message (masked in the host).
   string detail = 2;
   FailureCategory failure = 3;
+  // iho.connector.fault: the type name of the connector's exception (e.g. InvalidOperationException), so the node names it
+  // in the connection's fault reason as for an in-process connector (T4.01c).
+  string exception_type = 4;
 }
 
 message InitializeReply {
@@ -549,7 +553,17 @@ message ContextRequest {
     string store_delete = 12;
     // A secret field id: the node refuses fields the connection does not declare.
     string secret_get = 13;
+    // Inbound HTTP (T4.01c): the node serves the route, authenticates calls and forwards them as InboundCall.
+    InboundHttpRoute inbound_register = 14;
+    // The path of a route registered before.
+    string inbound_unregister = 15;
   }
+}
+
+message InboundHttpRoute {
+  string path = 1;
+  // The InboundAuth, as the JSON of Watchpoint.Integration.Abstractions (kind discriminator).
+  string auth_json = 2;
 }
 
 message StoreSet {
@@ -564,6 +578,8 @@ message ContextReply {
     // store_get / secret_get: absent when not found.
     OptionalBytes value = 11;
     watchpoint.values.v1.ErrorValue error = 12;
+    // inbound_register: the address the route is served at.
+    string address = 13;
   }
 }
 
@@ -587,8 +603,19 @@ message InboundCall {
   string instance_id = 2;
   string path = 3;
   string method = 4;
+  // Values of a repeated header are joined with ", ".
   map<string, string> headers = 5;
   bytes body = 6;
+  string query = 7;
+  string remote_address = 8;
+}
+
+// The host's answer to an InboundCall (the node waits for it 30 s, then answers 504).
+message InboundReply {
+  uint64 id = 1;
+  int32 status_code = 2;
+  bytes body = 3;
+  string content_type = 4;
 }
 
 // ---------------------------------------------------------------- packages (remote hosts, T4.02)

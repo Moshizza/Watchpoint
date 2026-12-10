@@ -1,4 +1,3 @@
-using System.Net;
 using System.Runtime.InteropServices;
 using System.Text.RegularExpressions;
 using Watchpoint.Integration.Abstractions.Context;
@@ -92,19 +91,4 @@ internal sealed partial class HostMetrics(string instance, HostSession session) 
 
     [GeneratedRegex("^[a-z][a-z0-9_]{1,40}$")]
     private static partial Regex GaugeName();
-}
-
-/// <summary>Inbound endpoints in an isolated host arrive with T4.01c (HTTP forwarded by the node, TCP/UDP listeners in the host).</summary>
-internal sealed class HostInbound : IInboundEndpoints
-{
-    public ValueTask<InboundRegistration> RegisterHttpAsync(string path, InboundAuth auth, Func<InboundRequest, CancellationToken, ValueTask<InboundResponse>> handler, CancellationToken ct) =>
-        throw NotYet();
-
-    public ValueTask<InboundRegistration> RegisterTcpAsync(int port, IPAddress bindAddress, Func<Stream, CancellationToken, ValueTask> handler, CancellationToken ct) =>
-        throw NotYet();
-
-    public ValueTask<InboundRegistration> RegisterUdpAsync(int port, IPAddress bindAddress, string? shareKey, Func<UdpDatagram, CancellationToken, ValueTask> handler, CancellationToken ct) =>
-        throw NotYet();
-
-    private static NotSupportedException NotYet() => new("Inbound endpoints are not available in isolated integration hosts yet; run the connection in-process.");
 }

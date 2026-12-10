@@ -27,6 +27,8 @@ internal sealed class NodeHostSession
     private readonly Channel<NodeToHost> _outgoing = Channel.CreateUnbounded<NodeToHost>(new UnboundedChannelOptions { SingleReader = true });
     private readonly Channel<ObservationBatch> _batches = Channel.CreateUnbounded<ObservationBatch>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = true });
     private readonly ConcurrentDictionary<ulong, TaskCompletionSource<Reply>> _pending = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ulong, TaskCompletionSource<InboundReply>> _inbound = new();
+    private long _inboundIds;
     private readonly ConcurrentDictionary<string, RemoteConnector> _instances = new(StringComparer.Ordinal);
     private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly HostingOptions _options;
@@ -72,6 +74,9 @@ internal sealed class NodeHostSession
 
     /// <summary>Gets or sets what is told when the link drops and the session waits to be resumed.</summary>
     public Action<NodeHostSession>? Detached { get; set; }
+
+    /// <summary>Gets or sets what runs when the host sent its status (after <see cref="LastStatus"/> is updated).</summary>
+    public Action? StatusReceived { get; set; }
 
     /// <summary>Gets the messages kept for a resume (written to the host, newest last; at most <see cref="ReplayCapacity"/>).</summary>
     internal const int ReplayCapacity = 4096;
@@ -216,6 +221,38 @@ internal sealed class NodeHostSession
         }
     }
 
+    /// <summary>
+    /// Forwards an inbound HTTP call to the host (IHO §5.3) and waits for its answer: <see langword="null"/> when none came
+    /// within <paramref name="timeout"/>.
+    /// </summary>
+    /// <exception cref="HostLinkException">The link is down, or dropped before the answer.</exception>
+    public async Task<InboundReply?> CallInboundAsync(InboundCall call, TimeSpan timeout, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(call);
+        var id = (ulong)Interlocked.Increment(ref _inboundIds);
+        call.Id = id;
+        var reply = new TaskCompletionSource<InboundReply>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _inbound[id] = reply;
+        try
+        {
+            if (HasEnded || !_attached)
+            {
+                throw new HostLinkException(HostingErrors.LinkLost, Model.FailureCategory.ConnectionDown, $"The link to host {HostId} is down.");
+            }
+
+            Send(new NodeToHost { Inbound = call });
+            return await reply.Task.WaitAsync(timeout, _time, ct).ConfigureAwait(false);
+        }
+        catch (TimeoutException)
+        {
+            return null;
+        }
+        finally
+        {
+            _inbound.TryRemove(id, out _);
+        }
+    }
+
     private void Cancel(ulong id)
     {
         if (_pending.ContainsKey(id))
@@ -263,9 +300,17 @@ internal sealed class NodeHostSession
             case HostToNode.BodyOneofCase.Context:
                 _ = AnswerContextAsync(message.Context);
                 break;
+            case HostToNode.BodyOneofCase.InboundReply:
+                if (_inbound.TryRemove(message.InboundReply.Id, out var inbound))
+                {
+                    inbound.TrySetResult(message.InboundReply);
+                }
+
+                break;
             case HostToNode.BodyOneofCase.Status:
                 LastStatus = message.Status;
                 Interlocked.Exchange(ref _lastStatus, _time.GetTimestamp());
+                StatusReceived?.Invoke();
                 break;
             default:
                 HostingLog.MessageIgnored(_logger, HostId, message.BodyCase.ToString());
@@ -447,6 +492,12 @@ internal sealed class NodeHostSession
         {
             pending.TrySetException(new HostLinkException(HostingErrors.LinkLost, Model.FailureCategory.ConnectionDown, $"The link to host {HostId} dropped before the reply."));
             _pending.TryRemove(id, out _);
+        }
+
+        foreach (var (id, inbound) in _inbound)
+        {
+            inbound.TrySetException(new HostLinkException(HostingErrors.LinkLost, Model.FailureCategory.ConnectionDown, $"The link to host {HostId} dropped before the reply."));
+            _inbound.TryRemove(id, out _);
         }
 
         foreach (var instance in _instances.Values)

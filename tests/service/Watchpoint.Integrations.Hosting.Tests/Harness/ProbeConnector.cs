@@ -37,9 +37,13 @@ internal class ProbeConnector : IConnector
     public ValueTask<ConnectionTestResult> TestAsync(CancellationToken ct) =>
         ValueTask.FromResult(new ConnectionTestResult(true, null, null, new ServerIdentity("Probe", "1.0", null, new Dictionary<string, string>())));
 
+    /// <summary>Runs in StartAsync (e.g. throws, as a connector that fails to start).</summary>
+    public Action? OnStart { get; set; }
+
     public ValueTask StartAsync(CancellationToken ct)
     {
         StartCount++;
+        OnStart?.Invoke();
         return ValueTask.CompletedTask;
     }
 
