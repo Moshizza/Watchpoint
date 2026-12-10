@@ -1,5 +1,12 @@
-export { ApiDriver, type ConnectionSummary, type DeviceState, type DeviceSummary } from './api.ts';
+export {
+  ApiDriver,
+  type ConnectionSummary,
+  type DeviceState,
+  type DeviceSummary,
+  type LocationSummary,
+} from './api.ts';
 export { launchDesktop, type Desktop } from './desktop.ts';
+export { locationAggregate, openDevice, openLocation } from './explorer.ts';
 export { untranslatedKeys } from './i18n.ts';
 export { readEventLog, type LogRecord } from './log.ts';
 export { commonAllowedErrors, nodeUrl, startNode, type RunningNode, type StartNodeOptions } from './node.ts';

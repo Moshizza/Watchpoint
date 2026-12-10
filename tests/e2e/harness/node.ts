@@ -17,9 +17,11 @@ export const managementUrl = 'http://127.0.0.1:9464';
 export const commonAllowedErrors: readonly RegExp[] = [/No administrator account exists/];
 
 /**
- * Tolerated only while the node starts (until "Node ready"): the harness polls `/health/ready`, and health checks
- * fail (or throw, before their schema is migrated) until start-up completes.
+ * Tolerated only while the node starts (between the harness's own markers, until it saw `/health/ready` answer 200):
+ * the harness polls readiness, and health checks fail (or throw, before their schema is migrated) until then.
  */
+const startingMarker = '[e2e] harness: node starting';
+const readyMarker = '[e2e] harness: node ready';
 const startupAllowedErrors: readonly RegExp[] = [
   /Health check \S+ (with status Unhealthy|threw an unhandled exception)/,
 ];
@@ -136,6 +138,7 @@ class NodeProcess implements RunningNode {
       env: { ...process.env, DOTNET_NOLOGO: '1' },
     });
     this.child = child;
+    this.log.write(`${startingMarker}\n`);
     child.stdout?.pipe(this.log, { end: false });
     child.stderr?.pipe(this.log, { end: false });
     this.exited = new Promise((resolve) => {
@@ -156,6 +159,7 @@ class NodeProcess implements RunningNode {
       try {
         const response = await fetch(`${managementUrl}/health/ready`);
         if (response.status === 200) {
+          this.log.write(`${readyMarker}\n`);
           return;
         }
       } catch {
@@ -192,9 +196,9 @@ class NodeProcess implements RunningNode {
     const unexpected: string[] = [];
     let starting = false;
     for (const line of text.split('\n')) {
-      if (/^\[[^\]]+\] Node \S+ \(.*\) starting/.test(line)) {
+      if (line === startingMarker) {
         starting = true;
-      } else if (/^\[[^\]]+\] Node ready in/.test(line)) {
+      } else if (line === readyMarker) {
         starting = false;
       }
       if (

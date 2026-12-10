@@ -1,15 +1,9 @@
 {
   "extends": "../../src/ui/tsconfig.base.json",
   "compilerOptions": {
-    "types": [
-      "node"
-    ],
+    "types": ["node"],
     "paths": {},
     "erasableSyntaxOnly": true
   },
-  "include": [
-    "*.ts",
-    "harness",
-    "scenarios"
-  ]
+  "include": ["*.ts", "harness", "scenarios"]
 }
