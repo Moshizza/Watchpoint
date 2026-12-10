@@ -39,6 +39,8 @@ public static class AlarmsModule
         services.AddModuleStorage<AlarmsDbContext>(AlarmsDbContext.ModuleName, p => p.Add<AlarmsPostgresDbContext>("postgres"));
         services.RemoveAll<IAlarmRuleStore>();
         services.AddSingleton<IAlarmRuleStore, EfAlarmRuleStore>();
+        services.RemoveAll<IProcedureStore>();
+        services.AddSingleton<IProcedureStore, EfProcedureStore>();
         return services;
     }
 
@@ -58,6 +60,10 @@ public static class AlarmsModule
         services.TryAddSingleton<AlarmRuntime>();
         services.TryAddSingleton<PriorityBands>();
         services.TryAddSingleton<IAlarmRuleStore, InMemoryAlarmRuleStore>();
+        services.TryAddSingleton<IProcedureStore, InMemoryProcedureStore>();
+        services.TryAddSingleton<Internal.Procedures.ProcedureService>();
+        services.TryAddSingleton<Internal.Procedures.IProcedureCatalog>(sp => sp.GetRequiredService<Internal.Procedures.ProcedureService>());
+        services.TryAddSingleton<Internal.Procedures.IAlarmContactDirectory, Internal.Procedures.RegistryContactDirectory>();
         services.TryAddSingleton<IRuleEnvironment, SiteRuleEnvironment>();
         services.TryAddSingleton<RuleCompiler>();
         services.TryAddSingleton<AlarmRuleService>();

@@ -47,3 +47,26 @@ internal sealed class InMemoryAlarmRuleStore : IAlarmRuleStore
         return Task.CompletedTask;
     }
 }
+
+/// <summary>Procedures in memory (tests, and hosts without storage).</summary>
+internal sealed class InMemoryProcedureStore : IProcedureStore
+{
+    private readonly ConcurrentDictionary<(ProcedureId, long), Procedure> _versions = new();
+    private readonly ConcurrentDictionary<ProcedureId, bool> _deleted = new();
+
+    /// <inheritdoc/>
+    public Task<IReadOnlyList<(Procedure Procedure, bool Deleted)>> ListAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<(Procedure, bool)>>([.. _versions.Values.Select(p => (p, _deleted.ContainsKey(p.Id)))]);
+
+    /// <inheritdoc/>
+    public Task SaveAsync(Procedure procedure, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(procedure);
+        _versions[(procedure.Id, procedure.Version)] = procedure;
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc/>
+    public Task<bool> DeleteAsync(ProcedureId id, CancellationToken ct) =>
+        Task.FromResult(_versions.Keys.Any(k => k.Item1 == id) && _deleted.TryAdd(id, true));
+}

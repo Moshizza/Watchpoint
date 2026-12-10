@@ -399,7 +399,7 @@ internal sealed class RuleEvaluator
                 if (effective.StartDelay <= TimeSpan.Zero)
                 {
                     _states[key] = new StateEntry(Phase.Active, at, cause);
-                    requests.Add(new AlarmRequest.Raise(rule.Id, device, at, replay, PriorityAt(rule, effective, at), cause));
+                    requests.Add(new AlarmRequest.Raise(rule.Id, device, at, replay, PriorityAt(rule, effective, at), cause) { Procedure = effective.Procedure });
                 }
                 else
                 {
@@ -412,7 +412,7 @@ internal sealed class RuleEvaluator
                 break;
             case Phase.PendingStart when at - entry.Since >= effective.StartDelay:
                 _states[key] = new StateEntry(Phase.Active, at, cause);
-                requests.Add(new AlarmRequest.Raise(rule.Id, device, at, replay, PriorityAt(rule, effective, at), cause));
+                requests.Add(new AlarmRequest.Raise(rule.Id, device, at, replay, PriorityAt(rule, effective, at), cause) { Procedure = effective.Procedure });
                 break;
             case Phase.Active when !condition:
                 if (effective.EndDelay <= TimeSpan.Zero)
@@ -600,7 +600,7 @@ internal sealed class RuleEvaluator
 
     private void Emit(AlarmRule rule, DeviceId? source, DateTimeOffset at, bool replay, int priority, string cause, bool immediate, List<AlarmRequest> requests)
     {
-        requests.Add(new AlarmRequest.Raise(rule.Id, source, at, replay, priority, cause));
+        requests.Add(new AlarmRequest.Raise(rule.Id, source, at, replay, priority, cause) { Procedure = DelaysOf(rule, source).Procedure });
         if (immediate)
         {
             requests.Add(new AlarmRequest.Resolve(rule.Id, source, at, replay));

@@ -12,8 +12,9 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 /// <param name="registry">The record body registry (replay reads bodies).</param>
 /// <param name="systemLog">Where the records of system alarms (no device) go: the global system stream; <see langword="null"/> drops them.</param>
 /// <param name="notifications">The notification hook (escalations); <see langword="null"/> notifies nobody.</param>
+/// <param name="procedures">The procedures (version on raise, answers, close checks); <see langword="null"/> without procedures.</param>
 internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRecordTypeRegistry registry, ISystemAlarmLog? systemLog = null,
-    IAlarmNotificationHook? notifications = null)
+    IAlarmNotificationHook? notifications = null, Procedures.IProcedureCatalog? procedures = null)
 {
     /// <summary>Gets the record body registry.</summary>
     public ILogRecordTypeRegistry Registry => registry;
@@ -29,7 +30,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <summary>Gets the lifecycle of a partition.</summary>
     /// <param name="partition">The partition.</param>
     /// <returns>The lifecycle.</returns>
-    public AlarmLifecycle Partition(int partition) => _partitions.GetOrAdd(partition, p => new AlarmLifecycle(p));
+    public AlarmLifecycle Partition(int partition) => _partitions.GetOrAdd(partition, p => new AlarmLifecycle(p, procedures));
 
     /// <summary>Gets the partitions that have alarms.</summary>
     public IEnumerable<AlarmLifecycle> Partitions => _partitions.Values;
@@ -90,7 +91,9 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             switch (request)
             {
                 case AlarmRequest.Raise raise:
-                    Publish(context, lifecycle.Raise(new RaiseSpec(rule), source, raise.Priority, raise.At, Guid.Empty, NewId(rule.Id, device, raise.At)));
+                    var procedure = raise.Procedure ?? rule.Procedure;
+                    var version = procedure is { } p ? procedures?.Current(p)?.Version : null;
+                    Publish(context, lifecycle.Raise(new RaiseSpec(rule, procedure, version), source, raise.Priority, raise.At, Guid.Empty, NewId(rule.Id, device, raise.At)));
                     break;
                 case AlarmRequest.Resolve resolve:
                     Publish(context, lifecycle.Resolve(rule.Id, source, resolve.At));

@@ -53,7 +53,11 @@ internal abstract record AlarmRequest(AlarmRuleId Rule, DeviceId? Source, DateTi
     /// <param name="Replay">A replay.</param>
     /// <param name="Priority">The effective priority.</param>
     /// <param name="Cause">What raised it: <c>event</c>, <c>state</c>, <c>health</c>, <c>count</c> or <c>sequence</c>.</param>
-    internal sealed record Raise(AlarmRuleId Rule, DeviceId? Source, DateTimeOffset At, bool Replay, int Priority, string Cause) : AlarmRequest(Rule, Source, At, Replay);
+    internal sealed record Raise(AlarmRuleId Rule, DeviceId? Source, DateTimeOffset At, bool Replay, int Priority, string Cause) : AlarmRequest(Rule, Source, At, Replay)
+    {
+        /// <summary>Gets the procedure in force for the source (rule or override), when it differs from none.</summary>
+        public ProcedureId? Procedure { get; init; }
+    }
 
     /// <summary>The condition of the alarm ended.</summary>
     /// <param name="Rule">The rule.</param>

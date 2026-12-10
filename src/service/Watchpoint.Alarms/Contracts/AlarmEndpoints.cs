@@ -108,6 +108,33 @@ public static class AlarmEndpoints
             HttpResults.From(await s.DeleteOverrideAsync(id, h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
             .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmOverrides_Delete").WithSummary("Delete an override");
 
+        var procedures = endpoints.MapGroup("/api/v1/procedures").WithTags("Alarm rules");
+        procedures.MapGet("/", (Internal.Procedures.ProcedureService s) => Results.Json(s.List(), ApiJson.Options))
+            .RequirePermission(AlarmPermissions.ConfigView).WithName("Procedures_List").WithSummary("List procedures (current versions)");
+        procedures.MapGet("/{id:guid}", (Guid id, Internal.Procedures.ProcedureService s) => HttpResults.From(s.Get(ProcedureId.From(id)), p => HttpResults.Versioned(p, p.Version)))
+            .RequirePermission(AlarmPermissions.ConfigView).WithName("Procedures_Get").WithSummary("One procedure");
+        procedures.MapPost("/", async (Procedure? body, Internal.Procedures.ProcedureService s, HttpContext h) =>
+            body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]))
+                : HttpResults.From(await s.SaveAsync(body, create: true, h.RequestAborted).ConfigureAwait(false), p => HttpResults.CreatedVersioned("/api/v1/procedures/" + p.Id.Value, p, p.Version)))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("Procedures_Create").WithSummary("Create a procedure");
+        procedures.MapPatch("/{id:guid}", async (Guid id, Procedure? body, Internal.Procedures.ProcedureService s, HttpContext h) =>
+        {
+            if (body is null)
+            {
+                return HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")]));
+            }
+
+            if (h.ExpectedVersion() is { } expected && s.Get(ProcedureId.From(id)).TryGetValue(out var current, out _) && current.Version != expected)
+            {
+                return HttpResults.Problem(CommonErrors.VersionConflict(expected.ToString(CultureInfo.InvariantCulture), current.Version.ToString(CultureInfo.InvariantCulture)));
+            }
+
+            return HttpResults.From(await s.SaveAsync(body with { Id = ProcedureId.From(id) }, create: false, h.RequestAborted).ConfigureAwait(false), p => HttpResults.Versioned(p, p.Version));
+        }).RequirePermission(AlarmPermissions.ConfigEdit).WithName("Procedures_Replace").WithSummary("Replace a procedure (a new version)");
+        procedures.MapDelete("/{id:guid}", async (Guid id, Internal.Procedures.ProcedureService s, AlarmRuleService rules, HttpContext h) =>
+            HttpResults.From(await s.DeleteAsync(ProcedureId.From(id), rules.UsingProcedure, h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("Procedures_Delete").WithSummary("Delete a procedure no rule uses");
+
         endpoints.MapGet("/api/v1/alarm-rule-templates", (IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService s) => Results.Json(Templates(sources, s), ApiJson.Options))
             .RequirePermission(AlarmPermissions.ConfigView).WithTags("Alarm rules").WithName("AlarmTemplates_List").WithSummary("Rule templates with their changed-since-creation flags");
 
@@ -142,7 +169,8 @@ public static class AlarmEndpoints
 
     internal sealed record TemplateDto(string Key, AlarmRule Template, Guid? RuleId, bool Installed, bool Changed);
 
-    internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<AlarmTimelineEntry> Timeline);
+    internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<AlarmTimelineEntry> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
+        IReadOnlyDictionary<string, ProcedureAnswer>? ProcedureAnswers = null);
 
     private static IReadOnlyList<TemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules)
     {
@@ -208,7 +236,8 @@ public static class AlarmEndpoints
         return Results.Json(query.GetCounters(f, scope), ApiJson.Options);
     }
 
-    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IAlarmQuery query, [FromServices] AlarmsTopic dto, [FromServices] IHistoryQueries history)
+    private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IAlarmQuery query, [FromServices] AlarmsTopic dto, [FromServices] IHistoryQueries history,
+        [FromServices] Internal.Procedures.IProcedureCatalog procedures, [FromServices] Internal.Procedures.IAlarmContactDirectory contacts)
     {
         var user = http.CurrentUser();
         if (!query.Get(AlarmId.From(id)).TryGetValue(out var alarm, out var error))
@@ -223,7 +252,11 @@ public static class AlarmEndpoints
         }
 
         var timeline = await history.GetAlarmTimelineAsync(alarm.Id, http.RequestAborted).ConfigureAwait(false);
-        return Results.Json(new DetailDto(dto.Dto(alarm), timeline.TryGetValue(out var entries, out _) ? entries : []), ApiJson.Options);
+        var procedure = alarm.Procedure is { } pid ? (alarm.ProcedureVersion is { } v ? procedures.Version(pid, v) : null) ?? procedures.Current(pid) : null;
+        return Results.Json(
+            new DetailDto(dto.Dto(alarm), timeline.TryGetValue(out var entries, out _) ? entries : [],
+                procedure is null ? null : Internal.Procedures.ProcedureDto.For(procedure, alarm, contacts), procedure is null ? null : alarm.ProcedureAnswers),
+            ApiJson.Options);
     }
 
     internal static Result<AlarmFilter> Bind(HttpContext http, ICurrentUser user)

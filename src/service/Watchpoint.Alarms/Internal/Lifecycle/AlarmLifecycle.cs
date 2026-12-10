@@ -15,7 +15,9 @@ internal sealed record AlarmTransition(string Kind, Alarm Alarm, AlarmActor Acto
 
 /// <summary>What a raise needs to know of its rule (the part of <see cref="AlarmRule"/> that ends up in the alarm).</summary>
 /// <param name="Rule">The rule.</param>
-internal sealed record RaiseSpec(AlarmRule Rule)
+/// <param name="Procedure">The procedure in force for the source (override or rule).</param>
+/// <param name="ProcedureVersion">Its current version, stored on the alarm.</param>
+internal sealed record RaiseSpec(AlarmRule Rule, ProcedureId? Procedure = null, long? ProcedureVersion = null)
 {
     /// <summary>The title of the alarms: the rule name.</summary>
     public Message Title => Message.Of("alarms.title", ("name", Rule.Name.ToString()));
@@ -25,7 +27,7 @@ internal sealed record RaiseSpec(AlarmRule Rule)
 /// The alarms of one partition and their transitions (spec ALM §7.2). Not thread-safe: a partition is processed by one worker at a
 /// time, and operator actions are posted to it (<c>IPartitionDispatcher</c>).
 /// </summary>
-internal sealed class AlarmLifecycle(int partition)
+internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog? procedures = null)
 {
     /// <summary>The longest comment.</summary>
     public const int MaxCommentLength = 2000;
@@ -178,7 +180,8 @@ internal sealed class AlarmLifecycle(int partition)
             Title = spec.Title,
             RaisedAt = at,
             LastOccurrenceAt = at,
-            Procedure = rule.Procedure,
+            Procedure = spec.Procedure ?? rule.Procedure,
+            ProcedureVersion = spec.ProcedureVersion,
             TriggerRecordId = triggerRecord,
             Audience = rule.Audience,
             Policy = rule.Lifecycle,
@@ -286,6 +289,11 @@ internal sealed class AlarmLifecycle(int partition)
         if (alarm.Policy.ReportRequired && string.IsNullOrWhiteSpace(report) && !mayCloseWithoutReport)
         {
             return Error.Unprocessable(AlarmErrors.CloseReportRequired);
+        }
+
+        if (MissingSteps(alarm) is { Count: > 0 } missing)
+        {
+            return Error.Unprocessable(AlarmErrors.ProcedureIncomplete, ("steps", string.Join(",", missing)));
         }
 
         return Single(Close(alarm, actor, report, at));
@@ -419,7 +427,10 @@ internal sealed class AlarmLifecycle(int partition)
         {
             restored = restored with { State = AlarmState.Resolved, ResolvedAt = at };
             result.Add(Store(new AlarmTransition("alarm.unshelved", restored, actor, at)));
-            result.Add(Close(restored, AlarmActor.System, null, at));
+            if (MissingSteps(restored).Count == 0)
+            {
+                result.Add(Close(restored, AlarmActor.System, null, at));
+            }
         }
         else
         {
@@ -530,12 +541,42 @@ internal sealed class AlarmLifecycle(int partition)
             return NotFound(id);
         }
 
+        ArgumentNullException.ThrowIfNull(answer);
+        var step = ProcedureOf(alarm)?.Steps.FirstOrDefault(s => s.Id == stepId);
+        if (step is null)
+        {
+            return Error.NotFound(AlarmErrors.ProcedureStepUnknown, ("step", stepId));
+        }
+
+        if (Procedures.ProcedureRules.AnswerProblem(step, answer.Value) is { } expected)
+        {
+            return Error.Validation(AlarmErrors.ProcedureAnswerInvalid,
+                [new FieldError("/value", ErrorCode.FromTrusted(AlarmErrors.ProcedureAnswerInvalid), new Dictionary<string, object?> { ["expected"] = expected })]);
+        }
+
         var answers = new Dictionary<string, ProcedureAnswer>(alarm.ProcedureAnswers) { [stepId] = answer };
         return Single(Store(new AlarmTransition("alarm.procedureAnswered", alarm with { ProcedureAnswers = answers }, actor, at,
             new Dictionary<string, object?> { ["step"] = stepId, ["answer"] = answer.Value, ["falseAlarm"] = answer.FalseAlarm })));
     }
 
     private static Result<IReadOnlyList<AlarmTransition>> Single(AlarmTransition t) => new[] { t };
+
+    /// <summary>The procedure version the alarm was raised with (the current one when the version is unknown).</summary>
+    /// <param name="alarm">The alarm.</param>
+    /// <returns>The procedure, or <see langword="null"/>.</returns>
+    public Procedure? ProcedureOf(Alarm alarm)
+    {
+        ArgumentNullException.ThrowIfNull(alarm);
+        if (procedures is null || alarm.Procedure is not { } id)
+        {
+            return null;
+        }
+
+        return (alarm.ProcedureVersion is { } version ? procedures.Version(id, version) : null) ?? procedures.Current(id);
+    }
+
+    private IReadOnlyList<string> MissingSteps(Alarm alarm) =>
+        ProcedureOf(alarm) is { } procedure ? Procedures.ProcedureRules.Missing(procedure, alarm.ProcedureAnswers) : [];
 
     private static Error NotFound(AlarmId id) => Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString()));
 
@@ -550,7 +591,8 @@ internal sealed class AlarmLifecycle(int partition)
             return;
         }
 
-        if (!alarm.Policy.AcknowledgeRequired || (alarm.Policy.AutoCloseWhenResolvedAndAcknowledged && !alarm.Policy.ReportRequired))
+        // A procedure with mandatory steps still to answer keeps the alarm open for the operator (ALM §12).
+        if ((!alarm.Policy.AcknowledgeRequired || (alarm.Policy.AutoCloseWhenResolvedAndAcknowledged && !alarm.Policy.ReportRequired)) && MissingSteps(alarm).Count == 0)
         {
             result.Add(Close(alarm, AlarmActor.System, null, at));
         }

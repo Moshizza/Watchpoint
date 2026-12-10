@@ -66,6 +66,12 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     /// <returns>The overrides.</returns>
     public IReadOnlyList<RuleOverride> Overrides() => [.. _overrides];
 
+    /// <summary>The keys of the rules (and overrides, as <c>override:&lt;id&gt;</c>) that use a procedure.</summary>
+    /// <param name="procedure">The procedure.</param>
+    /// <returns>The keys.</returns>
+    public IReadOnlyList<string> UsingProcedure(ProcedureId procedure) =>
+        [.. _all.Values.Where(r => r.Procedure == procedure).Select(r => r.Key).Concat(_overrides.Where(o => o.Procedure == procedure).Select(o => "override:" + o.Id))];
+
     /// <summary>Checks a rule without saving it.</summary>
     /// <param name="rule">The rule.</param>
     /// <returns>The problems, if any.</returns>

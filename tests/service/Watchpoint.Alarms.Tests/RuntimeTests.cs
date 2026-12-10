@@ -57,7 +57,7 @@ internal sealed class Scope(params DeviceId[] devices) : IVisibleScope
 }
 
 /// <summary>The alarm runtime over fakes: partitions that run inline and record what they emit, a rule set, the service and the queries.</summary>
-public abstract class AlarmRig
+public abstract class AlarmRig : IDisposable
 {
     internal static readonly DateTimeOffset _t0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
     internal static readonly AlarmActor _op = new(UserId.New(), SessionId.New(), ClientKind.Web);
@@ -69,6 +69,7 @@ public abstract class AlarmRig
     internal readonly AlarmQuery _query;
     internal readonly PriorityBands _bands = new();
     internal readonly RecordingHook _hook = new();
+    internal readonly Watchpoint.Alarms.Internal.Procedures.ProcedureService _procedures = new(new Watchpoint.Alarms.Internal.Storage.InMemoryProcedureStore());
 
     protected AlarmRig()
     {
@@ -78,7 +79,7 @@ public abstract class AlarmRig
         var registry = services.BuildServiceProvider().GetRequiredService<ILogRecordTypeRegistry>();
         var codec = new AlarmRecordCodec(registry);
         codec.Register();
-        _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook);
+        _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, procedures: _procedures);
         _service = new AlarmService(_runtime, _partitions, new FallbackAlarmPermissions(), new FixedTime(_t0));
         _query = new AlarmQuery(_runtime, _h.Facts, _bands);
     }
@@ -97,6 +98,20 @@ public abstract class AlarmRig
         _h.Load(rule);
         _rules.Replace(RuleIndex.Build(_h.IndexRules));
         return rule;
+    }
+
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _procedures.Dispose();
+        }
     }
 
     internal AlarmRule Use(AlarmRule rule)
