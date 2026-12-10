@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Hosting.Internal.Remote;
+using Watchpoint.IntegrationHost.Remote;
 using Watchpoint.Integrations.Hosting.Tests.Harness;
 using Watchpoint.Integrations.HostProtocol;
 using Watchpoint.Integrations.Loading.Packages;
@@ -126,11 +127,14 @@ public sealed class RemoteLinkTests : IDisposable
         // The link is gone: unavailable (its session waits to be resumed).
         await WaitUntilAsync(() => link.Hosts.Find(host)?.State == HostState.Unavailable);
 
-        // No certificate, one of an unknown host, or TLS 1.2: the handshake fails, nothing reaches the service.
-        await Should.ThrowAsync<RpcException>(() => HelloAsync(link, null, host));
+        // No certificate, one of an unknown host, or TLS 1.2: the handshake fails, nothing reaches the service. (With TLS 1.3 the
+        // server refuses the client certificate after the client finished its handshake: the refusal reaches the client either as
+        // a failed call or as an I/O error on its first write.)
+        await RefusedAsync(() => HelloAsync(link, null, host));
         using var stranger = _pki.Client(Guid.CreateVersion7().ToString("D"));
-        await Should.ThrowAsync<RpcException>(() => HelloAsync(link, stranger, host));
-        await Should.ThrowAsync<RpcException>(() => HelloAsync(link, certificate, host, SslProtocols.Tls12));
+        await RefusedAsync(() => HelloAsync(link, stranger, host));
+        await RefusedAsync(() => HelloAsync(link, certificate, host, SslProtocols.Tls12));
+        _trust.Authenticated.Count.ShouldBe(1);
     }
 
     [Fact]
@@ -265,6 +269,87 @@ public sealed class RemoteLinkTests : IDisposable
     }
 
     /// <summary>A remote host speaking the protocol by hand: answers Initialize and Dispose, records what it was asked.</summary>
+    [Fact]
+    public async Task IHO_U_036_A_remote_host_renews_its_certificate_at_two_thirds_over_its_session_and_reconnects_with_it()
+    {
+        await using var link = await LinkAsync();
+        var host = Guid.CreateVersion7();
+        var data = Directory.CreateTempSubdirectory("wp-remote-host-").FullName;
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+            // 5 of its 6 minutes are gone: past 2/3 of its validity.
+            using var certificate = _pki.ClientFor(key, host.ToString("D"), DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddMinutes(1));
+            var original = FakeRemoteHostTrust.Thumbprint(certificate);
+            _trust.Hosts[host] = new RemoteHostCredential(host, true, original, null);
+            var store = new RemoteHostStore(data);
+            store.Save(new RemoteHostConfig(host.ToString("D"), [link.Address], _pki.Ca.ExportCertificatePem(), certificate.ExportCertificatePem()), key);
+
+            using (var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct))
+            {
+                var running = RemoteHostRunner.RunAsync(data, NullLoggerFactory.Instance, TimeProvider.System, stop.Token);
+                await WaitUntilAsync(() => link.Hosts.Find(host)?.State == HostState.Ready);
+                await WaitUntilAsync(() => store.Load()!.Certificate != certificate.ExportCertificatePem());
+                await stop.CancelAsync();
+                (await running).ShouldBe(0);
+            }
+
+            // One CSR, for a new key: the stored certificate is for the stored key, not due, from the site CA.
+            _trust.Renewals.Count.ShouldBe(1);
+            using var renewed = store.LoadIdentity(store.Load()!);
+            RemoteHostStore.Matches(renewed, key).ShouldBeFalse();
+            HostCertificates.RenewalDue(renewed, DateTimeOffset.UtcNow).ShouldBeFalse();
+            _trust.Hosts[host].PreviousThumbprint.ShouldBe(original);
+
+            // Started again, the host authenticates with the new certificate.
+            using (var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct))
+            {
+                var running = RemoteHostRunner.RunAsync(data, NullLoggerFactory.Instance, TimeProvider.System, stop.Token);
+                await WaitUntilAsync(() => _trust.Authenticated.Any(a => a.Host == host && a.Thumbprint == FakeRemoteHostTrust.Thumbprint(renewed)));
+                await stop.CancelAsync();
+                (await running).ShouldBe(0);
+            }
+
+            _trust.Renewals.Count.ShouldBe(1);
+        }
+        finally
+        {
+            Directory.Delete(data, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task IHO_U_040_A_remote_host_skips_an_unreachable_address_and_runs_on_the_next()
+    {
+        await using var link = await LinkAsync();
+        var host = Guid.CreateVersion7();
+        var data = Directory.CreateTempSubdirectory("wp-remote-host-").FullName;
+        try
+        {
+            using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+            using var certificate = _pki.ClientFor(key, host.ToString("D"));
+            _trust.Hosts[host] = new RemoteHostCredential(host, true, FakeRemoteHostTrust.Thumbprint(certificate), null);
+
+            // Nothing listens on the first address (a port just released).
+            using var probe = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            probe.Start();
+            var closed = $"https://127.0.0.1:{((System.Net.IPEndPoint)probe.LocalEndpoint).Port}";
+            probe.Stop();
+            new RemoteHostStore(data).Save(new RemoteHostConfig(host.ToString("D"), [closed, link.Address], _pki.Ca.ExportCertificatePem(), certificate.ExportCertificatePem()), key);
+
+            using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            var running = RemoteHostRunner.RunAsync(data, NullLoggerFactory.Instance, TimeProvider.System, stop.Token);
+            await WaitUntilAsync(() => link.Hosts.Find(host)?.State == HostState.Ready);
+            await stop.CancelAsync();
+            (await running).ShouldBe(0);
+        }
+        finally
+        {
+            Directory.Delete(data, recursive: true);
+        }
+    }
+
     private sealed class FakeHost : IAsyncDisposable
     {
         private readonly GrpcChannel _channel;
@@ -397,6 +482,12 @@ public sealed class RemoteLinkTests : IDisposable
         var server = new RemoteLinkServer(hosts, options, TimeProvider.System, NullLoggerFactory.Instance);
         await server.StartAsync(Ct);
         return new Link(server, hosts, _pki);
+    }
+
+    private static async Task RefusedAsync(Func<Task> hello)
+    {
+        var refused = await Should.ThrowAsync<Exception>(hello);
+        (refused is RpcException or IOException).ShouldBeTrue($"{refused.GetType()}: {refused.Message}");
     }
 
     private static async Task WaitUntilAsync(Func<bool> condition)

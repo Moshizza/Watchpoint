@@ -34,12 +34,32 @@ internal sealed class TestPki : IDisposable
     /// <summary>A server certificate for the link listener.</summary>
     public X509Certificate2 Server(IReadOnlyList<string> dnsNames) => Issue(dnsNames.Count > 0 ? dnsNames[0] : "node", ServerAuth, dnsNames, null);
 
+    /// <summary>A client certificate for a host's own key (as SEC issues it from a CSR: only the public key is used), without the key.</summary>
+    public X509Certificate2 ClientFor(ECDsa key, string commonName, DateTimeOffset? notBefore = null, DateTimeOffset? notAfter = null)
+    {
+        var request = Request(new CertificateRequest($"CN={commonName}", key, HashAlgorithmName.SHA256), ClientAuth, []);
+        return request.Create(Ca, notBefore ?? DateTimeOffset.UtcNow.AddMinutes(-5), notAfter ?? DateTimeOffset.UtcNow.AddYears(1), Serial());
+    }
+
+    /// <summary>A client certificate for the key of a PEM CSR.</summary>
+    public X509Certificate2 ClientFromCsr(string csrPem, string commonName)
+    {
+        var csr = CertificateRequest.LoadSigningRequestPem(csrPem, HashAlgorithmName.SHA256, CertificateRequestLoadOptions.Default);
+        var request = Request(new CertificateRequest(new X500DistinguishedName($"CN={commonName}"), csr.PublicKey, HashAlgorithmName.SHA256), ClientAuth, []);
+        return request.Create(Ca, DateTimeOffset.UtcNow.AddMinutes(-5), DateTimeOffset.UtcNow.AddYears(1), Serial());
+    }
+
     public void Dispose() => Ca.Dispose();
 
-    private X509Certificate2 Issue(string commonName, string usage, IReadOnlyList<string> dnsNames, DateTimeOffset? notAfter)
+    private static byte[] Serial()
     {
-        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
-        var request = new CertificateRequest($"CN={commonName}", key, HashAlgorithmName.SHA256);
+        var serial = RandomNumberGenerator.GetBytes(16);
+        serial[0] &= 0x7F;
+        return serial;
+    }
+
+    private CertificateRequest Request(CertificateRequest request, string usage, IReadOnlyList<string> dnsNames)
+    {
         request.CertificateExtensions.Add(new X509BasicConstraintsExtension(false, false, 0, true));
         request.CertificateExtensions.Add(new X509KeyUsageExtension(X509KeyUsageFlags.DigitalSignature, true));
         request.CertificateExtensions.Add(new X509EnhancedKeyUsageExtension([new Oid(usage)], false));
@@ -52,9 +72,14 @@ internal sealed class TestPki : IDisposable
 
         names.AddIpAddress(IPAddress.Loopback);
         request.CertificateExtensions.Add(names.Build());
-        var serial = RandomNumberGenerator.GetBytes(16);
-        serial[0] &= 0x7F;
-        using var certificate = request.Create(Ca, DateTimeOffset.UtcNow.AddMinutes(-5), notAfter ?? DateTimeOffset.UtcNow.AddYears(1), serial);
+        return request;
+    }
+
+    private X509Certificate2 Issue(string commonName, string usage, IReadOnlyList<string> dnsNames, DateTimeOffset? notAfter)
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var request = Request(new CertificateRequest($"CN={commonName}", key, HashAlgorithmName.SHA256), usage, dnsNames);
+        using var certificate = request.Create(Ca, DateTimeOffset.UtcNow.AddMinutes(-5), notAfter ?? DateTimeOffset.UtcNow.AddYears(1), Serial());
         using var withKey = certificate.CopyWithPrivateKey(key);
         // Through PKCS#12, so the key is usable by SslStream on every platform.
         return X509CertificateLoader.LoadPkcs12(withKey.Export(X509ContentType.Pkcs12), null);
@@ -101,8 +126,25 @@ internal sealed class FakeRemoteHostTrust(TestPki pki) : IRemoteHostTrust
         }
     }
 
-    public Task<Result<string>> RenewAsync(Guid hostId, string csrPem, CancellationToken ct) =>
-        Task.FromResult(Result.Success(pki.Client(hostId.ToString("D")).ExportCertificatePem()));
+    /// <summary>Gets the CSRs renewal requests carried.</summary>
+    public List<string> Renewals { get; } = [];
+
+    public Task<Result<string>> RenewAsync(Guid hostId, string csrPem, CancellationToken ct)
+    {
+        lock (Renewals)
+        {
+            Renewals.Add(csrPem);
+        }
+
+        // As the registry: the new certificate becomes current, the old one stays valid until the host first uses the new one.
+        using var issued = pki.ClientFromCsr(csrPem, hostId.ToString("D"));
+        if (Hosts.TryGetValue(hostId, out var credential))
+        {
+            Hosts[hostId] = credential with { Thumbprint = Thumbprint(issued), PreviousThumbprint = credential.Thumbprint };
+        }
+
+        return Task.FromResult(Result.Success(issued.ExportCertificatePem()));
+    }
 
     /// <summary>A clock far after every certificate's end.</summary>
     public static FakeTimeProvider Later(TimeSpan after) => new(DateTimeOffset.UtcNow + after);
