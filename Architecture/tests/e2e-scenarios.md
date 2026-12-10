@@ -9,8 +9,10 @@ TypeScript client). Each milestone's exit criteria reference these scenarios.
 
 ```
 tests/e2e/
-├── compose/e2e.yml              postgres (timescale), nats, wpsim (remote simulator)
-├── harness/                     TypeScript: NodeProcess (build + start node with settings), Seed, ApiDriver, Clock helpers
+├── compose/e2e.yml              postgres (timescale), nats (JetStream; no volume, recreated per scenario)
+├── stage/                       .NET tool: signs the builtin simulator package with a development key (IRT §4.3)
+├── harness/                     TypeScript: startNode (node process with per-scenario config), Wpsim (remote
+│                                simulator process), ApiDriver, readEventLog (WP_LOG), launchDesktop, UI helpers
 ├── fixtures/seeds/*.json        dev-seed documents per scenario (HST §9 format)
 ├── playwright.config.ts         projects: "desktop" (Electron), "web" (Chromium, Firefox, WebKit from M6), "api"
 ├── scenarios/M1/*.spec.ts       one file per scenario id
@@ -19,13 +21,23 @@ tests/e2e/
 
 Rules:
 
-- Each scenario starts from a **fresh database** (template copy) and fresh NATS streams (unique
-  prefixes), node in `Development` with the scenario's seed.
+- Each scenario starts from a **fresh database** and a **fresh NATS server** (the container is
+  recreated without a volume: the `WP_*` streams reserve their storage, so unique prefixes per
+  scenario would exhaust JetStream), node in `Development` with the scenario's seed.
+- The node runs as a process of the harness (`dotnet Watchpoint.Host.dll --config <scenario>.json`)
+  with: `Identity:Mfa:RequireFor` `none` (the seed's administrator signs in without enrolment),
+  `Integrations:BuiltinPath` pointing at the staged simulator package and `Api:UiRoot` at the built
+  desktop UI. `wpsim` binds loopback only, so it is a harness process too (`Wpsim`), not a compose
+  service.
+- A scenario that must read state persisted before a crash disables the connection in the
+  database while the node is down (E-003), so a running connector cannot overwrite it first.
 - The simulator runs with fixed seeds and scenario timelines, so expected values are deterministic.
 - Time-based checks use generous bounds (CI variance) and explicit polling (`expect.poll`) — no
-  fixed sleeps.
+  fixed sleeps, except one bounded settle wait before asserting that something did **not** happen
+  (no duplicate in the log, E-004).
 - Every scenario records the node logs; a scenario fails if the node logged any Error/Critical not
-  expected by the scenario (allow-list per scenario).
+  expected by the scenario (allow-list per scenario). The harness writes `[e2e] harness: node starting`
+  and `node ready` markers into the log; readiness-probe failures are allowed only between them.
 - Runs: on every pull request touching `src/` (M1 scenarios, Linux, desktop project with Electron on
   Xvfb), nightly for all scenarios and platforms (Windows runner for desktop weekly).
 
