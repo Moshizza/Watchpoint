@@ -718,8 +718,8 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-I-009 | Sequence rule forced-without-grant |
 | ALM-I-010 | Load: 1,000 alarms/min flood → console latency < 1 s p95 |
 | ALM-I-011 | Default templates present after simulator import |
-| ALM-I-012 | Alarm action command opens a door (simulator) |
-| ALM-I-013 | Escalation end-to-end with TestClock-controlled node (fake time provider in test host) |
+| ALM-I-012 | Alarm action command opens a door (simulator): `source` target, the alarm-actions identity granted `commands.openable.open`, outcome `succeeded` on the timeline, `openable.opened` in the journal |
+| ALM-I-013 | Escalation end-to-end on a real host: a short real-time step (`After` 5 s, not acknowledged) raises the priority and runs the `Escalated` notify action; `alarm.escalated` and `alarm.actionExecuted` on the HIS timeline (the host has no injectable clock) |
 | ALM-I-014 | Alarms consumed into HIS history and timeline |
 
 ## 19. Tasks
