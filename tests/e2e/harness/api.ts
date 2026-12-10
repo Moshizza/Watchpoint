@@ -158,12 +158,22 @@ export class ApiDriver {
     return items;
   }
 
-  async device(nativeId: string): Promise<DeviceSummary> {
-    const found = (await this.devices()).find((d) => d.nativeId === nativeId);
-    if (!found) {
-      throw new Error(`device ${nativeId} not found`);
+  /**
+   * A device by native id, waiting up to `timeoutMs` for it: a connection reports `connected` before its
+   * auto-import has created the devices.
+   */
+  async device(nativeId: string, timeoutMs = 30_000): Promise<DeviceSummary> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const found = (await this.devices()).find((d) => d.nativeId === nativeId);
+      if (found) {
+        return found;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`device ${nativeId} not found within ${timeoutMs / 1000} s`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 250));
     }
-    return found;
   }
 
   state(deviceId: string): Promise<DeviceState> {
