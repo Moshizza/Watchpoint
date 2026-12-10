@@ -310,6 +310,48 @@ interface WatchpointDesktopBridge {
 - Workstation list: name, OS, shell version, last seen, enrolled by; revoke → certificate
   revoked (node keeps a revocation list).
 
+### 11.1 Contract (T3.16 shell side; node side T3.16b)
+
+The shell codes against this contract with its HTTP calls mocked; T3.16b implements it on the node (SEC issues the
+certificate, IDN signs in, API hosts the endpoints, UIF adds *System → Workstations*). Codes and texts follow the
+usual problem-details rules (API §5.4).
+
+**Key storage (decision taken in T3.16).** The key never goes to an OS certificate store. Chromium can present
+a client certificate only from such a store (CAPI, Keychain, NSS), and filling those takes three platform helpers
+plus a PKCS#12 encoder. So the **main process** makes the one mTLS call itself, and pages never present a client
+certificate:
+- key: PKCS#8 DER, encrypted with `safeStorage` (the same protection as refresh tokens, §7), in
+  `userData/workstation.json` `{ version: 1, entries: { "<profile id>": { workstationId, certificatePem, key
+  (base64 of the encrypted PKCS#8), notAfter, enrolledAt } } }`, one enrolment per profile (site). Without real
+  secure storage (`tokensPersistent` false) enrolment is refused (`unavailable`);
+- Chromium's `select-client-certificate` is always answered with no certificate (no OS certificate ever reaches
+  a page, the node's or any other);
+- the workstation certificate is sent only to the active profile's node, on its mTLS port, and only for
+  `/api/v1/auth/desktop/sign-in`.
+
+**Endpoints.**
+
+| Endpoint | Auth | Contract |
+|---|---|---|
+| `POST /api/v1/workstations/enrolment-codes` | `admin.workstations.manage` | Body `{ name?: string ≤ 100, validMinutes?: 5…1440 (default 60) }` → `201 { code, expiresAt }`. `code`: 12 characters from the Crockford base32 alphabet shown as `XXXX-XXXX-XXXX`, single use, stored hashed (IDN token rules), audited. |
+| `POST /api/v1/workstations/enroll` | anonymous, rate-limited like sign-in (API §4.2) | Body `{ code, csr (PEM, PKCS#10), name ≤ 100 (machine name), os: "win32"\|"linux"\|"darwin", osVersion? ≤ 100, shellVersion ≤ 50, clientInstanceId (uuid) }` → `201 { workstationId, certificatePem, notAfter }`. The node checks the CSR's self-signature and that the key is ECDSA P-256 (else `400 workstation.enrol.invalid_csr`). The code must exist, be unused and unexpired, otherwise the same `400 workstation.enrol.invalid_code` for all three cases. The certificate: site CA issuer, subject `CN=<workstationId>`, 2 years, KeyUsage digitalSignature, EKU clientAuth, random serial; the CSR's subject is only a hint for `name`. The code is consumed and the event audited (`enrolled by` = the code's creator). |
+| `GET /api/v1/system/info` (existing) | anonymous | Adds `desktopSignInPort?: number`: the node's mTLS listener (same host as the API). Absent → the node offers no certificate sign-in; the shell signs in without it (`wkv` absent, IDN §12). |
+| `POST https://<node host>:<desktopSignInPort>/api/v1/auth/desktop/sign-in` | client certificate (mTLS, **required** on that listener: a dedicated port, so browsers on the main port are never asked for a certificate) | Same body and responses as `POST /api/v1/auth/sign-in` with `clientKind=desktop`. The certificate must chain to the site CA, be within its validity, and not be revoked; its workstation must exist and be enabled. Otherwise `401 identity.signin.workstation_certificate_invalid`. `workstationId` comes from the certificate (the body's value is ignored) and `ClientContext.WorkstationVerified = true` (IDN §12). When MFA follows (`next: "mfa"`), the pending token keeps the verified flag, and `/auth/mfa/verify` on the main port completes the sign-in with it. The workstation's `lastSeenAt` and `shellVersion` are updated. |
+| `POST /api/v1/workstations/kiosk-exit-check` | anonymous, rate-limited and subject to the sign-in lockout (IDN §8) | Body `{ login, password }` → `204` when they are the valid credentials of an enabled **administrator** (password only; MFA is not asked). Otherwise `403`, the same for a wrong password, an unknown login or a non-administrator. Audited (success and failure). No session is created. |
+| `GET /api/v1/workstations` | `admin.workstations.view` | `200 [{ id, name, os, osVersion, shellVersion, enrolledAt, enrolledBy, lastSeenAt, certificateNotAfter, revokedAt }]` |
+| `POST /api/v1/workstations/{id}/revoke` | `admin.workstations.manage` | `204`; the certificate goes on the node's revocation list (checked at every desktop sign-in), the workstation's open sessions are revoked, audited. |
+
+**Shell flow.** `workstation.status()` → `{ state: "notEnrolled" | "enrolled" | "unavailable", workstationId?,
+notAfter?, expired? }` for the window's profile. `workstation.enroll(code)` (code normalised: upper case,
+`-`/spaces removed, Crockford `O→0`, `I/L→1`) generates the key and CSR (§11, DSK-U-030) and posts them through
+the UI session (pins apply). The answer is accepted only when the certificate's public key is the generated one and
+(pinned profiles) it chains to the pinned CA; then it is stored. A new enrolment replaces the previous one.
+`getInfo().workstationId` is set while enrolled and not expired. The desktop UI signs in through
+`workstation.signIn(body)` when enrolled and the node advertises `desktopSignInPort`. The main process posts the
+body there over `node:https` with the key and certificate, checking the server against the profile's pinned CA (or
+the system CAs for `trustMode=system`) and the host name. It returns `{ status, body }` unchanged; any other
+failure is `{ status: 0 }`, and the UI then falls back to the ordinary sign-in.
+
 ## 12. Kiosk mode (part 3)
 
 - Local policy file (§4.1 locations) `kiosk: { enabled: true, profileId, route?, windows?: [...] }`:
