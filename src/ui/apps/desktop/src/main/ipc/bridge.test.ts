@@ -69,6 +69,17 @@ function setup() {
       about: () => ({}),
       discover: () => Promise.resolve([]),
     },
+    workstation: {
+      status: (id) => ({ state: 'notEnrolled', profile: id }),
+      enroll: (id, origin, code) => {
+        calls.push(`enroll ${id} ${origin} ${code}`);
+        return Promise.resolve({ state: 'enrolled' });
+      },
+      signIn: (id, origin, body) => {
+        calls.push(`signIn ${id} ${origin} ${body.login}`);
+        return Promise.resolve({ status: 200 });
+      },
+    },
     kiosk: {
       exit: (sender, login) => {
         calls.push(`kiosk exit ${String(sender)} ${login}`);
@@ -131,6 +142,23 @@ describe('IPC bridge', () => {
     await expect(invoke(channels.profilesProbe, 1, `${site}/app/desktop/`, 'https://x')).rejects.toThrow('forbidden');
     expect(calls).toEqual([`accept ${promptId} Main`]);
     expect(logs.some((l) => l.includes('refused from https://wp1.site.local:8443'))).toBe(true);
+  });
+
+  it('DSK-U-031 DSK-U-032 workstation channels answer the node UI of the profile, with checked arguments', async () => {
+    const { invoke, calls } = setup();
+    const page = `${site}/app/desktop/`;
+    expect(await invoke(channels.workstationStatus, 1, page)).toEqual({ state: 'notEnrolled', profile: profileId });
+    expect(await invoke(channels.workstationEnroll, 1, page, 'ABCD-EFGH-JK00')).toEqual({ state: 'enrolled' });
+    const body = { login: 'op', password: 'pw', clientKind: 'desktop', clientInstanceId: 'c', workstationId: null };
+    expect(await invoke(channels.workstationSignIn, 1, page, body)).toEqual({ status: 200 });
+    // Shell pages and other origins get nothing; bodies are strict.
+    await expect(invoke(channels.workstationEnroll, 2, 'app://local/profiles.html', 'X')).rejects.toThrow('forbidden');
+    await expect(invoke(channels.workstationSignIn, 1, 'https://evil.example/', body)).rejects.toThrow('forbidden');
+    for (const bad of [{ ...body, clientKind: 'web' }, { ...body, extra: 1 }, { ...body, password: '' }, 'op:pw']) {
+      await expect(invoke(channels.workstationSignIn, 1, page, bad)).rejects.toThrow('invalid arguments');
+    }
+    await expect(invoke(channels.workstationEnroll, 1, page, 'x'.repeat(41))).rejects.toThrow('invalid arguments');
+    expect(calls).toEqual([`enroll ${profileId} ${site} ABCD-EFGH-JK00`, `signIn ${profileId} ${site} op`]);
   });
 
   it('DSK-U-033 the kiosk exit channels answer shell pages only, with a login and a password', async () => {

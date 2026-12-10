@@ -57,12 +57,18 @@ export async function startDesktopUi(env: {
     } as AuthProvider,
     language: () => culture,
   });
-  const auth = createAuthProvider(api, platform.tokenStore, {
-    kind: 'desktop',
-    clientInstanceId: info.clientInstanceId,
-    appVersion: info.shellVersion,
-    ...(info.workstationId === undefined ? {} : { workstationId: info.workstationId }),
-  });
+  // An enrolled workstation signs in with its certificate through the shell (DSK §11.1).
+  const auth = createAuthProvider(
+    api,
+    platform.tokenStore,
+    {
+      kind: 'desktop',
+      clientInstanceId: info.clientInstanceId,
+      appVersion: info.shellVersion,
+      ...(info.workstationId === undefined ? {} : { workstationId: info.workstationId }),
+    },
+    info.workstationId === undefined ? {} : { signInWithCertificate: (body) => bridge.workstation.signIn(body) },
+  );
   holder.auth = auth;
 
   const liveStatus = createLiveStatusFeed('disconnected');

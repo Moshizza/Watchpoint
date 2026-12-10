@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { hostname, release } from 'node:os';
 import { join } from 'node:path';
 import {
   app,
@@ -39,6 +40,8 @@ import { machinePolicyFile, policyAllowsDevTools, policyFiles, userDataOverride 
 import { acquireSingleInstance } from './system/SingleInstance.ts';
 import { mainTexts } from './texts.ts';
 import { TokenVault } from './tokens/TokenVault.ts';
+import { desktopSignIn, httpsPost, refuseClientCertificates } from './workstation/DesktopSignIn.ts';
+import { Workstation, WorkstationStore } from './workstation/Workstation.ts';
 import { refuseCertificateErrors, TrustManager } from './trust/TrustManager.ts';
 import { probeSite } from './trust/TrustProbe.ts';
 import { TrustPrompts } from './trust/TrustPrompts.ts';
@@ -85,6 +88,8 @@ let windows: WindowManager | undefined;
 if (acquireSingleInstance(app, process.argv, () => windows?.main)) {
   app.on('window-all-closed', () => app.quit());
   refuseCertificateErrors(app, info);
+  // Pages never present a client certificate; the workstation one is used by the main process (DSK §11.1).
+  refuseClientCertificates({ on: (event, listener) => app.on(event, listener as never) }, info);
   // Web contents created by anything but the shell (none in part 1) get no webviews either.
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (event) => event.preventDefault());
@@ -105,6 +110,39 @@ async function start(): Promise<void> {
   });
   const vault = new TokenVault({ safeStorage, files, file: join(userData, 'tokens.bin'), warn });
   const instanceId = clientInstanceId(files, join(userData, 'instance.json'), randomUUID);
+  // Workstation identity (spec DSK §11): the key is kept only where the OS really encrypts it.
+  const os = process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux';
+  const nodeJson = async (url: string, init?: { method: 'POST'; body: unknown }) => {
+    const response = await session.defaultSession.fetch(url, {
+      ...(init === undefined
+        ? {}
+        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(init.body) }),
+      signal: AbortSignal.timeout(15_000),
+      bypassCustomProtocolHandlers: true,
+    });
+    const text = await response.text();
+    let body: unknown;
+    try {
+      body = text === '' ? undefined : (JSON.parse(text) as unknown);
+    } catch {
+      body = undefined;
+    }
+    return { status: response.status, body };
+  };
+  const workstation = new Workstation({
+    store: new WorkstationStore({
+      safeStorage,
+      files,
+      file: join(userData, 'workstation.json'),
+      available: vault.persistent,
+      warn,
+    }),
+    post: (url, body) => nodeJson(url, { method: 'POST', body }),
+    machine: { name: hostname(), os, osVersion: release() },
+    shellVersion: app.getVersion(),
+    clientInstanceId: instanceId,
+    log: info,
+  });
   const prompts = new TrustPrompts({ newId: randomUUID });
   const kioskPolicy = readKioskPolicy(files, {
     machineFile,
@@ -284,7 +322,12 @@ async function start(): Promise<void> {
 
   const current = new Shell({
     profiles,
-    tokens: vault,
+    tokens: {
+      removeProfile: (profileId) => {
+        vault.removeProfile(profileId);
+        workstation.remove(profileId);
+      },
+    },
     prompts,
     window: shellWindow,
     probeNode,
@@ -302,13 +345,48 @@ async function start(): Promise<void> {
   registerBridge(
     ipcMain,
     createBridgeRoutes({
-      info: (profileId) => ({
-        shellVersion: app.getVersion(),
-        platform: process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux',
-        profileId,
-        clientInstanceId: instanceId,
-        tokensPersistent: vault.persistent,
-      }),
+      info: (profileId) => {
+        const workstationId = workstation.workstationId(profileId);
+        return {
+          shellVersion: app.getVersion(),
+          platform: process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux',
+          profileId,
+          clientInstanceId: instanceId,
+          ...(workstationId === undefined ? {} : { workstationId }),
+          tokensPersistent: vault.persistent,
+        };
+      },
+      workstation: {
+        status: (profileId) => workstation.status(profileId),
+        enroll: async (profileId, origin, code) => {
+          const profile = profiles.get(profileId);
+          return profile === undefined
+            ? { state: 'notEnrolled', error: 'rejected' }
+            : await workstation.enroll(profile, origin, code);
+        },
+        signIn: async (profileId, origin, body) => {
+          const profile = profiles.get(profileId);
+          const identity = workstation.identity(profileId);
+          if (profile === undefined || identity === undefined) {
+            return { status: 0 };
+          }
+          // The node's current mTLS port (system/info, DSK §11.1), asked through the UI session (pins apply).
+          const port = await nodeJson(new URL('/api/v1/system/info', origin).toString())
+            .then((answer) => (answer.body as { desktopSignInPort?: unknown } | undefined)?.desktopSignInPort)
+            .catch(() => undefined);
+          return desktopSignIn(
+            {
+              origin,
+              port: typeof port === 'number' ? port : undefined,
+              profile,
+              identity,
+              body,
+            },
+            httpsPost,
+            info,
+          );
+        },
+      },
       vault,
       failover: (profileId) => current.failover(profileId),
       openExternal: (url) => openExternalConfirmed(url, links),
