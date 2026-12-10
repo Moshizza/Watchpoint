@@ -104,6 +104,9 @@ public sealed class SimulatorConnector : ConnectorBase,
         return DescribeAsync(ct);
     }
 
+    /// <inheritdoc />
+    protected override string RootServerNativeId => "sim-root";
+
     protected override async ValueTask ConnectOnceAsync(CancellationToken ct)
     {
         if (_remoteTransport != null)

@@ -16,6 +16,14 @@ public sealed class RemoteTransport : IAsyncDisposable
     private ClientWebSocket? _webSocket;
     private readonly Dictionary<string, TaskCompletionSource<JsonElement>> _pendingCommands = new();
     private readonly object _sync = new();
+    private readonly SemaphoreSlim _cursorGate = new(1, 1);
+    private ulong _cursor;
+
+    /// <summary>How long the server has to answer <c>hello</c> with <c>welcome</c> (C-SIM §7).</summary>
+    internal static TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(10);
+
+    /// <summary>Key of the catch-up cursor in the connection store: the highest event <c>seq</c> applied.</summary>
+    internal const string CursorKey = "cursor";
 
     public RemoteTransport(IConnectorContext context, SimulatorSettings settings)
     {
@@ -40,6 +48,51 @@ public sealed class RemoteTransport : IAsyncDisposable
         }
 
         await SendMessageAsync(helloMsg, ct);
+
+        // The session exists only once the server answered: a server that accepts sockets but does not answer
+        // (wpsim paused) is not connected (C-SIM §7).
+        using var handshake = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        handshake.CancelAfter(HandshakeTimeout);
+        try
+        {
+            while (true)
+            {
+                var message = await ReceiveTextAsync(handshake.Token)
+                    ?? throw new WebSocketException(WebSocketError.ConnectionClosedPrematurely, "Closed before welcome");
+                using var doc = JsonDocument.Parse(message);
+                if (doc.RootElement.TryGetProperty("t", out var t) && t.GetString() == "welcome")
+                {
+                    break;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+        {
+            throw new TimeoutException($"No welcome within {HandshakeTimeout.TotalSeconds:0} s");
+        }
+
+        var stored = await _context.Store.GetAsync(CursorKey, ct);
+        _cursor = stored is { Length: sizeof(ulong) } ? BitConverter.ToUInt64(stored) : 0;
+    }
+
+    /// <summary>Reads one text message; null when the server closed the socket.</summary>
+    private async Task<string?> ReceiveTextAsync(CancellationToken ct)
+    {
+        var buffer = new byte[64 * 1024];
+        using var ms = new MemoryStream();
+        WebSocketReceiveResult result;
+        do
+        {
+            result = await _webSocket!.ReceiveAsync(new ArraySegment<byte>(buffer), ct);
+            if (result.MessageType == WebSocketMessageType.Close)
+            {
+                return null;
+            }
+
+            ms.Write(buffer, 0, result.Count);
+        }
+        while (!result.EndOfMessage);
+        return Encoding.UTF8.GetString(ms.ToArray());
     }
 
     public async ValueTask RunAsync(CancellationToken ct)
@@ -69,11 +122,11 @@ public sealed class RemoteTransport : IAsyncDisposable
             while (!result.EndOfMessage);
 
             var json = Encoding.UTF8.GetString(ms.ToArray());
-            HandleMessage(json);
+            await HandleMessageAsync(json, ct);
         }
     }
 
-    private void HandleMessage(string json)
+    private async ValueTask HandleMessageAsync(string json, CancellationToken ct)
     {
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
@@ -86,8 +139,31 @@ public sealed class RemoteTransport : IAsyncDisposable
         switch (type)
         {
             case "ping":
-                _ = Task.Run(async () => await SendMessageAsync(new Dictionary<string, object?> { ["t"] = "pong" }, CancellationToken.None));
+                _ = Task.Run(async () => await SendMessageAsync(new Dictionary<string, object?> { ["t"] = "pong" }, CancellationToken.None), CancellationToken.None);
                 break;
+
+            case "snapshot":
+                {
+                    // Reply to the refresh after connecting (and to targeted refreshes): current values of devices.
+                    if (root.TryGetProperty("devices", out var devicesEl) && devicesEl.ValueKind == JsonValueKind.Object)
+                    {
+                        foreach (var device in devicesEl.EnumerateObject())
+                        {
+                            var deviceKey = FindDeviceKey(device.Name);
+                            if (device.Value.ValueKind != JsonValueKind.Object)
+                            {
+                                continue;
+                            }
+
+                            foreach (var prop in device.Value.EnumerateObject())
+                            {
+                                _context.Sink.ReportProperty(deviceKey, prop.Name, SimMapping.ToWpValue(prop.Value));
+                            }
+                        }
+                    }
+
+                    break;
+                }
 
             case "change":
                 {
@@ -117,7 +193,23 @@ public sealed class RemoteTransport : IAsyncDisposable
                             payload[prop.Name] = SimMapping.ToWpValue(prop.Value);
                         }
                     }
-                    _context.Sink.ReportEvent(deviceKey, ev, payload);
+                    // Exactly once across reconnects: an event at or below the cursor was applied already (a
+                    // catch-up overlapping live delivery); the cursor is stored only after the sink flushed.
+                    ulong seq = root.TryGetProperty("seq", out var seqEl) ? seqEl.GetUInt64() : 0;
+                    if (seq != 0 && seq <= _cursor)
+                    {
+                        break;
+                    }
+
+                    DateTimeOffset? at = root.TryGetProperty("at", out var atEl) && atEl.TryGetDateTimeOffset(out var parsed)
+                        ? parsed
+                        : null;
+                    _context.Sink.ReportEvent(deviceKey, ev, payload, at);
+                    if (seq != 0)
+                    {
+                        await StoreCursorAsync(seq, ct);
+                    }
+
                     break;
                 }
 
@@ -134,6 +226,21 @@ public sealed class RemoteTransport : IAsyncDisposable
                     }
                     break;
                 }
+        }
+    }
+
+    private async ValueTask StoreCursorAsync(ulong seq, CancellationToken ct)
+    {
+        await _cursorGate.WaitAsync(ct);
+        try
+        {
+            await _context.Sink.FlushAsync(ct);
+            _cursor = Math.Max(_cursor, seq);
+            await _context.Store.SetAsync(CursorKey, BitConverter.GetBytes(_cursor), ct);
+        }
+        finally
+        {
+            _cursorGate.Release();
         }
     }
 
@@ -208,5 +315,6 @@ public sealed class RemoteTransport : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await DisconnectAsync(CancellationToken.None);
+        _cursorGate.Dispose();
     }
 }
