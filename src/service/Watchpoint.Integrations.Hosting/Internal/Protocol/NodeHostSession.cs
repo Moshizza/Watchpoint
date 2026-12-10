@@ -78,6 +78,12 @@ internal sealed class NodeHostSession
     /// <summary>Gets or sets what runs when the host sent its status (after <see cref="LastStatus"/> is updated).</summary>
     public Action? StatusReceived { get; set; }
 
+    /// <summary>Gets or sets what completes the Welcome of each link (remote hosts: the site's package keys).</summary>
+    public Action<Welcome>? Welcoming { get; set; }
+
+    /// <summary>Gets or sets what answers a certificate renewal (remote hosts); without it the request is refused.</summary>
+    public Func<string, CancellationToken, Task<CertificateIssued>>? RenewCertificate { get; set; }
+
     /// <summary>Gets the messages kept for a resume (written to the host, newest last; at most <see cref="ReplayCapacity"/>).</summary>
     internal const int ReplayCapacity = 4096;
 
@@ -307,6 +313,9 @@ internal sealed class NodeHostSession
                 }
 
                 break;
+            case HostToNode.BodyOneofCase.RenewCertificate:
+                _ = RenewAsync(message.RenewCertificate.CsrPem);
+                break;
             case HostToNode.BodyOneofCase.Status:
                 LastStatus = message.Status;
                 Interlocked.Exchange(ref _lastStatus, _time.GetTimestamp());
@@ -316,6 +325,26 @@ internal sealed class NodeHostSession
                 HostingLog.MessageIgnored(_logger, HostId, message.BodyCase.ToString());
                 break;
         }
+    }
+
+    private async Task RenewAsync(string csrPem)
+    {
+        CertificateIssued issued;
+        try
+        {
+            issued = RenewCertificate is { } renew
+                ? await renew(csrPem, CancellationToken.None).ConfigureAwait(false)
+                : new CertificateIssued { Refusal = Error.Forbidden(HostingErrors.SessionRefused, ("host", HostId)).ToProto() };
+        }
+#pragma warning disable CA1031 // Any failure of the issuer is the host's refusal, the session goes on.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            HostingLog.MessageIgnored(_logger, HostId, "RenewCertificate: " + ex.GetType().Name);
+            issued = new CertificateIssued { Refusal = Error.Internal("Certificate renewal failed: " + ex.Message).ToProto() };
+        }
+
+        Send(new NodeToHost { Certificate = issued });
     }
 
     private async Task AnswerContextAsync(ContextRequest request)
@@ -424,7 +453,14 @@ internal sealed class NodeHostSession
         Detached?.Invoke(this);
     }
 
-    private NodeToHost Welcome(bool resumed) => new()
+    private NodeToHost Welcome(bool resumed)
+    {
+        var message = NewWelcome(resumed);
+        Welcoming?.Invoke(message.Welcome);
+        return message;
+    }
+
+    private NodeToHost NewWelcome(bool resumed) => new()
     {
         Welcome = new Welcome
         {

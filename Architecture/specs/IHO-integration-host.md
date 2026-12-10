@@ -475,6 +475,8 @@ failure without a code of its own; store limits keep `irt.store.limit`).
 | 1968 | Warning | Host {HostId}: limits not applied by {Limiter}: {Reason} |
 | 1969 | Warning | Host {HostId}: system event {Kind} not published |
 | 1970 | Information | Connection {ConnectionId} failed over to backup host {HostId} |
+| 1971 | Warning | Remote host link refused a client certificate from {Address}: {Reason} (subject {Subject}, thumbprint {Thumbprint}) |
+| 1972 | Warning | Remote host link: server certificate not renewed; keeping the current one |
 
 Metrics: `watchpoint.hosts.state` (gauge per host), `watchpoint.hosts.restarts` (counter),
 `watchpoint.hosts.link.rtt` (histogram), `watchpoint.hosts.buffer.bytes` (gauge),

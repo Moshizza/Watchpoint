@@ -1,8 +1,10 @@
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integrations.Hosting.Internal.Isolated;
 using Watchpoint.Integrations.Hosting.Internal.Protocol;
+using Watchpoint.Integrations.Hosting.Internal.Remote;
 
 namespace Watchpoint.Integrations.Hosting.Contracts;
 
@@ -29,6 +31,27 @@ public static class HostingServiceCollectionExtensions
         services.AddSingleton<IIsolatedHosts>(sp => sp.GetRequiredService<IsolatedHostManager>());
         services.AddSingleton<IIsolatedHostDirectory>(sp => sp.GetRequiredService<IsolatedHostManager>());
         services.AddSingleton<IHostedService>(sp => ActivatorUtilities.CreateInstance<HostLinkServer>(sp));
+        return services;
+    }
+
+    /// <summary>
+    /// Adds remote hosts (IHO §8–§10): <see cref="IRemoteHosts"/> and the mTLS host link listener on
+    /// <see cref="HostingOptions.RemoteUrls"/> (a hosted service; none when the list is empty). Needs an
+    /// <see cref="IRemoteHostTrust"/> (the host registry).
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <param name="options">The <c>Hosts:*</c> settings.</param>
+    /// <returns><paramref name="services"/>.</returns>
+    public static IServiceCollection AddWatchpointRemoteHosts(this IServiceCollection services, HostingOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(options);
+        services.TryAddSingleton(options);
+        services.AddSingleton(sp => new RemoteHostManager(options, sp.GetRequiredService<IRemoteHostTrust>(), sp.GetService<TimeProvider>() ?? TimeProvider.System,
+            sp.GetRequiredService<ILoggerFactory>(), sp.GetServices<IHostObserver>()));
+        services.AddSingleton<IRemoteHosts>(sp => sp.GetRequiredService<RemoteHostManager>());
+        services.AddSingleton<IHostedService>(sp => new RemoteLinkServer(sp.GetRequiredService<RemoteHostManager>(), options,
+            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILoggerFactory>()));
         return services;
     }
 }
