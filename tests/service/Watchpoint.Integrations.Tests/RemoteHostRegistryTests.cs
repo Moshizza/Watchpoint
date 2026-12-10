@@ -1,0 +1,202 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.Integration.Abstractions;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Contracts;
+using Watchpoint.Integrations.Internal.Hosting;
+using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Text;
+
+namespace Watchpoint.Integrations.Tests;
+
+/// <summary>Remote hosts in the registry (IHO §9, §14): deletion and revocation, backup hosts and failover placement.</summary>
+[Trait("layer", "U")]
+[Trait("spec", "IHO")]
+public sealed class RemoteHostRegistryTests : IAsyncDisposable
+{
+    private static readonly UserId Admin = UserId.From(Guid.CreateVersion7());
+    private readonly FakeTimeProvider _time = TestTime.CreateProvider();
+    private readonly InMemoryHostRepository _hosts = new();
+    private readonly InMemoryPairingRepository _pairing = new();
+    private readonly FakeRemoteHosts _remote = new();
+    private readonly RecordingAudit _audit = new();
+    private readonly List<Connection> _connections = [];
+    private readonly HostRegistry _registry;
+
+    public RemoteHostRegistryTests() => _registry = NewRegistry();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async ValueTask DisposeAsync() => await _registry.DisposeAsync();
+
+    [Fact]
+    public async Task IHO_U_046_Delete_is_refused_while_in_use_then_revokes_the_certificates_and_ends_the_session()
+    {
+        await _registry.StartAsync(Ct);
+        var host = await PairAsync("A1", "A0");
+        var other = await PairAsync("B1");
+
+        // A connection placed on it.
+        _connections.Add(RemoteConnection(host));
+        var refused = await _registry.DeleteAsync(HostId.From(host), Admin, Ct);
+        refused.Error.Code.Value.ShouldBe(HostingErrors.HostInUse);
+        _connections.Clear();
+
+        // Another host's backup.
+        (await _registry.UpdateAsync(HostId.From(other), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(host) }, null, Admin, Ct))
+            .IsSuccess.ShouldBeTrue();
+        (await _registry.DeleteAsync(HostId.From(host), Admin, Ct)).Error.Code.Value.ShouldBe(HostingErrors.HostInUse);
+        (await _registry.UpdateAsync(HostId.From(other), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = null }, null, Admin, Ct))
+            .Value.BackupHost.ShouldBeNull();
+        _registry.IsRevoked("A1").ShouldBeFalse();
+
+        (await _registry.DeleteAsync(HostId.From(host), Admin, Ct)).IsSuccess.ShouldBeTrue();
+
+        // Both its current and previous certificates are revoked, it is gone, its session was ended, the deletion audited.
+        _registry.IsRevoked("A1").ShouldBeTrue();
+        _registry.IsRevoked("a0").ShouldBeTrue();
+        _registry.Credential(host).ShouldBeNull();
+        _registry.Get(HostId.From(host)).Error.Code.Value.ShouldBe(HostingErrors.HostNotFound);
+        _remote.Disconnects.ShouldContain((host, "revoked"));
+        (await _pairing.RevokedAsync(Ct)).ShouldBe(["A1", "A0"], ignoreOrder: true);
+        _audit.Records.ShouldContain(r => r.Action.Value == "integrations.hostDeleted" && r.Objects.Single().Id == host);
+
+        // A node that starts later knows the revocation too.
+        await using var restarted = NewRegistry();
+        await restarted.StartAsync(Ct);
+        restarted.IsRevoked("A1").ShouldBeTrue();
+        restarted.IsRevoked("B1").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task IHO_U_046_Isolated_hosts_are_not_deleted_and_disabling_a_remote_host_ends_its_session()
+    {
+        var isolated = Guid.CreateVersion7();
+        await _hosts.EnsureAsync(new HostRow(isolated, HostRegistry.IsolatedKind, LocalizedName.Of("pkg"), true, Environment.MachineName, "pkg:a@1"), Ct);
+        await _registry.StartAsync(Ct);
+        (await _registry.DeleteAsync(HostId.From(isolated), Admin, Ct)).Error.Code.Value.ShouldBe(HostingErrors.HostNotFound);
+
+        var host = await PairAsync("C1");
+        _registry.Credential(host)!.Enabled.ShouldBeTrue();
+        (await _registry.SetEnabledAsync(HostId.From(host), false, Admin, Ct)).IsSuccess.ShouldBeTrue();
+        _registry.Credential(host)!.Enabled.ShouldBeFalse();
+        _remote.Disconnects.ShouldContain((host, "disabled"));
+
+        // A backup host must be another paired remote host.
+        (await _registry.UpdateAsync(HostId.From(host), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(host) }, null, Admin, Ct))
+            .Error.Code.Value.ShouldBe(Kernel.Results.CommonErrors.ValidationFailed([]).Code.Value);
+        (await _registry.UpdateAsync(HostId.From(host), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(isolated) }, null, Admin, Ct))
+            .IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task IHO_U_036_Renewal_keeps_the_previous_certificate_until_the_host_connects_with_the_new_one()
+    {
+        await _registry.StartAsync(Ct);
+        var host = await PairAsync("OLD");
+
+        await _registry.SetCertificateAsync(host, "NEW", _time.GetUtcNow().AddYears(1), renewal: true, Ct);
+        _registry.Credential(host).ShouldBe(new RemoteHostCredential(host, true, "NEW", "OLD"));
+
+        await _registry.SetCertificateAsync(host, "NEW", default, renewal: false, Ct);
+        _registry.Credential(host).ShouldBe(new RemoteHostCredential(host, true, "NEW", null));
+        (await _hosts.ListAsync(Ct)).Single(r => r.Id == host).CertPreviousThumbprint.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task IHO_U_039_Backup_host_after_the_failover_delay_and_no_automatic_move_back()
+    {
+        await _registry.StartAsync(Ct);
+        var primary = await PairAsync("P1");
+        var backup = await PairAsync("K1");
+        (await _registry.UpdateAsync(HostId.From(primary), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(backup) }, null, Admin, Ct))
+            .IsSuccess.ShouldBeTrue();
+        var options = new HostingOptions { FailoverDelay = TimeSpan.FromMinutes(2) };
+        var placement = new RemoteConnectionHost(null!, _remote, _registry, options, _time, NullLogger.Instance);
+        var connection = RemoteConnection(primary);
+
+        _remote.Set(primary, HostState.Ready);
+        _remote.Set(backup, HostState.Ready);
+        placement.Placement(connection).ShouldBe(primary);
+
+        // The primary drops: it stays the placement until it has been unavailable for the delay.
+        _remote.Set(primary, HostState.Unavailable, since: _time.GetUtcNow());
+        _time.Advance(TimeSpan.FromSeconds(119));
+        placement.Placement(connection).ShouldBe(primary);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        placement.Placement(connection).ShouldBe(backup);
+
+        // The primary comes back: the connection stays on the backup until it is restarted by hand.
+        _remote.Set(primary, HostState.Ready);
+        placement.Placement(connection).ShouldBe(backup);
+        placement.Forget(connection.Id);
+        placement.Placement(connection).ShouldBe(primary);
+
+        // A backup that is not connected either is no better: the connection waits for its own host.
+        _remote.Set(primary, HostState.Unavailable, since: _time.GetUtcNow() - TimeSpan.FromHours(1));
+        _remote.Set(backup, HostState.Unavailable, since: _time.GetUtcNow() - TimeSpan.FromHours(1));
+        placement.Placement(connection).ShouldBe(primary);
+
+        // Placement checks: remote needs a paired remote host; other modes take none.
+        placement.CheckPlacement(HostMode.Remote, HostId.From(primary)).ShouldBeNull();
+        placement.CheckPlacement(HostMode.Remote, HostId.From(Guid.CreateVersion7())).ShouldNotBeNull();
+        new ConnectionHostRouter([placement]).CheckPlacement(HostMode.Remote, null).ShouldNotBeNull();
+        new ConnectionHostRouter([placement]).CheckPlacement(HostMode.Isolated, HostId.From(primary)).ShouldNotBeNull();
+    }
+
+    private HostRegistry NewRegistry() =>
+        new(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance, null, _remote, _pairing, () => _connections, _audit);
+
+    private async Task<Guid> PairAsync(string thumbprint, string? previous = null)
+    {
+        var id = Guid.CreateVersion7();
+        var added = await _registry.AddRemoteAsync(new HostRow(id, HostRegistry.RemoteKind, LocalizedName.Of("host " + thumbprint), true, "machine-" + thumbprint, null)
+        {
+            CertThumbprint = thumbprint,
+            CertPreviousThumbprint = previous,
+            CertNotAfter = _time.GetUtcNow().AddYears(1),
+        }, Ct);
+        added.IsSuccess.ShouldBeTrue();
+        return id;
+    }
+
+    private static Connection RemoteConnection(Guid host) =>
+        ConnectionRuntimeTests.TestConnection(ConnectionId.New(), LocationId.From(Guid.CreateVersion7())) with { HostMode = HostMode.Remote, HostId = HostId.From(host) };
+
+    private sealed class FakeRemoteHosts : IRemoteHosts
+    {
+        private readonly Dictionary<Guid, RemoteHostSnapshot> _snapshots = [];
+
+        public List<(Guid Host, string Reason)> Disconnects { get; } = [];
+
+        public IReadOnlyList<RemoteHostSnapshot> Hosts => [.. _snapshots.Values];
+
+        public void Set(Guid host, HostState state, DateTimeOffset? since = null) =>
+            _snapshots[host] = new RemoteHostSnapshot(host, state, []) { UnavailableSince = state == HostState.Ready ? null : since };
+
+        public IConnector CreateConnector(Guid hostId, IsolatedConnectorSpec spec) => throw new NotSupportedException();
+
+        public RemoteHostSnapshot? Find(Guid hostId) => _snapshots.GetValueOrDefault(hostId);
+
+        public void Disconnect(Guid hostId, string reason) => Disconnects.Add((hostId, reason));
+    }
+
+    private sealed class RecordingAudit : IAuditSink
+    {
+        public List<AuditRecord> Records { get; } = [];
+
+        public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
+        {
+            lock (Records)
+            {
+                Records.Add(record);
+            }
+
+            return ValueTask.CompletedTask;
+        }
+    }
+}

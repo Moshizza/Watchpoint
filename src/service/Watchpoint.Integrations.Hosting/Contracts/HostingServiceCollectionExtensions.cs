@@ -36,7 +36,7 @@ public static class HostingServiceCollectionExtensions
 
     /// <summary>
     /// Adds remote hosts (IHO §8–§10): <see cref="IRemoteHosts"/> and the mTLS host link listener on
-    /// <see cref="HostingOptions.RemoteUrls"/> (a hosted service; none when the list is empty). Needs an
+    /// <see cref="HostingOptions.RemoteUrls"/> (<see cref="IRemoteHostListener"/>, started by the node). Needs an
     /// <see cref="IRemoteHostTrust"/> (the host registry).
     /// </summary>
     /// <param name="services">The services.</param>
@@ -50,7 +50,7 @@ public static class HostingServiceCollectionExtensions
         services.AddSingleton(sp => new RemoteHostManager(options, sp.GetRequiredService<IRemoteHostTrust>(), sp.GetService<TimeProvider>() ?? TimeProvider.System,
             sp.GetRequiredService<ILoggerFactory>(), sp.GetServices<IHostObserver>()));
         services.AddSingleton<IRemoteHosts>(sp => sp.GetRequiredService<RemoteHostManager>());
-        services.AddSingleton<IHostedService>(sp => new RemoteLinkServer(sp.GetRequiredService<RemoteHostManager>(), options,
+        services.AddSingleton<IRemoteHostListener>(sp => new RemoteLinkServer(sp.GetRequiredService<RemoteHostManager>(), options,
             sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILoggerFactory>()));
         return services;
     }

@@ -6,6 +6,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using Grpc.Core;
 using Grpc.Net.Client;
+using Watchpoint.Integrations.Hosting.Internal.Protocol;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Integrations.Hosting.Contracts;
@@ -221,6 +222,129 @@ public sealed class RemoteLinkTests : IDisposable
         }
     }
 
+    [Fact]
+    public async Task IHO_U_039_After_the_failover_delay_only_instances_with_a_backup_are_relaunched_and_the_primary_disposes_of_them_on_resume()
+    {
+        await using var link = await LinkAsync(failoverDelay: TimeSpan.FromMilliseconds(300));
+        var host = Guid.CreateVersion7();
+        using var certificate = _trust.Pair(host);
+        var moving = (RemoteConnector)link.Hosts.CreateConnector(host, Spec("/nonexistent", string.Empty) with { BackupHostId = Guid.CreateVersion7() });
+        var staying = (RemoteConnector)link.Hosts.CreateConnector(host, Spec("/nonexistent", string.Empty));
+        var faults = new List<(RemoteConnector Instance, HostFaultedEventArgs Args)>();
+        moving.HostFaulted += (_, e) => faults.Add((moving, e));
+        staying.HostFaulted += (_, e) => faults.Add((staying, e));
+
+        var first = await FakeHost.ConnectAsync(Channel(link, certificate), Hello(host));
+        await moving.InitializeAsync(HostHarness.Context(), Ct);
+        await staying.InitializeAsync(HostHarness.Context(), Ct);
+        var lastSeq = first.LastSeq;
+        var token = first.Welcome.ResumeToken;
+        await first.DisposeAsync();
+
+        await WaitUntilAsync(() => faults.Count > 0);
+        await Task.Delay(TimeSpan.FromMilliseconds(200), TimeProvider.System, Ct);
+        faults.Single().Instance.ShouldBeSameAs(moving);
+        faults.Single().Args.Relaunch.ShouldBeTrue();
+        faults.Single().Args.Code.ShouldBe(HostingErrors.HostUnavailable);
+
+        // IRT disposes of it (its Dispose cannot reach the host) and starts it on the backup.
+        await moving.DisposeAsync();
+        link.Hosts.Host(host).Orphans.ShouldBe([moving.InstanceId]);
+
+        // The primary resumes its session: the other connection goes on, the moved one is disposed there.
+        var hello = Hello(host);
+        hello.ResumeToken = token;
+        hello.LastNodeSeq = lastSeq;
+        var resumed = await FakeHost.ConnectAsync(Channel(link, certificate), hello);
+        resumed.Welcome.Resumed.ShouldBeTrue();
+        await WaitUntilAsync(() => resumed.Disposed.Contains(moving.InstanceId));
+        resumed.Disposed.ShouldNotContain(staying.InstanceId);
+        link.Hosts.Host(host).Orphans.ShouldBeEmpty();
+        await resumed.DisposeAsync();
+        await staying.DisposeAsync();
+    }
+
+    /// <summary>A remote host speaking the protocol by hand: answers Initialize and Dispose, records what it was asked.</summary>
+    private sealed class FakeHost : IAsyncDisposable
+    {
+        private readonly GrpcChannel _channel;
+        private readonly AsyncDuplexStreamingCall<HostToNode, NodeToHost> _call;
+        private readonly CancellationTokenSource _stop = new();
+        private Task _loop = Task.CompletedTask;
+        private ulong _seq = 1;
+
+        private FakeHost(GrpcChannel channel)
+        {
+            _channel = channel;
+            _call = new HostLink.HostLinkClient(channel).Session(cancellationToken: _stop.Token);
+        }
+
+        public Welcome Welcome { get; private set; } = new();
+
+        public ulong LastSeq { get; private set; }
+
+        public System.Collections.Concurrent.ConcurrentBag<string> Disposed { get; } = [];
+
+        public static async Task<FakeHost> ConnectAsync(GrpcChannel channel, Hello hello)
+        {
+            var host = new FakeHost(channel);
+            await host._call.RequestStream.WriteAsync(new HostToNode { Seq = host._seq++, Hello = hello }, Ct);
+            (await host._call.ResponseStream.MoveNext(Ct)).ShouldBeTrue();
+            host.Welcome = host._call.ResponseStream.Current.Welcome;
+            host.Welcome.Accepted.ShouldBeTrue();
+            host._loop = host.AnswerAsync();
+            return host;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _stop.CancelAsync();
+            try
+            {
+                await _loop;
+            }
+            catch (Exception ex) when (ex is RpcException or OperationCanceledException)
+            {
+                // The link is gone.
+            }
+
+            _call.Dispose();
+            _channel.Dispose();
+            _stop.Dispose();
+        }
+
+        private async Task AnswerAsync()
+        {
+            while (await _call.ResponseStream.MoveNext(_stop.Token))
+            {
+                var message = _call.ResponseStream.Current;
+                LastSeq = Math.Max(LastSeq, message.Seq);
+                if (message.BodyCase != NodeToHost.BodyOneofCase.Request)
+                {
+                    continue;
+                }
+
+                var request = message.Request;
+                var reply = new Reply { RequestId = request.Id };
+                switch (request.KindCase)
+                {
+                    case Request.KindOneofCase.Initialize:
+                        reply.Initialized = new InitializeReply { Result = new ResultValue() };
+                        break;
+                    case Request.KindOneofCase.Dispose:
+                        Disposed.Add(request.InstanceId);
+                        reply.Ok = new Empty();
+                        break;
+                    default:
+                        reply.Ok = new Empty();
+                        break;
+                }
+
+                await _call.RequestStream.WriteAsync(new HostToNode { Seq = _seq++, Reply = reply }, _stop.Token);
+            }
+        }
+    }
+
     private static IsolatedConnectorSpec Spec(string dir, string sha) =>
         new(Guid.CreateVersion7(), "vendor.acme", "1.2.0", dir, "Vendor.Acme::Vendor.Acme.Connector", JsonDocument.Parse("{}").RootElement, [], new HashSet<string>())
         {
@@ -266,9 +390,9 @@ public sealed class RemoteLinkTests : IDisposable
         return GrpcChannel.ForAddress(link.Address, new GrpcChannelOptions { HttpHandler = handler });
     }
 
-    private async Task<Link> LinkAsync()
+    private async Task<Link> LinkAsync(TimeSpan? failoverDelay = null)
     {
-        var options = new HostingOptions { RemoteUrls = ["https://127.0.0.1:0"], FailoverDelay = TimeSpan.FromHours(1) };
+        var options = new HostingOptions { RemoteUrls = ["https://127.0.0.1:0"], FailoverDelay = failoverDelay ?? TimeSpan.FromHours(1) };
         var hosts = new RemoteHostManager(options, _trust, TimeProvider.System, NullLoggerFactory.Instance);
         var server = new RemoteLinkServer(hosts, options, TimeProvider.System, NullLoggerFactory.Instance);
         await server.StartAsync(Ct);

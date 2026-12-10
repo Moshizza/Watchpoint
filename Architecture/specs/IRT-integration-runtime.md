@@ -559,6 +559,9 @@ Live stream topic `connections` (API §8): status changes.
 | 1893 (T4.02) | Information | Remote host {HostId} paired from {Machine} ({Address}) (IHO §8) |
 | 1894 (T4.02) | Warning | Remote host pair request from {Address} refused: {Reason} |
 | 1895 (T4.02) | Information | Pairing code for host {HostId} created by {Actor}, valid until {ExpiresAt} |
+| 1896 (T4.02) | Information | Remote host {HostId} deleted by {Actor}; {Count} certificate(s) revoked |
+| 1897 (T4.02) | Information | Remote host {HostId} certificate renewed, valid until {NotAfter} |
+| 1898 (T4.02) | Information | Connection {ConnectionId} failed over to backup host {HostId} |
 
 Metrics (`Watchpoint.Integrations`): `watchpoint.integrations.connections` (gauge by `state`),
 `watchpoint.integrations.restarts` (counter by `connection`), `watchpoint.integrations.sink.buffer`

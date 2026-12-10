@@ -223,7 +223,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }
 
         var hostMode = request.HostMode ?? DefaultHostMode(info);
-        if (CheckHostMode(info, hostMode) is { } refused)
+        if ((CheckHostMode(info, hostMode) ?? _host.CheckPlacement(hostMode, request.HostId)) is { } refused)
         {
             return refused;
         }
@@ -242,7 +242,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }
 
         var connection = new Connection(id, request.Name, info.Id, info.Version, request.ServerType, request.Settings.Clone(), secrets, request.LocationId,
-            hostMode, null, request.StartNow, request.AutoImport, Connection.DefaultDescribeInterval, null, 1);
+            hostMode, request.HostId, request.StartNow, request.AutoImport, Connection.DefaultDescribeInterval, null, 1);
         try
         {
             await _repository.InsertAsync(connection, ct).ConfigureAwait(false);
@@ -317,6 +317,12 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
                 return refused;
             }
 
+            if ((update.HostMode is not null || update.HostId is not null)
+                && _host.CheckPlacement(update.HostMode ?? current.HostMode, HostIdAfter(current, update)) is { } misplaced)
+            {
+                return misplaced;
+            }
+
             // New secrets are stored first; the old ones are deleted only once the new row is committed.
             var secrets = new Dictionary<string, SecretId>(current.Secrets, StringComparer.Ordinal);
             var replaced = new List<SecretId>();
@@ -354,6 +360,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
                 Enabled = update.Enabled ?? current.Enabled,
                 AutoImport = update.AutoImport ?? current.AutoImport,
                 HostMode = update.HostMode ?? current.HostMode,
+                HostId = HostIdAfter(current, update),
                 DescribeInterval = update.DescribeInterval ?? current.DescribeInterval,
             };
             Connection? saved;
@@ -416,7 +423,12 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }, ct).ConfigureAwait(false);
     }
 
-    public Task<Result> StartAsync(ConnectionId id, CancellationToken ct) => SetEnabledAsync(id, true, ct);
+    public Task<Result> StartAsync(ConnectionId id, CancellationToken ct)
+    {
+        // Started by hand: a connection that failed over to a backup host goes back to its own (IHO §9).
+        _host.Forget(id);
+        return SetEnabledAsync(id, true, ct);
+    }
 
     public Task<Result> StopAsync(ConnectionId id, CancellationToken ct) => SetEnabledAsync(id, false, ct);
 
@@ -432,6 +444,8 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return IntegrationErrors.NotRunning(id, ConnectionColumns.StateText(runtime.Status.State));
         }
 
+        // Restarted by hand: a connection that failed over to a backup host goes back to its own (IHO §9).
+        _host.Forget(id);
         await runtime.RestartAsync().WaitAsync(ct).ConfigureAwait(false);
         return Result.Success();
     }
@@ -458,7 +472,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
         // A test runs where the connection runs (a new one: where it would run by default).
         var connection = new Connection(id, LocalizedName.Of("test"), info.Id, info.Version, request.ServerType, request.Settings, stored, default,
-            existingRuntime?.Connection.HostMode ?? DefaultHostMode(info), null, true, false, Connection.DefaultDescribeInterval, null, 0);
+            existingRuntime?.Connection.HostMode ?? DefaultHostMode(info), existingRuntime?.Connection.HostId, true, false, Connection.DefaultDescribeInterval, null, 0);
         if (!(await ConnectorCall.RunAsync(() => Task.FromResult(_host.Create(connection)), _options.InitializeTimeout, _time).ConfigureAwait(false))
             .TryGetValue(out var hosted, out error))
         {
@@ -780,6 +794,12 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             return refused;
         }
 
+        if ((update.HostMode is not null || update.HostId is not null)
+            && _host.CheckPlacement(update.HostMode ?? current.HostMode, HostIdAfter(current, update)) is { } misplaced)
+        {
+            return misplaced;
+        }
+
         return current with
         {
             Name = update.Name ?? current.Name,
@@ -788,6 +808,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             Enabled = update.Enabled ?? current.Enabled,
             AutoImport = update.AutoImport ?? current.AutoImport,
             HostMode = update.HostMode ?? current.HostMode,
+            HostId = HostIdAfter(current, update),
             DescribeInterval = update.DescribeInterval ?? current.DescribeInterval,
         };
     }
@@ -1038,6 +1059,10 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
     /// Where a connection of the package runs unless told otherwise (IHO §4): isolated when isolated hosts are available and the
     /// package recommends or requires isolation, or is signed with a development key (ADR-003); in-process otherwise.
     /// </summary>
+    /// <summary>The host of a connection after an update: a host mode other than remote clears it.</summary>
+    private static HostId? HostIdAfter(Connection current, ConnectionUpdate update) =>
+        (update.HostMode ?? current.HostMode) == HostMode.Remote ? update.HostId ?? current.HostId : null;
+
     private HostMode DefaultHostMode(PackageInfo package) =>
         _host.Supports(HostMode.Isolated) && (package.SignedByDevelopmentKey || !string.Equals(package.Isolation, "inProcessAllowed", StringComparison.Ordinal))
             ? HostMode.Isolated

@@ -42,14 +42,17 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
         services.AddWatchpointConnections(BindConnections(context.Configuration.GetSection("Connections")));
         var hosts = BindHosts(context.Configuration.GetSection("Hosts"));
         services.AddWatchpointIsolatedHosts(hosts);
+        services.AddWatchpointRemoteHosts(hosts);
         services.AddSingleton<IHostObserver>(sp => new HostCrashLoopEvents(
             () => sp.GetService<Watchpoint.Events.Contracts.ISystemEventPublisher>(), hosts.CrashLoopCooldown, sp.GetRequiredService<ILogger<HostCrashLoopEvents>>()));
         services.AddWatchpointHostRegistry();
         services.AddStartupTask<PackageScanStartupTask>();
         services.AddStartupTask<HostRegistryStartupTask>();
+        services.AddStartupTask<RemoteHostLinkStartupTask>();
         services.AddStartupTask<ConnectionsLoadStartupTask>();
         services.AddStartupTask<ConnectionsStartupTask>();
         services.AddShutdownTask<ConnectionsShutdownTask>();
+        services.AddShutdownTask<RemoteHostLinkShutdownTask>();
     }
 
     /// <inheritdoc />
@@ -134,6 +137,42 @@ public sealed class HostRegistryStartupTask(IHostRegistryStartup registry) : ISt
 
     /// <inheritdoc />
     public Task ExecuteAsync(CancellationToken ct) => registry.StartAsync(ct);
+}
+
+/// <summary>
+/// Phase <c>Catalogue</c>, order 16: starts the remote host link listener (IHO §8) once the host registry is loaded, so the
+/// handshakes find the paired hosts; only when a remote host is paired (pairing the first one starts it).
+/// </summary>
+/// <param name="listener">The listener.</param>
+/// <param name="registry">The host registry.</param>
+public sealed class RemoteHostLinkStartupTask(IRemoteHostListener listener, IHostRegistry registry) : IStartupTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Catalogue;
+
+    /// <inheritdoc />
+    public int Order => 16;
+
+    /// <inheritdoc />
+    public string Name => "RemoteHostLink";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) =>
+        registry.All.Any(h => h.Kind == HostKind.Remote) ? listener.StartAsync(ct) : Task.CompletedTask;
+}
+
+/// <summary>Phase <c>Connections</c>: stops the remote host link listener; the remote hosts' sessions end.</summary>
+/// <param name="listener">The listener.</param>
+public sealed class RemoteHostLinkShutdownTask(IRemoteHostListener listener) : IShutdownTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Connections;
+
+    /// <inheritdoc />
+    public string Name => "RemoteHostLinkStop";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) => listener.StopAsync(ct);
 }
 
 /// <summary>Phase <c>Catalogue</c>, order 20: loads the stored connections after the package scan, before the dev seed creates any.</summary>

@@ -354,7 +354,7 @@ Live topic `hosts` (`config.integrations.view`; filter `{}` or `{ "ids": [...] }
 (id, kind, name jsonb, enabled, machine, os, arch, version, cert_thumbprint, cert_not_after, backup_host,
 isolation_group_key, last_seen, row_version; T4.02: cert_previous_thumbprint), `host_events` (host_id, at, kind, details jsonb),
 `host_pairing_codes` (code_hash, host_id, name, expected_machine, created_by, created_at, expires_at, failed_attempts, used_at)
-and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Logs: IRT 1890–1895
+and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Logs: IRT 1890–1898
 (the registry is in `Watchpoint.Integrations`).
 
 ## 8. Remote hosts: pairing (T4.02)
@@ -474,9 +474,9 @@ failure without a code of its own; store limits keep `irt.store.limit`).
 | 1967 | Warning | Host {HostId}: a host observer failed |
 | 1968 | Warning | Host {HostId}: limits not applied by {Limiter}: {Reason} |
 | 1969 | Warning | Host {HostId}: system event {Kind} not published |
-| 1970 | Information | Connection {ConnectionId} failed over to backup host {HostId} |
 | 1971 | Warning | Remote host link refused a client certificate from {Address}: {Reason} (subject {Subject}, thumbprint {Thumbprint}) |
 | 1972 | Warning | Remote host link: server certificate not renewed; keeping the current one |
+| 1973 | Error | Remote host link cannot listen on {Urls}; remote hosts cannot connect to this node |
 
 Metrics: `watchpoint.hosts.state` (gauge per host), `watchpoint.hosts.restarts` (counter),
 `watchpoint.hosts.link.rtt` (histogram), `watchpoint.hosts.buffer.bytes` (gauge),

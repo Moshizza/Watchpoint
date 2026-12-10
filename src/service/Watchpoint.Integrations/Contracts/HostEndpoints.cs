@@ -88,7 +88,12 @@ public static class HostEndpoints
             var restarted = await registry.RestartAsync(HostIdOf(id), http.CurrentUser().UserId, ct).ConfigureAwait(false);
             return restarted.IsSuccess ? Reply(registry.Get(HostIdOf(id)), StatusCodes.Status202Accepted) : EndpointResults.Problem(restarted.Error);
         }).WithName("Hosts_RestartHost").WithSummary("Restart an integration host");
-        edit.MapPatch("{id:guid}", UpdateAsync).Versioned().WithName("Hosts_UpdateHost").WithSummary("Update an integration host: name, enabled (If-Match)");
+        edit.MapPatch("{id:guid}", UpdateAsync).Versioned().WithName("Hosts_UpdateHost").WithSummary("Update an integration host: name, enabled, backup host (If-Match)");
+        edit.MapDelete("{id:guid}", async (Guid id, HttpContext http, IHostRegistry registry, CancellationToken ct) =>
+        {
+            var deleted = await registry.DeleteAsync(HostIdOf(id), http.CurrentUser().UserId, ct).ConfigureAwait(false);
+            return deleted.IsSuccess ? Results.NoContent() : EndpointResults.Problem(deleted.Error);
+        }).WithName("Hosts_DeleteHost").WithSummary("Delete a remote integration host: refused while in use; revokes its certificate");
         edit.MapPost("pairing-codes", CreatePairingCodeAsync).WithName("Hosts_CreatePairingCode")
             .WithSummary("Create a remote host pairing code (shown once; 15 min, single use)");
 
@@ -284,10 +289,26 @@ public static class HostEndpoints
                 }
             }
 
-            if (root.TryGetProperty("backupHost", out _) && current.Kind != HostKind.Remote)
+            var update = new HostUpdate(name, enabled);
+            if (root.TryGetProperty("backupHost", out var backupElement))
             {
-                // A backup host is for remote hosts (IHO §9, T4.02).
-                fields.Add(CommonErrors.InvalidFormatAt("/backupHost", "absent for an isolated host"));
+                if (current.Kind != HostKind.Remote)
+                {
+                    // A backup host is for remote hosts (IHO §9).
+                    fields.Add(CommonErrors.InvalidFormatAt("/backupHost", "absent for an isolated host"));
+                }
+                else if (backupElement.ValueKind == JsonValueKind.Null)
+                {
+                    update = update with { ChangesBackupHost = true, BackupHost = null };
+                }
+                else if (backupElement.ValueKind == JsonValueKind.String && Guid.TryParse(backupElement.GetString(), out var backup) && backup != Guid.Empty)
+                {
+                    update = update with { ChangesBackupHost = true, BackupHost = HostId.From(backup) };
+                }
+                else
+                {
+                    fields.Add(CommonErrors.InvalidFormatAt("/backupHost", "host id or null"));
+                }
             }
 
             if (fields.Count > 0)
@@ -295,7 +316,7 @@ public static class HostEndpoints
                 return EndpointResults.Problem(CommonErrors.ValidationFailed(fields));
             }
 
-            return Reply(await registry.UpdateAsync(hostId, new HostUpdate(name, enabled), expected, request.HttpContext.CurrentUser().UserId, ct).ConfigureAwait(false));
+            return Reply(await registry.UpdateAsync(hostId, update, expected, request.HttpContext.CurrentUser().UserId, ct).ConfigureAwait(false));
         }
     }
 
@@ -385,8 +406,28 @@ public static class HostEndpoints
             writer.WriteNull("resources");
         }
 
+        if (host.Kind == HostKind.Remote)
+        {
+            WriteOptional(writer, "address", host.Address);
+            WriteTime(writer, "unavailableSince", host.UnavailableSince);
+            writer.WriteNumber("bufferDropped", host.BufferDropped);
+            WriteTime(writer, "certificateNotAfter", host.CertificateNotAfter);
+        }
+
         writer.WriteNumber("version", host.RowVersion);
         writer.WriteEndObject();
+    }
+
+    private static void WriteTime(Utf8JsonWriter writer, string name, DateTimeOffset? value)
+    {
+        if (value is { } time)
+        {
+            writer.WriteString(name, time.UtcDateTime);
+        }
+        else
+        {
+            writer.WriteNull(name);
+        }
     }
 
     private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)

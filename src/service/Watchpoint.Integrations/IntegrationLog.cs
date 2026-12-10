@@ -160,4 +160,13 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1895, Level = LogLevel.Information, Message = "Pairing code for host {HostId} created by {Actor}, valid until {ExpiresAt}")]
     public static partial void PairingCodeCreated(ILogger logger, Guid hostId, DateTimeOffset expiresAt, Guid actor);
+
+    [LoggerMessage(EventId = 1896, Level = LogLevel.Information, Message = "Remote host {HostId} deleted by {Actor}; {Count} certificate(s) revoked")]
+    public static partial void RemoteHostDeleted(ILogger logger, Guid hostId, UserId actor, int count);
+
+    [LoggerMessage(EventId = 1897, Level = LogLevel.Information, Message = "Remote host {HostId} certificate renewed, valid until {NotAfter}")]
+    public static partial void RemoteHostCertificateRenewed(ILogger logger, Guid hostId, DateTimeOffset notAfter);
+
+    [LoggerMessage(EventId = 1898, Level = LogLevel.Information, Message = "Connection {ConnectionId} failed over to backup host {HostId}")]
+    public static partial void ConnectionFailedOver(ILogger logger, Guid connectionId, Guid hostId);
 }

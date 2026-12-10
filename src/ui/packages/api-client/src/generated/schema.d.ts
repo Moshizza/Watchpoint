@@ -1248,10 +1248,11 @@ export interface paths {
         get: operations["Hosts_GetHost"];
         put?: never;
         post?: never;
-        delete?: never;
+        /** Delete a remote integration host: refused while in use; revokes its certificate */
+        delete: operations["Hosts_DeleteHost"];
         options?: never;
         head?: never;
-        /** Update an integration host: name, enabled (If-Match) */
+        /** Update an integration host: name, enabled, backup host (If-Match) */
         patch: operations["Hosts_UpdateHost"];
         trace?: never;
     };
@@ -8041,6 +8042,71 @@ export interface operations {
         };
     };
     Hosts_GetHost: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Hosts_DeleteHost: {
         parameters: {
             query?: never;
             header?: never;

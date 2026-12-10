@@ -6,7 +6,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Server.Kestrel.Core;
 using Microsoft.AspNetCore.Server.Kestrel.Https;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integrations.Hosting.Contracts;
 
@@ -18,13 +17,15 @@ namespace Watchpoint.Integrations.Hosting.Internal.Remote;
 /// host link mapped. Its server certificate is issued by the site CA (the CA remote hosts pinned at pairing, even when the main
 /// port uses a customer certificate), in memory, and renewed at 2/3 of its validity.
 /// </summary>
-internal sealed class RemoteLinkServer(RemoteHostManager hosts, HostingOptions options, TimeProvider time, ILoggerFactory loggers) : IHostedService, IAsyncDisposable
+internal sealed class RemoteLinkServer(RemoteHostManager hosts, HostingOptions options, TimeProvider time, ILoggerFactory loggers) : IRemoteHostListener, IAsyncDisposable
 {
     /// <summary>The validity of the listener's server certificate.</summary>
     public static readonly TimeSpan ServerCertificateValidity = TimeSpan.FromDays(90);
 
     private readonly ILogger _logger = loggers.CreateLogger("Watchpoint.Integrations.Hosting");
+    private readonly SemaphoreSlim _starting = new(1, 1);
     private WebApplication? _app;
+    private bool _started;
     private X509Certificate2? _certificate;
     private ITimer? _renewal;
 
@@ -34,13 +35,30 @@ internal sealed class RemoteLinkServer(RemoteHostManager hosts, HostingOptions o
     /// <summary>Gets the current server certificate.</summary>
     public X509Certificate2? Certificate => Volatile.Read(ref _certificate);
 
+    /// <summary>Gets whether it listens.</summary>
+    public bool IsListening => _app is not null;
+
     public async Task StartAsync(CancellationToken cancellationToken)
     {
-        if (options.RemoteUrls.Count == 0)
+        await _starting.WaitAsync(cancellationToken).ConfigureAwait(false);
+        try
         {
-            return;
-        }
+            if (_started || options.RemoteUrls.Count == 0)
+            {
+                return;
+            }
 
+            _started = true;
+            await ListenAsync(cancellationToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            _starting.Release();
+        }
+    }
+
+    private async Task ListenAsync(CancellationToken cancellationToken)
+    {
         await RenewCertificateAsync(cancellationToken).ConfigureAwait(false);
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
@@ -74,7 +92,19 @@ internal sealed class RemoteLinkServer(RemoteHostManager hosts, HostingOptions o
         });
         var app = _app = builder.Build();
         app.MapGrpcService<RemoteLinkService>();
-        await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        try
+        {
+            await app.StartAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (IOException ex)
+        {
+            // Address in use (another node on this machine, tests): this node runs without the remote host link.
+            HostingLog.RemoteListenerFailed(_logger, string.Join(", ", options.RemoteUrls), ex);
+            _app = null;
+            await app.DisposeAsync().ConfigureAwait(false);
+            return;
+        }
+
         Addresses = [.. app.Urls];
         // Checked daily (a timer cannot wait 60 days): renewed once 2/3 of its validity has passed.
         _renewal = time.CreateTimer(_ => _ = RenewQuietlyAsync(), null, TimeSpan.FromDays(1), TimeSpan.FromDays(1));
@@ -96,6 +126,7 @@ internal sealed class RemoteLinkServer(RemoteHostManager hosts, HostingOptions o
     public async ValueTask DisposeAsync()
     {
         _renewal?.Dispose();
+        _starting.Dispose();
         if (_app is { } app)
         {
             await app.DisposeAsync().ConfigureAwait(false);

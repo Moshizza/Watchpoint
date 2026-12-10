@@ -77,6 +77,25 @@ internal sealed class TrustedKeys(IntegrationsOptions options, TimeProvider time
         }
     }
 
+    /// <summary>Gets whether development-signed packages may run (the node runs in Development).</summary>
+    public bool AllowsDevelopment => options.IsDevelopment;
+
+    /// <summary>
+    /// The keys the site adds to the release keys: the development keys of <see cref="IntegrationsOptions.DevKeysPath"/>, only in
+    /// Development. Sent to remote hosts, which re-verify packages with them (IHO §9).
+    /// </summary>
+    public IReadOnlyList<TrustedKey> SiteKeys()
+    {
+        if (!options.IsDevelopment || !Directory.Exists(options.DevKeysPath))
+        {
+            return [];
+        }
+
+        return [.. Directory.EnumerateFiles(options.DevKeysPath, "*.pub").Select(Path.GetFileNameWithoutExtension).OfType<string>()
+            .Where(id => !_releaseKeys.Any(k => string.Equals(k.KeyId, id, StringComparison.Ordinal)))
+            .Select(FindDevelopmentKey).OfType<TrustedKey>()];
+    }
+
     private static readonly System.Buffers.SearchValues<char> _keyIdChars =
         System.Buffers.SearchValues.Create("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.");
 }

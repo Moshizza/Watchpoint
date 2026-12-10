@@ -79,6 +79,13 @@ public static class IntegrationsServiceCollectionExtensions
                 hosts.Add(new IsolatedHost(sp.GetRequiredService<PackageCatalog>(), isolated));
             }
 
+            if (sp.GetService<Hosting.Contracts.IRemoteHosts>() is { } remote && sp.GetService<HostRegistry>() is { } registry)
+            {
+                hosts.Add(new RemoteConnectionHost(sp.GetRequiredService<PackageCatalog>(), remote, registry,
+                    sp.GetService<Hosting.Contracts.HostingOptions>() ?? new Hosting.Contracts.HostingOptions(), sp.GetService<TimeProvider>() ?? TimeProvider.System,
+                    sp.GetRequiredService<ILogger<RemoteConnectionHost>>()));
+            }
+
             return new ConnectionHostRouter(hosts);
         });
         services.AddSingleton<ConnectorContextFactory>();
@@ -113,18 +120,25 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton<HostRegistryFeed>();
         services.AddSingleton<Hosting.Contracts.IHostObserver>(sp => sp.GetRequiredService<HostRegistryFeed>());
         services.TryAddSingleton<IHostRepository, EfHostRepository>();
+        services.TryAddSingleton<IPairingRepository, EfPairingRepository>();
         services.AddSingleton(sp => new HostRegistry(sp.GetRequiredService<HostRegistryFeed>(), sp.GetRequiredService<IHostRepository>(),
-            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILogger<HostRegistry>>(), sp.GetService<Hosting.Contracts.IIsolatedHostDirectory>()));
+            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILogger<HostRegistry>>(), sp.GetService<Hosting.Contracts.IIsolatedHostDirectory>(),
+            sp.GetService<Hosting.Contracts.IRemoteHosts>(), sp.GetRequiredService<IPairingRepository>(),
+            () => sp.GetService<IConnectionManager>()?.List() ?? [], sp.GetService<Audit.Contracts.IAuditSink>()));
+
+        // What the remote host link trusts (IHO §8, design D5): the registry's credentials and revocations, the site CA.
+        services.AddSingleton<Hosting.Contracts.IRemoteHostTrust>(sp => new RemoteHostTrust(sp.GetRequiredService<HostRegistry>,
+            sp.GetRequiredService<Secrets.Contracts.ISiteCertificateService>(), sp.GetRequiredService<TrustedKeys>(),
+            sp.GetService<Hosting.Contracts.HostingOptions>() ?? new Hosting.Contracts.HostingOptions(), sp.GetRequiredService<ILogger<RemoteHostTrust>>()));
         services.AddSingleton<IHostRegistry>(sp => sp.GetRequiredService<HostRegistry>());
         services.AddSingleton<IHostRegistryStartup>(sp => sp.GetRequiredService<HostRegistry>());
         services.AddLiveTopic<Live.HostsTopic>();
 
         // Remote host pairing (IHO §8): codes, the pair request, the certificate from the site CA.
-        services.TryAddSingleton<IPairingRepository, EfPairingRepository>();
         services.AddSingleton(sp => new RemoteHostPairing(sp.GetRequiredService<IPairingRepository>(), sp.GetRequiredService<HostRegistry>(),
             sp.GetRequiredService<Secrets.Contracts.ISiteCertificateService>(), sp.GetService<Hosting.Contracts.HostingOptions>() ?? new Hosting.Contracts.HostingOptions(),
             sp.GetService<Audit.Contracts.IAuditSink>() ?? new Audit.Contracts.LoggingAuditSink(sp.GetRequiredService<ILogger<Audit.Contracts.LoggingAuditSink>>()),
-            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILogger<RemoteHostPairing>>()));
+            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILogger<RemoteHostPairing>>(), sp.GetService<Hosting.Contracts.IRemoteHostListener>()));
         return services;
     }
 }

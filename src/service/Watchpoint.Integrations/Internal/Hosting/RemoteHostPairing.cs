@@ -48,7 +48,8 @@ internal sealed class RemoteHostPairing(
     HostingOptions options,
     IAuditSink audit,
     TimeProvider time,
-    ILogger<RemoteHostPairing> logger)
+    ILogger<RemoteHostPairing> logger,
+    IRemoteHostListener? listener = null)
 {
     private const int MaxTrackedAddresses = 10_000;
     private const int MaxFieldLength = 256;
@@ -171,6 +172,12 @@ internal sealed class RemoteHostPairing(
             if (!added.IsSuccess)
             {
                 return added.Error;
+            }
+
+            // The first paired host: the link it connects to starts listening before it gets the addresses.
+            if (listener is not null)
+            {
+                await listener.StartAsync(ct).ConfigureAwait(false);
             }
 
             await AuditPairAsync(AuditOutcome.Success, row.HostId, machine, thumbprint, address, null, ct).ConfigureAwait(false);

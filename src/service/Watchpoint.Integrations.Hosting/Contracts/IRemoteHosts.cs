@@ -121,3 +121,21 @@ public sealed record RemoteHostSnapshot(Guid Id, HostState State, IReadOnlyList<
     /// <summary>Gets the buffered observations the host dropped (its buffer was full), as it last reported.</summary>
     public long BufferDropped { get; init; }
 }
+
+/// <summary>
+/// The listener remote hosts connect to (IHO §8, §14): it listens only once a remote host is paired (at node start when the
+/// registry has one, else when the first one pairs), so a node without remote hosts opens no port for them. Nothing listens
+/// when <see cref="HostingOptions.RemoteUrls"/> is empty.
+/// </summary>
+public interface IRemoteHostListener
+{
+    /// <summary>Starts listening (once; later calls do nothing). A listener that cannot bind (address in use) is logged and left off.</summary>
+    /// <param name="ct">Cancels the start.</param>
+    /// <returns>A task completing once it listens (or gave up).</returns>
+    Task StartAsync(CancellationToken ct);
+
+    /// <summary>Stops listening; the remote hosts' sessions end (they reconnect to another node, or to this one later).</summary>
+    /// <param name="ct">Cancels the stop.</param>
+    /// <returns>A task completing once stopped.</returns>
+    Task StopAsync(CancellationToken ct);
+}
