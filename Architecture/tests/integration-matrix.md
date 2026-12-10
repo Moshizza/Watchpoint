@@ -79,7 +79,7 @@ responsible for adding the missing rows of its milestone.
 | Id | Test |
 |---|---|
 | X-PIP-STA-C-001 | Records applied in partition order; STA sequence equals last applied record sequence |
-| X-PIP-STA-C-002 | Recovery: STA snapshot at sequence S + log replay → identical state to an uninterrupted run (randomised 10,000-observation run, compared field by field) |
+| X-PIP-STA-C-002 | Recovery: STA snapshot at sequence S + log replay → identical state to an uninterrupted run (randomised 10,000-observation run, compared field by field). Every observation of the run changes its target: touches are not logged (PIP §7.2), so `lastSeen`/`lastContact` refreshed by a touch alone come back only as of the last snapshot |
 | X-PIP-STA-C-003 | PIP last-value cache filled from STA after recovery: first unchanged observation after restart produces no record |
 | X-PIP-STA-C-004 | Posted work (server health change) reaches devices in other partitions; aggregates consistent |
 | X-PIP-STA-C-005 | Staleness through `OnTick` with real timing (scaled `StaleAfter` = 2 s) |

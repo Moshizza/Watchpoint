@@ -108,7 +108,23 @@ internal sealed class ContractNode : IAsyncDisposable
     /// <summary>Stops the node (shutdown tasks, then the host), keeping the database, NATS and folder; <see cref="StartAgainAsync"/> starts it again.</summary>
     public Task StopForMaintenanceAsync(CancellationToken ct) => StopAsync(ct);
 
-    /// <summary>Starts a node stopped by <see cref="StopForMaintenanceAsync"/>.</summary>
+    /// <summary>
+    /// Stops the node like a crash: no shutdown task runs (no final state snapshot, no flush), the host stops and the
+    /// process state is gone; <see cref="StartAgainAsync"/> recovers from what is in PostgreSQL and NATS.
+    /// </summary>
+    public async Task CrashAsync(CancellationToken ct)
+    {
+        if (_app is null)
+        {
+            return;
+        }
+
+        await _app.StopAsync(ct);
+        await _app.DisposeAsync();
+        _app = null;
+    }
+
+    /// <summary>Starts a node stopped by <see cref="StopForMaintenanceAsync"/> or <see cref="CrashAsync"/>.</summary>
     public Task StartAgainAsync(CancellationToken ct) => StartAsync(ct);
 
     /// <summary>An API client, anonymous or with <paramref name="token"/>.</summary>
