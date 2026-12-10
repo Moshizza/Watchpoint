@@ -12,6 +12,13 @@ export interface WindowChannel {
   close?(): void;
 }
 
+/** Which window of the client instance plays the alarm sounds, decided by the host (UIO §9). */
+export interface SoundLeadership {
+  isLeader(): boolean;
+  /** Called when leadership may have changed; returns the unsubscribe function. */
+  subscribe(listener: () => void): () => void;
+}
+
 /** What the hosting app (desktop or web) provides to the operation screens (spec UIO §3.1). */
 export interface OperationPlatform {
   kind: 'desktop' | 'web';
@@ -28,6 +35,11 @@ export interface OperationPlatform {
    * `BroadcastChannel` where the runtime has one, otherwise every window leads on its own.
    */
   windowChannel?(name: string): WindowChannel;
+  /**
+   * Desktop: the shell's main process elects the leader (most recently focused visible window, DSK §9);
+   * when present it replaces the `windowChannel` election.
+   */
+  soundLeadership?: SoundLeadership;
   /** Per-user UI preferences. */
   storage: { get(key: string): string | null; set(key: string, value: string): void };
 }

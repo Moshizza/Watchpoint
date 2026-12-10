@@ -1,9 +1,22 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { app, dialog, ipcMain, Menu, protocol, safeStorage, session, shell as electronShell } from 'electron';
+import {
+  app,
+  dialog,
+  ipcMain,
+  Menu,
+  Notification,
+  protocol,
+  safeStorage,
+  screen,
+  session,
+  shell as electronShell,
+} from 'electron';
 import log from 'electron-log/main';
 import type { NodeInfo, Probe } from './connect/Failover.ts';
+import { Bonjour } from 'bonjour-service';
+import { browseSites } from './discovery/MdnsBrowser.ts';
 import { registerBridge } from './ipc/Bridge.ts';
 import { createBridgeRoutes } from './ipc/routes.ts';
 import { logRotation, redact, rotate } from './log/redact.ts';
@@ -15,7 +28,7 @@ import {
   resolveLocalRequest,
   type ExternalLinks,
 } from './security/Hardening.ts';
-import { Shell } from './Shell.ts';
+import { Shell, type ShellWindow } from './Shell.ts';
 import { nodeJsonFiles } from './system/files.ts';
 import { clientInstanceId } from './system/InstanceId.ts';
 import { machinePolicyFile, policyAllowsDevTools, policyFiles, userDataOverride } from './system/policy.ts';
@@ -25,7 +38,9 @@ import { TokenVault } from './tokens/TokenVault.ts';
 import { refuseCertificateErrors, TrustManager } from './trust/TrustManager.ts';
 import { probeSite } from './trust/TrustProbe.ts';
 import { TrustPrompts } from './trust/TrustPrompts.ts';
+import { electronWindow } from './windows/electronWindow.ts';
 import { WindowManager } from './windows/WindowManager.ts';
+import { remoteFromAppUrl, WindowSet } from './windows/WindowSet.ts';
 
 // Composition root (spec DSK §4–§8): the only module that touches Electron's app lifecycle.
 
@@ -153,11 +168,68 @@ async function start(): Promise<void> {
     log: info,
   });
 
+  // Secondary windows, saved layouts, notifications and the sound leader (spec DSK §9).
+  const manager = windows;
+  const notifications = new Set<Notification>();
+  const windowSet = new WindowSet({
+    screen,
+    files,
+    file: join(userData, 'windows.json'),
+    createWindow: (_kind, bounds) => electronWindow(manager.createSecondary(bounds)),
+    platform: process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux',
+    bounceDock: () => {
+      app.dock?.bounce('critical');
+    },
+    confirmCloseAll: async () => {
+      const owner = manager.main;
+      const options = {
+        type: 'question' as const,
+        message: texts.closeAll,
+        detail: texts.closeAllDetail,
+        buttons: [texts.closeAllConfirm, texts.cancel],
+        defaultId: 0,
+        cancelId: 1,
+        noLink: true,
+      };
+      const result = owner ? await dialog.showMessageBox(owner, options) : await dialog.showMessageBox(options);
+      return result.response === 0;
+    },
+    showNotification: (content, onClick) => {
+      if (!Notification.isSupported()) {
+        info('notifications are not supported on this system');
+        return;
+      }
+      // Silent: the operation UI plays the alarm sounds itself (UIO §9). Kept referenced until used.
+      const notification = new Notification({ title: content.title, body: content.body, silent: true });
+      notifications.add(notification);
+      notification.on('click', () => {
+        notifications.delete(notification);
+        onClick();
+      });
+      notification.on('close', () => notifications.delete(notification));
+      notification.show();
+    },
+    log: info,
+  });
+  const shellWindow: ShellWindow = {
+    loadRemote: async (url) => {
+      windowSet.setRemote(remoteFromAppUrl(url));
+      await manager.loadRemote(url);
+    },
+    loadLocal: async (page) => {
+      windowSet.setRemote(undefined);
+      await manager.loadLocal(page);
+    },
+    setInsecureFlag: (insecure) => {
+      manager.setInsecureFlag(insecure);
+    },
+  };
+
   const current = new Shell({
     profiles,
     tokens: vault,
     prompts,
-    window: windows,
+    window: shellWindow,
     probeNode,
     // A fresh in-memory session per probe: the untrusted first connection never touches the UI session.
     probeSite: (url) => probeSite(url, session.fromPartition(`probe-${randomUUID()}`, { cache: false })),
@@ -182,6 +254,24 @@ async function start(): Promise<void> {
       vault,
       failover: (profileId) => current.failover(profileId),
       openExternal: (url) => openExternalConfirmed(url, links),
+      windows: {
+        open: (route, options) => {
+          windowSet.open(route, {
+            ...(options.kind === undefined ? {} : { kind: options.kind }),
+            ...(options.monitor === undefined ? {} : { monitor: options.monitor }),
+          });
+        },
+        restore: (userKey) => {
+          windowSet.restore(userKey);
+        },
+        bringToFront: (senderId) => {
+          windowSet.bringToFront(senderId);
+        },
+        notify: (title, body, route) => {
+          windowSet.notify(title, body, route);
+        },
+        isSoundLeader: (senderId) => windowSet.isSoundLeader(senderId),
+      },
       local: {
         profiles: () => current.profilesView(),
         probe: (url) => current.probe(url),
@@ -204,11 +294,12 @@ async function start(): Promise<void> {
           clientInstanceId: instanceId,
           tokensPersistent: vault.persistent,
         }),
+        discover: () => browseSites(() => new Bonjour(), { log: info }),
       },
     }),
     {
-      senderContext: (senderId) =>
-        windows?.main !== undefined && windows.main.webContents.id === senderId ? current.senderContext() : undefined,
+      // Every shell window shows the active profile's node UI or a shell page (secondary windows only the former).
+      senderContext: (senderId) => (windowSet.has(senderId) ? current.senderContext() : undefined),
       log: warn,
     },
   );
@@ -241,6 +332,6 @@ async function start(): Promise<void> {
   );
 
   info(`shell ${app.getVersion()} started${development ? ' (development)' : ''}`);
-  windows.create();
+  windowSet.attachMain(electronWindow(windows.create()));
   await current.start();
 }

@@ -1,9 +1,12 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import { initialRoute } from '../bootstrap.tsx';
 import type { WatchpointDesktopBridge } from '@watchpoint/desktop/bridge';
 import { createDesktopPlatform, desktopBridge } from './DesktopPlatform.ts';
 
 function fakeBridge() {
   const saved: [string, string | undefined][] = [];
+  const calls: string[] = [];
+  const leaderListeners = new Set<(leader: boolean) => void>();
   const bridge: WatchpointDesktopBridge = {
     getInfo: () => Promise.reject(new Error('unused')),
     tokens: {
@@ -15,8 +18,40 @@ function fakeBridge() {
     },
     failover: () => Promise.resolve(),
     openExternal: () => Promise.resolve(),
+    windows: {
+      open: (route, options) => {
+        calls.push(`open ${route} ${JSON.stringify(options)}`);
+        return Promise.resolve();
+      },
+      restore: (user) => {
+        calls.push(`restore ${user}`);
+        return Promise.resolve();
+      },
+      bringToFront: () => {
+        calls.push('front');
+        return Promise.resolve();
+      },
+      kind: () => 'main',
+    },
+    notify: (title, body, route) => {
+      calls.push(`notify ${title}|${body}|${route ?? '∅'}`);
+      return Promise.resolve();
+    },
+    sound: {
+      isLeader: () => Promise.resolve(true),
+      onLeaderChange: (listener) => {
+        leaderListeners.add(listener);
+        return () => leaderListeners.delete(listener);
+      },
+    },
+    onNavigate: () => () => undefined,
   };
-  return { bridge, saved };
+  const emitLeader = (leader: boolean) => {
+    for (const listener of leaderListeners) {
+      listener(leader);
+    }
+  };
+  return { bridge, saved, calls, emitLeader };
 }
 
 describe('desktop platform adapter', () => {
@@ -42,5 +77,43 @@ describe('desktop platform adapter', () => {
     expect(platform.serverProfile()).toEqual({ baseUrl: 'https://wp1.site.local:8443' });
     expect(desktopBridge({ watchpointDesktop: bridge })).toBe(bridge);
     expect(desktopBridge({})).toBeUndefined();
+  });
+
+  it('DSK-U-021 windows, bring to front, notifications and the sound leader go to the shell', async () => {
+    const { bridge, calls, emitLeader } = fakeBridge();
+    const platform = createDesktopPlatform({
+      bridge,
+      origin: 'https://wp1.site.local:8443',
+      storage: { getItem: () => null, setItem: () => undefined },
+    });
+    platform.openInNewWindow?.('/alarms');
+    platform.openInNewWindow?.('/alarms', { monitor: 1 });
+    platform.bringToFront?.();
+    platform.showOsNotification?.('Critical alarm: Door', 'Active', '/alarms/a1');
+    expect(calls).toEqual([
+      'open /alarms {"kind":"panel"}',
+      'open /alarms {"kind":"panel","monitor":1}',
+      'front',
+      'notify Critical alarm: Door|Active|/alarms/a1',
+    ]);
+    const leadership = platform.soundLeadership;
+    expect(leadership).toBeDefined();
+    const changed = vi.fn();
+    leadership?.subscribe(changed);
+    await vi.waitFor(() => expect(leadership?.isLeader()).toBe(true));
+    emitLeader(false);
+    expect(leadership?.isLeader()).toBe(false);
+    expect(changed).toHaveBeenCalledTimes(2);
+    // No audio context in this environment: sounds are silent, never throwing.
+    expect(() => platform.playSound('critical', true).stop()).not.toThrow();
+  });
+
+  it('DSK-U-021 a secondary window opens on its URL fragment route, safe routes only', () => {
+    expect(initialRoute('#/alarms')).toBe('/alarms');
+    expect(initialRoute('#/devices/d1?tab=alarms')).toBe('/devices/d1?tab=alarms');
+    expect(initialRoute('')).toBe('/explore');
+    for (const bad of ['#alarms', '#//evil.example', '#/a b', '#javascript:alert(1)']) {
+      expect(initialRoute(bad)).toBe('/explore');
+    }
   });
 });

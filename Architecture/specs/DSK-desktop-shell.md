@@ -35,7 +35,8 @@ is minimal and checks the sender origin, navigation outside the site origin is b
 ## 2. Dependencies (all MIT)
 
 Electron (latest stable, pinned), `electron-vite` (build), `electron-builder` (packaging, DEP),
-`electron-log`, `bonjour-service` (part 2), `zod` (IPC argument validation). The desktop UI bundle
+`electron-log`, `bonjour-service` (part 2, site discovery browser), `zod` (IPC argument validation). Node
+side of discovery (part 2): `Makaretu.Dns.New` (MIT, no dependencies; DNS message format only). The desktop UI bundle
 uses `@watchpoint/operation` and (M3) `@watchpoint/configuration`.
 
 ## 3. Project layout
@@ -229,6 +230,42 @@ interface WatchpointDesktopBridge {
 - Sound leadership: main process elects one window (the most recently focused visible window
   of the profile) as sound leader; changes broadcast to windows (UIO §9).
 
+### 9.1 As built (T2.17)
+
+- **Core.** `main/windows/WindowSet.ts` (Electron-free, unit-tested) owns the main window and the secondary windows;
+  `windows/electronWindow.ts` adapts `BrowserWindow`; `WindowManager.createSecondary` creates them with the main
+  window's hardening (`secureWebPreferences`, navigation guard) and logs failed loads (no failover from them).
+- **URL.** A secondary window loads the main window's node UI URL with `&window=<panel|workspace>#<route>`; the
+  desktop UI reads the route from the fragment (`initialRoute`, `/explore` when absent or unsafe) and renders it with
+  `OperationApp layout="panel"` (no top bar, navigator or panels). Routes are validated in main and in the page:
+  `^/(?:[^/\s#\\][^\s#\\]{0,510})?$`.
+- **IPC** (node UI only, sender = any shell window; the profile origin rules of §6 apply to all of them):
+  `wp:windows.open(route, { kind?, monitor? })`, `wp:windows.restore(userKey)`, `wp:windows.front()`,
+  `wp:notify(title ≤ 200, body ≤ 1000, route?)`, `wp:sound.leader()`; events main → page `wp:event.soundLeader
+  (boolean)` and `wp:event.navigate(route)`, exposed by the preload as `sound.onLeaderChange` / `onNavigate` with the
+  value checked (the page never sees the IPC event).
+- **Lifecycle.** Secondary windows exist only while the main window shows a node UI; when it leaves that node
+  (failover, another profile, a local page) they close. A new window opens 1200 × 800 centred on the requested
+  monitor (index in `screen.getAllDisplays()`), else on the main window's monitor.
+- **Layout.** `userData/windows.json` `{ version: 1, layouts: { "<profile id>|<user id>": { main?, windows: [{ route,
+  kind, bounds, displayId }] } } }`, saved on open, move, resize and close. The main process learns the user when the
+  main window calls `windows.restore(user id)` after sign-in; that call restores the main window's bounds and reopens
+  the saved windows. A window the user closes is forgotten; "Close all" keeps them for next time. A saved window
+  whose monitor is gone opens centred on the primary monitor.
+- **Close all.** Closing the main window while others are open asks "Close all Watchpoint windows?" (Close all /
+  Cancel); Cancel keeps everything open. Closing the last window quits (part 1).
+- **Bring to front.** Restore if minimised, `show`, `focus`; when the OS refuses focus (Windows foreground rules),
+  `flashFrame(true)` (taskbar flash / Linux urgency hint) until the window is focused; macOS `dock.bounce('critical')`.
+- **Notifications.** Electron `Notification`, `silent` (the operation UI plays the alarm sounds), kept referenced
+  until clicked or closed; click → main window brought to front and `navigate(route)` opens it in the active tab.
+- **Sound leader.** The most recently focused window that is visible and not minimised; when none is, the most
+  recently focused one (sounds keep playing with every window minimised). Each change is sent to every window; the
+  desktop adapter exposes it as `OperationPlatform.soundLeadership`, which replaces the UI's own window-channel
+  election (UIO §9.1).
+- **Desktop UI.** The adapter implements `openInNewWindow` (kind `panel`), `bringToFront`, `showOsNotification`,
+  `soundLeadership` and `playSound` (built-in Web Audio band tones until sound files exist); the alarms and journals
+  extensions are registered.
+
 ## 10. Site discovery (part 2)
 
 - Node side: `Watchpoint.Discovery` (small module in `Watchpoint.Api`) advertises DNS-SD service
@@ -237,6 +274,25 @@ interface WatchpointDesktopBridge {
   disabled automatically in containers).
 - Shell side: `MdnsBrowser` lists services for 3 s when the profiles page opens; results offered
   as "Sites found on this network"; adding one still requires the trust flow.
+
+### 10.1 As built (T2.17)
+
+- **Node.** `Watchpoint.Api/Internal/Discovery`: `DnsSdResponder` (pure messages) and `DnsSdAdvertiser` (hosted
+  service) on an own IPv4 multicast socket (`224.0.0.251:5353`, `ReuseAddress`, joined on every up interface);
+  `Makaretu.Dns.New` for the message format (the original `Makaretu.Dns.Multicast` stopped at 0.27 and its fork
+  depends on `Common.Logging`, Apache-2.0, and old netstandard1.x packages). Records: PTR `_watchpoint._tcp.local` →
+  `<node>._watchpoint._tcp.local` (dots in the node name become `-`), SRV → `<host>.local` on the main port, TXT
+  `site=<name>` (omitted before the site exists), `node=<nodeName>`, `v=1`, and `tls=0` on a plain HTTP node, A/AAAA
+  of the up, non-loopback interfaces; service-type enumeration answered; legacy unicast queries (source port ≠ 5353)
+  answered to the querier. Two announcements one second apart once the server listens, goodbye (TTL 0) on stop. Main
+  port: the first HTTPS server address, else HTTP; a node listening on loopback only is not advertised (log 2032).
+  `Discovery:Enabled` default true, false when `DOTNET_RUNNING_IN_CONTAINER=true`; a socket that cannot open logs
+  2031 and the node runs on; a receive failure stops discovery only (log 2034; Windows `ConnectionReset` after a
+  unicast answer is ignored) — an exception must never leave the background service, which would stop the host.
+- **Shell.** `main/discovery/MdnsBrowser.ts` (`browseSites`) over `bonjour-service`, local-only channel
+  `wp:profiles.discover`; one entry per URL `https://<host>[:port]` (host name, else first IPv4 address; `http` when
+  TXT `tls=0`), sorted by site name; sites already in a profile are not offered. "Add this site" fills the address
+  and starts the normal probe and trust flow.
 
 ## 11. Workstation identity (part 3, T3.16)
 

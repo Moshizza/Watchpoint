@@ -387,6 +387,11 @@ public interface ILiveSink
 | 2012 | Warning | Live connection {ConnectionId} overflowed: {Pending} pending |
 | 2013 | Warning | Live connection {ConnectionId} closed as overloaded |
 | 2014 | Warning | Live connection {ConnectionId} failed in {Operation} |
+| 2030 | Information | Advertising node {NodeName} on the local network (_watchpoint._tcp, port {Port}) (site discovery, DSK §10) |
+| 2031 | Warning | Site discovery disabled: the multicast DNS socket cannot be opened |
+| 2032 | Information | Site discovery not advertised: the node listens on loopback only |
+| 2033 | Debug | Site discovery: a multicast DNS answer could not be sent |
+| 2034 | Warning | Site discovery stopped: the multicast DNS socket cannot receive |
 
 Metrics (`Watchpoint.Api`): `watchpoint.api.requests` (counter by `route`, `status`),
 `watchpoint.api.request.duration` (histogram by `route`), `watchpoint.api.live.connections`

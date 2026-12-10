@@ -49,7 +49,8 @@ export interface OperationPlatform {
   bringToFront?(): void;                                                    // desktop only
   showOsNotification?(title: string, body: string, route?: string): void;
   playSound(soundId: string, loop: boolean): SoundHandle;                  // default Web Audio implementation
-  windowChannel?(name: string): WindowChannel;  // BroadcastChannel-like; desktop: IPC; omitted → BroadcastChannel (§9)
+  windowChannel?(name: string): WindowChannel;  // BroadcastChannel-like; omitted → BroadcastChannel (§9)
+  soundLeadership?: { isLeader(): boolean; subscribe(listener: () => void): () => void }; // desktop: main process (DSK §9)
   storage: { get(key: string): string | null; set(key: string, v: string): void }; // per-user UI preferences
 }
 ```
@@ -237,9 +238,15 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   new alarm. Desktop: `bringToFront()` + details opened. Web: a hidden tab gets `showOsNotification("{band} alarm:
   {title}", state, "/alarms/{id}")`; a visible tab opens the details.
 - **Autoplay.** On web, nothing plays until the first `pointerdown`/`keydown`; the banner button also unlocks.
-- **Sound leader.** Windows elect over `platform.windowChannel("watchpoint.alarm-sound")` (default
-  `BroadcastChannel`): `hello`/`alive` messages carry the window's start time, the oldest leads, heartbeats every 2 s,
-  a window silent for 3 heartbeats is dropped, `bye` on close. Only the leader plays sounds and pops up.
+- **Sound leader.** When the platform provides `soundLeadership` (desktop: the shell's main process, most recently
+  focused visible window, DSK §9.1), it decides. Otherwise windows elect over
+  `platform.windowChannel("watchpoint.alarm-sound")` (default `BroadcastChannel`): `hello`/`alive` messages carry the
+  window's start time, the oldest leads, heartbeats every 2 s, a window silent for 3 heartbeats is dropped, `bye` on
+  close. Only the leader plays sounds and pops up.
+- **Tones.** `createWebAudioSounds()` (exported): synthesised square-wave patterns per band (critical two-tone loop,
+  high three beeps, medium two, low one, info silent) until site sound files exist.
+- **Host hooks (T2.17).** `OperationApp` props `layout: 'panel'` (a secondary window: its route only, without top
+  bar, navigator, context and bottom panels) and `navigation` (host navigation requests, opened in the active tab).
 - **Routes.** `/alarms` (the console alone: target of the desktop *Open in a new window* button,
   `openInNewWindow("/alarms")`) and `/alarms/:id` (one alarm's details: OS notification target).
 

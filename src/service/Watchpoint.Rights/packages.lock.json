@@ -284,6 +284,7 @@
       "watchpoint.api": {
         "type": "Project",
         "dependencies": {
+          "Makaretu.Dns.New": "[3.1.2, )",
           "Microsoft.AspNetCore.OpenApi": "[10.0.15, )",
           "Microsoft.AspNetCore.SignalR.Protocols.MessagePack": "[10.0.14, )",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
@@ -561,6 +562,12 @@
         "dependencies": {
           "Konscious.Security.Cryptography.Blake2": "1.1.1"
         }
+      },
+      "Makaretu.Dns.New": {
+        "type": "CentralTransitive",
+        "requested": "[3.1.2, )",
+        "resolved": "3.1.2",
+        "contentHash": "lfIb0DccotDa52dVdim3KROZaxCqI1lkYdlTdxUxWaP2kkerQJm91udzQ9bGMjB+mL3V/OPpUwx3pRrsoKT47g=="
       },
       "Microsoft.AspNetCore.OpenApi": {
         "type": "CentralTransitive",
