@@ -1,0 +1,5 @@
+reports/
+.work/
+test-results/
+stage/bin/
+stage/obj/
