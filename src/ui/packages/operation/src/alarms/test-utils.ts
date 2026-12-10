@@ -1,0 +1,33 @@
+// Test helpers of the alarm screens (not exported by the package).
+import type { AlarmItem } from './model.ts';
+
+let counter = 0;
+
+/** An alarm as the `alarms` topic delivers it once decoded. */
+export function alarm(overrides: Partial<AlarmItem> = {}): AlarmItem {
+  counter += 1;
+  return {
+    id: `a-${counter}`,
+    ruleId: 'rule-1',
+    ruleKey: 'door-forced',
+    device: 'd1',
+    state: 'active',
+    priority: 150,
+    band: 'high',
+    titleKey: 'alarms.rules.doorForced.title',
+    titleArgs: {},
+    raisedAt: `2026-12-09T10:00:${String(counter % 60).padStart(2, '0')}.000Z`,
+    lastOccurrenceAt: '2026-12-09T10:00:00.000Z',
+    count: 1,
+    conditionActive: true,
+    acknowledgedAt: null,
+    acknowledgedBy: null,
+    ownerUser: null,
+    ownerGroup: null,
+    shelvedUntil: null,
+    procedureId: null,
+    escalationLevel: 0,
+    removed: false,
+    ...overrides,
+  };
+}
