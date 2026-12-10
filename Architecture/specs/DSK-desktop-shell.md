@@ -55,7 +55,7 @@ src/ui/apps/desktop/                       Electron shell
 │   ├── notify/Notifications.ts            (M2)
 │   ├── sound/SoundLeader.ts               (M2)
 │   ├── discovery/MdnsBrowser.ts           (M2)
-│   ├── workstation/WorkstationIdentity.ts (M3)
+│   ├── workstation/                       (M3) csr.ts + der.ts (key, PKCS#10), Workstation.ts (store, enrolment), DesktopSignIn.ts (mTLS sign-in)
 │   └── kiosk/Kiosk.ts                     (M3)
 ├── src/preload/preload.ts                 contextBridge.exposeInMainWorld("watchpointDesktop", …)
 └── src/local/                             local pages: profiles.html, trust.html, offline.html, about.html (small React app)
@@ -184,7 +184,11 @@ interface WatchpointDesktopBridge {
   sound: { requestLeadership(): Promise<boolean>; onLeadershipChanged(cb: (leader: boolean) => void): () => void };
   monitors(): Promise<Array<{ id: number; bounds: Rect; primary: boolean }>>;
   // part 3:
-  workstation: { status(): Promise<WorkstationStatus>; enroll(code: string): Promise<WorkstationStatus> };
+  workstation: {
+    status(): Promise<WorkstationStatus>;
+    enroll(code: string): Promise<WorkstationStatus>;
+    signIn(body: SignInBody): Promise<{ status: number; body?: unknown }>;   // mTLS sign-in made by main (§11.1)
+  };
 }
 ```
 
@@ -352,6 +356,24 @@ body there over `node:https` with the key and certificate, checking the server a
 the system CAs for `trustMode=system`) and the host name. It returns `{ status, body }` unchanged; any other
 failure is `{ status: 0 }`, and the UI then falls back to the ordinary sign-in.
 
+**As built (T3.16).**
+- Code entry: the shell's **About** page has a *Workstation identity* section for the active profile: its state,
+  and a one-time-code form. Shell-page channels `wp:workstation.view()` and `wp:workstation.enrollLocal(code ≤ 40)`
+  serve it. It enrols against the node shown, or else the profile's first reachable URL. The node UI channels
+  `wp:workstation.status()`, `wp:workstation.enroll(code ≤ 40)` and `wp:workstation.signIn(body)` answer the
+  active profile origin only. `body` is a strict object: login, password, `clientKind: "desktop"`,
+  `clientInstanceId`, `workstationId?`, `side?`. An installer option to pass the code is left to DEP.
+- Desktop UI: when `getInfo().workstationId` is set, the auth provider gets `signInWithCertificate` (api-client
+  `AuthProviderOptions`). Its answer is used when 2xx and thrown as an `ApiError` when refused. `status: 0` and
+  `401 identity.signin.workstation_certificate_invalid` fall back to `POST /api/v1/auth/sign-in`. The node then
+  decides whether an unverified desktop may sign in (IDN §12).
+- `main/workstation/DesktopSignIn.ts`: the URL is the profile origin with only the port replaced. A pinned profile
+  without its stored CA, a non-HTTPS origin, a missing port or an expired enrolment send nothing. The client
+  rejects an untrusted server before writing the request (DSK-U-032 checks it against a real TLS server).
+  `desktopSignInPort` is read from `system/info` through the UI session at each sign-in.
+- Certificates are checked locally at enrolment: not a CA, public key = the generated one, subject
+  `CN=<workstationId>`, and for pinned profiles issued and signed by the pinned CA.
+
 ## 12. Kiosk mode (part 3)
 
 - Local policy file (§4.1 locations) `kiosk: { enabled: true, profileId, route?, windows?: [...] }`:
@@ -434,9 +456,9 @@ Unit tests with Vitest for main-process modules (Electron APIs mocked); end-to-e
 | DSK-U-027 | U | mDNS browse lists services with TXT data |
 | DSK-U-028 | U | Node advertiser publishes service (node-side test) |
 | DSK-U-029 | E | Undock alarm console into a second window (Playwright-Electron) |
-| DSK-U-030 | U | Workstation key generation and CSR content |
-| DSK-U-031 | U | Enrolment with code; certificate stored |
-| DSK-U-032 | U | Client certificate selected only for the profile origin |
+| DSK-U-030 | U | Workstation key generation and CSR content (P-256, subject, signature over the request info) |
+| DSK-U-031 | U | Enrolment with code; certificate stored (key encrypted at rest; wrong key, CA or id refused; code errors; About page) |
+| DSK-U-032 | U | Client certificate presented only to the profile origin's mTLS port, never by Chromium (`select-client-certificate` → none); impostor server gets nothing |
 | DSK-U-033 | U | Kiosk policy: full screen, exit sequence requires admin check (policy files, guard, Shell profile lock, exit channels, prompt page) |
 | DSK-U-034 | U | Renderer crash → reload with notice; crash loop stops reloading |
 | DSK-U-035 | E | Failover between two nodes keeps session (with CLU, M9). Scenario `tests/e2e/scenarios/M9/DSK-U-035-failover.spec.ts` written in T3.16 (`fixme`, outside the desktop project); T9.03 enables it |
