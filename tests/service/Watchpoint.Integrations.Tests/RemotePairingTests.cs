@@ -1,0 +1,224 @@
+using System.Net;
+using System.Security.Cryptography;
+using System.Security.Cryptography.X509Certificates;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Shouldly;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Contracts;
+using Watchpoint.Integrations.Internal.Hosting;
+using Watchpoint.Integrations.Internal.Storage;
+using Watchpoint.Integrations.Loading.Remote;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Text;
+using Watchpoint.Secrets.Contracts;
+
+namespace Watchpoint.Integrations.Tests;
+
+/// <summary>Remote host pairing (IHO §8): codes, the pair request, the certificate issued from the host's CSR.</summary>
+[Trait("layer", "U")]
+[Trait("spec", "IHO")]
+public sealed partial class RemotePairingTests : IAsyncDisposable
+{
+    private static readonly UserId Admin = UserId.From(Guid.CreateVersion7());
+    private static readonly IPAddress Client = IPAddress.Parse("192.0.2.10");
+    private readonly string _data = Path.Combine(Path.GetTempPath(), "wp-pair-" + Convert.ToHexStringLower(RandomNumberGenerator.GetBytes(6)));
+    private readonly ServiceProvider _secrets;
+    private readonly FakeTimeProvider _time = TestTime.CreateProvider();
+    private readonly InMemoryPairingRepository _codes = new();
+    private readonly InMemoryHostRepository _hosts = new();
+    private readonly RecordingAudit _audit = new();
+    private readonly HostRegistry _registry;
+
+    public RemotePairingTests()
+    {
+        _secrets = new ServiceCollection().AddLogging()
+            .AddWatchpointSecrets(new ConfigurationBuilder().Build(), o =>
+            {
+                o.DataDirectory = _data;
+                o.NodeId = "node-1";
+                o.SiteName = "Pairing site";
+                o.MasterKeyProvider = "file";
+            })
+            .BuildServiceProvider();
+        _registry = new HostRegistry(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance);
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    private ISiteCertificateService Certificates => _secrets.GetRequiredService<ISiteCertificateService>();
+
+    public async ValueTask DisposeAsync()
+    {
+        await _registry.DisposeAsync();
+        await _secrets.DisposeAsync();
+        if (Directory.Exists(_data))
+        {
+            Directory.Delete(_data, recursive: true);
+        }
+    }
+
+    [Fact]
+    public async Task IHO_U_031_Pairing_code_format_check_character_lifetime_and_single_use()
+    {
+        // Format and check character.
+        for (var i = 0; i < 2000; i++)
+        {
+            var code = PairingCode.Generate();
+            CodeFormat().IsMatch(code).ShouldBeTrue(code);
+            PairingCode.TryNormalize(code, out var normalized).ShouldBeTrue(code);
+            PairingCode.TryNormalize(code.ToLowerInvariant().Replace("-", " ", StringComparison.Ordinal), out var again).ShouldBeTrue();
+            again.ShouldBe(normalized);
+            PairingCode.Display(normalized).ShouldBe(code);
+        }
+
+        var sample = PairingCode.Generate();
+        PairingCode.TryNormalize(sample, out var data).ShouldBeTrue();
+        for (var position = 0; position < PairingCode.DataLength; position++)
+        {
+            // Every single-character substitution is caught by the mod-37 check (37 is prime and larger than 32).
+            var replacement = data[position] == 'A' ? 'B' : 'A';
+            var mistyped = string.Concat(data.AsSpan(0, position), replacement.ToString(), data.AsSpan(position + 1));
+            PairingCode.TryNormalize(mistyped, out _).ShouldBeFalse(mistyped);
+        }
+
+        // Crockford reading of confusable letters.
+        var digits = PairingCode.Display(data);
+        var withLetters = digits.Replace('0', 'O').Replace('1', 'l');
+        PairingCode.TryNormalize(withLetters, out var read).ShouldBeTrue();
+        read.ShouldBe(data);
+        PairingCode.TryNormalize("", out _).ShouldBeFalse();
+        PairingCode.TryNormalize(data[..^1], out _).ShouldBeFalse();
+
+        var pairing = Pairing();
+
+        // The code is shown once and stored as its hash only.
+        var created = (await pairing.CreateCodeAsync(LocalizedName.Of("Plant A gateway"), null, Admin, Ct)).Value;
+        created.ExpiresAt.ShouldBe(_time.GetUtcNow() + TimeSpan.FromMinutes(15));
+        PairingCode.TryNormalize(created.Code, out var createdNormalized).ShouldBeTrue();
+        (await _codes.FindCodeAsync(createdNormalized, Ct)).ShouldBeNull();
+        (await _codes.FindCodeAsync(PairingCode.Hash(createdNormalized), Ct))!.HostId.ShouldBe(created.HostId.Value);
+
+        // Single use.
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var first = await pairing.PairAsync(Request(created.Code, key), Client, Ct);
+        first.IsSuccess.ShouldBeTrue(first.IsSuccess ? null : first.Error.Code.Value);
+        first.Value.HostId.ShouldBe(created.HostId);
+        _registry.Get(created.HostId).Value.Name.Default.ShouldBe("Plant A gateway");
+        (await pairing.PairAsync(Request(created.Code, key), Client, Ct)).Error.Code.Value.ShouldBe(HostingErrors.PairingCodeInvalid);
+
+        // Lifetime: 15 minutes.
+        var late = (await pairing.CreateCodeAsync(null, null, Admin, Ct)).Value;
+        _time.Advance(TimeSpan.FromMinutes(15));
+        (await pairing.PairAsync(Request(late.Code, key), IPAddress.Parse("192.0.2.11"), Ct)).Error.Code.Value.ShouldBe(HostingErrors.PairingCodeExpired);
+        _registry.Get(late.HostId).IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task IHO_U_032_Pair_requests_are_limited_per_address_and_per_code()
+    {
+        var pairing = Pairing();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        // 10 per minute per address; another address is not affected; the window passes.
+        for (var i = 0; i < 10; i++)
+        {
+            (await pairing.PairAsync(Request("00000-00000-0", key), Client, Ct)).Error.Code.Value.ShouldBe(HostingErrors.PairingCodeInvalid);
+        }
+
+        var limited = await pairing.PairAsync(Request("00000-00000-0", key), Client, Ct);
+        limited.Error.Code.Value.ShouldBe(HostingErrors.PairingRateLimited);
+        limited.Error.Kind.ShouldBe(Kernel.Results.ErrorKind.TooManyRequests);
+        ((int)limited.Error.Args["retryAfter"]!).ShouldBeInRange(1, 60);
+        (await pairing.PairAsync(Request("00000-00000-0", key), IPAddress.Parse("::ffff:192.0.2.99"), Ct)).Error.Code.Value
+            .ShouldBe(HostingErrors.PairingCodeInvalid);
+        _time.Advance(TimeSpan.FromMinutes(1));
+        (await pairing.PairAsync(Request("00000-00000-0", key), Client, Ct)).Error.Code.Value.ShouldBe(HostingErrors.PairingCodeInvalid);
+
+        // A valid code survives 4 refused requests (wrong machine, bad CSR) and pairs at the 5th.
+        var code = (await pairing.CreateCodeAsync(null, "PLANT-A-GW", Admin, Ct)).Value;
+        for (var i = 0; i < 3; i++)
+        {
+            (await pairing.PairAsync(Request(code.Code, key, machine: "intruder"), Address(i), Ct)).Error.Code.Value.ShouldBe(HostingErrors.PairingCodeInvalid);
+        }
+
+        (await pairing.PairAsync(Request(code.Code, key) with { Csr = "not a CSR" }, Address(3), Ct)).Error.Code.Value.ShouldBe(HostingErrors.PairingCodeInvalid);
+        (await pairing.PairAsync(Request(code.Code, key, machine: "plant-a-gw"), Address(4), Ct)).IsSuccess.ShouldBeTrue();
+
+        // A code refused 5 times is burnt, even for the right machine.
+        var burnt = (await pairing.CreateCodeAsync(null, "PLANT-B-GW", Admin, Ct)).Value;
+        for (var i = 0; i < 5; i++)
+        {
+            (await pairing.PairAsync(Request(burnt.Code, key, machine: "intruder"), Address(10 + i), Ct)).IsSuccess.ShouldBeFalse();
+        }
+
+        (await pairing.PairAsync(Request(burnt.Code, key, machine: "PLANT-B-GW"), Address(20), Ct)).Error.Code.Value.ShouldBe(HostingErrors.PairingCodeInvalid);
+        _registry.Get(burnt.HostId).IsSuccess.ShouldBeFalse();
+        _audit.Records.Count(r => r.Action.Value == "integrations.hostPaired" && r.Outcome == AuditOutcome.Failure).ShouldBe(9);
+    }
+
+    [Fact]
+    public async Task IHO_U_034_Certificate_issued_from_the_CSR_with_the_host_id_client_usage_and_one_year()
+    {
+        var pairing = Pairing();
+        var code = (await pairing.CreateCodeAsync(null, null, Admin, Ct)).Value;
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+
+        var paired = (await pairing.PairAsync(Request(code.Code, key), Client, Ct)).Value;
+
+        using var certificate = X509Certificate2.CreateFromPem(paired.CertificatePem);
+        certificate.Subject.ShouldBe("CN=" + code.HostId.Value.ToString("D"));
+        certificate.HasPrivateKey.ShouldBeFalse();
+        certificate.GetECDsaPublicKey()!.ExportSubjectPublicKeyInfo().ShouldBe(key.ExportSubjectPublicKeyInfo());
+        certificate.Extensions.OfType<X509EnhancedKeyUsageExtension>().Single().EnhancedKeyUsages.Cast<Oid>().Select(o => o.Value).ShouldBe(["1.3.6.1.5.5.7.3.2"]);
+        (certificate.NotAfter - certificate.NotBefore).TotalDays.ShouldBe(365, tolerance: 0.01);
+        using var ca = X509Certificate2.CreateFromPem(paired.CaCertificatePem);
+        ca.GetCertHashString(HashAlgorithmName.SHA256).ShouldBe(Certificates.GetCaFingerprintSha256());
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(ca);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.Build(certificate).ShouldBeTrue();
+        paired.Addresses.ShouldBe(["https://wp.example:7444"]);
+
+        // Stored as a remote host, unavailable until its first session, with its certificate's thumbprint.
+        var host = _registry.Get(code.HostId).Value;
+        (host.Kind, host.State, host.Machine, host.Version).ShouldBe((HostKind.Remote, HostState.Unavailable, "plant-a-gw", "4.2.0"));
+        var row = (await _hosts.ListAsync(Ct)).Single();
+        row.CertThumbprint.ShouldBe(certificate.GetCertHashString(HashAlgorithmName.SHA256));
+        row.CertNotAfter.ShouldBe(new DateTimeOffset(certificate.NotAfter.ToUniversalTime()));
+        _audit.Records.Select(r => (r.Action.Value, r.Outcome)).ShouldBe([
+            ("integrations.hostPairingCodeCreated", AuditOutcome.Success), ("integrations.hostPaired", AuditOutcome.Success)]);
+    }
+
+    private RemoteHostPairing Pairing() => new(_codes, _registry, Certificates,
+        new HostingOptions { RemotePublicAddresses = ["https://wp.example:7444"] }, _audit, _time, NullLogger<RemoteHostPairing>.Instance);
+
+    private static PairRequest Request(string code, ECDsa key, string machine = "plant-a-gw") =>
+        new(code, new CertificateRequest("CN=" + machine, key, HashAlgorithmName.SHA256).CreateSigningRequestPem(), machine, "linux", "x64", "4.2.0");
+
+    private static IPAddress Address(int i) => IPAddress.Parse($"198.51.100.{i + 1}");
+
+    [GeneratedRegex("^[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z]{5}-[0-9A-HJKMNP-TV-Z*~$=U]$")]
+    private static partial Regex CodeFormat();
+
+    private sealed class RecordingAudit : IAuditSink
+    {
+        public List<AuditRecord> Records { get; } = [];
+
+        public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
+        {
+            lock (Records)
+            {
+                Records.Add(record);
+            }
+
+            return ValueTask.CompletedTask;
+        }
+    }
+}

@@ -20,6 +20,9 @@ public enum HostState
 
     /// <summary>Being stopped (idle, node stopping).</summary>
     Stopping,
+
+    /// <summary>A remote host without a session: paired and never connected yet, or its link is down (IHO §8).</summary>
+    Unavailable,
 }
 
 /// <summary>The CPU share of an isolated host (IHO §6.3).</summary>

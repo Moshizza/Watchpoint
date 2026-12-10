@@ -100,8 +100,20 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
                 : options.CrashLoopCount,
             CrashLoopWindow = Duration(section, "CrashLoop:Window") ?? options.CrashLoopWindow,
             CrashLoopCooldown = Duration(section, "CrashLoop:Cooldown") ?? options.CrashLoopCooldown,
+            PairingCodeLifetime = Duration(section, "PairingCodeLifetime") ?? options.PairingCodeLifetime,
+            RemoteResumeWindow = Duration(section, "ResumeWindow") ?? options.RemoteResumeWindow,
+            FailoverDelay = Duration(section, "FailoverDelay") ?? options.FailoverDelay,
+            ReplayAlarmCutoff = Duration(section, "ReplayAlarmCutoff") ?? options.ReplayAlarmCutoff,
+            RemoteUrls = section.GetSection("Remote:Urls").Exists() ? Strings(section.GetSection("Remote:Urls")) : options.RemoteUrls,
+            RemotePublicAddresses = section.GetSection("Remote:PublicAddresses").Exists()
+                ? Strings(section.GetSection("Remote:PublicAddresses"))
+                : options.RemotePublicAddresses,
         };
     }
+
+    private static string[] Strings(IConfigurationSection section) =>
+        section.Value is { } single ? [.. single.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)]
+            : [.. section.GetChildren().Select(c => c.Value).OfType<string>().Where(v => v.Length > 0)];
 
     private static TimeSpan? Duration(IConfiguration section, string key) =>
         section[key] is { Length: > 0 } text ? System.Xml.XmlConvert.ToTimeSpan(text) : null;

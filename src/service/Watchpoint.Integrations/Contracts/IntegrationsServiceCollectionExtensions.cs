@@ -118,6 +118,13 @@ public static class IntegrationsServiceCollectionExtensions
         services.AddSingleton<IHostRegistry>(sp => sp.GetRequiredService<HostRegistry>());
         services.AddSingleton<IHostRegistryStartup>(sp => sp.GetRequiredService<HostRegistry>());
         services.AddLiveTopic<Live.HostsTopic>();
+
+        // Remote host pairing (IHO §8): codes, the pair request, the certificate from the site CA.
+        services.TryAddSingleton<IPairingRepository, EfPairingRepository>();
+        services.AddSingleton(sp => new RemoteHostPairing(sp.GetRequiredService<IPairingRepository>(), sp.GetRequiredService<HostRegistry>(),
+            sp.GetRequiredService<Secrets.Contracts.ISiteCertificateService>(), sp.GetService<Hosting.Contracts.HostingOptions>() ?? new Hosting.Contracts.HostingOptions(),
+            sp.GetService<Audit.Contracts.IAuditSink>() ?? new Audit.Contracts.LoggingAuditSink(sp.GetRequiredService<ILogger<Audit.Contracts.LoggingAuditSink>>()),
+            sp.GetService<TimeProvider>() ?? TimeProvider.System, sp.GetRequiredService<ILogger<RemoteHostPairing>>()));
         return services;
     }
 }

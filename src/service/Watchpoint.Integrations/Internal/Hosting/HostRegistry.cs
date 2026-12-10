@@ -52,7 +52,11 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
     /// <summary>How long timeline entries are kept.</summary>
     public static readonly TimeSpan EventRetention = TimeSpan.FromDays(30);
 
-    private const string IsolatedKind = "isolated";
+    /// <summary>The stored kind of isolated hosts.</summary>
+    public const string IsolatedKind = "isolated";
+
+    /// <summary>The stored kind of remote hosts.</summary>
+    public const string RemoteKind = "remote";
     private static readonly string VersionConflictCode = CommonErrors.VersionConflict("0", "0").Code.Value;
     private readonly ConcurrentDictionary<Guid, HostRow> _rows = new();
     private readonly SemaphoreSlim _writes = new(1, 1);
@@ -151,7 +155,7 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
                 return CommonErrors.VersionConflict(expected.ToString(System.Globalization.CultureInfo.InvariantCulture), row.RowVersion.ToString(System.Globalization.CultureInfo.InvariantCulture));
             }
 
-            var saved = await repository.UpdateAsync(id.Value, update.Name ?? row.Name, update.Enabled ?? row.Enabled, expected, ct).ConfigureAwait(false);
+            var saved = await repository.UpdateAsync(id.Value, update.Name ?? row.Name, update.Enabled ?? row.Enabled, row.BackupHost, expected, ct).ConfigureAwait(false);
             if (saved is null)
             {
                 // Changed on another node meanwhile: read it again for the next attempt.
@@ -181,6 +185,21 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
         }
 
         var info = Info(stored.Id)!;
+        Changed?.Invoke(info);
+        return info;
+    }
+
+    /// <summary>Stores a newly paired remote host (<c>Unavailable</c> until its first session).</summary>
+    public async Task<Result<HostInfo>> AddRemoteAsync(HostRow row, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(row);
+        if (!await repository.AddAsync(row, ct).ConfigureAwait(false))
+        {
+            return Error.Conflict(HostingErrors.PairingCodeInvalid, ("host", row.Id.ToString("D")));
+        }
+
+        _rows[row.Id] = row with { RowVersion = 0 };
+        var info = Info(row.Id)!;
         Changed?.Invoke(info);
         return info;
     }
@@ -226,8 +245,9 @@ internal sealed class HostRegistry(HostRegistryFeed feed, IHostRepository reposi
                 snapshot.Limits.MemoryLimitMb, snapshot.Limiter)
             : null;
         var groupKey = snapshot?.GroupKey ?? row?.IsolationGroupKey;
-        return new HostInfo(HostId.From(id), row?.Kind == "remote" ? HostKind.Remote : HostKind.Isolated, row?.Name ?? LocalizedName.Of(groupKey ?? id.ToString("D")),
-            snapshot?.State ?? HostState.Stopped, snapshot?.Version ?? row?.Version, snapshot?.Os ?? row?.Os, snapshot?.Arch ?? row?.Arch,
+        var remote = row?.Kind == RemoteKind;
+        return new HostInfo(HostId.From(id), remote ? HostKind.Remote : HostKind.Isolated, row?.Name ?? LocalizedName.Of(groupKey ?? id.ToString("D")),
+            snapshot?.State ?? (remote ? HostState.Unavailable : HostState.Stopped), snapshot?.Version ?? row?.Version, snapshot?.Os ?? row?.Os, snapshot?.Arch ?? row?.Arch,
             row?.Machine ?? _machine, snapshot?.LastSeen ?? row?.LastSeen, [.. snapshot?.Connections.Select(ConnectionId.From) ?? []], resources, groupKey,
             row?.BackupHost is { } backup ? HostId.From(backup) : null, row?.Enabled ?? snapshot?.Enabled ?? true)
         {

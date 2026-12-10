@@ -47,6 +47,10 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
 
     public DbSet<HostEventRecord> HostEvents => Set<HostEventRecord>();
 
+    public DbSet<PairingCodeRecord> PairingCodes => Set<PairingCodeRecord>();
+
+    public DbSet<RevokedHostCertificateRecord> RevokedHostCertificates => Set<RevokedHostCertificateRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         var package = modelBuilder.Entity<PackageRecord>();
@@ -78,6 +82,14 @@ internal class IntegrationsDbContext(DbContextOptions options, StorageContextInf
         hostEvents.HasKey(e => e.Id);
         hostEvents.Property(e => e.Id).ValueGeneratedOnAdd();
         hostEvents.HasIndex(e => new { e.HostId, e.At });
+
+        var pairingCodes = modelBuilder.Entity<PairingCodeRecord>();
+        pairingCodes.ToTable("host_pairing_codes");
+        pairingCodes.HasKey(c => c.CodeHash);
+
+        var revoked = modelBuilder.Entity<RevokedHostCertificateRecord>();
+        revoked.ToTable("revoked_host_certificates");
+        revoked.HasKey(c => c.Thumbprint);
 
         if (Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
         {

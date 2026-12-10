@@ -345,32 +345,47 @@ public interface IHostRegistry           // Watchpoint.Integrations.Contracts
 | `POST /api/v1/hosts/{id}/restart` | `config.integrations.operate` | 202 with the host; desktop client (configuration endpoint) |
 | `PATCH /api/v1/hosts/{id}` | `config.integrations.edit` | name, enabled, backup host (T4.02); `If-Match`; desktop client |
 | `DELETE /api/v1/hosts/{id}` | `config.integrations.edit` | Remote only (T4.02); refused while connections assigned (`iho.host.in_use`); revokes certificate |
-| `POST /api/v1/hosts/pairing-codes` | `config.integrations.edit` | Remote pairing code (§8, T4.02) |
+| `POST /api/v1/hosts/pairing-codes` | `config.integrations.edit` | Remote pairing code (§8, T4.02); desktop client |
+| `POST /api/v1/hosts/pair` | anonymous | A remote host pairs with a code and a CSR (§8, T4.02) |
 | `GET /api/v1/hosts/{id}/timeline?from&to` | `config.integrations.view` | Starts, crashes, link drops, restarts and enable changes (default: the last 24 h) |
 
 Live topic `hosts` (`config.integrations.view`; filter `{}` or `{ "ids": [...] }`): snapshot then one delta per change
 (id, state, enabled, connection count, CPU, working set, memory limit, restarts, last seen). Data `wp_integrations.hosts`
 (id, kind, name jsonb, enabled, machine, os, arch, version, cert_thumbprint, cert_not_after, backup_host,
-isolation_group_key, last_seen, row_version) and `host_events` (host_id, at, kind, details jsonb). Logs: IRT 1890–1892
+isolation_group_key, last_seen, row_version; T4.02: cert_previous_thumbprint), `host_events` (host_id, at, kind, details jsonb),
+`host_pairing_codes` (code_hash, host_id, name, expected_machine, created_by, created_at, expires_at, failed_attempts, used_at)
+and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Logs: IRT 1890–1895
 (the registry is in `Watchpoint.Integrations`).
 
 ## 8. Remote hosts: pairing (T4.02)
 
-1. Configurator creates a pairing code: 10 characters Crockford base32 + check character,
-   valid 15 min, single use, bound to an optional name and expected machine name; audit
-   `integrations.hostPairingCodeCreated`.
+1. Configurator creates a pairing code (`POST /api/v1/hosts/pairing-codes { name?, expectedMachine? }` → 201
+   `{ code, hostId, expiresAt }`): 10 characters Crockford base32 (50 random bits) + Crockford mod-37 check character,
+   shown as `XXXXX-XXXXX-C` (`PairingCode`, Loading: shared with the host program). Valid `Hosts:PairingCodeLifetime`
+   (15 min), single use, bound to an optional name and expected machine name; the host id is allocated with the code.
+   The node stores only the SHA-256 of the normalised code (`wp_integrations.host_pairing_codes`); the code is
+   returned once and never logged. Audit `integrations.hostPairingCodeCreated` (expected machine, expiry).
 2. On the remote machine: `watchpoint-integration-host pair <code> https://<cluster-address>`.
-   The host shows the site CA fingerprint fetched from the address and asks for confirmation
-   (or `--ca-fingerprint` for unattended installs; mismatch aborts).
+   The host shows the site CA fingerprint fetched from the address (`GET /api/v1/system/ca`) and asks for confirmation
+   (or `--ca-fingerprint` for unattended installs; mismatch aborts). The pair request then requires the server
+   certificate to chain to the confirmed CA or to the OS trust store (customer certificate), and the returned CA must
+   have the confirmed fingerprint.
 3. Host generates an ECDSA P-256 key (stored with DPAPI machine scope on Windows / file `0600`
-   owned by the host service user on Linux), sends `PairRequest { code, csr, machine, os, arch,
-   version }` to `POST /api/v1/hosts/pair` (anonymous endpoint, rate-limited 10/min per IP,
-   code attempts limited 5 per code).
-4. Node validates code → `SEC.IssueFromCsrAsync(csr, spec{ CN = host id, usage Client, validity
-   1 year })` → returns certificate chain, host id, cluster address list → host stored as
-   `Remote`, state `Unavailable` until the first session; audit `integrations.hostPaired`.
+   owned by the host service user on Linux), sends `{ code, csr, machine, os, arch, hostVersion }` to
+   `POST /api/v1/hosts/pair` (anonymous, body ≤ 16 KiB). Limits: 10 requests per minute per client address
+   (429 `iho.pairing.rate_limited`, `Retry-After`); a request refused with a **valid** code (machine not the expected
+   one, CSR unusable) counts against that code, and the 5th refusal burns it. Input is normalised (case, separators,
+   `I`/`L`→`1`, `O`→`0`) and a wrong check character is refused before any lookup. Unknown, used or burnt codes →
+   `iho.pairing.code_invalid`; expired → `iho.pairing.code_expired`. Refusals are logged (1894) and audited
+   (`integrations.hostPaired`, outcome failure).
+4. Node validates the code → `SEC.IssueFromCsrAsync(csr, spec{ CN = host id, usage Client, validity
+   1 year })` (only the CSR's public key is used) → consumes the code atomically (of two concurrent requests one
+   wins) → returns `{ hostId, certificate, caCertificate, addresses }` (addresses: `Hosts:Remote:PublicAddresses`, else
+   `https://<machine>:<port>` of each `Hosts:Remote:Urls` listener) → host stored as `Remote`, state `Unavailable`
+   until the first session, with its certificate thumbprint and end; audit `integrations.hostPaired`, log 1893.
 5. Certificates renew automatically at 2/3 of validity over the existing session (`RenewCertificate`
-   request carrying a new CSR).
+   request carrying a new CSR). The node keeps the previous thumbprint until the host's first handshake with the new
+   certificate.
 
 `RemoteHostAuthenticator`: TLS client certificate must chain to the site CA, have a host id CN
 known, enabled and not revoked (revocation list = deleted hosts, checked per handshake).
@@ -450,7 +465,6 @@ failure without a code of its own; store limits keep `irt.store.limit`).
 | 1957 | Warning | Host session refused for host {HostId}: {Code} |
 | 1958 | Warning | Connection {ConnectionId}: {Count} log events dropped by the host's rate cap |
 | 1959 | Warning | Connection {ConnectionId} asked for undeclared secret field {Field}; refused |
-| 1960 | Information | Remote host {HostId} paired from {Machine} |
 | 1961 | Information | Remote host {HostId} session {Resumed} from {Address} |
 | 1962 | Warning | Remote host {HostId} link lost |
 | 1963 | Warning | Remote host {HostId} dropped {Count} buffered observations |

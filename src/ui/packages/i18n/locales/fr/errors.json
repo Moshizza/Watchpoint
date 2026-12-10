@@ -480,6 +480,9 @@
     },
     "value": {
       "too_large": "Le secret est trop grand ({max} octets au plus)."
+    },
+    "certificate": {
+      "request_invalid": "La demande de certificat est inutilisable ({reason})."
     }
   },
   "state": {
@@ -609,7 +612,8 @@
       "start_failed": "L'hôte d'intégration n'a pas pu démarrer.",
       "crash_loop": "L'hôte d'intégration plante à répétition ; il est arrêté un moment avant un nouvel essai.",
       "not_found": "L'hôte d'intégration {host} est introuvable.",
-      "disabled": "L'hôte d'intégration {host} est désactivé ; activez-le avant de le redémarrer."
+      "disabled": "L'hôte d'intégration {host} est désactivé ; activez-le avant de le redémarrer.",
+      "in_use": "L'hôte d'intégration {host} exécute encore des connexions (comme hôte ou hôte de secours) ; déplacez-les d'abord."
     },
     "protocol": {
       "version_unsupported": "L'hôte d'intégration ne parle aucune version du protocole prise en charge par ce nœud ({min} à {max})."
@@ -627,6 +631,15 @@
     "inbound": {
       "path_in_use": "Une autre connexion reçoit déjà les requêtes sur ce chemin.",
       "refused": "Le point d'entrée a été refusé ({reason})."
+    },
+    "pairing": {
+      "code_invalid": "Le code d'appairage n'est pas valide : vérifiez-le ou créez-en un nouveau.",
+      "code_expired": "Le code d'appairage a expiré ; créez-en un nouveau.",
+      "rate_limited": "Trop de tentatives d'appairage depuis cette adresse ; réessayez dans {retryAfter} s."
+    },
+    "package": {
+      "transfer_failed": "L'hôte d'intégration n'a pas pu télécharger le paquet.",
+      "signature_invalid": "Le paquet a échoué à sa vérification sur l'hôte d'intégration."
     }
   },
   "alarms": {

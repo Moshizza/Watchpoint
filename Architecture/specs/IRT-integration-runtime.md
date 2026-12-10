@@ -556,6 +556,9 @@ Live stream topic `connections` (API §8): status changes.
 | 1890 (T4.01c) | Information | Host {HostId} restarted by {Actor} (host registry, IHO §7) |
 | 1891 (T4.01c) | Information | Host {HostId} {Change} by {Actor} (enabled, disabled, renamed) |
 | 1892 (T4.01c) | Warning | Host registry: storing what host {HostId} reported failed |
+| 1893 (T4.02) | Information | Remote host {HostId} paired from {Machine} ({Address}) (IHO §8) |
+| 1894 (T4.02) | Warning | Remote host pair request from {Address} refused: {Reason} |
+| 1895 (T4.02) | Information | Pairing code for host {HostId} created by {Actor}, valid until {ExpiresAt} |
 
 Metrics (`Watchpoint.Integrations`): `watchpoint.integrations.connections` (gauge by `state`),
 `watchpoint.integrations.restarts` (counter by `connection`), `watchpoint.integrations.sink.buffer`

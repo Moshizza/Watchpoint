@@ -480,6 +480,9 @@
     },
     "value": {
       "too_large": "The secret is too large (at most {max} bytes)."
+    },
+    "certificate": {
+      "request_invalid": "The certificate request cannot be used ({reason})."
     }
   },
   "state": {
@@ -609,7 +612,8 @@
       "start_failed": "The integration host could not start.",
       "crash_loop": "The integration host keeps crashing; it is stopped for a while before one more try.",
       "not_found": "Integration host {host} was not found.",
-      "disabled": "Integration host {host} is disabled; enable it before restarting it."
+      "disabled": "Integration host {host} is disabled; enable it before restarting it.",
+      "in_use": "Integration host {host} still runs connections (as their host or backup host); move them first."
     },
     "protocol": {
       "version_unsupported": "The integration host speaks no protocol version this node supports ({min} to {max})."
@@ -627,6 +631,15 @@
     "inbound": {
       "path_in_use": "Another connection already receives requests on this path.",
       "refused": "The inbound endpoint was refused ({reason})."
+    },
+    "pairing": {
+      "code_invalid": "The pairing code is not valid: check it, or create a new one.",
+      "code_expired": "The pairing code has expired; create a new one.",
+      "rate_limited": "Too many pairing attempts from this address; try again in {retryAfter} s."
+    },
+    "package": {
+      "transfer_failed": "The integration host could not download the package.",
+      "signature_invalid": "The package failed its verification on the integration host."
     }
   },
   "alarms": {

@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
@@ -18,6 +19,7 @@ using Watchpoint.Integrations.Tests.Support;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Secrets.Contracts;
 
 namespace Watchpoint.Integrations.Tests;
 
@@ -41,6 +43,13 @@ public sealed class HostApiTests
         builder.Services.AddSingleton<ITokenService>(tokens);
         builder.Services.AddSingleton<ISessionRegistry>(new Sessions());
         builder.Services.AddSingleton<IHostRegistry>(registry);
+        var data = Path.Combine(Path.GetTempPath(), "wp-hostapi-" + Guid.NewGuid().ToString("N")[..12]);
+        await using var secrets = new ServiceCollection().AddLogging()
+            .AddWatchpointSecrets(new Microsoft.Extensions.Configuration.ConfigurationBuilder().Build(), o => (o.DataDirectory, o.NodeId, o.MasterKeyProvider) = (data, "node-1", "file"))
+            .BuildServiceProvider();
+        builder.Services.AddSingleton(new RemoteHostPairing(new InMemoryPairingRepository(), registry, secrets.GetRequiredService<ISiteCertificateService>(),
+            new HostingOptions { RemotePublicAddresses = ["https://node-1:7444"] }, new LoggingAuditSink(NullLogger<LoggingAuditSink>.Instance), TestTime.CreateProvider(),
+            NullLogger<RemoteHostPairing>.Instance));
         builder.Services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.2.3", [], ["https://node-1:8443"]), false);
         await using var app = builder.Build();
         app.UseWatchpointApi();
@@ -99,8 +108,31 @@ public sealed class HostApiTests
         (await CodeAsync(await admin.PostAsync(path + "/restart", null, Ct))).ShouldBe((HttpStatusCode.Conflict, HostingErrors.HostDisabled));
         (await admin.GetFromJsonAsync<JsonElement>(path + "/timeline", Ct)).GetProperty("items").GetArrayLength().ShouldBe(0);
 
+        // Pairing codes: edit permission, desktop client; the pair request is anonymous.
+        (await CodeAsync(await user.PostAsync("/api/v1/hosts/pairing-codes", null, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await web.PostAsync("/api/v1/hosts/pairing-codes", null, Ct))).ShouldBe((HttpStatusCode.Forbidden, "api.client_kind.not_allowed"));
+        (await CodeAsync(await admin.PostAsJsonAsync("/api/v1/hosts/pairing-codes", new { expectedMachine = 3 }, Ct))).Status.ShouldBe(HttpStatusCode.BadRequest);
+        var created = await admin.PostAsJsonAsync("/api/v1/hosts/pairing-codes", new { name = "Plant A", expectedMachine = "plant-a" }, Ct);
+        created.StatusCode.ShouldBe(HttpStatusCode.Created);
+        var code = await created.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        (await CodeAsync(await anonymous.PostAsJsonAsync("/api/v1/hosts/pair", new { code = "nope" }, Ct))).ShouldBe((HttpStatusCode.BadRequest, HostingErrors.PairingCodeInvalid));
+        (await CodeAsync(await anonymous.PostAsync("/api/v1/hosts/pair", new StringContent(new string('x', 20_000)), Ct))).Status.ShouldBe(HttpStatusCode.BadRequest);
+        using var key = System.Security.Cryptography.ECDsa.Create(System.Security.Cryptography.ECCurve.NamedCurves.nistP256);
+        var csr = new System.Security.Cryptography.X509Certificates.CertificateRequest("CN=x", key, System.Security.Cryptography.HashAlgorithmName.SHA256).CreateSigningRequestPem();
+        var paired = await anonymous.PostAsJsonAsync("/api/v1/hosts/pair",
+            new { code = code.GetProperty("code").GetString(), csr, machine = "plant-a", os = "linux", arch = "x64", hostVersion = "4.2.0" }, Ct);
+        paired.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var pairedBody = await paired.Content.ReadFromJsonAsync<JsonElement>(Ct);
+        pairedBody.GetProperty("hostId").GetString().ShouldBe(code.GetProperty("hostId").GetString());
+        pairedBody.GetProperty("certificate").GetString()!.ShouldStartWith("-----BEGIN CERTIFICATE-----");
+        pairedBody.GetProperty("addresses").EnumerateArray().Select(a => a.GetString()).ShouldBe(["https://node-1:7444"]);
+        var remote = await admin.GetFromJsonAsync<JsonElement>("/api/v1/hosts/" + code.GetProperty("hostId").GetString(), Ct);
+        (remote.GetProperty("kind").GetString(), remote.GetProperty("state").GetString(), remote.GetProperty("name").GetProperty("default").GetString())
+            .ShouldBe(("remote", "unavailable", "Plant A"));
+
         await app.StopAsync(Ct);
         await registry.DisposeAsync();
+        Directory.Delete(data, recursive: true);
     }
 
     private static async Task<HttpResponseMessage> SendPatchAsync(HttpClient client, string path, string json, string? ifMatch)
