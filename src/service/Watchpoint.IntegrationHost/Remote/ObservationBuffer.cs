@@ -37,7 +37,7 @@ internal sealed class ObservationBuffer : IDisposable
     private const int Other = 2;
     private readonly Lock _lock = new();
     private readonly SqliteConnection _db;
-    private readonly BufferLimits _limits;
+    private BufferLimits _limits;
     private readonly TimeProvider _time;
     private long _nextSeq;
     private long _bytes;
@@ -77,6 +77,27 @@ internal sealed class ObservationBuffer : IDisposable
 
     /// <summary>Gets the database file.</summary>
     public string Path { get; }
+
+    /// <summary>Gets or sets the limits (the node sends its own in <c>Welcome</c>); applied at the next write.</summary>
+    public BufferLimits Limits
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _limits;
+            }
+        }
+
+        set
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            lock (_lock)
+            {
+                _limits = value;
+            }
+        }
+    }
 
     /// <summary>Gets the observations buffered.</summary>
     public long Count

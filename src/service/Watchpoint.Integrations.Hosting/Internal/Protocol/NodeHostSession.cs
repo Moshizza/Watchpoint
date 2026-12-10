@@ -475,6 +475,8 @@ internal sealed class NodeHostSession
                 MaxBatchItems = (uint)_options.MaxBatchItems,
                 LogEventsPerSecond = (uint)_options.LogEventsPerSecond,
                 StatusIntervalSeconds = (uint)Math.Max(1, _options.StatusInterval.TotalSeconds),
+                BufferMaxBytes = (ulong)Math.Max(0, _options.RemoteBufferMaxBytes),
+                BufferMaxAgeSeconds = (uint)Math.Clamp(_options.RemoteBufferMaxAge.TotalSeconds, 0, uint.MaxValue),
             },
         },
     };

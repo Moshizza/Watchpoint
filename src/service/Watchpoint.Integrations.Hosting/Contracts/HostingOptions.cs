@@ -102,6 +102,12 @@ public sealed record HostingOptions
 
     /// <summary>Gets the age beyond which replayed events are flagged <c>replayed</c> (<c>Hosts:ReplayAlarmCutoff</c>, 15 min, IHO §10).</summary>
     public TimeSpan ReplayAlarmCutoff { get; init; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>Gets the size limit of a remote host's durable observation buffer (<c>Hosts:BufferMaxMb</c>, 512 MiB, IHO §10), sent in <c>Welcome</c>.</summary>
+    public long RemoteBufferMaxBytes { get; init; } = 512L * 1024 * 1024;
+
+    /// <summary>Gets the age beyond which a remote host's buffer drops events (<c>Hosts:BufferMaxAge</c>, 7 days, IHO §10), sent in <c>Welcome</c>.</summary>
+    public TimeSpan RemoteBufferMaxAge { get; init; } = TimeSpan.FromDays(7);
 }
 
 /// <summary>Error codes of integration hosts (IHO §12).</summary>

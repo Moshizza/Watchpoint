@@ -124,6 +124,9 @@ message HostLimits {
   uint32 log_events_per_second = 2;
   // Seconds between HostStatus messages (10).
   uint32 status_interval_seconds = 3;
+  // Remote hosts (T4.02, IHO §10): limits of the durable observation buffer (Hosts:BufferMaxMb, Hosts:BufferMaxAge); 0 = the host's default.
+  uint64 buffer_max_bytes = 4;
+  uint32 buffer_max_age_seconds = 5;
 }
 
 message Shutdown {

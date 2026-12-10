@@ -107,6 +107,10 @@ public sealed class IntegrationRuntimeModule : IWatchpointModule
             RemoteResumeWindow = Duration(section, "ResumeWindow") ?? options.RemoteResumeWindow,
             FailoverDelay = Duration(section, "FailoverDelay") ?? options.FailoverDelay,
             ReplayAlarmCutoff = Duration(section, "ReplayAlarmCutoff") ?? options.ReplayAlarmCutoff,
+            RemoteBufferMaxBytes = section["BufferMaxMb"] is { Length: > 0 } mb
+                ? long.Parse(mb, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture) * 1024 * 1024
+                : options.RemoteBufferMaxBytes,
+            RemoteBufferMaxAge = Duration(section, "BufferMaxAge") ?? options.RemoteBufferMaxAge,
             RemoteUrls = section.GetSection("Remote:Urls").Exists() ? Strings(section.GetSection("Remote:Urls")) : options.RemoteUrls,
             RemotePublicAddresses = section.GetSection("Remote:PublicAddresses").Exists()
                 ? Strings(section.GetSection("Remote:PublicAddresses"))
