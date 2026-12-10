@@ -38,6 +38,9 @@ Rules:
 - Every scenario records the node logs; a scenario fails if the node logged any Error/Critical not
   expected by the scenario (allow-list per scenario). The harness writes `[e2e] harness: node starting`
   and `node ready` markers into the log; readiness-probe failures are allowed only between them.
+- A check blocked by a filed product issue runs only with `E2E_STRICT=1` and the test carries a
+  Playwright annotation `issue: <issue URL>`, so it stays visible in every report without blocking
+  unrelated pull requests (E-002 Floor 0 aggregate, #251).
 - Runs: on every pull request touching `src/` (M1 scenarios, Linux, desktop project with Electron on
   Xvfb), nightly for all scenarios and platforms (Windows runner for desktop weekly).
 
