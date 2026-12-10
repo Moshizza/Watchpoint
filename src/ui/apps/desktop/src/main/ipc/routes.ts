@@ -32,6 +32,11 @@ export interface BridgeServices {
     about(): unknown;
     discover(): Promise<unknown>;
   };
+  /** Kiosk exit prompt (spec DSK §12); answers the prompt window only, `senderId` is its `webContents` id. */
+  kiosk: {
+    exit(senderId: number, login: string, password: string): Promise<unknown>;
+    cancel(senderId: number): void;
+  };
 }
 
 /**
@@ -97,6 +102,12 @@ export function createBridgeRoutes(
     [channels.offlineRetry]: route('local', z.tuple([]), () => services.local.retryNow()),
     [channels.about]: route('local', z.tuple([]), () => services.local.about()),
     [channels.profilesDiscover]: route('local', z.tuple([]), () => services.local.discover()),
+    [channels.kioskExit]: route('local', z.tuple([schemas.login, schemas.password]), (context, login, password) =>
+      services.kiosk.exit(context.senderId, login, password),
+    ),
+    [channels.kioskCancel]: route('local', z.tuple([]), (context) => {
+      services.kiosk.cancel(context.senderId);
+    }),
   };
   return routes as unknown as Partial<Record<(typeof channels)[keyof typeof channels], Route>>;
 }

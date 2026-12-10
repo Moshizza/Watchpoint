@@ -42,6 +42,10 @@ if (window.location.protocol === 'app:') {
     retryNow: () => invoke(channels.offlineRetry),
     about: () => invoke(channels.about),
     discover: () => invoke(channels.profilesDiscover),
+    kioskExit: (login, password) => invoke(channels.kioskExit, login, password),
+    kioskCancel: async () => {
+      await invoke(channels.kioskCancel);
+    },
   };
   contextBridge.exposeInMainWorld('watchpointShell', api);
 } else {

@@ -69,6 +69,15 @@ function setup() {
       about: () => ({}),
       discover: () => Promise.resolve([]),
     },
+    kiosk: {
+      exit: (sender, login) => {
+        calls.push(`kiosk exit ${String(sender)} ${login}`);
+        return Promise.resolve('denied');
+      },
+      cancel: (sender) => {
+        calls.push(`kiosk cancel ${String(sender)}`);
+      },
+    },
   };
   // Window 1 shows the node UI of the profile; window 2 shows a shell page.
   const windows = new Map<number, SenderContext>([
@@ -122,6 +131,20 @@ describe('IPC bridge', () => {
     await expect(invoke(channels.profilesProbe, 1, `${site}/app/desktop/`, 'https://x')).rejects.toThrow('forbidden');
     expect(calls).toEqual([`accept ${promptId} Main`]);
     expect(logs.some((l) => l.includes('refused from https://wp1.site.local:8443'))).toBe(true);
+  });
+
+  it('DSK-U-033 the kiosk exit channels answer shell pages only, with a login and a password', async () => {
+    const { invoke, calls } = setup();
+    expect(await invoke(channels.kioskExit, 2, 'app://local/kiosk-exit.html', 'admin', 'pw')).toBe('denied');
+    await expect(invoke(channels.kioskExit, 1, `${site}/app/desktop/`, 'admin', 'pw')).rejects.toThrow('forbidden');
+    await expect(invoke(channels.kioskExit, 2, 'app://local/kiosk-exit.html', 'admin', '')).rejects.toThrow(
+      'invalid arguments',
+    );
+    await expect(invoke(channels.kioskExit, 2, 'app://local/kiosk-exit.html', 'admin')).rejects.toThrow(
+      'invalid arguments',
+    );
+    await invoke(channels.kioskCancel, 2, 'app://local/kiosk-exit.html');
+    expect(calls).toEqual(['kiosk exit 2 admin', 'kiosk cancel 2']);
   });
 
   it('DSK-U-011 messages from subframes and frameless senders are refused', async () => {

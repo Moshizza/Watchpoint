@@ -36,7 +36,10 @@ export default defineConfig(({ mode }) => {
         minify: true,
         rollupOptions: {
           input: Object.fromEntries(
-            ['profiles', 'trust', 'offline', 'about'].map((page) => [page, resolve(here, `src/local/${page}.html`)]),
+            ['profiles', 'trust', 'offline', 'about', 'kiosk-exit'].map((page) => [
+              page,
+              resolve(here, `src/local/${page}.html`),
+            ]),
           ),
         },
       },

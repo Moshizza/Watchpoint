@@ -69,6 +69,9 @@ export const channels = {
   offlineState: 'wp:offline.state',
   about: 'wp:about',
   profilesDiscover: 'wp:profiles.discover',
+  // Kiosk exit prompt only (spec DSK §12).
+  kioskExit: 'wp:kiosk.exit',
+  kioskCancel: 'wp:kiosk.cancel',
 } as const;
 
 /** Events the main process sends to the node UI (main → preload; never invoked by the page). */

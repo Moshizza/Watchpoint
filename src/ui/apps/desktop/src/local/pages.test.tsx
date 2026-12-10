@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ShellPagesApi, TrustPageModel } from '../shared/shell.ts';
-import { OfflinePage, ProfilesPage, TrustPage } from './Pages.tsx';
+import { KioskExitPage, OfflinePage, ProfilesPage, TrustPage } from './Pages.tsx';
 import { bundles, textsFor } from './texts.ts';
 
 const { t } = textsFor('en');
@@ -21,6 +21,8 @@ function fakeApi(overrides: Partial<ShellPagesApi> = {}): ShellPagesApi {
     retryNow: () => Promise.resolve(),
     about: () => Promise.reject(new Error('unused')),
     discover: () => Promise.resolve([]),
+    kioskExit: () => Promise.resolve('denied'),
+    kioskCancel: () => Promise.resolve(),
     ...overrides,
   };
 }
@@ -154,5 +156,20 @@ describe('local pages', () => {
     expect(Object.keys(bundles.ar).sort()).toEqual(keys);
     expect(textsFor('ar-MA').dir).toBe('rtl');
     expect(textsFor('fr-CA').lang).toBe('fr');
+  });
+
+  it('DSK-U-033 the kiosk exit prompt sends the administrator credentials and shows a refusal', async () => {
+    const kioskExit = vi.fn<ShellPagesApi['kioskExit']>(() => Promise.resolve('denied'));
+    const kioskCancel = vi.fn(() => Promise.resolve());
+    render(<KioskExitPage api={fakeApi({ kioskExit, kioskCancel })} t={t} />);
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText(t('kioskLogin')), 'admin');
+    await user.type(screen.getByLabelText(t('kioskPassword')), 'secret');
+    await user.click(screen.getByRole('button', { name: t('kioskExitSubmit') }));
+    expect((await screen.findByRole('alert')).textContent).toBe(t('kioskDenied'));
+    expect(kioskExit).toHaveBeenCalledWith('admin', 'secret');
+    expect((screen.getByLabelText(t('kioskPassword')) as HTMLInputElement).value).toBe('');
+    await user.click(screen.getByRole('button', { name: t('kioskCancel') }));
+    expect(kioskCancel).toHaveBeenCalledOnce();
   });
 });

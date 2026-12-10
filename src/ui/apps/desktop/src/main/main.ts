@@ -3,10 +3,12 @@ import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import {
   app,
+  type BrowserWindow,
   dialog,
   ipcMain,
   Menu,
   Notification,
+  powerSaveBlocker,
   protocol,
   safeStorage,
   screen,
@@ -17,13 +19,15 @@ import log from 'electron-log/main';
 import type { NodeInfo, Probe } from './connect/Failover.ts';
 import { Bonjour } from 'bonjour-service';
 import { browseSites } from './discovery/MdnsBrowser.ts';
-import { registerBridge } from './ipc/Bridge.ts';
+import { BridgeRejection, registerBridge } from './ipc/Bridge.ts';
 import { createBridgeRoutes } from './ipc/routes.ts';
+import { checkAdministrator, KioskGuard, readKioskPolicy } from './kiosk/Kiosk.ts';
 import { logRotation, redact, rotate } from './log/redact.ts';
 import { ProfileStore } from './profiles/ProfileStore.ts';
 import {
   devToolsEnabled,
   installSessionGuards,
+  localOrigin,
   openExternalConfirmed,
   resolveLocalRequest,
   type ExternalLinks,
@@ -102,6 +106,11 @@ async function start(): Promise<void> {
   const vault = new TokenVault({ safeStorage, files, file: join(userData, 'tokens.bin'), warn });
   const instanceId = clientInstanceId(files, join(userData, 'instance.json'), randomUUID);
   const prompts = new TrustPrompts({ newId: randomUUID });
+  const kioskPolicy = readKioskPolicy(files, {
+    machineFile,
+    policyFiles: policyFiles(process.argv, machineFile),
+    warn,
+  });
 
   // The UI session: pins checked on every connection, permissions and downloads restricted.
   const uiSession = session.defaultSession;
@@ -158,6 +167,47 @@ async function start(): Promise<void> {
     flag: process.argv.includes('--devtools'),
     policyAllows: policyAllowsDevTools(files, machineFile),
   });
+  // Kiosk mode (spec DSK §12): full-screen windows that refuse to close; an administrator checked by the
+  // node lets the shell quit.
+  let exitPrompt: BrowserWindow | undefined;
+  const kiosk =
+    kioskPolicy &&
+    new KioskGuard({
+      policy: kioskPolicy,
+      platform: process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux',
+      verifyAdministrator: (login, password) =>
+        checkAdministrator(
+          (url, init) => uiSession.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
+          activeOrigin(),
+          login,
+          password,
+        ),
+      showExitPrompt: () => {
+        if (exitPrompt !== undefined && !exitPrompt.isDestroyed()) {
+          exitPrompt.focus();
+          return;
+        }
+        const prompt = windows?.createDialog('kiosk-exit');
+        prompt?.on('closed', () => {
+          exitPrompt = undefined;
+        });
+        exitPrompt = prompt;
+      },
+      quit: () => app.quit(),
+      log: info,
+    });
+  if (kiosk !== undefined) {
+    app.on('before-quit', (event) => {
+      if (!kiosk.canQuit()) {
+        event.preventDefault();
+      }
+    });
+    powerSaveBlocker.start('prevent-display-sleep');
+    info(`kiosk mode: profile ${kiosk.policy.profileId}, ${String(kiosk.policy.windows.length)} more window(s)`);
+  }
+  const promptContentsId = () =>
+    exitPrompt === undefined || exitPrompt.isDestroyed() ? undefined : exitPrompt.webContents.id;
+
   windows = new WindowManager({
     preload: join(here, '../preload/preload.cjs'),
     devTools,
@@ -165,6 +215,9 @@ async function start(): Promise<void> {
     activeOrigin,
     links,
     onLoadFailed: () => void late.shell?.loadFailed(),
+    // A renderer that keeps crashing: try the next node, else the offline page and its retry (§13).
+    onRendererGaveUp: () => void late.shell?.loadFailed(),
+    kiosk,
     log: info,
   });
 
@@ -215,6 +268,10 @@ async function start(): Promise<void> {
     loadRemote: async (url) => {
       windowSet.setRemote(remoteFromAppUrl(url));
       await manager.loadRemote(url);
+      // Multi-screen walls: the policy's windows, reopened each time the main window reaches a node.
+      for (const wall of kiosk?.policy.windows ?? []) {
+        windowSet.open(wall.route, { kind: 'workspace', monitor: wall.monitor });
+      }
     },
     loadLocal: async (page) => {
       windowSet.setRemote(undefined);
@@ -236,6 +293,7 @@ async function start(): Promise<void> {
     timers: { setTimeout, clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout), now: Date.now },
     development,
     developmentUrl: process.env['WATCHPOINT_DEV_URL'],
+    kiosk: kiosk && { profileId: kiosk.policy.profileId, route: kiosk.policy.route },
     log: info,
   });
   late.shell = current;
@@ -262,7 +320,10 @@ async function start(): Promise<void> {
           });
         },
         restore: (userKey) => {
-          windowSet.restore(userKey);
+          // Kiosk mode: the policy fixes the windows; no saved layout comes back.
+          if (kiosk === undefined) {
+            windowSet.restore(userKey);
+          }
         },
         bringToFront: (senderId) => {
           windowSet.bringToFront(senderId);
@@ -296,39 +357,59 @@ async function start(): Promise<void> {
         }),
         discover: () => browseSites(() => new Bonjour(), { log: info }),
       },
+      kiosk: {
+        exit: (senderId, login, password) => {
+          if (kiosk === undefined || senderId !== promptContentsId()) {
+            throw new BridgeRejection('forbidden');
+          }
+          return kiosk.attemptExit(login, password);
+        },
+        cancel: (senderId) => {
+          if (senderId === promptContentsId()) {
+            exitPrompt?.close();
+          }
+        },
+      },
     }),
     {
       // Every shell window shows the active profile's node UI or a shell page (secondary windows only the former).
-      senderContext: (senderId) => (windowSet.has(senderId) ? current.senderContext() : undefined),
+      senderContext: (senderId) =>
+        senderId === promptContentsId()
+          ? { profileId: undefined, expectedOrigin: localOrigin }
+          : windowSet.has(senderId)
+            ? current.senderContext()
+            : undefined,
       log: warn,
     },
   );
 
   Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
-      {
-        label: 'Watchpoint',
-        submenu: [
-          { label: texts.sites, click: () => void current.showPage('profiles') },
-          { label: texts.about, click: () => void current.showPage('about') },
-          { type: 'separator' },
-          { label: texts.quit, role: 'quit' },
-        ],
-      },
-      { role: 'editMenu' },
-      {
-        role: 'viewMenu',
-        submenu: [
-          { role: 'reload' },
-          { role: 'togglefullscreen' },
-          { role: 'resetZoom' },
-          { role: 'zoomIn' },
-          { role: 'zoomOut' },
-          ...(devTools ? [{ role: 'toggleDevTools' as const }] : []),
-        ],
-      },
-    ]),
+    kiosk !== undefined
+      ? null
+      : Menu.buildFromTemplate([
+          ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+          {
+            label: 'Watchpoint',
+            submenu: [
+              { label: texts.sites, click: () => void current.showPage('profiles') },
+              { label: texts.about, click: () => void current.showPage('about') },
+              { type: 'separator' },
+              { label: texts.quit, role: 'quit' },
+            ],
+          },
+          { role: 'editMenu' },
+          {
+            role: 'viewMenu',
+            submenu: [
+              { role: 'reload' },
+              { role: 'togglefullscreen' },
+              { role: 'resetZoom' },
+              { role: 'zoomIn' },
+              { role: 'zoomOut' },
+              ...(devTools ? [{ role: 'toggleDevTools' as const }] : []),
+            ],
+          },
+        ]),
   );
 
   info(`shell ${app.getVersion()} started${development ? ' (development)' : ''}`);

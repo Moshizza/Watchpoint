@@ -52,6 +52,9 @@ export interface DiscoveredSite {
   url: string;
 }
 
+/** What leaving kiosk mode answered (spec DSK §12). */
+export type KioskExitResult = 'ok' | 'denied' | 'unreachable' | 'locked';
+
 export interface ShellPagesApi {
   profiles(): Promise<ProfileView[]>;
   probe(url: string): Promise<ProbeOutcome>;
@@ -65,4 +68,8 @@ export interface ShellPagesApi {
   about(): Promise<AboutInfo>;
   /** Listens for nodes on the local network for 3 s (spec DSK §10). */
   discover(): Promise<DiscoveredSite[]>;
+  /** Kiosk exit prompt only: checks an administrator with the node, then the shell quits (spec DSK §12). */
+  kioskExit(login: string, password: string): Promise<KioskExitResult>;
+  /** Kiosk exit prompt only: closes the prompt. */
+  kioskCancel(): Promise<void>;
 }

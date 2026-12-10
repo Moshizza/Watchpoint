@@ -108,5 +108,7 @@ export const schemas = {
     .strictObject({ kind: z.enum(['panel', 'workspace']).optional(), monitor: z.int().min(0).max(15).optional() })
     .optional(),
   title: z.string().min(1).max(200),
+  login: z.string().min(1).max(200),
+  password: z.string().min(1).max(1_024),
   body: z.string().max(1_000),
 };

@@ -56,6 +56,15 @@ const en = {
   tokensPersistent: 'Sign-ins are kept, encrypted by the operating system.',
   tokensMemory: 'This computer offers no secure storage: you sign in at each start.',
   back: 'Back',
+  kioskExitTitle: 'Leave kiosk mode',
+  kioskExitIntro: 'An administrator of the site must sign in to close this workstation.',
+  kioskLogin: 'Administrator login',
+  kioskPassword: 'Password',
+  kioskExitSubmit: 'Leave kiosk mode',
+  kioskCancel: 'Cancel',
+  kioskDenied: 'Not allowed: check the login and password of an administrator.',
+  kioskUnreachable: 'The site cannot be reached; the administrator cannot be checked.',
+  kioskLocked: 'Too many attempts. Try again in a minute.',
 } as const;
 
 type Key = keyof typeof en;
@@ -119,6 +128,15 @@ const fr: Texts = {
   tokensPersistent: 'Les connexions sont conservées, chiffrées par le système d’exploitation.',
   tokensMemory: 'Cet ordinateur n’offre pas de stockage sécurisé : vous vous connectez à chaque démarrage.',
   back: 'Retour',
+  kioskExitTitle: 'Quitter le mode kiosque',
+  kioskExitIntro: 'Un administrateur du site doit s’identifier pour fermer ce poste.',
+  kioskLogin: 'Identifiant administrateur',
+  kioskPassword: 'Mot de passe',
+  kioskExitSubmit: 'Quitter le mode kiosque',
+  kioskCancel: 'Annuler',
+  kioskDenied: 'Refusé : vérifiez l’identifiant et le mot de passe d’un administrateur.',
+  kioskUnreachable: 'Le site est injoignable ; l’administrateur ne peut pas être vérifié.',
+  kioskLocked: 'Trop de tentatives. Réessayez dans une minute.',
 };
 
 const ar: Texts = {
@@ -177,6 +195,15 @@ const ar: Texts = {
   tokensPersistent: 'تُحفظ عمليات تسجيل الدخول مشفّرة بواسطة نظام التشغيل.',
   tokensMemory: 'لا يوفّر هذا الحاسوب تخزينًا آمنًا: ستسجّل الدخول عند كل تشغيل.',
   back: 'رجوع',
+  kioskExitTitle: 'الخروج من وضع الكشك',
+  kioskExitIntro: 'يجب أن يسجّل مسؤول الموقع الدخول لإغلاق محطة العمل هذه.',
+  kioskLogin: 'اسم دخول المسؤول',
+  kioskPassword: 'كلمة المرور',
+  kioskExitSubmit: 'الخروج من وضع الكشك',
+  kioskCancel: 'إلغاء',
+  kioskDenied: 'غير مسموح: تحقّق من اسم الدخول وكلمة المرور لمسؤول.',
+  kioskUnreachable: 'تعذّر الوصول إلى الموقع؛ لا يمكن التحقق من المسؤول.',
+  kioskLocked: 'محاولات كثيرة جدًا. أعد المحاولة بعد دقيقة.',
 };
 
 export type Translate = (key: Key, values?: Record<string, string | number>) => string;
