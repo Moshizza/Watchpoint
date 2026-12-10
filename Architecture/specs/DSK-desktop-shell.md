@@ -303,13 +303,11 @@ interface WatchpointDesktopBridge {
 - Enrolment: an administrator generates a one-time **workstation enrolment code** in the
   configuration side (*System → Workstations*); on the workstation, the user (or installer)
   enters it in the shell (`workstation.enroll`).
-- The shell generates a key pair (ECDSA P-256) and stores it in the OS store when possible
-  (Windows: certificate store CurrentUser\My via a small native helper invoked by `certutil`/
-  PowerShell; macOS: keychain via `security`; Linux: PKCS#8 file encrypted with `safeStorage`),
-  sends a CSR with the code to `POST /api/v1/workstations/enroll`; the node (SEC) issues a client
-  certificate (2 years) with the workstation id in the subject.
-- Sign-in through `POST /api/v1/auth/desktop/sign-in` with client certificate (Electron
-  `select-client-certificate` event returns the enrolled cert for the profile origin) →
+- The shell generates a key pair (ECDSA P-256), keeps the PKCS#8 key encrypted with `safeStorage` (not in an OS
+  certificate store: §11.1), and sends a CSR with the code to `POST /api/v1/workstations/enroll`; the node (SEC)
+  issues a client certificate (2 years) with the workstation id in the subject.
+- Sign-in through `POST /api/v1/auth/desktop/sign-in` with the client certificate, sent by the **main process**
+  to the profile's node on its mTLS port (Chromium never presents a client certificate) →
   `wksVerified=true` (IDN §12).
 - Workstation list: name, OS, shell version, last seen, enrolled by; revoke → certificate
   revoked (node keeps a revocation list).
