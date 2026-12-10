@@ -545,6 +545,7 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | INT-U-040 | Secure HTTP refuses plain HTTP unless allowed | |
 | INT-U-041 | SDK `RequestGate` priority order (T1.16b) | One slot busy; queued Background, Normal, High, Critical, High, Normal, Critical, Background → start order Critical×2, High×2, Normal×2, Background×2 (FIFO within a priority); a cancelled waiter gives up its place |
 | INT-U-042 | `ConnectorBase`: devices added to the map while connected are refreshed (T1.25) | Connected; map `Changed` with one added → `RefreshAsync` with exactly that device, no servers; nothing added → no refresh; unsubscribed at stop |
+| INT-U-043 | `ConnectorBase`: `RunConnectedAsync` returning without stop reports `Disconnected` (T1.25) | Session ended by the peer → Connecting, Connected, Disconnected (`connection.closed`), then reconnects; a stop adds no Disconnected |
 
 ## 14. Tasks
 
@@ -553,5 +554,5 @@ public abstract class ConnectorConformanceTests<TConnector> where TConnector : I
 | T1.13 | §4–§8, §11 | INT-U-001…INT-U-010 |
 | T1.14 | §9, §10 | INT-U-011…INT-U-040 |
 | T1.16b | §10 (gate) | INT-U-041 |
-| T1.25 | §9 (refresh of added devices) | INT-U-042 |
+| T1.25 | §9 (refresh of added devices; Disconnected when the session ends) | INT-U-042, INT-U-043 |
 | T4.03 | §12 | INT-C-001…INT-C-040 (run against C-SIM first) |

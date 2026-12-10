@@ -111,12 +111,18 @@ public sealed class ConnectorBaseTests
             return ValueTask.CompletedTask;
         }
 
+        private volatile TaskCompletionSource _session = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        /// <summary>Ends the current session as if the peer closed it: <c>RunConnectedAsync</c> returns normally.</summary>
+        public void EndSession() => _session.TrySetResult();
+
         protected override async ValueTask RunConnectedAsync(CancellationToken ct)
         {
+            var session = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _session = session;
             ConnectedTcs.TrySetResult();
-            var tcs = new TaskCompletionSource();
-            using var reg = ct.Register(() => tcs.TrySetCanceled(ct));
-            await tcs.Task.ConfigureAwait(false);
+            using var reg = ct.Register(() => session.TrySetCanceled(ct));
+            await session.Task.ConfigureAwait(false);
         }
 
         protected override ValueTask DisconnectAsync(CancellationToken ct)
@@ -231,6 +237,40 @@ public sealed class ConnectorBaseTests
         connector.CatchUpCalls.ShouldBe(1);
 
         await connector.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task INT_U_043_ConnectorBase_reports_Disconnected_when_the_session_ends_without_stop()
+    {
+        var clock = TestTime.CreateProvider();
+        var context = new FakeConnectorContext { Time = clock };
+        var connector = new TestConnector();
+        await connector.InitializeAsync(context, TestContext.Current.CancellationToken);
+        await connector.StartAsync(TestContext.Current.CancellationToken);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System, TestContext.Current.CancellationToken);
+
+        connector.EndSession();
+
+        await Eventually.UntilAsync(
+            () => Snapshot(context).Any(r => r.Status == ConnectionStatus.Disconnected),
+            TimeSpan.FromSeconds(5),
+            ct: TestContext.Current.CancellationToken);
+        var reports = Snapshot(context);
+        reports.First(r => r.Status == ConnectionStatus.Disconnected).Reason!.Key.ShouldBe("connection.closed");
+        reports.Select(r => r.Status).Take(3)
+            .ShouldBe([ConnectionStatus.Connecting, ConnectionStatus.Connected, ConnectionStatus.Disconnected]);
+
+        // Stopping is not a peer close: no further Disconnected report.
+        await connector.StopAsync(TestContext.Current.CancellationToken);
+        Snapshot(context).Count(r => r.Status == ConnectionStatus.Disconnected).ShouldBe(1);
+
+        static List<(ConnectionStatus Status, ConnectorMessage? Reason)> Snapshot(FakeConnectorContext context)
+        {
+            lock (context.FakeHealth.Reports)
+            {
+                return [.. context.FakeHealth.Reports];
+            }
+        }
     }
 
     [Fact]

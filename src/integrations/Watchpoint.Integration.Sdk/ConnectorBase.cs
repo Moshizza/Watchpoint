@@ -143,6 +143,12 @@ public abstract class ConnectorBase : IConnector
 
                 await OnConnectedAsync(ct).ConfigureAwait(false);
                 await RunConnectedAsync(ct).ConfigureAwait(false);
+
+                // Returned without being stopped: the peer closed the session (INT §9).
+                if (!ct.IsCancellationRequested)
+                {
+                    Context.Health.Report(ConnectionStatus.Disconnected, ConnectorMessage.Of("connection.closed"));
+                }
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
