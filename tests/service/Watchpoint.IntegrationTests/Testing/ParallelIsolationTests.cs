@@ -1,3 +1,4 @@
+using NATS.Client.Core;
 using NATS.Client.JetStream.Models;
 using NATS.Net;
 using Shouldly;
@@ -14,6 +15,8 @@ namespace Watchpoint.IntegrationTests.Testing;
 [Trait("spec", "TST")]
 public abstract class ParallelIsolationTests(PostgresContainerFixture postgres, NatsContainerFixture nats)
 {
+    private static readonly TimeSpan NatsBudget = TimeSpan.FromMinutes(2);
+
     [Fact]
     public async Task TST_I_010_Parallel_test_classes_do_not_interfere()
     {
@@ -29,7 +32,13 @@ public abstract class ParallelIsolationTests(PostgresContainerFixture postgres, 
 
         await nats.StartAsync(ct);
         var scope = nats.CreateScope(marker);
-        await using var client = new NatsClient(nats.Url);
+        // Eight classes connect to the one shared server at the same moment, on a loaded CI runner: the 2 s default connect
+        // timeout and a single attempt are too tight (connections timed out or were refused while the container settled).
+        // Retry instead, within a bound so that a server that is really down still fails the test.
+        using var bounded = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        bounded.CancelAfter(NatsBudget);
+        ct = bounded.Token;
+        await using var client = new NatsClient(new NatsOpts { Url = nats.Url, ConnectTimeout = TimeSpan.FromSeconds(30), RetryOnInitialConnect = true });
         var js = client.CreateJetStreamContext();
         await js.CreateStreamAsync(new StreamConfig(scope.StreamPrefix + "SHARED", [scope.SubjectPrefix + ".shared"]) { Storage = StreamConfigStorage.Memory }, ct);
         await js.PublishAsync(scope.SubjectPrefix + ".shared", marker, cancellationToken: ct);
