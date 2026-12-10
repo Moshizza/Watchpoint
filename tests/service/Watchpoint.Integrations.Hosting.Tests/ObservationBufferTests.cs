@@ -2,6 +2,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using Watchpoint.IntegrationHost.Context;
 using Watchpoint.IntegrationHost.Remote;
 using Watchpoint.Integrations.HostProtocol;
 using Watchpoint.Kernel.Testing;
@@ -108,6 +109,76 @@ public sealed class ObservationBufferTests : IDisposable
         using var reopened = new ObservationBuffer(DbPath, BufferLimits.Default, _time);
         reopened.TakeDropped().ShouldBe(dropped);
         reopened.Dropped.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IHO_U_043_Flush_completes_on_acknowledgement_online_and_on_local_durability_offline()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var buffer = new ObservationBuffer(DbPath, BufferLimits.Default, _time);
+        var instances = new Dictionary<string, string>(StringComparer.Ordinal) { ["i1"] = "c1" };
+        var sent = new List<ObservationBatch>();
+        var batcher = new ObservationBatcher(m => sent.Add(m.Observations), maxBatchItems: 500, maxBuffered: 100,
+            new ObservationDurability(buffer, i => instances.GetValueOrDefault(i), c => instances.FirstOrDefault(p => p.Value == c).Key,
+                () => [.. instances.Values]));
+
+        // Offline from the start (no session yet): reports are written to the buffer, a flush completes once they are durable.
+        for (var i = 0; i < 1200; i++)
+        {
+            batcher.Enqueue(Property("d1", "a.b", i));
+        }
+
+        batcher.Enqueue(new Observation { InstanceId = "unknown", Property = Property("d1", "a.b", 0).Property });
+        (await batcher.FlushAsync("i1", ct)).ShouldBe(new Integration.Abstractions.Context.SinkFlushResult(0, 0, 0));
+        buffer.Count.ShouldBe(1200);
+        sent.ShouldBeEmpty();
+
+        // Online: the buffer is replayed in order, one batch in flight, flagged replayed; acknowledged rows are deleted.
+        var flushed = batcher.WaitAcknowledgedAsync(ct);
+        batcher.SetOnline(true);
+        sent.Count.ShouldBe(1);
+        sent[0].Items.Count.ShouldBe(500);
+        sent[0].Items.ShouldAllBe(o => o.Replayed && o.InstanceId == "i1");
+        sent[0].Items.Select(o => o.Property.Value.IntValue).ShouldBe(Enumerable.Range(0, 500).Select(i => (long)i));
+        flushed.IsCompleted.ShouldBeTrue("the flush was satisfied offline by durability");
+        batcher.OnAck(new ObservationAck { Batch = sent[0].Batch });
+        buffer.Count.ShouldBe(700);
+        batcher.OnAck(new ObservationAck { Batch = sent[1].Batch });
+        batcher.OnAck(new ObservationAck { Batch = sent[2].Batch });
+        buffer.Count.ShouldBe(0);
+        sent.Sum(b => b.Items.Count).ShouldBe(1200);
+
+        // Online reports are written before they are sent and not flagged; a flush waits for the acknowledgement.
+        batcher.Enqueue(Property("d1", "a.b", 9));
+        buffer.Count.ShouldBe(1);
+        sent[^1].Items.Single().Replayed.ShouldBeFalse();
+        batcher.Enqueue(Property("d1", "a.b", 10));
+        var flush = batcher.FlushAsync("i1", ct).AsTask();
+        flush.IsCompleted.ShouldBeFalse();
+        batcher.OnAck(new ObservationAck { Batch = sent[^1].Batch, Counts = { new SinkCounts { InstanceId = "i1", Accepted = 1 } } });
+        flush.IsCompleted.ShouldBeFalse();
+        batcher.OnAck(new ObservationAck { Batch = sent[^1].Batch, Counts = { new SinkCounts { InstanceId = "i1", Accepted = 1 } } });
+        (await flush).Accepted.ShouldBe(2);
+
+        // The link drops with a batch in flight: a flush completes on durability; the batch stays buffered and is sent again
+        // after a new session, with the connection's new instance.
+        batcher.Enqueue(Property("d1", "a.b", 11));
+        var waiting = batcher.FlushAsync("i1", ct).AsTask();
+        batcher.SetOnline(false);
+        await waiting;
+        buffer.Count.ShouldBe(1);
+        batcher.Reset();
+        instances.Clear();
+        batcher.SetOnline(true);
+        sent[^1].Items.Single().Property.Value.IntValue.ShouldBe(11);
+        var resent = sent.Count;
+        batcher.Reset();
+        batcher.SetOnline(false);
+        batcher.SetOnline(true);
+        sent.Count.ShouldBe(resent, "a connection without an instance in this session waits");
+        instances["i2"] = "c1";
+        batcher.Enqueue(new Observation { InstanceId = "i2", Property = Property("d1", "a.b", 12).Property });
+        sent[^1].Items.Select(o => (o.InstanceId, o.Property.Value.IntValue)).ShouldBe([("i2", 11L), ("i2", 12L)]);
     }
 
     [Fact]

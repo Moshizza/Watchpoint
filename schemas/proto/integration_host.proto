@@ -110,6 +110,9 @@ message HostStatus {
   uint32 connections = 4;
   uint32 threads = 5;
   uint64 buffered_observations = 6;
+  // Remote hosts (T4.02, IHO §10): bytes in the durable buffer, and observations its limits dropped since the last status.
+  uint64 buffer_bytes = 7;
+  uint64 buffer_dropped = 8;
 }
 
 // ---------------------------------------------------------------- requests (node → host → reply)
@@ -422,6 +425,8 @@ enum Connectivity {
 
 message Observation {
   string instance_id = 1;
+  // Remote hosts (T4.02, IHO §10): buffered while the link was down and sent at reconnect.
+  bool replayed = 2;
   oneof body {
     PropertyReport property = 10;
     EventReport event = 11;
