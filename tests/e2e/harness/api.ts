@@ -33,6 +33,54 @@ export interface JournalEvent {
   source: { entityId: string } | null;
 }
 
+/** An open alarm (`AlarmDto`, ALM §8) as `GET /alarms` and the details return it. */
+export interface Alarm {
+  id: string;
+  ruleKey: string;
+  device: string | null;
+  state: 'active' | 'acknowledged' | 'activeResolved' | 'resolved' | 'shelved' | 'closed';
+  priority: number;
+  band: string;
+  raisedAt: string;
+  count: number;
+  conditionActive: boolean;
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  ownerUser: string | null;
+  escalationLevel: number;
+  louderSound: boolean;
+}
+
+/** One entry of an alarm's timeline (`GET /alarms/{id}`, HIS records). */
+export interface AlarmTimelineEntry {
+  time: string;
+  kind: string;
+  actorUser: string | null;
+  body: Record<string, unknown> | null;
+}
+
+/** A command with its lifecycle (`GET /commands/{id}`, CMD §11). */
+export interface Command {
+  id: string;
+  deviceId: string;
+  command: string;
+  state: string;
+  issuer: { userId: string | null; clientKind: string | null };
+  requestedAt: string;
+  queuedAt: string | null;
+  dispatchedAt: string | null;
+  completedAt: string | null;
+  verifiedAt: string | null;
+  expiresAt: string | null;
+  failure: { code?: string; message?: string; [key: string]: unknown } | null;
+}
+
+export interface UserSummary {
+  id: string;
+  login: string;
+  administrator: boolean;
+}
+
 export interface LocationSummary {
   id: string;
   parentId: string | null;
@@ -90,6 +138,10 @@ export class ApiDriver {
 
   async post<T>(path: string, body?: unknown): Promise<T> {
     return (await this.api.request('POST', path, { body })) as T;
+  }
+
+  async put<T>(path: string, body?: unknown): Promise<T> {
+    return (await this.api.request('PUT', path, { body })) as T;
   }
 
   /** A request with headers (ETag / If-Match), through the same token as the client. */
@@ -238,5 +290,80 @@ export class ApiDriver {
       await new Promise((resolve) => setTimeout(resolve, 100));
     }
     throw new Error(`connection ${name} not connected again within 30 s`);
+  }
+
+  /** Open alarms (`GET /alarms`) visible to the caller, optionally of one device. */
+  async alarms(deviceId?: string): Promise<Alarm[]> {
+    const items = await this.get<Alarm[]>('/api/v1/alarms');
+    return deviceId === undefined ? items : items.filter((alarm) => alarm.device === deviceId);
+  }
+
+  /** One alarm with its timeline (ALM §8; kept after the alarm closed). */
+  alarm(id: string): Promise<{ alarm: Alarm; timeline: AlarmTimelineEntry[] }> {
+    return this.get(`/api/v1/alarms/${id}`);
+  }
+
+  acknowledge(id: string): Promise<unknown> {
+    return this.post(`/api/v1/alarms/${id}/acknowledge`, {});
+  }
+
+  /** Requests a command on one device (CMD §11); resolves with the accepted command id. */
+  async requestCommand(deviceId: string, command: string, args: Record<string, unknown> = {}): Promise<string> {
+    const accepted: { id: string } = await this.post('/api/v1/commands', {
+      target: { deviceId },
+      command,
+      arguments: args,
+      clientCommandId: crypto.randomUUID(),
+    });
+    return accepted.id;
+  }
+
+  command(id: string): Promise<Command> {
+    return this.get(`/api/v1/commands/${id}`);
+  }
+
+  /** Waits for a command to reach one of `states` and returns it. */
+  async commandIn(id: string, states: readonly string[], timeoutMs = 15_000): Promise<Command> {
+    const deadline = Date.now() + timeoutMs;
+    for (;;) {
+      const command = await this.command(id);
+      if (states.includes(command.state)) {
+        return command;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error(`command ${id} is ${command.state}, not ${states.join('|')}, after ${timeoutMs / 1000} s`);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 100));
+    }
+  }
+
+  async user(login: string): Promise<UserSummary> {
+    const found = (await this.get<{ items: UserSummary[] }>('/api/v1/users')).items.find((u) => u.login === login);
+    if (!found) {
+      throw new Error(`user ${login} not found`);
+    }
+    return found;
+  }
+
+  /** Replaces a user's grants (RGT §5) with the given permissions on the whole site. */
+  async grant(login: string, permissions: readonly string[]): Promise<void> {
+    const user = await this.user(login);
+    await this.put(`/api/v1/users/${user.id}/grants`, {
+      grants: permissions.map((permission) => ({ permission, scope: { everything: true } })),
+    });
+  }
+
+  /**
+   * Changes settings of a simulator connection (merged over the current ones, IRT §7.1) and resolves when it is
+   * connected again on them: the new site's scenario timeline starts at the returned bounds (C-SIM §6.5).
+   */
+  async setSimulatorSettings(
+    name: string,
+    settings: Record<string, unknown>,
+  ): Promise<{ notBefore: number; notAfter: number }> {
+    const connection = await this.connection(name);
+    const current: { settings: Record<string, unknown> } = await this.get(`/api/v1/connections/${connection.id}`);
+    await this.patch(`/api/v1/connections/${connection.id}`, { settings: { ...current.settings, ...settings } });
+    return this.restartSimulator(name);
   }
 }

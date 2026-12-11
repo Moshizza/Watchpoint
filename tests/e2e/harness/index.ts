@@ -1,10 +1,26 @@
 export {
   ApiDriver,
+  type Alarm,
+  type AlarmTimelineEntry,
+  type Command,
   type ConnectionSummary,
   type DeviceState,
   type DeviceSummary,
   type LocationSummary,
 } from './api.ts';
+export {
+  deadline,
+  grantOperator,
+  grantsIssueAllowedErrors,
+  issues,
+  knownIssue,
+  operatorLogin,
+  operatorPassword,
+  recordTones,
+  toneFrequencies,
+  tonesSince,
+  type Tone,
+} from './m2.ts';
 export { launchDesktop, type Desktop } from './desktop.ts';
 export { locationAggregate, openDevice, openLocation } from './explorer.ts';
 export { untranslatedKeys } from './i18n.ts';
