@@ -2,9 +2,11 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Identity.Internal;
 using Watchpoint.Identity.Internal.Audit;
+using Watchpoint.Identity.Internal.Directory;
 using Watchpoint.Identity.Internal.Lockout;
 using Watchpoint.Identity.Internal.Mfa;
 using Watchpoint.Identity.Internal.Passwords;
+using Watchpoint.Identity.Internal.Providers;
 using Watchpoint.Identity.Internal.Sessions;
 using Watchpoint.Identity.Internal.Storage;
 using Watchpoint.Identity.Internal.Tokens;
@@ -81,6 +83,15 @@ public static class IdentityServiceCollectionExtensions
         services.AddSingleton<SignInRateLimiter>();
 
         services.AddSingleton<IUserDirectory, UserDirectory>();
+
+        // External providers (spec IDN §8, §9); RGT registers IDirectoryMappingTarget to apply group mappings.
+        services.AddSingleton<IdentityProviderStore>();
+        services.AddSingleton<IIdentityProviderStore>(sp => sp.GetRequiredService<IdentityProviderStore>());
+        services.TryAddSingleton<ILdapConnector, LdapWireConnector>();
+        services.AddSingleton<LdapAuthenticator>();
+        services.AddSingleton<ExternalAccountProvisioner>();
+        services.AddSingleton<DirectorySignIn>();
+
         services.AddSingleton<IAuthenticationService, AuthenticationService>();
 
         services.AddSingleton(builder.BootstrapAdminOptions ?? new BootstrapAdminOptions());

@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal.Audit;
+using Watchpoint.Identity.Internal.Directory;
 using Watchpoint.Identity.Internal.Lockout;
 using Watchpoint.Identity.Internal.Mfa;
 using Watchpoint.Identity.Internal.Passwords;
@@ -40,6 +41,7 @@ internal sealed class AuthenticationService : IAuthenticationService
     private readonly ClientBindingOptions _binding;
     private readonly AuthenticationOptions _options;
     private readonly ILogger<AuthenticationService>? _logger;
+    private readonly DirectorySignIn? _directory;
 
     // Tokens of partial sign-ins (password change, MFA, MFA enrolment) and step-up proofs (spec IDN §6.1 step 7, §10).
     private readonly PendingTokenStore _pending = new();
@@ -60,7 +62,8 @@ internal sealed class AuthenticationService : IAuthenticationService
         AuthenticationOptions? options = null,
         ILogger<AuthenticationService>? logger = null,
         IPermissionSummaryProvider? permissions = null,
-        ClientBindingOptions? binding = null)
+        ClientBindingOptions? binding = null,
+        DirectorySignIn? directory = null)
     {
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
         _userDirectory = userDirectory ?? throw new ArgumentNullException(nameof(userDirectory));
@@ -78,6 +81,7 @@ internal sealed class AuthenticationService : IAuthenticationService
         _logger = logger;
         _permissions = permissions ?? new AdministratorPermissionSummaryProvider();
         _binding = binding ?? new ClientBindingOptions();
+        _directory = directory;
     }
 
     public async Task<Result<SignInOutcome>> SignInLocalAsync(SignInRequest request, CancellationToken ct)
@@ -117,14 +121,23 @@ internal sealed class AuthenticationService : IAuthenticationService
 
         // 2. Find user; if not found / template / script -> dummy hash verify -> invalid_credentials
         var userResult = _userDirectory.FindByLogin(login);
-        if (!userResult.TryGetValue(out var user, out _))
+        var found = userResult.TryGetValue(out var user, out _);
+
+        // Directory accounts and logins unknown here go to the LDAP providers (spec IDN §8).
+        if (_directory is not null && ((found && user!.AuthSource == AuthSource.Directory) ||
+            (!found && (await _directory.EnabledProvidersAsync(ct).ConfigureAwait(false)).Count > 0)))
+        {
+            return await SignInDirectoryAsync(request, login, found ? user : null, ct).ConfigureAwait(false);
+        }
+
+        if (!found)
         {
             await _hasher.VerifyDummyAsync(request.Password, ct).ConfigureAwait(false);
             LogSignInFailed(login, request.Client, "identity.signin.invalid_credentials");
             return IdentityErrors.InvalidCredentials();
         }
 
-        if (user.Kind is UserKind.Template or UserKind.Script || user.AuthSource == AuthSource.None ||
+        if (user!.Kind is UserKind.Template or UserKind.Script || user.AuthSource is AuthSource.None or AuthSource.Directory or AuthSource.Oidc ||
             (user.Kind == UserKind.BreakGlass && user.AuthSource != AuthSource.Local))
         {
             await _hasher.VerifyDummyAsync(request.Password, ct).ConfigureAwait(false);
@@ -239,6 +252,48 @@ internal sealed class AuthenticationService : IAuthenticationService
         }
 
         return new SignInOutcome.Signed(tokenPair, updatedUser);
+    }
+
+    // Directory sign-in (spec IDN §8): the password is checked by binding to the directory, never stored. Lockout and
+    // failure accounting apply as for local accounts; steps 5–9 then run as for any sign-in.
+    private async Task<Result<SignInOutcome>> SignInDirectoryAsync(SignInRequest request, string login, User? known, CancellationToken ct)
+    {
+        var (isLocked, lockedUntil) = known is null ? (false, null) : await _lockoutService.CheckLockoutAsync(known.Id, ct).ConfigureAwait(false);
+        var result = await _directory!.AuthenticateAsync(known, login, request.Password, ct).ConfigureAwait(false);
+        if (result is null)
+        {
+            // No directory knows the login: same answer and cost as an unknown local login.
+            await _hasher.VerifyDummyAsync(request.Password, ct).ConfigureAwait(false);
+            LogSignInFailed(login, request.Client, "identity.signin.invalid_credentials");
+            return IdentityErrors.InvalidCredentials();
+        }
+
+        if (!result.Value.TryGetValue(out var user, out var error))
+        {
+            LogSignInFailed(login, request.Client, error.Code.Value);
+            if (known is not null && error.Code.Value == "identity.signin.invalid_credentials" && !isLocked)
+            {
+                await _lockoutService.RecordFailureAsync(known.Id, ct).ConfigureAwait(false);
+                await _auditor.RecordAsync("identity.signInFailed", IdentityAuditOutcome.Failure, null, known.Id, IdentityAuditSeverity.Normal, ct, null,
+                    ("code", "identity.signin.invalid_credentials"), ("clientKind", request.Client.Kind.ToString()), ("remoteIp", request.Client.RemoteIp?.ToString()),
+                    ("source", "directory")).ConfigureAwait(false);
+            }
+
+            return error;
+        }
+
+        // A lockout is revealed only to someone who knows the password (§6.1 step 3).
+        if (known is null)
+        {
+            (isLocked, lockedUntil) = await _lockoutService.CheckLockoutAsync(user.Id, ct).ConfigureAwait(false);
+        }
+
+        if (isLocked)
+        {
+            return IdentityErrors.Locked(lockedUntil ?? _clock.GetUtcNow().AddMinutes(15));
+        }
+
+        return await CompleteSignInAsync(user.Id, request.Client, "directory", ct).ConfigureAwait(false);
     }
 
     public async Task<Result<TokenPair>> VerifyMfaAsync(MfaVerification verification, CancellationToken ct)
@@ -576,7 +631,7 @@ internal sealed class AuthenticationService : IAuthenticationService
             return admissionError;
         }
 
-        if (user.MustChangePassword)
+        if (user.MustChangePassword && user.AuthSource == AuthSource.Local)
         {
             return IdentityErrors.TokenInvalid();
         }
