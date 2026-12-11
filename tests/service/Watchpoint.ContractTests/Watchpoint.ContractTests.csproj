@@ -44,10 +44,11 @@
     <ProjectReference Include="../Watchpoint.Testing.Containers/Watchpoint.Testing.Containers.csproj" />
   </ItemGroup>
 
-  <!-- Shared with the integration tests: the host process runner and its NATS server binary. -->
+  <!-- Shared with the integration tests: the host process runner, its NATS server binary and the live hub client. -->
   <ItemGroup>
     <Compile Include="../Watchpoint.IntegrationTests/Host/HostProcess.cs" Link="Shared/HostProcess.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Host/NatsServerBinary.cs" Link="Shared/NatsServerBinary.cs" />
+    <Compile Include="../Watchpoint.IntegrationTests/Api/LiveClient.cs" Link="Shared/LiveClient.cs" />
   </ItemGroup>
 
   <!-- The node starts isolated hosts from integration-host/ (IHO §3). -->
