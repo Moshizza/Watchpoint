@@ -106,7 +106,7 @@ internal sealed partial class OidcSignInService : IOidcSignIn
         };
     }
 
-    [GeneratedRegex("^http://127\\.0\\.0\\.1:([0-9]{1,5})/callback$", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
+    [GeneratedRegex("\\Ahttp://127\\.0\\.0\\.1:([0-9]{1,5})/callback\\z", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 100)]
     private static partial Regex LoopbackRedirect();
 
     public async Task<Result<Uri>> StartAsync(OidcStartRequest request, CancellationToken ct)
