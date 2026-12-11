@@ -24,6 +24,7 @@ import {
   type Command,
   type Desktop,
   type RunningNode,
+  reportFailure,
   unexpectedM2Errors,
 } from '../../harness/index.ts';
 
@@ -37,6 +38,7 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
+  await reportFailure(desktop, node);
   await desktop?.close();
   const errors = node ? await unexpectedM2Errors(node) : [];
   await node?.dispose();
@@ -116,11 +118,19 @@ test('E-013 arm area refused with open zones', async () => {
 
   // Step 3: +60 s zone-001-02 activated while armed → Critical alarm std.intrusion.zone.alarm, looping sound.
   const zone2 = await admin.device('zone-001-02');
-  const rows = page.getByTestId('alarm-console').getByTestId('alarm-row').filter({ hasText: 'Zone 001-02' });
-  await expect(rows).toHaveCount(1, { timeout: deadline(zero.notAfter + 60_000, 5_000) });
+  // The alarm first through the API (a failure then tells the engine from the console apart), then its row.
+  await expect
+    .poll(async () => (await admin.alarms(zone2.id)).map((a) => a.ruleKey), {
+      timeout: deadline(zero.notAfter + 60_000, 5_000),
+    })
+    .toContain('std.intrusion.zone.alarm');
   const [alarm] = (await admin.alarms(zone2.id)).filter((a) => a.ruleKey === 'std.intrusion.zone.alarm');
   expect(alarm).toMatchObject({ band: 'critical', priority: 50, state: 'active' });
-  await expect(rows.first().getByTestId('alarm-band')).toHaveText('Critical');
+  // Critical sorts first in the console (the list is virtualised: only rows in view exist).
+  const row = page.getByTestId('alarm-console').locator(`[data-alarm="${alarm!.id}"]`);
+  await expect(row).toHaveCount(1, { timeout: 5_000 });
+  await expect(row).toContainText('Zone 001-02');
+  await expect(row.getByTestId('alarm-band')).toHaveText('Critical');
   // Looping: the critical two-tone pattern starts again (every ~1.5 s) while unacknowledged.
   const raisedAt = Date.parse(alarm!.raisedAt);
   await expect

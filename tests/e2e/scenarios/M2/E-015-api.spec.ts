@@ -19,6 +19,7 @@ import {
   startNode,
   type Alarm,
   type RunningNode,
+  reportFailure,
   unexpectedM2Errors,
   Wpsim,
   wpsimUrl,
@@ -33,6 +34,7 @@ test.beforeEach(async () => {
 });
 
 test.afterEach(async () => {
+  await reportFailure(undefined, node);
   await wpsim?.stop();
   // The kill interrupts whatever the node was doing; a remote connection that cannot reach wpsim logs warnings only.
   const errors = node ? await unexpectedM2Errors(node) : [];

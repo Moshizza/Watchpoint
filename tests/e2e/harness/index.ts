@@ -22,6 +22,7 @@ export {
   simulatorText,
   toneFrequencies,
   tonesSince,
+  reportFailure,
   unexpectedM2Errors,
   type Tone,
 } from './m2.ts';

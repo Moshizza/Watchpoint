@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import type { ApiDriver } from './api.ts';
 import type { RunningNode } from './node.ts';
+import type { Desktop } from './desktop.ts';
 import { repoRoot } from './paths.ts';
 
 /** The seed operator of `m2-site.json` (e2e-scenarios §3). Development seed value, not a secret. */
@@ -56,6 +57,29 @@ export async function unexpectedM2Errors(node: RunningNode, allowed: readonly Re
     test.info().annotations.push({ type: 'issue', description: issues.syncUserDirectory });
   }
   return node.unexpectedErrors([...allowed, ...known]);
+}
+
+/**
+ * After a failed scenario, prints what the main window shows and the node's error lines with their context, so a CI
+ * log explains the failure without the report artifact.
+ */
+export async function reportFailure(desktop: Desktop | undefined, node: RunningNode | undefined): Promise<void> {
+  const info = test.info();
+  if (info.status === info.expectedStatus) {
+    return;
+  }
+  const page = desktop
+    ? await desktop.page
+        .locator('body')
+        .innerText({ timeout: 2_000 })
+        .catch(() => '(page unreadable)')
+    : '';
+  const lines = node ? (await readFile(node.logFile, 'utf8').catch(() => '')).split('\n') : [];
+  const errors = lines.flatMap((line, index) =>
+    /^\[\d{2}:\d{2}:\d{2} (ERR|FTL|WRN)\]/.test(line) ? lines.slice(index, index + 6) : [],
+  );
+  console.log(`--- ${info.title}: main window text ---\n${page.slice(0, 3_000)}`);
+  console.log(`--- ${info.title}: node warnings and errors (last 80 lines) ---\n${errors.slice(-80).join('\n')}`);
 }
 
 /**
