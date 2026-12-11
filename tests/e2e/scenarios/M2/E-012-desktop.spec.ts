@@ -120,7 +120,10 @@ test('E-012 refused and unverified commands', async () => {
   await expect
     .poll(async () => (await admin.alarms(door.id)).map((alarm) => alarm.ruleKey), { timeout: 15_000 })
     .toContain('std.command.unverified');
-  await expect(page.getByTestId('alarm-console').getByTestId('alarm-row').filter({ hasText: 'Door 0003' })).toHaveCount(
-    1,
-  );
+  const alarm = (await admin.alarms(door.id)).find((a) => a.ruleKey === 'std.command.unverified')!;
+  // The console list is virtualised (rows out of view are not rendered): check the door's own Alarms tab.
+  await page.getByRole('tab', { name: 'Alarms' }).click();
+  await expect(page.getByTestId('device-alarms').locator(`[data-alarm="${alarm.id}"]`)).toHaveCount(1, {
+    timeout: 15_000,
+  });
 });
