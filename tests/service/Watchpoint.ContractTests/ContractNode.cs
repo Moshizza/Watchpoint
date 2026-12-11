@@ -33,6 +33,14 @@ namespace Watchpoint.ContractTests;
 /// </summary>
 internal sealed class ContractNode : IAsyncDisposable
 {
+    static ContractNode()
+    {
+        // A restart here is a new host in the same process: it loads the same signing keys (same key ids) into new
+        // ECDsa objects, while the token library's process-wide signature-provider cache still holds the stopped
+        // host's disposed ones (sign-in 500, validation 401). A real restart is a new process; the cache is off here.
+        Microsoft.IdentityModel.Tokens.CryptoProviderFactory.Default.CacheSignatureProviders = false;
+    }
+
     public const string AdminLogin = "admin";
     public const string AdminPassword = "Dev-Watchpoint-1!";
 
@@ -159,7 +167,7 @@ internal sealed class ContractNode : IAsyncDisposable
             new { login = AdminLogin, password = AdminPassword, clientKind, clientInstanceId = "contract-" + Guid.NewGuid().ToString("N") }, ct);
         var body = JsonNode.Parse(await response.Content.ReadAsStringAsync(ct))!;
         var access = body["accessToken"]?.GetValue<string>()
-            ?? throw new InvalidOperationException($"Sign-in ({(int)response.StatusCode}) did not return tokens: {body.ToJsonString()}");
+            ?? throw new InvalidOperationException($"Sign-in ({(int)response.StatusCode}) did not return tokens: {body.ToJsonString()}{Environment.NewLine}{Problems()}");
         return (access, body["refreshToken"]?.GetValue<string>() ?? string.Empty, body);
     }
 

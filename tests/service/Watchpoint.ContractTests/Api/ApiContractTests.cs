@@ -278,6 +278,21 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
                 .ShouldBeTrue("the snapshot holds door A's current position");
             third.SnapshotSequence("doors").ShouldBe(result.Sequence);
         }
+
+        // After a restart the ring starts again: a new snapshot, and the deltas after it are still above its sequence.
+        await node.RestartAsync(Ct);
+        await using (var fourth = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct))
+        {
+            var result = await fourth.SubscribeAsync("devices", filter, "doors", Ct, resumeFrom: seen);
+            result.Error.ShouldBeNull();
+            result.Resumed.ShouldBeFalse("a restarted node cannot replay changes from before the restart");
+            await Eventually.UntilAsync(() => fourth.SnapshotItems<DeviceStateItem>("doors"), TestTimeouts.Default, "the snapshot after the restart", ct: Ct);
+            var snapshotSequence = fourth.SnapshotSequence("doors")!.Value;
+            await IngestAsync(node, [Toggle(node, b, connection)]);
+            var delta = await Eventually.UntilAsync(() => fourth.Deltas<DeviceStateDeltaItem>("doors").Where(d => d.Item.Id == b.Value).ToList() is { Count: > 0 } found ? found : null,
+                TestTimeouts.Container, "the delta of door B after the restart", ct: Ct);
+            delta[^1].Sequence.ShouldBeGreaterThan(snapshotSequence, "after a restart too, a delta is above the snapshot's sequence (API §8.4); a client drops it otherwise");
+        }
     }
 
     [Fact]
