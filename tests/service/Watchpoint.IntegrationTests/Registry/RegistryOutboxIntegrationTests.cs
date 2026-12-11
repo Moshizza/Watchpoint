@@ -82,10 +82,13 @@ public sealed class RegistryOutboxIntegrationTests(PostgresContainerFixture post
         var db = await DatabaseAsync(nameof(PIP_I_017_Log_down_during_commits_everything_published_in_order_once_it_is_back));
         var scope = new NatsScope("t17.wp", "T17_");
         var options = PipelineNode.OptionsFor(scope);
-        options.AppendTimeout = TimeSpan.FromSeconds(2);
         options.OutboxRetryDelayMin = TimeSpan.FromMilliseconds(200);
         options.OutboxRetryDelayMax = TimeSpan.FromSeconds(1);
         await using var node = await Node.StartAsync(db, server.Url, options);
+
+        // Short only once the streams exist: creating them on the freshly started container took more than 2 s on a loaded
+        // CI runner, and the start failed with pipeline.log.unavailable (T0.20e). The options are read at each call.
+        options.AppendTimeout = TimeSpan.FromSeconds(2);
         await node.StartPublisherAsync();
 
         var rootId = LocationId.New();
