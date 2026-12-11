@@ -58,7 +58,7 @@ test('E-014 delayed alarm and escalation', async () => {
     key: 'e2e.analog.high',
     name: { default: 'Analog high', translations: {} },
     enabled: true,
-    // The type in the scope too: the condition compiles against the types the scope can match (ALM §4.2).
+    // The type in the scope too: a devices-only scope compiles against every type of the registry (#279).
     scope: { devices: [analog.id], types: ['generic.analog-input'], system: false },
     trigger: { type: 'state', condition: 'device.measurement.value > 30' },
     priority: 300,

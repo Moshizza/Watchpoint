@@ -1,7 +1,7 @@
 /**
  * E-012 — Refused and unverified commands (Architecture/tests/e2e-scenarios.md §3).
  * Seed m2-site; the operator opens door-0003 from its device page. Failure injection uses the simulator's `failures`
- * setting (C-SIM §4, same format as the `setFailures` diagnostics action, whose REST endpoint is not served yet): a
+ * setting (C-SIM §4, same format as the `setFailures` diagnostics action, whose REST endpoint is not served yet, #277): a
  * settings change restarts the connection on a new simulated site.
  */
 import { expect, test, type Locator, type Page } from '@playwright/test';
@@ -92,7 +92,7 @@ test('E-012 refused and unverified commands', async () => {
 
   // Step 2: door mode lockedDown, then "Open" → Failed with the simulator's "locked down" message.
   // The door mode is set by a timeline step (C-SIM §6.5): `doorMode.setMode lockedDown` is a critical command that
-  // needs a step-up proof, and the step-up endpoint (IDN §10) is not served yet.
+  // needs a reason and a step-up proof the desktop prompt does not offer for an argument-dependent risk (#282).
   await admin.setSimulatorSettings('Simulator', {
     failures: [],
     scenario: JSON.stringify({ steps: [{ at: 'PT1S', device: 'door-0003', set: { 'doorMode.mode': 'lockedDown' } }] }),

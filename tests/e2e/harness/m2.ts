@@ -135,11 +135,11 @@ export function knownIssue(url: string): boolean {
 
 /** Product issues that block M2 checks (run with `E2E_STRICT=1`, see `knownIssue`). */
 export const issues = {
-  syncUserDirectory: 'ISSUE-GRANTS',
-  names: 'ISSUE-ACTOR',
-  deviceAlarmHistory: 'ISSUE-DEVICE-HISTORY',
-  historyEndpoints: 'ISSUE-HISTORY',
-  alarmReplay: 'ISSUE-ALARM-REPLAY',
+  syncUserDirectory: 'https://github.com/Moshizza/Watchpoint/issues/272',
+  names: 'https://github.com/Moshizza/Watchpoint/issues/274',
+  deviceAlarmHistory: 'https://github.com/Moshizza/Watchpoint/issues/275',
+  historyEndpoints: 'https://github.com/Moshizza/Watchpoint/issues/276',
+  alarmReplay: 'https://github.com/Moshizza/Watchpoint/issues/280',
 } as const;
 
 /**
