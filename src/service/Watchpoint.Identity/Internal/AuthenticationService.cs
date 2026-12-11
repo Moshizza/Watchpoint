@@ -603,6 +603,7 @@ internal sealed class AuthenticationService : IAuthenticationService
             {
                 entity.LastSignInAt = now;
                 await SaveBestEffortAsync(db, ct).ConfigureAwait(false);
+                (_userDirectory as UserDirectory)?.Written(entity);
             }
         }
 
