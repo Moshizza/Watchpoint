@@ -91,7 +91,10 @@ public sealed class SimIrtContractTests(PostgresContainerFixture postgres)
 
         // Exactly once: a little later, still six (no duplicate from catch-up overlapping live delivery).
         await Task.Delay(TimeSpan.FromSeconds(2), TimeProvider.System, Ct);
-        (await ForcedEventsAsync(node, door)).ShouldBe(6);
+        var types = node.Get<ILogRecordTypeRegistry>();
+        var events = (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Kind == RecordKinds.Event && r.Envelope.Dev == door).ToList();
+        events.Count(r => r.BodyAs<EventRecordBody>(types).Path == "doorPosition.forced").ShouldBe(6,
+            "door events (sequence, source time, path): " + string.Join(", ", events.Select(r => $"{r.Sequence} {r.Envelope.Src:O} {r.BodyAs<EventRecordBody>(types).Path}")));
     }
 
     [Fact]

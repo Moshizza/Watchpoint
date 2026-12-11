@@ -279,6 +279,9 @@ purpose suppresses WP0001 with `#pragma warning disable WP0001` and a reason (K-
 - xUnit v3 with `[assembly: Xunit.v3.Parallelization(MaxThreads = -1)]` (replaces the obsolete
   `CollectionBehavior(MaxParallelThreads)`); tests must be
   safe in parallel (no shared static state, separate databases/prefixes).
+  Exception: `Watchpoint.ContractTests` uses `MaxThreads = 4`: each of its tests runs a whole
+  node (all modules, its own NATS container), and unbounded it starves the other suites that CI
+  runs at the same time.
 - Traits: `[Trait("layer", "U|I|C|E|P|S")]`, `[Trait("spec", "REG")]` — CI filters by layer.
 - Builders for a module's types live in that module's test project (`Builders/`); builders
   used across modules live in `Watchpoint.IntegrationTests/Builders`.
