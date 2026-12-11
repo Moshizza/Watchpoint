@@ -70,7 +70,8 @@ export async function launchDesktop(options: { language?: string } = {}): Promis
             .waitFor({ state: 'visible', timeout: 15_000 })
             .then(() => 'error' as const),
         ]).catch(() => 'timeout' as const);
-        if (outcome !== 'error' || attempt >= 5) {
+        // Only an error on the sign-in form itself (still shown) is retried; an alert of the signed-in shell is not.
+        if (outcome !== 'error' || attempt >= 5 || !(await heading.isVisible())) {
           return;
         }
         await page.waitForTimeout(500);
