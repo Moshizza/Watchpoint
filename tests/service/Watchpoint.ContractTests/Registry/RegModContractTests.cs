@@ -90,7 +90,7 @@ public sealed class RegModContractTests(PostgresContainerFixture postgres)
 
         var first = await reconciler.ReconcileAsync(connection, Report("1.0.0"), options, Ct);
         first.IsSuccess.ShouldBeTrue(first.IsSuccess ? null : first.Error.Code.Value);
-        first.Value.Imported.ShouldBe(1);
+        first.Value.Imported.ShouldBe(2); // the server and its device
         var server = registry.GetServersOfConnection(connection).Single();
         var device = registry.FindDeviceByNativeId(server.Id, "s-1").Value;
         device.Type.Version.ToString().ShouldBe("1.0.0");

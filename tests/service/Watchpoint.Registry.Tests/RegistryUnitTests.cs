@@ -13,6 +13,7 @@ using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
+using Watchpoint.Model.Internal;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Registry.Internal;
 using Watchpoint.Registry.Internal.Storage;
@@ -28,6 +29,7 @@ public sealed partial class RegistryUnitTests : IDisposable
     private readonly DbContextOptions<RegistryDbContext> _options;
     private readonly StorageContextInfo _info;
     private readonly TestTypeCatalog _types = new();
+    private readonly ValueValidator _values = new();
     private readonly FakeTimeProvider _clock = TestTime.CreateProvider();
     private RegistrySnapshot _snapshot;
     private readonly TestDbContextFactory _factory;
@@ -70,7 +72,7 @@ public sealed partial class RegistryUnitTests : IDisposable
 
         _factory = new TestDbContextFactory(_options, _info);
         _outbox = new RegistryOutbox(_factory, _clock);
-        _writer = new RegistryWriter(_factory, _types, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed);
+        _writer = new RegistryWriter(_factory, _types, _values, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed);
         _reader = new RegistryReader(() => _snapshot, _enrichmentCache, _feed, _types);
     }
 
@@ -435,6 +437,40 @@ public sealed partial class RegistryUnitTests : IDisposable
     }
 
     [Fact]
+    public async Task REG_U_014_Attributes_validated_via_MOD()
+    {
+        var root = Root;
+        var srv = new Server(ServerId.New(), new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), ConnectionId.New(), null, "srv", null, "V", root.Id, [], new Dictionary<string, WpValue>(), true, false, 0);
+        Device Door(string nativeId, TimeSpan heldOpenAfter) => new(DeviceId.New(), new TypeRef(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value), srv.Id, null, nativeId, null, nativeId, root.Id, [],
+            new Dictionary<string, WpValue> { ["heldOpenAfter"] = WpValue.Duration(heldOpenAfter) }, new Dictionary<CustomFieldId, WpValue>(), new HashSet<CapabilityId>(), null, true, false, false, default, 0);
+        var ct = TestContext.Current.CancellationToken;
+        (await _writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertServer(srv)]), _context, ct)).IsSuccess.ShouldBeTrue();
+
+        // heldOpenAfter: PT2H (max PT1H) → MOD's error at the change's path; every faulty change reported, nothing written.
+        var valid = Door("d1", TimeSpan.FromMinutes(1));
+        var tooLong = Door("d2", TimeSpan.FromHours(2));
+        var tooShort = Door("d3", TimeSpan.FromSeconds(1));
+        var refused = await _writer.ApplyAsync(new RegistryChangeBatch([
+            new RegistryChange.UpsertDevice(valid),
+            new RegistryChange.UpsertDevice(tooLong),
+            new RegistryChange.UpsertDevice(tooShort),
+        ]), _context, ct);
+        refused.IsSuccess.ShouldBeFalse();
+        refused.Error.Code.ShouldBe(CommonErrorCodes.ValidationFailed);
+        refused.Error.FieldErrors.Select(f => f.Path).ShouldBe(["/changes/1/device/attributes/heldOpenAfter", "/changes/2/device/attributes/heldOpenAfter"]);
+        refused.Error.FieldErrors.ShouldAllBe(f => f.Code.Value.StartsWith("model.value.", StringComparison.Ordinal));
+        _reader.GetDevice(valid.Id).IsSuccess.ShouldBeFalse();
+
+        // A merge patch is validated on the merged attributes.
+        (await _writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertDevice(valid)]), _context, ct)).IsSuccess.ShouldBeTrue();
+        var patch = await _writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.PatchDevice(valid.Id,
+            new DevicePatch(AttributesMerge: new Dictionary<string, WpValue> { ["heldOpenAfter"] = WpValue.Duration(TimeSpan.FromHours(2)) }))]), _context, ct);
+        patch.IsSuccess.ShouldBeFalse();
+        patch.Error.FieldErrors.Select(f => f.Path).ShouldBe(["/changes/0/device/attributes/heldOpenAfter"]);
+        _reader.GetDevice(valid.Id).Value.Attributes["heldOpenAfter"].ShouldBe(WpValue.Duration(TimeSpan.FromMinutes(1)));
+    }
+
+    [Fact]
     public async Task REG_U_015_Custom_field_definitions_and_values()
     {
         var cfId = CustomFieldId.New();
@@ -773,6 +809,11 @@ public sealed partial class RegistryUnitTests : IDisposable
 
     private sealed class TestTypeCatalog : ITypeCatalog
     {
+        /// <summary>The attribute schema of the standard <c>ac.door</c> type (types/device-types/ac.door.json).</summary>
+        private const string DoorAttributes = """
+            {"type":"object","properties":{"heldOpenAfter":{"type":"duration","default":"PT60S","minimum":"PT5S","maximum":"PT1H"}}}
+            """;
+
         public long Revision => 1;
 
         public event EventHandler<CatalogChangedEventArgs>? Changed { add { } remove { } }
@@ -793,7 +834,7 @@ public sealed partial class RegistryUnitTests : IDisposable
                 Properties = new Dictionary<PropertyPath, PropertyDefinition>(),
                 Commands = new Dictionary<CommandPath, CommandDefinition>(),
                 Events = new Dictionary<EventPath, EventDefinition>(),
-                Attributes = ParameterSchema.Parse(JsonDocument.Parse("{}").RootElement).Value,
+                Attributes = ParameterSchema.Parse(JsonDocument.Parse(type.Id.Value == "ac.door" ? DoorAttributes : "{}").RootElement).Value,
                 AllowedChildTypes = [],
                 LicenceClass = LicenceClass.Full,
                 Display = new TypeDisplay("door", "ac.door", "doorMode.mode"),

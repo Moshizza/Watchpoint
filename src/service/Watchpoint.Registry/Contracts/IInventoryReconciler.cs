@@ -105,7 +105,7 @@ public sealed record ReconcileWarning(
 /// <param name="Orphaned">Count of existing items marked orphaned.</param>
 /// <param name="Restored">Count of previously orphaned items that were restored.</param>
 /// <param name="NewDiscovered">Count of new devices added to discovered list.</param>
-/// <param name="Imported">Count of newly auto-imported devices.</param>
+/// <param name="Imported">Count of newly auto-imported servers and devices.</param>
 /// <param name="Warnings">Warnings produced during reconciliation.</param>
 public sealed record ReconciliationResult(
     int Unchanged,

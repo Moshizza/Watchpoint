@@ -20,6 +20,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     private readonly SemaphoreSlim _gate = new(1, 1);
     private readonly IDbContextFactory<RegistryDbContext> _dbFactory;
     private readonly ITypeCatalog _typeCatalog;
+    private readonly IValueValidator _values;
     private readonly RegistryOutbox _outbox;
     private readonly TimeProvider _clock;
     private readonly ILogger<RegistryWriter> _logger;
@@ -32,6 +33,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     public RegistryWriter(
         IDbContextFactory<RegistryDbContext> dbFactory,
         ITypeCatalog typeCatalog,
+        IValueValidator values,
         RegistryOutbox outbox,
         TimeProvider clock,
         ILogger<RegistryWriter> logger,
@@ -43,6 +45,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     {
         _dbFactory = dbFactory;
         _typeCatalog = typeCatalog;
+        _values = values;
         _outbox = outbox;
         _clock = clock;
         _logger = logger;
@@ -193,8 +196,10 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         var touchedDevices = new Dictionary<DeviceId, Device>();
 
         // 2. Validate optimistic concurrency and apply to staged dictionaries
-        foreach (var change in batch.Changes)
+        var attributeErrors = new List<FieldError>();
+        for (var index = 0; index < batch.Changes.Count; index++)
         {
+            var change = batch.Changes[index];
             var stepResult = ApplyChangeStaged(
                 change,
                 ref site,
@@ -215,6 +220,16 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 RegistryLog.ConcurrencyConflict(_logger, stepResult.Error.Code.Value);
                 return stepResult.Error;
             }
+
+            ValidateAttributes(change, index, devices, attributeErrors);
+        }
+
+        // R8: attributes valid for the device type (MOD), every faulty change of the batch reported at its own path.
+        if (attributeErrors.Count > 0)
+        {
+            var invalid = CommonErrors.ValidationFailed(attributeErrors);
+            RegistryLog.InvariantViolation(_logger, invalid.Code.Value, $"{attributeErrors.Count} invalid device attribute(s)");
+            return invalid;
         }
 
         // 3. Validate business invariants R1-R10
@@ -719,6 +734,39 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
                 locations[id] = loc with { Path = descendantNewPath, Depth = segs.Length - 1, Version = loc.Version + 1 };
             }
         }
+    }
+
+    /// <summary>
+    /// R8: the attributes of a device the change writes (created, replaced or merged) are validated by MOD against the
+    /// device's type; MOD's field paths (<c>/&lt;key&gt;</c>) are placed under the change, e.g.
+    /// <c>/changes/0/device/attributes/heldOpenAfter</c>. A type that does not resolve is left to R4.
+    /// </summary>
+    private void ValidateAttributes(RegistryChange change, int index, Dictionary<DeviceId, Device> devices, List<FieldError> errors)
+    {
+        var id = change switch
+        {
+            RegistryChange.UpsertDevice upsert => upsert.Device.Id,
+            RegistryChange.PatchDevice { Patch.AttributesMerge.IsSpecified: true } patch => patch.Id,
+            _ => (DeviceId?)null,
+        };
+        if (id is null || !devices.TryGetValue(id.Value, out var device) || !_typeCatalog.Get(device.Type).TryGetValue(out var type, out _))
+        {
+            return;
+        }
+
+        if (_values.ValidateAttributes(type, device.Attributes).TryGetValue(out _, out var error))
+        {
+            return;
+        }
+
+        var prefix = $"/changes/{index}/device/attributes";
+        if (error.FieldErrors.Count == 0)
+        {
+            errors.Add(new FieldError(prefix, error.Code, error.Args));
+            return;
+        }
+
+        errors.AddRange(error.FieldErrors.Select(f => f with { Path = prefix + f.Path }));
     }
 
     private Result ValidateInvariants(
