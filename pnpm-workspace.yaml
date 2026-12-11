@@ -5,6 +5,7 @@ packages:
   - "src/ui/apps/*"
   - "src/mobile/*"
   - "tests/e2e"
+  - "tests/ui/contract"
 
 # Supply-chain safety: dependency install scripts run only for packages listed here.
 onlyBuiltDependencies: []

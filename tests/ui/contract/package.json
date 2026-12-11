@@ -1,0 +1,23 @@
+{
+  "name": "@watchpoint/ui-contract",
+  "version": "0.0.0",
+  "private": true,
+  "description": "UI ↔ API contract tests (Architecture/tests/integration-matrix.md §2.12, X-DSK-API-C-002): the generated client, the auth provider, the live client and the desktop shell's certificate pinning against a real node started by the e2e harness.",
+  "license": "UNLICENSED",
+  "type": "module",
+  "scripts": {
+    "contract": "playwright test",
+    "typecheck": "tsc -p tsconfig.json",
+    "lint": "prettier --check ."
+  },
+  "devDependencies": {
+    "@msgpack/msgpack": "2.8.0",
+    "@playwright/test": "1.65.2",
+    "@types/node": "24.19.2",
+    "@watchpoint/api-client": "workspace:*",
+    "@watchpoint/live": "workspace:*",
+    "@watchpoint/model": "workspace:*",
+    "prettier": "3.9.10",
+    "typescript": "6.0.3"
+  }
+}
