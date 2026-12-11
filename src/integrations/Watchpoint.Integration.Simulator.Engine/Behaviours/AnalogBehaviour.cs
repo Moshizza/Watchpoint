@@ -8,8 +8,15 @@ public static class AnalogBehaviour
         DateTimeOffset now,
         ActivityRates rates,
         double rateMultiplier,
-        SimulatedSite site)
+        SimulatedSite site,
+        bool randomEnabled = true)
     {
+        // The random walk and heat spikes are random activity: a scenario without random sets values itself.
+        if (!randomEnabled)
+        {
+            return;
+        }
+
         state.AnalogStepTimer += delta;
         if (state.AnalogStepTimer < rates.AnalogStepInterval)
         {

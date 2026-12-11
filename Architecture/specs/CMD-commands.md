@@ -541,6 +541,7 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-063 | U | Group counters and progress throttled to 500 ms |
 | CMD-U-064 | U | Group completed record |
 | CMD-U-065 | U | Retry failed creates a new group of failed children |
+| CMD-U-066 | U | Failure arguments stored as text: a list of strings is joined with ", " (not its type name) (T2.16) |
 | CMD-I-001 | I | End-to-end open door on simulator → Succeeded → Verified records in the log |
 | CMD-I-002 | I | Simulator refusal → Failed with package message key resolvable in en/fr/ar |
 | CMD-I-003 | I | Simulator timeout mode → TimedOut at deadline |

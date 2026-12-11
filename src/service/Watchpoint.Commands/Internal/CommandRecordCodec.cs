@@ -111,6 +111,7 @@ internal sealed class CommandRecordCodec
         null => null,
         DateTimeOffset t => t.ToString("O", CultureInfo.InvariantCulture),
         IFormattable f => f.ToString(null, CultureInfo.InvariantCulture),
+        IReadOnlyList<string> list => string.Join(", ", list),
         _ => value.ToString(),
     };
 }

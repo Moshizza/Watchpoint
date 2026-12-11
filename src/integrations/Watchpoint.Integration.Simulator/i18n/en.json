@@ -9,7 +9,7 @@
           "connectionLost": "Simulator connection lost",
           "errors": {
             "lockedDown": "Door is in lock down mode",
-            "zonesOpen": "{count, plural, one {Zone {zones} is open} other {Zones {zones} are open}}",
+            "zonesOpen": "{count, plural, one {Open zone: {zones}} other {Open zones: {zones}}}",
             "refused": "Command refused by simulated system",
             "notArming": "Area is not arming",
             "notFound": "Device not found in simulator",
