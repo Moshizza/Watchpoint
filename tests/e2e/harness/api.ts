@@ -213,12 +213,15 @@ export class ApiDriver {
 
   /**
    * A device by native id, waiting up to `timeoutMs` for it: a connection reports `connected` before its
-   * auto-import has created the devices.
+   * auto-import has created the devices. With `locationId`, only devices of that location (two simulator
+   * connections at different locations import the same native ids).
    */
-  async device(nativeId: string, timeoutMs = 30_000): Promise<DeviceSummary> {
+  async device(nativeId: string, timeoutMs = 30_000, locationId?: string): Promise<DeviceSummary> {
     const deadline = Date.now() + timeoutMs;
     for (;;) {
-      const found = (await this.devices()).find((d) => d.nativeId === nativeId);
+      const found = (await this.devices()).find(
+        (d) => d.nativeId === nativeId && (locationId === undefined || d.locationId === locationId),
+      );
       if (found) {
         return found;
       }

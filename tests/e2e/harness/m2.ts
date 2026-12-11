@@ -139,6 +139,7 @@ export const issues = {
   names: 'ISSUE-ACTOR',
   deviceAlarmHistory: 'ISSUE-DEVICE-HISTORY',
   historyEndpoints: 'ISSUE-HISTORY',
+  alarmReplay: 'ISSUE-ALARM-REPLAY',
 } as const;
 
 /**
