@@ -155,6 +155,14 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
             }
         }
 
+        for (var i = 0; i < rule.Actions.Count; i++)
+        {
+            if (Actions.AlarmActionParameters.Check(rule.Actions[i]) is { } invalid)
+            {
+                problems.Add(Problem(AlarmErrors.RuleActionInvalid, $"/actions/{i}/parameters{invalid}"));
+            }
+        }
+
         var types = rule.Scope.IsEmpty ? [] : environment.TypesInScope(rule.Scope);
         var plain = Env(types, null);
         if (rule.Condition is { } condition)

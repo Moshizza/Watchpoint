@@ -166,6 +166,7 @@ internal sealed class ObservationValidator(IIngestDirectory directory, IValueVal
                 DriftedSourceTime = drifted,
                 Connection = observation.Connection,
                 Command = observation.CorrelatedCommand,
+                Replayed = observation.Replayed && observation.Kind == ObservationKind.Event,
                 Call = call,
             },
             null);

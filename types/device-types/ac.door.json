@@ -72,7 +72,10 @@
   "defaultAlarmRules": [
     "std.ac.door.forced",
     "std.ac.door.heldOpen",
-    "std.health.offline"
+    "std.ac.access.denied.repeated",
+    "std.command.unverified",
+    "std.health.offline",
+    "std.health.fault"
   ],
   "defaultLinks": [
     {

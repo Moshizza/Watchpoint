@@ -26,6 +26,11 @@ public sealed class HostSupervisionSettingsTests
             ["Hosts:CrashLoop:Count"] = "3",
             ["Hosts:CrashLoop:Window"] = "PT5M",
             ["Hosts:CrashLoop:Cooldown"] = "PT15M",
+            ["Hosts:FailoverDelay"] = "PT30S",
+            ["Hosts:BufferMaxMb"] = "64",
+            ["Hosts:BufferMaxAge"] = "P1D",
+            ["Hosts:Remote:Urls:0"] = "https://10.0.0.5:7444",
+            ["Hosts:Remote:PublicAddresses:0"] = "https://wp.example.test:7444",
         }).Build().GetSection("Hosts");
 
         var options = IntegrationRuntimeModule.BindHosts(section);
@@ -37,8 +42,21 @@ public sealed class HostSupervisionSettingsTests
         options.CgroupRoot.ShouldBe("/sys/fs/cgroup/watchpoint.slice/hosts");
         (options.CrashLoopCount, options.CrashLoopWindow, options.CrashLoopCooldown).ShouldBe((3, TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15)));
 
+        (options.FailoverDelay, options.RemoteBufferMaxBytes, options.RemoteBufferMaxAge).ShouldBe((TimeSpan.FromSeconds(30), 64L * 1024 * 1024, TimeSpan.FromDays(1)));
+        options.RemoteUrls.ShouldBe(["https://10.0.0.5:7444"]);
+        options.RemotePublicAddresses.ShouldBe(["https://wp.example.test:7444"]);
+
+        // Lists compare by reference in a record: compared by content, then taken over.
         var defaults = IntegrationRuntimeModule.BindHosts(new ConfigurationBuilder().Build().GetSection("Hosts"));
-        defaults.ShouldBe(new HostingOptions() with { RestartDelays = defaults.RestartDelays });
+        var expected = new HostingOptions();
+        defaults.RemoteUrls.ShouldBe(expected.RemoteUrls);
+        defaults.RemotePublicAddresses.ShouldBe(expected.RemotePublicAddresses);
+        defaults.ShouldBe(expected with
+        {
+            RestartDelays = defaults.RestartDelays,
+            RemoteUrls = defaults.RemoteUrls,
+            RemotePublicAddresses = defaults.RemotePublicAddresses,
+        });
     }
 
     [Fact]

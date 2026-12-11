@@ -42,6 +42,12 @@ if (window.location.protocol === 'app:') {
     retryNow: () => invoke(channels.offlineRetry),
     about: () => invoke(channels.about),
     discover: () => invoke(channels.profilesDiscover),
+    workstation: () => invoke(channels.workstationView),
+    enrollWorkstation: (code) => invoke(channels.workstationEnrollLocal, code),
+    kioskExit: (login, password) => invoke(channels.kioskExit, login, password),
+    kioskCancel: async () => {
+      await invoke(channels.kioskCancel);
+    },
   };
   contextBridge.exposeInMainWorld('watchpointShell', api);
 } else {
@@ -79,6 +85,11 @@ if (window.location.protocol === 'app:') {
       onLeaderChange: (listener) => listen(events.soundLeader, isBoolean, listener),
     },
     onNavigate: (listener) => listen(events.navigate, isRoute, listener),
+    workstation: {
+      status: () => invoke(channels.workstationStatus),
+      enroll: (code) => invoke(channels.workstationEnroll, code),
+      signIn: (body) => invoke(channels.workstationSignIn, body),
+    },
   };
   contextBridge.exposeInMainWorld('watchpointDesktop', bridge);
 }

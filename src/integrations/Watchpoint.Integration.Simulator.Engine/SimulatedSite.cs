@@ -141,11 +141,11 @@ public sealed class SimulatedSite
                     ExecuteScenarioStep(step, now);
                 }
 
-                if (!_scenarioPlayer.WithRandom)
-                {
-                    return;
-                }
             }
+
+            // A scenario without random disables random activity only; deterministic timers (exit delay, door close,
+            // offline recovery) keep running (C-SIM §6.5).
+            bool randomEnabled = _scenarioPlayer?.WithRandom ?? true;
 
             if (_activityPaused)
             {
@@ -158,7 +158,7 @@ public sealed class SimulatedSite
 
             foreach (var state in _deviceStates.Values)
             {
-                state.Tick(delta, now, rates, rateMultiplier, this);
+                state.Tick(delta, now, rates, rateMultiplier, this, randomEnabled);
             }
         }
     }

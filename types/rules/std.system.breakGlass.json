@@ -1,0 +1,26 @@
+{
+  "key": "std.system.breakGlass",
+  "name": {
+    "default": "Break-glass sign-in",
+    "translations": {
+      "fr": "Connexion bris de glace"
+    }
+  },
+  "scope": {
+    "system": true
+  },
+  "trigger": {
+    "type": "event",
+    "kinds": [
+      "sysevent:identity.breakGlassUsed"
+    ],
+    "payloadCondition": null,
+    "end": {
+      "type": "immediate"
+    }
+  },
+  "priority": 10,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}

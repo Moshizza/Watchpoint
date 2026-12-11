@@ -67,8 +67,12 @@ export function originOf(url: string): string {
 }
 
 /** The URL loaded in the main window for a node (spec DSK §4.2 step 3). */
-export function desktopAppUrl(baseUrl: string, profileId: string): string {
+export function desktopAppUrl(baseUrl: string, profileId: string, route?: string): string {
   const url = new URL('/app/desktop/', baseUrl);
   url.searchParams.set('profile', profileId);
+  // The start route (kiosk, spec DSK §12) travels in the fragment, read by the desktop UI (`initialRoute`).
+  if (route !== undefined) {
+    url.hash = route;
+  }
   return url.toString();
 }

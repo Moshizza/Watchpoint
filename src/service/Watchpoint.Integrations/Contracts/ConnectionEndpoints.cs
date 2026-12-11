@@ -163,6 +163,7 @@ public static class ConnectionEndpoints
         }
 
         var hostMode = HostModeOf(root, fields);
+        var hostId = HostIdOf(root, fields);
         if (String(root, "serverType") is not { } serverType)
         {
             fields.Add(CommonErrors.RequiredAt("/serverType"));
@@ -176,7 +177,7 @@ public static class ConnectionEndpoints
 
         var created = await manager.CreateAsync(new NewConnection(name!, package, version, serverType, Settings(root), Secrets(root), location,
             Bool(root, "autoImport") ?? false, Bool(root, "startNow") ?? true)
-        { HostMode = hostMode }, Context(), ct).ConfigureAwait(false);
+        { HostMode = hostMode, HostId = hostId }, Context(), ct).ConfigureAwait(false);
         if (!created.TryGetValue(out var id, out var error))
         {
             return EndpointResults.Problem(error);
@@ -210,6 +211,7 @@ public static class ConnectionEndpoints
         var fields = new List<FieldError>();
         var name = root.TryGetProperty("name", out _) ? Name(root, fields) : null;
         var hostMode = HostModeOf(root, fields);
+        var hostId = HostIdOf(root, fields);
         LocationId? location = String(root, "locationId") is { } text ? Guid.TryParse(text, out var l) && l != Guid.Empty ? LocationId.From(l) : null : null;
         if (String(root, "locationId") is not null && location is null)
         {
@@ -228,7 +230,10 @@ public static class ConnectionEndpoints
         }
 
         var update = new ConnectionUpdate(name, root.TryGetProperty("settings", out _) ? Settings(root) : null,
-            root.TryGetProperty("secrets", out _) ? Secrets(root) : null, location, Bool(root, "enabled"), Bool(root, "autoImport"), hostMode, interval);
+            root.TryGetProperty("secrets", out _) ? Secrets(root) : null, location, Bool(root, "enabled"), Bool(root, "autoImport"), hostMode, interval)
+        {
+            HostId = hostId,
+        };
         var updated = await manager.UpdateAsync(connectionId, update, expected, Context(), ct).ConfigureAwait(false);
         return Status(manager, id, updated);
     }
@@ -364,6 +369,23 @@ public static class ConnectionEndpoints
         return null;
     }
 
+    /// <summary>The remote host of a connection (<c>hostId</c>, with <c>hostMode: remote</c>, IHO §9).</summary>
+    private static HostId? HostIdOf(JsonElement root, List<FieldError> fields)
+    {
+        if (!root.TryGetProperty("hostId", out var element) || element.ValueKind == JsonValueKind.Null)
+        {
+            return null;
+        }
+
+        if (element.ValueKind == JsonValueKind.String && Guid.TryParse(element.GetString(), out var id) && id != Guid.Empty)
+        {
+            return HostId.From(id);
+        }
+
+        fields.Add(CommonErrors.InvalidFormatAt("/hostId", "uuid"));
+        return null;
+    }
+
     private static HostMode? HostModeOf(JsonElement root, List<FieldError> fields)
     {
         if (String(root, "hostMode") is not { } text)
@@ -435,6 +457,15 @@ public static class ConnectionEndpoints
         writer.WriteEndObject();
         writer.WriteString("locationId", connection.LocationId.Value.ToString("D"));
         writer.WriteString("hostMode", ConnectionColumns.HostModeText(connection.HostMode));
+        if (connection.HostId is { } host)
+        {
+            writer.WriteString("hostId", host.Value.ToString("D"));
+        }
+        else
+        {
+            writer.WriteNull("hostId");
+        }
+
         writer.WriteBoolean("enabled", connection.Enabled);
         writer.WriteBoolean("autoImport", connection.AutoImport);
         writer.WriteString("describeInterval", XmlConvert.ToString(connection.DescribeInterval));

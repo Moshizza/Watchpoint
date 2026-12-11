@@ -67,6 +67,7 @@ public static class IdentityServiceCollectionExtensions
 
         services.AddSingleton<SessionRegistry>();
         services.AddSingleton<ISessionRegistry>(sp => sp.GetRequiredService<SessionRegistry>());
+        services.AddHostedService<SessionRegistryLoader>();
 
         // Audit and system events: the audit module (AUD) and the events module (EVT) replace these when composed.
         services.TryAddSingleton<IIdentityAuditSink, LoggingIdentityAuditSink>();
@@ -80,7 +81,11 @@ public static class IdentityServiceCollectionExtensions
         services.AddSingleton(builder.RateLimiterOptions ?? new SignInRateLimiterOptions());
         services.AddSingleton<SignInRateLimiter>();
 
-        services.AddSingleton<IUserDirectory, UserDirectory>();
+        // Users in memory for the synchronous reads (#272), loaded and refreshed in the background.
+        services.AddSingleton<UserCache>();
+        services.AddSingleton<UserDirectory>();
+        services.AddSingleton<IUserDirectory>(sp => sp.GetRequiredService<UserDirectory>());
+        services.AddHostedService<UserCacheRefresher>();
         services.AddSingleton<IAuthenticationService, AuthenticationService>();
 
         services.AddSingleton(builder.BootstrapAdminOptions ?? new BootstrapAdminOptions());

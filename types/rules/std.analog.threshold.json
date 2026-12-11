@@ -1,0 +1,22 @@
+{
+  "key": "std.analog.threshold",
+  "name": {
+    "default": "Analog threshold",
+    "translations": {
+      "fr": "Seuil analogique"
+    }
+  },
+  "scope": {
+    "types": [
+      "generic.analog-input"
+    ]
+  },
+  "trigger": {
+    "type": "state",
+    "condition": "device.overall == \"alarm\""
+  },
+  "priority": 300,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}

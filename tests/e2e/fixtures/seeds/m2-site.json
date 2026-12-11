@@ -1,0 +1,52 @@
+{
+  "site": {
+    "name": "E2E Site",
+    "timeZone": "Europe/Paris"
+  },
+  "locations": [
+    {
+      "key": "hq",
+      "name": "HQ",
+      "kind": "site"
+    },
+    {
+      "key": "a",
+      "parent": "hq",
+      "name": "Building A",
+      "kind": "building"
+    },
+    {
+      "key": "a0",
+      "parent": "a",
+      "name": "Floor 0",
+      "kind": "floor"
+    }
+  ],
+  "users": [
+    {
+      "login": "admin",
+      "password": "E2e-Watchpoint-1!",
+      "administrator": true
+    },
+    {
+      "login": "operator",
+      "password": "E2e-Console-2!",
+      "displayName": "Operator"
+    }
+  ],
+  "connections": [
+    {
+      "package": "watchpoint.integration.simulator",
+      "serverType": "sim.server",
+      "name": "Simulator",
+      "location": "a0",
+      "settings": {
+        "profile": "office",
+        "seed": 42,
+        "scenario": "{\"loop\": false, \"steps\": [{\"at\": \"PT20S\", \"device\": \"door-0001\", \"set\": {\"doorPosition.position\": \"forced\"}}, {\"at\": \"PT20S\", \"device\": \"door-0001\", \"event\": \"doorPosition.forced\"}, {\"at\": \"PT60S\", \"device\": \"door-0001\", \"set\": {\"doorPosition.position\": \"closed\"}}, {\"at\": \"PT60S\", \"device\": \"door-0001\", \"event\": \"doorPosition.closedAgain\"}]}"
+      },
+      "secrets": {},
+      "autoImport": true
+    }
+  ]
+}

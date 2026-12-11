@@ -220,6 +220,23 @@ public sealed class IngestValidationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task IHO_U_045_Events_replayed_late_by_a_remote_host_are_recorded_with_the_flag_and_live_ones_without_it()
+    {
+        await _harness.StartAsync();
+        var live = _harness.Event(_harness.Door);
+        var replayed = _harness.Event(_harness.Door) with { Replayed = true };
+
+        (await _harness.IngestAsync(live, replayed)).Accepted.ShouldBe(2);
+
+        var records = _harness.Records();
+        records.Select(r => r.BodyAs<EventRecordBody>(_harness.Log.Registry).Replayed).ShouldBe([false, true]);
+
+        // Written only when set: records of live events keep their earlier shape.
+        records[0].Envelope.Body.TryGetProperty("replayed", out _).ShouldBeFalse();
+        records[1].Envelope.Body.GetProperty("replayed").GetBoolean().ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task PIP_U_032_Events_not_deduplicated_by_value()
     {
         await _harness.StartAsync();

@@ -3,7 +3,51 @@ using System.Net.Sockets;
 using Grpc.Net.Client;
 using Microsoft.Extensions.Logging;
 using Watchpoint.IntegrationHost;
+using Watchpoint.IntegrationHost.Remote;
 using Watchpoint.Integrations.HostProtocol;
+
+using var loggers = LoggerFactory.Create(b => b.AddProvider(new StderrLoggerProvider(TimeProvider.System)).SetMinimumLevel(LogLevel.Information));
+using var stop = new CancellationTokenSource();
+Console.CancelKeyPress += (_, e) =>
+{
+    e.Cancel = true;
+    stop.Cancel();
+};
+
+var command = RemoteCommand.Parse(args);
+if (command is not null)
+{
+    if (command.Error is not null)
+    {
+        await Console.Error.WriteLineAsync(command.Error).ConfigureAwait(false);
+        return HostExitCodes.BadArguments;
+    }
+
+    switch (command.Verb)
+    {
+        case "pair":
+            return await new HostPairing(ca => ServerTrust.Handler(ca, TimeProvider.System), Console.In, Console.Out, TimeProvider.System)
+                .RunAsync(new PairArguments(command.Code!, command.Address!, command.CaFingerprint, command.DataDirectory), stop.Token).ConfigureAwait(false);
+        case "run" when OperatingSystem.IsWindows() && !Environment.UserInteractive:
+            using (var service = new WindowsHostService(command.DataDirectory, loggers))
+            {
+                System.ServiceProcess.ServiceBase.Run(service);
+                return service.ExitCode;
+            }
+
+        case "run":
+            return await RemoteHostRunner.RunAsync(command.DataDirectory, loggers, TimeProvider.System, stop.Token).ConfigureAwait(false);
+        case "install" or "uninstall" when OperatingSystem.IsMacOS():
+            await Console.Error.WriteLineAsync("Service installation is supported on Linux (systemd) and Windows.").ConfigureAwait(false);
+            return HostExitCodes.BadArguments;
+        case "install":
+            return new ServiceInstaller(ServiceInstaller.RunProcess, ServiceInstaller.WriteFile, Console.Out)
+                .Install(ServiceInstaller.CurrentCommand(), command.DataDirectory, command.User, linux: !OperatingSystem.IsWindows());
+        default:
+            return new ServiceInstaller(ServiceInstaller.RunProcess, ServiceInstaller.WriteFile, Console.Out)
+                .Uninstall(command.DataDirectory, linux: !OperatingSystem.IsWindows());
+    }
+}
 
 var (options, error) = HostOptions.Parse(args, Environment.GetEnvironmentVariable);
 if (options is null)
@@ -14,14 +58,6 @@ if (options is null)
 
 // The token is read once; children (none) and dumps should not see it.
 Environment.SetEnvironmentVariable(HostOptions.TokenVariable, null);
-
-using var loggers = LoggerFactory.Create(b => b.AddProvider(new StderrLoggerProvider(TimeProvider.System)).SetMinimumLevel(LogLevel.Information));
-using var stop = new CancellationTokenSource();
-Console.CancelKeyPress += (_, e) =>
-{
-    e.Cancel = true;
-    stop.Cancel();
-};
 
 await using var session = new HostSession(options, TimeProvider.System, loggers);
 return await session.RunAsync(ct => HostLinkChannel.Open(options.Endpoint, ct), stop.Token).ConfigureAwait(false);

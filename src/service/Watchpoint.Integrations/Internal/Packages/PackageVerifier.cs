@@ -3,6 +3,7 @@ using System.Text.Json;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Loading;
+using Watchpoint.Integrations.Loading.Packages;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Documents.Library;
@@ -151,33 +152,11 @@ internal sealed class PackageVerifier(IDocumentReader reader, ILibraryValidator 
             listed[file.Path] = file.Sha256;
         }
 
-        var present = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var path in Directory.EnumerateFiles(packageDir, "*", SearchOption.AllDirectories).Order(StringComparer.Ordinal))
+        foreach (var (file, problem, actual) in PackageTrust.CheckFiles(packageDir, listed))
         {
-            var relative = LibraryLoader.Relative(packageDir, path);
-            if (relative is PackageProblems.ManifestFile or SignatureVerifier.SignatureFile)
-            {
-                continue;
-            }
-
-            present.Add(relative);
-            if (!listed.TryGetValue(relative, out var expected))
-            {
-                problems.Add(PackageProblems.Error(IntegrationErrors.PackageFileUnlisted, relative, ("file", relative)));
-                continue;
-            }
-
-            using var stream = File.OpenRead(path);
-            var actual = Convert.ToHexStringLower(SHA256.HashData(stream));
-            if (!string.Equals(actual, expected, StringComparison.OrdinalIgnoreCase))
-            {
-                problems.Add(PackageProblems.Error(IntegrationErrors.PackageHashMismatch, relative, ("file", relative), ("actual", actual)));
-            }
-        }
-
-        foreach (var missing in listed.Keys.Where(f => !present.Contains(f)).Order(StringComparer.Ordinal))
-        {
-            problems.Add(PackageProblems.Error(IntegrationErrors.PackageHashMismatch, missing, ("file", missing), ("actual", null)));
+            problems.Add(problem == "unlisted"
+                ? PackageProblems.Error(IntegrationErrors.PackageFileUnlisted, file, ("file", file))
+                : PackageProblems.Error(IntegrationErrors.PackageHashMismatch, file, ("file", file), ("actual", actual)));
         }
     }
 

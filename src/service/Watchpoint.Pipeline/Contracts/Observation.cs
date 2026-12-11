@@ -61,6 +61,12 @@ public sealed record Observation
 
     /// <summary>Gets the command this observation answers, if any.</summary>
     public CommandId? CorrelatedCommand { get; init; }
+
+    /// <summary>
+    /// Gets whether the event was buffered by a remote host while its link was down and is older than <c>Hosts:ReplayAlarmCutoff</c>
+    /// (IHO §10): it is recorded (<see cref="EventRecordBody.Replayed"/>) but raises no event-type alarm (ALM §5).
+    /// </summary>
+    public bool Replayed { get; init; }
 }
 
 /// <summary>The health of a device or server as reported by a connection.</summary>

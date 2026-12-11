@@ -11,7 +11,12 @@ import { TrustPrompts } from './trust/TrustPrompts.ts';
 const pin = 'AB'.repeat(32);
 
 function setup(
-  options: { up?: Set<string>; site?: (url: string) => Promise<ProbeResult>; developmentUrl?: string } = {},
+  options: {
+    up?: Set<string>;
+    site?: (url: string) => Promise<ProbeResult>;
+    developmentUrl?: string;
+    kiosk?: { profileId: string; route?: string };
+  } = {},
 ) {
   const up = options.up ?? new Set<string>();
   const loads: string[] = [];
@@ -48,6 +53,7 @@ function setup(
     },
     development: true,
     developmentUrl: options.developmentUrl,
+    kiosk: options.kiosk,
   });
   return { shell, profiles, loads, up, removedTokens };
 }
@@ -180,5 +186,51 @@ describe('start-up flow (DSK §4.2)', () => {
     const [profile] = profiles.list();
     expect(profile).toMatchObject({ name: 'Development', urls: ['http://localhost:5080'], trustMode: 'system' });
     expect(loads).toEqual([`http://localhost:5080/app/desktop/?profile=${profile?.id ?? ''}`]);
+  });
+});
+
+describe('kiosk mode (DSK §12)', () => {
+  it('DSK-U-033 shows the kiosk profile at its route and refuses other profiles and new sites', async () => {
+    const kiosk = { profileId: '', route: '/alarms' };
+    const { shell, profiles, loads, removedTokens } = setup({
+      up: new Set(['https://wp1.site:8443', 'https://other:8443']),
+      kiosk,
+    });
+    const wall = profiles.add({ name: 'Wall', urls: ['https://wp1.site:8443'], trustMode: 'system' });
+    const other = profiles.add({ name: 'Other', urls: ['https://other:8443'], trustMode: 'system' });
+    profiles.touch(other.id); // Last used: ignored in kiosk mode.
+    kiosk.profileId = wall.id;
+
+    await shell.start();
+    expect(loads).toEqual([`https://wp1.site:8443/app/desktop/?profile=${wall.id}#/alarms`]);
+
+    await shell.connect(other.id);
+    shell.remove(wall.id);
+    expect(await shell.probe('https://new.site:8443')).toEqual({ kind: 'error', code: 'invalidUrl' });
+    expect(loads).toHaveLength(1);
+    expect(removedTokens).toEqual([]);
+    expect(shell.activeProfile()?.id).toBe(wall.id);
+  });
+
+  it('DSK-U-033 a kiosk profile that is not provisioned shows the offline page, never the site list', async () => {
+    const { shell, loads } = setup({ kiosk: { profileId: 'missing' } });
+    await shell.start();
+    expect(loads).toEqual(['app://local/offline']);
+  });
+});
+
+describe('workstation enrolment target (DSK §11)', () => {
+  it('DSK-U-031 enrolment talks to the node shown, else the first reachable node of the active profile', async () => {
+    const { shell, profiles } = setup({ up: new Set(['https://wp2.site:8443']) });
+    expect(await shell.activeNodeOrigin()).toBeUndefined();
+    const profile = profiles.add({
+      name: 'A',
+      urls: ['https://wp1.site:8443', 'https://wp2.site:8443'],
+      trustMode: 'system',
+    });
+    await shell.connect(profile.id);
+    expect(await shell.activeNodeOrigin()).toBe('https://wp2.site:8443');
+    await shell.showPage('about');
+    expect(await shell.activeNodeOrigin()).toBe('https://wp2.site:8443');
   });
 });

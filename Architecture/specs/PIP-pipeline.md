@@ -186,7 +186,7 @@ public sealed record LogRecord(long Sequence, LogEnvelope Envelope)
 | Kind | Body | Produced by |
 |---|---|---|
 | `property` | `{ "path": "doorPosition.position", "value": WpValue, "quality": "good", "prev": WpValue? }` | PIP ingest |
-| `event` | `{ "path": "doorPosition.forced", "payload": { field: WpValue }, "severity": "alarm" }` | PIP ingest |
+| `event` | `{ "path": "doorPosition.forced", "payload": { field: WpValue }, "severity": "alarm" }`; `"replayed": true` only for an event a remote host replayed from its buffer later than `Hosts:ReplayAlarmCutoff` (IHO §10; ALM raises no event-type alarm for it) | PIP ingest |
 | `health` | `{ "connectivity": "online", "faults": ["batteryLow"], "reason": "…"? }` (full health state) | PIP ingest |
 | `registry.changed` (WP_CFG) | `{ "revision": 42, "context": {…}, "changes": [{ "entity": "device", "id": "…", "kind": "updated" }] }` | REG |
 

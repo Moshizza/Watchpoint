@@ -120,6 +120,7 @@ public interface ISiteCertificateService
     X509Certificate2 GetCaCertificate();               // public part, downloadable by clients
     string GetCaFingerprintSha256();                   // shown in clients' trust prompt
     Task<X509Certificate2> IssueAsync(CertificateRequestSpec spec, CancellationToken ct); // mTLS for nodes/hosts (M4/M9)
+    Task<Result<X509Certificate2>> IssueFromCsrAsync(string csrPem, CertificateRequestSpec spec, CancellationToken ct); // T4.02
 }
 public sealed record CertificateRequestSpec(string CommonName, IReadOnlyList<string> DnsNames,
     IReadOnlyList<IPAddress> IpAddresses, CertificateUsage Usage, TimeSpan Validity);
@@ -202,6 +203,12 @@ Renewal: a background check every 12 h; when the node certificate expires in < 3
 re-issue and hot-swap in Kestrel (`ServerCertificateSelector` reads the current one). Log
 2240. CA expiry < 1 year → warning 2241 and system event (HLT).
 
+**Issuing for a key held elsewhere** (`IssueFromCsrAsync`, T4.02: remote integration hosts, IHO §8): the PKCS#10
+request's self-signature is verified (proof of possession) and only its public key is used: an ECDSA P-256 key, else
+`secrets.certificate.request_invalid`. Subject (`CN`), SAN, EKU and validity come from the spec; whatever else the
+request asks for is ignored. No SAN extension is written when the spec has no names (client certificates). Returns
+the public certificate; the private key never leaves the requester.
+
 `GET /api/v1/system/ca` (anonymous, API module) returns the CA certificate (PEM) and its
 SHA-256 fingerprint so clients can pin it (DSK, MOB).
 
@@ -251,6 +258,7 @@ Only the latest version is kept (replace overwrites; history of values is not re
 | `secrets.value.too_large` | Validation | Value > MaxValueBytes |
 | `secrets.master_key.unavailable` | Unavailable | Provider cannot load the key (start-up fails) |
 | `secrets.ref.invalid` | Validation | Bad `SecretRef` text |
+| `secrets.certificate.request_invalid` | Validation | `IssueFromCsrAsync`: unreadable request, bad self-signature, key not ECDSA P-256 |
 
 ## 11. Observability
 
@@ -313,6 +321,7 @@ Unit: `tests/service/Watchpoint.Secrets.Tests`. Integration: `Watchpoint.Integra
 | SEC-U-018 | U | CA and node certificate generation | First start → CA (CA=true, pathlen 0, P-256, 10 y), node cert (SAN includes localhost and IPs, EKU serverAuth, chains to CA) |
 | SEC-U-019 | U | Renewal at < 30 days | TestClock near expiry → new cert issued, selector returns new cert, log 2240 |
 | SEC-U-020 | U | Customer certificate overrides | `Http:Certificate:Path` set → selector returns customer cert; CA still generated |
+| SEC-U-021 | U | Issue from a CSR (T4.02) | P-256 CSR with its own subject, SAN and CA extension → certificate has the spec's CN, no SAN, EKU clientAuth only, CA=false, the CSR's public key, chains to the CA; RSA key, tampered CSR → `secrets.certificate.request_invalid` |
 | SEC-I-001 | I | Vault persists and reads after restart | Create secret, new vault instance (same DB, same master key) → read ok |
 | SEC-I-002 | I | Rewrap to a new master key | Create 50 secrets; rotate key; `RewrapAllAsync` → 50; all readable with new key; old key removed → still readable |
 | SEC-I-003 | I | Database dump does not contain plaintext | Create secret "UniqueP@ss123"; textual dump of every row of `wp_secrets` (`row::text`) and the raw bytes of every `bytea` column → string not found (no `pg_dump` binary needed in the test) |
@@ -324,3 +333,4 @@ Unit: `tests/service/Watchpoint.Secrets.Tests`. Integration: `Watchpoint.Integra
 | Task | Sections | Tests |
 |---|---|---|
 | T1.05 | All | SEC-U-001…SEC-U-020, SEC-I-001…SEC-I-005 |
+| T4.02 | §7 (issue from CSR) | SEC-U-021 |

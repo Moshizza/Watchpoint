@@ -243,6 +243,11 @@ public sealed class LibraryValidator : ILibraryValidator
             var rules = type.DefaultAlarmRules ?? [];
             for (var i = 0; i < rules.Count; i++)
             {
+                if (set.All.Any(f => f.RuleTemplates.Contains(rules[i])))
+                {
+                    continue;
+                }
+
                 AddWarning(source.SourcePath, $"/defaultAlarmRules/{i}", ProblemCodes.RuleTemplateUnresolved, ("rule", rules[i]));
             }
 

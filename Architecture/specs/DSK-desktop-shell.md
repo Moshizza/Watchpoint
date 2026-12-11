@@ -55,7 +55,7 @@ src/ui/apps/desktop/                       Electron shell
 │   ├── notify/Notifications.ts            (M2)
 │   ├── sound/SoundLeader.ts               (M2)
 │   ├── discovery/MdnsBrowser.ts           (M2)
-│   ├── workstation/WorkstationIdentity.ts (M3)
+│   ├── workstation/                       (M3) csr.ts + der.ts (key, PKCS#10), Workstation.ts (store, enrolment), DesktopSignIn.ts (mTLS sign-in)
 │   └── kiosk/Kiosk.ts                     (M3)
 ├── src/preload/preload.ts                 contextBridge.exposeInMainWorld("watchpointDesktop", …)
 └── src/local/                             local pages: profiles.html, trust.html, offline.html, about.html (small React app)
@@ -184,7 +184,11 @@ interface WatchpointDesktopBridge {
   sound: { requestLeadership(): Promise<boolean>; onLeadershipChanged(cb: (leader: boolean) => void): () => void };
   monitors(): Promise<Array<{ id: number; bounds: Rect; primary: boolean }>>;
   // part 3:
-  workstation: { status(): Promise<WorkstationStatus>; enroll(code: string): Promise<WorkstationStatus> };
+  workstation: {
+    status(): Promise<WorkstationStatus>;
+    enroll(code: string): Promise<WorkstationStatus>;
+    signIn(body: SignInBody): Promise<{ status: number; body?: unknown }>;   // mTLS sign-in made by main (§11.1)
+  };
 }
 ```
 
@@ -299,16 +303,74 @@ interface WatchpointDesktopBridge {
 - Enrolment: an administrator generates a one-time **workstation enrolment code** in the
   configuration side (*System → Workstations*); on the workstation, the user (or installer)
   enters it in the shell (`workstation.enroll`).
-- The shell generates a key pair (ECDSA P-256) and stores it in the OS store when possible
-  (Windows: certificate store CurrentUser\My via a small native helper invoked by `certutil`/
-  PowerShell; macOS: keychain via `security`; Linux: PKCS#8 file encrypted with `safeStorage`),
-  sends a CSR with the code to `POST /api/v1/workstations/enroll`; the node (SEC) issues a client
-  certificate (2 years) with the workstation id in the subject.
-- Sign-in through `POST /api/v1/auth/desktop/sign-in` with client certificate (Electron
-  `select-client-certificate` event returns the enrolled cert for the profile origin) →
+- The shell generates a key pair (ECDSA P-256), keeps the PKCS#8 key encrypted with `safeStorage` (not in an OS
+  certificate store: §11.1), and sends a CSR with the code to `POST /api/v1/workstations/enroll`; the node (SEC)
+  issues a client certificate (2 years) with the workstation id in the subject.
+- Sign-in through `POST /api/v1/auth/desktop/sign-in` with the client certificate, sent by the **main process**
+  to the profile's node on its mTLS port (Chromium never presents a client certificate) →
   `wksVerified=true` (IDN §12).
 - Workstation list: name, OS, shell version, last seen, enrolled by; revoke → certificate
   revoked (node keeps a revocation list).
+
+### 11.1 Contract (T3.16 shell side; node side T3.16b)
+
+The shell codes against this contract with its HTTP calls mocked; T3.16b implements it on the node (SEC issues the
+certificate, IDN signs in, API hosts the endpoints, UIF adds *System → Workstations*). Codes and texts follow the
+usual problem-details rules (API §5.4).
+
+**Key storage (decision taken in T3.16).** The key never goes to an OS certificate store. Chromium can present
+a client certificate only from such a store (CAPI, Keychain, NSS), and filling those takes three platform helpers
+plus a PKCS#12 encoder. So the **main process** makes the one mTLS call itself, and pages never present a client
+certificate:
+- key: PKCS#8 DER, encrypted with `safeStorage` (the same protection as refresh tokens, §7), in
+  `userData/workstation.json` `{ version: 1, entries: { "<profile id>": { workstationId, certificatePem, key
+  (base64 of the encrypted PKCS#8), notAfter, enrolledAt } } }`, one enrolment per profile (site). Without real
+  secure storage (`tokensPersistent` false) enrolment is refused (`unavailable`);
+- Chromium's `select-client-certificate` is always answered with no certificate (no OS certificate ever reaches
+  a page, the node's or any other);
+- the workstation certificate is sent only to the active profile's node, on its mTLS port, and only for
+  `/api/v1/auth/desktop/sign-in`.
+
+**Endpoints.**
+
+| Endpoint | Auth | Contract |
+|---|---|---|
+| `POST /api/v1/workstations/enrolment-codes` | `admin.workstations.manage` | Body `{ name?: string ≤ 100, validMinutes?: 5…1440 (default 60) }` → `201 { code, expiresAt }`. `code`: 12 characters from the Crockford base32 alphabet shown as `XXXX-XXXX-XXXX`, single use, stored hashed (IDN token rules), audited. |
+| `POST /api/v1/workstations/enroll` | anonymous, rate-limited like sign-in (API §4.2) | Body `{ code (canonical: the 12 characters, upper case, no separator), csr (PEM, PKCS#10), name ≤ 100 (machine name), os: "win32"\|"linux"\|"darwin", osVersion? ≤ 100, shellVersion ≤ 50, clientInstanceId (uuid) }` → `201 { workstationId, certificatePem, notAfter }`. The node checks the CSR's self-signature and that the key is ECDSA P-256 (else `400 workstation.enrol.invalid_csr`). The code must exist, be unused and unexpired, otherwise the same `400 workstation.enrol.invalid_code` for all three cases. The certificate: site CA issuer, subject `CN=<workstationId>`, 2 years, KeyUsage digitalSignature, EKU clientAuth, random serial; the CSR's subject is only a hint for `name`. The code is consumed and the event audited (`enrolled by` = the code's creator). |
+| `GET /api/v1/system/info` (existing) | anonymous | Adds `desktopSignInPort?: number`: the node's mTLS listener (same host as the API). Absent → the node offers no certificate sign-in; the shell signs in without it (`wkv` absent, IDN §12). |
+| `POST https://<node host>:<desktopSignInPort>/api/v1/auth/desktop/sign-in` | client certificate (mTLS, **required** on that listener: a dedicated port, so browsers on the main port are never asked for a certificate) | Same body and responses as `POST /api/v1/auth/sign-in` with `clientKind=desktop`. The certificate must chain to the site CA, be within its validity, and not be revoked; its workstation must exist and be enabled. Otherwise `401 identity.signin.workstation_certificate_invalid`. `workstationId` comes from the certificate (the body's value is ignored) and `ClientContext.WorkstationVerified = true` (IDN §12). When MFA follows (`next: "mfa"`), the pending token keeps the verified flag, and `/auth/mfa/verify` on the main port completes the sign-in with it. The workstation's `lastSeenAt` and `shellVersion` are updated. |
+| `POST /api/v1/workstations/kiosk-exit-check` | anonymous, rate-limited and subject to the sign-in lockout (IDN §8) | Body `{ login, password }` → `204` when they are the valid credentials of an enabled **administrator** (password only; MFA is not asked). Otherwise `403`, the same for a wrong password, an unknown login or a non-administrator. Audited (success and failure). No session is created. |
+| `GET /api/v1/workstations` | `admin.workstations.view` | `200 [{ id, name, os, osVersion, shellVersion, enrolledAt, enrolledBy, lastSeenAt, certificateNotAfter, revokedAt }]` |
+| `POST /api/v1/workstations/{id}/revoke` | `admin.workstations.manage` | `204`; the certificate goes on the node's revocation list (checked at every desktop sign-in), the workstation's open sessions are revoked, audited. |
+
+**Shell flow.** `workstation.status()` → `{ state: "notEnrolled" | "enrolled" | "unavailable", workstationId?,
+notAfter?, expired? }` for the window's profile. `workstation.enroll(code)` (code normalised: upper case,
+`-`/spaces removed, Crockford `O→0`, `I/L→1`) generates the key and CSR (§11, DSK-U-030) and posts them through
+the UI session (pins apply). The answer is accepted only when the certificate's public key is the generated one and
+(pinned profiles) it chains to the pinned CA; then it is stored. A new enrolment replaces the previous one.
+`getInfo().workstationId` is set while enrolled and not expired. The desktop UI signs in through
+`workstation.signIn(body)` when enrolled and the node advertises `desktopSignInPort`. The main process posts the
+body there over `node:https` with the key and certificate, checking the server against the profile's pinned CA (or
+the system CAs for `trustMode=system`) and the host name. It returns `{ status, body }` unchanged; any other
+failure is `{ status: 0 }`, and the UI then falls back to the ordinary sign-in.
+
+**As built (T3.16).**
+- Code entry: the shell's **About** page has a *Workstation identity* section for the active profile: its state,
+  and a one-time-code form. Shell-page channels `wp:workstation.view()` and `wp:workstation.enrollLocal(code ≤ 40)`
+  serve it. It enrols against the node shown, or else the profile's first reachable URL. The node UI channels
+  `wp:workstation.status()`, `wp:workstation.enroll(code ≤ 40)` and `wp:workstation.signIn(body)` answer the
+  active profile origin only. `body` is a strict object: login, password, `clientKind: "desktop"`,
+  `clientInstanceId`, `workstationId?`, `side?`. An installer option to pass the code is left to DEP.
+- Desktop UI: when `getInfo().workstationId` is set, the auth provider gets `signInWithCertificate` (api-client
+  `AuthProviderOptions`). Its answer is used when 2xx and thrown as an `ApiError` when refused. `status: 0` and
+  `401 identity.signin.workstation_certificate_invalid` fall back to `POST /api/v1/auth/sign-in`. The node then
+  decides whether an unverified desktop may sign in (IDN §12).
+- `main/workstation/DesktopSignIn.ts`: the URL is the profile origin with only the port replaced. A pinned profile
+  without its stored CA, a non-HTTPS origin, a missing port or an expired enrolment send nothing. The client
+  rejects an untrusted server before writing the request (DSK-U-032 checks it against a real TLS server).
+  `desktopSignInPort` is read from `system/info` through the UI session at each sign-in.
+- Certificates are checked locally at enrolment: not a CA, public key = the generated one, subject
+  `CN=<workstationId>`, and for pinned profiles issued and signed by the pinned CA.
 
 ## 12. Kiosk mode (part 3)
 
@@ -317,6 +379,37 @@ interface WatchpointDesktopBridge {
   administrator password check through the node), auto-restart of crashed renderer, auto sign-in
   is **not** supported (an operator must sign in), screen saver inhibited.
 - Multi-screen walls: several kiosk windows with routes per monitor (`windows` array).
+
+### 12.1 As built (T3.16)
+
+- **Policy.** `kiosk: { enabled, profileId, route?, windows?: [{ monitor, route }], exitSequence?: string[] }`
+  (`main/kiosk/Kiosk.ts`, `readKioskPolicy`). The machine-wide file is read first and wins when it enables kiosk
+  mode; a `--profile-file` can turn kiosk mode on (it only restricts) but never off. An invalid section is ignored
+  with a log warning. Routes follow the §9.1 rule; `monitor` is the index in `screen.getAllDisplays()`.
+- **Windows.** Every shell window is created with `kiosk`, `fullscreen`, no frame, hidden menu bar, not
+  minimisable or closable; the application menu is removed. `before-input-event` swallows Alt+F4, F11 and
+  Ctrl+Q/W/N/T (Cmd on macOS, plus Cmd+H/M); `close` and `before-quit` are refused; leaving full screen puts the
+  window back in kiosk mode. OS-level shortcuts (Ctrl+Alt+Del, Alt+Tab, Win key, Cmd+Tab) cannot be blocked by
+  an application: lock them with the OS (Windows Assigned Access / shell launcher, a dedicated Linux session).
+  Display sleep is inhibited (`powerSaveBlocker` `prevent-display-sleep`).
+- **Profile.** `Shell` connects to `profileId` only (not the last used one), loads `/app/desktop/?profile=<id>#<route>`
+  and refuses, from any shell page, connecting another profile, removing one or probing a new site. A kiosk profile
+  that is not provisioned shows the offline page, never the site list. Saved window layouts are not restored
+  (`windows.restore` is a no-op): the policy fixes the windows. The `windows` entries open as `workspace` windows
+  each time the main window reaches a node.
+- **Exit.** The exit sequence (default `Ctrl+Alt+Shift+K` three times, each step within 3 s; modifier-only key
+  presses neither advance nor reset it) opens a small modal shell page `kiosk-exit.html` (administrator login and
+  password). Its IPC channels `wp:kiosk.exit(login ≤ 200, password ≤ 1024)` and `wp:kiosk.cancel()` answer that
+  prompt window only. The shell posts the credentials to the node shown in the kiosk window, through the UI
+  session (pins apply): `POST /api/v1/workstations/kiosk-exit-check { login, password }` → `204` valid
+  administrator, `401`/`403` refused, anything else (or no node) "unreachable". **Open item:** the endpoint is not
+  on the node yet (no task owns it; see the T3.16 pull request). Five refusals in a row lock the prompt for 60 s.
+  Only then does the shell quit. With the node unreachable, kiosk mode cannot be left from the shell (stop it from
+  the OS).
+- **Crash recovery** (all windows, `windows/CrashRecovery.ts`): `render-process-gone` other than `clean-exit` →
+  reload (main window: plus a notice dialog). More than 3 crashes within 60 s stops reloading: the main window goes
+  through failover (next node, else the offline page and its 10 s retry); a secondary window stays as it is.
+- **Auto sign-in** is not offered: the operator signs in on the kiosk screen like on any workstation.
 
 ## 13. Errors and observability
 
@@ -361,12 +454,12 @@ Unit tests with Vitest for main-process modules (Electron APIs mocked); end-to-e
 | DSK-U-027 | U | mDNS browse lists services with TXT data |
 | DSK-U-028 | U | Node advertiser publishes service (node-side test) |
 | DSK-U-029 | E | Undock alarm console into a second window (Playwright-Electron) |
-| DSK-U-030 | U | Workstation key generation and CSR content |
-| DSK-U-031 | U | Enrolment with code; certificate stored |
-| DSK-U-032 | U | Client certificate selected only for the profile origin |
-| DSK-U-033 | U | Kiosk policy: full screen, exit sequence requires admin check |
-| DSK-U-034 | U | Renderer crash → reload with notice |
-| DSK-U-035 | E | Failover between two nodes keeps session (with CLU, M9) |
+| DSK-U-030 | U | Workstation key generation and CSR content (P-256, subject, signature over the request info) |
+| DSK-U-031 | U | Enrolment with code; certificate stored (key encrypted at rest; wrong key, CA or id refused; code errors; About page) |
+| DSK-U-032 | U | Client certificate presented only to the profile origin's mTLS port, never by Chromium (`select-client-certificate` → none); impostor server gets nothing |
+| DSK-U-033 | U | Kiosk policy: full screen, exit sequence requires admin check (policy files, guard, Shell profile lock, exit channels, prompt page) |
+| DSK-U-034 | U | Renderer crash → reload with notice; crash loop stops reloading |
+| DSK-U-035 | E | Failover between two nodes keeps session (with CLU, M9). Scenario `tests/e2e/scenarios/M9/DSK-U-035-failover.spec.ts` written in T3.16 (`fixme`, outside the desktop project); T9.03 enables it |
 
 ## 15. Tasks
 

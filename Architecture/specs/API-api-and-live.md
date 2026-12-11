@@ -208,6 +208,9 @@ cancelled`, progress (0–100 + message key), result (JSON or file id), errors; 
 | IRT | packages, connections and their actions | Packages only (T1.15, `PackageEndpoints`, without the permission filter; the POSTs in Development only, IRT §10); connections with T1.16 |
 | API | system, jobs | No (host health endpoints `/health/*`, `/metrics` are HST §6) |
 
+M3 adds the workstation endpoints (enrolment codes, enrol, desktop mTLS sign-in, kiosk exit check, list, revoke):
+contract in [DSK §11.1](DSK-desktop-shell.md#111-contract-t316-shell-side-node-side-t316b), node side in T3.16b.
+
 T1.19 moved the early endpoints onto the permission filter and problem details. As built for IDN: sign-in, refresh,
 sign-out, change-password, me, MFA verify and TOTP enrolment, sessions (list, revoke) and user reads; user changes,
 self-service MFA, step-up and lockout endpoints come with their IDN tasks.
@@ -467,7 +470,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-053 | U | Jobs topic pushes progress |
 | API-U-054 | U | System topic notices delivered |
 | API-U-055 | U | MessagePack DTO round-trip for every item type (schema snapshot test) |
-| API-I-001 | I | Sign-in then GET devices with token through real host |
+| API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
 | API-I-004 | I | Idempotency table persisted in PostgreSQL |

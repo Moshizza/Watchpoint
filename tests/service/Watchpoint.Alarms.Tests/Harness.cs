@@ -234,18 +234,18 @@ internal sealed class Harness
 
     public static AlarmRule Rule(RuleTrigger trigger, string key = "test.rule", RuleScope? scope = null, string? condition = null, TimeSpan? start = null, TimeSpan? end = null,
         int priority = 400) => new()
-    {
-        Id = AlarmRuleId.New(),
-        Key = key,
-        Name = LocalizedName.Of(key),
-        Scope = scope ?? new RuleScope(Types: [Ids.Door]),
-        Trigger = trigger,
-        Condition = condition,
-        Priority = priority,
-        StartDelay = start ?? TimeSpan.Zero,
-        EndDelay = end ?? TimeSpan.Zero,
-        Lifecycle = new LifecyclePolicy(),
-    };
+        {
+            Id = AlarmRuleId.New(),
+            Key = key,
+            Name = LocalizedName.Of(key),
+            Scope = scope ?? new RuleScope(Types: [Ids.Door]),
+            Trigger = trigger,
+            Condition = condition,
+            Priority = priority,
+            StartDelay = start ?? TimeSpan.Zero,
+            EndDelay = end ?? TimeSpan.Zero,
+            Lifecycle = new LifecyclePolicy(),
+        };
 
     public static AlarmInput.EventInput Event(string kind, DeviceId? device, int seconds = 0, ExprObject? payload = null, bool replayed = false) =>
         new(kind, device, payload, Ids.T0.AddSeconds(seconds), Replayed: replayed);

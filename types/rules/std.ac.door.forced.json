@@ -1,0 +1,31 @@
+{
+  "key": "std.ac.door.forced",
+  "name": {
+    "default": "Door forced",
+    "translations": {
+      "fr": "Porte forcée"
+    }
+  },
+  "scope": {
+    "types": [
+      "ac.door"
+    ]
+  },
+  "trigger": {
+    "type": "event",
+    "kinds": [
+      "doorPosition.forced"
+    ],
+    "payloadCondition": null,
+    "end": {
+      "type": "event",
+      "kinds": [
+        "doorPosition.closedAgain"
+      ]
+    }
+  },
+  "priority": 200,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}

@@ -107,6 +107,16 @@ public interface IUserDirectory
 }
 ```
 
+The synchronous reads (`Get`, `FindByLogin`, `Query`) are served from an in-memory **user cache**
+and never open a database connection: Watchpoint's data sources open connections asynchronously
+only (STO), so a synchronous query fails whenever the pool has no idle connection (#272). The
+cache is loaded in the background when the node starts (retried every second until it succeeds,
+log 2750; before the first load the reads still go to the database) and refreshed every 30 s and
+about a second after a read missed, so that users written by another node arrive; each change a
+refresh finds (created, updated — `Version` differs —, deleted) raises `Changed`, which the
+rights evaluator follows. The node's own writes (including `LastSignInAt`) update the cache at
+once and raise `Changed` once, from the write.
+
 `ChangeOwnPasswordAsync` revokes every session of the user except `currentSession` (all of them
 when it is null) and treats a wrong `current` like a failed sign-in: it counts for the lockout
 (§6.4) and is refused with `identity.signin.locked` while a lockout is active — otherwise a
@@ -323,7 +333,9 @@ public interface ISessionRegistry
 Revocation publishes `session.revoked { sessionId, userId, reason }` to `WP_SYS`; the API hub
 closes the affected live streams with the reason (API §8.6). Revoking a session twice keeps the
 first instant and reason and publishes once. The registry loads the sessions that have not ended
-from the database at first use, so `ListActive`, `RevokeWhereAsync` and the concurrent-session
+from the database asynchronously when the node starts (retried every second, log 2751; an
+asynchronous method used first loads them itself), so `IsRevoked` and `ListActive` never open a
+connection (#272), and so `ListActive`, `RevokeWhereAsync` and the concurrent-session
 limit also see sessions created before a restart; sessions ended for more than a day leave memory.
 
 Automatic revocations: password changed/reset (all sessions of the user except the current one
@@ -637,6 +649,8 @@ public interface ISessionAdmission
 | 2741 | Warning | MFA of user {UserId} reset by {Actor} |
 | 2742 | Warning | MFA verification failed for user {UserId} ({Method}) |
 | 2743 | Warning | MFA token of user {UserId} invalidated after too many wrong codes |
+| 2750 | Warning | User cache refresh failed; trying again (§4) |
+| 2751 | Warning | Session registry load failed; trying again (§6.3) |
 | 2790 / 2791 / 2792 | Information / Warning / Critical | Audit {Action} {Outcome} actor {Actor} subject {Subject} (normal / sensitive / critical records, until AUD takes over) |
 
 Metrics: `watchpoint.identity.signins` (counter by `outcome`, `clientKind`, `source`),
@@ -788,6 +802,8 @@ OIDC tests against a Keycloak container).
 | IDN-U-132 | U | MFA required without enrolment: enrolment token bound to the client, allows the enrolment only, wrong code counted, completion signs in with recovery codes, 10 min expiry |
 | IDN-U-133 | U | Concurrent verifications of one TOTP or recovery code accept it once |
 | IDN-U-134 | U | Break-glass account: reserved login and kind, local only, single, administrator forced, no silent change (kind, admin, source, MFA refused; enable and password reset audited Critical, log 2731) |
+| IDN-U-135 | U | Synchronous reads never open a connection synchronously (#272): with synchronous opens refused, `Get`, `FindByLogin` (trimmed, case-insensitive), `Query` (text, enabled, limit) and `IsRevoked` work once the user cache and the session registry are loaded asynchronously; create, update and delete keep the cache current at once |
+| IDN-U-136 | U | The user cache follows another node's writes: a missed read asks for one refresh; the refresh brings the created, disabled and deleted users and raises `Changed` (Created, Updated, Deleted) once each, nothing when unchanged; a local write is announced once |
 
 ## 16. Tasks
 
@@ -798,3 +814,4 @@ OIDC tests against a Keycloak container).
 | T1.18s | §6.2 issuer, §7.1 settings binding | IDN-U-125…IDN-U-129, HST-U-046, HST-U-047 |
 | T3.07 | §8, §9 | IDN-U-031…IDN-U-050, IDN-I-007…IDN-I-012 |
 | T3.08 | §10–§12 (+ §6.1 step 8, §6.4 manager, §7.2 part 2 endpoints) | IDN-U-051…IDN-U-080, IDN-U-130…IDN-U-134 |
+| T1.18t | §4 user cache, §6.3 session registry load, §14 (#272) | IDN-U-135, IDN-U-136 |
