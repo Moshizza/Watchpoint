@@ -5,6 +5,7 @@ using Watchpoint.Identity.Internal.Audit;
 using Watchpoint.Identity.Internal.Directory;
 using Watchpoint.Identity.Internal.Lockout;
 using Watchpoint.Identity.Internal.Mfa;
+using Watchpoint.Identity.Internal.Oidc;
 using Watchpoint.Identity.Internal.Passwords;
 using Watchpoint.Identity.Internal.Providers;
 using Watchpoint.Identity.Internal.Sessions;
@@ -92,7 +93,12 @@ public static class IdentityServiceCollectionExtensions
         services.AddSingleton<ExternalAccountProvisioner>();
         services.AddSingleton<DirectorySignIn>();
 
-        services.AddSingleton<IAuthenticationService, AuthenticationService>();
+        services.AddSingleton<AuthenticationService>();
+        services.AddSingleton<IAuthenticationService>(sp => sp.GetRequiredService<AuthenticationService>());
+        services.AddSingleton<OidcStateStore>();
+        services.TryAddSingleton<OidcHttp>(_ => new OidcHttp());
+        services.AddSingleton<OidcSignInService>();
+        services.AddSingleton<IOidcSignIn>(sp => sp.GetRequiredService<OidcSignInService>());
 
         services.AddSingleton(builder.BootstrapAdminOptions ?? new BootstrapAdminOptions());
         services.AddSingleton<IBootstrapAdminService, BootstrapAdminService>();

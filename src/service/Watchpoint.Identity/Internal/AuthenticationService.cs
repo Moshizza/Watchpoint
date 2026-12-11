@@ -296,6 +296,38 @@ internal sealed class AuthenticationService : IAuthenticationService
         return await CompleteSignInAsync(user.Id, request.Client, "directory", ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Checks of an external (OIDC) sign-in at the IdP callback, before an exchange code is handed out (spec IDN §9): the
+    /// lockout, then steps 5 and 6. The exchange repeats them through <see cref="CompleteExternalSignInAsync"/>.
+    /// </summary>
+    internal async Task<Error?> CheckExternalSignInAsync(UserId userId, ClientContext client, CancellationToken ct)
+    {
+        if (!_userDirectory.Get(userId).TryGetValue(out var user, out _) || user.Kind is UserKind.Template or UserKind.Script or UserKind.BreakGlass)
+        {
+            return IdentityErrors.InvalidCredentials();
+        }
+
+        var (isLocked, lockedUntil) = await _lockoutService.CheckLockoutAsync(user.Id, ct).ConfigureAwait(false);
+        if (isLocked)
+        {
+            return IdentityErrors.Locked(lockedUntil ?? _clock.GetUtcNow().AddMinutes(15));
+        }
+
+        return await CheckStatusAsync(user, client, _clock.GetUtcNow(), ct).ConfigureAwait(false) ??
+            await AdmitAsync(user, client, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Completes an external (OIDC) sign-in at the exchange: steps 5–9 of §6.1 (MFA included).</summary>
+    internal async Task<Result<SignInOutcome>> CompleteExternalSignInAsync(UserId userId, ClientContext client, string method, CancellationToken ct)
+    {
+        if (await CheckExternalSignInAsync(userId, client, ct).ConfigureAwait(false) is { } error)
+        {
+            return error;
+        }
+
+        return await CompleteSignInAsync(userId, client, method, ct).ConfigureAwait(false);
+    }
+
     public async Task<Result<TokenPair>> VerifyMfaAsync(MfaVerification verification, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(verification);
