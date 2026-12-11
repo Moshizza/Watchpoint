@@ -81,7 +81,10 @@ test('E-013 arm area refused with open zones', async () => {
   await sendCommandFromPage(page, arm, { confirm: true });
   const refused = arm.getByTestId('command-status').last();
   await expect(refused).toHaveAttribute('data-state', 'failed', { timeout: 15_000 });
-  await expect(refused).toContainText(/Zone 001-01|zone-001-01/);
+  // The simulator's errors.zonesOpen with one zone (plural `one`) and its name.
+  await expect
+    .poll(async () => (await refused.textContent())?.replace(/[\u2068\u2069]/g, ''), { timeout: 5_000 })
+    .toContain('Open zone: Zone 001-01');
   const [failed] = (await admin.get<{ items: Command[] }>(`/api/v1/commands?device=${area.id}`)).items;
   expect(failed).toMatchObject({ command: 'armable.arm', state: 'failed' });
   expect(failed!.failure).toMatchObject({ category: 'invalidState' });
