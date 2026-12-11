@@ -89,10 +89,22 @@ internal sealed class ContractNode : IAsyncDisposable
         {
             await node.StartAsync(ct);
         }
-        catch
+        catch (Exception ex)
         {
+            // A node that did not start is not shut down (its shutdown tasks would act on what never started, and their
+            // errors would hide this one): it is torn down like a crash, and the start error is reported with the logs.
+            var problems = node.Problems();
+            try
+            {
+                await node.CrashAsync(CancellationToken.None);
+            }
+            catch (Exception cleanup) when (cleanup is not OutOfMemoryException)
+            {
+                Xunit.TestContext.Current.SendDiagnosticMessage($"Cleanup of the node that did not start failed: {cleanup.Message}");
+            }
+
             await node.DisposeAsync();
-            throw;
+            throw new InvalidOperationException($"The contract node did not start: {ex.Message}{Environment.NewLine}{problems}", ex);
         }
 
         return node;
