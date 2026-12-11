@@ -258,6 +258,10 @@ internal sealed class ContractNode : IAsyncDisposable
         var paths = new NodePaths(Data, Path.Combine(Data, "logs"), Path.Combine(Data, "packages"), Path.Combine(Data, "bin"));
         paths.EnsureDirectories();
         builder.Services.AddSingleton(settings);
+
+        // Many nodes share the machine when the suite runs in parallel: the stop tasks' writes can take longer than the
+        // host's 30 s default, and a cancelled stop would fail a test whose assertions all passed.
+        builder.Services.Configure<Microsoft.Extensions.Hosting.HostOptions>(o => o.ShutdownTimeout = TimeSpan.FromMinutes(2));
         builder.Services.AddSingleton(Microsoft.Extensions.Options.Options.Create(settings));
         builder.Services.AddSingleton(paths);
         builder.Services.AddSingleton<INodeReadiness, NodeReadiness>();
