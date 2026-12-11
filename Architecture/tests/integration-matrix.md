@@ -149,7 +149,7 @@ Run the generated client and live client against a real node (compose stack).
 | Id | Test |
 |---|---|
 | X-DSK-API-C-001 | `/app/desktop/` served with CSP and cache headers; hashed assets immutable |
-| X-DSK-API-C-002 | Shell pinning with the real site CA from SEC: accepts node, rejects another CA |
+| X-DSK-API-C-002 | Shell pinning with the real site CA from SEC: accepts node, rejects another CA (runs the shell's `TrustManager`, so it lives in `tests/ui/contract` with §2.12; T1.25b) |
 | X-DSK-API-C-003 | Desktop token (`ck=desktop`) can call configuration endpoints; web token cannot |
 
 ## 3. Contract tests (M2)
