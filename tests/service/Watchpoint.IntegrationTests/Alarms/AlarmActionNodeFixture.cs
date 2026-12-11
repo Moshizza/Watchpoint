@@ -59,11 +59,19 @@ public class AlarmActionNodeFixture(PostgresContainerFixture postgres) : ApiNode
     /// <summary>The alarm-actions identity (ALM §15) is created at first start without rights: the administrator grants it the door command.</summary>
     private static async Task GrantOpenAsync(HttpClient admin, CancellationToken ct)
     {
+        // Paged without the `text` filter: the user search by text is not translated to SQL on PostgreSQL (IDN, reported separately).
         Guid? user = null;
         await PollAsync(async () =>
         {
-            var page = JsonNode.Parse(await admin.GetStringAsync("api/v1/users?text=alarm-actions", ct))!["items"]!.AsArray();
-            user = page.FirstOrDefault(u => u!["login"]!.GetValue<string>() == "alarm-actions")?["id"]!.GetValue<Guid>();
+            string? cursor = null;
+            do
+            {
+                var page = JsonNode.Parse(await admin.GetStringAsync(
+                    "api/v1/users?limit=100" + (cursor is null ? string.Empty : "&cursor=" + Uri.EscapeDataString(cursor)), ct))!;
+                user = page["items"]!.AsArray().FirstOrDefault(u => u!["login"]!.GetValue<string>() == "alarm-actions")?["id"]!.GetValue<Guid>();
+                cursor = page["nextCursor"]?.GetValue<string>();
+            }
+            while (user is null && cursor is not null);
             return user is not null;
         }, TimeSpan.FromSeconds(60), "the alarm-actions identity exists", ct);
 
