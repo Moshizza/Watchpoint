@@ -96,7 +96,21 @@ export async function fetchWithEtagCache(
 }
 
 let i18nInstance: i18n | null = null;
+let typesFetcher: ((culture: string) => Promise<object>) | undefined;
 const listeners = new Set<() => void>();
+
+/** Adds the server's `types` bundle for `culture` (device types, capabilities); a failed fetch keeps the fallback. */
+async function loadTypesBundle(instance: i18n, culture: string): Promise<void> {
+  if (!typesFetcher || instance.hasResourceBundle(culture, 'types')) {
+    return;
+  }
+  try {
+    const types = await typesFetcher(culture);
+    instance.addResourceBundle(culture, 'types', types, true, true);
+  } catch {
+    // Types texts then fall back to `en` or the raw id.
+  }
+}
 
 function notify() {
   for (const cb of listeners) {
@@ -118,7 +132,8 @@ export async function initI18n(options?: InitI18nOptions): Promise<i18n> {
       supportedLngs: SUPPORTED_CULTURES,
       defaultNS: 'app',
       ns: ['app', 'common', 'errors', 'types'],
-      resources,
+      // A copy per instance: i18next adds bundles (the server `types`) into the object it is given.
+      resources: Object.fromEntries(Object.entries(resources).map(([c, b]) => [c, { ...b }])),
       interpolation: {
         escapeValue: false,
       },
@@ -144,13 +159,11 @@ export async function initI18n(options?: InitI18nOptions): Promise<i18n> {
       },
     });
 
-  if (options?.fetchTypesBundle) {
-    try {
-      const types = await options.fetchTypesBundle(culture);
-      instance.addResourceBundle(culture, 'types', types, true, true);
-    } catch {
-      // Ignore initial types fetch errors
-    }
+  typesFetcher = options?.fetchTypesBundle;
+  await loadTypesBundle(instance, culture);
+  if (culture !== 'en') {
+    // fallbackLng is `en`: without its bundle, a text missing from the culture's bundle shows the raw id.
+    await loadTypesBundle(instance, 'en');
   }
 
   if (typeof document !== 'undefined' && document.documentElement) {
@@ -219,6 +232,18 @@ export function useT(ns = 'app'): (key: string, args?: Record<string, unknown>) 
   );
 }
 
+/** Switches the UI culture: loads its `types` bundle first (once), then the language, `lang` and `dir`. */
+export async function changeCulture(culture: string): Promise<void> {
+  const inst = getI18n();
+  await loadTypesBundle(inst, culture);
+  await inst.changeLanguage(culture);
+  if (typeof document !== 'undefined' && document.documentElement) {
+    document.documentElement.lang = culture;
+    document.documentElement.dir = isRtl(culture) ? 'rtl' : 'ltr';
+  }
+  notify();
+}
+
 export function useCulture(): { culture: string; dir: 'ltr' | 'rtl'; setCulture(c: string): Promise<void> } {
   const inst = getI18n();
   const culture = useSyncExternalStore(
@@ -231,17 +256,7 @@ export function useCulture(): { culture: string; dir: 'ltr' | 'rtl'; setCulture(
     () => inst.language || 'en',
   );
 
-  const setCulture = useCallback(
-    async (c: string) => {
-      await inst.changeLanguage(c);
-      if (typeof document !== 'undefined' && document.documentElement) {
-        document.documentElement.lang = c;
-        document.documentElement.dir = isRtl(c) ? 'rtl' : 'ltr';
-      }
-      notify();
-    },
-    [inst],
-  );
+  const setCulture = useCallback((c: string) => changeCulture(c), []);
 
   return {
     culture,

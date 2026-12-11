@@ -90,6 +90,8 @@ export interface HarnessOptions {
   typesBundle?: object;
   /** Overrides of the fake platform adapter (kind, sounds, notifications, windows…). */
   platform?: Partial<OperationPlatform>;
+  layout?: OperationAppProps['layout'];
+  navigation?: OperationAppProps['navigation'];
 }
 
 export interface Harness extends RenderResult {
@@ -161,6 +163,8 @@ export async function renderOperation(options: HarnessOptions = {}): Promise<Har
     initialEntries: options.initialEntries ?? ['/explore'],
     ...(options.extensions ? { extensions: options.extensions } : {}),
     ...(options.idleLockMs === undefined ? {} : { idleLockMs: options.idleLockMs }),
+    ...(options.layout === undefined ? {} : { layout: options.layout }),
+    ...(options.navigation === undefined ? {} : { navigation: options.navigation }),
   };
   const result = render(<OperationApp {...props} />);
   return Object.assign(result, { server, live, auth, storage, sessionEvents, liveStatus, platform });

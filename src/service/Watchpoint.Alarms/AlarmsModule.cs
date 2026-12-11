@@ -39,6 +39,8 @@ public static class AlarmsModule
         services.AddModuleStorage<AlarmsDbContext>(AlarmsDbContext.ModuleName, p => p.Add<AlarmsPostgresDbContext>("postgres"));
         services.RemoveAll<IAlarmRuleStore>();
         services.AddSingleton<IAlarmRuleStore, EfAlarmRuleStore>();
+        services.RemoveAll<IProcedureStore>();
+        services.AddSingleton<IProcedureStore, EfProcedureStore>();
         return services;
     }
 
@@ -58,6 +60,10 @@ public static class AlarmsModule
         services.TryAddSingleton<AlarmRuntime>();
         services.TryAddSingleton<PriorityBands>();
         services.TryAddSingleton<IAlarmRuleStore, InMemoryAlarmRuleStore>();
+        services.TryAddSingleton<IProcedureStore, InMemoryProcedureStore>();
+        services.TryAddSingleton<Internal.Procedures.ProcedureService>();
+        services.TryAddSingleton<Internal.Procedures.IProcedureCatalog>(sp => sp.GetRequiredService<Internal.Procedures.ProcedureService>());
+        services.TryAddSingleton<Internal.Procedures.IAlarmContactDirectory, Internal.Procedures.RegistryContactDirectory>();
         services.TryAddSingleton<IRuleEnvironment, SiteRuleEnvironment>();
         services.TryAddSingleton<RuleCompiler>();
         services.TryAddSingleton<AlarmRuleService>();
@@ -69,10 +75,14 @@ public static class AlarmsModule
         services.TryAddSingleton(sp => SiteTimeZone.FromIana(sp.GetRequiredService<IRegistryReader>().Site.DefaultTimezone) is { IsSuccess: true } zone
             ? zone.Value
             : SiteTimeZone.FromIana("UTC").Value);
+        services.TryAddSingleton<IAlarmViewerDirectory, Internal.Audience.UnrestrictedViewerDirectory>();
+        services.TryAddSingleton<Internal.Audience.AudienceResolver>();
+        services.TryAddSingleton<IAlarmAudienceCache>(sp => sp.GetRequiredService<Internal.Audience.AudienceResolver>());
         services.TryAddSingleton<AlarmQuery>();
         services.TryAddSingleton<IAlarmQuery>(sp => sp.GetRequiredService<AlarmQuery>());
         services.TryAddSingleton<IAlarmService, AlarmService>();
         services.TryAddSingleton<IAlarmNoticeSender, DiscardingNoticeSender>();
+        services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
             sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>()));
         services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
@@ -85,7 +95,9 @@ public static class AlarmsModule
         services.AddSingleton<AlarmEvaluators>(sp => new AlarmEvaluators(() => new RuleEvaluator(
             () => sp.GetRequiredService<RuleSet>().Index, sp.GetRequiredService<ScopeResolver>(), sp.GetRequiredService<OverrideResolver>(),
             sp.GetRequiredService<IDeviceFactsSource>(), sp.GetRequiredService<IAlarmDeviceSource>(), sp.GetRequiredService<ICalendarProbe>(),
-            sp.GetRequiredService<SiteTimeZone>(), tickBudget)));
+            sp.GetRequiredService<SiteTimeZone>(), tickBudget, onEvicted: (rule, _) => AlarmsLog.CompositeEvicted(
+                sp.GetRequiredService<Microsoft.Extensions.Logging.ILoggerFactory>().CreateLogger("Watchpoint.Alarms"),
+                sp.GetRequiredService<RuleSet>().Index.Rules.FirstOrDefault(r => r.Rule.Id == rule)?.Rule.Key ?? rule.ToString()))));
         services.TryAddSingleton<GlobalSystemAlarmLog>();
         services.TryAddSingleton<ISystemAlarmLog>(sp => sp.GetRequiredService<GlobalSystemAlarmLog>());
         services.AddSingleton<IHostedService>(sp => sp.GetRequiredService<GlobalSystemAlarmLog>());
@@ -102,18 +114,29 @@ public static class AlarmsModule
 /// <summary>The compiled rules in force: the index of the current rule-set version, swapped atomically when the rules or the overrides change.</summary>
 internal sealed class RuleSet
 {
-    private volatile RuleIndex _index = RuleIndex.Empty;
+    private volatile Version _current = new(RuleIndex.Empty, new HashSet<Watchpoint.Kernel.Ids.AlarmRuleId>(), false);
 
     /// <summary>Gets the index of the current version.</summary>
-    public RuleIndex Index => _index;
+    public RuleIndex Index => _current.Index;
+
+    /// <summary>Gets whether a rule set was loaded: before that, no rule is known to be deleted.</summary>
+    public bool Loaded => _current.Loaded;
 
     /// <summary>Swaps in a new version.</summary>
     /// <param name="index">The index.</param>
-    public void Replace(RuleIndex index)
+    /// <param name="known">Every stored rule, including those that failed to compile; defaults to the rules of the index.</param>
+    public void Replace(RuleIndex index, IReadOnlySet<Watchpoint.Kernel.Ids.AlarmRuleId>? known = null)
     {
         ArgumentNullException.ThrowIfNull(index);
-        _index = index;
+        _current = new Version(index, known ?? index.Rules.Select(r => r.Rule.Id).ToHashSet(), true);
     }
+
+    /// <summary>Whether a rule was deleted: the rule set is loaded and does not store it (a rule that failed to compile is still stored).</summary>
+    /// <param name="rule">The rule.</param>
+    /// <returns><see langword="true"/> when deleted.</returns>
+    public bool IsDeleted(Watchpoint.Kernel.Ids.AlarmRuleId rule) => _current is { Loaded: true } v && !v.Known.Contains(rule);
+
+    private sealed record Version(RuleIndex Index, IReadOnlySet<Watchpoint.Kernel.Ids.AlarmRuleId> Known, bool Loaded);
 }
 
 internal sealed class RegisterAlarmKinds(AlarmRecordCodec codec) : IHostedService
@@ -131,5 +154,20 @@ internal sealed class DiscardingNoticeSender : IAlarmNoticeSender
 {
     public void Send(Watchpoint.Kernel.Ids.SessionId session, NoticeMessage notice)
     {
+    }
+}
+
+/// <summary>The notification hook until NOT (M5): logs what would be sent (event 2602).</summary>
+internal sealed class LoggingNotificationHook(Microsoft.Extensions.Logging.ILogger<LoggingNotificationHook> logger) : IAlarmNotificationHook
+{
+    /// <inheritdoc/>
+    public void Notify(AlarmNotification notification)
+    {
+        ArgumentNullException.ThrowIfNull(notification);
+        if (logger.IsEnabled(Microsoft.Extensions.Logging.LogLevel.Information))
+        {
+            var groups = string.Join(",", notification.UserGroups.Select(g => g.Value));
+            AlarmsLog.NotificationLogged(logger, notification.Alarm.Id.Value, notification.Reason, groups);
+        }
     }
 }

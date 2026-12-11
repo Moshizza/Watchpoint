@@ -323,6 +323,8 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 | UIC-U-058 | ui | ErrorView shows translated title and trace id |
 | UIC-U-059 | ui | ConnectionBanner states |
 | UIC-U-060 | ui | Accessibility: axe-core checks on component stories (no serious violations) |
+| UIC-U-061 | i18n | Server `types` bundle loaded at start (and `en` as fallback) and on culture change, once per culture (T1.25) |
+| UIC-U-062 | model | `unitSymbol`: UCUM codes of MOD §5.3 as symbols (`Cel` → °C), free text kept (T1.25) |
 
 ## 12. Tasks
 
@@ -331,3 +333,4 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 | T0.08 | §3 | UIC-U-001…UIC-U-003 |
 | T1.21 | §4, §5, §6, §7 | UIC-U-004…UIC-U-030 |
 | T1.22 | §8, §9, §10 | UIC-U-031…UIC-U-060 |
+| T1.25 | §8 (types bundle on culture change), units | UIC-U-061, UIC-U-062 |

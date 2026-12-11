@@ -13,12 +13,19 @@ export const muteAlarmsPermission = 'alarms.mute';
 const muteMs = 5 * 60_000;
 const silentBands = new Set(['info']);
 
-/** Whether this window plays the sounds and pop-ups of its client instance (UIO §9, one leader per instance). */
+/**
+ * Whether this window plays the sounds and pop-ups of its client instance (UIO §9, one leader per instance): the
+ * host's decision when it makes one (desktop main process), otherwise an election over the window channel.
+ */
 function useSoundLeadership(): boolean {
   const { platform } = useOperation();
+  const host = platform.soundLeadership;
   const leader = useRef<SoundLeader>(undefined);
   const subscribe = useCallback(
     (listener: () => void) => {
+      if (host !== undefined) {
+        return host.subscribe(listener);
+      }
       const created = createSoundLeader({ channel: leaderChannel(platform) });
       leader.current = created;
       const off = created.subscribe(listener);
@@ -29,9 +36,11 @@ function useSoundLeadership(): boolean {
         leader.current = undefined;
       };
     },
-    [platform],
+    [platform, host],
   );
-  return useSyncExternalStore(subscribe, () => leader.current?.isLeader() ?? false);
+  return useSyncExternalStore(subscribe, () =>
+    host !== undefined ? host.isLeader() : (leader.current?.isLeader() ?? false),
+  );
 }
 
 /** Web browsers block audio until the user interacts with the page (UIO §9 autoplay banner). */

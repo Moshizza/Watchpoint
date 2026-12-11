@@ -11,6 +11,12 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2601, Level = LogLevel.Information, Message = "Alarm {AlarmId} {Transition} by {Actor}")]
     public static partial void Transition(ILogger logger, Guid alarmId, string transition, string actor);
 
+    [LoggerMessage(EventId = 2602, Level = LogLevel.Information, Message = "Notification for alarm {AlarmId} ({Reason}) to groups {Groups}: no notification module yet")]
+    public static partial void NotificationLogged(ILogger logger, Guid alarmId, string reason, string groups);
+
+    [LoggerMessage(EventId = 2620, Level = LogLevel.Warning, Message = "Composite window for rule {RuleKey} evicted keys")]
+    public static partial void CompositeEvicted(ILogger logger, string ruleKey);
+
     [LoggerMessage(EventId = 2640, Level = LogLevel.Warning, Message = "Rule {RuleId} does not compile and does not run: {Problems}")]
     public static partial void RuleNotCompiled(ILogger logger, Guid ruleId, string problems);
 

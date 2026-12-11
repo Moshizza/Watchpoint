@@ -16,6 +16,8 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 [JsonSerializable(typeof(RuleTrigger.OnEvent), TypeInfoPropertyName = "RuleTriggerOnEvent")]
 [JsonSerializable(typeof(EndMode.OnEvent), TypeInfoPropertyName = "EndModeOnEvent")]
 [JsonSerializable(typeof(RuleOverride))]
+[JsonSerializable(typeof(Procedure))]
+[JsonSerializable(typeof(System.Text.Json.Nodes.JsonNode))]
 [JsonSerializable(typeof(Watchpoint.Alarms.Internal.Engine.EvaluationSnapshot))]
 [JsonSerializable(typeof(AlarmFilter))]
 [JsonSerializable(typeof(Dictionary<string, object?>))]

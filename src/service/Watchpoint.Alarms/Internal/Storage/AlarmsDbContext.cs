@@ -44,6 +44,25 @@ internal sealed class SettingRecord
 }
 
 /// <summary>Configuration-store context of the alarms module (schema <c>wp_alarms</c>).</summary>
+/// <summary>A stored version of a procedure (ALM §12).</summary>
+internal sealed class ProcedureRecord
+{
+    /// <summary>Gets or sets the procedure.</summary>
+    public Guid Id { get; set; }
+
+    /// <summary>Gets or sets the version.</summary>
+    public long Version { get; set; }
+
+    /// <summary>Gets or sets the document (JSON).</summary>
+    public string Document { get; set; } = "{}";
+
+    /// <summary>Gets or sets a value indicating whether the procedure was deleted (versions stay for the alarms that use them).</summary>
+    public bool Deleted { get; set; }
+
+    /// <summary>Gets or sets when the version was stored.</summary>
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
 internal class AlarmsDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
 {
     public const string ModuleName = "Alarms";
@@ -53,6 +72,9 @@ internal class AlarmsDbContext(DbContextOptions options, StorageContextInfo info
     public DbSet<OverrideRecord> Overrides => Set<OverrideRecord>();
 
     public DbSet<SettingRecord> Settings => Set<SettingRecord>();
+
+    /// <summary>Gets the procedure versions.</summary>
+    public DbSet<ProcedureRecord> Procedures => Set<ProcedureRecord>();
 
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
@@ -69,12 +91,16 @@ internal class AlarmsDbContext(DbContextOptions options, StorageContextInfo info
         var setting = modelBuilder.Entity<SettingRecord>();
         setting.ToTable("settings");
         setting.HasKey(s => s.Key);
+        var procedure = modelBuilder.Entity<ProcedureRecord>();
+        procedure.ToTable("procedures");
+        procedure.HasKey(p => new { p.Id, p.Version });
 
         if (Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true)
         {
             rule.Property(r => r.Document).HasColumnType("jsonb");
             over.Property(o => o.Document).HasColumnType("jsonb");
             setting.Property(s => s.Document).HasColumnType("jsonb");
+            procedure.Property(p => p.Document).HasColumnType("jsonb");
         }
     }
 }
@@ -134,6 +160,68 @@ internal sealed class InitialAlarmsMigration : Migration
 }
 
 /// <summary>The database store of rules, overrides and settings.</summary>
+/// <summary>Adds the procedure versions (T2.11, ALM §12).</summary>
+[DbContext(typeof(AlarmsPostgresDbContext))]
+[Migration("20261210000000_AlarmProcedures")]
+internal sealed class AlarmProceduresMigration : Migration
+{
+    /// <inheritdoc/>
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "procedures",
+            schema: "wp_alarms",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                version = table.Column<long>(type: "bigint", nullable: false),
+                document = table.Column<string>(type: "jsonb", nullable: false),
+                deleted = table.Column<bool>(type: "boolean", nullable: false),
+                updated_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+            },
+            constraints: table => table.PrimaryKey("pk_procedures", x => new { x.id, x.version }));
+    }
+
+    /// <inheritdoc/>
+    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "procedures", schema: "wp_alarms");
+}
+
+/// <summary>Procedures in the module's database.</summary>
+/// <param name="factory">The context factory.</param>
+/// <param name="time">The clock.</param>
+internal sealed class EfProcedureStore(IDbContextFactory<AlarmsDbContext> factory, TimeProvider time) : IProcedureStore
+{
+    /// <inheritdoc/>
+    public async Task<IReadOnlyList<(Procedure Procedure, bool Deleted)>> ListAsync(CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var records = await db.Procedures.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        return [.. records.Select(r => (JsonSerializer.Deserialize(r.Document, AlarmJson.Info<Procedure>())!, r.Deleted))];
+    }
+
+    /// <inheritdoc/>
+    public async Task SaveAsync(Procedure procedure, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(procedure);
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        db.Procedures.Add(new ProcedureRecord
+        {
+            Id = procedure.Id.Value,
+            Version = procedure.Version,
+            Document = JsonSerializer.Serialize(procedure, AlarmJson.Info<Procedure>()),
+            UpdatedAt = time.GetUtcNow(),
+        });
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc/>
+    public async Task<bool> DeleteAsync(ProcedureId id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Procedures.Where(p => p.Id == id.Value).ExecuteUpdateAsync(s => s.SetProperty(p => p.Deleted, true), ct).ConfigureAwait(false) > 0;
+    }
+}
+
 internal sealed class EfAlarmRuleStore(IDbContextFactory<AlarmsDbContext> factory, TimeProvider time) : IAlarmRuleStore
 {
     public async Task<IReadOnlyList<AlarmRule>> ListRulesAsync(CancellationToken ct)

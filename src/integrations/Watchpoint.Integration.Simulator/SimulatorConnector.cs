@@ -104,6 +104,9 @@ public sealed class SimulatorConnector : ConnectorBase,
         return DescribeAsync(ct);
     }
 
+    /// <inheritdoc />
+    protected override string RootServerNativeId => "sim-root";
+
     protected override async ValueTask ConnectOnceAsync(CancellationToken ct)
     {
         if (_remoteTransport != null)
@@ -122,6 +125,10 @@ public sealed class SimulatorConnector : ConnectorBase,
                 _settings.Seed,
                 devCount);
         }
+
+        // The root server is reachable once the session exists (C-SIM §7): this also undoes the Unknown the runtime
+        // reported when the connection last stopped. The engine's own server outages report over it.
+        Context.Sink.ReportServerHealth(RootServerNativeId, Connectivity.Online);
     }
 
     protected override async ValueTask RunConnectedAsync(CancellationToken ct)

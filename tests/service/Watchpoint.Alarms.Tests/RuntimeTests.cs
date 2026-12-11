@@ -18,8 +18,10 @@ using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
 
-internal sealed class FakeEmitter(int partition, DateTimeOffset now, List<LogEnvelope> records) : IAlarmEmitter
+internal sealed class FakeEmitter(int partition, DateTimeOffset now, List<LogEnvelope> records, bool recovering = false) : IAlarmEmitter
 {
+    public bool IsRecovering => recovering;
+
     public int Partition => partition;
 
     public DateTimeOffset Now => now;
@@ -40,6 +42,13 @@ internal sealed class FakePartitions(DateTimeOffset now) : IAlarmPartitions
     }
 }
 
+internal sealed class RecordingHook : IAlarmNotificationHook
+{
+    public List<AlarmNotification> Sent { get; } = [];
+
+    public void Notify(AlarmNotification notification) => Sent.Add(notification);
+}
+
 internal sealed class Scope(params DeviceId[] devices) : IVisibleScope
 {
     public bool IsEverything => devices.Length == 0;
@@ -48,7 +57,7 @@ internal sealed class Scope(params DeviceId[] devices) : IVisibleScope
 }
 
 /// <summary>The alarm runtime over fakes: partitions that run inline and record what they emit, a rule set, the service and the queries.</summary>
-public abstract class AlarmRig
+public abstract class AlarmRig : IDisposable
 {
     internal static readonly DateTimeOffset _t0 = new(2026, 1, 1, 12, 0, 0, TimeSpan.Zero);
     internal static readonly AlarmActor _op = new(UserId.New(), SessionId.New(), ClientKind.Web);
@@ -59,6 +68,8 @@ public abstract class AlarmRig
     internal readonly AlarmService _service;
     internal readonly AlarmQuery _query;
     internal readonly PriorityBands _bands = new();
+    internal readonly RecordingHook _hook = new();
+    internal readonly Watchpoint.Alarms.Internal.Procedures.ProcedureService _procedures = new(new Watchpoint.Alarms.Internal.Storage.InMemoryProcedureStore());
 
     protected AlarmRig()
     {
@@ -68,7 +79,7 @@ public abstract class AlarmRig
         var registry = services.BuildServiceProvider().GetRequiredService<ILogRecordTypeRegistry>();
         var codec = new AlarmRecordCodec(registry);
         codec.Register();
-        _runtime = new AlarmRuntime(_rules, codec, registry);
+        _runtime = new AlarmRuntime(_rules, codec, registry, notifications: _hook, procedures: _procedures);
         _service = new AlarmService(_runtime, _partitions, new FallbackAlarmPermissions(), new FixedTime(_t0));
         _query = new AlarmQuery(_runtime, _h.Facts, _bands);
     }
@@ -88,6 +99,33 @@ public abstract class AlarmRig
         _rules.Replace(RuleIndex.Build(_h.IndexRules));
         return rule;
     }
+
+    public void Dispose()
+    {
+        Dispose(true);
+        GC.SuppressFinalize(this);
+    }
+
+    protected virtual void Dispose(bool disposing)
+    {
+        if (disposing)
+        {
+            _procedures.Dispose();
+        }
+    }
+
+    internal AlarmRule Use(AlarmRule rule)
+    {
+        _h.Load(rule);
+        _rules.Replace(RuleIndex.Build(_h.IndexRules));
+        return rule;
+    }
+
+    internal FakeEmitter Emitter(DeviceId device, int s = 0, bool recovering = false) => new(Partitioning.Of(device), _t0.AddSeconds(s), _partitions.Records, recovering);
+
+    internal void Tick(DeviceId device, int s, bool recovering = false) => _runtime.Tick(Emitter(device, s, recovering));
+
+    internal Alarm Current(AlarmId id) => _runtime.Find(id)!;
 
     /// <summary>A second runtime that restores the given snapshot items (recovery) over the same rules.</summary>
     internal AlarmRuntime Restored(RuleSet rules, AlarmRule rule, IReadOnlyList<Watchpoint.Storage.Contracts.StateItem> items, int partition)

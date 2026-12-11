@@ -8,6 +8,7 @@ using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Integration.Sdk.Tests;
@@ -21,7 +22,7 @@ public sealed class ConnectorBaseTests
         public T GetSettings<T>(System.Text.Json.Serialization.Metadata.JsonTypeInfo<T> typeInfo) => throw new NotImplementedException();
         public ISecretAccessor Secrets => throw new NotImplementedException();
         public IObservationSink Sink => FakeSink;
-        public IDeviceMap Devices => throw new NotImplementedException();
+        public IDeviceMap Devices => FakeDevices;
         public IConnectionStore Store => throw new NotImplementedException();
         public IConnectorScheduler Scheduler => throw new NotImplementedException();
         public IRequestGate Gate => throw new NotImplementedException();
@@ -36,6 +37,24 @@ public sealed class ConnectorBaseTests
         public CancellationTokenSource StoppingCts { get; } = new();
         public FakeHealthReport FakeHealth { get; } = new();
         public FakeObservationSink FakeSink { get; } = new();
+        public FakeDeviceMap FakeDevices { get; } = new();
+    }
+
+    private sealed class FakeDeviceMap : IDeviceMap
+    {
+        public IReadOnlyCollection<DeviceHandle> All => [];
+
+        public bool TryGet(DeviceKey key, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out DeviceHandle? handle)
+        {
+            handle = null;
+            return false;
+        }
+
+        public event EventHandler<DeviceMapChangedEventArgs>? Changed;
+
+        public bool HasSubscribers => Changed is not null;
+
+        public void Add(params DeviceHandle[] added) => Changed?.Invoke(this, new DeviceMapChangedEventArgs(added, [], []));
     }
 
     private sealed class FakeHealthReport : IConnectionHealth
@@ -78,6 +97,7 @@ public sealed class ConnectorBaseTests
         public int FailuresBeforeSuccess { get; set; }
         public int DisconnectCalls { get; private set; }
         public int RefreshCalls { get; private set; }
+        public System.Collections.Concurrent.ConcurrentQueue<RefreshScope> RefreshScopes { get; } = new();
         public int CatchUpCalls { get; private set; }
         public TaskCompletionSource ConnectedTcs { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -91,12 +111,22 @@ public sealed class ConnectorBaseTests
             return ValueTask.CompletedTask;
         }
 
+        private volatile TaskCompletionSource _session = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public string Root { get; set; } = "root";
+
+        protected override string RootServerNativeId => Root;
+
+        /// <summary>Ends the current session as if the peer closed it: <c>RunConnectedAsync</c> returns normally.</summary>
+        public void EndSession() => _session.TrySetResult();
+
         protected override async ValueTask RunConnectedAsync(CancellationToken ct)
         {
+            var session = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            _session = session;
             ConnectedTcs.TrySetResult();
-            var tcs = new TaskCompletionSource();
-            using var reg = ct.Register(() => tcs.TrySetCanceled(ct));
-            await tcs.Task.ConfigureAwait(false);
+            using var reg = ct.Register(() => session.TrySetCanceled(ct));
+            await session.Task.ConfigureAwait(false);
         }
 
         protected override ValueTask DisconnectAsync(CancellationToken ct)
@@ -108,6 +138,7 @@ public sealed class ConnectorBaseTests
         public ValueTask RefreshAsync(RefreshScope scope, CancellationToken ct)
         {
             RefreshCalls++;
+            RefreshScopes.Enqueue(scope);
             return ValueTask.CompletedTask;
         }
 
@@ -210,6 +241,106 @@ public sealed class ConnectorBaseTests
         connector.CatchUpCalls.ShouldBe(1);
 
         await connector.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    [Fact]
+    public async Task INT_U_043_ConnectorBase_reports_Disconnected_when_the_session_ends_without_stop()
+    {
+        var clock = TestTime.CreateProvider();
+        var context = new FakeConnectorContext { Time = clock };
+        var connector = new TestConnector();
+        await connector.InitializeAsync(context, TestContext.Current.CancellationToken);
+        await connector.StartAsync(TestContext.Current.CancellationToken);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System, TestContext.Current.CancellationToken);
+
+        connector.EndSession();
+
+        await Eventually.UntilAsync(
+            () => Snapshot(context).Any(r => r.Status == ConnectionStatus.Disconnected),
+            TimeSpan.FromSeconds(5),
+            ct: TestContext.Current.CancellationToken);
+        var reports = Snapshot(context);
+        reports.First(r => r.Status == ConnectionStatus.Disconnected).Reason!.Key.ShouldBe("connection.closed");
+        reports.Select(r => r.Status).Take(3)
+            .ShouldBe([ConnectionStatus.Connecting, ConnectionStatus.Connected, ConnectionStatus.Disconnected]);
+
+        // Stopping is not a peer close: no further Disconnected report.
+        await connector.StopAsync(TestContext.Current.CancellationToken);
+        Snapshot(context).Count(r => r.Status == ConnectionStatus.Disconnected).ShouldBe(1);
+
+        static List<(ConnectionStatus Status, ConnectorMessage? Reason)> Snapshot(FakeConnectorContext context)
+        {
+            lock (context.FakeHealth.Reports)
+            {
+                return [.. context.FakeHealth.Reports];
+            }
+        }
+    }
+
+    [Fact]
+    public async Task INT_U_044_ConnectorBase_reports_the_root_server_Unknown_when_lost_and_Online_when_reconnected()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var clock = TestTime.CreateProvider();
+        var context = new FakeConnectorContext { Time = clock };
+        var connector = new TestConnector { Root = "panel-1" };
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), TimeProvider.System, ct);
+
+        // The first connect leaves server health to the connector.
+        Reports().ShouldBeEmpty();
+
+        connector.EndSession();
+        await Eventually.UntilAsync(() => Reports().Count == 1, TimeSpan.FromSeconds(5), ct: ct);
+
+        // Past the reconnect back-off (1 s ±20%), stepping the clock: the delay timer may not exist yet.
+        for (var i = 0; i < 400 && Reports().Count < 2; i++)
+        {
+            clock.Advance(TimeSpan.FromMilliseconds(100));
+            await Task.Delay(TimeSpan.FromMilliseconds(5), TimeProvider.System, ct);
+        }
+
+        await connector.StopAsync(ct);
+
+        // The overridable root id is used for both reports: Unknown on the loss, Online once reconnected (INT §9).
+        var reports = Reports();
+        reports.ShouldAllBe(r => r.ServerId == "panel-1");
+        reports[0].Connectivity.ShouldBe(Connectivity.Unknown);
+        reports[0].Reason.ShouldBe("connectionLost");
+        reports[1].Connectivity.ShouldBe(Connectivity.Online);
+
+        List<(string ServerId, Connectivity Connectivity, string? Reason)> Reports()
+        {
+            lock (context.FakeSink.ServerHealthReports)
+            {
+                return [.. context.FakeSink.ServerHealthReports];
+            }
+        }
+    }
+
+    [Fact]
+    public async Task INT_U_042_ConnectorBase_refreshes_devices_added_to_the_map_while_connected()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var context = new FakeConnectorContext();
+        var connector = new TestConnector { FailuresBeforeSuccess = 0 };
+        var door = new DeviceHandle(new DeviceKey("root", "door-1"), "ac.door", "1.0.0", new Dictionary<string, WpValue>(), []);
+
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await connector.ConnectedTcs.Task.WaitAsync(TimeSpan.FromSeconds(5), ct);
+        context.FakeDevices.Add(door);
+        context.FakeDevices.Add(); // nothing added (an update or removal): no refresh
+
+        await Eventually.UntilAsync(() => connector.RefreshScopes.Count == 2, TimeSpan.FromSeconds(5), ct: ct);
+        var scopes = connector.RefreshScopes.ToArray();
+        scopes[0].ShouldBe(RefreshScope.All);
+        scopes[1].Devices.ShouldBe([door]);
+        scopes[1].IncludeServers.ShouldBeFalse();
+
+        await connector.StopAsync(ct);
+        context.FakeDevices.HasSubscribers.ShouldBeFalse();
     }
 
     [Fact]

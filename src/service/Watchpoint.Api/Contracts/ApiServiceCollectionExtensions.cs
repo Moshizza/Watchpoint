@@ -11,6 +11,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Api.Internal.Auth;
+using Watchpoint.Api.Internal.Discovery;
 using Watchpoint.Api.Internal.Idempotency;
 using Watchpoint.Api.Internal.Jobs;
 using Watchpoint.Api.Internal.OpenApi;
@@ -54,6 +55,7 @@ public static class ApiServiceCollectionExtensions
         services.TryAddSingleton<IPermissionEvaluator, FallbackPermissionEvaluator>();
         services.TryAddSingleton<IIdempotencyStore, InMemoryIdempotencyStore>();
         services.AddHostedService<IdempotencyPurgeService>();
+        services.AddSiteDiscovery(configuration);
         services.TryAddSingleton<IJobRegistry, JobRegistry>();
         services.TryAddSingleton<ApiMetrics>();
         services.AddMetrics();

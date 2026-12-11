@@ -133,6 +133,23 @@ describe('device page', () => {
     expect(within(section).getByText('87')).not.toBeNull();
   });
 
+  it('UIO-U-096 measurement value shows the unit of the device attribute unit', async () => {
+    const withUnit = { ...detail, attributes: { ...detail.attributes, unit: { k: 'str', v: 'Cel' } } };
+    const h = await openDevice({ 'GET /api/v1/devices/{id}': () => withUnit });
+    live(
+      h,
+      liveState('d1', 'normal', {
+        properties: { 'measurement.value': prop({ k: 'dec', v: '35.2' }), 'door.battery': prop({ k: 'int', v: 87 }) },
+      }),
+    );
+    const value = await screen.findByTestId('property-measurement.value');
+    await waitFor(() => {
+      expect(value.textContent).toContain('35.2\u00a0°C');
+    });
+    // The unit attribute applies to measurement.value only.
+    expect(screen.getByTestId('property-door.battery').textContent).not.toContain('°C');
+  });
+
   it('UIO-U-024 stale and uncertain quality rendering', async () => {
     const h = await openDevice();
     live(

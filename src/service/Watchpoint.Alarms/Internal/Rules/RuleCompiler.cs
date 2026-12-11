@@ -122,11 +122,36 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
             problems.Add(Problem(AlarmErrors.RuleProcedureUnknown, "/procedure", ("procedure", procedure.Value)));
         }
 
+        if ((rule.Display.TitleKey is { } titleKey && !TitleKeyPattern().IsMatch(titleKey)) || rule.Display.TitleArgs is { Count: > 10 }
+            || rule.Display.TitleArgs?.Any(a => a is null || !TitleArgPattern().IsMatch(a) || a == "name") == true)
+        {
+            problems.Add(Problem(AlarmErrors.RuleTitleInvalid, "/display"));
+        }
+
         for (var i = 1; i < rule.Escalation.Count; i++)
         {
             if (rule.Escalation[i].After < rule.Escalation[i - 1].After)
             {
                 problems.Add(Problem(AlarmErrors.RuleEscalationOrder, $"/escalation/{i}/after"));
+            }
+        }
+
+        for (var i = 0; i < rule.Escalation.Count; i++)
+        {
+            var step = rule.Escalation[i];
+            if (step.After < TimeSpan.Zero)
+            {
+                problems.Add(Problem(AlarmErrors.RuleEscalationInvalid, $"/escalation/{i}/after"));
+            }
+
+            if (step.RaisePriorityTo is { } to && to is < 1 or > 1000)
+            {
+                problems.Add(Problem(AlarmErrors.RuleEscalationInvalid, $"/escalation/{i}/raisePriorityTo"));
+            }
+
+            if (step.When == EscalationWhen.RepeatedCount && step.RepeatCountThreshold is not (>= 2 and <= 1000))
+            {
+                problems.Add(Problem(AlarmErrors.RuleEscalationInvalid, $"/escalation/{i}/repeatCountThreshold"));
             }
         }
 
@@ -281,6 +306,46 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         }
     }
 
+    /// <summary>
+    /// Checks an override (spec ALM §4.1): it applies to devices, locations or tags only, and at least one of them; priority, delays and
+    /// procedure follow the rule checks.
+    /// </summary>
+    /// <param name="value">The override.</param>
+    /// <returns>The problems; empty when valid.</returns>
+    public IReadOnlyList<RuleProblem> CheckOverride(RuleOverride value)
+    {
+        ArgumentNullException.ThrowIfNull(value);
+        var problems = new List<RuleProblem>();
+        var scope = value.AppliesTo;
+        if (scope is null || scope.Types is { Count: > 0 } || scope.Categories is { Count: > 0 } || scope.Servers is { Count: > 0 } || scope.System
+            || (scope.Devices is not { Count: > 0 } && scope.LocationsSubtree is not { Count: > 0 } && scope.TagsAll is not { Count: > 0 } && scope.TagsAny is not { Count: > 0 }))
+        {
+            problems.Add(Problem(AlarmErrors.OverrideScopeInvalid, "/appliesTo"));
+        }
+
+        if (value.Priority is { } priority && priority is < 1 or > 1000)
+        {
+            problems.Add(Problem(AlarmErrors.RulePriorityRange, "/priority", ("min", 1), ("max", 1000)));
+        }
+
+        if (value.StartDelay is { } start)
+        {
+            CheckDelay(start, "/startDelay", problems);
+        }
+
+        if (value.EndDelay is { } end)
+        {
+            CheckDelay(end, "/endDelay", problems);
+        }
+
+        if (value.Procedure is { } procedure && !environment.ProcedureExists(procedure))
+        {
+            problems.Add(Problem(AlarmErrors.RuleProcedureUnknown, "/procedure", ("procedure", procedure.Value)));
+        }
+
+        return problems;
+    }
+
     private static void CheckDelay(TimeSpan delay, string path, List<RuleProblem> problems)
     {
         if (delay < TimeSpan.Zero || delay > _maxDelay)
@@ -291,6 +356,12 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
 
     private static RuleProblem Problem(string code, string path, params (string Key, object? Value)[] args) =>
         new(code, path, args.ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal));
+
+    [GeneratedRegex(Watchpoint.Kernel.Text.Message.KeyPattern)]
+    private static partial Regex TitleKeyPattern();
+
+    [GeneratedRegex("^[a-z][a-zA-Z0-9]{0,31}$")]
+    private static partial Regex TitleArgPattern();
 
     [GeneratedRegex("^[a-z][a-zA-Z0-9.-]{1,99}$")]
     private static partial Regex KeyPattern();

@@ -1,0 +1,6 @@
+reports/
+.work/
+test-results/
+stage/bin/
+stage/obj/
+stage/packages.lock.json

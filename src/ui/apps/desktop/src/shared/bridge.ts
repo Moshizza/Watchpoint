@@ -1,6 +1,7 @@
 /**
  * The preload bridge contract, `window.watchpointDesktop` (spec DSK §7). Shared by the preload script,
- * the main-process handlers and the desktop UI bundle; part 1 methods only.
+ * the main-process handlers and the desktop UI bundle (part 1, and part 2's windows, notifications and
+ * sound leadership, spec DSK §9).
  */
 export interface DesktopInfo {
   shellVersion: string;
@@ -22,6 +23,26 @@ export interface WatchpointDesktopBridge {
   failover(): Promise<void>;
   /** Opens an http(s) URL in the system browser after the user confirmed. */
   openExternal(url: string): Promise<void>;
+  windows: {
+    /** Opens a shell window on the same node and profile, showing `route` (spec DSK §9). */
+    open(route: string, options?: { kind?: 'panel' | 'workspace'; monitor?: number }): Promise<void>;
+    /** Signed in (main window): brings back the user's saved window layout. */
+    restore(userKey: string): Promise<void>;
+    /** Restores, shows and focuses this window (taskbar flash / dock bounce when the OS refuses focus). */
+    bringToFront(): Promise<void>;
+    /** This window's kind: `main`, or the kind it was opened with. */
+    kind(): 'main' | 'panel' | 'workspace';
+  };
+  /** An OS notification; clicking it brings the main window to front and navigates it to `route`. */
+  notify(title: string, body: string, route?: string): Promise<void>;
+  sound: {
+    /** Whether this window plays the alarm sounds (the most recently focused visible window leads). */
+    isLeader(): Promise<boolean>;
+    /** Leadership changes; returns the unsubscribe function. */
+    onLeaderChange(listener: (leader: boolean) => void): () => void;
+  };
+  /** Navigation requests from the shell (a notification was clicked); returns the unsubscribe function. */
+  onNavigate(listener: (route: string) => void): () => void;
 }
 
 /** IPC channel names (main ↔ preload). */
@@ -31,6 +52,11 @@ export const channels = {
   tokensSave: 'wp:tokens.save',
   failover: 'wp:failover',
   openExternal: 'wp:openExternal',
+  windowsOpen: 'wp:windows.open',
+  windowsRestore: 'wp:windows.restore',
+  windowsFront: 'wp:windows.front',
+  notify: 'wp:notify',
+  soundLeader: 'wp:sound.leader',
   // Local pages only (app://local).
   profilesList: 'wp:profiles.list',
   profilesProbe: 'wp:profiles.probe',
@@ -42,6 +68,15 @@ export const channels = {
   offlineRetry: 'wp:offline.retry',
   offlineState: 'wp:offline.state',
   about: 'wp:about',
+  profilesDiscover: 'wp:profiles.discover',
+} as const;
+
+/** Events the main process sends to the node UI (main → preload; never invoked by the page). */
+export const events = {
+  /** `(leader: boolean)`: whether this window plays the alarm sounds. */
+  soundLeader: 'wp:event.soundLeader',
+  /** `(route: string)`: navigate the operation UI (notification clicked). */
+  navigate: 'wp:event.navigate',
 } as const;
 
 export type Channel = (typeof channels)[keyof typeof channels];

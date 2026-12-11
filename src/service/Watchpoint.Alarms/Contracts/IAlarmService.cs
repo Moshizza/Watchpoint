@@ -100,6 +100,7 @@ public interface IAlarmService
 /// <param name="Unassigned">Only alarms without an owner.</param>
 /// <param name="ForUser">The user <paramref name="Mine"/> is about.</param>
 /// <param name="Rules">The rules.</param>
+/// <param name="Workstation">The session's workstation, for the audience check (ALM §13).</param>
 public sealed record AlarmFilter(
     int? MinPriority = null,
     int? MaxPriority = null,
@@ -109,7 +110,8 @@ public sealed record AlarmFilter(
     bool? Mine = null,
     bool? Unassigned = null,
     UserId? ForUser = null,
-    IReadOnlyList<AlarmRuleId>? Rules = null)
+    IReadOnlyList<AlarmRuleId>? Rules = null,
+    WorkstationId? Workstation = null)
 {
     /// <summary>Gets the filter that matches every open alarm.</summary>
     public static AlarmFilter All { get; } = new();

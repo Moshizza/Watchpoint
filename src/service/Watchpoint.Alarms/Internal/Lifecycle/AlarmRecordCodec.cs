@@ -55,12 +55,25 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
             new HistoryActor(t.Actor.User?.Value, t.Actor.Session?.Value, (short)t.Actor.ClientKind), detail);
     }
 
-    private static Guid DeterministicId(AlarmId alarm, string kind, DateTimeOffset at, int key)
+    /// <summary>
+    /// A deterministic UUIDv7: the unix milliseconds of the transition, then its sequence in the batch (12 bits), then a hash. The alarm timeline
+    /// orders by (time, record id) (HIS §5), so transitions of one batch at the same instant (resolved then closed…) keep their order.
+    /// </summary>
+    internal static Guid DeterministicId(AlarmId alarm, string kind, DateTimeOffset at, int key)
     {
         var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes($"{alarm.Value:N}|{kind}|{at.UtcTicks}|{key}"));
-        var bytes = hash.AsSpan(0, 16).ToArray();
-        bytes[6] = (byte)((bytes[6] & 0x0F) | 0x70);
+        var bytes = new byte[16];
+        var ms = at.ToUnixTimeMilliseconds();
+        for (var i = 0; i < 6; i++)
+        {
+            bytes[i] = (byte)(ms >> (8 * (5 - i)));
+        }
+
+        var sequence = Math.Clamp(key, 0, 0xFFF);
+        bytes[6] = (byte)(0x70 | (sequence >> 8));
+        bytes[7] = (byte)sequence;
+        hash.AsSpan(0, 8).CopyTo(bytes.AsSpan(8));
         bytes[8] = (byte)((bytes[8] & 0x3F) | 0x80);
-        return new Guid(bytes);
+        return new Guid(bytes, bigEndian: true);
     }
 }

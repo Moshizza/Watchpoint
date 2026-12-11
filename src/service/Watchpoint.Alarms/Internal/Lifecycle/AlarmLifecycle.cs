@@ -15,17 +15,40 @@ internal sealed record AlarmTransition(string Kind, Alarm Alarm, AlarmActor Acto
 
 /// <summary>What a raise needs to know of its rule (the part of <see cref="AlarmRule"/> that ends up in the alarm).</summary>
 /// <param name="Rule">The rule.</param>
-internal sealed record RaiseSpec(AlarmRule Rule)
+/// <param name="Procedure">The procedure in force for the source (override or rule).</param>
+/// <param name="ProcedureVersion">Its current version, stored on the alarm.</param>
+/// <param name="TitleArgs">The title arguments taken from the triggering event.</param>
+internal sealed record RaiseSpec(AlarmRule Rule, ProcedureId? Procedure = null, long? ProcedureVersion = null, IReadOnlyDictionary<string, string>? TitleArgs = null)
 {
-    /// <summary>The title of the alarms: the rule name.</summary>
-    public Message Title => Message.Of("alarms.title", ("name", Rule.Name.ToString()));
+    /// <summary>The prefix of the title arguments in the detail of <c>alarm.raised</c> (replay rebuilds the title from them).</summary>
+    public const string TitleArgPrefix = "titleArg.";
+
+    /// <summary>The title of the alarms: the rule's title key with the rule name and the event arguments, or <c>alarms.title</c> with the rule name.</summary>
+    public Message Title
+    {
+        get
+        {
+            if (Rule.Display.TitleKey is not { } key)
+            {
+                return Message.Of("alarms.title", ("name", Rule.Name.Default));
+            }
+
+            var args = new Dictionary<string, object?>(StringComparer.Ordinal) { ["name"] = Rule.Name.Default };
+            foreach (var name in Rule.Display.TitleArgs ?? [])
+            {
+                args[name] = TitleArgs?.GetValueOrDefault(name);
+            }
+
+            return new Message(key, args);
+        }
+    }
 }
 
 /// <summary>
 /// The alarms of one partition and their transitions (spec ALM §7.2). Not thread-safe: a partition is processed by one worker at a
 /// time, and operator actions are posted to it (<c>IPartitionDispatcher</c>).
 /// </summary>
-internal sealed class AlarmLifecycle(int partition)
+internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog? procedures = null)
 {
     /// <summary>The longest comment.</summary>
     public const int MaxCommentLength = 2000;
@@ -75,7 +98,8 @@ internal sealed class AlarmLifecycle(int partition)
     /// <summary>Sets an alarm to the state a replayed record says it had (idempotent): used at recovery.</summary>
     /// <param name="body">The record body.</param>
     /// <param name="rule">The rule of the alarm, when it still exists (policy and title of an alarm not in the snapshot).</param>
-    public void Replay(History.Contracts.AlarmTransitionBody body, AlarmRule? rule)
+    /// <param name="kind">The record kind (escalations restore the steps that fired).</param>
+    public void Replay(History.Contracts.AlarmTransitionBody body, AlarmRule? rule, string? kind = null)
     {
         ArgumentNullException.ThrowIfNull(body);
         var id = AlarmId.From(body.Id);
@@ -92,7 +116,7 @@ internal sealed class AlarmLifecycle(int partition)
             State = state,
             Priority = body.Priority,
             InitialPriority = body.InitialPriority,
-            Title = rule is null ? Message.Of("alarms.title", ("name", body.RuleKey)) : new RaiseSpec(rule).Title,
+            Title = rule is null ? Message.Of("alarms.title", ("name", body.RuleKey)) : new RaiseSpec(rule, TitleArgs: ReplayedTitleArgs(body)).Title,
             RaisedAt = body.RaisedAt,
             LastOccurrenceAt = body.LastOccurrenceAt,
             Policy = rule?.Lifecycle ?? new LifecyclePolicy(),
@@ -115,6 +139,16 @@ internal sealed class AlarmLifecycle(int partition)
         if (body.Owner is { ValueKind: System.Text.Json.JsonValueKind.Object } owner)
         {
             alarm = alarm with { Owner = System.Text.Json.JsonSerializer.Deserialize(owner, AlarmJson.Info<AlarmOwner>()) };
+        }
+
+        if (kind == "alarm.escalated" && body.Detail is { ValueKind: System.Text.Json.JsonValueKind.Object } detail
+            && detail.TryGetProperty("step", out var stepElement) && stepElement.TryGetInt32(out var step) && !alarm.EscalatedSteps.Contains(step))
+        {
+            alarm = alarm with
+            {
+                EscalatedSteps = [.. alarm.EscalatedSteps, step],
+                LouderSound = alarm.LouderSound || (detail.TryGetProperty("louderSound", out var louder) && louder.ValueKind == System.Text.Json.JsonValueKind.True),
+            };
         }
 
         _alarms[id] = alarm;
@@ -167,12 +201,16 @@ internal sealed class AlarmLifecycle(int partition)
             Title = spec.Title,
             RaisedAt = at,
             LastOccurrenceAt = at,
-            Procedure = rule.Procedure,
+            Procedure = spec.Procedure ?? rule.Procedure,
+            ProcedureVersion = spec.ProcedureVersion,
             TriggerRecordId = triggerRecord,
             Audience = rule.Audience,
             Policy = rule.Lifecycle,
         };
-        return [Store(new AlarmTransition("alarm.raised", alarm, AlarmActor.System, at))];
+        var detail = spec.TitleArgs is { Count: > 0 } titleArgs
+            ? titleArgs.ToDictionary(a => RaiseSpec.TitleArgPrefix + a.Key, a => (object?)a.Value, StringComparer.Ordinal)
+            : null;
+        return [Store(new AlarmTransition("alarm.raised", alarm, AlarmActor.System, at, detail))];
     }
 
     /// <summary>Applies a resolve request: the condition of the open alarms of (rule, source) ended.</summary>
@@ -275,6 +313,11 @@ internal sealed class AlarmLifecycle(int partition)
         if (alarm.Policy.ReportRequired && string.IsNullOrWhiteSpace(report) && !mayCloseWithoutReport)
         {
             return Error.Unprocessable(AlarmErrors.CloseReportRequired);
+        }
+
+        if (MissingSteps(alarm) is { Count: > 0 } missing)
+        {
+            return Error.Unprocessable(AlarmErrors.ProcedureIncomplete, ("steps", string.Join(",", missing)));
         }
 
         return Single(Close(alarm, actor, report, at));
@@ -408,7 +451,10 @@ internal sealed class AlarmLifecycle(int partition)
         {
             restored = restored with { State = AlarmState.Resolved, ResolvedAt = at };
             result.Add(Store(new AlarmTransition("alarm.unshelved", restored, actor, at)));
-            result.Add(Close(restored, AlarmActor.System, null, at));
+            if (MissingSteps(restored).Count == 0)
+            {
+                result.Add(Close(restored, AlarmActor.System, null, at));
+            }
         }
         else
         {
@@ -418,6 +464,73 @@ internal sealed class AlarmLifecycle(int partition)
 
         return result;
     }
+
+    /// <summary>
+    /// Fires the due escalation steps of the open alarms (spec ALM §11): a step is due <c>After</c> its alarm was raised and fires once,
+    /// when its <c>When</c> holds (a step whose condition does not hold yet stays pending, e.g. <c>RepeatedCount</c>). Firing raises the
+    /// priority (<c>alarm.priorityChanged</c>) when asked, records <c>alarm.escalated</c> with the new level, and sets the louder-sound flag.
+    /// Shelved alarms do not escalate; closing an alarm cancels its remaining steps. The steps come from the current version of the rule.
+    /// </summary>
+    /// <param name="now">The time.</param>
+    /// <param name="rules">The current rules.</param>
+    /// <param name="fired">Receives each fired step (alarm after the step, step), for the notification hook.</param>
+    /// <returns>The transitions.</returns>
+    public IReadOnlyList<AlarmTransition> Escalate(DateTimeOffset now, Func<AlarmRuleId, AlarmRule?> rules, List<(Alarm Alarm, EscalationStep Step)>? fired = null)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        var result = new List<AlarmTransition>();
+        foreach (var alarm in _alarms.Values.Where(a => a.IsOpen && a.State != AlarmState.Shelved).OrderBy(a => a.RaisedAt).ThenBy(a => a.Id.Value).ToList())
+        {
+            if (rules(alarm.RuleId) is not { Escalation.Count: > 0 } rule)
+            {
+                continue;
+            }
+
+            var current = alarm;
+            for (var i = 0; i < rule.Escalation.Count; i++)
+            {
+                var step = rule.Escalation[i];
+                if (current.EscalatedSteps.Contains(i) || current.RaisedAt + step.After > now || !Applies(step, current))
+                {
+                    continue;
+                }
+
+                if (step.RaisePriorityTo is { } to && to < current.Priority)
+                {
+                    var from = current.Priority;
+                    current = current with { Priority = to };
+                    result.Add(Store(new AlarmTransition("alarm.priorityChanged", current, AlarmActor.System, now,
+                        new Dictionary<string, object?> { ["from"] = from, ["to"] = to, ["step"] = i })));
+                }
+
+                current = current with
+                {
+                    EscalationLevel = current.EscalationLevel + 1,
+                    EscalatedSteps = [.. current.EscalatedSteps, i],
+                    LouderSound = current.LouderSound || step.LouderSound,
+                };
+                result.Add(Store(new AlarmTransition("alarm.escalated", current, AlarmActor.System, now, new Dictionary<string, object?>
+                {
+                    ["level"] = current.EscalationLevel,
+                    ["step"] = i,
+                    ["groups"] = step.NotifyGroups.Select(g => g.Value.ToString()).ToList(),
+                    ["louderSound"] = step.LouderSound,
+                })));
+                fired?.Add((current, step));
+            }
+        }
+
+        return result;
+    }
+
+    private static bool Applies(EscalationStep step, Alarm alarm) => step.When switch
+    {
+        EscalationWhen.NotAcknowledged => alarm.State is AlarmState.Active or AlarmState.ActiveResolved,
+        EscalationWhen.NotResolved => alarm.ConditionActive,
+        EscalationWhen.NotClosed => alarm.IsOpen,
+        EscalationWhen.RepeatedCount => step.RepeatCountThreshold is { } threshold && alarm.Count >= threshold,
+        _ => false,
+    };
 
     /// <summary>Forgets closed alarms older than the cache time.</summary>
     /// <param name="olderThan">Closed before this time.</param>
@@ -452,12 +565,42 @@ internal sealed class AlarmLifecycle(int partition)
             return NotFound(id);
         }
 
+        ArgumentNullException.ThrowIfNull(answer);
+        var step = ProcedureOf(alarm)?.Steps.FirstOrDefault(s => s.Id == stepId);
+        if (step is null)
+        {
+            return Error.NotFound(AlarmErrors.ProcedureStepUnknown, ("step", stepId));
+        }
+
+        if (Procedures.ProcedureRules.AnswerProblem(step, answer.Value) is { } expected)
+        {
+            return Error.Validation(AlarmErrors.ProcedureAnswerInvalid,
+                [new FieldError("/value", ErrorCode.FromTrusted(AlarmErrors.ProcedureAnswerInvalid), new Dictionary<string, object?> { ["expected"] = expected })]);
+        }
+
         var answers = new Dictionary<string, ProcedureAnswer>(alarm.ProcedureAnswers) { [stepId] = answer };
         return Single(Store(new AlarmTransition("alarm.procedureAnswered", alarm with { ProcedureAnswers = answers }, actor, at,
             new Dictionary<string, object?> { ["step"] = stepId, ["answer"] = answer.Value, ["falseAlarm"] = answer.FalseAlarm })));
     }
 
     private static Result<IReadOnlyList<AlarmTransition>> Single(AlarmTransition t) => new[] { t };
+
+    /// <summary>The procedure version the alarm was raised with (the current one when the version is unknown).</summary>
+    /// <param name="alarm">The alarm.</param>
+    /// <returns>The procedure, or <see langword="null"/>.</returns>
+    public Procedure? ProcedureOf(Alarm alarm)
+    {
+        ArgumentNullException.ThrowIfNull(alarm);
+        if (procedures is null || alarm.Procedure is not { } id)
+        {
+            return null;
+        }
+
+        return (alarm.ProcedureVersion is { } version ? procedures.Version(id, version) : null) ?? procedures.Current(id);
+    }
+
+    private IReadOnlyList<string> MissingSteps(Alarm alarm) =>
+        ProcedureOf(alarm) is { } procedure ? Procedures.ProcedureRules.Missing(procedure, alarm.ProcedureAnswers) : [];
 
     private static Error NotFound(AlarmId id) => Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString()));
 
@@ -472,10 +615,78 @@ internal sealed class AlarmLifecycle(int partition)
             return;
         }
 
-        if (!alarm.Policy.AcknowledgeRequired || (alarm.Policy.AutoCloseWhenResolvedAndAcknowledged && !alarm.Policy.ReportRequired))
+        // A procedure with mandatory steps still to answer keeps the alarm open for the operator (ALM §12).
+        if ((!alarm.Policy.AcknowledgeRequired || (alarm.Policy.AutoCloseWhenResolvedAndAcknowledged && !alarm.Policy.ReportRequired)) && MissingSteps(alarm).Count == 0)
         {
             result.Add(Close(alarm, AlarmActor.System, null, at));
         }
+    }
+
+    /// <summary>
+    /// Ends the open alarms whose rule or device is gone (spec ALM §10, ALM-U-100…103): a deleted rule or device closes its alarms by the
+    /// system with a reason (resolving them first when their condition is still active); a disabled state or health rule resolves its alarms.
+    /// </summary>
+    /// <param name="now">The time.</param>
+    /// <param name="rules">The rules in force.</param>
+    /// <param name="ruleDeleted">Whether a rule was deleted.</param>
+    /// <param name="deviceDeleted">Whether a device was deleted.</param>
+    /// <returns>The transitions.</returns>
+    public IReadOnlyList<AlarmTransition> Reconcile(DateTimeOffset now, Func<AlarmRuleId, AlarmRule?> rules, Func<AlarmRuleId, bool> ruleDeleted,
+        Func<DeviceId, bool> deviceDeleted)
+    {
+        ArgumentNullException.ThrowIfNull(rules);
+        ArgumentNullException.ThrowIfNull(ruleDeleted);
+        ArgumentNullException.ThrowIfNull(deviceDeleted);
+        var result = new List<AlarmTransition>();
+        foreach (var alarm in _alarms.Values.Where(a => a.IsOpen).OrderBy(a => a.RaisedAt).ThenBy(a => a.Id.Value).ToList())
+        {
+            if (ruleDeleted(alarm.RuleId))
+            {
+                EndBySystem(result, alarm, "ruleDeleted", now);
+            }
+            else if (alarm.Source.Device is { } device && deviceDeleted(device))
+            {
+                EndBySystem(result, alarm, "deviceDeleted", now);
+            }
+            else if (alarm.ConditionActive && rules(alarm.RuleId) is { Enabled: false, Trigger: RuleTrigger.OnState or RuleTrigger.OnHealth } rule)
+            {
+                result.AddRange(Resolve(rule.Id, alarm.Source, now));
+            }
+        }
+
+        return result;
+    }
+
+    private static Dictionary<string, string>? ReplayedTitleArgs(History.Contracts.AlarmTransitionBody body)
+    {
+        if (body.Detail is not { ValueKind: System.Text.Json.JsonValueKind.Object } detail)
+        {
+            return null;
+        }
+
+        var args = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var property in detail.EnumerateObject())
+        {
+            if (property.Name.StartsWith(RaiseSpec.TitleArgPrefix, StringComparison.Ordinal) && property.Value.ValueKind == System.Text.Json.JsonValueKind.String)
+            {
+                args[property.Name[RaiseSpec.TitleArgPrefix.Length..]] = property.Value.GetString()!;
+            }
+        }
+
+        return args.Count == 0 ? null : args;
+    }
+
+    private void EndBySystem(List<AlarmTransition> result, Alarm alarm, string reason, DateTimeOffset at)
+    {
+        var detail = new Dictionary<string, object?> { ["reason"] = reason };
+        if (alarm.ConditionActive && alarm.State is AlarmState.Active or AlarmState.Acknowledged)
+        {
+            alarm = alarm with { ConditionActive = false, ResolvedAt = at, State = AlarmState.Resolved };
+            result.Add(Store(new AlarmTransition("alarm.resolved", alarm, AlarmActor.System, at, detail)));
+        }
+
+        var closed = alarm with { State = AlarmState.Closed, ConditionActive = false, ClosedAt = at, ClosedBy = null, ShelvedUntil = null };
+        result.Add(Store(new AlarmTransition("alarm.closed", closed, AlarmActor.System, at, detail)));
     }
 
     private AlarmTransition Close(Alarm alarm, AlarmActor actor, string? report, DateTimeOffset at)
