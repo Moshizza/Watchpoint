@@ -824,6 +824,7 @@
         "dependencies": {
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Commands": "[1.0.0, )",
+          "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Events": "[1.0.0, )",
           "Watchpoint.Expressions": "[1.0.0, )",
           "Watchpoint.History": "[1.0.0, )",
