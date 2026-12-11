@@ -27,6 +27,8 @@
     "primaryProperty": "health.connectivity"
   },
   "defaultAlarmRules": [
-    "std.health.offline"
+    "std.ac.access.denied.repeated",
+    "std.health.offline",
+    "std.health.fault"
   ]
 }

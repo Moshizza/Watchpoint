@@ -20,7 +20,8 @@ internal sealed record AlarmRuleValidation(bool Valid, IReadOnlyList<AlarmRulePr
 /// <param name="compiler">The rule compiler.</param>
 /// <param name="rules">The rules in force.</param>
 /// <param name="overrideResolver">The override resolver of the engine.</param>
-internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compiler, RuleSet rules, OverrideResolver overrideResolver)
+/// <param name="templates">The template states: deleting the rule of a template dismisses the template (ALM §4.4); <see langword="null"/> keeps none.</param>
+internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compiler, RuleSet rules, OverrideResolver overrideResolver, TemplateStates? templates = null)
     : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -124,7 +125,10 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         }
     }
 
-    /// <summary>Deletes a rule, its overrides, and its place in the engine. Open alarms of the rule stay until closed.</summary>
+    /// <summary>
+    /// Deletes a rule, its overrides, and its place in the engine. Open alarms of the rule stay until closed. The template of a rule created from one
+    /// is dismissed: it is never installed again.
+    /// </summary>
     /// <param name="id">The rule.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The outcome.</returns>
@@ -133,12 +137,17 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!_all.Remove(id))
+            if (!_all.Remove(id, out var removed))
             {
                 return Error.NotFound(AlarmErrors.RuleNotFound, ("id", id.ToString()));
             }
 
             await store.DeleteRuleAsync(id, ct).ConfigureAwait(false);
+            if (removed.TemplateKey is { } template && templates is not null)
+            {
+                await templates.DismissAsync(template, ct).ConfigureAwait(false);
+            }
+
             _overrides.RemoveAll(o => o.Rule == id);
             Rebuild();
             return Result.Success();

@@ -21,6 +21,7 @@ namespace Watchpoint.Alarms.Internal.Lifecycle;
 [JsonSerializable(typeof(Watchpoint.Alarms.Internal.Engine.EvaluationSnapshot))]
 [JsonSerializable(typeof(AlarmFilter))]
 [JsonSerializable(typeof(Dictionary<string, object?>))]
+[JsonSerializable(typeof(Dictionary<string, Watchpoint.Alarms.Internal.Rules.TemplateState>))]
 [JsonSerializable(typeof(List<string>))]
 [JsonSerializable(typeof(string))]
 [JsonSerializable(typeof(bool))]
@@ -29,7 +30,18 @@ internal sealed partial class AlarmJsonContext : JsonSerializerContext;
 /// <summary>JSON of the alarm records.</summary>
 internal static class AlarmJson
 {
-    public static JsonSerializerOptions Options { get; } = WatchpointJson.Create(JsonProfile.Log, AlarmJsonContext.Default);
+    /// <summary>
+    /// Gets the options. Type discriminators may come after other members: rule documents are stored as PostgreSQL <c>jsonb</c>,
+    /// which orders the members of an object by key length, not as written.
+    /// </summary>
+    public static JsonSerializerOptions Options { get; } = Create();
+
+    private static JsonSerializerOptions Create()
+    {
+        var options = new JsonSerializerOptions(WatchpointJson.Create(JsonProfile.Log, AlarmJsonContext.Default)) { AllowOutOfOrderMetadataProperties = true };
+        options.MakeReadOnly();
+        return options;
+    }
 
     public static JsonTypeInfo<T> Info<T>() => (JsonTypeInfo<T>)Options.GetTypeInfo(typeof(T));
 }

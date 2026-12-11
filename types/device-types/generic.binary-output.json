@@ -24,6 +24,11 @@
       "optional": true
     }
   ],
+  "defaultAlarmRules": [
+    "std.command.unverified",
+    "std.health.offline",
+    "std.health.fault"
+  ],
   "licenceClass": "light",
   "display": {
     "icon": "power",

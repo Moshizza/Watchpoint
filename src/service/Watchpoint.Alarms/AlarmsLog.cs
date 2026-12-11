@@ -23,6 +23,24 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2641, Level = LogLevel.Warning, Message = "Template {TemplateKey} could not be installed: {Code}")]
     public static partial void TemplateInvalid(ILogger logger, string templateKey, string code);
 
+    [LoggerMessage(EventId = 2643, Level = LogLevel.Warning, Message = "The default rules could not be installed; the next change of devices or types tries again")]
+    public static partial void TemplateInstallFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2630, Level = LogLevel.Warning, Message = "Alarm action {Kind} for {AlarmId} failed: {Error}")]
+    public static partial void ActionFailed(ILogger logger, string kind, Guid alarmId, string error);
+
+    [LoggerMessage(EventId = 2631, Level = LogLevel.Warning, Message = "Alarm action {Kind} for {AlarmId} ignored: its module is not available")]
+    public static partial void ActionUnavailable(ILogger logger, string kind, Guid alarmId);
+
+    [LoggerMessage(EventId = 2632, Level = LogLevel.Error, Message = "Alarm action {Kind} for {AlarmId} threw")]
+    public static partial void ActionException(ILogger logger, string kind, Guid alarmId, Exception exception);
+
+    [LoggerMessage(EventId = 2633, Level = LogLevel.Information, Message = "Created the alarm action identity {UserId} (Script user \"Alarm actions\")")]
+    public static partial void ActionIdentityCreated(ILogger logger, Guid userId);
+
+    [LoggerMessage(EventId = 2634, Level = LogLevel.Warning, Message = "The alarm action identity could not be created; the first command action tries again")]
+    public static partial void ActionIdentityFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 2642, Level = LogLevel.Warning, Message = "The system alarm worker stopped and will retry")]
     public static partial void SystemStreamStopped(ILogger logger, Exception exception);
 }

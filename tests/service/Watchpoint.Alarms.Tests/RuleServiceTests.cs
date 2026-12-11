@@ -105,7 +105,7 @@ public sealed class RuleServiceTests : IDisposable
         var template = Harness.Rule(_forced, key: "std.ac.door.forced");
         var system = Harness.Rule(new RuleTrigger.OnEvent(["sysevent:identity.accountLocked"], null, new EndMode.Immediate()), key: "std.system.accountLocked", scope: new RuleScope(System: true));
         var unrelated = Harness.Rule(_forced, key: "std.other");
-        var installer = new TemplateInstaller(new Demand("std.ac.door.forced", "std.missing"), [new Templates(template, system, unrelated)], _service, Microsoft.Extensions.Logging.Abstractions.NullLogger<TemplateInstaller>.Instance);
+        var installer = new TemplateInstaller(new Demand("std.ac.door.forced", "std.missing"), [new Templates(template, system, unrelated)], _service, new TemplateStates(_store), Microsoft.Extensions.Logging.Abstractions.NullLogger<TemplateInstaller>.Instance);
 
         var first = await installer.InstallAsync(Ct);
         first.ShouldBe(["std.ac.door.forced", "std.system.accountLocked"]);
