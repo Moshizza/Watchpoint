@@ -51,12 +51,18 @@ over to a new session.
    archive it directly if it is reachable (same account, `archive_session`); otherwise tell it
    in its coordination status file to close/archive itself once it reads your reply, then delete
    the file as usual.
-10. **Assigning a new task to an idle session.** Never write a new assignment on your own
-    initiative. Ask Mohcine first, in this chat: name the session, the task you have in mind,
-    and whether its current model needs to change for it (§3). Only once he approves, give the
-    assignment by renaming the session's file to append the new task and writing it in the log
-    (coordination.md §5.5). Prefer an idle standing session over starting a fresh one, once
-    approved.
+10. **Assigning a new task to an idle session (2026-12-11: standing authority, supersedes the
+    original "ask first" wording below).** Mohcine has given the architect full discretion on
+    merges, model switches and task assignment — act on your own judgement, state the model
+    tier you're using and why, and only bring something to his chat when you need a decision
+    only he can make (a real bug, a scope/policy question, a genuine problem) or he's asked for
+    one directly. Prefer an idle standing session over starting a fresh one. Give the assignment
+    by renaming the session's file to append the new task and writing it in the log
+    (coordination.md §5.5) — or, for a session on your own account (no coordination file),
+    message it directly and recap the rules in full (claim/push/PR mechanics), same as any fresh
+    assignment. **Exception:** if Mohcine has told you to pause a specific session (hold
+    "paused" state in §4 until he lifts it), that overrides this rule for that session — it goes
+    idle and gets nothing further, even a routine bug-fix task, until he says otherwise.
     **Bug fixes before new features.** Before proposing a new-feature task, check `tasks.md`
     for any open `(fix)`/`Priority —` task (`python3 tools/next-task.py --list`, or grep the
     table for `(fix)`). If one is available and unassigned, propose that first — Mohcine wants
@@ -87,32 +93,56 @@ over to a new session.
 - At most 3–4 sessions in parallel; avoid two sessions on the same module or on many shared
   specs at once.
 
-## 4. Current state (2026-11-28)
+## 4. Current state (2026-12-11)
 
-- Done (M0–M1 core, plus REST API): everything in the 2026-11-22 state, **plus** T1.19 REST API
-  (framework + REG/STA/MOD/IDN/IRT endpoints, OpenAPI export), T1.12 snapshots/recovery, T1.10b
-  pipeline purge, T1.11b membership re-walk, T2.02 command dispatch/recovery, T1.11c (`StateStore`
-  `ServerUnavailable` cascade + initialisation fix, STA §4/§6.1/§8.2), T1.16c (IRT connect-time
-  `DeviceMap` race: deferred-report fix in `ObservationSink`).
-- Next, ready to start:
-  - T2.03 commands verification and group commands (CMD §9–§10) — claude-maia is on this now.
-  - T3.02 configuration publish (PostgreSQL draft store, `IPublishService`, host wiring) — queued
-    after T2.03 in the same session.
-  - T0.20 CI-flake stabilization is still open (claude-spica, PR #202, behind main, draft): fix
-    `PIP_U_060` (test race) and the Testcontainers host suite, and now also triage three more
-    found while merging T1.11c/T1.16c — `PIP_I_017`, `TST_I_010`, `IRT_U_032` — likely the same
-    class of concurrent-CI-load flake (re-running clears all of them; none have ever implicated
-    the PR under test). High priority: this is actively costing re-run cycles on every PR.
-  - T0.17 (architecture test for error codes, event ids and permissions) is best run when few
-    sessions are active.
-- Open follow-ups:
-  - French and Arabic `cfg.*` error texts (T3.01) are machine-written: Mohcine reviews the
-    French; add a native-speaker review of the Arabic bundle to T1.23.
-  - API-I-014: ~200 module-registered error codes (beyond the API framework's own `common.*`/
-    `api.*`, done in T1.19) still need en/fr/ar translations — queue as a follow-up task.
-- Working pattern that held up well across many parallel sessions: when a task's own PR touches
-  files another in-flight session also owns (e.g. two sessions both edit `CommandSubscriber`), or
-  when one agent finds a bug outside its module, relay through the coordination branch rather than
-  let either session guess at the other's intent — cheap, and caught at least two real bugs before
-  they shipped (T2.02↔T1.12 test-assertion mixup; the STA/IRT cross-module investigation that
-  produced T1.11c and T1.16c).
+- **Agent roster and current task, each a standing session on the `coordination` branch unless
+  noted:**
+  - `claude-ezza1` — T1.25b (M1 contract tests, `Watchpoint.ContractTests` + `tests/ui/contract`),
+    `needs-help` file (coordination has resolved every question so far: REG R8 attribute
+    validation, and the STA devices-topic sequence-domain fix for post-restart live deltas).
+    Deep into §2.11–§2.13 and the contract-UI rows; close to done.
+  - `claude-ezza2` — T2.10c (Alarms integration tests, incl. restart recovery). Flagged with a
+    real bug: a SIGKILL restart causes ALM to double-count forced-alarm occurrences on PIP's
+    partition replay (issue #280) — squarely this task's named scope, not a separate task.
+  - `claude-ezza3` — T3.07 (Identity: LDAP/AD, OIDC, directory→template mapping), draft PR #267.
+    Made one spec-deviation call (managed LDAPv3 client over `System.DirectoryServices.Protocols`
+    for cross-platform TLS verification) — architect-approved, confirm on review.
+  - `claude-ezza4` — T3.02c (Configuration: ALM object types + applier), draft PR #268.
+  - `claude-ezza5` — T0.20e (CI flakes round 5), draft PR #266. Fixed several real bugs found
+    while triaging (`EXP_C_001` regex-timeout retry, an `IHO_I_013` test race, `AUD_I_004`
+    data-loss-on-abort, `AUD_U_008` fake-clock ordering); still triaging a growing cluster —
+    `HST_I_007`, `PIP_I_017`, `CMD_I_001` (recurred, root cause not yet re-confirmed), `IHO_I_006`,
+    `STA-U-031`, plus newly-seen `ALM_I_014`, `IHO_I_008`, `IHO_I_011`, `PIP_I_014`, `CLU_I_004`,
+    `CLU_U_030`, `SNMP_U_013`/`SNMP-U-011` (being looked at now) and the pre-existing M1 E2E flake
+    now tracked as issue #285 (`E-003`/`E-004`, fails on `main` itself). This is costing a rerun
+    on most PRs; treat any new unrelated-looking CI red as probably another member of this
+    cluster before assuming it's real.
+  - `claude-moshi1` — on the architect's own account (message directly via
+    `mcp__claude-code-remote__send_message`, no coordination file; full rules recap on every
+    assignment, same as any fresh one). Just finished T2.16 (M2 E2E scenarios E-010…E-016, PR
+    #269, ready for review) — found and got approved several real bugs along the way (all
+    tracked as issues: #272/T1.18t now fixed and merged; #274–282 various UI/endpoint gaps,
+    several self-filed with non-blocking `E2E_STRICT` checks; #280 routed to ezza2/T2.10c; #282
+    `doorMode.setMode lockedDown` risk-by-argument gap, not yet assigned to anyone).
+    **Paused 2026-12-11 by Mohcine: idle, do not assign anything further until he says
+    otherwise.** Held, not yet filed: an optional T1.18t follow-up (load `UserCache`/
+    `SessionRegistry` in an Identity startup task to fully close the tiny sync-fallback window —
+    low priority, the 503 barrier already covers almost all of it).
+- **Recently merged:** T3.16, T4.02, T2.12 (tasks.md flip, PR #264); T1.18t — the
+  `IUserDirectory.Get` sync-DB-call bug (PR #283: a full in-memory `UserDirectory` cache with a
+  background refresher, not just a `RightsUser`-scoped one — covers every caller with no
+  signature changes; also fixed the same bug class in `SessionRegistry.EnsureLoaded`); T2.16b —
+  M2 contract-matrix rows split from #52/T2.16, depends on T1.25b (PR #271, issue #270, still
+  `todo`/unassigned).
+- **Policy fixed this segment:** cleared-session identity loss (CLAUDE.md step 1 — a chat with no
+  memory of a prior name must ask which agent it is rather than invent a new one; confirmed
+  working — ezza3 explicitly re-confirmed its name on a fresh clear with zero confusion)
+  and the bug-fix-priority rule (§2 item 10).
+- Working pattern that held up well: when one agent's task finds a bug that's squarely another
+  in-flight task's own named scope (the ALM replay bug → ezza2/T2.10c), route it there via
+  coordination rather than filing a redundant new task or letting the finder guess. When it's a
+  real bug but outside every in-flight task's scope and more than a one-file fix, file it as its
+  own task with an issue (T1.18t from #272 is the template: broaden the fix's scope in the issue
+  itself as new information comes in, rather than opening a second issue). When it's small and
+  contained (one file, test infra, or a missing route to an already-implemented service method),
+  approve fixing it inline in whichever task found it rather than spinning up ceremony for it.
