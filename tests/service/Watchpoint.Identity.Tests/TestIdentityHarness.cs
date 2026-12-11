@@ -47,7 +47,8 @@ internal sealed class TestIdentityHarness : IDisposable
         PasswordPolicyOptions? policyOptions = null,
         MfaOptions? mfaOptions = null,
         WebAuthnOptions? webAuthnOptions = null,
-        LockoutOptions? lockoutOptions = null)
+        LockoutOptions? lockoutOptions = null,
+        Microsoft.EntityFrameworkCore.Diagnostics.IInterceptor? interceptor = null)
     {
         Clock = clock ?? TestTime.CreateProvider();
         // One connection per context, to a named shared-cache in-memory database: SessionRegistry.Touch persists on a
@@ -57,9 +58,13 @@ internal sealed class TestIdentityHarness : IDisposable
         _keepAlive = new SqliteConnection(connectionString);
         _keepAlive.Open();
 
-        var options = new DbContextOptionsBuilder<IdentityDbContext>()
-            .UseSqlite(connectionString)
-            .Options;
+        var builder = new DbContextOptionsBuilder<IdentityDbContext>().UseSqlite(connectionString);
+        if (interceptor is not null)
+        {
+            builder.AddInterceptors(interceptor);
+        }
+
+        var options = builder.Options;
 
         var info = new StorageContextInfo("Identity", StorageNaming.TablePrefixes, Clock);
         DbFactory = new SimpleDbContextFactory(() => new IdentityDbContext(options, info));

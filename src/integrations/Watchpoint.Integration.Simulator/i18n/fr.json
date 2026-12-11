@@ -9,7 +9,7 @@
           "connectionLost": "Connexion au simulateur perdue",
           "errors": {
             "lockedDown": "La porte est en mode confinement",
-            "zonesOpen": "{count, plural, one {La zone {zones} est ouverte} other {Les zones {zones} sont ouvertes}}",
+            "zonesOpen": "{count, plural, one {Zone ouverte : {zones}} other {Zones ouvertes : {zones}}}",
             "refused": "Commande refusée par le système simulé",
             "notArming": "La zone n'est pas en cours d'armement",
             "notFound": "Équipement introuvable dans le simulateur",

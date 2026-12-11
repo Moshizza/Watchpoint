@@ -60,6 +60,50 @@ public sealed class ScenarioAndEventLogTests
     }
 
     [Fact]
+    public async Task SIM_U_032_Scenario_without_random_keeps_deterministic_timers_running()
+    {
+        // A scenario that never fires within the test: it only switches random activity off.
+        var scenario = """{ "steps": [{ "at": "PT24H", "device": "door-0001", "event": "doorPosition.forced" }] }""";
+        var site = new SimulatedSite(new SimulatorSettings(Activity: SiteActivity.Stress, Scenario: scenario));
+        var events = new List<SimEventRecord>();
+        site.EventEmitted += events.Add;
+        var now = new DateTimeOffset(2026, 12, 9, 10, 0, 0, TimeSpan.Zero); // a busy hour
+
+        (await site.ExecuteCommandAsync("area-001", "armable.arm", new Dictionary<string, object?> { ["mode"] = "full" }, now, CancellationToken.None))
+            .Success.ShouldBeTrue();
+        (await site.ExecuteCommandAsync("door-0001", "openable.open", new Dictionary<string, object?>(), now, CancellationToken.None))
+            .Success.ShouldBeTrue();
+        site.GetDeviceState("area-001")!.Properties["armable.armState"].ShouldBe("arming");
+        site.GetDeviceState("door-0001")!.Properties["doorPosition.position"].ShouldBe("open");
+
+        for (var second = 1; second <= 31; second++)
+        {
+            site.Tick(TimeSpan.FromSeconds(1), now.AddSeconds(second));
+        }
+
+        // The exit delay (30 s) and the door's close timer (5 s) ran; besides the command's own event, no random activity.
+        site.GetDeviceState("area-001")!.Properties["armable.armState"].ShouldBe("full");
+        site.GetDeviceState("door-0001")!.Properties["doorPosition.position"].ShouldBe("closed");
+        events.Select(e => (e.Device, e.Event)).ShouldBe([("door-0001", "openable.opened"), ("area-001", "armable.armed")]);
+    }
+
+    [Fact]
+    public async Task SIM_U_033_Zones_open_message_arguments_are_names_and_a_count()
+    {
+        var site = new SimulatedSite(new SimulatorSettings(Scenario: """{ "steps": [] }"""));
+        site.GetDeviceState("zone-001-01")!.Properties["zoneInput.state"] = "active";
+        site.GetDeviceState("zone-001-03")!.Properties["zoneInput.state"] = "active";
+
+        var result = await site.ExecuteCommandAsync("area-001", "armable.arm", new Dictionary<string, object?> { ["mode"] = "full" },
+            DateTimeOffset.UtcNow, CancellationToken.None);
+
+        result.Success.ShouldBeFalse();
+        result.MessageKey.ShouldBe("sim.errors.zonesOpen");
+        result.MessageArgs!["zones"].ShouldBe("Zone 001-01, Zone 001-03");
+        result.MessageArgs["count"].ShouldBe(2);
+    }
+
+    [Fact]
     public void SIM_U_025_Event_sequence_numbers_strictly_increasing()
     {
         var settings = new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 1);
