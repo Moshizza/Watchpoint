@@ -9,7 +9,6 @@ import {
   adminPassword,
   ApiDriver,
   grantOperator,
-  grantsIssueAllowedErrors,
   issues,
   knownIssue,
   launchDesktop,
@@ -23,6 +22,7 @@ import {
   type Command,
   type Desktop,
   type RunningNode,
+  unexpectedM2Errors,
 } from '../../harness/index.ts';
 
 let node: RunningNode;
@@ -35,7 +35,7 @@ test.beforeEach(async () => {
 
 test.afterEach(async () => {
   await desktop?.close();
-  const errors = (await node?.unexpectedErrors(grantsIssueAllowedErrors)) ?? [];
+  const errors = node ? await unexpectedM2Errors(node) : [];
   await node?.dispose();
   expect(errors, 'node logged unexpected errors').toEqual([]);
 });
@@ -62,9 +62,9 @@ test('E-011 open door command with verification', async () => {
   await expect(open.getByTestId('command-button')).toHaveAttribute('data-risk', 'sensitive');
   const seen = await recordCommandStates(page, 'command-openable.open');
   const sentAt = await sendCommandFromPage(page, open, { confirm: true });
-  await expect(open.getByTestId('command-status')).toHaveAttribute('data-state', 'verified', { timeout: 5_000 });
+  await expect(open.getByTestId('command-status').last()).toHaveAttribute('data-state', 'verified', { timeout: 5_000 });
   expect(Date.now() - sentAt, 'verified within 5 s').toBeLessThan(5_000);
-  await expect(open.getByTestId('command-status')).toContainText('Verified');
+  await expect(open.getByTestId('command-status').last()).toContainText('Verified');
   // The live topic may coalesce fast transitions: every state shown is a lifecycle state, in lifecycle order.
   const states = await seen();
   expect(states.at(-1)).toBe('verified');

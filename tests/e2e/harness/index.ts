@@ -11,7 +11,6 @@ export {
 export {
   deadline,
   grantOperator,
-  grantsIssueAllowedErrors,
   issues,
   knownIssue,
   operatorLogin,
@@ -19,8 +18,11 @@ export {
   recordCommandStates,
   recordTones,
   sendCommandFromPage,
+  setLanguage,
+  simulatorText,
   toneFrequencies,
   tonesSince,
+  unexpectedM2Errors,
   type Tone,
 } from './m2.ts';
 export { launchDesktop, type Desktop } from './desktop.ts';

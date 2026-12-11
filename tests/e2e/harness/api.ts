@@ -308,12 +308,18 @@ export class ApiDriver {
   }
 
   /** Requests a command on one device (CMD §11); resolves with the accepted command id. */
-  async requestCommand(deviceId: string, command: string, args: Record<string, unknown> = {}): Promise<string> {
+  async requestCommand(
+    deviceId: string,
+    command: string,
+    args: Record<string, unknown> = {},
+    options: { reason?: string } = {},
+  ): Promise<string> {
     const accepted: { id: string } = await this.post('/api/v1/commands', {
       target: { deviceId },
       command,
       arguments: args,
       clientCommandId: crypto.randomUUID(),
+      ...options,
     });
     return accepted.id;
   }

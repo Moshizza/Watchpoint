@@ -1,5 +1,9 @@
+import { readFile } from 'node:fs/promises';
+import { join } from 'node:path';
 import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import type { ApiDriver } from './api.ts';
+import type { RunningNode } from './node.ts';
+import { repoRoot } from './paths.ts';
 
 /** The seed operator of `m2-site.json` (e2e-scenarios §3). Development seed value, not a secret. */
 export const operatorLogin = 'operator';
@@ -26,17 +30,37 @@ export const operatorPermissions: readonly string[] = [
 ];
 
 /**
- * Known product issue: `PUT /users/{id}/grants` reads the user directory synchronously (escalation guard), which
- * fails whenever the database pool must open a new connection ("asynchronously only"). `grantOperator` retries;
- * scenarios allow the resulting log line.
+ * Known product issue: the user directory is read synchronously (rights evaluation, escalation guard), which fails
+ * whenever the database pool must open a new connection ("asynchronously only"): `PUT /users/{id}/grants` and
+ * permission checks of non-administrators answer 500 at random. `grantOperator` retries; `unexpectedM2Errors` allows
+ * exactly the log entries with that cause.
  */
-export const grantsIssueAllowedErrors: readonly RegExp[] = [
-  /Unhandled exception for PUT \/api\/v1\/users\/\{id:guid\}\/grants/,
-];
+const asyncOnlyCause = 'opens database connections asynchronously only';
+
+/**
+ * Error/Critical log entries of `node` not expected by an M2 scenario: the common allow-list, `allowed`, and the
+ * entries caused by the synchronous user directory read (see `issues.syncUserDirectory`, annotated when present).
+ */
+export async function unexpectedM2Errors(node: RunningNode, allowed: readonly RegExp[] = []): Promise<string[]> {
+  const lines = (await readFile(node.logFile, 'utf8')).split('\n');
+  const known: RegExp[] = [];
+  lines.forEach((line, index) => {
+    if (
+      /^\[\d{2}:\d{2}:\d{2} (ERR|FTL)\]/.test(line) &&
+      lines.slice(index + 1, index + 4).some((l) => l.includes(asyncOnlyCause))
+    ) {
+      known.push(new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
+    }
+  });
+  if (known.length > 0) {
+    test.info().annotations.push({ type: 'issue', description: issues.syncUserDirectory });
+  }
+  return node.unexpectedErrors([...allowed, ...known]);
+}
 
 /**
  * Gives the seed operator its grants (the dev seed creates users without rights, HST §9). The seed's own
- * administrator calls it once the node is up. Retried: see `grantsIssueAllowedErrors`.
+ * administrator calls it once the node is up. Retried: see `unexpectedM2Errors`.
  */
 export async function grantOperator(admin: ApiDriver): Promise<void> {
   for (let attempt = 1; ; attempt++) {
@@ -111,7 +135,7 @@ export function knownIssue(url: string): boolean {
 
 /** Product issues that block M2 checks (run with `E2E_STRICT=1`, see `knownIssue`). */
 export const issues = {
-  grants: 'ISSUE-GRANTS',
+  syncUserDirectory: 'ISSUE-GRANTS',
   names: 'ISSUE-ACTOR',
   deviceAlarmHistory: 'ISSUE-DEVICE-HISTORY',
   historyEndpoints: 'ISSUE-HISTORY',
@@ -163,4 +187,27 @@ export async function sendCommandFromPage(
     await dialog.getByTestId('dialog-confirm').click();
   }
   return Date.now();
+}
+
+/** Switches the operation UI language from the user menu (UIO §3, E-001) and closes the menu again. */
+export async function setLanguage(page: Page, culture: 'en' | 'fr' | 'ar'): Promise<void> {
+  const menuButton = page.locator('button[aria-haspopup="menu"]').first();
+  await menuButton.click();
+  await page.getByRole('menu').locator('select').first().selectOption(culture);
+  await expect(page.locator('html')).toHaveAttribute('lang', new RegExp(`^${culture}`));
+  await menuButton.click();
+  await expect(page.getByRole('menu')).toHaveCount(0);
+}
+
+/** A translation of the simulator package (`i18n/<culture>.json`, C-SIM §9), e.g. `errors.refused`. */
+export async function simulatorText(culture: 'en' | 'fr' | 'ar', key: string): Promise<string> {
+  const file = join(repoRoot, 'src/integrations/Watchpoint.Integration.Simulator/i18n', `${culture}.json`);
+  let node: unknown = (JSON.parse(await readFile(file, 'utf8')) as { packages: unknown }).packages;
+  for (const part of ['watchpoint', 'integration', 'simulator', ...key.split('.')]) {
+    node = (node as Record<string, unknown>)[part];
+  }
+  if (typeof node !== 'string') {
+    throw new Error(`no simulator text ${key} in ${culture}`);
+  }
+  return node;
 }

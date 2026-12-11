@@ -1,0 +1,128 @@
+/**
+ * E-012 — Refused and unverified commands (Architecture/tests/e2e-scenarios.md §3).
+ * Seed m2-site; the operator opens door-0003 from its device page. Failure injection uses the simulator's `failures`
+ * setting (C-SIM §4, same format as the `setFailures` diagnostics action, whose REST endpoint is not served yet): a
+ * settings change restarts the connection on a new simulated site.
+ */
+import { expect, test, type Locator, type Page } from '@playwright/test';
+import {
+  adminLogin,
+  adminPassword,
+  ApiDriver,
+  grantOperator,
+  launchDesktop,
+  openDevice,
+  openLocation,
+  operatorLogin,
+  operatorPassword,
+  sendCommandFromPage,
+  setLanguage,
+  simulatorText,
+  startNode,
+  type Command,
+  type Desktop,
+  type RunningNode,
+  unexpectedM2Errors,
+} from '../../harness/index.ts';
+
+let node: RunningNode;
+let desktop: Desktop;
+
+test.beforeEach(async () => {
+  node = await startNode({ seed: 'm2-site.json' });
+  desktop = await launchDesktop();
+});
+
+test.afterEach(async () => {
+  await desktop?.close();
+  const errors = node ? await unexpectedM2Errors(node) : [];
+  await node?.dispose();
+  expect(errors, 'node logged unexpected errors').toEqual([]);
+});
+
+/**
+ * Sends "Open" from the device page, waits for that new command to end in `state` (API), then returns the inline
+ * status, which now follows it (a previous status lingers 10 s with the same state, UIO §10.1).
+ */
+async function open(page: Page, command: Locator, admin: ApiDriver, deviceId: string, state: string): Promise<Locator> {
+  const list = async () =>
+    (await admin.get<{ items: Command[] }>(`/api/v1/commands?device=${deviceId}`)).items.filter(
+      (c) => c.command === 'openable.open',
+    );
+  const before = new Set((await list()).map((c) => c.id));
+  await expect(command.getByTestId('command-button')).toBeEnabled({ timeout: 15_000 });
+  await sendCommandFromPage(page, command, { confirm: true });
+  await expect
+    .poll(async () => (await list()).filter((c) => !before.has(c.id)).map((c) => c.state), { timeout: 15_000 })
+    .toEqual([state]);
+  const status = command.getByTestId('command-status').last();
+  await expect(status).toHaveAttribute('data-state', state);
+  return status;
+}
+
+test('E-012 refused and unverified commands', async () => {
+  const admin = await ApiDriver.signIn(adminLogin, adminPassword);
+  await expect.poll(() => admin.connectionState('Simulator'), { timeout: 30_000 }).toBe('connected');
+  await grantOperator(admin);
+  const door = await admin.device('door-0003');
+
+  const { page } = desktop;
+  await desktop.addSite(node.url);
+  await desktop.signIn(operatorLogin, operatorPassword);
+  await openLocation(page, ['HQ', 'Building A', 'Floor 0']);
+  await openDevice(page, 'Door 0003');
+  await page.getByRole('tab', { name: 'Commands' }).click();
+  const command = page.getByTestId('command-openable.open');
+
+  // Step 1: the simulator refuses openable.open → Failed with the translated refusal, in en, fr and ar.
+  await admin.setSimulatorSettings('Simulator', {
+    failures: [{ command: 'openable.open', mode: 'refuse', probability: 1 }],
+  });
+  for (const culture of ['en', 'fr', 'ar'] as const) {
+    if (culture !== 'en') {
+      await setLanguage(page, culture);
+    }
+    const status = await open(page, command, admin, door.id, 'failed');
+    await expect(status).toContainText(await simulatorText(culture, 'errors.refused'));
+  }
+  await setLanguage(page, 'en');
+  const refused = (await admin.get<{ items: Command[] }>(`/api/v1/commands?device=${door.id}`)).items;
+  expect(refused).toHaveLength(3);
+  expect(refused[0]!.failure).toMatchObject({ category: 'refusedBySystem' });
+
+  // Step 2: door mode lockedDown, then "Open" → Failed with the simulator's "locked down" message.
+  // The door mode is set by a timeline step (C-SIM §6.5): `doorMode.setMode lockedDown` is a critical command that
+  // needs a step-up proof, and the step-up endpoint (IDN §10) is not served yet.
+  await admin.setSimulatorSettings('Simulator', {
+    failures: [],
+    scenario: JSON.stringify({ steps: [{ at: 'PT1S', device: 'door-0003', set: { 'doorMode.mode': 'lockedDown' } }] }),
+  });
+  await expect
+    .poll(async () => (await admin.state(door.id)).properties['doorMode.mode']?.value, { timeout: 10_000 })
+    .toEqual({ k: 'enum', v: 'lockedDown' });
+  const lockedDown = await open(page, command, admin, door.id, 'failed');
+  await expect(lockedDown).toContainText(await simulatorText('en', 'errors.lockedDown'));
+
+  // Step 3: success without effect → Succeeded then Unverified; alarm std.command.unverified raised.
+  await admin.setSimulatorSettings('Simulator', {
+    failures: [{ command: 'openable.open', mode: 'noEffect', probability: 1 }],
+  });
+  await expect(command.getByTestId('command-button')).toBeEnabled({ timeout: 15_000 });
+  await sendCommandFromPage(page, command, { confirm: true });
+  const status = command.getByTestId('command-status').last();
+  await expect(status).toHaveAttribute('data-state', 'succeeded', { timeout: 15_000 });
+  // The inline status collapses into the journal 10 s after "Succeeded" (UIO §10.1); verification gives up later, at
+  // the command's verification deadline (CMD §7).
+  const [succeeded] = (await admin.get<{ items: Command[] }>(`/api/v1/commands?device=${door.id}`)).items.filter(
+    (c) => c.command === 'openable.open' && c.completedAt !== null && c.failure === null,
+  );
+  expect(succeeded, 'succeeded command').toBeDefined();
+  const unverified = await admin.commandIn(succeeded!.id, ['unverified', 'verified'], 60_000);
+  expect(unverified.state).toBe('unverified');
+  await expect
+    .poll(async () => (await admin.alarms(door.id)).map((alarm) => alarm.ruleKey), { timeout: 15_000 })
+    .toContain('std.command.unverified');
+  await expect(page.getByTestId('alarm-console').getByTestId('alarm-row').filter({ hasText: 'Door 0003' })).toHaveCount(
+    1,
+  );
+});

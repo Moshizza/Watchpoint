@@ -12,7 +12,6 @@ import {
   ApiDriver,
   deadline,
   grantOperator,
-  grantsIssueAllowedErrors,
   issues,
   knownIssue,
   launchDesktop,
@@ -26,6 +25,7 @@ import {
   tonesSince,
   type Desktop,
   type RunningNode,
+  unexpectedM2Errors,
 } from '../../harness/index.ts';
 
 let node: RunningNode;
@@ -39,7 +39,7 @@ test.beforeEach(async () => {
 
 test.afterEach(async () => {
   await desktop?.close();
-  const errors = (await node?.unexpectedErrors(grantsIssueAllowedErrors)) ?? [];
+  const errors = node ? await unexpectedM2Errors(node) : [];
   await node?.dispose();
   expect(errors, 'node logged unexpected errors').toEqual([]);
 });

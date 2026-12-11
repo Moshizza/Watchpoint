@@ -114,9 +114,9 @@ rule templates installed, admin and an operator user, desktop client.
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Simulator diagnostics `setFailures` refuse `openable.open` | "Open" → Failed with translated message "The access control system refused the command." (en/fr/ar checked) |
-| 2 | `setDoorMode lockedDown` then "Open" | Failed with "Door is locked down" (simulator key) |
-| 3 | Failure mode: success without effect (`setFailures` with mode `noEffect`, simulator test hook) | Succeeded then Unverified; alarm `std.command.unverified` raised |
+| 1 | Simulator `setFailures` refuse `openable.open` (diagnostics action, or the `failures` connection setting while `/connections/{id}/diagnostics` is not served) | "Open" → Failed with the simulator's translated refusal (`errors.refused`, C-SIM §9; en/fr/ar checked) |
+| 2 | Door mode `lockedDown` (`doorMode.setMode`, or a timeline step while step-up is not served: the command is critical) then "Open" | Failed with the simulator's "locked down" message (`errors.lockedDown`) |
+| 3 | Failure mode: success without effect (`setFailures` with mode `noEffect`, simulator test hook) | Succeeded then Unverified (API: the inline status collapses 10 s after Succeeded, UIO §10.1); alarm `std.command.unverified` raised |
 
 ### E-013 — Arm area refused with open zones
 
