@@ -18,7 +18,7 @@ using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
 
-internal sealed class FakeEmitter(int partition, DateTimeOffset now, List<LogEnvelope> records, bool recovering = false) : IAlarmEmitter
+internal sealed class FakeEmitter(int partition, DateTimeOffset now, List<LogEnvelope> records, bool recovering = false, List<SideEffect>? effects = null) : IAlarmEmitter
 {
     public bool IsRecovering => recovering;
 
@@ -27,18 +27,31 @@ internal sealed class FakeEmitter(int partition, DateTimeOffset now, List<LogEnv
     public DateTimeOffset Now => now;
 
     public void Emit(LogEnvelope record) => records.Add(record);
+
+    // As the partition context: side effects are ignored during a replay.
+    public void EnqueueSideEffect(SideEffect effect)
+    {
+        if (!recovering)
+        {
+            effects?.Add(effect);
+        }
+    }
 }
 
 internal sealed class FakePartitions(DateTimeOffset now) : IAlarmPartitions
 {
     public List<LogEnvelope> Records { get; } = [];
 
+    public List<SideEffect> Effects { get; } = [];
+
     public List<int> Ran { get; } = [];
+
+    public DateTimeOffset Now { get; set; } = now;
 
     public Task<T> RunAsync<T>(int partition, Func<IAlarmEmitter, T> work, CancellationToken ct)
     {
         Ran.Add(partition);
-        return Task.FromResult(work(new FakeEmitter(partition, now, Records)));
+        return Task.FromResult(work(new FakeEmitter(partition, Now, Records, effects: Effects)));
     }
 }
 

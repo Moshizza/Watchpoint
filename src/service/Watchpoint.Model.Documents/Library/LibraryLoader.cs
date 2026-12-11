@@ -82,8 +82,30 @@ public static class LibraryLoader
             }
         }
 
+        var ruleTemplates = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var file in JsonFiles(Path.Join(root, "rules")))
+        {
+            try
+            {
+                using var json = JsonDocument.Parse(File.ReadAllBytes(file));
+                if (json.RootElement.ValueKind == JsonValueKind.Object && json.RootElement.TryGetProperty("key", out var key) && key.ValueKind == JsonValueKind.String)
+                {
+                    ruleTemplates.Add(key.GetString()!);
+                }
+                else
+                {
+                    problems.Add(Invalid(Relative(root, file), "an alarm rule template has a string \"key\""));
+                }
+            }
+            catch (JsonException ex)
+            {
+                problems.Add(Invalid(Relative(root, file), ex.Message));
+            }
+        }
+
         return new LibraryFolder
         {
+            RuleTemplates = ruleTemplates,
             Root = root,
             Capabilities = capabilities,
             Types = types,

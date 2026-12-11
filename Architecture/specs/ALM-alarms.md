@@ -156,12 +156,24 @@ device until rules/overrides/registry change.
 
 - Rule **templates** are documents shipped with the standard library (`types/rules/*.json`) and
   packages (`rules/`), format = `AlarmRule` without ids, with `scope.types` set to the template's
-  types.
+  types (or `scope.categories` = every category for templates of every device type). A template
+  names only what differs from a new rule: absent members keep the `AlarmRule` defaults. The
+  standard templates are embedded in the alarms module (`StandardRuleTemplates`); the library
+  validator (SCM §7) resolves `defaultAlarmRules` against the `rules/` folders of the library and
+  its dependencies (unresolved ids stay warnings). Package templates: not loaded yet (later task).
 - `TemplateInstaller` runs at start and whenever MOD registers types: for every template
   referenced by a type's `defaultAlarmRules` whose type has at least one device in REG (or always
   for system templates), ensure **one site rule** exists with `TemplateKey` = template key (created
   enabled). Existing rules are never modified by templates (users may have edited them); template
   updates are shown as "template changed" in the configuration UI (UIF).
+- **Template states** (alarm setting `templates`: key → `{ hash, dismissed }`): the SHA-256 of the
+  template a site rule was installed from; `GET /api/v1/alarm-rule-templates` flags `changed`
+  when the current template's hash differs (a user's edit of the rule is not a template change).
+  Deleting a rule that has a `TemplateKey` **dismisses** the template: it is never installed
+  again, system templates included.
+- The installer also runs in the background on every registry or type-catalogue change
+  (`TemplateInstallTrigger`; requests during a run make one more run), so the first device of a
+  type installs its templates without a restart.
 
 Standard templates v1:
 
@@ -170,15 +182,21 @@ Standard templates v1:
 | `std.ac.door.forced` | OnEvent `doorPosition.forced`, end OnEvent `doorPosition.closedAgain` | 200 (High) | |
 | `std.ac.door.heldOpen` | OnState `device.doorPosition.position == "heldOpen"` | 400 (Medium) | |
 | `std.ac.access.denied.repeated` | OnCount `accessEvents.denied` ×5 within PT1M per device, end Immediate | 400 | |
-| `std.intrusion.zone.alarm` | OnEvent `zoneInput.activated` with condition `"full" in linkedState("memberOf", "armable.armState") \|\| "partial" in linkedState("memberOf", "armable.armState")` (zone's area armed, §6) | 50 (Critical) | |
+| `std.intrusion.zone.alarm` | OnEvent `zoneInput.activated` with condition `"full" in linkedState("memberOf", "armable.armState") \|\| "partial" in linkedState("memberOf", "armable.armState")` (zone's area armed, §6), end OnEvent `zoneInput.restored` | 50 (Critical) | |
 | `std.intrusion.tamper` | OnState `device.tamper.tampered` | 200 | |
-| `std.health.offline` | OnHealth connectivity [offline], StartDelay PT2M | 400 | all device types |
-| `std.health.fault` | OnHealth any fault | 600 (Low) | |
+| `std.health.offline` | OnHealth connectivity [offline], StartDelay PT2M | 400 | all device types (scope: every category) |
+| `std.health.fault` | OnHealth any fault (`anyFaults: ["*"]`) | 600 (Low) | all device types |
 | `std.analog.threshold` | OnState `device.overall == "alarm"` for `generic.analog-input` | 300 | |
 | `std.system.accountLocked` | OnEvent `sysevent:identity.accountLocked`, Immediate | 600 | System scope |
 | `std.system.breakGlass` | OnEvent `sysevent:identity.breakGlassUsed` | 10 | System scope |
-| `std.system.connectionFaulted` | OnEvent `sysevent:integrations.connectionFaulted`, end on `connectionStateChanged` to connected | 300 | System scope |
-| `std.command.unverified` | OnEvent `command.unverified` (command records exposed as events kinds `command.*`) | 500 | |
+| `std.system.connectionFaulted` | OnEvent `sysevent:integrations.connectionFaulted`, end OnEvent `sysevent:integrations.connectionStateChanged` (any change: `EndMode.OnEvent` has no payload condition) | 300 | System scope |
+| `std.command.unverified` | OnEvent `command.unverified` (command records `command.*` of a device reach the rules as events of that kind, no payload) | 500 | all device types |
+
+Standard types → templates (`defaultAlarmRules`): `ac.door` forced, heldOpen,
+access.denied.repeated, command.unverified; `ac.reader` access.denied.repeated;
+`generic.analog-input` analog.threshold; `generic.binary-output`, `intrusion.area`
+command.unverified; `intrusion.zone` intrusion.zone.alarm, intrusion.tamper; every device type
+also health.offline and health.fault.
 
 ### 4.5 Priority bands
 
@@ -476,16 +494,27 @@ for (REST list/counters/detail, live topic); internal callers see everything.
 
 | Kind | Parameters | Behaviour |
 |---|---|---|
-| Command | `{ target: "source" \| { deviceId } \| { selector }, command, arguments }` | CMD request with issuer `AlarmAction` (identity = site setting `Alarms:ActionIdentity`, a Script user; M2 fallback: system identity with full rights); correlation alarm id |
+| Command | `{ target: "source" \| { deviceId } \| { selector: { types?, categories?, locationsSubtree?, servers?, tagsAll?, tagsAny? } }, command, arguments? }` | CMD request with issuer `AlarmAction` (identity = §15); correlation alarm id; reason `alarm <rule key>`. Outcome = the request's (accepted / refused); the command itself is tracked by CMD |
 | Automation | `{ automationId, parameters }` | AUT (M8); before M8 ignored with warning |
-| Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook` (NOT implements in M5; M2: logs) |
-| Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored |
-| Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` |
-| Bookmark | `{ cameras, text }` | VID (M6) |
-| Script | `{ scriptId, function }` | SCR (M8) |
+| Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook`, reason `action`, parameters passed as they are (NOT implements in M5; M2: logs) |
+| Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored with warning |
+| Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. `workstations` is not applied until sessions carry their workstation (WKS) |
+| Bookmark | `{ cameras, text }` | VID (M6); before: ignored with warning |
+| Script | `{ scriptId, function }` | SCR (M8); before: ignored with warning |
 
+- Run by `AlarmActionRunner` on the transitions `raised`, `acknowledged`, `resolved`, `closed`,
+  `escalated` (`AlarmActionOn`), for the actions of the rule's current version.
 - Executed through the side-effect queue class `AlarmAction` with timeout 30 s; results recorded
-  as `alarm.actionExecuted { action index, outcome, error? }` (timeline).
+  as `alarm.actionExecuted { action (index), on, kind, outcome: succeeded | failed | timedOut, error? }`
+  (timeline; record emitted on the alarm's partition, system alarms on the system stream).
+  An action that times out is cancelled; an unexpected exception is `failed` with
+  `alarms.action.failed`; a `source` command of a system alarm fails with `alarms.action.no_source`.
+- **Unavailable kinds** (no handler registered: Automation, Snapshot, Bookmark, Script before their
+  modules; Command without CMD or IDN) are ignored with warning 2631, counted
+  (`outcome=unavailable`), and not recorded on the timeline. A module adds its kind by
+  registering an `IAlarmActionHandler`.
+- Parameters are checked when the rule compiles (§4.2): `alarms.rule.action_invalid` at
+  `/actions/<i>/parameters/<field>`; other kinds need an object.
 - **Never re-executed on replay**: the subscriber knows it is in recovery (PIP handshake) and skips
   action execution; actions whose `alarm.actionExecuted` record is missing after recovery are
   **not** retried (at-most-once, documented).
@@ -493,7 +522,11 @@ for (REST list/counters/detail, live topic); internal callers see everything.
 ## 15. Default rules installation (T2.12)
 
 See §4.4. Also creates the `Alarms:ActionIdentity` script user at first start (IDN user kind
-Script, name "Alarm actions").
+Script, name "Alarm actions", login `alarm-actions`, no sign-in, **not** an administrator); its id
+is kept in the alarm setting `Alarms:ActionIdentity`, a lost setting finds the user by login. Its
+rights come from RGT (M3); until then the fallback command authorizer lets an enabled user run
+normal and sensitive commands (door lock/unlock/open/mode are sensitive), so no administrator
+identity is needed in M2. A failure at start is logged (2634) and retried at the first command.
 
 ## 16. Errors
 
@@ -505,7 +538,9 @@ Script, name "Alarm actions").
 `alarms.comment.length`, `alarms.rule.escalation_invalid`, `alarms.rule.title_invalid`,
 `alarms.override.invalid`, `alarms.override.scope_invalid`, `alarms.procedure.not_found`,
 `alarms.procedure.invalid` (with field errors: `steps_range`, `step_id_invalid`, `step_id_duplicate`,
-`branch_unknown`, `branch_cycle`, `parameters_invalid`), `alarms.procedure.in_use`.
+`branch_unknown`, `branch_cycle`, `parameters_invalid`), `alarms.procedure.in_use`,
+`alarms.rule.action_invalid`, `alarms.action.no_source`, `alarms.action.timeout`,
+`alarms.action.unavailable`, `alarms.action.failed` (the last four: `error` of `alarm.actionExecuted`).
 
 ## 17. Observability
 
@@ -521,6 +556,11 @@ Script, name "Alarm actions").
 | 2641 | Warning | Template {TemplateKey} could not be installed: {Code} |
 | 2642 | Warning | The system alarm worker stopped and will retry |
 | 2630 | Warning | Alarm action {Kind} for {AlarmId} failed: {Error} |
+| 2631 | Warning | Alarm action {Kind} for {AlarmId} ignored: its module is not available |
+| 2632 | Error | Alarm action {Kind} for {AlarmId} threw |
+| 2633 | Information | Created the alarm action identity {UserId} (Script user "Alarm actions") |
+| 2634 | Warning | The alarm action identity could not be created; the first command action tries again |
+| 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
@@ -678,8 +718,8 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-I-009 | Sequence rule forced-without-grant |
 | ALM-I-010 | Load: 1,000 alarms/min flood → console latency < 1 s p95 |
 | ALM-I-011 | Default templates present after simulator import |
-| ALM-I-012 | Alarm action command opens a door (simulator) |
-| ALM-I-013 | Escalation end-to-end with TestClock-controlled node (fake time provider in test host) |
+| ALM-I-012 | Alarm action command opens a door (simulator): `source` target, the alarm-actions identity granted `commands.openable.open`, outcome `succeeded` on the timeline, `openable.opened` in the journal |
+| ALM-I-013 | Escalation end-to-end on a real host: a short real-time step (`After` 5 s, not acknowledged) raises the priority and runs the `Escalated` notify action; `alarm.escalated` and `alarm.actionExecuted` on the HIS timeline (the host has no injectable clock) |
 | ALM-I-014 | Alarms consumed into HIS history and timeline |
 
 ## 19. Tasks

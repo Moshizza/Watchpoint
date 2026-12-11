@@ -8,6 +8,7 @@ capabilities/<capId>.json        15 capabilities (health, doorPosition, lockable
 device-types/<typeId>.json       8 types (generic.server, ac.door, ac.reader, …)
 symbols/<typeId>/<state>.svg     one SVG per overall state + default.svg (48×48, colours from CSS variables)
 i18n/en.json, fr.json, ar.json   derived translation keys (SCM §3.2); fr/ar machine-assisted, needs-review
+rules/<templateKey>.json         12 alarm rule templates (ALM §4.4), named by `defaultAlarmRules`
 ```
 
 Check every change with:
@@ -16,4 +17,4 @@ Check every change with:
 dotnet run --project tools/wptypes -- validate types --strict-i18n
 ```
 
-Alarm rule templates referenced by `defaultAlarmRules` are reported as warnings until ALM exists.
+A `defaultAlarmRules` id that no `rules/` file of the library or its dependencies defines is reported as a warning.

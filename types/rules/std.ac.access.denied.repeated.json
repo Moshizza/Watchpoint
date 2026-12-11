@@ -1,0 +1,32 @@
+{
+  "key": "std.ac.access.denied.repeated",
+  "name": {
+    "default": "Repeated access denied",
+    "translations": {
+      "fr": "Refus d'accès répétés"
+    }
+  },
+  "scope": {
+    "types": [
+      "ac.door",
+      "ac.reader"
+    ]
+  },
+  "trigger": {
+    "type": "count",
+    "kinds": [
+      "accessEvents.denied"
+    ],
+    "payloadCondition": null,
+    "count": 5,
+    "within": "PT1M",
+    "perDevice": true,
+    "end": {
+      "type": "immediate"
+    }
+  },
+  "priority": 400,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}

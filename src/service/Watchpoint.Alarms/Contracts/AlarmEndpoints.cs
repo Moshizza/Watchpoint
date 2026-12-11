@@ -135,8 +135,9 @@ public static class AlarmEndpoints
             HttpResults.From(await s.DeleteAsync(ProcedureId.From(id), rules.UsingProcedure, h.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
             .RequirePermission(AlarmPermissions.ConfigEdit).WithName("Procedures_Delete").WithSummary("Delete a procedure no rule uses");
 
-        endpoints.MapGet("/api/v1/alarm-rule-templates", (IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService s) => Results.Json(Templates(sources, s), ApiJson.Options))
-            .RequirePermission(AlarmPermissions.ConfigView).WithTags("Alarm rules").WithName("AlarmTemplates_List").WithSummary("Rule templates with their changed-since-creation flags");
+        endpoints.MapGet("/api/v1/alarm-rule-templates", async (IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService s, TemplateStates states, HttpContext h) =>
+                Results.Json(Templates(sources, s, await states.GetAsync(h.RequestAborted).ConfigureAwait(false)), ApiJson.Options))
+            .RequirePermission(AlarmPermissions.ConfigView).WithTags("Alarm rules").WithName("AlarmTemplates_List").WithSummary("Rule templates with their installed, dismissed and changed-since-installation flags");
 
         var settings = endpoints.MapGroup("/api/v1/alarm-settings").WithTags("Alarm rules");
         settings.MapGet("/", (PriorityBands bands) => Results.Json(new SettingsDto([.. bands.Bands]), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmSettings_Get").WithSummary("Priority bands");
@@ -167,25 +168,28 @@ public static class AlarmEndpoints
 
     internal sealed record SettingsDto(IReadOnlyList<PriorityBand> Bands);
 
-    internal sealed record TemplateDto(string Key, AlarmRule Template, Guid? RuleId, bool Installed, bool Changed);
+    /// <summary>A template and its state on the site.</summary>
+    /// <param name="Key">The template key.</param>
+    /// <param name="Template">The template.</param>
+    /// <param name="RuleId">The site rule created from it.</param>
+    /// <param name="Installed">A site rule exists.</param>
+    /// <param name="Changed">The template changed since its site rule was created (the rule is not modified).</param>
+    /// <param name="Dismissed">A user deleted the site rule: the template is not installed again.</param>
+    internal sealed record TemplateDto(string Key, AlarmRule Template, Guid? RuleId, bool Installed, bool Changed, bool Dismissed);
 
     internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<AlarmTimelineEntry> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
         IReadOnlyDictionary<string, ProcedureAnswer>? ProcedureAnswers = null);
 
-    private static IReadOnlyList<TemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules)
+    private static IReadOnlyList<TemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules, IReadOnlyDictionary<string, TemplateState> states)
     {
         var installed = rules.List();
         return [.. sources.SelectMany(s => s.Templates).Select(t =>
         {
             var rule = installed.FirstOrDefault(r => r.TemplateKey == t.Key);
-            return new TemplateDto(t.Key, t, rule?.Id.Value, rule is not null, rule is not null && !Same(rule, t));
+            return new TemplateDto(t.Key, t, rule?.Id.Value, rule is not null, rule is not null && TemplateStates.Changed(states, t),
+                states.GetValueOrDefault(t.Key)?.Dismissed == true);
         })];
     }
-
-    private static bool Same(AlarmRule rule, AlarmRule template) =>
-        System.Text.Json.JsonSerializer.Serialize(Normalise(rule), Internal.Lifecycle.AlarmJson.Info<AlarmRule>()) == System.Text.Json.JsonSerializer.Serialize(Normalise(template), Internal.Lifecycle.AlarmJson.Info<AlarmRule>());
-
-    private static AlarmRule Normalise(AlarmRule r) => r with { Id = default, Version = 0, TemplateKey = null, Enabled = true };
 
     private static async Task<IResult> Run(HttpContext http, IAlarmService service, Guid id, Func<AlarmActor, CancellationToken, Task<Result>> action)
     {

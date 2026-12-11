@@ -1,0 +1,31 @@
+{
+  "key": "std.intrusion.zone.alarm",
+  "name": {
+    "default": "Intrusion alarm",
+    "translations": {
+      "fr": "Alarme intrusion"
+    }
+  },
+  "scope": {
+    "types": [
+      "intrusion.zone"
+    ]
+  },
+  "trigger": {
+    "type": "event",
+    "kinds": [
+      "zoneInput.activated"
+    ],
+    "payloadCondition": "\"full\" in linkedState(\"memberOf\", \"armable.armState\") || \"partial\" in linkedState(\"memberOf\", \"armable.armState\")",
+    "end": {
+      "type": "event",
+      "kinds": [
+        "zoneInput.restored"
+      ]
+    }
+  },
+  "priority": 50,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}
