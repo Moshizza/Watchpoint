@@ -248,6 +248,12 @@ internal sealed partial class UserDirectory : IUserDirectory
             }
         }
 
+        // Directory and OIDC accounts have no local password (spec IDN §8): their provider checks it.
+        if (effectiveAuthSource is AuthSource.Directory or AuthSource.Oidc && initialPassword is not null)
+        {
+            return IdentityErrors.ExternalAccount();
+        }
+
         string? passwordHash = null;
         if (effectiveAuthSource == AuthSource.Local)
         {
@@ -342,7 +348,8 @@ internal sealed partial class UserDirectory : IUserDirectory
         ArgumentNullException.ThrowIfNull(ctx);
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var entity = await db.Users.FindAsync([id], ct).ConfigureAwait(false);
+        // Storage queries do not track by default: this entity is edited and saved below.
+        var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
         if (entity is null || entity.DeletedAt is not null)
         {
             return IdentityErrors.UserNotFound(id);
@@ -437,7 +444,17 @@ internal sealed partial class UserDirectory : IUserDirectory
         if (update.Kind is { } k) entity.Kind = k.ToString();
         if (update.Enabled is { } en) entity.Enabled = en;
         if (update.Administrator is { } adm) entity.Administrator = adm;
-        if (update.AuthSource is { } src) entity.AuthSource = src.ToString();
+        if (update.AuthSource is { } src)
+        {
+            entity.AuthSource = src.ToString();
+            if (src != AuthSource.Local)
+            {
+                // A local password left on an external account could never be used and must not linger (spec IDN §8).
+                entity.PasswordHash = null;
+                entity.MustChangePassword = false;
+            }
+        }
+
         if (update.ExternalId is not null) entity.ExternalId = update.ExternalId;
         if (update.ExternalProvider is not null) entity.ExternalProvider = update.ExternalProvider;
         if (update.ValidFrom is not null) entity.ValidFrom = update.ValidFrom;
@@ -534,6 +551,11 @@ internal sealed partial class UserDirectory : IUserDirectory
             return IdentityErrors.UserNotFound(id);
         }
 
+        if (entity.AuthSource is nameof(AuthSource.Directory) or nameof(AuthSource.Oidc))
+        {
+            return IdentityErrors.ExternalAccount();
+        }
+
         var policyResult = await _passwordPolicy.ValidateAsync(newPassword, entity.Login, entity.DisplayName, id, ct).ConfigureAwait(false);
         if (!policyResult.IsSuccess)
         {
@@ -585,6 +607,11 @@ internal sealed partial class UserDirectory : IUserDirectory
         if (entity is null || entity.DeletedAt is not null)
         {
             return IdentityErrors.UserNotFound(id);
+        }
+
+        if (entity.AuthSource is nameof(AuthSource.Directory) or nameof(AuthSource.Oidc))
+        {
+            return IdentityErrors.ExternalAccount();
         }
 
         if (string.IsNullOrEmpty(entity.PasswordHash))

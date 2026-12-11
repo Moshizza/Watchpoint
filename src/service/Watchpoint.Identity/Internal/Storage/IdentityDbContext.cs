@@ -196,6 +196,56 @@ internal sealed class LockoutEntity
     public int LockCount24h { get; set; }
 }
 
+/// <summary>EF Core entity for an external identity provider (spec IDN §8, §9 table <c>identity_providers</c>).</summary>
+internal sealed class IdentityProviderEntity
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Kind { get; set; } = string.Empty;
+
+    public bool Enabled { get; set; }
+
+    public int SortOrder { get; set; }
+
+    public string Provisioning { get; set; } = string.Empty;
+
+    public string MappingsJson { get; set; } = "[]";
+
+    public string SettingsJson { get; set; } = "{}";
+
+    // Vault secret (bind password or client secret); never the value.
+    public Guid? SecretId { get; set; }
+
+    public long RowVersion { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+/// <summary>
+/// EF Core entity linking an external account (provider + immutable external id) to a user (spec IDN §8, §9 table
+/// <c>external_identities</c>), with the user groups the provider's mappings last put the user in.
+/// </summary>
+internal sealed class ExternalIdentityEntity
+{
+    public Guid Id { get; set; }
+
+    public Guid ProviderId { get; set; }
+
+    public string ExternalId { get; set; } = string.Empty;
+
+    public UserId UserId { get; set; }
+
+    public string MappedGroupsJson { get; set; } = "[]";
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public DateTimeOffset? LastSignInAt { get; set; }
+}
+
 /// <summary>Configuration-store context of the identity module (schema <c>wp_identity</c>).</summary>
 internal class IdentityDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
 {
@@ -216,6 +266,10 @@ internal class IdentityDbContext(DbContextOptions options, StorageContextInfo in
     public DbSet<RecoveryCodeEntity> RecoveryCodes => Set<RecoveryCodeEntity>();
 
     public DbSet<WebAuthnCredentialEntity> WebAuthnCredentials => Set<WebAuthnCredentialEntity>();
+
+    public DbSet<IdentityProviderEntity> IdentityProviders => Set<IdentityProviderEntity>();
+
+    public DbSet<ExternalIdentityEntity> ExternalIdentities => Set<ExternalIdentityEntity>();
 
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
@@ -352,6 +406,39 @@ internal class IdentityDbContext(DbContextOptions options, StorageContextInfo in
             b.Property(l => l.LockedUntil).HasColumnName("locked_until");
             b.Property(l => l.LockCount24h).HasColumnName("lock_count_24h");
         });
+
+        modelBuilder.Entity<IdentityProviderEntity>(b =>
+        {
+            b.ToTable("identity_providers");
+            b.HasKey(p => p.Id);
+            b.Property(p => p.Id).HasColumnName("id");
+            b.Property(p => p.Name).HasColumnName("name").HasMaxLength(128).IsRequired();
+            b.Property(p => p.Kind).HasColumnName("kind").HasMaxLength(16).IsRequired();
+            b.Property(p => p.Enabled).HasColumnName("enabled");
+            b.Property(p => p.SortOrder).HasColumnName("sort_order");
+            b.Property(p => p.Provisioning).HasColumnName("provisioning").HasMaxLength(16).IsRequired();
+            b.Property(p => p.MappingsJson).HasColumnName("mappings").HasColumnType("text").IsRequired();
+            b.Property(p => p.SettingsJson).HasColumnName("settings").HasColumnType("text").IsRequired();
+            b.Property(p => p.SecretId).HasColumnName("secret_id");
+            b.Property(p => p.RowVersion).HasColumnName("row_version").IsConcurrencyToken();
+            b.Property(p => p.CreatedAt).HasColumnName("created_at");
+            b.Property(p => p.UpdatedAt).HasColumnName("updated_at");
+        });
+
+        modelBuilder.Entity<ExternalIdentityEntity>(b =>
+        {
+            b.ToTable("external_identities");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.ProviderId).HasColumnName("provider_id");
+            b.Property(e => e.ExternalId).HasColumnName("external_id").HasMaxLength(512).IsRequired();
+            b.Property(e => e.UserId).HasColumnName("user_id");
+            b.Property(e => e.MappedGroupsJson).HasColumnName("mapped_groups").HasColumnType("text").IsRequired();
+            b.Property(e => e.CreatedAt).HasColumnName("created_at");
+            b.Property(e => e.LastSignInAt).HasColumnName("last_sign_in_at");
+            b.HasIndex(e => new { e.ProviderId, e.ExternalId }).IsUnique();
+            b.HasIndex(e => e.UserId);
+        });
     }
 }
 
@@ -371,6 +458,12 @@ internal sealed class IdentityPostgresDbContext(DbContextOptions options, Storag
         modelBuilder.Entity<LockoutEntity>(b =>
         {
             b.Property(l => l.FailuresJson).HasColumnType("jsonb");
+        });
+
+        modelBuilder.Entity<IdentityProviderEntity>(b =>
+        {
+            b.Property(p => p.MappingsJson).HasColumnType("jsonb");
+            b.Property(p => p.SettingsJson).HasColumnType("jsonb");
         });
     }
 }
@@ -600,5 +693,67 @@ internal sealed class MfaAndClientBindingMigration : Migration
         migrationBuilder.DropTable(name: "mfa_recovery_codes", schema: "wp_identity");
         migrationBuilder.DropTable(name: "mfa_totp", schema: "wp_identity");
         migrationBuilder.DropColumn(name: "workstation_verified", schema: "wp_identity", table: "sessions");
+    }
+}
+
+[DbContext(typeof(IdentityPostgresDbContext))]
+[Migration("20261211120000_ExternalIdentityProviders")]
+internal sealed class ExternalIdentityProvidersMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "identity_providers",
+            schema: "wp_identity",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                name = table.Column<string>(type: "character varying(128)", maxLength: 128, nullable: false),
+                kind = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                enabled = table.Column<bool>(type: "boolean", nullable: false),
+                sort_order = table.Column<int>(type: "integer", nullable: false),
+                provisioning = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                mappings = table.Column<string>(type: "jsonb", nullable: false),
+                settings = table.Column<string>(type: "jsonb", nullable: false),
+                secret_id = table.Column<Guid>(type: "uuid", nullable: true),
+                row_version = table.Column<long>(type: "bigint", nullable: false),
+                created_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+                updated_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+            },
+            constraints: table => table.PrimaryKey("pk_identity_providers", x => x.id));
+
+        migrationBuilder.CreateTable(
+            name: "external_identities",
+            schema: "wp_identity",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                provider_id = table.Column<Guid>(type: "uuid", nullable: false),
+                external_id = table.Column<string>(type: "character varying(512)", maxLength: 512, nullable: false),
+                user_id = table.Column<Guid>(type: "uuid", nullable: false),
+                mapped_groups = table.Column<string>(type: "text", nullable: false),
+                created_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+                last_sign_in_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: true),
+            },
+            constraints: table => table.PrimaryKey("pk_external_identities", x => x.id));
+
+        migrationBuilder.CreateIndex(
+            name: "ix_external_identities_provider_id_external_id",
+            schema: "wp_identity",
+            table: "external_identities",
+            columns: ["provider_id", "external_id"],
+            unique: true);
+
+        migrationBuilder.CreateIndex(
+            name: "ix_external_identities_user_id",
+            schema: "wp_identity",
+            table: "external_identities",
+            column: "user_id");
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropTable(name: "external_identities", schema: "wp_identity");
+        migrationBuilder.DropTable(name: "identity_providers", schema: "wp_identity");
     }
 }

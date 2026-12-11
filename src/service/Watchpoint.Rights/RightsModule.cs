@@ -66,6 +66,8 @@ public static class RightsModule
             sp.GetService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<RightsCopyService>>()));
         services.TryAddSingleton<IRightsCopyService>(sp => sp.GetRequiredService<RightsCopyService>());
         services.TryAddSingleton<IDirectoryRightsMapping>(sp => sp.GetRequiredService<RightsCopyService>());
+        services.TryAddSingleton<Watchpoint.Identity.Contracts.IDirectoryMappingTarget>(sp =>
+            new DirectoryMappingTarget(sp.GetRequiredService<IDirectoryRightsMapping>(), sp.GetRequiredService<UserGroupService>()));
         services.TryAddSingleton<DriftService>();
         services.TryAddSingleton<IDriftService>(sp => sp.GetRequiredService<DriftService>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, RightsConfigApplier>());

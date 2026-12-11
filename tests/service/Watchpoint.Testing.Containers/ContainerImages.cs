@@ -17,4 +17,12 @@ public static class ContainerImages
     /// <summary>Toxiproxy 2.13.0, to cut the network between a remote integration host and the node (IHO-I-011).</summary>
     public const string Toxiproxy =
         "ghcr.io/shopify/toxiproxy:2.13.0@sha256:5d3dae09bc185dcc5ff6cf43abf6062a4a720aff0c4306a471e773acdcd107aa";
+
+    /// <summary>OpenLDAP 2.4 (osixia/openldap 1.5.0), for the directory sign-in tests (IDN-I-007…IDN-I-012).</summary>
+    public const string OpenLdap =
+        "osixia/openldap:1.5.0@sha256:18742e9c449c9c1afe129d3f2f3ee15fb34cc43e5f940a20f3399728f41d7c28";
+
+    /// <summary>Keycloak 26.8.2, the OpenID provider of the OIDC sign-in tests (IDN-I-009, IDN-I-010).</summary>
+    public const string Keycloak =
+        "keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43";
 }
