@@ -469,7 +469,8 @@ Providers (`identity_providers`, `IIdentityProviderStore`; API §7.2, edited by 
 | `enabled`, `order` | disabled providers are ignored; providers are tried by `order` |
 
 The LDAP client is managed code (BER via System.Formats.Asn1): simple bind, search, StartTLS, unbind; certificate checks
-through `SslStream` on every OS. Timeouts: connect 5 s, each operation 10 s; responses over 4 MiB are refused.
+through `SslStream` on every OS, without TLS session resumption (a resumed session would skip the CA / pin check after
+the provider changed). Timeouts: connect 5 s, each operation 10 s; responses over 4 MiB are refused.
 
 Flow — directory users sign in through `POST /api/v1/auth/sign-in` like local users:
 
@@ -721,7 +722,8 @@ System events (`ISystemEventSink`): `identity.accountLocked`, `identity.breakGla
 Unit: `tests/service/Watchpoint.Identity.Tests`. Integration: `Watchpoint.IntegrationTests/Identity`
 (PostgreSQL; LDAP tests against an OpenLDAP container `osixia/openldap` — `bitnami/openldap` is no longer published;
 OIDC tests against a Keycloak container). Unit tests use an in-process LDAP server (LDAPS and StartTLS with a test CA)
-and a fake OpenID provider.
+and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA and server certificate made per run) and
+`KeycloakContainer` (realm import, plays the browser on the login page) in `Watchpoint.Testing.Containers`.
 
 | Id | Layer | Test |
 |---|---|---|
