@@ -113,7 +113,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Rule templates with their changed-since-creation flags */
+        /** Rule templates with their installed, dismissed and changed-since-installation flags */
         get: operations["AlarmTemplates_List"];
         put?: never;
         post?: never;

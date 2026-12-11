@@ -25,9 +25,20 @@ internal interface IAlarmActionIdentity
 /// </summary>
 /// <param name="store">The alarm settings.</param>
 /// <param name="logger">The logger.</param>
-/// <param name="users">The user directory; <see langword="null"/> (no IDN) leaves command actions unavailable.</param>
-internal sealed class AlarmActionIdentity(IAlarmRuleStore store, ILogger<AlarmActionIdentity> logger, IUserDirectory? users = null) : IAlarmActionIdentity, IDisposable
+/// <param name="resolve">Resolves the user directory when first needed; <see langword="null"/> (no IDN) leaves command actions unavailable.</param>
+internal sealed class AlarmActionIdentity(IAlarmRuleStore store, ILogger<AlarmActionIdentity> logger, Func<IUserDirectory?> resolve) : IAlarmActionIdentity, IDisposable
 {
+    private readonly Lazy<IUserDirectory?> _users = new(resolve);
+
+    /// <summary>Initializes a new instance of the <see cref="AlarmActionIdentity"/> class with a user directory at hand.</summary>
+    /// <param name="store">The settings store.</param>
+    /// <param name="logger">The logger.</param>
+    /// <param name="users">The user directory; <see langword="null"/> (no IDN) leaves command actions unavailable.</param>
+    public AlarmActionIdentity(IAlarmRuleStore store, ILogger<AlarmActionIdentity> logger, IUserDirectory? users = null)
+        : this(store, logger, () => users)
+    {
+    }
+
     /// <summary>The setting key.</summary>
     public const string SettingKey = "Alarms:ActionIdentity";
 
@@ -41,7 +52,7 @@ internal sealed class AlarmActionIdentity(IAlarmRuleStore store, ILogger<AlarmAc
     private UserId? _current;
 
     /// <inheritdoc />
-    public bool Available => users is not null;
+    public bool Available => _users.Value is not null;
 
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
@@ -67,7 +78,7 @@ internal sealed class AlarmActionIdentity(IAlarmRuleStore store, ILogger<AlarmAc
 
     private async Task<UserId> EnsureAsync(CancellationToken ct)
     {
-        var directory = users ?? throw new InvalidOperationException("No user directory: alarm actions have no identity.");
+        var directory = _users.Value ?? throw new InvalidOperationException("No user directory: alarm actions have no identity.");
         if (await store.GetSettingAsync(SettingKey, ct).ConfigureAwait(false) is { } json
             && JsonSerializer.Deserialize(json, Lifecycle.AlarmJson.Info<string>()) is { } text && Guid.TryParse(text, out var stored) && stored != Guid.Empty
             && directory.Get(UserId.From(stored)).IsSuccess)

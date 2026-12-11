@@ -630,6 +630,12 @@
     }
   },
   "alarms": {
+    "action": {
+      "failed": "The alarm action failed.",
+      "no_source": "This alarm has no source device to act on.",
+      "timeout": "The alarm action did not finish in time.",
+      "unavailable": "This kind of alarm action is not available on this server."
+    },
     "already_acknowledged": "This alarm is already acknowledged.",
     "batch": {
       "too_large": "Too many alarms in one request."
@@ -665,6 +671,7 @@
     },
     "rule": {
       "absent_position": "The absent step position is not valid.",
+      "action_invalid": "An alarm action has invalid parameters.",
       "calendar_unknown": "This calendar does not exist.",
       "condition_not_bool": "The condition must evaluate to true or false.",
       "count_range": "The count is out of range.",

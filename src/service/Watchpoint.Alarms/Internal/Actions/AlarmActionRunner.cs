@@ -93,8 +93,8 @@ internal sealed class AlarmActionRunner
     /// <summary>The outcome counted for an action whose kind has no handler (not recorded).</summary>
     public const string Unavailable = "unavailable";
 
-    private readonly Dictionary<AlarmActionKind, IAlarmActionHandler> _handlers;
-    private readonly IAlarmPartitions _partitions;
+    private readonly Lazy<Dictionary<AlarmActionKind, IAlarmActionHandler>> _handlers;
+    private readonly Lazy<IAlarmPartitions> _partitions;
     private readonly TimeProvider _time;
     private readonly AlarmMetrics _metrics;
     private readonly ILogger<AlarmActionRunner> _logger;
@@ -106,9 +106,24 @@ internal sealed class AlarmActionRunner
     /// <param name="metrics">The metrics.</param>
     /// <param name="logger">The logger.</param>
     public AlarmActionRunner(IEnumerable<IAlarmActionHandler> handlers, IAlarmPartitions partitions, TimeProvider time, AlarmMetrics metrics, ILogger<AlarmActionRunner> logger)
+        : this(() => handlers, () => partitions, time, metrics, logger)
     {
-        _handlers = handlers.Where(h => h.Available).GroupBy(h => h.Kind).ToDictionary(g => g.Key, g => g.Last());
-        _partitions = partitions;
+    }
+
+    /// <summary>
+    /// Initializes a new instance of the <see cref="AlarmActionRunner"/> class that resolves its handlers and the partitions when the first
+    /// action runs: the runtime is built by the pipeline (its subscriber), and the partitions and CMD depend on the pipeline.
+    /// </summary>
+    /// <param name="handlers">Resolves the handlers, one per kind.</param>
+    /// <param name="partitions">Resolves the partitions (records the outcomes).</param>
+    /// <param name="time">The time provider (timeouts).</param>
+    /// <param name="metrics">The metrics.</param>
+    /// <param name="logger">The logger.</param>
+    public AlarmActionRunner(Func<IEnumerable<IAlarmActionHandler>> handlers, Func<IAlarmPartitions> partitions, TimeProvider time, AlarmMetrics metrics,
+        ILogger<AlarmActionRunner> logger)
+    {
+        _handlers = new(() => handlers().Where(h => h.Available).GroupBy(h => h.Kind).ToDictionary(g => g.Key, g => g.Last()));
+        _partitions = new(partitions);
         _time = time;
         _metrics = metrics;
         _logger = logger;
@@ -149,7 +164,7 @@ internal sealed class AlarmActionRunner
                 continue;
             }
 
-            if (!_handlers.TryGetValue(action.Kind, out var handler))
+            if (!_handlers.Value.TryGetValue(action.Kind, out var handler))
             {
                 AlarmsLog.ActionUnavailable(_logger, action.Kind.ToString(), transition.Alarm.Id.Value);
                 _metrics.Action(action.Kind, Unavailable);
@@ -212,7 +227,7 @@ internal sealed class AlarmActionRunner
         }
 
         var key = 1 + ((int)request.Action.On * 1000) + request.Index;
-        await _partitions.RunAsync(partition, context =>
+        await _partitions.Value.RunAsync(partition, context =>
         {
             recorder.RecordAction(context, request.Alarm, detail, key);
             return true;

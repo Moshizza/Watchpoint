@@ -109,14 +109,21 @@ public static class AlarmsModule
             sp.GetService<IAlarmViewerDirectory>()));
         services.TryAddSingleton<Internal.Actions.AlarmPopupChannel>();
         services.TryAddSingleton<Internal.Actions.AlarmMetrics>();
-        services.TryAddSingleton<Internal.Actions.AlarmActionRunner>();
+        // Built with the runtime, i.e. by the pipeline (the runtime is its subscriber): the handlers (CMD) and the partitions (the
+        // pipeline's dispatcher) are resolved when the first action runs, not here, or the host deadlocks building its singletons.
+        services.TryAddSingleton(sp => new Internal.Actions.AlarmActionRunner(sp.GetServices<Internal.Actions.IAlarmActionHandler>, sp.GetRequiredService<IAlarmPartitions>,
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<Internal.Actions.AlarmMetrics>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Internal.Actions.AlarmActionRunner>>()));
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.NotifyActionHandler>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.PopupActionHandler>());
 
         // Command actions need CMD and the identity directory; without them the kind is ignored with a warning like the later modules' kinds.
-        services.TryAddSingleton<Internal.Actions.AlarmActionIdentity>();
+        services.TryAddSingleton(sp => new Internal.Actions.AlarmActionIdentity(sp.GetRequiredService<IAlarmRuleStore>(),
+            sp.GetRequiredService<Microsoft.Extensions.Logging.ILogger<Internal.Actions.AlarmActionIdentity>>(), () => sp.GetService<Watchpoint.Identity.Contracts.IUserDirectory>()));
         services.TryAddSingleton<Internal.Actions.IAlarmActionIdentity>(sp => sp.GetRequiredService<Internal.Actions.AlarmActionIdentity>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.CommandActionHandler>());
+        // CMD is resolved when the first command action runs: it depends on the pipeline, whose subscribers include the alarm runtime.
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<Internal.Actions.IAlarmActionHandler, Internal.Actions.CommandActionHandler>(sp =>
+            new Internal.Actions.CommandActionHandler(sp.GetRequiredService<Internal.Actions.IAlarmActionIdentity>(), () => sp.GetService<Watchpoint.Commands.Contracts.ICommandService>())));
         services.AddSingleton<ILiveTopic>(sp => sp.GetRequiredService<AlarmsTopic>());
         services.TryAddSingleton<IAlarmRequestSink, RuntimeSink>();
         services.TryAddSingleton<IAlarmPartitions, PipelineAlarmPartitions>();

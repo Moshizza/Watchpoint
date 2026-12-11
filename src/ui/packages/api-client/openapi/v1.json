@@ -326,7 +326,7 @@
         "tags": [
           "Alarm rules"
         ],
-        "summary": "Rule templates with their changed-since-creation flags",
+        "summary": "Rule templates with their installed, dismissed and changed-since-installation flags",
         "operationId": "AlarmTemplates_List",
         "responses": {
           "200": {

@@ -11,14 +11,25 @@ namespace Watchpoint.Alarms.Internal.Actions;
 /// with the alarm. The outcome is the request's: accepted (the command itself is tracked by CMD) or refused.
 /// </summary>
 /// <param name="identity">The action identity.</param>
-/// <param name="commands">The command service; <see langword="null"/> (no CMD module) makes the kind unavailable.</param>
-internal sealed class CommandActionHandler(IAlarmActionIdentity identity, ICommandService? commands = null) : IAlarmActionHandler
+/// <param name="resolve">Resolves the command service when first needed (not at construction: CMD depends on the pipeline, whose
+/// subscribers include the alarm runtime); <see langword="null"/> (no CMD module) makes the kind unavailable.</param>
+internal sealed class CommandActionHandler(IAlarmActionIdentity identity, Func<ICommandService?> resolve) : IAlarmActionHandler
 {
+    private readonly Lazy<ICommandService?> _commands = new(resolve);
+
+    /// <summary>Initializes a new instance of the <see cref="CommandActionHandler"/> class with a command service at hand.</summary>
+    /// <param name="identity">The action identity.</param>
+    /// <param name="commands">The command service; <see langword="null"/> makes the kind unavailable.</param>
+    public CommandActionHandler(IAlarmActionIdentity identity, ICommandService? commands = null)
+        : this(identity, () => commands)
+    {
+    }
+
     /// <inheritdoc />
     public AlarmActionKind Kind => AlarmActionKind.Command;
 
     /// <inheritdoc />
-    public bool Available => commands is not null && identity.Available;
+    public bool Available => identity.Available && _commands.Value is not null;
 
     /// <inheritdoc />
     public async Task<Result> ExecuteAsync(AlarmActionRequest request, CancellationToken ct)
@@ -49,7 +60,7 @@ internal sealed class CommandActionHandler(IAlarmActionIdentity identity, IComma
         }
 
         var issuer = new CommandIssuer.AlarmAction(request.Alarm.Id, request.Rule.Id, await identity.GetAsync(ct).ConfigureAwait(false));
-        var result = await commands!.RequestAsync(new CommandRequest(target, parameters.Command, parameters.Arguments, issuer, "alarm " + request.Rule.Key,
+        var result = await _commands.Value!.RequestAsync(new CommandRequest(target, parameters.Command, parameters.Arguments, issuer, "alarm " + request.Rule.Key,
             StepUpToken: null, ClientCommandId: null, Priority: null, NotBefore: null, Timeout: null, new RecordCorrelation(Alarm: request.Alarm.Id)), ct).ConfigureAwait(false);
         return result.IsSuccess ? Result.Success() : Result.Failure(result.Error);
     }
