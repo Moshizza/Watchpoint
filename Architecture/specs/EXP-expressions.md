@@ -190,7 +190,7 @@ Limits (checked at compile and enforced at evaluation):
 | Nesting depth | 32 | `expr.too_deep` |
 | Evaluation steps | 10,000 | runtime `expr.eval.limit_exceeded` |
 | List literal / list values | 1,000 items | `expr.list.too_large` |
-| Regex evaluation | 10 ms per match | runtime `expr.eval.regex_timeout` |
+| Regex evaluation | 10 ms per match (a timed-out match is retried once: the first match of a pattern in a process includes JIT and lazy automaton construction) | runtime `expr.eval.regex_timeout` |
 
 Performance target: a typical condition (5–10 nodes) evaluates in < 1 µs (C#, no allocations
 on the hot path except result boxing avoided via `WpValue` struct). The evaluator is a struct and

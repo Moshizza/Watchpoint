@@ -9,6 +9,7 @@ namespace Watchpoint.Expressions.Internal;
 internal struct Evaluator
 {
     private const int MaxSteps = 10000;
+    private static readonly TimeSpan RegexBudget = TimeSpan.FromMilliseconds(10);
     private readonly IEvaluationContext _context;
     private int _stepCount;
 
@@ -31,6 +32,23 @@ internal struct Evaluator
         catch
         {
             return new EvalResult(WpValue.Null, ExpressionErrors.EvalError);
+        }
+    }
+
+    /// <summary>
+    /// Matches within the 10 ms budget (EXP §5). A timed-out match is retried once: the first match of
+    /// a pattern in a process also pays the engine's JIT and lazy automaton construction, which on a
+    /// loaded machine alone can exceed the budget. Only a second timeout is a real one.
+    /// </summary>
+    private static bool MatchWithBudget(string input, string pattern)
+    {
+        try
+        {
+            return Regex.IsMatch(input, pattern, RegexOptions.NonBacktracking, RegexBudget);
+        }
+        catch (RegexMatchTimeoutException)
+        {
+            return Regex.IsMatch(input, pattern, RegexOptions.NonBacktracking, RegexBudget);
         }
     }
 
@@ -291,11 +309,7 @@ internal struct Evaluator
                 {
                     try
                     {
-                        var isMatch = Regex.IsMatch(
-                            targetRes.Value.AsString(),
-                            reRes.Value.AsString(),
-                            RegexOptions.NonBacktracking,
-                            TimeSpan.FromMilliseconds(10));
+                        var isMatch = MatchWithBudget(targetRes.Value.AsString(), reRes.Value.AsString());
                         return new EvalResult(WpValue.Bool(isMatch), null);
                     }
                     catch (RegexMatchTimeoutException)
