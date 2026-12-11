@@ -120,7 +120,7 @@ test('E-010 forced door alarm, full lifecycle', async () => {
   }
   // The acknowledging user by name and workstation: the operator cannot read user names, and timeline entries carry
   // no workstation.
-  if (knownIssue(issues.alarmTimelineActor)) {
+  if (knownIssue(issues.names)) {
     await expect(entries.nth(1)).toContainText('Operator');
     await expect(entries.nth(1)).toContainText('e2e');
   }

@@ -1,4 +1,4 @@
-import { test, type ElectronApplication, type Page } from '@playwright/test';
+import { expect, test, type ElectronApplication, type Locator, type Page } from '@playwright/test';
 import type { ApiDriver } from './api.ts';
 
 /** The seed operator of `m2-site.json` (e2e-scenarios §3). Development seed value, not a secret. */
@@ -112,6 +112,55 @@ export function knownIssue(url: string): boolean {
 /** Product issues that block M2 checks (run with `E2E_STRICT=1`, see `knownIssue`). */
 export const issues = {
   grants: 'ISSUE-GRANTS',
-  alarmTimelineActor: 'ISSUE-ACTOR',
+  names: 'ISSUE-ACTOR',
   deviceAlarmHistory: 'ISSUE-DEVICE-HISTORY',
+  historyEndpoints: 'ISSUE-HISTORY',
 } as const;
+
+/**
+ * Records every state the inline status of one command button shows (`command-status` `data-state`, UIO §10.1)
+ * from now on; the returned function reads them, without repeats.
+ */
+export async function recordCommandStates(page: Page, testId: string): Promise<() => Promise<string[]>> {
+  await page.evaluate((id) => {
+    const seen: string[] = [];
+    (window as unknown as { __wpCommandStates: string[] }).__wpCommandStates = seen;
+    const read = () => {
+      const status = document.querySelector(`[data-testid="${id}"] [data-testid="command-status"]`);
+      const state = status?.getAttribute('data-state');
+      if (state && seen.at(-1) !== state) {
+        seen.push(state);
+      }
+    };
+    new MutationObserver(read).observe(document.body, {
+      subtree: true,
+      childList: true,
+      attributes: true,
+      attributeFilter: ['data-state'],
+    });
+  }, testId);
+  return () => page.evaluate(() => (window as unknown as { __wpCommandStates: string[] }).__wpCommandStates);
+}
+
+/**
+ * Sends a device page command (CommandButton): its parameters with their defaults, then the risk confirmation.
+ * Resolves with the time the command left the page.
+ */
+export async function sendCommandFromPage(
+  page: Page,
+  command: Locator,
+  options: { confirm: boolean; parameters?: (form: Locator) => Promise<void> },
+): Promise<number> {
+  await command.getByTestId('command-button').click();
+  const form = command.getByTestId('command-parameters');
+  if (await form.isVisible()) {
+    await options.parameters?.(form);
+    await form.getByTestId('command-parameters-send').click();
+  }
+  if (options.confirm) {
+    const dialog = page.getByTestId('confirm-dialog');
+    await expect(dialog).toBeVisible();
+    await dialog.getByTestId('dialog-confirm').click();
+  }
+  return Date.now();
+}
