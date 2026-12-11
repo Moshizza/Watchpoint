@@ -114,6 +114,22 @@ Connections are *created* by their wizard (package, connector and secrets: `POST
 (`create` is `config.publish.not_supported`); secrets are not part of the document and keep their value (`$secret` fields of connection
 documents come with the wizard integration). A delete removes the connection and its secrets; its servers and devices stay in the registry.
 
+**Alarms (T3.02c).** The ALM types are described by the alarms module (`Watchpoint.Alarms/Internal/Configuration`) and registered by it
+at load when CFG is installed. A rule, override or procedure document is the module's stored JSON of the object without `id` and
+`version` (they are the document's reference and version); `alarms.settings` is one document of the site (fixed id
+`a1a7a1a7-5e77-4000-8000-000000000001`) `{ priorityBands: [{ name, min, max }] }`, updated only (create and delete are
+`config.publish.not_supported`), its version stored next to the bands (`wp_alarms.settings` key `priorityBands.version`; the direct
+`PUT /alarm-settings` bumps it too). No JSON schema: validation is the module's own (rule compiler, override checks, `ProcedureRules`,
+bands covering 1–1000) as problems with the module's codes and paths, except `alarms.rule.procedure_unknown`, which CFG checks as a
+reference against the draft. References: a rule names its procedure and the registry objects of its scope (`devices`,
+`locationsSubtree`, `servers`, `tags*`); an override names its rule, its procedure and the registry objects of `appliesTo`; procedures
+use soft locks; rules import-match on `/key`. `AlarmConfigApplier` takes the procedure then the rule write gates in `PrepareApply` and
+keeps them until `CompleteApply` or `Abort` (a direct REST write waits meanwhile), computes the new versions, and writes everything in the
+publish transaction (deletes of overrides and rules first, so a new rule may take a deleted rule's key; a deleted rule takes its overrides
+with it; a procedure gets a new version row, a deleted one is flagged). `CompleteApply` puts procedures, bands, then rules and overrides
+in force (procedures first: a rule naming one compiles only when it exists), and dismisses the template of a deleted template rule.
+`Reload` reads the bands, procedures and rules back from the store.
+
 ```csharp
 
 public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After);

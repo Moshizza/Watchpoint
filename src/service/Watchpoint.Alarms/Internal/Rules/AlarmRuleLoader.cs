@@ -23,6 +23,12 @@ internal sealed class AlarmRuleLoader(AlarmRuleService rules, TemplateInstaller 
             bands.TryLoad(json);
         }
 
+        if (await store.GetSettingAsync(Service.PriorityBands.VersionKey, cancellationToken).ConfigureAwait(false) is { } version
+            && long.TryParse(version, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var number))
+        {
+            bands.SetVersion(number);
+        }
+
         // Procedures first: rules that name one compile only when it exists.
         if (procedures is not null)
         {

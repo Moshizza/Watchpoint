@@ -223,6 +223,47 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         }
     }
 
+    /// <summary>Takes the write gate; the configuration applier holds it from its prepare to its complete or abort (CFG §7.1).</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The lease; dispose it to release the gate.</returns>
+    public Task<IDisposable> LockAsync(CancellationToken ct) => Configuration.GateLease.EnterAsync(_gate, ct);
+
+    /// <summary>Checks an override without saving it.</summary>
+    /// <param name="value">The override.</param>
+    /// <returns>The problems, if any.</returns>
+    public IReadOnlyList<RuleProblem> CheckOverride(RuleOverride value) => compiler.CheckOverride(value);
+
+    /// <summary>
+    /// Puts committed configuration changes in force (CFG §7.1, after the commit): rules and overrides saved or deleted (the overrides of a
+    /// deleted rule go with it). The caller holds the gate (<see cref="LockAsync"/>).
+    /// </summary>
+    /// <param name="saved">The rules created or replaced.</param>
+    /// <param name="deleted">The rules deleted.</param>
+    /// <param name="savedOverrides">The overrides created or replaced.</param>
+    /// <param name="deletedOverrides">The overrides deleted.</param>
+    public void ApplyCommitted(IReadOnlyCollection<AlarmRule> saved, IReadOnlyCollection<AlarmRuleId> deleted, IReadOnlyCollection<RuleOverride> savedOverrides,
+        IReadOnlyCollection<Guid> deletedOverrides)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        ArgumentNullException.ThrowIfNull(deleted);
+        ArgumentNullException.ThrowIfNull(savedOverrides);
+        ArgumentNullException.ThrowIfNull(deletedOverrides);
+        foreach (var id in deleted)
+        {
+            _all.Remove(id);
+        }
+
+        foreach (var rule in saved)
+        {
+            _all[rule.Id] = rule;
+        }
+
+        var replaced = savedOverrides.Select(o => o.Id).ToHashSet();
+        _overrides.RemoveAll(o => deleted.Contains(o.Rule) || deletedOverrides.Contains(o.Id) || replaced.Contains(o.Id));
+        _overrides.AddRange(savedOverrides);
+        Rebuild();
+    }
+
     private static Error Invalid(IReadOnlyList<RuleProblem> problems) =>
         Error.Validation(AlarmErrors.RuleInvalid, [.. problems.Select(p => new FieldError(p.Path, ErrorCode.FromTrusted(p.Code), p.Args))]);
 
