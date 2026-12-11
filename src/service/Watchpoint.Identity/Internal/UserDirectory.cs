@@ -29,6 +29,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     internal const string BreakGlassLogin = "breakglass";
     private readonly Audit.IdentityAuditor _auditor;
     private readonly ILogger<UserDirectory>? _logger;
+    private readonly UserCache? _cache;
 
     public UserDirectory(
         IDbContextFactory<IdentityDbContext> dbFactory,
@@ -39,8 +40,10 @@ internal sealed partial class UserDirectory : IUserDirectory
         LockoutService? lockout = null,
         PasswordPolicyOptions? policyOptions = null,
         Audit.IdentityAuditor? auditor = null,
-        ILogger<UserDirectory>? logger = null)
+        ILogger<UserDirectory>? logger = null,
+        UserCache? cache = null)
     {
+        _cache = cache;
         _auditor = auditor ?? new Audit.IdentityAuditor(clock ?? throw new ArgumentNullException(nameof(clock)));
         _logger = logger;
         _lockout = lockout;
@@ -54,6 +57,18 @@ internal sealed partial class UserDirectory : IUserDirectory
 
     public Result<User> Get(UserId id)
     {
+        // The cache once loaded (#272: never a synchronous connection open); the database only before the first load.
+        if (_cache?.Current is { } snapshot)
+        {
+            if (snapshot.ById.TryGetValue(id, out var cached))
+            {
+                return cached.User;
+            }
+
+            _cache.RequestRefresh();
+            return IdentityErrors.UserNotFound(id);
+        }
+
         using var db = _dbFactory.CreateDbContext();
         var entity = db.Users.Find(id);
         if (entity is null || entity.DeletedAt is not null)
@@ -72,6 +87,17 @@ internal sealed partial class UserDirectory : IUserDirectory
         }
 
         var loginNorm = login.Trim().ToLowerInvariant();
+        if (_cache?.Current is { } snapshot)
+        {
+            if (snapshot.ByLogin.TryGetValue(loginNorm, out var cachedId) && snapshot.ById.TryGetValue(cachedId, out var cached))
+            {
+                return cached.User;
+            }
+
+            _cache.RequestRefresh();
+            return Error.NotFound("identity.user.not_found", ("login", login));
+        }
+
         using var db = _dbFactory.CreateDbContext();
         var entity = db.Users.FirstOrDefault(u => u.LoginNorm == loginNorm && u.DeletedAt == null);
         if (entity is null)
@@ -84,6 +110,12 @@ internal sealed partial class UserDirectory : IUserDirectory
 
     public Page<User> Query(UserQuery query, PageRequest page)
     {
+        var limit = page.Limit <= 0 ? 100 : Math.Min(page.Limit, 1000);
+        if (_cache?.Current is { } snapshot)
+        {
+            return new Page<User>(QueryCache(snapshot, query, limit), null);
+        }
+
         using var db = _dbFactory.CreateDbContext();
         IQueryable<UserEntity> q = db.Users.Where(u => u.DeletedAt == null);
 
@@ -115,7 +147,6 @@ internal sealed partial class UserDirectory : IUserDirectory
             q = q.Where(u => u.Administrator == admin);
         }
 
-        var limit = page.Limit <= 0 ? 100 : Math.Min(page.Limit, 1000);
         var items = q.OrderBy(u => u.LoginNorm).Take(limit).ToList().Select(MapToUser).ToList();
         return new Page<User>(items, null);
     }
@@ -282,6 +313,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        _cache?.Put(entity);
         if (isBreakGlass)
         {
             await AuditBreakGlassAccountAsync("created", id, ctx, ct).ConfigureAwait(false);
@@ -421,6 +453,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         entity.UpdatedAt = now;
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        _cache?.Put(entity);
 
         if (breakGlassEnabled)
         {
@@ -469,6 +502,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         entity.RowVersion++;
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        _cache?.Put(entity);
 
         // U7: Deleting a user revokes all sessions
         await _sessionRegistry.RevokeAllAsync(id, "User deleted", ctx.Actor, ct).ConfigureAwait(false);
@@ -518,6 +552,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         await AddToHistoryAsync(db, id, newHash, now, ct).ConfigureAwait(false);
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        _cache?.Put(entity);
 
         if (entity.Kind == nameof(UserKind.BreakGlass))
         {
@@ -606,6 +641,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         await AddToHistoryAsync(db, id, newHash, now, ct).ConfigureAwait(false);
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
+        _cache?.Put(entity);
 
         if (_lockout is not null)
         {
@@ -640,6 +676,27 @@ internal sealed partial class UserDirectory : IUserDirectory
                 CreatedAt = now,
             });
         }
+    }
+
+    /// <summary>Announces a user changed by another node (seen by the cache refresh).</summary>
+    internal void RaiseChanged(UserChangedEventArgs change) => Changed?.Invoke(this, change);
+
+    /// <summary>Records a user row written outside this class (e.g. the last sign-in time) in the cache.</summary>
+    internal void Written(UserEntity entity) => _cache?.Put(entity);
+
+    /// <summary><see cref="Query"/> on the cache: the same filters and order as the database query.</summary>
+    private static List<User> QueryCache(UserCache.Snapshot snapshot, UserQuery query, int limit)
+    {
+        var text = string.IsNullOrWhiteSpace(query.Text) ? null : query.Text.Trim();
+        return [.. snapshot.ById.Values
+            .Where(e => text is null || e.LoginNorm.Contains(text, StringComparison.OrdinalIgnoreCase) || e.User.DisplayName.Contains(text, StringComparison.OrdinalIgnoreCase))
+            .Where(e => query.Kind is not { } kind || e.User.Kind == kind)
+            .Where(e => query.Enabled is not { } enabled || e.User.Enabled == enabled)
+            .Where(e => query.AuthSource is not { } source || e.User.AuthSource == source)
+            .Where(e => query.Administrator is not { } admin || e.User.Administrator == admin)
+            .OrderBy(e => e.LoginNorm, StringComparer.Ordinal)
+            .Take(limit)
+            .Select(e => e.User)];
     }
 
     internal static User MapToUser(UserEntity entity)
