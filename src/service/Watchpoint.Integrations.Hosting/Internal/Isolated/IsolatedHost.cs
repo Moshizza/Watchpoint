@@ -24,7 +24,7 @@ internal sealed record HostEnvironment(HostingOptions Options, IHostLauncher Lau
 /// <see cref="HostingOptions.RestartDelays"/> while instances need it, faulted for a cooldown after a crash loop, and stopped
 /// when idle. Every change is a timeline event. Instances attached to the host are initialized again when it comes back.
 /// </summary>
-internal sealed class IsolatedHost(string key, HostEnvironment env)
+internal sealed class IsolatedHost(string key, HostEnvironment env) : IConnectorHost
 {
     private const int TimelineCapacity = 200;
     private readonly Lock _lock = new();

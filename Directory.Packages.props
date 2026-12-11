@@ -55,6 +55,8 @@
     <PackageVersion Include="EFCore.NamingConventions" Version="10.0.1" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Relational" Version="10.0.14" />
     <PackageVersion Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.14" />
+    <!-- Remote integration host: the observation buffer (IHO §10) -->
+    <PackageVersion Include="Microsoft.Data.Sqlite" Version="10.0.14" />
     <PackageVersion Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.3" />
     <!-- Scheduling & time triggers (spec SCH §2) -->
     <PackageVersion Include="Cronos" Version="0.13.0" />
@@ -79,6 +81,7 @@
 
     <!-- Secrets (Windows DPAPI master key provider) -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.14" />
+    <PackageVersion Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
     <!-- Spikes (tools/spikes) -->
     <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />

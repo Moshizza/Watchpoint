@@ -88,8 +88,157 @@ public static class HostEndpoints
             var restarted = await registry.RestartAsync(HostIdOf(id), http.CurrentUser().UserId, ct).ConfigureAwait(false);
             return restarted.IsSuccess ? Reply(registry.Get(HostIdOf(id)), StatusCodes.Status202Accepted) : EndpointResults.Problem(restarted.Error);
         }).WithName("Hosts_RestartHost").WithSummary("Restart an integration host");
-        edit.MapPatch("{id:guid}", UpdateAsync).Versioned().WithName("Hosts_UpdateHost").WithSummary("Update an integration host: name, enabled (If-Match)");
+        edit.MapPatch("{id:guid}", UpdateAsync).Versioned().WithName("Hosts_UpdateHost").WithSummary("Update an integration host: name, enabled, backup host (If-Match)");
+        edit.MapDelete("{id:guid}", async (Guid id, HttpContext http, IHostRegistry registry, CancellationToken ct) =>
+        {
+            var deleted = await registry.DeleteAsync(HostIdOf(id), http.CurrentUser().UserId, ct).ConfigureAwait(false);
+            return deleted.IsSuccess ? Results.NoContent() : EndpointResults.Problem(deleted.Error);
+        }).WithName("Hosts_DeleteHost").WithSummary("Delete a remote integration host: refused while in use; revokes its certificate");
+        edit.MapPost("pairing-codes", CreatePairingCodeAsync).WithName("Hosts_CreatePairingCode")
+            .WithSummary("Create a remote host pairing code (shown once; 15 min, single use)");
+
+        // The remote host has no certificate yet: anonymous, rate limited per address and per code (IHO §8).
+        group.MapPost("pair", PairAsync).AllowAnonymous().WithName("Hosts_Pair").WithSummary("Pair a remote integration host with a pairing code and a CSR");
         return endpoints;
+    }
+
+    private const int MaxPairBodyBytes = 16 * 1024;
+
+    private static async Task<IResult> CreatePairingCodeAsync(HttpRequest request, IServiceProvider services, CancellationToken ct)
+    {
+        if (services.GetService(typeof(Internal.Hosting.RemoteHostPairing)) is not Internal.Hosting.RemoteHostPairing pairing)
+        {
+            return EndpointResults.Problem(CommonErrors.Unavailable("remoteHosts"));
+        }
+
+        using var body = await ReadBodyAsync(request, MaxPairBodyBytes, allowEmpty: true, ct).ConfigureAwait(false);
+        if (body is null)
+        {
+            return InvalidBody();
+        }
+
+        var fields = new List<FieldError>();
+        LocalizedName? name = null;
+        string? machine = null;
+        if (body.RootElement.ValueKind == JsonValueKind.Object)
+        {
+            if (body.RootElement.TryGetProperty("name", out var nameElement) && nameElement.ValueKind != JsonValueKind.Null && (name = NameOf(nameElement)) is null)
+            {
+                fields.Add(CommonErrors.InvalidFormatAt("/name", "string or { default, translations }"));
+            }
+
+            if (body.RootElement.TryGetProperty("expectedMachine", out var machineElement) && machineElement.ValueKind != JsonValueKind.Null)
+            {
+                if (machineElement.ValueKind == JsonValueKind.String)
+                {
+                    machine = machineElement.GetString();
+                }
+                else
+                {
+                    fields.Add(CommonErrors.InvalidFormatAt("/expectedMachine", "string"));
+                }
+            }
+        }
+
+        if (fields.Count > 0)
+        {
+            return EndpointResults.Problem(CommonErrors.ValidationFailed(fields));
+        }
+
+        if (!(await pairing.CreateCodeAsync(name, machine, request.HttpContext.CurrentUser().UserId, ct).ConfigureAwait(false)).TryGetValue(out var created, out var error))
+        {
+            return EndpointResults.Problem(error);
+        }
+
+        return EndpointResults.Json(StatusCodes.Status201Created, writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteString("code", created.Code);
+            writer.WriteString("hostId", created.HostId.Value.ToString("D"));
+            writer.WriteString("expiresAt", created.ExpiresAt.UtcDateTime);
+            writer.WriteEndObject();
+        });
+    }
+
+    private static async Task<IResult> PairAsync(HttpRequest request, IServiceProvider services, CancellationToken ct)
+    {
+        if (services.GetService(typeof(Internal.Hosting.RemoteHostPairing)) is not Internal.Hosting.RemoteHostPairing pairing)
+        {
+            return EndpointResults.Problem(CommonErrors.Unavailable("remoteHosts"));
+        }
+
+        using var body = await ReadBodyAsync(request, MaxPairBodyBytes, allowEmpty: false, ct).ConfigureAwait(false);
+        if (body is null || body.RootElement.ValueKind != JsonValueKind.Object)
+        {
+            return InvalidBody();
+        }
+
+        var root = body.RootElement;
+        var pair = new Internal.Hosting.PairRequest(Text(root, "code"), Text(root, "csr"), Text(root, "machine"), Text(root, "os"), Text(root, "arch"), Text(root, "hostVersion"));
+        if (!(await pairing.PairAsync(pair, request.HttpContext.Connection.RemoteIpAddress, ct).ConfigureAwait(false)).TryGetValue(out var paired, out var error))
+        {
+            if (error.Code.Value == Hosting.Contracts.HostingErrors.PairingRateLimited && error.Args.TryGetValue("retryAfter", out var after))
+            {
+                request.HttpContext.Response.Headers.RetryAfter = Convert.ToString(after, CultureInfo.InvariantCulture);
+            }
+
+            return EndpointResults.Problem(error);
+        }
+
+        return EndpointResults.Json(StatusCodes.Status200OK, writer =>
+        {
+            writer.WriteStartObject();
+            writer.WriteString("hostId", paired.HostId.Value.ToString("D"));
+            writer.WriteString("certificate", paired.CertificatePem);
+            writer.WriteString("caCertificate", paired.CaCertificatePem);
+            writer.WriteStartArray("addresses");
+            foreach (var address in paired.Addresses)
+            {
+                writer.WriteStringValue(address);
+            }
+
+            writer.WriteEndArray();
+            writer.WriteEndObject();
+        });
+    }
+
+    private static string? Text(JsonElement root, string property) =>
+        root.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+
+    /// <summary>Reads a JSON body of at most <paramref name="maxBytes"/>; <see langword="null"/> when larger or not JSON.</summary>
+    private static async Task<JsonDocument?> ReadBodyAsync(HttpRequest request, int maxBytes, bool allowEmpty, CancellationToken ct)
+    {
+        if (request.ContentLength > maxBytes)
+        {
+            return null;
+        }
+
+        using var buffer = new MemoryStream();
+        var chunk = new byte[4096];
+        int read;
+        while ((read = await request.Body.ReadAsync(chunk, ct).ConfigureAwait(false)) > 0)
+        {
+            if (buffer.Length + read > maxBytes)
+            {
+                return null;
+            }
+
+            buffer.Write(chunk, 0, read);
+        }
+
+        if (buffer.Length == 0)
+        {
+            return allowEmpty ? JsonDocument.Parse("{}") : null;
+        }
+
+        try
+        {
+            return JsonDocument.Parse(buffer.ToArray());
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     private static async Task<IResult> UpdateAsync(Guid id, HttpRequest request, IHostRegistry registry, CancellationToken ct)
@@ -140,10 +289,26 @@ public static class HostEndpoints
                 }
             }
 
-            if (root.TryGetProperty("backupHost", out _) && current.Kind != HostKind.Remote)
+            var update = new HostUpdate(name, enabled);
+            if (root.TryGetProperty("backupHost", out var backupElement))
             {
-                // A backup host is for remote hosts (IHO §9, T4.02).
-                fields.Add(CommonErrors.InvalidFormatAt("/backupHost", "absent for an isolated host"));
+                if (current.Kind != HostKind.Remote)
+                {
+                    // A backup host is for remote hosts (IHO §9).
+                    fields.Add(CommonErrors.InvalidFormatAt("/backupHost", "absent for an isolated host"));
+                }
+                else if (backupElement.ValueKind == JsonValueKind.Null)
+                {
+                    update = update with { ChangesBackupHost = true, BackupHost = null };
+                }
+                else if (backupElement.ValueKind == JsonValueKind.String && Guid.TryParse(backupElement.GetString(), out var backup) && backup != Guid.Empty)
+                {
+                    update = update with { ChangesBackupHost = true, BackupHost = HostId.From(backup) };
+                }
+                else
+                {
+                    fields.Add(CommonErrors.InvalidFormatAt("/backupHost", "host id or null"));
+                }
             }
 
             if (fields.Count > 0)
@@ -151,7 +316,7 @@ public static class HostEndpoints
                 return EndpointResults.Problem(CommonErrors.ValidationFailed(fields));
             }
 
-            return Reply(await registry.UpdateAsync(hostId, new HostUpdate(name, enabled), expected, request.HttpContext.CurrentUser().UserId, ct).ConfigureAwait(false));
+            return Reply(await registry.UpdateAsync(hostId, update, expected, request.HttpContext.CurrentUser().UserId, ct).ConfigureAwait(false));
         }
     }
 
@@ -241,8 +406,28 @@ public static class HostEndpoints
             writer.WriteNull("resources");
         }
 
+        if (host.Kind == HostKind.Remote)
+        {
+            WriteOptional(writer, "address", host.Address);
+            WriteTime(writer, "unavailableSince", host.UnavailableSince);
+            writer.WriteNumber("bufferDropped", host.BufferDropped);
+            WriteTime(writer, "certificateNotAfter", host.CertificateNotAfter);
+        }
+
         writer.WriteNumber("version", host.RowVersion);
         writer.WriteEndObject();
+    }
+
+    private static void WriteTime(Utf8JsonWriter writer, string name, DateTimeOffset? value)
+    {
+        if (value is { } time)
+        {
+            writer.WriteString(name, time.UtcDateTime);
+        }
+        else
+        {
+            writer.WriteNull(name);
+        }
     }
 
     private static void WriteOptional(Utf8JsonWriter writer, string name, string? value)

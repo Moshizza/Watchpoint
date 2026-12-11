@@ -19,6 +19,9 @@ internal sealed record HostOptions
 
     public string SessionToken { get; init; } = string.Empty;
 
+    /// <summary>Gets whether this is a remote host (T4.02): it says so in Hello and never gives up reconnecting.</summary>
+    public bool Remote { get; init; }
+
     /// <summary>How long a host whose link dropped tries to resume its session before it exits (2 min, IHO §5.4).</summary>
     public TimeSpan ResumeWindow { get; init; } = TimeSpan.FromMinutes(2);
 

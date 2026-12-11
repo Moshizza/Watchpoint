@@ -48,6 +48,9 @@ internal sealed class IngestItem
 
     public CommandId? Command { get; init; }
 
+    /// <summary>Gets whether the event is a late replay from a remote host's buffer (<see cref="Contracts.Observation.Replayed"/>).</summary>
+    public bool Replayed { get; init; }
+
     /// <summary>The ingest call waiting for this observation.</summary>
     public required IngestCall Call { get; init; }
 

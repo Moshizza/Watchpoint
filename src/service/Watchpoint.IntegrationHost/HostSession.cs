@@ -30,16 +30,39 @@ internal sealed partial class HostSession : IAsyncDisposable
     private string? _resumeToken;
     private ulong _lastNodeSeq;
     private UdpDispatcher? _udp;
+    private TaskCompletionSource<CertificateIssued>? _renewal;
 
-    public HostSession(HostOptions options, TimeProvider time, ILoggerFactory loggers)
+    /// <summary>Creates a session.</summary>
+    /// <param name="options">How the host was started.</param>
+    /// <param name="time">The clock.</param>
+    /// <param name="loggers">The loggers.</param>
+    /// <param name="buffer">A remote host's durable observation buffer (IHO §10), or <see langword="null"/>.</param>
+    public HostSession(HostOptions options, TimeProvider time, ILoggerFactory loggers, Remote.ObservationBuffer? buffer = null)
     {
         _options = options;
         Time = time;
         Loggers = loggers;
+        Buffer = buffer;
         _logger = loggers.CreateLogger("Watchpoint.IntegrationHost");
-        Observations = new ObservationBatcher(Send, options.MaxBatchItems, options.MaxBufferedObservations);
+        Observations = new ObservationBatcher(Send, options.MaxBatchItems, options.MaxBufferedObservations, buffer is null ? null : new ObservationDurability(
+            buffer,
+            instance => _instances.TryGetValue(instance, out var hosted) ? hosted.ConnectionId : null,
+            connection => _instances.Values.FirstOrDefault(i => string.Equals(i.ConnectionId, connection, StringComparison.Ordinal))?.Id,
+            () => [.. _instances.Values.Select(i => i.ConnectionId).OfType<string>()]), time);
         Logs = new LogShipper(Send, options.LogEventsPerSecond, time);
     }
+
+    /// <summary>Gets a remote host's durable observation buffer.</summary>
+    public Remote.ObservationBuffer? Buffer { get; }
+
+    /// <summary>Gets the pauses between links (default: <see cref="HostOptions.ReconnectDelay"/>).</summary>
+    public IReconnectSchedule? Schedule { get; init; }
+
+    /// <summary>Gets what runs when the node welcomes the host (remote hosts: site package keys, buffer limits, renewal check).</summary>
+    public Action<Welcome>? Welcomed { get; init; }
+
+    /// <summary>Gets where an instance's package folder comes from (remote hosts: their cache, fetched from the node); default <c>Initialize.package_dir</c>.</summary>
+    public Func<Initialize, CancellationToken, Task<string>>? ResolvePackage { get; init; }
 
     public TimeProvider Time { get; }
 
@@ -91,7 +114,7 @@ internal sealed partial class HostSession : IAsyncDisposable
             while (true)
             {
                 var end = await RunLinkAsync(connect, welcomed, stopping.Token).ConfigureAwait(false);
-                if (end is LinkEnd.Shutdown or LinkEnd.Refused || stopping.IsCancellationRequested)
+                if (end == LinkEnd.Shutdown || (end == LinkEnd.Refused && !_options.Remote) || stopping.IsCancellationRequested)
                 {
                     exit = end == LinkEnd.Refused ? HostExitCodes.Refused
                         : end == LinkEnd.Shutdown || _shutdown || ct.IsCancellationRequested ? HostExitCodes.Shutdown : HostExitCodes.LinkLost;
@@ -102,18 +125,23 @@ internal sealed partial class HostSession : IAsyncDisposable
                 {
                     welcomed = true;
                     lostAt = Time.GetTimestamp();
-                    if (_resumeToken is null)
+                    if (_resumeToken is null && !_options.Remote)
                     {
                         break;
                     }
                 }
-                else if (!welcomed || Time.GetElapsedTime(lostAt) >= _options.ResumeWindow)
+                else if (!_options.Remote && (end == LinkEnd.Refused || !welcomed || Time.GetElapsedTime(lostAt) >= _options.ResumeWindow))
                 {
+                    // An isolated host lives only as long as its node; a remote host keeps trying (it runs on its own, IHO §10).
                     break;
                 }
 
-                LogReconnecting(_logger, _options.ReconnectDelay);
-                await Task.Delay(_options.ReconnectDelay, Time, stopping.Token).ConfigureAwait(false);
+                var delay = Schedule?.Next(end) ?? _options.ReconnectDelay;
+                if (delay > TimeSpan.Zero)
+                {
+                    LogReconnecting(_logger, delay);
+                    await Task.Delay(delay, Time, stopping.Token).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException)
@@ -172,6 +200,13 @@ internal sealed partial class HostSession : IAsyncDisposable
             }
 
             LogWelcomed(_logger, welcome.SessionId, welcome.Protocol, welcome.Resumed);
+            Schedule?.Welcomed();
+            if (Buffer is not null && welcome.Limits is { BufferMaxBytes: > 0, BufferMaxAgeSeconds: > 0 } bufferLimits)
+            {
+                Buffer.Limits = new Remote.BufferLimits((long)Math.Min(bufferLimits.BufferMaxBytes, long.MaxValue), TimeSpan.FromSeconds(bufferLimits.BufferMaxAgeSeconds));
+            }
+
+            Welcomed?.Invoke(welcome);
             if (resuming && !welcome.Resumed)
             {
                 // A new session: the node starts its connections again from scratch.
@@ -192,6 +227,9 @@ internal sealed partial class HostSession : IAsyncDisposable
                 }
             }
 
+            // Durable buffer: send again from it.
+            Observations.SetOnline(true);
+
             status = StatusLoopAsync(TimeSpan.FromSeconds(welcome.Limits?.StatusIntervalSeconds is > 0 and var s ? s : 10), link.Token);
             while (await call.Reader.MoveNext(link.Token).ConfigureAwait(false))
             {
@@ -211,6 +249,8 @@ internal sealed partial class HostSession : IAsyncDisposable
         }
         finally
         {
+            Observations.SetOnline(false);
+            _renewal?.TrySetException(new IOException("The link to the node dropped."));
             await link.CancelAsync().ConfigureAwait(false);
             await Quietly(writing).ConfigureAwait(false);
             await Quietly(status).ConfigureAwait(false);
@@ -222,7 +262,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         HostId = _options.HostId,
         MinProtocol = HostOptions.MinProtocol,
         MaxProtocol = HostOptions.MaxProtocol,
-        Kind = HostKind.Isolated,
+        Kind = _options.Remote ? HostKind.Remote : HostKind.Isolated,
         HostVersion = typeof(HostSession).Assembly.GetName().Version?.ToString() ?? "0.0.0",
         Os = RuntimeInformation.OSDescription,
         Arch = RuntimeInformation.ProcessArchitecture.ToString().ToLowerInvariant(),
@@ -284,11 +324,35 @@ internal sealed partial class HostSession : IAsyncDisposable
         }
     }
 
+    /// <summary>Asks the node for a renewed certificate (remote hosts, IHO §8 step 5); one request at a time.</summary>
+    /// <param name="csrPem">The request for the new key.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The node's answer: the certificate, or why it refused.</returns>
+    public async Task<CertificateIssued> RenewCertificateAsync(string csrPem, CancellationToken ct)
+    {
+        var answer = new TaskCompletionSource<CertificateIssued>(TaskCreationOptions.RunContinuationsAsynchronously);
+        if (Interlocked.CompareExchange(ref _renewal, answer, null) is not null)
+        {
+            throw new InvalidOperationException("A renewal is already in progress.");
+        }
+
+        try
+        {
+            Send(new HostToNode { RenewCertificate = new RenewCertificate { CsrPem = csrPem } });
+            return await answer.Task.WaitAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            Interlocked.CompareExchange(ref _renewal, null, answer);
+        }
+    }
+
     public async ValueTask DisposeAsync()
     {
         await StopAllAsync(TimeSpan.FromSeconds(15)).ConfigureAwait(false);
         await _closed.CancelAsync().ConfigureAwait(false);
         _closed.Dispose();
+        Observations.Dispose();
     }
 
     /// <summary>Writes the queue on one link; a write that fails ends the link (the session may resume on the next).</summary>
@@ -338,6 +402,8 @@ internal sealed partial class HostSession : IAsyncDisposable
                         Connections = (uint)_instances.Count,
                         Threads = (uint)process.Threads.Count,
                         BufferedObservations = (ulong)Observations.Buffered,
+                        BufferBytes = (ulong)Math.Max(0, Buffer?.Bytes ?? 0),
+                        BufferDropped = (ulong)Math.Max(0, Buffer?.TakeDropped() ?? 0),
                     },
                 });
             }
@@ -385,6 +451,9 @@ internal sealed partial class HostSession : IAsyncDisposable
             case NodeToHost.BodyOneofCase.Inbound:
                 _ = AnswerInboundAsync(message.Inbound);
                 break;
+            case NodeToHost.BodyOneofCase.Certificate:
+                _renewal?.TrySetResult(message.Certificate);
+                break;
             default:
                 LogIgnored(_logger, message.BodyCase.ToString());
                 break;
@@ -419,6 +488,10 @@ internal sealed partial class HostSession : IAsyncDisposable
         catch (OperationCanceledException) when (cancel.IsCancellationRequested)
         {
             reply = Faults.Of(Faults.Cancelled, "The request was cancelled.", Integration.Abstractions.Model.FailureCategory.Timeout);
+        }
+        catch (Remote.HostFaultException ex)
+        {
+            reply = Faults.Of(ex.Code, ex.Message, ex.Failure);
         }
         catch (OutOfMemoryException ex)
         {
@@ -549,4 +622,14 @@ internal enum LinkEnd
 
     /// <summary>The node shut the host down, or the process is stopping.</summary>
     Shutdown,
+}
+
+/// <summary>The pauses between a host's attempts to open a link to the node.</summary>
+internal interface IReconnectSchedule
+{
+    /// <summary>The pause before the next attempt, after a link ended this way.</summary>
+    TimeSpan Next(LinkEnd end);
+
+    /// <summary>The node welcomed the host: the next failure starts the pauses again.</summary>
+    void Welcomed();
 }

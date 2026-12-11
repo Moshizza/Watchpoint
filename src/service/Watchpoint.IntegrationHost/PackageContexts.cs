@@ -6,7 +6,7 @@ namespace Watchpoint.IntegrationHost;
 internal sealed class PackageContexts
 {
     private readonly Lock _lock = new();
-    private readonly Dictionary<string, (PackageLoadContext Context, int Leases)> _contexts = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, (PackageLoadContext Context, int Leases, string Folder)> _contexts = new(StringComparer.Ordinal);
 
     public int Count
     {
@@ -19,12 +19,21 @@ internal sealed class PackageContexts
         }
     }
 
+    /// <summary>The package folders loaded now (a remote host's cache never removes them).</summary>
+    public IReadOnlySet<string> Folders()
+    {
+        lock (_lock)
+        {
+            return _contexts.Values.Select(c => c.Folder).ToHashSet(StringComparer.Ordinal);
+        }
+    }
+
     public Lease Acquire(string key, string packageDir, string mainAssembly)
     {
         lock (_lock)
         {
-            var (context, leases) = _contexts.TryGetValue(key, out var slot) ? slot : (new PackageLoadContext(key, packageDir, mainAssembly), 0);
-            _contexts[key] = (context, leases + 1);
+            var (context, leases, folder) = _contexts.TryGetValue(key, out var slot) ? slot : (new PackageLoadContext(key, packageDir, mainAssembly), 0, Path.GetFullPath(packageDir));
+            _contexts[key] = (context, leases + 1, folder);
             return new Lease(this, key, context);
         }
     }
@@ -43,7 +52,7 @@ internal sealed class PackageContexts
                 }
                 else
                 {
-                    _contexts[key] = (slot.Context, slot.Leases - 1);
+                    _contexts[key] = slot with { Leases = slot.Leases - 1 };
                 }
             }
         }

@@ -30,6 +30,9 @@ internal sealed class HostRecord : IVersioned, ITimestamped
 
     public DateTimeOffset? CertNotAfter { get; set; }
 
+    /// <summary>The thumbprint before the last renewal: accepted until the host first connects with the new one (IHO §8).</summary>
+    public string? CertPreviousThumbprint { get; set; }
+
     public Guid? BackupHost { get; set; }
 
     public string? IsolationGroupKey { get; set; }
@@ -128,6 +131,12 @@ internal sealed record HostRow(Guid Id, string Kind, LocalizedName Name, bool En
     public DateTimeOffset? LastSeen { get; init; }
 
     public long RowVersion { get; init; }
+
+    public string? CertThumbprint { get; init; }
+
+    public DateTimeOffset? CertNotAfter { get; init; }
+
+    public string? CertPreviousThumbprint { get; init; }
 }
 
 /// <summary>A stored timeline entry (<c>wp_integrations.host_events</c>); <see cref="Details"/> is a JSON object.</summary>
@@ -158,8 +167,17 @@ internal interface IHostRepository
     /// <summary>Stores what the host reported (version, OS, architecture, last seen): not a settings change, the row version stays.</summary>
     Task ReportAsync(Guid id, string? version, string? os, string? arch, DateTimeOffset? lastSeen, CancellationToken ct);
 
-    /// <summary>Changes the settings (name, enabled); <see langword="null"/> when the row changed meanwhile or is gone.</summary>
-    Task<HostRow?> UpdateAsync(Guid id, LocalizedName name, bool enabled, long expectedVersion, CancellationToken ct);
+    /// <summary>Changes the settings (name, enabled, backup host); <see langword="null"/> when the row changed meanwhile or is gone.</summary>
+    Task<HostRow?> UpdateAsync(Guid id, LocalizedName name, bool enabled, Guid? backupHost, long expectedVersion, CancellationToken ct);
+
+    /// <summary>Stores a newly paired remote host; <see langword="false"/> when the id exists.</summary>
+    Task<bool> AddAsync(HostRow row, CancellationToken ct);
+
+    /// <summary>Records a remote host's certificate (pairing, renewal, or the previous one dropped).</summary>
+    Task SetCertificateAsync(Guid id, string? thumbprint, DateTimeOffset? notAfter, string? previousThumbprint, CancellationToken ct);
+
+    /// <summary>Deletes a host and its timeline; <see langword="false"/> when it is gone already.</summary>
+    Task<bool> DeleteAsync(Guid id, CancellationToken ct);
 
     Task AppendEventsAsync(IReadOnlyList<HostEventRow> events, CancellationToken ct);
 
@@ -223,7 +241,7 @@ internal sealed class EfHostRepository(IDbContextFactory<IntegrationsDbContext> 
             .SetProperty(h => h.LastSeen, h => lastSeen ?? h.LastSeen), ct).ConfigureAwait(false);
     }
 
-    public async Task<HostRow?> UpdateAsync(Guid id, LocalizedName name, bool enabled, long expectedVersion, CancellationToken ct)
+    public async Task<HostRow?> UpdateAsync(Guid id, LocalizedName name, bool enabled, Guid? backupHost, long expectedVersion, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var record = await db.Hosts.AsTracking().FirstOrDefaultAsync(h => h.Id == id, ct).ConfigureAwait(false);
@@ -234,6 +252,7 @@ internal sealed class EfHostRepository(IDbContextFactory<IntegrationsDbContext> 
 
         record.Name = name;
         record.Enabled = enabled;
+        record.BackupHost = backupHost;
         try
         {
             // RowVersion is a concurrency token: a writer that committed meanwhile makes this update fail.
@@ -245,6 +264,49 @@ internal sealed class EfHostRepository(IDbContextFactory<IntegrationsDbContext> 
         }
 
         return ToRow(record);
+    }
+
+    public async Task<bool> AddAsync(HostRow row, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        db.Hosts.Add(new HostRecord
+        {
+            Id = row.Id,
+            Kind = row.Kind,
+            Name = row.Name,
+            Enabled = row.Enabled,
+            Machine = row.Machine,
+            Os = row.Os,
+            Arch = row.Arch,
+            Version = row.Version,
+            CertThumbprint = row.CertThumbprint,
+            CertNotAfter = row.CertNotAfter,
+        });
+        try
+        {
+            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (StorageException)
+        {
+            return false;
+        }
+    }
+
+    public async Task SetCertificateAsync(Guid id, string? thumbprint, DateTimeOffset? notAfter, string? previousThumbprint, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.Hosts.Where(h => h.Id == id).ExecuteUpdateAsync(s => s
+            .SetProperty(h => h.CertThumbprint, thumbprint)
+            .SetProperty(h => h.CertNotAfter, notAfter)
+            .SetProperty(h => h.CertPreviousThumbprint, previousThumbprint), ct).ConfigureAwait(false);
+    }
+
+    public async Task<bool> DeleteAsync(Guid id, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.HostEvents.Where(e => e.HostId == id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        return await db.Hosts.Where(h => h.Id == id).ExecuteDeleteAsync(ct).ConfigureAwait(false) > 0;
     }
 
     public async Task AppendEventsAsync(IReadOnlyList<HostEventRow> events, CancellationToken ct)
@@ -278,6 +340,9 @@ internal sealed class EfHostRepository(IDbContextFactory<IntegrationsDbContext> 
         BackupHost = r.BackupHost,
         LastSeen = r.LastSeen,
         RowVersion = r.RowVersion,
+        CertThumbprint = r.CertThumbprint,
+        CertNotAfter = r.CertNotAfter,
+        CertPreviousThumbprint = r.CertPreviousThumbprint,
     };
 }
 
@@ -322,7 +387,7 @@ internal sealed class InMemoryHostRepository : IHostRepository
         return Task.CompletedTask;
     }
 
-    public Task<HostRow?> UpdateAsync(Guid id, LocalizedName name, bool enabled, long expectedVersion, CancellationToken ct)
+    public Task<HostRow?> UpdateAsync(Guid id, LocalizedName name, bool enabled, Guid? backupHost, long expectedVersion, CancellationToken ct)
     {
         lock (_lock)
         {
@@ -331,8 +396,38 @@ internal sealed class InMemoryHostRepository : IHostRepository
                 return Task.FromResult<HostRow?>(null);
             }
 
-            var updated = _hosts[id] = stored with { Name = name, Enabled = enabled, RowVersion = expectedVersion + 1 };
+            var updated = _hosts[id] = stored with { Name = name, Enabled = enabled, BackupHost = backupHost, RowVersion = expectedVersion + 1 };
             return Task.FromResult<HostRow?>(updated);
+        }
+    }
+
+    public Task<bool> AddAsync(HostRow row, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            return Task.FromResult(_hosts.TryAdd(row.Id, row with { RowVersion = 0 }));
+        }
+    }
+
+    public Task SetCertificateAsync(Guid id, string? thumbprint, DateTimeOffset? notAfter, string? previousThumbprint, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            if (_hosts.TryGetValue(id, out var stored))
+            {
+                _hosts[id] = stored with { CertThumbprint = thumbprint, CertNotAfter = notAfter, CertPreviousThumbprint = previousThumbprint };
+            }
+        }
+
+        return Task.CompletedTask;
+    }
+
+    public Task<bool> DeleteAsync(Guid id, CancellationToken ct)
+    {
+        lock (_lock)
+        {
+            _events.RemoveAll(e => e.HostId == id);
+            return Task.FromResult(_hosts.Remove(id));
         }
     }
 

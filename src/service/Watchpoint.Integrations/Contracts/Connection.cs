@@ -127,6 +127,9 @@ public sealed record NewConnection(LocalizedName Name, PackageId PackageId, SemV
     /// or require isolation and for development-signed packages, when isolated hosts are available; else in-process).
     /// </summary>
     public HostMode? HostMode { get; init; }
+
+    /// <summary>Gets the remote host the connector runs on; required (and only allowed) with <see cref="Contracts.HostMode.Remote"/> (IHO §9).</summary>
+    public HostId? HostId { get; init; }
 }
 
 /// <summary>A change to a connection; <see langword="null"/> members are kept.</summary>
@@ -142,8 +145,11 @@ public sealed record ConnectionUpdate(LocalizedName? Name = null, JsonElement? S
     IReadOnlyDictionary<string, string>? SecretValues = null, LocationId? LocationId = null, bool? Enabled = null,
     bool? AutoImport = null, HostMode? HostMode = null, TimeSpan? DescribeInterval = null)
 {
+    /// <summary>Gets the remote host to run on (with host mode <c>Remote</c>, IHO §9); a host mode other than <c>Remote</c> clears it.</summary>
+    public HostId? HostId { get; init; }
+
     /// <summary>Gets a value indicating whether the update needs a running connector to restart.</summary>
-    public bool NeedsRestart => Settings is not null || SecretValues is not null || HostMode is not null;
+    public bool NeedsRestart => Settings is not null || SecretValues is not null || HostMode is not null || HostId is not null;
 }
 
 /// <summary>A connection test with unsaved settings (the wizard): the secrets are used for the test only.</summary>

@@ -36,6 +36,15 @@ public sealed record IsolatedConnectorSpec(Guid ConnectionId, string PackageId, 
 
     /// <summary>Gets the host build the package needs: <c>any</c>, or <c>x86</c> (Windows only; such instances never share a host with others).</summary>
     public string HostArchitecture { get; init; } = IsolationGroups.AnyArchitecture;
+
+    /// <summary>
+    /// Gets the SHA-256 of the package's <c>manifest.json</c> (lowercase hexadecimal): what a remote host fetches and verifies the
+    /// package by (IHO §9). Empty for isolated hosts, which load the node's verified copy.
+    /// </summary>
+    public string PackageSha256 { get; init; } = string.Empty;
+
+    /// <summary>Gets the backup host of a connection on a remote host (IHO §9), if it has one.</summary>
+    public Guid? BackupHostId { get; init; }
 }
 
 /// <summary>How connections share isolated host processes (IHO §6.1).</summary>

@@ -483,7 +483,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
             default:
                 // Events are facts: never compared with earlier ones (a resend is deduplicated by its id in the log).
                 kind = RecordKinds.Event;
-                body = _services.Registry.SerializeBody(kind, new EventRecordBody(item.Event.Value, item.Payload!, item.Severity));
+                body = _services.Registry.SerializeBody(kind, new EventRecordBody(item.Event.Value, item.Payload!, item.Severity, item.Replayed));
                 break;
         }
 

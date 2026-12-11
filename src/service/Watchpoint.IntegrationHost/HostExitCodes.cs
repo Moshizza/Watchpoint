@@ -14,4 +14,10 @@ internal static class HostExitCodes
 
     /// <summary>The link to the node was lost.</summary>
     public const int LinkLost = 4;
+
+    /// <summary>A remote host is not paired, or its data folder is unusable.</summary>
+    public const int NotPaired = 5;
+
+    /// <summary>A service install or uninstall step failed.</summary>
+    public const int ServiceFailed = 6;
 }

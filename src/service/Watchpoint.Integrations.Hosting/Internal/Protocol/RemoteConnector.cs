@@ -6,7 +6,6 @@ using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Hosting.Contracts;
-using Watchpoint.Integrations.Hosting.Internal.Isolated;
 using Watchpoint.Integrations.HostProtocol;
 using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Protobuf;
@@ -49,7 +48,7 @@ internal static class RequestTimeouts
 /// forwards the connector calls as host requests, and serves the host's context traffic with the node services of the
 /// context it was initialized with (sink, device map, store, secrets, health, metrics, logging).
 /// </summary>
-internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost host, HostingOptions options, TimeProvider time, ILogger logger)
+internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost host, HostingOptions options, TimeProvider time, ILogger logger)
     : IConnector, ICommandExecutor, IBatchCommandExecutor, IStateRefresh, IEventCatchUp, IDiagnostics, IDiscovery, ILookup, ITimeSync, IReportedFeatures, IHostedInstance
 {
     private IReadOnlySet<string> _features = new HashSet<string>(StringComparer.Ordinal);
@@ -58,6 +57,7 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
     private int _disposed;
     private int _timeouts;
     private volatile bool _started;
+    private HealthReport? _lastHealth;
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, InboundRegistration> _routes = new(StringComparer.Ordinal);
 
     public event EventHandler<HostFaultedEventArgs>? HostFaulted;
@@ -86,6 +86,7 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
         {
             Info = context.Connection.ToProto(),
             PackageDir = spec.PackageDir,
+            PackageSha256 = spec.PackageSha256,
             ConnectorClass = spec.ConnectorClass,
             SettingsJson = context.Settings.GetRawText(),
             SecretFields = { spec.SecretFields },
@@ -223,7 +224,10 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
         }
     }
 
-    internal void OnObservation(Observation item)
+    /// <summary>Hands an observation of the host to the node's sink.</summary>
+    /// <param name="item">The observation.</param>
+    /// <param name="replayed">An event replayed late from a remote host's buffer (<see cref="IReplayedEventSink"/>).</param>
+    internal void OnObservation(Observation item, bool replayed = false)
     {
         if (_context?.Sink is not { } sink)
         {
@@ -239,7 +243,15 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
                 break;
             case Observation.BodyOneofCase.Event:
                 var e = item.Event;
-                sink.ReportEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), e.HasSourceTimeUs ? WpValueProto.FromMicroseconds(e.SourceTimeUs) : null);
+                if (replayed && e.HasSourceTimeUs && sink is IReplayedEventSink late)
+                {
+                    late.ReportReplayedEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), WpValueProto.FromMicroseconds(e.SourceTimeUs));
+                }
+                else
+                {
+                    sink.ReportEvent(e.Device.ToModel(), e.Path, e.Payload.ToWpValues(), e.HasSourceTimeUs ? WpValueProto.FromMicroseconds(e.SourceTimeUs) : null);
+                }
+
                 break;
             case Observation.BodyOneofCase.DeviceHealth:
                 var d = item.DeviceHealth;
@@ -262,7 +274,11 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
     internal async Task<SinkFlushResult> FlushSinkAsync(CancellationToken ct) =>
         _context?.Sink is { } sink ? await sink.FlushAsync(ct).ConfigureAwait(false) : new SinkFlushResult(0, 0, 0);
 
-    internal void OnHealth(HealthReport report) => _context?.Health.Report(report.Status.ToModel(), report.Reason.ToModel());
+    internal void OnHealth(HealthReport report)
+    {
+        _lastHealth = report;
+        _context?.Health.Report(report.Status.ToModel(), report.Reason.ToModel());
+    }
 
     internal void OnLog(LogEvent logEvent)
     {
@@ -455,11 +471,27 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IsolatedHost h
         _context?.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected, ConnectorMessage.Of("hostRestarted", ("host", host.Id)));
     }
 
+    /// <summary>
+    /// A remote host's link dropped (IHO §10): the instance goes on running there and its session may be resumed, but the node
+    /// cannot reach it meanwhile, so the connection shows disconnected (<c>hostUnreachable</c>).
+    /// </summary>
+    internal void OnHostUnreachable() =>
+        _context?.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected, ConnectorMessage.Of("hostUnreachable", ("host", host.Id)));
+
+    /// <summary>The remote host's session was resumed: the connection's health is again the last one the host reported.</summary>
+    internal void OnHostReachable()
+    {
+        if (_lastHealth is { } last)
+        {
+            _context?.Health.Report(last.Status.ToModel(), last.Reason.ToModel());
+        }
+    }
+
     /// <summary>The host came back after a failure: the instance is initialized (and started, if it ran) again in the new process.</summary>
     internal void OnHostRestarted(NodeHostSession session) => _ = ReinitializeAsync(session);
 
     /// <summary>The host cannot run the instance (crash loop, disabled): the runtime shows the connection faulted until the host comes back.</summary>
-    internal void OnHostFaulted(string code = "irt.host.crash_loop") => HostFaulted?.Invoke(this, new HostFaultedEventArgs(code));
+    internal void OnHostFaulted(string code = "irt.host.crash_loop", bool relaunch = false) => HostFaulted?.Invoke(this, new HostFaultedEventArgs(code, relaunch));
 
     private async Task ReinitializeAsync(NodeHostSession session)
     {

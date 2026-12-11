@@ -24,6 +24,9 @@ public static class SecretsErrors
     /// <summary><c>secrets.ref.invalid</c>.</summary>
     public const string RefInvalidCode = "secrets.ref.invalid";
 
+    /// <summary><c>secrets.certificate.request_invalid</c>.</summary>
+    public const string CertificateRequestInvalidCode = "secrets.certificate.request_invalid";
+
     /// <summary>Unknown secret.</summary>
     /// <param name="reference">The id or bootstrap name.</param>
     /// <returns>The error.</returns>
@@ -50,6 +53,12 @@ public static class SecretsErrors
     /// <returns>The error.</returns>
     public static Error MasterKeyUnavailable(string provider, string reason) =>
         Error.Create(ErrorKind.Unavailable, MasterKeyUnavailableCode, ("provider", provider), ("reason", reason));
+
+    /// <summary>A certificate signing request that cannot be used (unreadable, bad self-signature, not ECDSA P-256).</summary>
+    /// <param name="reason">Why.</param>
+    /// <returns>The error.</returns>
+    public static Error CertificateRequestInvalid(string reason) =>
+        Error.Create(ErrorKind.Validation, CertificateRequestInvalidCode, ("reason", reason));
 
     /// <summary>Bad <see cref="SecretRef"/> text.</summary>
     /// <returns>The error.</returns>
