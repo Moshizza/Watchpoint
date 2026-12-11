@@ -24,7 +24,7 @@ T3.06; until then a logging sink writes them as events 2790–2792); system even
 
 | Uses | Used by |
 |---|---|
-| K, HST, STO, SEC (signing keys, TOTP secrets, LDAP/OIDC client secrets), PIP (`WP_SYS` session records), Konscious.Security.Cryptography.Argon2 (MIT), System.IdentityModel.Tokens.Jwt / Microsoft.IdentityModel.* (MIT), System.DirectoryServices.Protocols (MIT), Fido2NetLib (MIT; TOTP is forty lines of RFC 6238 in `Internal/Mfa/Totp.cs`, verified against the RFC vectors, no package) | API (authentication middleware), RGT, AUD, MNT, all clients |
+| K, HST, STO, SEC (signing keys, TOTP secrets, LDAP/OIDC client secrets), PIP (`WP_SYS` session records), Konscious.Security.Cryptography.Argon2 (MIT), System.IdentityModel.Tokens.Jwt / Microsoft.IdentityModel.* (MIT; also OIDC ID token validation), System.Formats.Asn1 (BCL; the LDAPv3 client is managed code, see §8 — not System.DirectoryServices.Protocols, whose Linux build wraps libldap and cannot enforce a custom CA or pin), Fido2NetLib (MIT; TOTP is forty lines of RFC 6238 in `Internal/Mfa/Totp.cs`, verified against the RFC vectors, no package) | API (authentication middleware), RGT, AUD, MNT, all clients |
 
 ## 3. Project layout
 
@@ -41,14 +41,18 @@ Watchpoint.Identity/
 │   ├── IMfaService.cs, ISessionManagement.cs, ILockoutManager.cs, ICurrentUserService.cs   (part 2)
 │   ├── IIdentityAuditSink.cs, ISystemEventSink.cs, IPermissionSummaryProvider.cs           (hooks: AUD, EVT, RGT)
 │   ├── IdentitySettings.cs            (§7.1 binding and validation)
+│   ├── IdentityProvider.cs            (part 2: providers, settings, IIdentityProviderStore, IDirectoryMappingTarget hook: RGT)
+│   ├── IOidcSignIn.cs                 (part 2: OIDC start / callback / exchange)
 │   └── IdentityErrors.cs
 ├── Internal/
 │   ├── Passwords/Argon2PasswordHasher.cs, PasswordPolicy.cs, BreachedPasswords.cs (embedded list)
 │   ├── Tokens/JwtTokenService.cs, SigningKeyRing.cs, RefreshTokenStore.cs
 │   ├── Sessions/SessionRegistry.cs
 │   ├── Lockout/LockoutService.cs, SignInRateLimiter.cs
-│   ├── Directory/LdapAuthenticator.cs, LdapProvisioner.cs          (part 2)
-│   ├── Oidc/OidcAuthenticator.cs, OidcStateStore.cs                 (part 2)
+│   ├── Directory/LdapConnection.cs (managed LDAPv3 client), LdapFilter.cs, LdapEscaping.cs,
+│   │             LdapAuthenticator.cs, DirectorySignIn.cs             (part 2)
+│   ├── Providers/IdentityProviderStore.cs, ExternalAccountProvisioner.cs   (part 2)
+│   ├── Oidc/OidcSignInService.cs, OidcStateStore.cs                 (part 2)
 │   ├── Mfa/MfaService.cs, Totp.cs, RecoveryCodeGenerator.cs, WebAuthnService.cs   (part 2)
 │   ├── PendingTokenStore.cs           (change, MFA, enrolment tokens and step-up proofs)
 │   ├── Audit/LoggingIdentityAuditSink.cs, IdentityAuditor.cs
@@ -422,6 +426,12 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/users/{id}/mfa/reset` | `config.users.edit` (M1: administrator) | Administrator reset (audited) |
 | `POST /api/v1/auth/step-up`, `…/step-up/webauthn/options` | access token | Step-up proof for critical commands (§10) |
 | `GET /api/v1/users/{id}/lockout` | `config.users.view` | Lockout state (`ILockoutManager`) |
+| `GET /api/v1/auth/oidc/providers` | anonymous | Enabled OIDC providers `[{ id, name }]` (sign-in buttons) |
+| `GET /api/v1/auth/oidc/{providerId}/start?clientKind=&clientInstanceId=&redirect=&workstationId?&side?` | anonymous | `302` to the IdP (§9); bad `redirect` → field `/redirect`; API clients `identity.signin.client_not_allowed` |
+| `GET /api/v1/auth/oidc/callback?code=&state=` (or `error=`) | anonymous (state) | `302` to the client redirect with `exchangeCode`, or with `error=<code>`; no valid state → `401 identity.oidc.state_invalid` |
+| `POST /api/v1/auth/oidc/exchange` | `exchangeCode` | `{ exchangeCode, clientKind, clientInstanceId, workstationId?, side? }` → same answer as sign-in |
+| `GET /api/v1/identity-providers`, `GET …/{id}` | `config.users.view` | Providers (LDAP, OIDC); `hasSecret` only, never the secret |
+| `POST /api/v1/identity-providers`, `PUT …/{id}` (If-Match), `DELETE …/{id}` | `config.users.edit` and administrator | Body `{ name, kind, enabled, order, provisioning, mappings, ldap \| oidc, secret? }`; on PUT `secret` omitted keeps it, `""` removes it; delete also removes the account links |
 
 User JSON never contains password hashes, TOTP secrets or recovery codes.
 
@@ -437,51 +447,90 @@ User JSON never contains password hashes, TOTP secrets or recovery codes.
 | `mfa_totp` (T3.08) | user_id (PK), secret_id (vault secret, never the secret), created_at, confirmed_at null, last_used_step (concurrency token) |
 | `mfa_recovery_codes` (T3.08) | id, user_id, hash (Argon2id), created_at, used_at null (concurrency token) |
 | `webauthn_credentials` (T3.08) | id, user_id, credential_id (unique), public_key, sign_count (concurrency token), transports, name, aaguid, created_at, last_used_at |
-| (part 2, T3.07) `external_identities`, `identity_providers` | see §8–§9 |
+| `identity_providers` (T3.07) | id, name, kind, enabled, sort_order, provisioning, mappings jsonb, settings jsonb (the `ldap` or `oidc` object), secret_id null (vault), row_version, created_at, updated_at |
+| `external_identities` (T3.07) | id, provider_id, external_id (≤ 512; unique with provider_id), user_id, mapped_groups jsonb (user groups this provider's mappings put the user in), created_at, last_sign_in_at |
 
 ## 8. Directory sign-in — LDAP / Active Directory (part 2, T3.07)
 
-Provider configuration (`identity_providers`, kind `ldap`; edited in configuration UI):
+Providers (`identity_providers`, `IIdentityProviderStore`; API §7.2, edited by administrators only —
+`identity.user.admin_required` — and audited `identity.providerChanged`, never with the secret). Kind `ldap`:
 
-| Field | Example |
+| Field | Example / rule |
 |---|---|
-| `servers` | `["ldaps://dc1.corp.local:636", "ldaps://dc2.corp.local:636"]` (tried in order) |
-| `tls` | `ldaps` \| `startTls` \| `none` (none only with explicit `allowInsecure`) + optional CA PEM / pin |
-| `bindDn` + bind password (secret) | service account for searches |
-| `userSearchBase`, `userFilter` | `OU=Users,DC=corp,DC=local`, `(&(objectClass=user)(sAMAccountName={login}))` (login escaped per RFC 4515) |
-| `attributes` | `displayName`, `mail`, `telephoneNumber`, `preferredLanguage` |
-| `groupMembership` | `memberOf` with AD nested resolution via `1.2.840.113556.1.4.1941` |
-| `mappings` | list of `{ directoryGroupDn, templateUserId?, userGroupIds[] }` (first matching template wins by order) |
-| `provisioning` | `jit` (create user at first successful sign-in) \| `existingOnly` |
+| `servers` | `["ldaps://dc1.corp.local:636", "ldaps://dc2.corp.local:636"]` (tried in order; the scheme must match `tls`: `ldaps://` for `ldaps`, `ldap://` otherwise) |
+| `tls` | `ldaps` \| `startTls` \| `none` (`none` only with `allowInsecure: true`, else `identity.provider.insecure_transport`) |
+| `caCertificatePem`, `certificatePin` | optional: trust only this CA (PEM, else the system store); pin = base64 SHA-256 of the server's SubjectPublicKeyInfo, checked in addition. The host name always has to match (`identity.provider.certificate_invalid` for a bad PEM or pin) |
+| `bindDn` + bind password (provider secret, required) | service account for searches |
+| `userSearchBase`, `userFilter` | `OU=Users,DC=corp,DC=local`, `(&(objectClass=user)(sAMAccountName={login}))` — must contain `{login}`, replaced by the login escaped per RFC 4515; the filter is parsed when saved |
+| `attributes` | `displayName`, `email` (`mail`), `phone` (`telephoneNumber`), `language` (`preferredLanguage`), `uniqueId` (`objectGUID`) |
+| `groupMembership` | `memberOf` (attribute of the user) \| `nestedMemberOf` (AD: groups whose `member:1.2.840.113556.1.4.1941:=<user DN>`) \| `groupSearch` (`groupSearchBase` + `groupFilter` with `{dn}`, e.g. OpenLDAP `(member={dn})`) |
+| `mappings` | `[{ group, templateUserId?, userGroupIds[] }]`: `group` is a DN (compared normalised: case-insensitive, RDN spacing ignored); at least a template or a group (`identity.provider.mapping_empty`); the template must be a Template user (`identity.provider.template_invalid`) |
+| `provisioning` | `jit` (create the user at the first successful sign-in) \| `existingOnly` (no account → generic `invalid_credentials`) |
+| `enabled`, `order` | disabled providers are ignored; providers are tried by `order` |
 
-Flow: search user with bind account → bind as the user DN with the provided password (validates
-password; never stored) → read attributes and groups → create/update the Watchpoint user
-(`AuthSource=Directory`, `ExternalId` = DN or objectGUID) → apply mappings (RGT applies template
-rights via the rights-copy engine in `Merge` mode with source tag "directory mapping", user groups
-set) → continue §6.1 from step 5. Directory unreachable → `identity.directory.unavailable`
-(break-glass remains possible). Timeouts: connect 5 s, operation 10 s.
+The LDAP client is managed code (BER via System.Formats.Asn1): simple bind, search, StartTLS, unbind; certificate checks
+through `SslStream` on every OS. Timeouts: connect 5 s, each operation 10 s; responses over 4 MiB are refused.
+
+Flow — directory users sign in through `POST /api/v1/auth/sign-in` like local users:
+
+1. Login known and `AuthSource = Directory` → its provider (`ExternalProvider` = provider id). Login unknown and at least
+   one enabled LDAP provider → the providers in order. Local accounts never go to the directory and directory accounts
+   never use a local password. An empty password is refused before any bind (unauthenticated bind).
+2. Per server: TLS, service bind (secret from the vault, purpose `ldap-bind`), user search (size limit 2: no entry → next
+   provider, two entries → refused as ambiguous), groups, then bind as the user DN with the given password (validates it;
+   never stored). A transport failure moves to the next server (log 2751); no server reachable →
+   `identity.directory.unavailable` (break-glass stays possible: it is a local account, §11).
+3. Account (`ExternalAccountProvisioner`, same for OIDC): found by its link (`external_identities`: provider + external id
+   = `objectGUID`, else `entryUUID`-style text attribute, else the normalised DN), else by login if that account belongs
+   to the provider (same `AuthSource`, `ExternalProvider` = provider id, external id empty or equal) — then linked. A local
+   account or another provider's account with the same login is **never taken over**: `identity.external.account_conflict`
+   (log 2754). Otherwise JIT creates a `Person` (`AuthSource=Directory`, no password). Display name, e-mail, phone and
+   language (`fr-FR` → `fr` when supported) are refreshed from the directory at every sign-in.
+4. Mappings: the template of the **first** matching mapping (list order) is applied by RGT through the rights-copy engine
+   in `Merge` mode with source `DirectoryMapping(provider, group, template)` (grants are added, never removed); the user
+   groups of **every** matching mapping are added, and those a previous sign-in added through this provider's mappings
+   and that no longer match are removed (`external_identities.mapped_groups`). Applied through the hook
+   `IDirectoryMappingTarget` (RGT); a failure is logged (2752) and does not block the sign-in.
+5. Continue §6.1 from step 5 (status, admission, MFA, session). A wrong password on a known directory account counts for
+   the lockout like a local one.
+
+Directory and OIDC accounts refuse local password operations (`identity.user.external_account`: initial password, admin
+reset, own change); switching an account to a non-local source clears its password hash.
 
 ## 9. OpenID Connect sign-in (part 2, T3.07)
 
-Provider configuration (kind `oidc`): issuer URL (discovery `.well-known/openid-configuration`),
-client id, client secret (secret) or none (public client with PKCE), scopes (`openid profile email`
-+ optional groups scope), claim mapping (`login` ← `preferred_username`/`upn`/`email`,
-`displayName` ← `name`, `groups` ← configurable claim), mappings like §8, provisioning mode.
+Provider kind `oidc`: `issuer` (https; http only with `allowInsecureHttp`, for development), `clientId`, `confidentialClient`
+(client secret in the vault, sent as `client_secret_basic`, required then and refused for a public client), `scopes`
+(default `openid profile email`; must contain `openid`), `claims` (`login`: ordered list, default `preferred_username`,
+`upn`, `email` — the first value that is a valid login U1 is used; `displayName` ← `name`; `email` ← `email`; `groups` ←
+optional claim name, array or single string, compared exactly), `callbackUrl` (optional; default derived from the
+request: `<scheme>://<host>/api/v1/auth/oidc/callback`), mappings and provisioning as §8 (`AuthSource=Oidc`, external
+id = `sub`, ≤ 255 characters).
 
-Flow (authorization code + PKCE S256, `state` and `nonce`):
+Flow (authorization code + PKCE S256, `state` and `nonce`; API §7.2):
 
-1. Client calls `GET /api/v1/auth/oidc/{providerId}/start?clientKind=&clientInstanceId=&redirect=`
-   → node creates state (10 min, single use; stores PKCE verifier and client context) → `302` to
-   the IdP authorize endpoint. Desktop: `redirect` = loopback `http://127.0.0.1:<port>/callback`
-   (RFC 8252) handled by the Electron main process; web: same-origin `/auth/callback`; mobile:
-   `watchpoint://auth/callback`.
-2. IdP redirects to `GET /api/v1/auth/oidc/callback?code=&state=` → node exchanges the code,
-   validates the ID token (signature via JWKS, `iss`, `aud`, `nonce`, `exp`), maps claims,
-   provisions/updates the user, applies §6.1 steps 5–9, then redirects to the client redirect
-   with a one-time `exchangeCode` (60 s).
-3. Client calls `POST /api/v1/auth/oidc/exchange { exchangeCode, clientInstanceId }` → tokens.
+1. `GET /api/v1/auth/oidc/{providerId}/start?clientKind=&clientInstanceId=&redirect=` → state, nonce and PKCE verifier
+   from the CSPRNG (32 bytes, base64url); the state (10 min, single use, kept hashed in node memory, at most 10 000
+   pending) holds the verifier, nonce, client context and redirect → `302` to the authorization endpoint (its own query
+   is kept). `redirect` must be exactly: desktop `http://127.0.0.1:<1–65535>/callback` (RFC 8252 loopback, Electron main
+   process; not `localhost`, not `[::1]`), web `/auth/callback` (same origin as the node), mobile
+   `watchpoint://auth/callback`; API clients cannot use OIDC.
+2. `GET /api/v1/auth/oidc/callback?code=&state=` → the state is taken (gone even on failure); IdP `error` →
+   `identity.oidc.provider_error`; the code is redeemed at the token endpoint (verifier, redirect URI, client id; 10 s,
+   1 MiB, no redirects followed); the ID token is validated: signature with a JWKS key (RSA or EC with `use` = `sig` only;
+   symmetric keys ignored; algorithms RS/PS/ES 256–512, never `none` or HMAC; an unknown `kid` refetches the JWKS at most
+   every 30 s), `iss`, `aud`, `azp` (must be the client id when present or when there are several audiences), `exp`/`nbf`
+   (30 s skew), `nonce` (constant-time), `sub`. Discovery is cached 1 h and its `issuer` must equal the configured one
+   (mix-up). Then claims → account (§8 step 3), mappings (§8 step 4), §6.1 steps 5–6 → `302` to the client redirect with
+   `exchangeCode` (60 s, single use), or with `error=<code>` (`provider_error`, `token_invalid`, `account_conflict`,
+   `identity.signin.*`).
+3. `POST /api/v1/auth/oidc/exchange { exchangeCode, clientKind, clientInstanceId }` → the code is bound to the client kind
+   and instance that started the flow (another client burns it: `state_invalid`); §6.1 steps 5–9 run again → tokens (or
+   `next: "mfa"` like a password sign-in).
 
-SAML is supported through an OIDC broker (e.g. Keycloak) — no SAML code in Watchpoint.
+State and exchange codes live in the memory of the node that issued them: behind a load balancer, start, callback and
+exchange of one sign-in must reach the same node (session affinity). SAML is supported through an OIDC broker (e.g.
+Keycloak) — no SAML code in Watchpoint.
 
 ## 10. MFA (part 2, T3.08)
 
@@ -616,8 +665,13 @@ public interface ISessionAdmission
 | `identity.user.self_change_forbidden` | Forbidden | U4 |
 | `identity.user.admin_required` | Forbidden | U5 |
 | `identity.password.too_short` / `too_long` / `invalid_characters` / `too_simple` / `contains_login` / `breached` / `reused` / `incorrect` | Validation | field errors |
-| `identity.directory.unavailable` | Unavailable | |
-| `identity.oidc.state_invalid` / `token_invalid` / `provider_error` | Unauthenticated | |
+| `identity.directory.unavailable` | Unavailable | No LDAP server of the provider answered (§8) |
+| `identity.oidc.state_invalid` / `token_invalid` / `provider_error` | Unauthenticated | No detail (§9) |
+| `identity.external.account_conflict` | Conflict | Login of a local or other-provider account (§8 step 3) |
+| `identity.user.external_account` | Unprocessable | Password operation on a directory/OIDC account |
+| `identity.provider.not_found` | NotFound | Unknown, or disabled at sign-in |
+| `identity.provider.secret_unavailable` | Unavailable | Vault unavailable for the provider secret |
+| `identity.provider.mapping_empty` / `template_invalid` / `insecure_transport` / `certificate_invalid` | Validation | Field errors of the provider (with the common field codes) |
 | `identity.stepup.required` / `invalid` | Forbidden | CMD critical commands; `invalid` counts for the lockout |
 
 ## 14. Observability and security
@@ -637,6 +691,12 @@ public interface ISessionAdmission
 | 2741 | Warning | MFA of user {UserId} reset by {Actor} |
 | 2742 | Warning | MFA verification failed for user {UserId} ({Method}) |
 | 2743 | Warning | MFA token of user {UserId} invalidated after too many wrong codes |
+| 2750 | Information | External account of provider {ProviderId} {Action} as user {UserId} (created / linked) |
+| 2751 | Warning | Directory server {Server} of provider {ProviderId} failed: {Reason} |
+| 2752 | Warning | Group mappings of provider {ProviderId} not applied to user {UserId}: {Code} |
+| 2753 | Error | Directory provider {ProviderId}: {Operation} refused with LDAP result {ResultCode} (e.g. the service bind) |
+| 2754 | Warning | External account of provider {ProviderId} conflicts with user {UserId}; sign-in refused |
+| 2755 | Warning | OIDC sign-in with provider {ProviderId} failed: {Code} ({Reason}) |
 | 2790 / 2791 / 2792 | Information / Warning / Critical | Audit {Action} {Outcome} actor {Actor} subject {Subject} (normal / sensitive / critical records, until AUD takes over) |
 
 Metrics: `watchpoint.identity.signins` (counter by `outcome`, `clientKind`, `source`),
@@ -651,14 +711,17 @@ the vault; JWT algorithm pinned; LDAP filter escaping (RFC 4515) and DN escaping
 
 Audit records (`IIdentityAuditSink`): `identity.signedIn`, `signInFailed` (known users only),
 `accountLocked`, `accountUnlocked`, `mfaEnrolled`, `mfaVerifyFailed`, `mfaReset`,
-`recoveryCodesRegenerated`, `stepUp`, `sessionRevoked`, `breakGlassUsed`, `breakGlassAccountChanged`.
+`recoveryCodesRegenerated`, `stepUp`, `sessionRevoked`, `breakGlassUsed`, `breakGlassAccountChanged`,
+`providerChanged` (Sensitive; `action` created / updated / deleted). Sign-ins record `method` (e.g. `directory`,
+`oidc`, `mfa:totp`).
 System events (`ISystemEventSink`): `identity.accountLocked`, `identity.breakGlassUsed`.
 
 ## 15. Tests
 
 Unit: `tests/service/Watchpoint.Identity.Tests`. Integration: `Watchpoint.IntegrationTests/Identity`
-(PostgreSQL; LDAP tests against an OpenLDAP container `bitnami/openldap` or `osixia/openldap`;
-OIDC tests against a Keycloak container).
+(PostgreSQL; LDAP tests against an OpenLDAP container `osixia/openldap` — `bitnami/openldap` is no longer published;
+OIDC tests against a Keycloak container). Unit tests use an in-process LDAP server (LDAPS and StartTLS with a test CA)
+and a fake OpenID provider.
 
 | Id | Layer | Test |
 |---|---|---|
