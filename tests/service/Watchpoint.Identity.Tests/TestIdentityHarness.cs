@@ -4,9 +4,11 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal;
 using Watchpoint.Identity.Internal.Audit;
+using Watchpoint.Identity.Internal.Directory;
 using Watchpoint.Identity.Internal.Lockout;
 using Watchpoint.Identity.Internal.Mfa;
 using Watchpoint.Identity.Internal.Passwords;
+using Watchpoint.Identity.Internal.Providers;
 using Watchpoint.Identity.Internal.Sessions;
 using Watchpoint.Identity.Internal.Storage;
 using Watchpoint.Identity.Internal.Tokens;
@@ -41,6 +43,11 @@ internal sealed class TestIdentityHarness : IDisposable
     public FakePermissionProvider Permissions { get; } = new();
     public ClientBindingOptions ClientBinding { get; set; } = new();
     public List<ISessionAdmission> Admissions { get; } = [];
+    public IdentityProviderStore Providers { get; }
+    public FakeLdapConnector Ldap { get; } = new();
+    public RecordingMappingTarget MappingTarget { get; } = new();
+    public ExternalAccountProvisioner Provisioner { get; }
+    public DirectorySignIn Directory { get; }
 
     public TestIdentityHarness(
         Microsoft.Extensions.Time.Testing.FakeTimeProvider? clock = null,
@@ -84,11 +91,18 @@ internal sealed class TestIdentityHarness : IDisposable
         UserDirectory = new UserDirectory(DbFactory, SessionRegistry, PasswordPolicy, FastHasher, Clock, LockoutService, policyOptions, Auditor);
         WebAuthn = new WebAuthnService(DbFactory, Clock, webAuthnOptions);
         Mfa = new MfaService(DbFactory, UserDirectory, FastHasher, Clock, WebAuthn, Auditor, mfaOptions, Permissions, Vault);
+        Providers = new IdentityProviderStore(DbFactory, UserDirectory, Clock, Auditor, Vault);
+        Provisioner = new ExternalAccountProvisioner(DbFactory, UserDirectory, Clock, MappingTarget);
+        Directory = new DirectorySignIn(Providers, new LdapAuthenticator(Ldap, Providers), Provisioner);
     }
 
-    public AuthenticationService CreateAuthService(SignInRateLimiter? rateLimiter = null, Argon2PasswordHasher? hasher = null, ILogger<AuthenticationService>? logger = null) =>
+    public DirectorySignIn CreateDirectory(ILdapConnector connector, ILogger<LdapAuthenticator>? logger = null) =>
+        new(Providers, new LdapAuthenticator(connector, Providers, logger), Provisioner);
+
+    public AuthenticationService CreateAuthService(SignInRateLimiter? rateLimiter = null, Argon2PasswordHasher? hasher = null, ILogger<AuthenticationService>? logger = null,
+        DirectorySignIn? directory = null) =>
         new(DbFactory, UserDirectory, hasher ?? FastHasher, TokenService, RefreshStore, SessionRegistry, LockoutService, rateLimiter ?? RateLimiter, Admissions, Clock,
-            Mfa, Auditor, logger: logger, permissions: Permissions, binding: ClientBinding);
+            Mfa, Auditor, logger: logger, permissions: Permissions, binding: ClientBinding, directory: directory ?? Directory);
 
     public void Dispose()
     {
