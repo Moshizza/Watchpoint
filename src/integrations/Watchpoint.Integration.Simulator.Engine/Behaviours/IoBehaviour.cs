@@ -8,8 +8,14 @@ public static class IoBehaviour
         DateTimeOffset now,
         ActivityRates rates,
         double rateMultiplier,
-        SimulatedSite site)
+        SimulatedSite site,
+        bool randomEnabled = true)
     {
+        if (!randomEnabled)
+        {
+            return;
+        }
+
         double hours = delta.TotalHours;
         double actP = rates.ZoneActivationsPerHour * rateMultiplier * hours;
         if (state.Random.NextDouble() < actP)

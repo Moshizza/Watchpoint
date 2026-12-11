@@ -42,7 +42,8 @@ public static class IntrusionBehaviour
         DateTimeOffset now,
         ActivityRates rates,
         double rateMultiplier,
-        SimulatedSite site)
+        SimulatedSite site,
+        bool randomEnabled = true)
     {
         if (state.AreaState == "arming" && state.ExitDelayTimer.HasValue)
         {
@@ -71,7 +72,8 @@ public static class IntrusionBehaviour
         DateTimeOffset now,
         ActivityRates rates,
         double rateMultiplier,
-        SimulatedSite site)
+        SimulatedSite site,
+        bool randomEnabled = true)
     {
         if (state.ZoneActiveTimer.HasValue)
         {
@@ -102,6 +104,11 @@ public static class IntrusionBehaviour
                     ["zoneInput.state"] = "normal",
                 }, now);
             }
+            return;
+        }
+
+        if (!randomEnabled)
+        {
             return;
         }
 

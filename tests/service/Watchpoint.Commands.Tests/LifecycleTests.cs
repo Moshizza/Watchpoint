@@ -127,6 +127,18 @@ public sealed class LifecycleTests : IDisposable
         _h.Processor.Find(partition, active.Id).ShouldNotBeNull();
     }
 
+    private static readonly string[] _zones = ["Zone 1", "Zone 2"];
+
+    [Fact]
+    public void CMD_U_066_Failure_arguments_are_stored_as_text_lists_joined()
+    {
+        // Command records keep failure arguments as text; a list must not become its type name ("System.String[]").
+        CommandRecordCodec.Text(_zones).ShouldBe("Zone 1, Zone 2");
+        CommandRecordCodec.Text(2).ShouldBe("2");
+        CommandRecordCodec.Text(12.5).ShouldBe("12.5");
+        CommandRecordCodec.Text(null).ShouldBeNull();
+    }
+
     [Fact]
     public async Task CMD_U_023_Command_records_serialise_with_the_envelope_correlation()
     {

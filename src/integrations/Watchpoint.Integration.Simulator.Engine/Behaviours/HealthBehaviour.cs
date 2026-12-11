@@ -8,7 +8,8 @@ public static class HealthBehaviour
         DateTimeOffset now,
         ActivityRates rates,
         double rateMultiplier,
-        SimulatedSite site)
+        SimulatedSite site,
+        bool randomEnabled = true)
     {
         if (state.Device.NativeId == "sim-root")
         {
@@ -18,6 +19,11 @@ public static class HealthBehaviour
 
         if (state.IsOnline)
         {
+            if (!randomEnabled)
+            {
+                return;
+            }
+
             double offlinePerHour = rates.DeviceOfflinePerHour * rateMultiplier;
             double p = offlinePerHour * delta.TotalHours;
             if (state.Random.NextDouble() < p)
