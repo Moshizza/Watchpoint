@@ -52,6 +52,12 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         me.ToJsonString().ShouldNotContain("hash", Case.Insensitive);
         me.ToJsonString().ShouldNotContain("secret", Case.Insensitive);
 
+        // Step-up (IDN §10): the password gives a session-bound proof; a wrong one is refused.
+        var stepUp = await client.PostAsJsonAsync("api/v1/auth/step-up", new { password = "Dev-Watchpoint-1!" }, Ct);
+        stepUp.StatusCode.ShouldBe(HttpStatusCode.OK);
+        JsonNode.Parse(await stepUp.Content.ReadAsStringAsync(Ct))!["stepUpToken"]!.GetValue<string>().ShouldNotBeNullOrEmpty();
+        await ProblemAsync(await client.PostAsJsonAsync("api/v1/auth/step-up", new { password = "wrong" }, Ct), HttpStatusCode.Forbidden, "identity.stepup.invalid");
+
         (await client.PostAsync("api/v1/auth/sign-out", null, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
         (await client.GetAsync("api/v1/devices", Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
     }

@@ -7712,6 +7712,92 @@
         }
       }
     },
+    "/api/v1/auth/step-up": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Step-up proof for a critical command (one factor)",
+        "operationId": "Auth_StepUp",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/StepUpBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/step-up/webauthn/options": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "WebAuthn assertion options for a step-up",
+        "operationId": "Auth_BeginStepUpWebAuthn",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/sessions": {
       "get": {
         "tags": [
@@ -10907,6 +10993,34 @@
             "format": "uuid"
           },
           "impactConfirmationToken": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "StepUpBody": {
+        "required": [
+          "password",
+          "totp",
+          "assertion"
+        ],
+        "type": "object",
+        "properties": {
+          "password": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totp": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "assertion": {
             "type": [
               "null",
               "string"

@@ -279,7 +279,7 @@ public sealed class IdentityDirectoryTests : IDisposable
 
         (await auth.SignInLocalAsync(new SignInRequest("jdoe", "Directory-Pass-1", _desktop), Ct)).IsSuccess.ShouldBeTrue();
         _h.Ldap.Connections.ShouldBe(["ldaps://dc1.corp.local:636", "ldaps://dc2.corp.local:636"]);
-        logs.Entries.ShouldContain(e => e.EventId == 2751);
+        logs.Entries.ShouldContain(e => e.EventId == 2761);
 
         // A wrong password is not retried on the next server.
         _h.Ldap.Connections.Clear();

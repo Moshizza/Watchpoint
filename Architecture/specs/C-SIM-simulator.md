@@ -170,7 +170,7 @@ the device state (tests command verification → `Unverified`). Batch execution 
 ]}
 ```
 
-When a scenario is set, random behaviours are disabled unless `"withRandom": true`.
+When a scenario is set, random behaviours are disabled unless `"withRandom": true`. Deterministic timers (exit delay, door close after a command or a passage, end of an offline period) keep running.
 
 ### 6.6 Event log and catch-up
 
@@ -286,6 +286,8 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-U-029 | U | Regenerate reports inventory change | `ReportInventoryChanged` with complete snapshot |
 | SIM-U-030 | U | Translations present for all keys in en/fr/ar | `wptypes validate` of the package folder with `--strict-i18n` |
 | SIM-U-031 | U | Embedded connector reports `sim-root` Online once connected (T1.25) | After start: server health `sim-root` Online (undoes the runtime's Unknown of the last stop) |
+| SIM-U-032 | U | A scenario without random keeps deterministic timers running (T2.16) | Scenario without `withRandom`: exit delay ends (area `arming` → `full`, `armable.armed`), door closes after `openable.open`; no random activity |
+| SIM-U-033 | U | `errors.zonesOpen` arguments are scalars (T2.16) | `zones` = open zones' names joined with ", ", `count` = number of open zones |
 | SIM-I-001 | I | Embedded connection end-to-end through IRT | Create connection (office, autoImport) → 52 devices imported (20 doors + 20 readers + 2 areas + 10 zones) + IO; states flowing in STA |
 | SIM-I-002 | I | Remote mode against `wpsim` | Connects, inventory, live changes |
 | SIM-I-003 | I | Remote disconnect and catch-up | `/control/drop`, inject 5 events while down, reconnect → exactly 5 events catch-up, no duplicates |

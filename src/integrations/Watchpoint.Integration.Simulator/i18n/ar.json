@@ -9,7 +9,7 @@
           "connectionLost": "فقد الاتصال بالمحاكي",
           "errors": {
             "lockedDown": "الباب في وضع الإغلاق التام",
-            "zonesOpen": "{count, plural, zero {لا توجد مناطق مفتوحة} one {المنطقة {zones} مفتوحة} two {المنطقتان {zones} مفتوحتان} few {المناطق {zones} مفتوحة} many {المناطق {zones} مفتوحة} other {المناطق {zones} مفتوحة}}",
+            "zonesOpen": "{count, plural, zero {لا توجد مناطق مفتوحة} one {منطقة مفتوحة: {zones}} two {منطقتان مفتوحتان: {zones}} few {مناطق مفتوحة: {zones}} many {مناطق مفتوحة: {zones}} other {مناطق مفتوحة: {zones}}}",
             "refused": "تم رفض الأمر بواسطة النظام المحاكى",
             "notArming": "المنطقة ليست قيد التفعيل",
             "notFound": "الجهاز غير موجود في المحاكي",

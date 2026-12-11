@@ -72,9 +72,10 @@ public sealed class DeviceRuntimeState
         }
     }
 
-    public void Tick(TimeSpan delta, DateTimeOffset now, ActivityRates rates, double rateMultiplier, SimulatedSite site)
+    /// <summary>Advances the device's timers and, when <paramref name="randomEnabled"/>, its random activity.</summary>
+    public void Tick(TimeSpan delta, DateTimeOffset now, ActivityRates rates, double rateMultiplier, SimulatedSite site, bool randomEnabled = true)
     {
-        HealthBehaviour.Tick(this, delta, now, rates, rateMultiplier, site);
+        HealthBehaviour.Tick(this, delta, now, rates, rateMultiplier, site, randomEnabled);
 
         if (!IsOnline)
         {
@@ -84,19 +85,19 @@ public sealed class DeviceRuntimeState
         switch (Device.TypeId)
         {
             case "ac.door":
-                DoorBehaviour.Tick(this, delta, now, rates, rateMultiplier, site);
+                DoorBehaviour.Tick(this, delta, now, rates, rateMultiplier, site, randomEnabled);
                 break;
             case "intrusion.area":
-                IntrusionBehaviour.TickArea(this, delta, now, rates, rateMultiplier, site);
+                IntrusionBehaviour.TickArea(this, delta, now, rates, rateMultiplier, site, randomEnabled);
                 break;
             case "intrusion.zone":
-                IntrusionBehaviour.TickZone(this, delta, now, rates, rateMultiplier, site);
+                IntrusionBehaviour.TickZone(this, delta, now, rates, rateMultiplier, site, randomEnabled);
                 break;
             case "generic.binary-input":
-                IoBehaviour.TickInput(this, delta, now, rates, rateMultiplier, site);
+                IoBehaviour.TickInput(this, delta, now, rates, rateMultiplier, site, randomEnabled);
                 break;
             case "generic.analog-input":
-                AnalogBehaviour.Tick(this, delta, now, rates, rateMultiplier, site);
+                AnalogBehaviour.Tick(this, delta, now, rates, rateMultiplier, site, randomEnabled);
                 break;
         }
     }
@@ -189,7 +190,9 @@ public sealed class DeviceRuntimeState
                             false,
                             "InvalidState",
                             "sim.errors.zonesOpen",
-                            new Dictionary<string, object?> { ["zones"] = openZones, ["count"] = openZones.Count });
+                            // Message arguments are scalars (a list would reach the operator as its type name): the
+                            // zones' names, joined, and their count for the plural.
+                            new Dictionary<string, object?> { ["zones"] = ZoneNames(openZones, site), ["count"] = openZones.Count });
                     }
 
                     AreaState = "arming";
@@ -285,4 +288,7 @@ public sealed class DeviceRuntimeState
                 return new CommandExecutionResult(false, "NotSupported", "sim.errors.notSupported");
         }
     }
+
+    private static string ZoneNames(IReadOnlyList<string> nativeIds, SimulatedSite site) =>
+        string.Join(", ", nativeIds.Select(id => site.Inventory.Devices.FirstOrDefault(d => d.NativeId == id)?.VendorName ?? id));
 }

@@ -98,7 +98,7 @@ rule templates installed, admin and an operator user, desktop client.
 | Step | Action | Expected |
 |---|---|---|
 | 1 | Timeline forces door-0001 at +20 s, closes it at +60 s | At +20 s: alarm `std.ac.door.forced` (High) appears in the console within 2 s, High sound plays, details pop up (desktop) |
-| 2 | Operator acknowledges | State Acknowledged, owner = operator, sound stops |
+| 2 | Operator acknowledges | State Acknowledged, acknowledged by the operator (acknowledging does not take ownership, ALM §7), sound stops |
 | 3 | +60 s door closes | Alarm Resolved then auto-closed (report not required) |
 | 4 | Open alarm history (device page → Alarms) | Timeline: raised, acknowledged (by, workstation), resolved, closed; times consistent |
 
@@ -114,9 +114,9 @@ rule templates installed, admin and an operator user, desktop client.
 
 | Step | Action | Expected |
 |---|---|---|
-| 1 | Simulator diagnostics `setFailures` refuse `openable.open` | "Open" → Failed with translated message "The access control system refused the command." (en/fr/ar checked) |
-| 2 | `setDoorMode lockedDown` then "Open" | Failed with "Door is locked down" (simulator key) |
-| 3 | Failure mode: success without effect (`setFailures` with mode `noEffect`, simulator test hook) | Succeeded then Unverified; alarm `std.command.unverified` raised |
+| 1 | Simulator `setFailures` refuse `openable.open` (diagnostics action, or the `failures` connection setting while `/connections/{id}/diagnostics` is not served, #277) | "Open" → Failed with the simulator's translated refusal (`errors.refused`, C-SIM §9; en/fr/ar checked) |
+| 2 | Door mode `lockedDown` (`doorMode.setMode`, critical by argument: reason and step-up; or a timeline step while the prompt does not offer them, #282) then "Open" | Failed with the simulator's "locked down" message (`errors.lockedDown`) |
+| 3 | Failure mode: success without effect (`setFailures` with mode `noEffect`, simulator test hook) | Succeeded then Unverified (API: the inline status collapses 10 s after Succeeded, UIO §10.1); alarm `std.command.unverified` raised |
 
 ### E-013 — Arm area refused with open zones
 

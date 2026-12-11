@@ -255,7 +255,7 @@ public sealed record DirectoryMappingRequest(
 
 /// <summary>
 /// Hook (implemented by RGT): applies the template rights (rights-copy engine, Merge, source "directory mapping") and the
-/// user groups of the mappings that matched at sign-in. Without it mappings are not applied (log 2752).
+/// user groups of the mappings that matched at sign-in. Without it mappings are not applied (log 2762).
 /// </summary>
 public interface IDirectoryMappingTarget
 {

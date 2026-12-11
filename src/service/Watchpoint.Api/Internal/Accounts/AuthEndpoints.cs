@@ -11,7 +11,7 @@ namespace Watchpoint.Api.Internal.Accounts;
 
 /// <summary>
 /// IDN endpoints (spec IDN §7.2) on the framework. They live in the API project because the API depends on IDN (token
-/// validation): sign-in, refresh, sign-out, change password, me, MFA verification and enrolment (TOTP), sessions and
+/// validation): sign-in, refresh, sign-out, change password, me, MFA verification and enrolment (TOTP), step-up, sessions and
 /// user reads. User changes and the self-service MFA endpoints come with their IDN tasks.
 /// </summary>
 internal static class AuthEndpoints
@@ -36,6 +36,10 @@ internal static class AuthEndpoints
         auth.MapPost("/mfa/enrol/totp/confirm", CompleteEnrolmentAsync).AllowAnonymous().WithName("Auth_ConfirmTotpEnrolment")
             .WithSummary("Confirm the TOTP enrolment → tokens and recovery codes");
 
+        auth.MapPost("/step-up", StepUpAsync).RequireAuthentication().WithName("Auth_StepUp").WithSummary("Step-up proof for a critical command (one factor)");
+        auth.MapPost("/step-up/webauthn/options", BeginStepUpWebAuthnAsync).RequireAuthentication().WithName("Auth_BeginStepUpWebAuthn")
+            .WithSummary("WebAuthn assertion options for a step-up");
+
         var sessions = endpoints.MapGroup("/api/v1/sessions").WithTags("Sessions");
         sessions.MapGet("/", ListSessionsAsync).RequireAuthentication().WithName("Sessions_ListSessions").WithSummary("Active sessions (own; others with admin.sessions.view)");
         sessions.MapDelete("/{id:guid}", RevokeSessionAsync).RequireAuthentication().WithName("Sessions_RevokeSession")
@@ -54,6 +58,8 @@ internal static class AuthEndpoints
     internal sealed record ChangePasswordBody(string? Current, string? New, string? ChangeToken);
 
     internal sealed record MfaVerifyBody(string? MfaToken, string? Method, string? ClientKind, string? ClientInstanceId, string? Code, string? Assertion);
+
+    internal sealed record StepUpBody(string? Password, string? Totp, string? Assertion);
 
     internal sealed record EnrolmentBody(string? EnrolmentToken, string? Code, string? ClientKind, string? ClientInstanceId);
 
@@ -171,6 +177,19 @@ internal static class AuthEndpoints
 
         var completed = await authentication.CompleteMfaEnrolmentAsync(body.EnrolmentToken!, body.Code!, client!, http.RequestAborted).ConfigureAwait(false);
         return HttpResults.From(completed, c => ApiResults.Ok(new { tokens = TokensDto.Of(c.Tokens, null), recoveryCodes = c.RecoveryCodes.Codes }));
+    }
+
+    private static async Task<IResult> StepUpAsync(StepUpBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
+    {
+        var proof = await authentication.StepUpAsync(http.CurrentUser().SessionId, new StepUpRequest(body.Password, body.Totp, body.Assertion), http.RequestAborted)
+            .ConfigureAwait(false);
+        return HttpResults.From(proof, p => ApiResults.Ok(new { stepUpToken = p.StepUpToken, expiresAt = p.ExpiresAt }));
+    }
+
+    private static async Task<IResult> BeginStepUpWebAuthnAsync(HttpContext http, [FromServices] IAuthenticationService authentication)
+    {
+        var ceremony = await authentication.BeginStepUpWebAuthnAsync(http.CurrentUser().SessionId, http.RequestAborted).ConfigureAwait(false);
+        return HttpResults.From(ceremony, c => ApiResults.Ok(new { options = System.Text.Json.JsonDocument.Parse(c.OptionsJson).RootElement.Clone(), expiresAt = c.ExpiresAt }));
     }
 
     private static async Task<IResult> ListSessionsAsync(Guid? user, HttpContext http, [FromServices] ISessionManagement sessions)

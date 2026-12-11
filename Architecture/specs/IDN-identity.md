@@ -111,6 +111,16 @@ public interface IUserDirectory
 }
 ```
 
+The synchronous reads (`Get`, `FindByLogin`, `Query`) are served from an in-memory **user cache**
+and never open a database connection: Watchpoint's data sources open connections asynchronously
+only (STO), so a synchronous query fails whenever the pool has no idle connection (#272). The
+cache is loaded in the background when the node starts (retried every second until it succeeds,
+log 2750; before the first load the reads still go to the database) and refreshed every 30 s and
+about a second after a read missed, so that users written by another node arrive; each change a
+refresh finds (created, updated — `Version` differs —, deleted) raises `Changed`, which the
+rights evaluator follows. The node's own writes (including `LastSignInAt`) update the cache at
+once and raise `Changed` once, from the write.
+
 `ChangeOwnPasswordAsync` revokes every session of the user except `currentSession` (all of them
 when it is null) and treats a wrong `current` like a failed sign-in: it counts for the lockout
 (§6.4) and is refused with `identity.signin.locked` while a lockout is active — otherwise a
@@ -327,7 +337,9 @@ public interface ISessionRegistry
 Revocation publishes `session.revoked { sessionId, userId, reason }` to `WP_SYS`; the API hub
 closes the affected live streams with the reason (API §8.6). Revoking a session twice keeps the
 first instant and reason and publishes once. The registry loads the sessions that have not ended
-from the database at first use, so `ListActive`, `RevokeWhereAsync` and the concurrent-session
+from the database asynchronously when the node starts (retried every second, log 2751; an
+asynchronous method used first loads them itself), so `IsRevoked` and `ListActive` never open a
+connection (#272), and so `ListActive`, `RevokeWhereAsync` and the concurrent-session
 limit also see sessions created before a restart; sessions ended for more than a day leave memory.
 
 Automatic revocations: password changed/reset (all sessions of the user except the current one
@@ -479,19 +491,19 @@ Flow — directory users sign in through `POST /api/v1/auth/sign-in` like local 
    never use a local password. An empty password is refused before any bind (unauthenticated bind).
 2. Per server: TLS, service bind (secret from the vault, purpose `ldap-bind`), user search (size limit 2: no entry → next
    provider, two entries → refused as ambiguous), groups, then bind as the user DN with the given password (validates it;
-   never stored). A transport failure moves to the next server (log 2751); no server reachable →
+   never stored). A transport failure moves to the next server (log 2761); no server reachable →
    `identity.directory.unavailable` (break-glass stays possible: it is a local account, §11).
 3. Account (`ExternalAccountProvisioner`, same for OIDC): found by its link (`external_identities`: provider + external id
    = `objectGUID`, else `entryUUID`-style text attribute, else the normalised DN), else by login if that account belongs
    to the provider (same `AuthSource`, `ExternalProvider` = provider id, external id empty or equal) — then linked. A local
    account or another provider's account with the same login is **never taken over**: `identity.external.account_conflict`
-   (log 2754). Otherwise JIT creates a `Person` (`AuthSource=Directory`, no password). Display name, e-mail, phone and
+   (log 2764). Otherwise JIT creates a `Person` (`AuthSource=Directory`, no password). Display name, e-mail, phone and
    language (`fr-FR` → `fr` when supported) are refreshed from the directory at every sign-in.
 4. Mappings: the template of the **first** matching mapping (list order) is applied by RGT through the rights-copy engine
    in `Merge` mode with source `DirectoryMapping(provider, group, template)` (grants are added, never removed); the user
    groups of **every** matching mapping are added, and those a previous sign-in added through this provider's mappings
    and that no longer match are removed (`external_identities.mapped_groups`). Applied through the hook
-   `IDirectoryMappingTarget` (RGT); a failure is logged (2752) and does not block the sign-in.
+   `IDirectoryMappingTarget` (RGT); a failure is logged (2762) and does not block the sign-in.
 5. Continue §6.1 from step 5 (status, admission, MFA, session). A wrong password on a known directory account counts for
    the lockout like a local one.
 
@@ -692,12 +704,14 @@ public interface ISessionAdmission
 | 2741 | Warning | MFA of user {UserId} reset by {Actor} |
 | 2742 | Warning | MFA verification failed for user {UserId} ({Method}) |
 | 2743 | Warning | MFA token of user {UserId} invalidated after too many wrong codes |
-| 2750 | Information | External account of provider {ProviderId} {Action} as user {UserId} (created / linked) |
-| 2751 | Warning | Directory server {Server} of provider {ProviderId} failed: {Reason} |
-| 2752 | Warning | Group mappings of provider {ProviderId} not applied to user {UserId}: {Code} |
-| 2753 | Error | Directory provider {ProviderId}: {Operation} refused with LDAP result {ResultCode} (e.g. the service bind) |
-| 2754 | Warning | External account of provider {ProviderId} conflicts with user {UserId}; sign-in refused |
-| 2755 | Warning | OIDC sign-in with provider {ProviderId} failed: {Code} ({Reason}) |
+| 2750 | Warning | User cache refresh failed; trying again (§4) |
+| 2751 | Warning | Session registry load failed; trying again (§6.3) |
+| 2760 | Information | External account of provider {ProviderId} {Action} as user {UserId} (created / linked) |
+| 2761 | Warning | Directory server {Server} of provider {ProviderId} failed: {Reason} |
+| 2762 | Warning | Group mappings of provider {ProviderId} not applied to user {UserId}: {Code} |
+| 2763 | Error | Directory provider {ProviderId}: {Operation} refused with LDAP result {ResultCode} (e.g. the service bind) |
+| 2764 | Warning | External account of provider {ProviderId} conflicts with user {UserId}; sign-in refused |
+| 2765 | Warning | OIDC sign-in with provider {ProviderId} failed: {Code} ({Reason}) |
 | 2790 / 2791 / 2792 | Information / Warning / Critical | Audit {Action} {Outcome} actor {Actor} subject {Subject} (normal / sensitive / critical records, until AUD takes over) |
 
 Metrics: `watchpoint.identity.signins` (counter by `outcome`, `clientKind`, `source`),
@@ -853,6 +867,8 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-132 | U | MFA required without enrolment: enrolment token bound to the client, allows the enrolment only, wrong code counted, completion signs in with recovery codes, 10 min expiry |
 | IDN-U-133 | U | Concurrent verifications of one TOTP or recovery code accept it once |
 | IDN-U-134 | U | Break-glass account: reserved login and kind, local only, single, administrator forced, no silent change (kind, admin, source, MFA refused; enable and password reset audited Critical, log 2731) |
+| IDN-U-135 | U | Synchronous reads never open a connection synchronously (#272): with synchronous opens refused, `Get`, `FindByLogin` (trimmed, case-insensitive), `Query` (text, enabled, limit) and `IsRevoked` work once the user cache and the session registry are loaded asynchronously; create, update and delete keep the cache current at once |
+| IDN-U-136 | U | The user cache follows another node's writes: a missed read asks for one refresh; the refresh brings the created, disabled and deleted users and raises `Changed` (Created, Updated, Deleted) once each, nothing when unchanged; a local write is announced once |
 
 ## 16. Tasks
 
@@ -863,3 +879,4 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T1.18s | §6.2 issuer, §7.1 settings binding | IDN-U-125…IDN-U-129, HST-U-046, HST-U-047 |
 | T3.07 | §8, §9 | IDN-U-031…IDN-U-050, IDN-I-007…IDN-I-012 |
 | T3.08 | §10–§12 (+ §6.1 step 8, §6.4 manager, §7.2 part 2 endpoints) | IDN-U-051…IDN-U-080, IDN-U-130…IDN-U-134 |
+| T1.18t | §4 user cache, §6.3 session registry load, §14 (#272) | IDN-U-135, IDN-U-136 |
