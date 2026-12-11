@@ -221,7 +221,7 @@ internal sealed class ExternalAccountProvisioner
         var add = matching.SelectMany(m => m.UserGroupIds ?? []).Distinct().ToList();
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var link = await db.ExternalIdentities.FirstOrDefaultAsync(e => e.ProviderId == provider.Id && e.UserId == user.Id, ct).ConfigureAwait(false);
+        var link = await db.ExternalIdentities.AsTracking().FirstOrDefaultAsync(e => e.ProviderId == provider.Id && e.UserId == user.Id, ct).ConfigureAwait(false);
         var previous = link is null ? [] : JsonSerializer.Deserialize<List<Guid>>(link.MappedGroupsJson) ?? [];
         var remove = previous.Select(UserGroupId.From).Except(add).ToList();
 

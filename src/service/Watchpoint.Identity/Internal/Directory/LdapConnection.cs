@@ -130,7 +130,8 @@ internal sealed class LdapWireConnector : ILdapConnector
     private static async Task<Stream> AuthenticateTlsAsync(Stream inner, string host, LdapProviderSettings settings, CancellationToken ct)
     {
         var ssl = new SslStream(inner, leaveInnerStreamOpen: false, (_, certificate, chain, errors) => ValidateCertificate(certificate, chain, errors, settings));
-        await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host }, ct).ConfigureAwait(false);
+        // No TLS resumption: a resumed session skips the certificate callback, so a changed CA or pin would not apply.
+        await ssl.AuthenticateAsClientAsync(new SslClientAuthenticationOptions { TargetHost = host, AllowTlsResume = false }, ct).ConfigureAwait(false);
         return ssl;
     }
 

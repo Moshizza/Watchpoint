@@ -117,7 +117,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         }
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var entity = await db.IdentityProviders.FirstOrDefaultAsync(p => p.Id == id, ct).ConfigureAwait(false);
+        var entity = await db.IdentityProviders.AsTracking().FirstOrDefaultAsync(p => p.Id == id, ct).ConfigureAwait(false);
         if (entity is null)
         {
             return IdentityErrors.ProviderNotFound(id);
@@ -186,7 +186,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         }
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var entity = await db.IdentityProviders.FirstOrDefaultAsync(p => p.Id == id, ct).ConfigureAwait(false);
+        var entity = await db.IdentityProviders.AsTracking().FirstOrDefaultAsync(p => p.Id == id, ct).ConfigureAwait(false);
         if (entity is null)
         {
             return IdentityErrors.ProviderNotFound(id);

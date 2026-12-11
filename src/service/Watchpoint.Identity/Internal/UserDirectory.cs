@@ -316,7 +316,8 @@ internal sealed partial class UserDirectory : IUserDirectory
         ArgumentNullException.ThrowIfNull(ctx);
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var entity = await db.Users.FindAsync([id], ct).ConfigureAwait(false);
+        // Storage queries do not track by default: this entity is edited and saved below.
+        var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
         if (entity is null || entity.DeletedAt is not null)
         {
             return IdentityErrors.UserNotFound(id);

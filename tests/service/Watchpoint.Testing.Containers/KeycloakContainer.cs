@@ -74,7 +74,9 @@ public sealed partial class KeycloakContainer : IAsyncDisposable
     public static async Task<Uri> SignInAsync(Uri authorizeUrl, string username, string password, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(authorizeUrl);
-        using var handler = new HttpClientHandler { AllowAutoRedirect = false, CookieContainer = new CookieContainer(), UseProxy = false };
+        // Keycloak marks its cookies Secure even on plain HTTP (development mode): a cookie container would not send them
+        // back, so they are forwarded by hand.
+        using var handler = new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false, UseProxy = false };
         using var browser = new HttpClient(handler);
         using var page = await browser.GetAsync(authorizeUrl, ct).ConfigureAwait(false);
         var html = await page.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
@@ -90,7 +92,13 @@ public sealed partial class KeycloakContainer : IAsyncDisposable
         }
 
         using var form = new FormUrlEncodedContent(new Dictionary<string, string> { ["username"] = username, ["password"] = password, ["credentialId"] = "" });
-        using var posted = await browser.PostAsync(new Uri(WebUtility.HtmlDecode(action.Groups[1].Value)), form, ct).ConfigureAwait(false);
+        using var post = new HttpRequestMessage(HttpMethod.Post, new Uri(WebUtility.HtmlDecode(action.Groups[1].Value))) { Content = form };
+        if (page.Headers.TryGetValues("Set-Cookie", out var cookies))
+        {
+            post.Headers.Add("Cookie", string.Join("; ", cookies.Select(c => c.Split(';', 2)[0])));
+        }
+
+        using var posted = await browser.SendAsync(post, ct).ConfigureAwait(false);
         if (posted.StatusCode is not (HttpStatusCode.Found or HttpStatusCode.SeeOther))
         {
             var body = await posted.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
