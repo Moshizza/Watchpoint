@@ -69,6 +69,45 @@ public sealed record HostingOptions
 
     /// <summary>Gets the log events per second per connector instance (200).</summary>
     public int LogEventsPerSecond { get; init; } = 200;
+
+    /// <summary>Gets how long a remote host pairing code is valid (<c>Hosts:PairingCodeLifetime</c>, 15 min, IHO §8).</summary>
+    public TimeSpan PairingCodeLifetime { get; init; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>Gets the pair requests allowed per client address and minute (10, IHO §8).</summary>
+    public int PairRequestsPerMinute { get; init; } = 10;
+
+    /// <summary>Gets the refused pair requests after which a valid code is burnt (5, IHO §8).</summary>
+    public int PairingCodeMaxFailures { get; init; } = 5;
+
+    /// <summary>Gets the validity of remote host certificates (1 year; renewed at 2/3, IHO §8).</summary>
+    public TimeSpan RemoteCertificateValidity { get; init; } = TimeSpan.FromDays(365);
+
+    /// <summary>
+    /// Gets the host link listeners for remote hosts (<c>Hosts:Remote:Urls</c>, default <c>https://0.0.0.0:7444</c>): HTTP/2, TLS 1.3,
+    /// client certificate required. Empty: remote hosts cannot connect.
+    /// </summary>
+    public IReadOnlyList<string> RemoteUrls { get; init; } = ["https://0.0.0.0:7444"];
+
+    /// <summary>
+    /// Gets the addresses given to remote hosts at pairing (<c>Hosts:Remote:PublicAddresses</c>), in the order they try them. Empty:
+    /// <c>https://&lt;machine name&gt;:&lt;port&gt;</c> of each <see cref="RemoteUrls"/> entry.
+    /// </summary>
+    public IReadOnlyList<string> RemotePublicAddresses { get; init; } = [];
+
+    /// <summary>Gets how long a remote host may stay away and still resume its session (<c>Hosts:ResumeWindow</c>, 24 h).</summary>
+    public TimeSpan RemoteResumeWindow { get; init; } = TimeSpan.FromHours(24);
+
+    /// <summary>Gets how long a remote host stays unavailable before its connections start on their backup host (<c>Hosts:FailoverDelay</c>, 2 min).</summary>
+    public TimeSpan FailoverDelay { get; init; } = TimeSpan.FromMinutes(2);
+
+    /// <summary>Gets the age beyond which replayed events are flagged <c>replayed</c> (<c>Hosts:ReplayAlarmCutoff</c>, 15 min, IHO §10).</summary>
+    public TimeSpan ReplayAlarmCutoff { get; init; } = TimeSpan.FromMinutes(15);
+
+    /// <summary>Gets the size limit of a remote host's durable observation buffer (<c>Hosts:BufferMaxMb</c>, 512 MiB, IHO §10), sent in <c>Welcome</c>.</summary>
+    public long RemoteBufferMaxBytes { get; init; } = 512L * 1024 * 1024;
+
+    /// <summary>Gets the age beyond which a remote host's buffer drops events (<c>Hosts:BufferMaxAge</c>, 7 days, IHO §10), sent in <c>Welcome</c>.</summary>
+    public TimeSpan RemoteBufferMaxAge { get; init; } = TimeSpan.FromDays(7);
 }
 
 /// <summary>Error codes of integration hosts (IHO §12).</summary>
@@ -127,4 +166,22 @@ public static class HostingErrors
 
     /// <summary>An inbound HTTP route the node cannot serve (bad auth, undeclared secret field, connection stopping).</summary>
     public const string InboundRefused = "iho.inbound.refused";
+
+    /// <summary>A remote host still has connections assigned (primary or backup).</summary>
+    public const string HostInUse = "iho.host.in_use";
+
+    /// <summary>A pairing code that is malformed, unknown, used, burnt, or refused for this request.</summary>
+    public const string PairingCodeInvalid = "iho.pairing.code_invalid";
+
+    /// <summary>A pairing code past its lifetime.</summary>
+    public const string PairingCodeExpired = "iho.pairing.code_expired";
+
+    /// <summary>Too many pair requests from one address.</summary>
+    public const string PairingRateLimited = "iho.pairing.rate_limited";
+
+    /// <summary>A package could not be fetched by a remote host.</summary>
+    public const string PackageTransferFailed = "iho.package.transfer_failed";
+
+    /// <summary>A package fetched by a remote host failed its local verification.</summary>
+    public const string PackageSignatureInvalid = "iho.package.signature_invalid";
 }

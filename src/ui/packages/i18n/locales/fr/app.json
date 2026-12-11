@@ -144,7 +144,11 @@
         "packageRemoved": "Paquet retiré",
         "connectionEnabled": "Connexion activée",
         "connectionDisabled": "Connexion désactivée",
-        "hostPaired": "Hôte appairé"
+        "hostPaired": "Hôte appairé",
+        "hostPairingCodeCreated": "Code d'appairage d'hôte créé",
+        "hostDeleted": "Hôte supprimé",
+        "hostRestarted": "Hôte redémarré",
+        "hostCertificateRenewed": "Certificat d'hôte renouvelé"
       },
       "privacy": {
         "personalDataViewed": "Données personnelles consultées",
@@ -996,5 +1000,21 @@
       "notification": "Alarme {band} : {title}"
     },
     "heading": "Alarmes"
+  },
+  "hosts": {
+    "state": {
+      "stopped": "Arrêté",
+      "starting": "Démarrage",
+      "ready": "Prêt",
+      "backoff": "En attente de redémarrage",
+      "faulted": "En défaut",
+      "stopping": "Arrêt en cours",
+      "unavailable": "Indisponible"
+    },
+    "kind": {
+      "isolated": "Isolé",
+      "remote": "Distant"
+    },
+    "bufferDropped": "{count, plural, one {# observation en mémoire tampon perdue} other {# observations en mémoire tampon perdues}} pendant que l'hôte était hors ligne"
   }
 }

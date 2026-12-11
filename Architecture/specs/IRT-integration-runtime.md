@@ -463,7 +463,7 @@ of truth and is verified again at the next scan).
 | `GET /api/v1/connections` | `config.integrations.view` (operators see status via HLT later) | List with status |
 | `GET /api/v1/connections/{id}` | same | Connection + status (secrets shown as `{ "fieldId": "set" }`) |
 | `POST /api/v1/connections` | `config.integrations.edit` | Create (`NewConnection`) |
-| `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode) with `If-Match` |
+| `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
 | `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | |
 | `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
 | `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) |
@@ -556,6 +556,12 @@ Live stream topic `connections` (API §8): status changes.
 | 1890 (T4.01c) | Information | Host {HostId} restarted by {Actor} (host registry, IHO §7) |
 | 1891 (T4.01c) | Information | Host {HostId} {Change} by {Actor} (enabled, disabled, renamed) |
 | 1892 (T4.01c) | Warning | Host registry: storing what host {HostId} reported failed |
+| 1893 (T4.02) | Information | Remote host {HostId} paired from {Machine} ({Address}) (IHO §8) |
+| 1894 (T4.02) | Warning | Remote host pair request from {Address} refused: {Reason} |
+| 1895 (T4.02) | Information | Pairing code for host {HostId} created by {Actor}, valid until {ExpiresAt} |
+| 1896 (T4.02) | Information | Remote host {HostId} deleted by {Actor}; {Count} certificate(s) revoked |
+| 1897 (T4.02) | Information | Remote host {HostId} certificate renewed, valid until {NotAfter} |
+| 1898 (T4.02) | Information | Connection {ConnectionId} failed over to backup host {HostId} |
 
 Metrics (`Watchpoint.Integrations`): `watchpoint.integrations.connections` (gauge by `state`),
 `watchpoint.integrations.restarts` (counter by `connection`), `watchpoint.integrations.sink.buffer`

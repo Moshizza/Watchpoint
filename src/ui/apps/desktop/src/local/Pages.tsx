@@ -2,6 +2,8 @@ import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import type {
   DiscoveredSite,
   AboutInfo,
+  KioskExitResult,
+  WorkstationView,
   OfflineView,
   ProbeErrorCode,
   ProfileView,
@@ -313,6 +315,7 @@ export function AboutPage(props: PageProps) {
         </dl>
       )}
       {about !== undefined && <p>{about.tokensPersistent ? t('tokensPersistent') : t('tokensMemory')}</p>}
+      <WorkstationSection {...props} />
       <button
         type="button"
         className="secondary"
@@ -321,5 +324,132 @@ export function AboutPage(props: PageProps) {
         {t('back')}
       </button>
     </Layout>
+  );
+}
+
+const kioskErrors: Record<Exclude<KioskExitResult, 'ok'>, Parameters<Translate>[0]> = {
+  denied: 'kioskDenied',
+  unreachable: 'kioskUnreachable',
+  locked: 'kioskLocked',
+};
+
+/** kiosk-exit.html: an administrator signs in to leave kiosk mode (spec DSK §12); shown in its own small window. */
+export function KioskExitPage(props: PageProps) {
+  const { api, t } = props;
+  const [login, setLogin] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<Exclude<KioskExitResult, 'ok'> | undefined>(undefined);
+  const [busy, setBusy] = useState(false);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    const result = await api.kioskExit(login, password).catch((): KioskExitResult => 'unreachable');
+    setPassword('');
+    setBusy(false);
+    setError(result === 'ok' ? undefined : result);
+  };
+  return (
+    <Layout title={t('kioskExitTitle')}>
+      <p>{t('kioskExitIntro')}</p>
+      <form onSubmit={(event) => void submit(event)}>
+        <label>
+          {t('kioskLogin')}
+          <input
+            name="login"
+            autoComplete="off"
+            value={login}
+            onChange={(event) => setLogin(event.target.value)}
+            required
+          />
+        </label>
+        <label>
+          {t('kioskPassword')}
+          <input
+            name="password"
+            type="password"
+            autoComplete="off"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+          />
+        </label>
+        {error !== undefined && <p role="alert">{t(kioskErrors[error])}</p>}
+        <button type="submit" disabled={busy || login === '' || password === ''}>
+          {t('kioskExitSubmit')}
+        </button>
+        <button type="button" className="secondary" onClick={() => void api.kioskCancel()}>
+          {t('kioskCancel')}
+        </button>
+      </form>
+    </Layout>
+  );
+}
+
+const enrolErrors: Record<NonNullable<WorkstationView['error']>, Parameters<Translate>[0]> = {
+  invalidCode: 'enrolInvalidCode',
+  unavailable: 'workstationUnavailable',
+  unreachable: 'enrolUnreachable',
+  rejected: 'enrolRejected',
+  invalidCertificate: 'enrolInvalidCertificate',
+};
+
+/** About page: the active site's workstation identity and enrolment with a one-time code (spec DSK §11). */
+function WorkstationSection(props: PageProps) {
+  const { api, t } = props;
+  const [view, setView] = useState<WorkstationView | undefined>(undefined);
+  const [code, setCode] = useState('');
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    void api.workstation().then(setView);
+  }, [api]);
+  if (view === undefined) {
+    return null;
+  }
+  const enrol = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    const next = await api.enrollWorkstation(code).catch(() => ({ ...view, error: 'unreachable' as const }));
+    setBusy(false);
+    if (next !== undefined) {
+      setView(next);
+      if (next.error === undefined) {
+        setCode('');
+      }
+    }
+  };
+  const id = view.workstationId ?? '';
+  const date = view.notAfter === undefined ? '' : new Date(view.notAfter).toLocaleDateString();
+  return (
+    <section aria-labelledby="workstation">
+      <h2 id="workstation">{t('workstationTitle')}</h2>
+      <p>{t('workstationFor', { site: view.profileName })}</p>
+      <p>
+        {view.state === 'unavailable'
+          ? t('workstationUnavailable')
+          : view.state === 'notEnrolled'
+            ? t('workstationNotEnrolled')
+            : view.expired === true
+              ? t('workstationExpired', { id })
+              : t('workstationEnrolled', { id, date })}
+      </p>
+      {view.state !== 'unavailable' && (
+        <form onSubmit={(event) => void enrol(event)}>
+          <label htmlFor="enrol-code">{t('enrolCode')}</label>
+          <input
+            id="enrol-code"
+            name="code"
+            autoComplete="off"
+            className="ltr"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            required
+          />
+          {view.error !== undefined && <p role="alert">{t(enrolErrors[view.error])}</p>}
+          <button type="submit" disabled={busy || code.trim() === ''}>
+            {t('enrol')}
+          </button>
+        </form>
+      )}
+    </section>
   );
 }

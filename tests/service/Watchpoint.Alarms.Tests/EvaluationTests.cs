@@ -149,6 +149,30 @@ public sealed class EvaluationTests
         Raises(h.Evaluator.Process(Harness.Event("accessEvents.denied", Ids.D1, 120))).ShouldHaveSingleItem();
     }
 
+    [Fact]
+    public void ALM_U_126_Replayed_events_raise_no_event_alarm_but_state_triggers_still_evaluate()
+    {
+        var h = new Harness();
+        h.Load(Harness.Rule(new RuleTrigger.OnEvent([ForcedKind], null, new EndMode.Manual()), key: "r.event"));
+        h.Load(Harness.Rule(new RuleTrigger.OnCount(["accessEvents.denied"], null, 2, _min, PerDevice: true, new EndMode.Immediate()), key: "r.count"));
+        h.Load(Harness.Rule(Sequence(true, 30, Step("doorPosition.opened"), Step("accessEvents.denied")), key: "r.sequence"));
+        h.Load(Harness.Rule(new RuleTrigger.OnState("device.doorPosition.position == \"heldOpen\""), key: "r.state"));
+
+        // A remote host replays what it buffered long ago: journaled, but no event, count or sequence alarm.
+        h.Evaluator.Process(Harness.Event(ForcedKind, Ids.D1, 0, replayed: true)).ShouldBeEmpty();
+        h.Evaluator.Process(Harness.Event("doorPosition.opened", Ids.D1, 1, replayed: true)).ShouldBeEmpty();
+        h.Evaluator.Process(Harness.Event("accessEvents.denied", Ids.D1, 2, replayed: true)).ShouldBeEmpty();
+        h.Evaluator.Process(Harness.Event("accessEvents.denied", Ids.D1, 3, replayed: true)).ShouldBeEmpty();
+
+        // Replayed events do not count towards a later live count either; live events still raise.
+        h.Evaluator.Process(Harness.Event("accessEvents.denied", Ids.D1, 4)).ShouldBeEmpty();
+        Raises(h.Evaluator.Process(Harness.Event(ForcedKind, Ids.D1, 5))).ShouldHaveSingleItem();
+
+        // The state the replay leaves still raises a state alarm.
+        h.Devices.Position(Ids.D1, "heldOpen");
+        Raises(h.Evaluator.Process(Harness.State(Ids.D1, 6))).ShouldHaveSingleItem();
+    }
+
     private static RuleTrigger.OnSequence Sequence(bool sameDevice = true, int within = 30, params SequenceStep[] steps) =>
         new(steps, TimeSpan.FromSeconds(within), sameDevice, new EndMode.Immediate());
 

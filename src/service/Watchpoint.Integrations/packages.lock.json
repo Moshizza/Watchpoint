@@ -263,6 +263,12 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "watchpoint.audit.contracts": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Kernel": "[1.0.0, )"
+        }
+      },
       "watchpoint.hosting": {
         "type": "Project",
         "dependencies": {
@@ -309,6 +315,7 @@
         "dependencies": {
           "Google.Protobuf": "[3.36.2, )",
           "Grpc.Net.Client": "[2.85.0, )",
+          "NSec.Cryptography": "[26.4.0, )",
           "Watchpoint.Integration.Abstractions": "[1.0.0, )",
           "Watchpoint.Integration.Sdk": "[1.0.0, )",
           "Watchpoint.Kernel.Protobuf": "[1.0.0, )"

@@ -326,7 +326,7 @@
         "tags": [
           "Alarm rules"
         ],
-        "summary": "Rule templates with their changed-since-creation flags",
+        "summary": "Rule templates with their installed, dismissed and changed-since-installation flags",
         "operationId": "AlarmTemplates_List",
         "responses": {
           "200": {
@@ -5083,7 +5083,7 @@
         "tags": [
           "Hosts"
         ],
-        "summary": "Update an integration host: name, enabled (If-Match)",
+        "summary": "Update an integration host: name, enabled, backup host (If-Match)",
         "operationId": "Hosts_UpdateHost",
         "parameters": [
           {
@@ -5119,6 +5119,61 @@
             }
           },
           "428": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.integrations.edit",
+        "x-wp-config": true
+      },
+      "delete": {
+        "tags": [
+          "Hosts"
+        ],
+        "summary": "Delete a remote integration host: refused while in use; revokes its certificate",
+        "operationId": "Hosts_DeleteHost",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
             "description": "Problem details (RFC 9457)",
             "content": {
               "application/problem+json": { }
@@ -5217,6 +5272,52 @@
         "x-wp-permission": "config.integrations.view"
       }
     },
+    "/api/v1/hosts/pairing-codes": {
+      "post": {
+        "tags": [
+          "Hosts"
+        ],
+        "summary": "Create a remote host pairing code (shown once; 15 min, single use)",
+        "operationId": "Hosts_CreatePairingCode",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.integrations.edit",
+        "x-wp-config": true
+      }
+    },
     "/api/v1/hosts/{id}/restart": {
       "post": {
         "tags": [
@@ -5272,6 +5373,38 @@
         },
         "x-wp-permission": "config.integrations.operate",
         "x-wp-config": true
+      }
+    },
+    "/api/v1/hosts/pair": {
+      "post": {
+        "tags": [
+          "Hosts"
+        ],
+        "summary": "Pair a remote integration host with a pairing code and a CSR",
+        "operationId": "Hosts_Pair",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
       }
     },
     "/api/v1/commands": {

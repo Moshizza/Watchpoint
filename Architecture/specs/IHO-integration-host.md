@@ -50,13 +50,22 @@ Watchpoint.Integrations.Hosting/               (node side, a module referenced b
 │   ├── Isolated/IsolatedHostManager.cs (hosts per group key, accept/refuse sessions), HostLauncher.cs (ProcessHostLauncher)
 │   ├── Protocol/HostLinkServer.cs (Kestrel on the local socket/pipe), HostLinkService.cs (gRPC), NodeHostSession.cs,
 │   │            RemoteConnector.cs (node-side proxy of one connector instance)
-│   └── (T4.01b: ProcessSupervisor, ResourceLimiter; T4.02: Remote/)
+│   ├── (T4.01b: ProcessSupervisor, ResourceLimiter)
+│   └── Remote/ (T4.02) RemoteLinkServer.cs (Kestrel mTLS listener, opened once a remote host is paired), RemoteLinkService.cs
+│              (gRPC Link + FetchPackage), RemoteHostAuthenticator.cs, RemoteHostManager.cs / RemoteHost.cs (sessions, status,
+│              certificate renewal answers)
 └── HostingLog.cs                              event ids 1950–1999
 Watchpoint.Integrations/                       (IRT) T4.01c host registry: Contracts/IHostRegistry.cs, HostEndpoints.cs,
                                                Internal/Hosting/HostRegistry.cs, Internal/Storage/HostStorage.cs, Live/HostsTopic.cs
                                                (IRT owns wp_integrations and references Api and Storage; Hosting references neither)
 Watchpoint.IntegrationHost/                    (the host program; console app; remote service/pairing modes: T4.02)
-├── Program.cs                                 --isolated --host-id <id> --endpoint <socket|pipe> (token in WATCHPOINT_HOST_TOKEN)
+├── Program.cs                                 --isolated --host-id <id> --endpoint <socket|pipe> (token in WATCHPOINT_HOST_TOKEN);
+│                                              remote: pair <code> <https://address> [--ca-fingerprint <sha256>] [--data <dir>],
+│                                              run [--data <dir>], service install [--data <dir>] [--user <name>] | uninstall
+├── Remote/ (T4.02)                            RemoteCommand, HostPairing, RemoteHostStore (host.json, host.key), ServerTrust,
+│                                              RemoteLink (address rotation, mTLS channel), RemotePackageSource + PackageCache,
+│                                              ObservationBuffer (SQLite), RemoteHostRunner (+ HostCertificates, CertificateRenewal),
+│                                              ServiceInstaller (systemd unit / Windows service, WindowsHostService)
 ├── HostSession.cs                             Hello, requests, cancellation, status, shutdown
 ├── HostedInstance.cs, PackageContexts.cs      one connector instance; refcounted package load contexts
 ├── Context/ (ObservationBatcher, HostSink, HostDeviceMap, HostStore, HostSecrets, HostMetrics, HostLogging, HostInbound)
@@ -311,7 +320,8 @@ public sealed record HostInfo(HostId Id, HostKind Kind, LocalizedName Name, Host
 public sealed record HostResourceStatus(double CpuPercent, long WorkingSetBytes, long ManagedBytes, int Threads, long BufferedObservations,
     int MemoryLimitMb, string Limiter);     // last Status of the host (§5.1) and its limits (§6.3)
 public sealed record HostTimelineEntry(DateTimeOffset At, string Kind, string Detail) { int? ExitCode; IReadOnlyList<string> StderrTail; }
-public sealed record HostUpdate(LocalizedName? Name, bool? Enabled);
+public sealed record HostUpdate(LocalizedName? Name, bool? Enabled) { bool ChangesBackupHost; HostId? BackupHost; }   // backup: remote only
+// T4.02 adds to HostInfo: Address (remote: last client address), UnavailableSince, BufferDropped (summed), CertificateNotAfter.
 
 public interface IHostRegistry           // Watchpoint.Integrations.Contracts
 {
@@ -321,6 +331,7 @@ public interface IHostRegistry           // Watchpoint.Integrations.Contracts
     Task<Result> RestartAsync(HostId id, UserId actor, CancellationToken ct);      // isolated: kill+start; remote: Shutdown(restart)
     Task<Result> SetEnabledAsync(HostId id, bool enabled, UserId actor, CancellationToken ct);
     Task<Result<HostInfo>> UpdateAsync(HostId id, HostUpdate update, long? expectedVersion, UserId actor, CancellationToken ct);
+    Task<Result> DeleteAsync(HostId id, UserId actor, CancellationToken ct);   // remote; refused while in use; revokes (T4.02)
     Task<Result<IReadOnlyList<HostTimelineEntry>>> TimelineAsync(HostId id, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
 }
 ```
@@ -336,8 +347,13 @@ public interface IHostRegistry           // Watchpoint.Integrations.Contracts
   reason `irt.host.disabled` until it is enabled; restart is refused (`iho.host.disabled`). The setting is stored and
   applied at node start before any connection starts. Enabling starts it again when it has connections.
 - **Name**: defaults to the group key; renaming needs `If-Match` with the row version (`common.version.conflict`).
-- T4.02 adds remote hosts (pairing, certificate, `backupHost`); until then `backupHost` in PATCH is refused for
-  isolated hosts.
+- Remote hosts (T4.02) are stored at pairing (§8) and listed from the registry even while never connected (state
+  `Unavailable`); `backupHost` in PATCH is refused for isolated hosts and must name another remote host. Deleting a remote
+  host is refused while a connection names it (as primary) or it is another host's backup; it disconnects the host, adds
+  its current and previous thumbprints to `revoked_host_certificates` and audits `integrations.hostDeleted`. Restart of a
+  remote host sends `Shutdown(restart)` (the service manager starts it again); audit `integrations.hostRestarted`.
+- Connections: `POST/PATCH /api/v1/connections` take `hostId` with `hostMode: remote` (`iho.host.not_found` when it is not
+  a paired remote host); the connection resource returns `hostId`.
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -345,35 +361,72 @@ public interface IHostRegistry           // Watchpoint.Integrations.Contracts
 | `POST /api/v1/hosts/{id}/restart` | `config.integrations.operate` | 202 with the host; desktop client (configuration endpoint) |
 | `PATCH /api/v1/hosts/{id}` | `config.integrations.edit` | name, enabled, backup host (T4.02); `If-Match`; desktop client |
 | `DELETE /api/v1/hosts/{id}` | `config.integrations.edit` | Remote only (T4.02); refused while connections assigned (`iho.host.in_use`); revokes certificate |
-| `POST /api/v1/hosts/pairing-codes` | `config.integrations.edit` | Remote pairing code (§8, T4.02) |
+| `POST /api/v1/hosts/pairing-codes` | `config.integrations.edit` | Remote pairing code (§8, T4.02); desktop client |
+| `POST /api/v1/hosts/pair` | anonymous | A remote host pairs with a code and a CSR (§8, T4.02) |
 | `GET /api/v1/hosts/{id}/timeline?from&to` | `config.integrations.view` | Starts, crashes, link drops, restarts and enable changes (default: the last 24 h) |
 
 Live topic `hosts` (`config.integrations.view`; filter `{}` or `{ "ids": [...] }`): snapshot then one delta per change
 (id, state, enabled, connection count, CPU, working set, memory limit, restarts, last seen). Data `wp_integrations.hosts`
 (id, kind, name jsonb, enabled, machine, os, arch, version, cert_thumbprint, cert_not_after, backup_host,
-isolation_group_key, last_seen, row_version) and `host_events` (host_id, at, kind, details jsonb). Logs: IRT 1890–1892
+isolation_group_key, last_seen, row_version; T4.02: cert_previous_thumbprint), `host_events` (host_id, at, kind, details jsonb),
+`host_pairing_codes` (code_hash, host_id, name, expected_machine, created_by, created_at, expires_at, failed_attempts, used_at)
+and `revoked_host_certificates` (thumbprint, host_id, revoked_at, not_after). Logs: IRT 1890–1898
 (the registry is in `Watchpoint.Integrations`).
 
 ## 8. Remote hosts: pairing (T4.02)
 
-1. Configurator creates a pairing code: 10 characters Crockford base32 + check character,
-   valid 15 min, single use, bound to an optional name and expected machine name; audit
-   `integrations.hostPairingCodeCreated`.
-2. On the remote machine: `watchpoint-integration-host pair <code> https://<cluster-address>`.
-   The host shows the site CA fingerprint fetched from the address and asks for confirmation
-   (or `--ca-fingerprint` for unattended installs; mismatch aborts).
-3. Host generates an ECDSA P-256 key (stored with DPAPI machine scope on Windows / file `0600`
-   owned by the host service user on Linux), sends `PairRequest { code, csr, machine, os, arch,
-   version }` to `POST /api/v1/hosts/pair` (anonymous endpoint, rate-limited 10/min per IP,
-   code attempts limited 5 per code).
-4. Node validates code → `SEC.IssueFromCsrAsync(csr, spec{ CN = host id, usage Client, validity
-   1 year })` → returns certificate chain, host id, cluster address list → host stored as
-   `Remote`, state `Unavailable` until the first session; audit `integrations.hostPaired`.
+1. Configurator creates a pairing code (`POST /api/v1/hosts/pairing-codes { name?, expectedMachine? }` → 201
+   `{ code, hostId, expiresAt }`): 10 characters Crockford base32 (50 random bits) + Crockford mod-37 check character,
+   shown as `XXXXX-XXXXX-C` (`PairingCode`, Loading: shared with the host program). Valid `Hosts:PairingCodeLifetime`
+   (15 min), single use, bound to an optional name and expected machine name; the host id is allocated with the code.
+   The node stores only the SHA-256 of the normalised code (`wp_integrations.host_pairing_codes`); the code is
+   returned once and never logged. Audit `integrations.hostPairingCodeCreated` (expected machine, expiry).
+2. On the remote machine: `Watchpoint.IntegrationHost pair <code> https://<cluster-address> [--ca-fingerprint <sha256>]
+   [--data <dir>]` (default data folder: `%ProgramData%\Watchpoint\IntegrationHost` on Windows,
+   `/var/lib/watchpoint-integration-host` elsewhere). The host fetches the site CA from the address (`GET /api/v1/system/ca`,
+   unverified: nothing to pin yet), computes its SHA-256 fingerprint itself (the response's own fingerprint field is
+   ignored), shows it and asks for confirmation (`yes`/`y`), or compares it with `--ca-fingerprint` for unattended
+   installs (separators and case ignored; mismatch aborts, exit 10). The pair request then goes through a handler that
+   accepts the server only if the OS trusts it (customer certificate) or it chains to the confirmed CA (§14); the answer
+   must carry the **same** CA bytes and a certificate for this host's key with CN = host id, client usage, chaining to the
+   CA, else nothing is stored. A folder already paired refuses to pair again. Exit codes: 0 paired, 10 not confirmed,
+   11 refused by the node, 12 failed.
+3. Host generates an ECDSA P-256 key (`host.key`: DPAPI machine scope with fixed entropy on Windows; PKCS#8 PEM, mode
+   `0600` in a `0700` folder elsewhere; written temp file + fsync + rename; `host.json` holds host id, addresses, CA and
+   certificate), sends `{ code, csr, machine, os, arch, hostVersion }` to
+   `POST /api/v1/hosts/pair` (anonymous, body ≤ 16 KiB). Limits: 10 requests per minute per client address
+   (429 `iho.pairing.rate_limited`, `Retry-After`); a request refused with a **valid** code (machine not the expected
+   one, CSR unusable) counts against that code, and the 5th refusal burns it. Input is normalised (case, separators,
+   `I`/`L`→`1`, `O`→`0`) and a wrong check character is refused before any lookup. Unknown, used or burnt codes →
+   `iho.pairing.code_invalid`; expired → `iho.pairing.code_expired`. Refusals are logged (1894) and audited
+   (`integrations.hostPaired`, outcome failure).
+4. Node validates the code → `SEC.IssueFromCsrAsync(csr, spec{ CN = host id, usage Client, validity
+   1 year })` (only the CSR's public key is used) → consumes the code atomically (of two concurrent requests one
+   wins) → returns `{ hostId, certificate, caCertificate, addresses }` (addresses: `Hosts:Remote:PublicAddresses`, else
+   `https://<machine>:<port>` of each `Hosts:Remote:Urls` listener) → host stored as `Remote`, state `Unavailable`
+   until the first session, with its certificate thumbprint and end; audit `integrations.hostPaired`, log 1893.
 5. Certificates renew automatically at 2/3 of validity over the existing session (`RenewCertificate`
-   request carrying a new CSR).
+   request carrying a new CSR for a new key; checked at each `Welcome` and every 6 h; the answer gets the same checks
+   as at pairing). The node keeps the previous thumbprint until the host's first handshake with the new
+   certificate, so a lost answer only means a later retry; audit `integrations.hostCertificateRenewed` (system actor
+   `remote-host:<id>`). On disk: `host.key.next`, then `host.json`, then the key is moved; a cut between them is
+   repaired at load (the key matching the stored certificate wins). Host logs 20/21.
+6. `run [--data <dir>]` runs the paired host (exit 5 when the folder is not paired); `service install` registers it:
+   Linux a systemd unit (system user `watchpoint-host`, `Restart=always`, `NoNewPrivileges`, `ProtectSystem=strict`,
+   `ProtectHome`, `PrivateTmp`, `ReadWritePaths=<data>`, `UMask=0077`); Windows a service under the virtual account
+   `NT SERVICE\WatchpointIntegrationHost` with failure actions (restart) and the data folder's ACL restricted to SYSTEM,
+   Administrators and that account. `service uninstall` keeps the data folder (pairing and buffer). Exit 6 when the
+   service manager refuses.
 
 `RemoteHostAuthenticator`: TLS client certificate must chain to the site CA, have a host id CN
-known, enabled and not revoked (revocation list = deleted hosts, checked per handshake).
+known, enabled and not revoked (revocation list = deleted hosts, checked per handshake), and its thumbprint must be the
+host's current or previous one. Refusals are logged (1971) with the reason (`unknown`, `revoked`, `disabled`, …).
+
+The node's host link listener (`Hosts:Remote:Urls`, HTTP/2, TLS 1.3, client certificate required) opens only once a
+remote host is paired (at start when one exists, else at the first pairing), so a node without remote hosts exposes no
+port. Its server certificate is issued by SEC for the names of `Hosts:Remote:PublicAddresses`, the listener hosts and the
+machine name, renewed at 2/3 of its 90-day validity (1972 on failure); a listener that cannot bind logs 1973 and the node
+runs without remote hosts.
 
 ## 9. Remote hosts: packages and placement (T4.02)
 
@@ -384,19 +437,31 @@ known, enabled and not revoked (revocation list = deleted hosts, checked per han
 - A connection with `HostMode = Remote` names `HostId`; optional **backup host**: if the primary
   is `Unavailable` for `Hosts:FailoverDelay` (default 2 min) the connection starts on the backup
   host; it moves back only manually (avoids flapping). Store state is node-side so cursors
-  survive the move.
-- Remote hosts connect to the first reachable address in their list (cluster nodes in M9;
-  single node before) with 5 s connect timeout and backoff 1…60 s.
+  survive the move. The placement is chosen each time the connection (re)starts: a connection whose host link is lost
+  restarts with its usual backoff and lands on the backup once the delay has passed and the backup is `Ready`; it stays
+  there until restarted, started or changed by hand (log IRT 1898). Observations the primary buffered before it went
+  down stay in its buffer and are replayed when it comes back (§10), after the backup's newer ones (§14 residual).
+- Remote hosts try the addresses of their list in order (cluster nodes in M9; single node before) with a 5 s connect
+  timeout and no delay between them; after a full round, backoff 1, 2, 4 … 60 s; a lost session starts again from the
+  first address after 1 s; a `Welcome` resets the rounds. Refusals (disabled, unknown) are retried the same way, so a
+  re-enabled host comes back on its own; the host program ends only on the node's `Shutdown` or a stop.
+- Both ends send HTTP/2 keepalive pings (20 s delay, 20 s timeout), so a link that dies silently (network cut, NAT
+  timeout) is noticed within about 40 s: the node marks the host `Unavailable` (log 1962), the host starts reconnecting
+  and buffers meanwhile (§10).
 
 ## 10. Remote hosts: buffering (T4.02)
 
 - `ObservationBuffer` (SQLite WAL in `<hostData>/buffer.db`): every observation batch is written
   before being sent; deleted when acked.
-- Limits `Hosts:BufferMaxMb` (default 512) and `BufferMaxAge` (default 7 days). When full:
-  property reports are **coalesced latest-per-(device, path)** (older values for the same path
-  are dropped and counted), events are kept until the age limit; oldest events dropped first
-  beyond it with a counter reported at reconnect (`bufferDropped`), shown as a warning in host
-  details and a system event.
+- Limits `Hosts:BufferMaxMb` (default 512) and `BufferMaxAge` (default 7 days), set on the node and sent to the host in
+  `Welcome` (`HostLimits.buffer_max_bytes`, `buffer_max_age_seconds`). Events older than the age limit are dropped
+  (checked at most once a minute). Beyond the size limit: property and health reports are first **coalesced
+  latest-per-(connection, key)** (older values for the same key are dropped), then the **oldest events** are dropped,
+  then the oldest of anything, down to 90 % of the limit. Drops are counted; each `HostStatus` carries the drops since
+  the previous one (`buffer_dropped`), which the node sums into the host's `bufferDropped`, logs (1963) and records as
+  a `bufferDropped` timeline entry (warning in host details). The batch already read for sending when the link went
+  down is still sent on reconnect even if the limit dropped it from the buffer meanwhile, so the count can exceed what was
+  really lost by up to one batch (`MaxBatchItems`).
 - While the link is down, connectors keep running (the host is autonomous): commands are
   impossible (node unreachable) and `FlushAsync` in the host completes when data is **in the
   buffer** (durable locally) — so S4 (flush before cursor) still holds.
@@ -404,9 +469,9 @@ known, enabled and not revoked (revocation list = deleted hosts, checked per han
   `sourceTime` (the buffered time when the connector gave none), so histories are complete and
   ordered by source time; STA applies its normal rule (older observations do not overwrite newer
   values) so states converge to the latest values. Replayed events older than
-  `Hosts:ReplayAlarmCutoff` (default 15 min) are flagged `replayed` in their payload metadata
-  and ALM does not raise new event-type alarms for them (they appear in the event journal;
-  ALM §5, test ALM-U-126).
+  `Hosts:ReplayAlarmCutoff` (default 15 min) are flagged `replayed` (the node sets it on the ingest item; it is
+  carried in the event record body, `EventRecordBody.Replayed`, PIP §5.3) and ALM does not raise new event-type alarms
+  for them (they appear in the event journal; ALM §5, test ALM-U-126). Events that are not replayed have no flag.
 
 ## 11. Settings
 
@@ -424,6 +489,8 @@ known, enabled and not revoked (revocation list = deleted hosts, checked per han
 | `Hosts:BufferMaxMb` / `BufferMaxAge` | 512 / 7 days |
 | `Hosts:ReplayAlarmCutoff` | 15 min |
 | `Hosts:PairingCodeLifetime` | 15 min |
+| `Hosts:Remote:Urls` | `https://0.0.0.0:7444` (opened once a remote host is paired) |
+| `Hosts:Remote:PublicAddresses` | empty: `https://<machine>:<port>` of each listener (the addresses given to hosts at pairing) |
 
 ## 12. Errors
 
@@ -450,7 +517,6 @@ failure without a code of its own; store limits keep `irt.store.limit`).
 | 1957 | Warning | Host session refused for host {HostId}: {Code} |
 | 1958 | Warning | Connection {ConnectionId}: {Count} log events dropped by the host's rate cap |
 | 1959 | Warning | Connection {ConnectionId} asked for undeclared secret field {Field}; refused |
-| 1960 | Information | Remote host {HostId} paired from {Machine} |
 | 1961 | Information | Remote host {HostId} session {Resumed} from {Address} |
 | 1962 | Warning | Remote host {HostId} link lost |
 | 1963 | Warning | Remote host {HostId} dropped {Count} buffered observations |
@@ -460,7 +526,13 @@ failure without a code of its own; store limits keep `irt.store.limit`).
 | 1967 | Warning | Host {HostId}: a host observer failed |
 | 1968 | Warning | Host {HostId}: limits not applied by {Limiter}: {Reason} |
 | 1969 | Warning | Host {HostId}: system event {Kind} not published |
-| 1970 | Information | Connection {ConnectionId} failed over to backup host {HostId} |
+| 1971 | Warning | Remote host link refused a client certificate from {Address}: {Reason} (subject {Subject}, thumbprint {Thumbprint}) |
+| 1972 | Warning | Remote host link: server certificate not renewed; keeping the current one |
+| 1973 | Error | Remote host link cannot listen on {Urls}; remote hosts cannot connect to this node |
+
+Host program (its own ids, written to stderr; a service's journal / event log): 1 session refused, 2 session open,
+3 session ended, 4 shutdown requested, 5 message ignored, 6 link lost (reconnecting), 20 certificate renewed,
+21 renewal failed, 22 remote host starting (addresses), 23 remote host cannot start.
 
 Metrics: `watchpoint.hosts.state` (gauge per host), `watchpoint.hosts.restarts` (counter),
 `watchpoint.hosts.link.rtt` (histogram), `watchpoint.hosts.buffer.bytes` (gauge),
@@ -476,6 +548,13 @@ Metrics: `watchpoint.hosts.state` (gauge per host), `watchpoint.hosts.restarts` 
   (buffer excludes them; test IHO-U-044).
 - Packages re-verified on the remote host; a host never executes unsigned code (dev-signed
   allowed only when the site allows dev packages).
+- Remote host's check of the node: OS-trusted, or chains to the pinned site CA with the serverAuth usage and is not the
+  CA itself; the name is not checked for site-CA certificates (hosts often connect by IP; the site CA issues only site
+  certificates). The serverAuth check is what stops another paired host's client certificate from posing as the node.
+- Residuals (T4.02): the host does not check revocation of the node's certificate (the node is the only issuer); the
+  host's key is as safe as the host machine's administrators (DPAPI machine scope / root); a connection that failed over
+  replays the primary's buffered observations only when the primary comes back, possibly after newer ones from the
+  backup (STA keeps the latest by source time; event order in the journal is by source time).
 
 ## 15. Tests
 
@@ -542,9 +621,9 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-I-006 | I | §6.4 targets with a real host: start to Ready, command round trip p99, idle working set, 200,000 property reports through one host (strict limits on a developer machine or with `WATCHPOINT_STRICT_TIMING=1`, wider ceilings on shared CI; report → event log latency stays with the spike tool) |
 | IHO-I-007 | I | Commands through isolated host with verification (CMD end-to-end) |
 | IHO-I-008 | I | Service stop shuts hosts down cleanly |
-| IHO-I-009 | I | Pair a remote host (second container) with code; session established over mTLS |
+| IHO-I-009 | I | Pair a remote host (the host program in its own process and data folder) with a code; session established over mTLS |
 | IHO-I-010 | I | Remote host receives package push and runs C-SIM |
-| IHO-I-011 | I | Network cut 10 min (Toxiproxy container `ghcr.io/shopify/toxiproxy`, added to `Watchpoint.Testing.Containers` as `ToxiproxyFixture` by T4.02): host buffers, replays on reconnect; event count equal |
+| IHO-I-011 | I | Network cut 10 min (70 s on shared CI, past the 60 s reconnect cap; 10 min with `WATCHPOINT_STRICT_TIMING=1`) through a Toxiproxy container (`ghcr.io/shopify/toxiproxy`, `ToxiproxyFixture` in `Watchpoint.Testing.Containers`): host buffers, replays on reconnect; event count equal |
 | IHO-I-012 | I | Buffer overflow behaviour with small limit |
 | IHO-I-013 | I | Backup host failover |
 | IHO-I-014 | I | Revoked host cannot reconnect |

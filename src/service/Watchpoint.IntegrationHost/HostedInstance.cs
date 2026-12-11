@@ -25,14 +25,20 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
 
     public HostDeviceMap Map { get; } = new();
 
+    /// <summary>Gets the connection this instance runs (set first thing in <see cref="InitializeAsync"/>).</summary>
+    public string? ConnectionId { get; private set; }
+
     public async Task<InitializeReply> InitializeAsync(Initialize init, CancellationToken ct)
     {
         var info = init.Info.ToModel();
+        ConnectionId = init.Info.Id;
         _connector = session.ConnectorFactory?.Invoke(init);
         if (_connector is null)
         {
             var (assembly, _) = ConnectorClass.Split(init.ConnectorClass);
-            _lease = session.Packages.Acquire($"{info.PackageId}@{info.PackageVersion}", init.PackageDir, assembly);
+            var folder = session.ResolvePackage is { } resolve ? await resolve(init, ct).ConfigureAwait(false) : init.PackageDir;
+            var key = init.PackageSha256.Length > 0 ? $"{info.PackageId}@{info.PackageVersion}#{init.PackageSha256}" : $"{info.PackageId}@{info.PackageVersion}";
+            _lease = session.Packages.Acquire(key, folder, assembly);
             _connector = ConnectorClass.Create(_lease.Context, init.ConnectorClass);
         }
 

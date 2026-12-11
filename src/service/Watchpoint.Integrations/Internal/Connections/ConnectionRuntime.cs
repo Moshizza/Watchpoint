@@ -666,9 +666,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     /// <summary>
     /// The instance's host is in a crash loop (IHO §6.2): Faulted with the host's reason. The instance stays; it initializes
-    /// itself again in the host once the host is back, and its Connected report ends the fault.
+    /// itself again in the host once the host is back, and its Connected report ends the fault. With <paramref name="relaunch"/>
+    /// (a remote host unavailable past the failover delay, IHO §9) the instance is disposed and the connection starts again at
+    /// once, so the host placement picks its backup host.
     /// </summary>
-    private void OnHostFaulted(Instance instance, string code)
+    private void OnHostFaulted(Instance instance, string code, bool relaunch = false)
     {
         if (!ReferenceEquals(instance, _instance) || _state is ConnectionState.Stopping or ConnectionState.Disabled)
         {
@@ -678,6 +680,14 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         Volatile.Write(ref _running, null);
         instance.Services?.Scheduler.SetConnected(false);
         CancelFaultAfter();
+        if (relaunch)
+        {
+            BeginTeardown(stopping: false);
+            var token = ++_restartToken;
+            _restartTimer?.Dispose();
+            _restartTimer = _time.CreateTimer(_ => Post("restart timer", () => OnRestartTimer(token)), null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+
         Transition(ConnectionState.Faulted, KernelMessage.Of(code));
     }
 
@@ -865,7 +875,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 instance.Hosted = hosted;
                 if (hosted.Connector is IHostedInstance hostedInstance)
                 {
-                    hostedInstance.HostFaulted += (_, e) => Post("host faulted", () => OnHostFaulted(instance, e.Code));
+                    hostedInstance.HostFaulted += (_, e) => Post("host faulted", () => OnHostFaulted(instance, e.Code, e.Relaunch));
                 }
 
                 instance.Services = _services.Contexts.Create(connection, schema, hosted, _store, Counters,

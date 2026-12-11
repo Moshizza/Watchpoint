@@ -13,6 +13,22 @@ export interface DesktopInfo {
   tokensPersistent: boolean;
 }
 
+/** Workstation identity for the window's profile (spec DSK §11.1). */
+export interface WorkstationStatus {
+  state: 'notEnrolled' | 'enrolled' | 'unavailable';
+  workstationId?: string;
+  notAfter?: string;
+  expired?: boolean;
+  /** Why the last `enroll` failed. */
+  error?: 'invalidCode' | 'unavailable' | 'unreachable' | 'rejected' | 'invalidCertificate';
+}
+
+/** The node's answer to the certificate sign-in, unchanged; `status: 0`: not possible, sign in the ordinary way. */
+export interface WorkstationSignInAnswer {
+  status: number;
+  body?: unknown;
+}
+
 export interface WatchpointDesktopBridge {
   getInfo(): Promise<DesktopInfo>;
   tokens: {
@@ -43,6 +59,13 @@ export interface WatchpointDesktopBridge {
   };
   /** Navigation requests from the shell (a notification was clicked); returns the unsubscribe function. */
   onNavigate(listener: (route: string) => void): () => void;
+  /** Part 3 (spec DSK §11): enrolment of this workstation for the profile, and the certificate sign-in. */
+  workstation: {
+    status(): Promise<WorkstationStatus>;
+    enroll(code: string): Promise<WorkstationStatus>;
+    /** The `POST /api/v1/auth/sign-in` body of a desktop client, sent with the workstation certificate. */
+    signIn(body: Record<string, unknown>): Promise<WorkstationSignInAnswer>;
+  };
 }
 
 /** IPC channel names (main ↔ preload). */
@@ -57,6 +80,9 @@ export const channels = {
   windowsFront: 'wp:windows.front',
   notify: 'wp:notify',
   soundLeader: 'wp:sound.leader',
+  workstationStatus: 'wp:workstation.status',
+  workstationEnroll: 'wp:workstation.enroll',
+  workstationSignIn: 'wp:workstation.signIn',
   // Local pages only (app://local).
   profilesList: 'wp:profiles.list',
   profilesProbe: 'wp:profiles.probe',
@@ -69,6 +95,11 @@ export const channels = {
   offlineState: 'wp:offline.state',
   about: 'wp:about',
   profilesDiscover: 'wp:profiles.discover',
+  workstationView: 'wp:workstation.view',
+  workstationEnrollLocal: 'wp:workstation.enrollLocal',
+  // Kiosk exit prompt only (spec DSK §12).
+  kioskExit: 'wp:kiosk.exit',
+  kioskCancel: 'wp:kiosk.cancel',
 } as const;
 
 /** Events the main process sends to the node UI (main → preload; never invoked by the page). */

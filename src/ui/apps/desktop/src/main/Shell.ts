@@ -52,6 +52,11 @@ export interface ShellOptions {
   development: boolean;
   /** `WATCHPOINT_DEV_URL`: development only, used as the start profile. */
   developmentUrl?: string | undefined;
+  /**
+   * Kiosk mode (spec DSK §12): the window shows this profile only, at `route`; the profile list cannot be
+   * changed and no other profile can be connected from the shell's pages.
+   */
+  kiosk?: { profileId: string; route?: string | undefined } | undefined;
   log?: (message: string) => void;
 }
 
@@ -95,6 +100,16 @@ export class Shell {
   }
 
   async start(): Promise<void> {
+    const kiosk = this.options.kiosk;
+    if (kiosk !== undefined) {
+      if (this.options.profiles.get(kiosk.profileId) === undefined) {
+        this.options.log?.(`kiosk: profile ${kiosk.profileId} is not provisioned`);
+        await this.showLocal('offline');
+        return;
+      }
+      await this.connect(kiosk.profileId);
+      return;
+    }
     const development = this.developmentProfile();
     const profile = development ?? this.options.profiles.lastUsed();
     if (profile === undefined) {
@@ -106,6 +121,9 @@ export class Shell {
 
   /** Connects the window to a profile (start-up, profiles page, after accepting trust). */
   async connect(profileId: string): Promise<void> {
+    if (this.refusedByKiosk(profileId)) {
+      return;
+    }
     const profile = this.options.profiles.get(profileId);
     if (profile === undefined) {
       await this.showLocal('profiles');
@@ -181,6 +199,9 @@ export class Shell {
 
   /** "Add site" on the profiles page (spec DSK §4.2 step 2, §4.3). */
   async probe(url: string): Promise<ProbeOutcome> {
+    if (this.options.kiosk !== undefined) {
+      return { kind: 'error', code: 'invalidUrl' }; // Kiosk mode: no new site (spec DSK §12).
+    }
     if (!this.allowed(url)) {
       return { kind: 'error', code: 'invalidUrl' };
     }
@@ -249,6 +270,10 @@ export class Shell {
   }
 
   remove(profileId: string): void {
+    if (this.options.kiosk !== undefined) {
+      this.options.log?.('kiosk: removing a profile refused');
+      return;
+    }
     this.options.profiles.remove(profileId);
     this.options.tokens.removeProfile(profileId);
     if (profileId === this.activeId) {
@@ -259,12 +284,37 @@ export class Shell {
     }
   }
 
+  /**
+   * The node to talk to for the active profile from a shell page (workstation enrolment, DSK §11): the one
+   * shown, else the first reachable URL. Undefined without an active profile or a reachable node.
+   */
+  async activeNodeOrigin(): Promise<string | undefined> {
+    if (this.current.kind === 'remote') {
+      return this.current.origin;
+    }
+    const profile = this.activeProfile();
+    if (profile === undefined) {
+      return undefined;
+    }
+    const reachable = await selectReachable(profile.urls, this.options.probeNode, { allowed: this.allowed });
+    return reachable === undefined ? undefined : originOf(reachable.url);
+  }
+
   offlineState(): OfflineView {
     return { profileName: this.activeProfile()?.name, retry: this.retry?.state };
   }
 
   async retryNow(): Promise<void> {
     await this.retry?.retryNow();
+  }
+
+  private refusedByKiosk(profileId: string): boolean {
+    const kiosk = this.options.kiosk;
+    if (kiosk === undefined || kiosk.profileId === profileId) {
+      return false;
+    }
+    this.options.log?.('kiosk: connecting to another profile refused');
+    return true;
   }
 
   private readonly allowed = (url: string) => isAllowedNodeUrl(url, this.options.development);
@@ -287,7 +337,7 @@ export class Shell {
     this.current = { kind: 'remote', profileId: profile.id, origin: originOf(reachable.url), index: reachable.index };
     this.options.window.setInsecureFlag(isInsecureUrl(reachable.url));
     this.options.log?.(`profile ${profile.id}: node ${originOf(reachable.url)} reached`);
-    await this.options.window.loadRemote(desktopAppUrl(reachable.url, profile.id));
+    await this.options.window.loadRemote(desktopAppUrl(reachable.url, profile.id, this.options.kiosk?.route));
   }
 
   private async unreachable(profile: SiteProfile): Promise<void> {

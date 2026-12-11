@@ -76,6 +76,9 @@ public sealed record LibraryFolder
     /// <summary>Gets the manifest, for a package folder.</summary>
     public SourceDocument<ManifestDocument>? Manifest { get; init; }
 
+    /// <summary>Gets the keys of the alarm rule templates of the folder (<c>rules/*.json</c>, their <c>key</c>; spec ALM §4.4).</summary>
+    public IReadOnlySet<string> RuleTemplates { get; init; } = new HashSet<string>(StringComparer.Ordinal);
+
     /// <summary>Gets the problems found while reading the folder (unreadable or invalid documents).</summary>
     public IReadOnlyList<DocumentProblem> LoadProblems { get; init; } = [];
 }

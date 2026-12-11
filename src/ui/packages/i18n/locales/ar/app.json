@@ -144,7 +144,11 @@
         "packageRemoved": "إزالة حزمة",
         "connectionEnabled": "تفعيل اتصال",
         "connectionDisabled": "تعطيل اتصال",
-        "hostPaired": "إقران مضيف"
+        "hostPaired": "إقران مضيف",
+        "hostPairingCodeCreated": "إنشاء رمز إقران مضيف",
+        "hostDeleted": "حذف مضيف",
+        "hostRestarted": "إعادة تشغيل مضيف",
+        "hostCertificateRenewed": "تجديد شهادة مضيف"
       },
       "privacy": {
         "personalDataViewed": "عرض بيانات شخصية",
@@ -996,5 +1000,21 @@
       "notification": "إنذار {band}: {title}"
     },
     "heading": "الإنذارات"
+  },
+  "hosts": {
+    "state": {
+      "stopped": "متوقف",
+      "starting": "قيد التشغيل",
+      "ready": "جاهز",
+      "backoff": "في انتظار إعادة التشغيل",
+      "faulted": "معطل",
+      "stopping": "قيد الإيقاف",
+      "unavailable": "غير متاح"
+    },
+    "kind": {
+      "isolated": "معزول",
+      "remote": "بعيد"
+    },
+    "bufferDropped": "{count, plural, zero {لم تُفقد أي ملاحظة} one {فُقدت ملاحظة واحدة} two {فُقدت ملاحظتان} few {فُقدت # ملاحظات} many {فُقدت # ملاحظة} other {فُقدت # ملاحظة}} من المخزن المؤقت أثناء انقطاع المضيف"
   }
 }

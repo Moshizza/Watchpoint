@@ -1,0 +1,22 @@
+{
+  "key": "std.ac.door.heldOpen",
+  "name": {
+    "default": "Door held open",
+    "translations": {
+      "fr": "Porte maintenue ouverte"
+    }
+  },
+  "scope": {
+    "types": [
+      "ac.door"
+    ]
+  },
+  "trigger": {
+    "type": "state",
+    "condition": "device.doorPosition.position == \"heldOpen\""
+  },
+  "priority": 400,
+  "lifecycle": {
+    "acknowledgeRequired": true
+  }
+}

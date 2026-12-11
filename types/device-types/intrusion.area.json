@@ -25,7 +25,8 @@
     "primaryProperty": "armable.armState"
   },
   "defaultAlarmRules": [
-    "std.intrusion.area.alarm",
-    "std.health.offline"
+    "std.command.unverified",
+    "std.health.offline",
+    "std.health.fault"
   ]
 }

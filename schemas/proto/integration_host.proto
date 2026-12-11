@@ -32,6 +32,8 @@ message HostToNode {
     ContextRequest context = 16;
     HostStatus status = 17;
     InboundReply inbound_reply = 18;
+    // Remote hosts (T4.02): a new certificate for a new key, at 2/3 of the current one's validity.
+    RenewCertificate renew_certificate = 19;
   }
 }
 
@@ -45,6 +47,8 @@ message NodeToHost {
     DeviceMapUpdate device_map = 14;
     InboundCall inbound = 15;
     Shutdown shutdown = 16;
+    // Remote hosts (T4.02): the answer to renew_certificate.
+    CertificateIssued certificate = 17;
   }
 }
 
@@ -86,6 +90,31 @@ message Welcome {
   sint64 node_time_us = 7;
   uint64 last_acked_observation = 8;
   HostLimits limits = 9;
+  // Remote hosts (T4.02): the site's package signing keys (added to those built into the host; never replacing one).
+  repeated SitePackageKey package_keys = 10;
+  // Remote hosts: whether packages signed with a development key may run (the node runs in Development).
+  bool allow_development_packages = 11;
+}
+
+// A package signing key (IHO §9): Ed25519 public key.
+message SitePackageKey {
+  string key_id = 1;
+  bytes public_key = 2;
+  bool development = 3;
+  // Validity, microseconds since the Unix epoch; 0 = unbounded.
+  sint64 not_before_us = 4;
+  sint64 not_after_us = 5;
+}
+
+// Remote hosts: a renewal request (PKCS#10, PEM, signed by the host's new key).
+message RenewCertificate {
+  string csr_pem = 1;
+}
+
+// The node's answer to RenewCertificate: the certificate (PEM), or why it was refused.
+message CertificateIssued {
+  string certificate_pem = 1;
+  watchpoint.values.v1.ErrorValue refusal = 2;
 }
 
 message HostLimits {
@@ -95,6 +124,9 @@ message HostLimits {
   uint32 log_events_per_second = 2;
   // Seconds between HostStatus messages (10).
   uint32 status_interval_seconds = 3;
+  // Remote hosts (T4.02, IHO §10): limits of the durable observation buffer (Hosts:BufferMaxMb, Hosts:BufferMaxAge); 0 = the host's default.
+  uint64 buffer_max_bytes = 4;
+  uint32 buffer_max_age_seconds = 5;
 }
 
 message Shutdown {
@@ -110,6 +142,9 @@ message HostStatus {
   uint32 connections = 4;
   uint32 threads = 5;
   uint64 buffered_observations = 6;
+  // Remote hosts (T4.02, IHO §10): bytes in the durable buffer, and observations its limits dropped since the last status.
+  uint64 buffer_bytes = 7;
+  uint64 buffer_dropped = 8;
 }
 
 // ---------------------------------------------------------------- requests (node → host → reply)
@@ -422,6 +457,8 @@ enum Connectivity {
 
 message Observation {
   string instance_id = 1;
+  // Remote hosts (T4.02, IHO §10): buffered while the link was down and sent at reconnect.
+  bool replayed = 2;
   oneof body {
     PropertyReport property = 10;
     EventReport event = 11;

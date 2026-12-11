@@ -51,6 +51,49 @@ public sealed class CertificateTests : IDisposable
     }
 
     [Fact]
+    public async Task SEC_U_021_Issue_from_a_CSR_uses_only_its_key()
+    {
+        var service = _harness.CreateCertificates();
+        var ca = service.GetCaCertificate();
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var asked = new CertificateRequest("CN=someone-else", key, HashAlgorithmName.SHA256);
+        var names = new SubjectAlternativeNameBuilder();
+        names.AddDnsName("evil.example");
+        asked.CertificateExtensions.Add(names.Build());
+        asked.CertificateExtensions.Add(new X509BasicConstraintsExtension(true, false, 0, true));
+        var spec = new Contracts.CertificateRequestSpec("0193a1f2-0000-7000-8000-000000000001", [], [], Contracts.CertificateUsage.Client, TimeSpan.FromDays(365));
+
+        var issued = (await service.IssueFromCsrAsync(asked.CreateSigningRequestPem(), spec, TestContext.Current.CancellationToken)).Value;
+
+        issued.HasPrivateKey.ShouldBeFalse();
+        issued.Subject.ShouldBe("CN=0193a1f2-0000-7000-8000-000000000001");
+        issued.Extensions.OfType<X509SubjectAlternativeNameExtension>().ShouldBeEmpty();
+        issued.Extensions.OfType<X509BasicConstraintsExtension>().Single().CertificateAuthority.ShouldBeFalse();
+        issued.Extensions.OfType<X509EnhancedKeyUsageExtension>().Single().EnhancedKeyUsages.Cast<Oid>().Select(o => o.Value)
+            .ShouldBe(["1.3.6.1.5.5.7.3.2"]);
+        issued.GetECDsaPublicKey()!.ExportSubjectPublicKeyInfo().ShouldBe(key.ExportSubjectPublicKeyInfo());
+        (issued.NotAfter - issued.NotBefore).TotalDays.ShouldBe(365, tolerance: 0.01);
+        using var chain = new X509Chain();
+        chain.ChainPolicy.TrustMode = X509ChainTrustMode.CustomRootTrust;
+        chain.ChainPolicy.CustomTrustStore.Add(ca);
+        chain.ChainPolicy.RevocationMode = X509RevocationMode.NoCheck;
+        chain.ChainPolicy.VerificationTime = _harness.Clock.GetUtcNow().UtcDateTime;
+        chain.Build(issued).ShouldBeTrue();
+
+        using var rsa = RSA.Create(2048);
+        var rsaCsr = new CertificateRequest("CN=x", rsa, HashAlgorithmName.SHA256, RSASignaturePadding.Pkcs1).CreateSigningRequestPem();
+        (await service.IssueFromCsrAsync(rsaCsr, spec, TestContext.Current.CancellationToken)).Error.Code.Value
+            .ShouldBe(Contracts.SecretsErrors.CertificateRequestInvalidCode);
+
+        var der = asked.CreateSigningRequest();
+        der[^5] ^= 0x01; // inside the signature
+        var tampered = PemEncoding.WriteString("CERTIFICATE REQUEST", der);
+        (await service.IssueFromCsrAsync(tampered, spec, TestContext.Current.CancellationToken)).Error.Code.Value
+            .ShouldBe(Contracts.SecretsErrors.CertificateRequestInvalidCode);
+        (await service.IssueFromCsrAsync("garbage", spec, TestContext.Current.CancellationToken)).IsSuccess.ShouldBeFalse();
+    }
+
+    [Fact]
     public void SEC_U_019_Renewal_at_less_than_30_days()
     {
         var service = _harness.CreateCertificates();

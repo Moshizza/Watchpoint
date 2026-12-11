@@ -1,5 +1,6 @@
 using System.Net;
 using System.Security.Cryptography.X509Certificates;
+using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Secrets.Contracts;
 
@@ -23,6 +24,17 @@ public interface ISiteCertificateService
     /// <param name="ct">Cancellation.</param>
     /// <returns>The certificate with its private key.</returns>
     Task<X509Certificate2> IssueAsync(CertificateRequestSpec spec, CancellationToken ct);
+
+    /// <summary>
+    /// Issues a certificate signed by the site CA for the key of a PKCS#10 request made elsewhere (remote integration hosts,
+    /// IHO §8): the request's self-signature is checked (proof of possession) and only its public key is used; subject,
+    /// names, usage and validity come from <paramref name="spec"/>. Only ECDSA P-256 keys are accepted.
+    /// </summary>
+    /// <param name="csrPem">The PEM-encoded certificate signing request.</param>
+    /// <param name="spec">What to issue.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The certificate (public part only), or <c>secrets.certificate.request_invalid</c>.</returns>
+    Task<Result<X509Certificate2>> IssueFromCsrAsync(string csrPem, CertificateRequestSpec spec, CancellationToken ct);
 }
 
 /// <summary>A certificate to issue.</summary>

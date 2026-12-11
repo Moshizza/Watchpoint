@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { channels, type DesktopInfo } from '../../shared/bridge.ts';
+import { signInBodySchema, type SignInBody } from '../workstation/DesktopSignIn.ts';
 import { route, schemas, type Route } from './Bridge.ts';
 
 /** What the bridge routes need from the rest of the shell (wired in main.ts). */
@@ -31,6 +32,19 @@ export interface BridgeServices {
     retryNow(): Promise<void>;
     about(): unknown;
     discover(): Promise<unknown>;
+    workstation(): unknown;
+    enrollWorkstation(code: string): Promise<unknown>;
+  };
+  /** Workstation identity (spec DSK §11.1); `origin` is the sending window's node origin. */
+  workstation: {
+    status(profileId: string): unknown;
+    enroll(profileId: string, origin: string, code: string): Promise<unknown>;
+    signIn(profileId: string, origin: string, body: SignInBody): Promise<unknown>;
+  };
+  /** Kiosk exit prompt (spec DSK §12); answers the prompt window only, `senderId` is its `webContents` id. */
+  kiosk: {
+    exit(senderId: number, login: string, password: string): Promise<unknown>;
+    cancel(senderId: number): void;
   };
 }
 
@@ -80,6 +94,15 @@ export function createBridgeRoutes(
       },
     ),
     [channels.soundLeader]: route('remote', z.tuple([]), (context) => services.windows.isSoundLeader(context.senderId)),
+    [channels.workstationStatus]: route('remote', z.tuple([]), (context) =>
+      services.workstation.status(context.profileId ?? ''),
+    ),
+    [channels.workstationEnroll]: route('remote', z.tuple([schemas.enrolmentCode]), (context, code) =>
+      services.workstation.enroll(context.profileId ?? '', context.origin, code),
+    ),
+    [channels.workstationSignIn]: route('remote', z.tuple([signInBodySchema]), (context, body) =>
+      services.workstation.signIn(context.profileId ?? '', context.origin, body),
+    ),
     [channels.profilesList]: route('local', z.tuple([]), () => services.local.profiles()),
     [channels.profilesProbe]: route('local', z.tuple([schemas.url]), (_context, url) => services.local.probe(url)),
     [channels.profilesConnect]: route('local', z.tuple([schemas.id]), (_context, id) => services.local.connect(id)),
@@ -97,6 +120,16 @@ export function createBridgeRoutes(
     [channels.offlineRetry]: route('local', z.tuple([]), () => services.local.retryNow()),
     [channels.about]: route('local', z.tuple([]), () => services.local.about()),
     [channels.profilesDiscover]: route('local', z.tuple([]), () => services.local.discover()),
+    [channels.workstationView]: route('local', z.tuple([]), () => services.local.workstation()),
+    [channels.workstationEnrollLocal]: route('local', z.tuple([schemas.enrolmentCode]), (_context, code) =>
+      services.local.enrollWorkstation(code),
+    ),
+    [channels.kioskExit]: route('local', z.tuple([schemas.login, schemas.password]), (context, login, password) =>
+      services.kiosk.exit(context.senderId, login, password),
+    ),
+    [channels.kioskCancel]: route('local', z.tuple([]), (context) => {
+      services.kiosk.cancel(context.senderId);
+    }),
   };
   return routes as unknown as Partial<Record<(typeof channels)[keyof typeof channels], Route>>;
 }

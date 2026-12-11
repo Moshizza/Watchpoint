@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
@@ -68,7 +69,7 @@ internal sealed class ConnectionCounterSource
 /// connect reconcile and map rebuild (IRT §7.2, §7.4) have not completed yet — ConnectorBase's own post-connect
 /// refresh/catch-up (INT §9) otherwise races that rebuild and every such report would be lost as "unknown".
 /// </summary>
-internal sealed class ObservationSink : IObservationSink, IAsyncDisposable
+internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IAsyncDisposable
 {
     public const int BatchSize = 500;
     public static readonly TimeSpan FlushInterval = TimeSpan.FromMilliseconds(50);
@@ -175,9 +176,16 @@ internal sealed class ObservationSink : IObservationSink, IAsyncDisposable
         }, (id.Value, path.Value));
     }
 
-    public void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null)
+    public void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null) =>
+        Event(device, eventPath, payload, sourceTime, replayed: false);
+
+    /// <inheritdoc/>
+    public void ReportReplayedEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset sourceTime) =>
+        Event(device, eventPath, payload, sourceTime, replayed: true);
+
+    private void Event(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset? sourceTime, bool replayed)
     {
-        if (!TryDevice(device, () => ReportEvent(device, eventPath, payload, sourceTime), out var id))
+        if (!TryDevice(device, () => Event(device, eventPath, payload, sourceTime, replayed), out var id))
         {
             return;
         }
@@ -197,6 +205,7 @@ internal sealed class ObservationSink : IObservationSink, IAsyncDisposable
             Payload = payload,
             SourceTime = sourceTime,
             Connection = _connection,
+            Replayed = replayed,
         }, null);
     }
 

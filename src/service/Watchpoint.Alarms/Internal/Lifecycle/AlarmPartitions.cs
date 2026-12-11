@@ -18,6 +18,12 @@ internal interface IAlarmEmitter
 
     /// <summary>Gets a value indicating whether the partition replays its log (recovery): no side effects then.</summary>
     bool IsRecovering => false;
+
+    /// <summary>Enqueues slow work after the records of this call (spec PIP §9); ignored during a replay.</summary>
+    /// <param name="effect">The side effect.</param>
+    void EnqueueSideEffect(SideEffect effect)
+    {
+    }
 }
 
 /// <summary>Runs work on the worker of a partition (spec ALM §7.2: operator actions are serialised with the evaluation).</summary>
@@ -47,6 +53,8 @@ internal sealed class PartitionEmitter(PartitionContext context) : IAlarmEmitter
 
     /// <inheritdoc/>
     public bool IsRecovering => context.IsRecovering;
+
+    public void EnqueueSideEffect(SideEffect effect) => context.EnqueueSideEffect(effect);
 }
 
 /// <summary><see cref="IAlarmPartitions"/> over the pipeline's partition dispatcher.</summary>

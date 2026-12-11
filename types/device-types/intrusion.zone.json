@@ -31,7 +31,9 @@
     "primaryProperty": "zoneInput.state"
   },
   "defaultAlarmRules": [
-    "std.intrusion.zone.activated",
-    "std.health.offline"
+    "std.intrusion.zone.alarm",
+    "std.intrusion.tamper",
+    "std.health.offline",
+    "std.health.fault"
   ]
 }

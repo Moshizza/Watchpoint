@@ -1,6 +1,5 @@
-using System.Text.Json;
-using NSec.Cryptography;
 using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Loading.Packages;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Integrations.Internal.Packages;
@@ -11,71 +10,24 @@ namespace Watchpoint.Integrations.Internal.Packages;
 /// </summary>
 internal sealed class SignatureVerifier(TrustedKeys keys)
 {
-    public const string SignatureFile = "signature.sig";
-    private const int SignatureLength = 64;
-    private const int MaxSignatureFileBytes = 4096;
+    public const string SignatureFile = PackageTrust.SignatureFile;
 
     /// <summary>Verifies the package in <paramref name="packageDir"/>.</summary>
     /// <returns>Whether the key is a development key; or <c>irt.package.unsigned</c> / <c>signature_invalid</c> / <c>untrusted_key</c>.</returns>
     public Result<bool> Verify(string packageDir, ReadOnlySpan<byte> manifestBytes)
     {
-        var file = Path.Join(packageDir, SignatureFile);
-        if (!File.Exists(file))
+        var failure = PackageTrust.VerifySignature(packageDir, manifestBytes,
+            id => keys.Find(id) is { } k ? new PackageKey(k.KeyId, k.PublicKey, k.Development, k.NotBefore, k.NotAfter) : null, out var key, out var keyId);
+        return failure switch
         {
-            return Error.Create(ErrorKind.Validation, IntegrationErrors.PackageUnsigned);
-        }
-
-        if (new FileInfo(file).Length > MaxSignatureFileBytes || !TryRead(File.ReadAllBytes(file), out var keyId, out var signature))
-        {
-            return Invalid("malformed");
-        }
-
-        if (keys.Find(keyId) is not { } key)
-        {
-            return Error.Create(ErrorKind.Validation, IntegrationErrors.PackageUntrustedKey, ("keyId", keyId));
-        }
-
-        var algorithm = SignatureAlgorithm.Ed25519;
-        if (!PublicKey.TryImport(algorithm, key.PublicKey, KeyBlobFormat.RawPublicKey, out var publicKey) || publicKey is null)
-        {
-            return Error.Create(ErrorKind.Validation, IntegrationErrors.PackageUntrustedKey, ("keyId", keyId));
-        }
-
-        return algorithm.Verify(publicKey, manifestBytes, signature) ? key.Development : Invalid("mismatch");
+            SignatureFailure.None => key!.Development,
+            SignatureFailure.NoSignature => Error.Create(ErrorKind.Validation, IntegrationErrors.PackageUnsigned),
+            SignatureFailure.Malformed => Invalid("malformed"),
+            SignatureFailure.UntrustedKey => Error.Create(ErrorKind.Validation, IntegrationErrors.PackageUntrustedKey, ("keyId", keyId)),
+            _ => Invalid("mismatch"),
+        };
     }
 
     private static Error Invalid(string reason) =>
         Error.Create(ErrorKind.Validation, IntegrationErrors.PackageSignatureInvalid, ("reason", reason));
-
-    private static bool TryRead(byte[] json, out string keyId, out byte[] signature)
-    {
-        keyId = string.Empty;
-        signature = [];
-        try
-        {
-            using var document = JsonDocument.Parse(json);
-            var root = document.RootElement;
-            if (root.ValueKind != JsonValueKind.Object
-                || !root.TryGetProperty("alg", out var alg) || alg.ValueKind != JsonValueKind.String || alg.GetString() != "Ed25519"
-                || !root.TryGetProperty("keyId", out var id) || id.ValueKind != JsonValueKind.String
-                || !root.TryGetProperty("signature", out var sig) || sig.ValueKind != JsonValueKind.String)
-            {
-                return false;
-            }
-
-            keyId = id.GetString()!;
-            var bytes = new byte[SignatureLength];
-            if (!Convert.TryFromBase64String(sig.GetString()!, bytes, out var written) || written != SignatureLength)
-            {
-                return false;
-            }
-
-            signature = bytes;
-            return true;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
 }

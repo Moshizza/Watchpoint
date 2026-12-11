@@ -50,6 +50,18 @@ public sealed record HostInfo(HostId Id, HostKind Kind, LocalizedName Name, Host
 
     /// <summary>Gets the restarts after failures since the node started.</summary>
     public int Restarts { get; init; }
+
+    /// <summary>Gets the address a remote host's link comes from (while connected).</summary>
+    public string? Address { get; init; }
+
+    /// <summary>Gets since when a remote host is unavailable.</summary>
+    public DateTimeOffset? UnavailableSince { get; init; }
+
+    /// <summary>Gets the buffered observations a remote host dropped because its buffer was full (IHO §10), as it last reported.</summary>
+    public long BufferDropped { get; init; }
+
+    /// <summary>Gets when a remote host's certificate ends (it renews it at 2/3 of its validity, IHO §8).</summary>
+    public DateTimeOffset? CertificateNotAfter { get; init; }
 }
 
 /// <summary>An entry of a host's timeline (<c>wp_integrations.host_events</c>): starts, crashes, link drops, administrator actions.</summary>
@@ -68,7 +80,14 @@ public sealed record HostTimelineEntry(DateTimeOffset At, string Kind, string De
 /// <summary>A change of a host's settings (<c>PATCH /api/v1/hosts/{id}</c>); <see langword="null"/> leaves a field as it is.</summary>
 /// <param name="Name">The new name.</param>
 /// <param name="Enabled">Whether it may run.</param>
-public sealed record HostUpdate(LocalizedName? Name, bool? Enabled);
+public sealed record HostUpdate(LocalizedName? Name, bool? Enabled)
+{
+    /// <summary>Gets whether the backup host changes (to <see cref="BackupHost"/>; <see langword="null"/> removes it). Remote hosts only (IHO §9).</summary>
+    public bool ChangesBackupHost { get; init; }
+
+    /// <summary>Gets the new backup host: another remote host its connections start on after <c>Hosts:FailoverDelay</c> unavailable.</summary>
+    public HostId? BackupHost { get; init; }
+}
 
 /// <summary>
 /// The integration hosts of the site (IHO §7): the isolated hosts of this node, and (T4.02) the remote hosts. Their settings
@@ -111,6 +130,16 @@ public interface IHostRegistry
     /// <param name="ct">Cancellation.</param>
     /// <returns>The host, <c>iho.host.not_found</c>, or a version conflict.</returns>
     Task<Result<HostInfo>> UpdateAsync(HostId id, HostUpdate update, long? expectedVersion, UserId actor, CancellationToken ct);
+
+    /// <summary>
+    /// Deletes a remote host (IHO §14, design D6): refused (<c>iho.host.in_use</c>) while connections are placed on it or another
+    /// host names it as its backup. Its certificates are revoked, its live session ends, and the deletion is audited.
+    /// </summary>
+    /// <param name="id">The host.</param>
+    /// <param name="actor">Who deletes it.</param>
+    /// <param name="ct">Cancels the call.</param>
+    /// <returns>Success, or <c>iho.host.not_found</c> / <c>iho.host.in_use</c>.</returns>
+    Task<Result> DeleteAsync(HostId id, UserId actor, CancellationToken ct);
 
     /// <summary>The timeline of a host, oldest first.</summary>
     /// <param name="id">The host.</param>

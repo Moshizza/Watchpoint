@@ -46,4 +46,22 @@ internal static partial class HostingLog
 
     [LoggerMessage(1966, LogLevel.Information, "Host link listening on {Endpoint}")]
     public static partial void Listening(ILogger logger, string endpoint);
+
+    [LoggerMessage(1961, LogLevel.Information, "Remote host {HostId} session {Resumed} from {Address}")]
+    public static partial void RemoteSession(ILogger logger, string hostId, string resumed, string address);
+
+    [LoggerMessage(1962, LogLevel.Warning, "Remote host {HostId} link lost")]
+    public static partial void RemoteLinkLost(ILogger logger, string hostId);
+
+    [LoggerMessage(1963, LogLevel.Warning, "Remote host {HostId} dropped {Count} buffered observations")]
+    public static partial void RemoteBufferDropped(ILogger logger, string hostId, long count);
+
+    [LoggerMessage(1971, LogLevel.Warning, "Remote host link refused a client certificate from {Address}: {Reason} (subject {Subject}, thumbprint {Thumbprint})")]
+    public static partial void RemoteAuthenticationRefused(ILogger logger, string address, string reason, string subject, string thumbprint);
+
+    [LoggerMessage(1972, LogLevel.Warning, "Remote host link: server certificate not renewed; keeping the current one")]
+    public static partial void RemoteServerCertificateFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(1973, LogLevel.Error, "Remote host link cannot listen on {Urls}; remote hosts cannot connect to this node")]
+    public static partial void RemoteListenerFailed(ILogger logger, string urls, Exception exception);
 }

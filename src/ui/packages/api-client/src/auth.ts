@@ -1,4 +1,5 @@
 import type { ApiClient } from './client.ts';
+import { apiErrorFromProblem } from './errors.ts';
 
 /** Where the app runs; decides how the refresh token is kept (spec UIC §6). */
 export interface ClientDescriptor {
@@ -55,6 +56,12 @@ export interface AuthProviderOptions {
   onUnauthorized?: () => void;
   /** Clock in epoch milliseconds (tests). */
   now?: () => number;
+  /**
+   * Desktop with an enrolled workstation (spec DSK §11.1): sends the sign-in body with the workstation
+   * certificate and returns the node's answer unchanged. `status: 0`, or a refused certificate
+   * (`identity.signin.workstation_certificate_invalid`), falls back to the ordinary sign-in.
+   */
+  signInWithCertificate?: (body: Record<string, unknown>) => Promise<{ status: number; body?: unknown }>;
 }
 
 interface TokensBody {
@@ -191,6 +198,16 @@ export function createAuthProvider(
     refresh,
     async signIn(login, password) {
       restored = true;
+      if (options.signInWithCertificate !== undefined) {
+        const answer = await options.signInWithCertificate({ login, password, ...identity() });
+        if (answer.status >= 200 && answer.status < 300) {
+          return outcome(answer.body as OutcomeBody);
+        }
+        const refused = apiErrorFromProblem(answer.status, answer.body);
+        if (answer.status !== 0 && refused.code !== 'identity.signin.workstation_certificate_invalid') {
+          throw refused;
+        }
+      }
       return outcome(
         (await api.request('POST', '/api/v1/auth/sign-in', {
           body: { login, password, ...identity() },

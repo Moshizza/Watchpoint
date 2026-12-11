@@ -20,6 +20,9 @@ public enum HostState
 
     /// <summary>Being stopped (idle, node stopping).</summary>
     Stopping,
+
+    /// <summary>A remote host without a session: paired and never connected yet, or its link is down (IHO §8).</summary>
+    Unavailable,
 }
 
 /// <summary>The CPU share of an isolated host (IHO §6.3).</summary>
@@ -100,14 +103,21 @@ public interface IHostObserver
 /// </summary>
 public interface IHostedInstance
 {
-    /// <summary>Raised when the host cannot run the instance for a while (crash loop: <c>irt.host.crash_loop</c>). Handlers must not block.</summary>
+    /// <summary>Raised when the host cannot run the instance for a while (crash loop: <c>irt.host.crash_loop</c>; remote host unavailable with a backup). Handlers must not block.</summary>
     event EventHandler<HostFaultedEventArgs>? HostFaulted;
 }
 
 /// <summary>Why a host cannot run an instance.</summary>
 /// <param name="code">The reason code for the connection state (<c>irt.host.crash_loop</c>).</param>
-public sealed class HostFaultedEventArgs(string code) : EventArgs
+/// <param name="relaunch">
+/// Whether the instance should be disposed and the connection started again, maybe on another host (a remote host unavailable
+/// for <see cref="HostingOptions.FailoverDelay"/> while the connection has a backup host, IHO §9).
+/// </param>
+public sealed class HostFaultedEventArgs(string code, bool relaunch = false) : EventArgs
 {
     /// <summary>Gets the reason code for the connection state.</summary>
     public string Code { get; } = code;
+
+    /// <summary>Gets whether the connection should start again with a new instance (failover).</summary>
+    public bool Relaunch { get; } = relaunch;
 }

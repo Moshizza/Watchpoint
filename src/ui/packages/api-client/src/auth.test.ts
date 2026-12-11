@@ -88,6 +88,51 @@ describe('auth provider', () => {
     expect(change.calls[1]).toMatchObject({ body: { changeToken: 'c-1', new: 'new-secret' } });
   });
 
+  it('DSK-U-032 an enrolled desktop signs in with the workstation certificate, else the ordinary way', async () => {
+    const signedIn = (answer: { status: number; body?: unknown }) => {
+      const sent: unknown[] = [];
+      const ordinary = setup('desktop', { '/api/v1/auth/sign-in': tokens(2) });
+      const auth = createAuthProvider(
+        ordinary.api,
+        ordinary.store,
+        { kind: 'desktop', clientInstanceId: 'inst-1', appVersion: '1.0.0', workstationId: 'WKS-7' },
+        {
+          now: () => 2_000_000,
+          signInWithCertificate: (body) => {
+            sent.push(body);
+            return Promise.resolve(answer);
+          },
+        },
+      );
+      return { auth, sent, calls: ordinary.calls };
+    };
+
+    const certificate = signedIn({ status: 200, body: tokens(1) });
+    await certificate.auth.signIn('admin', 'pw');
+    expect(certificate.sent).toEqual([
+      { login: 'admin', password: 'pw', clientKind: 'desktop', clientInstanceId: 'inst-1', workstationId: 'WKS-7' },
+    ]);
+    expect(certificate.calls).toEqual([]);
+    expect(await certificate.auth.getAccessToken()).toBe('access-1');
+
+    for (const fallback of [
+      { status: 0 },
+      { status: 401, body: { code: 'identity.signin.workstation_certificate_invalid' } },
+    ]) {
+      const ordinary = signedIn(fallback);
+      await ordinary.auth.signIn('admin', 'pw');
+      expect(ordinary.calls.map((call) => call.path)).toEqual(['/api/v1/auth/sign-in']);
+      expect(await ordinary.auth.getAccessToken()).toBe('access-2');
+    }
+
+    const wrong = signedIn({ status: 401, body: { code: 'identity.signin.invalid_credentials' } });
+    await expect(wrong.auth.signIn('admin', 'bad')).rejects.toMatchObject({
+      status: 401,
+      code: 'identity.signin.invalid_credentials',
+    });
+    expect(wrong.calls).toEqual([]);
+  });
+
   it('UIC-U-027 sign-out clears the session and calls the API', async () => {
     const { auth, calls, store } = setup('desktop', {
       '/api/v1/auth/sign-in': tokens(1),
