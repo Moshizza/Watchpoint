@@ -54,7 +54,7 @@ internal sealed class ExternalAccountProvisioner
 
         // Two first sign-ins at once can race on the creation: the loser finds the winner's user on the second pass.
         var result = await FindOrCreateAsync(provider, source, account, ct).ConfigureAwait(false);
-        if (!result.IsSuccess && result.Error.Code.Value is "identity.user.login_taken" or "storage.unique.violation" or "storage.concurrency.conflict")
+        if (!result.IsSuccess && result.Error.Code.Value is "identity.user.login_taken" or "identity.external.account_conflict" or "storage.concurrency.conflict")
         {
             result = await FindOrCreateAsync(provider, source, account, ct).ConfigureAwait(false);
         }
@@ -181,7 +181,7 @@ internal sealed class ExternalAccountProvisioner
         }
         catch (DbUpdateException)
         {
-            return Error.Conflict("storage.unique.violation");
+            return IdentityErrors.AccountConflict(); // a concurrent first sign-in won the race: the retry finds its link
         }
     }
 
