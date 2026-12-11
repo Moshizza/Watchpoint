@@ -21,9 +21,9 @@ namespace Watchpoint.ContractTests.Pipeline;
 [Trait("spec", "STA")]
 public sealed class PipStaContractTests(PostgresContainerFixture postgres)
 {
-    private static readonly PropertyPath Position = PropertyPath.FromTrusted("doorPosition.position");
-    private static readonly PropertyPath Measured = PropertyPath.FromTrusted("measurement.value");
-    private static readonly PropertyPath Pulse = PropertyPath.FromTrusted("vendor.meterPulse.state");
+    private static readonly PropertyPath _position = PropertyPath.FromTrusted("doorPosition.position");
+    private static readonly PropertyPath _measured = PropertyPath.FromTrusted("measurement.value");
+    private static readonly PropertyPath _pulse = PropertyPath.FromTrusted("vendor.meterPulse.state");
     private static readonly string[] _positions = ["closed", "open", "heldOpen", "forced"];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -38,7 +38,7 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
         // 20 rounds over every door, one batch per round: many records per device and partition.
         for (var round = 0; round < 20; round++)
         {
-            await IngestAsync(node, [.. site.Doors.Select(d => Observe(d.Id, site.Connection, Position, WpValue.Enum(_positions[random.Next(_positions.Length)])))]);
+            await IngestAsync(node, [.. site.Doors.Select(d => Observe(d.Id, site.Connection, _position, WpValue.Enum(_positions[random.Next(_positions.Length)])))]);
         }
 
         var last = await WaitAppliedAsync(node);
@@ -53,7 +53,7 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
         lastRecords.Count.ShouldBe(site.Doors.Count);
         foreach (var door in site.Doors)
         {
-            var property = node.Get<IStateReader>().Get(door.Id.Value).Value.Properties[Position];
+            var property = node.Get<IStateReader>().Get(door.Id.Value).Value.Properties[_position];
             var record = lastRecords[door.Id];
             property.Sequence.ShouldBe(record.Sequence);
             property.Value.ShouldBe(record.BodyAs<PropertyRecordBody>(types).Value);
@@ -105,7 +105,7 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
     {
         await using var node = await StartAsync(nameof(X_PIP_STA_C_003_Last_value_cache_filled_from_STA_after_recovery));
         var site = await SiteAsync(node, doors: 10, analogs: 0);
-        await IngestAsync(node, [.. site.Doors.Select(d => Observe(d.Id, site.Connection, Position, WpValue.Enum("open")))]);
+        await IngestAsync(node, [.. site.Doors.Select(d => Observe(d.Id, site.Connection, _position, WpValue.Enum("open")))]);
         var before = await WaitAppliedAsync(node);
         await node.CrashAsync(Ct);
         await node.StartAgainAsync(Ct);
@@ -113,14 +113,14 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
 
         // The first observation after the restart repeats the value: unchanged, no record.
         var repeated = await node.Get<IObservationIngest>().IngestAsync(
-            [.. site.Doors.Select(d => Observe(d.Id, site.Connection, Position, WpValue.Enum("open")))], Ct);
+            [.. site.Doors.Select(d => Observe(d.Id, site.Connection, _position, WpValue.Enum("open")))], Ct);
         repeated.Unchanged.ShouldBe(site.Doors.Count);
         repeated.Accepted.ShouldBe(0);
         await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, Ct);
         (await node.Get<IEventLogReader>().GetLastSequenceAsync(Ct)).ShouldBe(before);
 
         // A real change is still recorded.
-        (await node.Get<IObservationIngest>().IngestAsync([Observe(site.Doors[0].Id, site.Connection, Position, WpValue.Enum("closed"))], Ct)).Accepted.ShouldBe(1);
+        (await node.Get<IObservationIngest>().IngestAsync([Observe(site.Doors[0].Id, site.Connection, _position, WpValue.Enum("closed"))], Ct)).Accepted.ShouldBe(1);
     }
 
     [Fact]
@@ -129,7 +129,7 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
         await using var node = await StartAsync(nameof(X_PIP_STA_C_004_Server_health_change_reaches_devices_in_other_partitions_with_consistent_aggregates));
         var site = await SiteAsync(node, doors: 64, analogs: 0);
         site.Doors.Select(d => Partitioning.Of(d.Id)).Distinct().Count(p => p != Partitioning.Of(site.Server.Id)).ShouldBeGreaterThan(8);
-        await IngestAsync(node, [.. site.Doors.Select((d, i) => Observe(d.Id, site.Connection, Position, WpValue.Enum(i % 4 == 0 ? "open" : "closed")))]);
+        await IngestAsync(node, [.. site.Doors.Select((d, i) => Observe(d.Id, site.Connection, _position, WpValue.Enum(i % 4 == 0 ? "open" : "closed")))]);
         await WaitAppliedAsync(node);
         var states = node.Get<IStateReader>();
         await ConsistentAggregatesAsync(node, site);
@@ -172,9 +172,9 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
         var pulse = Builders.Device(server.Id, root, MeterPackage.PulseType);
         await node.ApplyAsync(new RegistryChange.UpsertServer(server), new RegistryChange.UpsertDevice(pulse));
         var states = node.Get<IStateReader>();
-        Quality QualityOf() => states.Get(pulse.Id.Value).Value.Properties.TryGetValue(Pulse, out var p) ? p.Quality : Quality.Bad;
+        Quality QualityOf() => states.Get(pulse.Id.Value).Value.Properties.TryGetValue(_pulse, out var p) ? p.Quality : Quality.Bad;
 
-        await IngestAsync(node, [Observe(pulse.Id, connection, Pulse, WpValue.Enum("on"))]);
+        await IngestAsync(node, [Observe(pulse.Id, connection, _pulse, WpValue.Enum("on"))]);
         await WaitAppliedAsync(node);
         var reported = Stopwatch.StartNew();
         QualityOf().ShouldBe(Quality.Good);
@@ -185,7 +185,7 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
         states.Get(pulse.Id.Value).Value.Summary.State.ShouldBe(OverallState.Unknown, "a stale primary value makes the state unknown");
 
         // The same value again (unchanged → a touch, no record) refreshes it.
-        await IngestAsync(node, [Observe(pulse.Id, connection, Pulse, WpValue.Enum("on"))]);
+        await IngestAsync(node, [Observe(pulse.Id, connection, _pulse, WpValue.Enum("on"))]);
         await Eventually.UntilAsync(() => QualityOf() == Quality.Good, TestTimeouts.Container, "a touch restores the quality", ct: Ct);
     }
 
@@ -222,7 +222,7 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
                 var device = site.Analogs[random.Next(site.Analogs.Count)].Id;
                 var number = Math.Round((decimal)(random.NextDouble() * 100), 2);
                 (key, value) = ($"{device}/m", number.ToString(System.Globalization.CultureInfo.InvariantCulture));
-                observation = Observe(device, site.Connection, Measured, WpValue.Decimal(number));
+                observation = Observe(device, site.Connection, _measured, WpValue.Decimal(number));
             }
             else if (random.Next(20) == 0)
             {
@@ -244,7 +244,7 @@ public sealed class PipStaContractTests(PostgresContainerFixture postgres)
                 var device = site.Doors[random.Next(site.Doors.Count)].Id;
                 var position = _positions[random.Next(_positions.Length)];
                 (key, value) = ($"{device}/p", position);
-                observation = Observe(device, site.Connection, Position, WpValue.Enum(position));
+                observation = Observe(device, site.Connection, _position, WpValue.Enum(position));
             }
 
             if (last.GetValueOrDefault(key) == value)

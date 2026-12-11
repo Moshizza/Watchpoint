@@ -1,6 +1,6 @@
-using Shouldly;
 using System.Text.Json;
 using MessagePack;
+using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Identity.Contracts;

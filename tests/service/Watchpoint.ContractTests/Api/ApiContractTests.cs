@@ -35,7 +35,7 @@ namespace Watchpoint.ContractTests.Api;
 [Trait("spec", "API")]
 public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
 {
-    private static readonly PropertyPath Position = PropertyPath.FromTrusted("doorPosition.position");
+    private static readonly PropertyPath _position = PropertyPath.FromTrusted("doorPosition.position");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -262,7 +262,7 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         for (var i = 0; i < 10_500; i++)
         {
             value = value == "open" ? "closed" : "open";
-            flood.Add(Observe(a, connection, Position, WpValue.Enum(value)));
+            flood.Add(Observe(a, connection, _position, WpValue.Enum(value)));
         }
 
         await IngestAsync(node, flood);
@@ -275,7 +275,7 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
             result.Resumed.ShouldBeFalse();
             var snapshot = await Eventually.UntilAsync(() => third.SnapshotItems<DeviceStateItem>("doors"), TestTimeouts.Default, "the snapshot", ct: Ct);
             snapshot.Select(s => s.Id).Order().ShouldBe(doors.Select(d => d.Value).Order());
-            JsonNode.DeepEquals(JsonNode.Parse(snapshot.Single(s => s.Id == a.Value).Properties[Position.Value].ValueJson!), JsonSerializer.SerializeToNode(WpValue.Enum(Value(node, a))))
+            JsonNode.DeepEquals(JsonNode.Parse(snapshot.Single(s => s.Id == a.Value).Properties[_position.Value].ValueJson!), JsonSerializer.SerializeToNode(WpValue.Enum(Value(node, a))))
                 .ShouldBeTrue("the snapshot holds door A's current position");
             third.SnapshotSequence("doors").ShouldBe(result.Sequence);
         }
@@ -561,10 +561,10 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
     }
 
     private static string Value(ContractNode node, DeviceId door) =>
-        node.Get<IStateReader>().Get(door.Value).Value.Properties.TryGetValue(Position, out var property) && property.Value is { } value && value.TryAsEnum(out var code) ? code : "closed";
+        node.Get<IStateReader>().Get(door.Value).Value.Properties.TryGetValue(_position, out var property) && property.Value is { } value && value.TryAsEnum(out var code) ? code : "closed";
 
     private static Observation Toggle(ContractNode node, DeviceId door, ConnectionId connection) =>
-        Observe(door, connection, Position, WpValue.Enum(Value(node, door) == "open" ? "closed" : "open"));
+        Observe(door, connection, _position, WpValue.Enum(Value(node, door) == "open" ? "closed" : "open"));
 
     private static async Task SeenAsync(LiveClient live, IConnectionManager manager, Guid id, Func<string, bool> state, string what) =>
         await Eventually.UntilAsync(() => live.Deltas<ConnectionStatusItem>("connections").Any(d => d.Item.Id == id && state(d.Item.State)),

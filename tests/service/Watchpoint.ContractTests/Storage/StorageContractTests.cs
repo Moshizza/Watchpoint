@@ -9,13 +9,13 @@ using Shouldly;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
-using Watchpoint.Kernel.Values;
 using Watchpoint.State.Contracts;
 using Watchpoint.State.Internal;
-using Watchpoint.Testing.Async;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
 using static Watchpoint.ContractTests.Ingest;
@@ -28,7 +28,7 @@ namespace Watchpoint.ContractTests.Storage;
 public sealed class StorageContractTests(PostgresContainerFixture postgres)
 {
     /// <summary>The schemas of the shared stores (STO §4.1); every other table belongs to a module schema.</summary>
-    private static readonly PropertyPath Position = PropertyPath.FromTrusted("doorPosition.position");
+    private static readonly PropertyPath _position = PropertyPath.FromTrusted("doorPosition.position");
 
     private static readonly string[] _storeSchemas = ["wp_state", "wp_history", "wp_audit"];
 
@@ -283,7 +283,7 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
 
         // Round 1: every device is dirty, one record in the partition.
         var snapshotter = node.Get<Snapshotter>();
-        await IngestAsync(node, [Observe(devices[0].Id, connection, Position, WpValue.Enum("open"))]);
+        await IngestAsync(node, [Observe(devices[0].Id, connection, _position, WpValue.Enum("open"))]);
         var first = await WaitAppliedAsync(node);
         (await snapshotter.SnapshotAsync(onWorkers: true, Ct)).ShouldBeTrue();
         var round1 = recorder.Take(partition);
@@ -292,7 +292,7 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
         round1[^1].PersistedAfter.ShouldBe(first);
 
         // Round 2: a record for every device, so every device is dirty again with a newer sequence.
-        await IngestAsync(node, [.. devices.Select(d => Observe(d.Id, connection, Position, WpValue.Enum("closed")))]);
+        await IngestAsync(node, [.. devices.Select(d => Observe(d.Id, connection, _position, WpValue.Enum("closed")))]);
         var second = await WaitAppliedAsync(node);
         (await snapshotter.SnapshotAsync(onWorkers: true, Ct)).ShouldBeTrue();
         var written = recorder.Take(partition);

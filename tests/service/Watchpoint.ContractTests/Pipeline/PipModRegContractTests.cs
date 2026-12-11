@@ -19,8 +19,8 @@ namespace Watchpoint.ContractTests.Pipeline;
 [Trait("spec", "PIP")]
 public sealed class PipModRegContractTests(PostgresContainerFixture postgres)
 {
-    private static readonly PropertyPath Position = PropertyPath.FromTrusted("doorPosition.position");
-    private static readonly PropertyPath Measured = PropertyPath.FromTrusted("measurement.value");
+    private static readonly PropertyPath _position = PropertyPath.FromTrusted("doorPosition.position");
+    private static readonly PropertyPath _measured = PropertyPath.FromTrusted("measurement.value");
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -87,9 +87,9 @@ public sealed class PipModRegContractTests(PostgresContainerFixture postgres)
             attributes: new Dictionary<string, WpValue> { ["unit"] = WpValue.String("Cel") });
         await node.ApplyAsync(new RegistryChange.UpsertDevice(analog));
 
-        var result = await IngestAsync(node, Observe(analog.Id, connection, Measured, WpValue.Decimal(212m)) with { ReportedUnit = "[degF]" });
+        var result = await IngestAsync(node, Observe(analog.Id, connection, _measured, WpValue.Decimal(212m)) with { ReportedUnit = "[degF]" });
         result.Rejected.ShouldBeEmpty();
-        var stored = await StatePropertyAsync(node, analog.Id, Measured);
+        var stored = await StatePropertyAsync(node, analog.Id, _measured);
         stored.AsDecimal().ShouldBe(100m);
 
         var log = (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Dev == analog.Id && r.Envelope.Kind == RecordKinds.Property).ToList();
@@ -105,16 +105,16 @@ public sealed class PipModRegContractTests(PostgresContainerFixture postgres)
         await node.ApplyAsync(new RegistryChange.UpsertDevice(door));
 
         await node.ApplyAsync(new RegistryChange.PatchDevice(door.Id, new DevicePatch(Enabled: false)));
-        var dropped = await IngestAsync(node, Observe(door.Id, connection, Position, WpValue.Enum("open")));
+        var dropped = await IngestAsync(node, Observe(door.Id, connection, _position, WpValue.Enum("open")));
         dropped.Rejected.ShouldBeEmpty("dropped silently, not an error");
         dropped.Accepted.ShouldBe(0);
         await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, Ct);
         (await node.ReadLogAsync(Ct)).ShouldNotContain(r => r.Envelope.Dev == door.Id && r.Envelope.Kind == RecordKinds.Property);
 
         await node.ApplyAsync(new RegistryChange.PatchDevice(door.Id, new DevicePatch(Enabled: true)));
-        var accepted = await IngestAsync(node, Observe(door.Id, connection, Position, WpValue.Enum("open")));
+        var accepted = await IngestAsync(node, Observe(door.Id, connection, _position, WpValue.Enum("open")));
         accepted.Accepted.ShouldBe(1);
-        (await StatePropertyAsync(node, door.Id, Position)).AsEnum().ShouldBe("open");
+        (await StatePropertyAsync(node, door.Id, _position)).AsEnum().ShouldBe("open");
     }
 
     [Fact]
@@ -125,15 +125,15 @@ public sealed class PipModRegContractTests(PostgresContainerFixture postgres)
         var (newConnection, newServer) = await ServerAsync(node);
         var door = Builders.Device(oldServer.Id, node.Get<IRegistryReader>().Root());
         await node.ApplyAsync(new RegistryChange.UpsertDevice(door));
-        (await IngestAsync(node, Observe(door.Id, oldConnection, Position, WpValue.Enum("open")))).Accepted.ShouldBe(1);
+        (await IngestAsync(node, Observe(door.Id, oldConnection, _position, WpValue.Enum("open")))).Accepted.ShouldBe(1);
 
         var moved = node.Get<IRegistryReader>().GetDevice(door.Id).Value with { ServerId = newServer.Id };
         await node.ApplyAsync(new RegistryChange.UpsertDevice(moved, moved.Version));
 
-        var foreign = await IngestAsync(node, Observe(door.Id, oldConnection, Position, WpValue.Enum("closed")));
+        var foreign = await IngestAsync(node, Observe(door.Id, oldConnection, _position, WpValue.Enum("closed")));
         foreign.Rejected.Single().Error.Code.Value.ShouldBe("pipeline.target.foreign");
-        (await IngestAsync(node, Observe(door.Id, newConnection, Position, WpValue.Enum("closed")))).Accepted.ShouldBe(1);
-        (await StatePropertyAsync(node, door.Id, Position, "closed")).AsEnum().ShouldBe("closed");
+        (await IngestAsync(node, Observe(door.Id, newConnection, _position, WpValue.Enum("closed")))).Accepted.ShouldBe(1);
+        (await StatePropertyAsync(node, door.Id, _position, "closed")).AsEnum().ShouldBe("closed");
     }
 
     /// <summary>
@@ -154,13 +154,13 @@ public sealed class PipModRegContractTests(PostgresContainerFixture postgres)
         var door = Builders.Device(server.Id, floor.Id);
         await node.ApplyAsync(new RegistryChange.UpsertDevice(door));
 
-        await IngestAsync(node, Observe(door.Id, connection, Position, WpValue.Enum("open")));
+        await IngestAsync(node, Observe(door.Id, connection, _position, WpValue.Enum("open")));
         var before = await subscriber.NextAsync(door.Id);
         before.LocationNames.ShouldContain("Building A");
 
         var current = registry.GetLocation(building.Id).Value;
         await node.ApplyAsync(new RegistryChange.UpsertLocation(current with { Name = LocalizedName.Of("Building North") }, current.Version));
-        await IngestAsync(node, Observe(door.Id, connection, Position, WpValue.Enum("closed")));
+        await IngestAsync(node, Observe(door.Id, connection, _position, WpValue.Enum("closed")));
         var after = await subscriber.NextAsync(door.Id);
         after.LocationNames.ShouldContain("Building North");
         after.LocationNames.ShouldNotContain("Building A");
