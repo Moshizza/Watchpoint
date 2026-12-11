@@ -1,12 +1,15 @@
 import { randomUUID } from 'node:crypto';
 import { existsSync, readFileSync, renameSync, rmSync } from 'node:fs';
+import { hostname, release } from 'node:os';
 import { join } from 'node:path';
 import {
   app,
+  type BrowserWindow,
   dialog,
   ipcMain,
   Menu,
   Notification,
+  powerSaveBlocker,
   protocol,
   safeStorage,
   screen,
@@ -17,13 +20,15 @@ import log from 'electron-log/main';
 import type { NodeInfo, Probe } from './connect/Failover.ts';
 import { Bonjour } from 'bonjour-service';
 import { browseSites } from './discovery/MdnsBrowser.ts';
-import { registerBridge } from './ipc/Bridge.ts';
+import { BridgeRejection, registerBridge } from './ipc/Bridge.ts';
 import { createBridgeRoutes } from './ipc/routes.ts';
+import { checkAdministrator, KioskGuard, readKioskPolicy } from './kiosk/Kiosk.ts';
 import { logRotation, redact, rotate } from './log/redact.ts';
 import { ProfileStore } from './profiles/ProfileStore.ts';
 import {
   devToolsEnabled,
   installSessionGuards,
+  localOrigin,
   openExternalConfirmed,
   resolveLocalRequest,
   type ExternalLinks,
@@ -35,6 +40,8 @@ import { machinePolicyFile, policyAllowsDevTools, policyFiles, userDataOverride 
 import { acquireSingleInstance } from './system/SingleInstance.ts';
 import { mainTexts } from './texts.ts';
 import { TokenVault } from './tokens/TokenVault.ts';
+import { desktopSignIn, httpsPost, refuseClientCertificates } from './workstation/DesktopSignIn.ts';
+import { Workstation, WorkstationStore } from './workstation/Workstation.ts';
 import { refuseCertificateErrors, TrustManager } from './trust/TrustManager.ts';
 import { probeSite } from './trust/TrustProbe.ts';
 import { TrustPrompts } from './trust/TrustPrompts.ts';
@@ -81,6 +88,8 @@ let windows: WindowManager | undefined;
 if (acquireSingleInstance(app, process.argv, () => windows?.main)) {
   app.on('window-all-closed', () => app.quit());
   refuseCertificateErrors(app, info);
+  // Pages never present a client certificate; the workstation one is used by the main process (DSK §11.1).
+  refuseClientCertificates({ on: (event, listener) => app.on(event, listener as never) }, info);
   // Web contents created by anything but the shell (none in part 1) get no webviews either.
   app.on('web-contents-created', (_event, contents) => {
     contents.on('will-attach-webview', (event) => event.preventDefault());
@@ -101,7 +110,45 @@ async function start(): Promise<void> {
   });
   const vault = new TokenVault({ safeStorage, files, file: join(userData, 'tokens.bin'), warn });
   const instanceId = clientInstanceId(files, join(userData, 'instance.json'), randomUUID);
+  // Workstation identity (spec DSK §11): the key is kept only where the OS really encrypts it.
+  const os = process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux';
+  const nodeJson = async (url: string, init?: { method: 'POST'; body: unknown }) => {
+    const response = await session.defaultSession.fetch(url, {
+      ...(init === undefined
+        ? {}
+        : { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(init.body) }),
+      signal: AbortSignal.timeout(15_000),
+      bypassCustomProtocolHandlers: true,
+    });
+    const text = await response.text();
+    let body: unknown;
+    try {
+      body = text === '' ? undefined : (JSON.parse(text) as unknown);
+    } catch {
+      body = undefined;
+    }
+    return { status: response.status, body };
+  };
+  const workstation = new Workstation({
+    store: new WorkstationStore({
+      safeStorage,
+      files,
+      file: join(userData, 'workstation.json'),
+      available: vault.persistent,
+      warn,
+    }),
+    post: (url, body) => nodeJson(url, { method: 'POST', body }),
+    machine: { name: hostname(), os, osVersion: release() },
+    shellVersion: app.getVersion(),
+    clientInstanceId: instanceId,
+    log: info,
+  });
   const prompts = new TrustPrompts({ newId: randomUUID });
+  const kioskPolicy = readKioskPolicy(files, {
+    machineFile,
+    policyFiles: policyFiles(process.argv, machineFile),
+    warn,
+  });
 
   // The UI session: pins checked on every connection, permissions and downloads restricted.
   const uiSession = session.defaultSession;
@@ -158,6 +205,47 @@ async function start(): Promise<void> {
     flag: process.argv.includes('--devtools'),
     policyAllows: policyAllowsDevTools(files, machineFile),
   });
+  // Kiosk mode (spec DSK §12): full-screen windows that refuse to close; an administrator checked by the
+  // node lets the shell quit.
+  let exitPrompt: BrowserWindow | undefined;
+  const kiosk =
+    kioskPolicy &&
+    new KioskGuard({
+      policy: kioskPolicy,
+      platform: process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux',
+      verifyAdministrator: (login, password) =>
+        checkAdministrator(
+          (url, init) => uiSession.fetch(url, { ...init, bypassCustomProtocolHandlers: true }),
+          activeOrigin(),
+          login,
+          password,
+        ),
+      showExitPrompt: () => {
+        if (exitPrompt !== undefined && !exitPrompt.isDestroyed()) {
+          exitPrompt.focus();
+          return;
+        }
+        const prompt = windows?.createDialog('kiosk-exit');
+        prompt?.on('closed', () => {
+          exitPrompt = undefined;
+        });
+        exitPrompt = prompt;
+      },
+      quit: () => app.quit(),
+      log: info,
+    });
+  if (kiosk !== undefined) {
+    app.on('before-quit', (event) => {
+      if (!kiosk.canQuit()) {
+        event.preventDefault();
+      }
+    });
+    powerSaveBlocker.start('prevent-display-sleep');
+    info(`kiosk mode: profile ${kiosk.policy.profileId}, ${String(kiosk.policy.windows.length)} more window(s)`);
+  }
+  const promptContentsId = () =>
+    exitPrompt === undefined || exitPrompt.isDestroyed() ? undefined : exitPrompt.webContents.id;
+
   windows = new WindowManager({
     preload: join(here, '../preload/preload.cjs'),
     devTools,
@@ -165,6 +253,9 @@ async function start(): Promise<void> {
     activeOrigin,
     links,
     onLoadFailed: () => void late.shell?.loadFailed(),
+    // A renderer that keeps crashing: try the next node, else the offline page and its retry (§13).
+    onRendererGaveUp: () => void late.shell?.loadFailed(),
+    kiosk,
     log: info,
   });
 
@@ -215,6 +306,10 @@ async function start(): Promise<void> {
     loadRemote: async (url) => {
       windowSet.setRemote(remoteFromAppUrl(url));
       await manager.loadRemote(url);
+      // Multi-screen walls: the policy's windows, reopened each time the main window reaches a node.
+      for (const wall of kiosk?.policy.windows ?? []) {
+        windowSet.open(wall.route, { kind: 'workspace', monitor: wall.monitor });
+      }
     },
     loadLocal: async (page) => {
       windowSet.setRemote(undefined);
@@ -227,7 +322,12 @@ async function start(): Promise<void> {
 
   const current = new Shell({
     profiles,
-    tokens: vault,
+    tokens: {
+      removeProfile: (profileId) => {
+        vault.removeProfile(profileId);
+        workstation.remove(profileId);
+      },
+    },
     prompts,
     window: shellWindow,
     probeNode,
@@ -236,6 +336,7 @@ async function start(): Promise<void> {
     timers: { setTimeout, clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout), now: Date.now },
     development,
     developmentUrl: process.env['WATCHPOINT_DEV_URL'],
+    kiosk: kiosk && { profileId: kiosk.policy.profileId, route: kiosk.policy.route },
     log: info,
   });
   late.shell = current;
@@ -244,13 +345,48 @@ async function start(): Promise<void> {
   registerBridge(
     ipcMain,
     createBridgeRoutes({
-      info: (profileId) => ({
-        shellVersion: app.getVersion(),
-        platform: process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux',
-        profileId,
-        clientInstanceId: instanceId,
-        tokensPersistent: vault.persistent,
-      }),
+      info: (profileId) => {
+        const workstationId = workstation.workstationId(profileId);
+        return {
+          shellVersion: app.getVersion(),
+          platform: process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux',
+          profileId,
+          clientInstanceId: instanceId,
+          ...(workstationId === undefined ? {} : { workstationId }),
+          tokensPersistent: vault.persistent,
+        };
+      },
+      workstation: {
+        status: (profileId) => workstation.status(profileId),
+        enroll: async (profileId, origin, code) => {
+          const profile = profiles.get(profileId);
+          return profile === undefined
+            ? { state: 'notEnrolled', error: 'rejected' }
+            : await workstation.enroll(profile, origin, code);
+        },
+        signIn: async (profileId, origin, body) => {
+          const profile = profiles.get(profileId);
+          const identity = workstation.identity(profileId);
+          if (profile === undefined || identity === undefined) {
+            return { status: 0 };
+          }
+          // The node's current mTLS port (system/info, DSK §11.1), asked through the UI session (pins apply).
+          const port = await nodeJson(new URL('/api/v1/system/info', origin).toString())
+            .then((answer) => (answer.body as { desktopSignInPort?: unknown } | undefined)?.desktopSignInPort)
+            .catch(() => undefined);
+          return desktopSignIn(
+            {
+              origin,
+              port: typeof port === 'number' ? port : undefined,
+              profile,
+              identity,
+              body,
+            },
+            httpsPost,
+            info,
+          );
+        },
+      },
       vault,
       failover: (profileId) => current.failover(profileId),
       openExternal: (url) => openExternalConfirmed(url, links),
@@ -262,7 +398,10 @@ async function start(): Promise<void> {
           });
         },
         restore: (userKey) => {
-          windowSet.restore(userKey);
+          // Kiosk mode: the policy fixes the windows; no saved layout comes back.
+          if (kiosk === undefined) {
+            windowSet.restore(userKey);
+          }
         },
         bringToFront: (senderId) => {
           windowSet.bringToFront(senderId);
@@ -295,40 +434,76 @@ async function start(): Promise<void> {
           tokensPersistent: vault.persistent,
         }),
         discover: () => browseSites(() => new Bonjour(), { log: info }),
+        workstation: () => {
+          const profile = current.activeProfile();
+          return profile && { profileName: profile.name, ...workstation.status(profile.id) };
+        },
+        enrollWorkstation: async (code) => {
+          const profile = current.activeProfile();
+          if (profile === undefined) {
+            return undefined;
+          }
+          const origin = await current.activeNodeOrigin();
+          const status =
+            origin === undefined
+              ? { ...workstation.status(profile.id), error: 'unreachable' as const }
+              : await workstation.enroll(profile, origin, code);
+          return { profileName: profile.name, ...status };
+        },
+      },
+      kiosk: {
+        exit: (senderId, login, password) => {
+          if (kiosk === undefined || senderId !== promptContentsId()) {
+            throw new BridgeRejection('forbidden');
+          }
+          return kiosk.attemptExit(login, password);
+        },
+        cancel: (senderId) => {
+          if (senderId === promptContentsId()) {
+            exitPrompt?.close();
+          }
+        },
       },
     }),
     {
       // Every shell window shows the active profile's node UI or a shell page (secondary windows only the former).
-      senderContext: (senderId) => (windowSet.has(senderId) ? current.senderContext() : undefined),
+      senderContext: (senderId) =>
+        senderId === promptContentsId()
+          ? { profileId: undefined, expectedOrigin: localOrigin }
+          : windowSet.has(senderId)
+            ? current.senderContext()
+            : undefined,
       log: warn,
     },
   );
 
   Menu.setApplicationMenu(
-    Menu.buildFromTemplate([
-      ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
-      {
-        label: 'Watchpoint',
-        submenu: [
-          { label: texts.sites, click: () => void current.showPage('profiles') },
-          { label: texts.about, click: () => void current.showPage('about') },
-          { type: 'separator' },
-          { label: texts.quit, role: 'quit' },
-        ],
-      },
-      { role: 'editMenu' },
-      {
-        role: 'viewMenu',
-        submenu: [
-          { role: 'reload' },
-          { role: 'togglefullscreen' },
-          { role: 'resetZoom' },
-          { role: 'zoomIn' },
-          { role: 'zoomOut' },
-          ...(devTools ? [{ role: 'toggleDevTools' as const }] : []),
-        ],
-      },
-    ]),
+    kiosk !== undefined
+      ? null
+      : Menu.buildFromTemplate([
+          ...(process.platform === 'darwin' ? [{ role: 'appMenu' as const }] : []),
+          {
+            label: 'Watchpoint',
+            submenu: [
+              { label: texts.sites, click: () => void current.showPage('profiles') },
+              { label: texts.about, click: () => void current.showPage('about') },
+              { type: 'separator' },
+              { label: texts.quit, role: 'quit' },
+            ],
+          },
+          { role: 'editMenu' },
+          {
+            role: 'viewMenu',
+            submenu: [
+              { role: 'reload' },
+              { role: 'togglefullscreen' },
+              { role: 'resetZoom' },
+              { role: 'zoomIn' },
+              { role: 'zoomOut' },
+              ...(devTools ? [{ role: 'toggleDevTools' as const }] : []),
+            ],
+          },
+        ]),
   );
 
   info(`shell ${app.getVersion()} started${development ? ' (development)' : ''}`);

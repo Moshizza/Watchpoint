@@ -18,6 +18,11 @@ function fakeBridge() {
     },
     failover: () => Promise.resolve(),
     openExternal: () => Promise.resolve(),
+    workstation: {
+      status: () => Promise.resolve({ state: 'notEnrolled' }),
+      enroll: () => Promise.reject(new Error('unused')),
+      signIn: () => Promise.resolve({ status: 0 }),
+    },
     windows: {
       open: (route, options) => {
         calls.push(`open ${route} ${JSON.stringify(options)}`);

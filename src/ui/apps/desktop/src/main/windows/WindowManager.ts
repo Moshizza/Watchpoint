@@ -1,7 +1,15 @@
-import { BrowserWindow, dialog } from 'electron';
+import { BrowserWindow, dialog, type BrowserWindowConstructorOptions, type Input } from 'electron';
 import type { LocalPage, ShellWindow } from '../Shell.ts';
 import { guardWebContents, localOrigin, secureWebPreferences, type ExternalLinks } from '../security/Hardening.ts';
 import type { MainTexts } from '../texts.ts';
+import { CrashRecovery } from './CrashRecovery.ts';
+
+/** Kiosk mode's window rules (spec DSK §12, `KioskGuard`). */
+export interface KioskWindowRules {
+  windowOptions(): BrowserWindowConstructorOptions;
+  onInput(input: Input): boolean;
+  canClose(): boolean;
+}
 
 export interface WindowManagerOptions {
   preload: string;
@@ -11,6 +19,10 @@ export interface WindowManagerOptions {
   links: ExternalLinks;
   /** A main-frame load of the node UI failed (node down, certificate refused). */
   onLoadFailed: () => void;
+  /** The main window's renderer keeps crashing: show the shell's error page (spec DSK §13). */
+  onRendererGaveUp: () => void;
+  /** Present in kiosk mode: full-screen windows that refuse to close (spec DSK §12). */
+  kiosk?: KioskWindowRules | undefined;
   log: (message: string) => void;
 }
 
@@ -41,6 +53,7 @@ export class WindowManager implements ShellWindow {
       show: false,
       title: 'Watchpoint',
       backgroundColor: '#0b0f14',
+      ...this.options.kiosk?.windowOptions(),
       webPreferences: secureWebPreferences({ preload: this.options.preload, devTools: this.options.devTools }),
     });
     const contents = window.webContents;
@@ -61,13 +74,24 @@ export class WindowManager implements ShellWindow {
         this.options.onLoadFailed();
       }
     });
-    contents.on('render-process-gone', (_event, details) => {
-      this.options.log(`renderer gone: ${details.reason}`);
-      if (details.reason !== 'clean-exit' && !window.isDestroyed()) {
-        contents.reload();
-        void dialog.showMessageBox(window, { type: 'warning', message: this.options.texts.crashed });
-      }
+    const crashes = new CrashRecovery({
+      reload: () => {
+        if (!window.isDestroyed()) {
+          contents.reload();
+        }
+      },
+      notice: () => {
+        if (!window.isDestroyed()) {
+          void dialog.showMessageBox(window, { type: 'warning', message: this.options.texts.crashed });
+        }
+      },
+      giveUp: this.options.onRendererGaveUp,
+      log: this.options.log,
     });
+    contents.on('render-process-gone', (_event, details) => {
+      crashes.onGone(details);
+    });
+    this.applyKiosk(window);
     window.on('closed', () => {
       this.window = undefined;
     });
@@ -87,6 +111,7 @@ export class WindowManager implements ShellWindow {
       show: false,
       title: 'Watchpoint',
       backgroundColor: '#0b0f14',
+      ...this.options.kiosk?.windowOptions(),
       webPreferences: secureWebPreferences({ preload: this.options.preload, devTools: this.options.devTools }),
     });
     const contents = window.webContents;
@@ -101,12 +126,55 @@ export class WindowManager implements ShellWindow {
         this.options.log(`secondary window load failed (${String(errorCode)})`);
       }
     });
-    contents.on('render-process-gone', (_event, details) => {
-      this.options.log(`secondary renderer gone: ${details.reason}`);
-      if (details.reason !== 'clean-exit' && !window.isDestroyed()) {
-        contents.reload();
-      }
+    // A secondary window has no error page of its own: it reloads, and stops after a crash loop.
+    const crashes = new CrashRecovery({
+      reload: () => {
+        if (!window.isDestroyed()) {
+          contents.reload();
+        }
+      },
+      notice: () => undefined,
+      giveUp: () => undefined,
+      log: (message) => {
+        this.options.log(`secondary ${message}`);
+      },
     });
+    contents.on('render-process-gone', (_event, details) => {
+      crashes.onGone(details);
+    });
+    this.applyKiosk(window);
+    return window;
+  }
+
+  /**
+   * A small modal window over the main window showing a shell page (kiosk exit prompt, spec DSK §12):
+   * same hardening, not resizable, not in the taskbar; closed by the caller.
+   */
+  createDialog(page: 'kiosk-exit'): BrowserWindow {
+    const parent = this.window;
+    const window = new BrowserWindow({
+      width: 440,
+      height: 420,
+      resizable: false,
+      minimizable: false,
+      maximizable: false,
+      fullscreenable: false,
+      skipTaskbar: true,
+      alwaysOnTop: this.options.kiosk !== undefined,
+      show: false,
+      title: 'Watchpoint',
+      backgroundColor: '#0b0f14',
+      ...(parent === undefined ? {} : { parent, modal: true }),
+      webPreferences: secureWebPreferences({ preload: this.options.preload, devTools: this.options.devTools }),
+    });
+    window.setMenuBarVisibility(false);
+    guardWebContents(window.webContents, {
+      activeOrigin: () => undefined,
+      links: this.options.links,
+      log: this.options.log,
+    });
+    window.once('ready-to-show', () => window.show());
+    void window.loadURL(`${localOrigin}/${page}.html`).catch(() => undefined);
     return window;
   }
 
@@ -130,6 +198,31 @@ export class WindowManager implements ShellWindow {
     } catch {
       // Reported through did-fail-load; a rejected promise here carries nothing more.
     }
+  }
+
+  /** Kiosk mode: shortcuts swallowed, closing refused until an administrator allowed leaving (spec DSK §12). */
+  private applyKiosk(window: BrowserWindow): void {
+    const kiosk = this.options.kiosk;
+    if (kiosk === undefined) {
+      return;
+    }
+    window.setMenuBarVisibility(false);
+    window.webContents.on('before-input-event', (event, input) => {
+      if (kiosk.onInput(input)) {
+        event.preventDefault();
+      }
+    });
+    window.on('close', (event) => {
+      if (!kiosk.canClose()) {
+        event.preventDefault();
+      }
+    });
+    // Leaving full screen (OS gesture, Esc on an HTML full-screen element) puts the window back.
+    window.on('leave-full-screen', () => {
+      if (!kiosk.canClose() && !window.isDestroyed()) {
+        window.setKiosk(true);
+      }
+    });
   }
 
   private applyTitle(): void {
