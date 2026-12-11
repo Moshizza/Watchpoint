@@ -57,6 +57,13 @@ over to a new session.
     assignment by renaming the session's file to append the new task and writing it in the log
     (coordination.md §5.5). Prefer an idle standing session over starting a fresh one, once
     approved.
+    **Bug fixes before new features.** Before proposing a new-feature task, check `tasks.md`
+    for any open `(fix)`/`Priority —` task (`python3 tools/next-task.py --list`, or grep the
+    table for `(fix)`). If one is available and unassigned, propose that first — Mohcine wants
+    bugs and CI instability cleared before new feature work starts. Keep bug-fix tasks (CI
+    flakes, regressions, anything titled `Priority —`) positioned as early in `tasks.md` as
+    their dependencies allow, so they also surface first for anyone running `next-task.py`
+    directly.
 
 ## 3. Choosing agents and models
 
