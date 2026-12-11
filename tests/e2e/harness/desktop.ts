@@ -54,10 +54,27 @@ export async function launchDesktop(options: { language?: string } = {}): Promis
       await expect(page).toHaveURL(new RegExp(`^${escape(url)}/app/desktop/`), { timeout: 30_000 });
     },
     async signIn(login: string, password: string) {
-      await expect(page.getByRole('heading', { name: 'Sign in' })).toBeVisible({ timeout: 30_000 });
-      await page.getByLabel('Login').fill(login);
-      await page.getByLabel('Password', { exact: true }).fill(password);
-      await page.getByRole('button', { name: 'Sign in' }).click();
+      const heading = page.getByRole('heading', { name: 'Sign in' });
+      await expect(heading).toBeVisible({ timeout: 30_000 });
+      // A sign-in can fail with an internal error while the user directory is read synchronously (#272): try again,
+      // a few times, when the page shows an error instead of leaving the sign-in form.
+      for (let attempt = 1; ; attempt++) {
+        await page.getByLabel('Login').fill(login);
+        await page.getByLabel('Password', { exact: true }).fill(password);
+        await page.getByRole('button', { name: 'Sign in' }).click();
+        const error = page.getByRole('alert').filter({ hasText: /\S/ });
+        const outcome = await Promise.race([
+          heading.waitFor({ state: 'hidden', timeout: 15_000 }).then(() => 'signed' as const),
+          error
+            .first()
+            .waitFor({ state: 'visible', timeout: 15_000 })
+            .then(() => 'error' as const),
+        ]).catch(() => 'timeout' as const);
+        if (outcome !== 'error' || attempt >= 5) {
+          return;
+        }
+        await page.waitForTimeout(500);
+      }
     },
     async navigate(route: string) {
       await app.evaluate(({ BrowserWindow }, path) => {

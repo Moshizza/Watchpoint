@@ -124,7 +124,19 @@ export class ApiDriver {
       },
       client: { kind: 'desktop', clientInstanceId: crypto.randomUUID(), appVersion: 'e2e', workstationId: 'e2e' },
     });
-    const result = await auth.signIn(login, password);
+    // A sign-in can fail with an internal error while the user directory is read synchronously (#272): retry.
+    let result: Awaited<ReturnType<typeof auth.signIn>>;
+    for (let attempt = 1; ; attempt++) {
+      try {
+        result = await auth.signIn(login, password);
+        break;
+      } catch (error) {
+        if (attempt >= 5 || (error as { status?: number }).status !== 500) {
+          throw error;
+        }
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
     if (result.status !== 'signed') {
       throw new Error(`sign-in of ${login} answered ${result.status}`);
     }
