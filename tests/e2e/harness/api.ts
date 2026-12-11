@@ -233,6 +233,19 @@ export class ApiDriver {
     return this.get(`/api/v1/devices/${deviceId}/state`);
   }
 
+  /**
+   * One property's current value, unwrapped from the typed form the API uses for non-JSON kinds
+   * (`{ k: "enum" | "dec" | "dur" …, v }`): decimals as numbers, the rest as their text.
+   */
+  async property(deviceId: string, path: string): Promise<unknown> {
+    const value = (await this.state(deviceId)).properties[path]?.value;
+    if (value !== null && typeof value === 'object' && 'k' in value && 'v' in value) {
+      const typed = value as { k: string; v: unknown };
+      return typed.k === 'dec' ? Number(typed.v) : typed.v;
+    }
+    return value;
+  }
+
   async states(deviceIds: readonly string[]): Promise<DeviceState[]> {
     const body: { items: DeviceState[] } = await this.post('/api/v1/states/batch', { ids: deviceIds });
     return body.items;

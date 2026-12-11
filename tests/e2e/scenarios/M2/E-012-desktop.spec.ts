@@ -97,9 +97,7 @@ test('E-012 refused and unverified commands', async () => {
     failures: [],
     scenario: JSON.stringify({ steps: [{ at: 'PT1S', device: 'door-0003', set: { 'doorMode.mode': 'lockedDown' } }] }),
   });
-  await expect
-    .poll(async () => (await admin.state(door.id)).properties['doorMode.mode']?.value, { timeout: 10_000 })
-    .toEqual({ k: 'enum', v: 'lockedDown' });
+  await expect.poll(() => admin.property(door.id, 'doorMode.mode'), { timeout: 10_000 }).toBe('lockedDown');
   const lockedDown = await open(page, command, admin, door.id, 'failed');
   await expect(lockedDown).toContainText(await simulatorText('en', 'errors.lockedDown'));
 
