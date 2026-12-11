@@ -37,6 +37,7 @@
     <ProjectReference Include="../../../src/service/Watchpoint.Integrations/Watchpoint.Integrations.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Api/Watchpoint.Api.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Simulator/Watchpoint.Integration.Simulator.csproj" />
+    <ProjectReference Include="../../../tools/wpsim/Watchpoint.Wpsim.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />

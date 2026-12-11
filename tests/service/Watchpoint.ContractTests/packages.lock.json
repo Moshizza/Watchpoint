@@ -1032,6 +1032,12 @@
           "xunit.v3.extensibility.core": "[4.0.2, )"
         }
       },
+      "watchpoint.wpsim": {
+        "type": "Project",
+        "dependencies": {
+          "Watchpoint.Integration.Simulator.Engine": "[1.0.0, )"
+        }
+      },
       "ClosedXML": {
         "type": "CentralTransitive",
         "requested": "[0.105.1, )",
