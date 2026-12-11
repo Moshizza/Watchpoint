@@ -74,9 +74,9 @@ public sealed class ChangeFeedTests
     [Fact]
     public void STA_U_054_Changes_since_a_sequence_beyond_the_ring_resyncs_instead_of_throwing()
     {
-        // The ring restarts at sequence 1 on every process start (it is in-memory only, unlike DeviceState.Sequence);
-        // a client resuming from a sequence number a previous process produced is routine after a restart (API_I_019),
-        // not just "evicted" - it must resync (null), not throw (it used to: a negative List capacity).
+        // The ring is in memory: a client resuming from a sequence this process never produced is routine after a
+        // restart (API_I_019), not just "evicted" - it must resync (null), not throw (it used to: a negative List
+        // capacity).
         var ring = new RecentChangesRing(1000);
         for (var i = 0; i < 10; i++)
         {
@@ -84,5 +84,38 @@ public sealed class ChangeFeedTests
         }
 
         ring.GetSince(1000, 100).ShouldBeNull();
+    }
+
+    [Fact]
+    public void STA_U_055_Change_feed_epoch_starts_above_the_log_and_never_numbers_a_change_below_its_record()
+    {
+        // A new process starts above the log position the state restarts from (STA §6.5, §8.2): an earlier epoch's
+        // sequences are not resumable, and the snapshot stamp is the epoch base.
+        var ring = new RecentChangesRing(1000);
+        ring.StartAbove(500);
+        ring.LastSequence.ShouldBe(500);
+        ring.GetSince(500, 10).ShouldBeEmpty();
+        ring.GetSince(499, 10).ShouldBeNull();
+        ring.GetSince(67, 10).ShouldBeNull();
+
+        // Each change is above the previous one and at least its record's log sequence; a lagging partition's record
+        // (550 after 600) still gets the next sequence, so no delta hides below a snapshot stamp.
+        ring.Append(Guid.NewGuid(), [], false, null, DateTimeOffset.UnixEpoch).Sequence.ShouldBe(501);
+        ring.Append(Guid.NewGuid(), [], false, null, DateTimeOffset.UnixEpoch, floor: 600).Sequence.ShouldBe(600);
+        ring.Append(Guid.NewGuid(), [], false, null, DateTimeOffset.UnixEpoch, floor: 550).Sequence.ShouldBe(601);
+        ring.Append(Guid.NewGuid(), [], false, null, DateTimeOffset.UnixEpoch).Sequence.ShouldBe(602);
+        ring.GetSince(500, 10)!.Select(c => c.Sequence).ShouldBe([501L, 600L, 601L, 602L]);
+        ring.GetSince(600, 10)!.Select(c => c.Sequence).ShouldBe([601L, 602L]);
+
+        // The base never lowers the counter.
+        ring.StartAbove(100);
+        ring.LastSequence.ShouldBe(602);
+
+        // Concurrent partitions: distinct, increasing sequences, the last one the highest.
+        var concurrent = new RecentChangesRing(100_000);
+        var sequences = new System.Collections.Concurrent.ConcurrentBag<long>();
+        Parallel.For(0, 20_000, i => sequences.Add(concurrent.Append(Guid.NewGuid(), [], false, null, DateTimeOffset.UnixEpoch, floor: i % 7 == 0 ? i : 0).Sequence));
+        sequences.Distinct().Count().ShouldBe(20_000);
+        concurrent.LastSequence.ShouldBe(sequences.Max());
     }
 }

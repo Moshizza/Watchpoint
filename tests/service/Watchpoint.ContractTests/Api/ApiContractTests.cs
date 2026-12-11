@@ -178,26 +178,27 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         var (token, _, _) = await node.SignInAsync("desktop", Ct);
         using var admin = node.Http(token);
         await using var live = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct);
-        var states = node.Get<IStateReader>();
+        // The live topics' one sequence domain is the STA change feed (STA §6.5, API §8.4).
+        var feed = node.Get<IStateChangeFeed>();
         var filter = JsonSerializer.Serialize(new { ids });
 
         // The seeded simulator keeps changing doors: compare a snapshot and a batch read with no change in between.
         for (var attempt = 0; attempt < 20; attempt++)
         {
-            var before = states.CurrentSequence;
+            var before = feed.LastSequence;
             var subscription = "devices-" + attempt;
             var result = await live.SubscribeAsync("devices", filter, subscription, Ct);
             result.Error.ShouldBeNull();
             var snapshot = await Eventually.UntilAsync(() => live.SnapshotItems<DeviceStateItem>(subscription), TestTimeouts.Default, "the snapshot", ct: Ct);
             var batch = JsonNode.Parse(await (await admin.PostAsJsonAsync("api/v1/states/batch", new { ids }, Ct)).Content.ReadAsStringAsync(Ct))!["items"]!.AsArray();
             await live.Connection.InvokeAsync("Unsubscribe", result.SubscriptionId, Ct);
-            if (states.CurrentSequence != before)
+            if (feed.LastSequence != before)
             {
                 continue;
             }
 
             result.Resumed.ShouldBeFalse();
-            result.Sequence.ShouldBe(before, "the snapshot is at the current STA sequence");
+            result.Sequence.ShouldBe(before, "the snapshot is at the current change-feed sequence");
             live.SnapshotSequence(subscription).ShouldBe(before);
             snapshot.Select(s => s.Id).Order().ShouldBe(ids.Order());
             var rest = batch.ToDictionary(i => Guid.Parse(i!["id"]!.GetValue<string>()), i => i!);

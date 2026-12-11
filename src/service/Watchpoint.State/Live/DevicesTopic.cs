@@ -210,7 +210,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             }
             else
             {
-                outcome = new SubscribeOutcome(false, SendSnapshot(Snapshot()));
+                outcome = new SubscribeOutcome(false, SendSnapshot(Snapshot));
             }
 
             _pump = Task.Run(() => PumpAsync(_listener, _stop.Token), CancellationToken.None);
@@ -241,7 +241,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             var added = after.Where(id => !before.Contains(id)).ToList();
             if (added.Count > 0)
             {
-                SendSnapshot(topic._states.GetMany(added).Select(Item).Cast<object>().ToList());
+                SendSnapshot(() => [.. topic._states.GetMany(added).Select(Item)]);
             }
 
             return Result.Success();
@@ -263,7 +263,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             }
 
             sink.Resync(reason);
-            SendSnapshot(Snapshot());
+            SendSnapshot(Snapshot);
         }
 
         public async ValueTask DisposeAsync()
@@ -296,10 +296,14 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             return [.. topic._states.GetMany(ids).Select(Item)];
         }
 
-        private long SendSnapshot(IReadOnlyList<object> items)
+        /// <summary>
+        /// Sends the states read by <paramref name="read"/>, stamped with the change-feed sequence taken before they are
+        /// read (STA §6.5): a change after the stamp arrives as a delta with a greater sequence.
+        /// </summary>
+        private long SendSnapshot(Func<List<object>> read)
         {
-            var sequence = topic._states.CurrentSequence;
-            sink.SendSnapshot(sequence, items);
+            var sequence = topic._feed.LastSequence;
+            sink.SendSnapshot(sequence, read());
             return sequence;
         }
 
