@@ -48,7 +48,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
     {
         ArgumentNullException.ThrowIfNull(session);
 
-        EnsureLoaded();
+        await LoadAsync(ct).ConfigureAwait(false);
         _activeSessions[session.Id] = session;
         if (Interlocked.Increment(ref _registrations) % 256 == 0)
         {
@@ -82,6 +82,31 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
     /// active list would otherwise be empty, so a revoked session's access token would be accepted again and
     /// concurrent-session limits and <see cref="RevokeWhereAsync"/> would miss sessions (spec IDN §6.2, §6.3).
     /// </summary>
+    /// <summary>Whether the sessions of the database are in memory.</summary>
+    public bool IsLoaded => _loaded;
+
+    /// <summary>
+    /// Loads the unexpired sessions of the database, asynchronously: Watchpoint's data sources refuse to open a connection
+    /// synchronously (#272). A no-op once loaded; <see cref="SessionRegistryLoader"/> calls it when the node starts.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task LoadAsync(CancellationToken ct)
+    {
+        if (_loaded)
+        {
+            return;
+        }
+
+        var now = _clock.GetUtcNow();
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+        // Filtered in memory: the SQLite provider of the unit tests cannot compare DateTimeOffset.
+        var entities = await db.Sessions.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+        Apply(entities.Where(s => s.ExpiresAt > now));
+    }
+
+    // The synchronous reads before the first load (unit tests, or a request racing the start of the node).
     private void EnsureLoaded()
     {
         if (_loaded)
@@ -89,6 +114,14 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             return;
         }
 
+        var now = _clock.GetUtcNow();
+        using var db = _dbFactory.CreateDbContext();
+        Apply(db.Sessions.AsNoTracking().AsEnumerable().Where(s => s.ExpiresAt > now).ToList());
+    }
+
+    // Keeps the first load only: sessions registered or revoked since are already in memory, and newer than the rows read.
+    private void Apply(IEnumerable<SessionEntity> entities)
+    {
         lock (_loadGate)
         {
             if (_loaded)
@@ -96,11 +129,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
                 return;
             }
 
-            var now = _clock.GetUtcNow();
-            using var db = _dbFactory.CreateDbContext();
-
-            // Filtered in memory: the SQLite provider of the unit tests cannot compare DateTimeOffset.
-            foreach (var entity in db.Sessions.AsNoTracking().AsEnumerable().Where(s => s.ExpiresAt > now))
+            foreach (var entity in entities)
             {
                 var session = Map(entity);
                 _activeSessions.TryAdd(session.Id, session);
@@ -211,7 +240,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 
     public async Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct)
     {
-        EnsureLoaded();
+        await LoadAsync(ct).ConfigureAwait(false);
         var now = _clock.GetUtcNow();
 
         // In memory first: the session is refused from this instant, whatever happens to the database write.
@@ -260,7 +289,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 
     public async Task<int> RevokeAllAsync(UserId user, string reason, UserId? actor, CancellationToken ct)
     {
-        EnsureLoaded();
+        await LoadAsync(ct).ConfigureAwait(false);
         var sessionsToRevoke = _activeSessions.Values
             .Where(s => s.UserId == user && s.RevokedAt is null && !IsRevoked(s.Id))
             .Select(s => s.Id)
@@ -295,7 +324,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
     {
         ArgumentNullException.ThrowIfNull(predicate);
 
-        EnsureLoaded();
+        await LoadAsync(ct).ConfigureAwait(false);
         var sessionsToRevoke = _activeSessions.Values
             .Where(s => s.RevokedAt is null && !IsRevoked(s.Id) && predicate(s))
             .Select(s => s.Id)

@@ -5,10 +5,12 @@ using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Live;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Configuration;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Internal.Storage;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Pipeline.Contracts;
@@ -33,6 +35,7 @@ public static class AlarmsModule
     private static async Task LoadCoreAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         await services.GetRequiredService<AlarmRuleLoader>().StartAsync(cancellationToken).ConfigureAwait(false);
+        RegisterObjectTypes(services);
 
         // ALM §15: the action identity exists from the first start (a failure is logged; the first command action tries again).
         if (services.GetService<Internal.Actions.AlarmActionIdentity>() is { Available: true } identity)
@@ -48,6 +51,29 @@ public static class AlarmsModule
         }
     }
 
+    /// <summary>Registers the <c>alarms.*</c> configuration object types (CFG §4) when the configuration module is installed.</summary>
+    /// <param name="services">The node service provider.</param>
+    private static void RegisterObjectTypes(IServiceProvider services)
+    {
+        if (services.GetService<IConfigObjectTypeRegistry>() is not { } registry)
+        {
+            return;
+        }
+
+        var rules = services.GetRequiredService<AlarmRuleService>();
+        IConfigurableObjectType[] types =
+        [
+            new AlarmProcedureObjectType(services.GetRequiredService<Internal.Procedures.ProcedureService>()),
+            new AlarmRuleObjectType(rules),
+            new AlarmOverrideObjectType(rules),
+            new AlarmSettingsObjectType(services.GetRequiredService<PriorityBands>()),
+        ];
+        foreach (var type in types.Where(t => registry.Find(t.Type) is null))
+        {
+            registry.Register(type);
+        }
+    }
+
     /// <summary>Stores the rules and overrides in the module schema (<c>wp_alarms</c>) instead of memory.</summary>
     /// <param name="services">The services.</param>
     /// <returns>The same collection.</returns>
@@ -59,6 +85,8 @@ public static class AlarmsModule
         services.AddSingleton<IAlarmRuleStore, EfAlarmRuleStore>();
         services.RemoveAll<IProcedureStore>();
         services.AddSingleton<IProcedureStore, EfProcedureStore>();
+        services.RemoveAll<IAlarmConfigWriter>();
+        services.AddSingleton<IAlarmConfigWriter, EfAlarmConfigWriter>();
         return services;
     }
 
@@ -91,6 +119,10 @@ public static class AlarmsModule
         services.TryAddSingleton<TemplateInstaller>();
         services.AddSingleton<IHostedService, TemplateInstallTrigger>();
         services.TryAddSingleton<AlarmRuleLoader>();
+
+        // Configuration (CFG §4, §7.1): the alarms.* object types (registered at load, when the configuration module is installed) and their applier.
+        services.TryAddSingleton<IAlarmConfigWriter, StoreAlarmConfigWriter>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, AlarmConfigApplier>());
         services.TryAddSingleton<IAlarmPermissions, FallbackAlarmPermissions>();
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton(sp => SiteTimeZone.FromIana(sp.GetRequiredService<IRegistryReader>().Site.DefaultTimezone) is { IsSuccess: true } zone

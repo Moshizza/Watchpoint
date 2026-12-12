@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DeviceCommands } from './DeviceCommands.tsx';
 import { statusLingerMs } from './CommandButton.tsx';
 import { decodeCommandItem, type AvailableCommand, type CommandItem } from './model.ts';
+import { numericArgs } from './text.ts';
 import { available, commandItem, fakeServer, json, problem, renderOperation, type FakeServer } from './test-utils.tsx';
 
 afterEach(() => {
@@ -229,6 +230,16 @@ describe('command buttons', () => {
     await waitFor(() => expect(status.dataset['state']).toBe('failed'));
     expect(status.textContent?.replace(/[\u2068\u2069]/g, '')).toBe('Failed: Failure (deviceOffline) ✗');
     expect(status.textContent).not.toContain('⟦');
+  });
+
+  it('UIO-U-079 failure arguments stored as text format numbers as numbers (plural count)', () => {
+    expect(numericArgs({ count: '1', zones: 'Zone 001-01', code: '0012', level: '-2.5', none: null })).toEqual({
+      count: 1,
+      zones: 'Zone 001-01',
+      code: '0012',
+      level: -2.5,
+      none: null,
+    });
   });
 
   it('UIO-U-079 refused request shows the translated error', async () => {

@@ -8,7 +8,8 @@ public static class DoorBehaviour
         DateTimeOffset now,
         ActivityRates rates,
         double rateMultiplier,
-        SimulatedSite site)
+        SimulatedSite site,
+        bool randomEnabled = true)
     {
         if (state.IsInPassage)
         {
@@ -80,6 +81,12 @@ public static class DoorBehaviour
                     ["lockable.lockState"] = "locked",
                 }, now);
             }
+            return;
+        }
+
+        // Timers above are deterministic and keep running; what follows is random activity (C-SIM §6.5).
+        if (!randomEnabled)
+        {
             return;
         }
 

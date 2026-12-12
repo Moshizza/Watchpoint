@@ -43,7 +43,7 @@ public sealed class EngineBehaviourTests
     }
 
     [Fact]
-    public void SIM_U_032_Reader_battery_low_is_a_health_fault_not_a_property()
+    public void SIM_U_034_Reader_battery_low_is_a_health_fault_not_a_property()
     {
         var settings = new SimulatorSettings(Profile: SiteProfile.Custom, Doors: 300, ReadersPerDoor: 1, Seed: 7);
         var site = new SimulatedSite(settings);

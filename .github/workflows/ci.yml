@@ -163,11 +163,11 @@ jobs:
       - name: Supervisor integration tests
         run: dotnet test --project tests/service/Watchpoint.IntegrationTests --configuration Release -- --filter-class "*SupervisorIntegrationTests"
 
-  # M1 end-to-end scenarios (Architecture/tests/e2e-scenarios.md §1): compose stack, node from source, desktop shell
-  # through Playwright for Electron on Xvfb. Runs on pull requests touching the product or the harness, and on main.
+  # End-to-end scenarios (Architecture/tests/e2e-scenarios.md §1): compose stack, node from source, desktop shell
+  # through Playwright for Electron on Xvfb (project desktop) and API-level scenarios (project api). Runs on pull requests touching the product or the harness, and on main.
   # The job always runs so that ci-ok sees a result; without relevant changes it stops after the diff check.
   e2e:
-    name: E2E scenarios (M1, desktop)
+    name: E2E scenarios (desktop, api)
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -218,7 +218,7 @@ jobs:
       # Global setup starts the compose stack, builds the node, wpsim, the staging tool and the desktop app.
       - name: Scenarios
         if: steps.changes.outputs.run == 'true'
-        run: xvfb-run -a pnpm --filter @watchpoint/e2e run e2e --project=desktop
+        run: xvfb-run -a pnpm --filter @watchpoint/e2e run e2e --project=desktop --project=api
 
       # Integration matrix §2.12 and X-DSK-API-C-002: the TypeScript client, live client and shell pinning against a node
       # of the same harness (the builds above are reused). Runs even when a scenario failed.

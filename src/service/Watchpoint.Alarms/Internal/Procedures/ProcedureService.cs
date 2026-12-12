@@ -165,6 +165,32 @@ internal sealed class ProcedureService(IProcedureStore store) : IProcedureCatalo
         }
     }
 
+    /// <summary>Takes the write gate; the configuration applier holds it from its prepare to its complete or abort (CFG §7.1).</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The lease; dispose it to release the gate.</returns>
+    public Task<IDisposable> LockAsync(CancellationToken ct) => Configuration.GateLease.EnterAsync(_gate, ct);
+
+    /// <summary>Puts committed configuration changes in force (CFG §7.1, after the commit). The caller holds the gate (<see cref="LockAsync"/>).</summary>
+    /// <param name="saved">The new versions.</param>
+    /// <param name="deleted">The procedures deleted (their versions stay for the alarms that use them).</param>
+    public void ApplyCommitted(IReadOnlyCollection<Procedure> saved, IReadOnlyCollection<ProcedureId> deleted)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        ArgumentNullException.ThrowIfNull(deleted);
+        lock (_lock)
+        {
+            foreach (var procedure in saved)
+            {
+                Versions(procedure.Id)[procedure.Version] = procedure;
+            }
+
+            foreach (var id in deleted)
+            {
+                _deleted.Add(id);
+            }
+        }
+    }
+
     private static Error NotFound(ProcedureId id) => Error.NotFound(AlarmErrors.ProcedureNotFound, ("id", id.ToString()));
 
     private SortedList<long, Procedure> Versions(ProcedureId id)

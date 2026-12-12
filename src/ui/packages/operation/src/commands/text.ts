@@ -16,6 +16,19 @@ export function translateOr(t: Translate, key: string, fallback: string, args?: 
   return missing(result, key) ? fallback : result;
 }
 
+/**
+ * Command records keep failure arguments as text (CMD §4 CommandFailure): a number such as a plural's `count` arrives as `"2"`.
+ * ICU picks a plural form only for a number, so plain decimal numbers (no leading zero) are turned back into numbers.
+ */
+export function numericArgs(args: Readonly<Record<string, unknown>>): Record<string, unknown> {
+  return Object.fromEntries(
+    Object.entries(args).map(([name, value]) => [
+      name,
+      typeof value === 'string' && /^-?(0|[1-9]\d*)(\.\d+)?$/.test(value) ? Number(value) : value,
+    ]),
+  );
+}
+
 /** `useT('app')` plus the helpers the command and event components share. */
 export function useOperationText() {
   const t = useT('app');
@@ -29,7 +42,12 @@ export function useOperationText() {
       const key = failure.messageKey.startsWith('errors.')
         ? `errors:${failure.messageKey.slice('errors.'.length)}`
         : `types:${failure.messageKey}`;
-      return translateOr(t, key, t('commands.failure.unknown', { category: failure.category }), failure.args);
+      return translateOr(
+        t,
+        key,
+        t('commands.failure.unknown', { category: failure.category }),
+        numericArgs(failure.args),
+      );
     },
     [t],
   );

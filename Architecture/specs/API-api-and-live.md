@@ -471,7 +471,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-053 | U | Jobs topic pushes progress |
 | API-U-054 | U | System topic notices delivered |
 | API-U-055 | U | MessagePack DTO round-trip for every item type (schema snapshot test) |
-| API-I-001 | I | Sign-in then GET devices with token through real host |
+| API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
 | API-I-004 | I | Idempotency table persisted in PostgreSQL |

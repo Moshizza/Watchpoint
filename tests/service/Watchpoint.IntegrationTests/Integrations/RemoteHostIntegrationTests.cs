@@ -213,6 +213,9 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
             TickerPackage.Go(folder, 1, 10);
             await PollAsync(async () => (await Numbers(node, door)).Count == 10, "events through the primary host");
 
+            // The node has the events before the primary's flush returns; kill it only once its connector is done with
+            // go-1, else the backup's new connector consumes the leftover go-1 and then waits for go-2 forever.
+            await Eventually.UntilAsync(() => TickerPackage.Finished(folder, 1), _wait, "the primary's connector finished batch 1", ct: Ct);
             await primary.KillAsync();
 
             // After Hosts:FailoverDelay the connection starts on the backup: a new connector there (numbering from 1 again).

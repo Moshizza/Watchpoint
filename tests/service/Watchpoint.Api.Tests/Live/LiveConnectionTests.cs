@@ -173,12 +173,10 @@ public sealed class LiveConnectionTests
         sub.Push(2, "A", 1);
         sub.Push(3, "A", 2);
         sub.Push(4, "A", 3);
-        for (var i = 0; i < 3; i++)
-        {
-            var expected = i + 1;
-            await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Of<DeltaMessage>().Count() == expected);
-            await h.Client.WaitForAsync(m => m.OfType<DeltaMessage>().Count() == expected, "delta " + expected);
-        }
+
+        // Wait for all three, not one per step: a step can land while a send is in flight, so two may arrive at once.
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Of<DeltaMessage>().Count() >= 3);
+        await h.Client.WaitForAsync(m => m.OfType<DeltaMessage>().Count() >= 3, "the three deltas");
 
         h.Client.Of<DeltaMessage>().Select(d => d.Sequence).ShouldBe([2L, 3L, 4L]);
         h.Client.Deltas("s1").Select(d => d.Changed["v"]).ShouldBe([1, 2, 3]);
