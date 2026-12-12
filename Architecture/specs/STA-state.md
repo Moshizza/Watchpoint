@@ -397,6 +397,7 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-048 | U | Aggregates move with devices reassigned by a location delete | Building A (one forced, one closed door) deleted with `ReassignTo` B → A counts 0, B `Total=3`, `Alarm=1`; changes only for the two moved doors; no drift |
 | STA-U-049 | U | Aggregates move with a location subtree | Floor with a door re-parented from building A to B → A 0, B 1, floor 1 |
 | STA-U-055 | U | Change-feed epoch and record floor | `StartAbove(500)` → stamp 500, since 499 or 67 → null; appends with floors 0, 600, 550, 0 → 501, 600, 601, 602; base never lowers; 20,000 concurrent appends → distinct, last = max |
+| STA-U-056 | U | Pipeline stopping during a periodic snapshot | the interval's partition job fails with `pipeline.log.unavailable` after the loop was asked to stop → `StopAsync` completes without error (failure logged) and writes the final snapshot (checkpoint = last applied sequence) |
 | STA-I-001 | I | Snapshot persisted to PostgreSQL | After interval, `wp_state.items` has rows with JSON payloads; checkpoint rows per partition |
 | STA-I-002 | I | Restart restores state | Ingest, stop node gracefully, start → same states (excluding derived timestamps) |
 | STA-I-003 | I | Crash restores state | Kill node without shutdown snapshot → restart → state equals last acknowledged ingest (replay) |
