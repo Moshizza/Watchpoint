@@ -80,6 +80,17 @@ public sealed class CommandPathJsonConverter : JsonConverter<CommandPath>
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, CommandPath value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value.Value);
+
+    /// <inheritdoc />
+    public override CommandPath ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        Read(ref reader, typeToConvert, options);
+
+    /// <inheritdoc />
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, CommandPath value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WritePropertyName(value.Value);
+    }
 }
 
 /// <summary>
@@ -157,4 +168,15 @@ public sealed class EventPathJsonConverter : JsonConverter<EventPath>
     /// <inheritdoc />
     public override void Write(Utf8JsonWriter writer, EventPath value, JsonSerializerOptions options) =>
         writer.WriteStringValue(value.Value);
+
+    /// <inheritdoc />
+    public override EventPath ReadAsPropertyName(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
+        Read(ref reader, typeToConvert, options);
+
+    /// <inheritdoc />
+    public override void WriteAsPropertyName(Utf8JsonWriter writer, EventPath value, JsonSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        writer.WritePropertyName(value.Value);
+    }
 }

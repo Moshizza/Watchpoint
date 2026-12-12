@@ -1,6 +1,6 @@
-using Shouldly;
 using System.Text.Json;
 using MessagePack;
+using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Identity.Contracts;
@@ -42,7 +42,7 @@ public sealed class LiveTopicTests
         snapshot.Kind.ShouldBe("device");
         snapshot.Properties["doorPosition.position"].ValueJson.ShouldNotBeNull().ShouldContain("closed");
         snapshot.Properties["doorPosition.position"].Quality.ShouldBe("good");
-        f.Sink.Snapshots.Single().Sequence.ShouldBe(f.Store.CurrentSequence);
+        f.Sink.Snapshots.Single().Sequence.ShouldBe(f.Fanout.LastSequence);
 
         f.Apply(door, "open");
         f.Apply(other, "open");
@@ -138,7 +138,7 @@ public sealed class LiveTopicTests
         using var f = Create();
         var door = f.AddDoor("A");
         f.Apply(door, "closed");
-        var seen = f.Store.CurrentSequence;
+        var seen = f.Fanout.LastSequence;
         f.Apply(door, "open");
         f.Apply(door, "closed");
 
@@ -146,7 +146,7 @@ public sealed class LiveTopicTests
         var outcome = await subscription.StartAsync(Ct);
 
         outcome.Resumed.ShouldBeTrue();
-        outcome.Sequence.ShouldBe(f.Store.CurrentSequence);
+        outcome.Sequence.ShouldBe(f.Fanout.LastSequence);
         f.Sink.Snapshots.ShouldBeEmpty();
         f.Sink.Deltas.Select(d => d.Sequence).ShouldBe([seen + 1, seen + 2]);
         await subscription.DisposeAsync();

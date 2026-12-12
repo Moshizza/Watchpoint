@@ -159,9 +159,11 @@ internal sealed class Snapshotter : IAsyncDisposable
             {
                 throw;
             }
-            catch (Exception ex) when (!ct.IsCancellationRequested)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // A failed interval (the pipeline stopping, an unexpected error) never ends the loop: the next interval retries.
+                // A failed interval (the pipeline stopping, an unexpected error) never ends the loop: the next interval
+                // retries. That holds also when the loop is being stopped meanwhile (the pipeline stops concurrently):
+                // the failure is logged, the next wait ends the loop, and StopAsync writes the final snapshot.
                 StateLog.SnapshotWriteFailed(_logger, -1, ex);
             }
         }

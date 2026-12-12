@@ -34,6 +34,25 @@ public class TypeCatalogTests
     }
 
     [Fact]
+    public void MOD_U_038_Command_and_event_paths_serialise_as_dictionary_keys()
+    {
+        var (catalog, _) = CreateCatalog();
+        var commands = new Dictionary<CommandPath, int> { [CommandPath.Parse("lockable.lock").Value] = 1 };
+        var events = new Dictionary<EventPath, int> { [EventPath.Parse("doorPosition.forced").Value] = 2 };
+
+        JsonSerializer.Serialize(commands).ShouldBe("{\"lockable.lock\":1}");
+        JsonSerializer.Serialize(events).ShouldBe("{\"doorPosition.forced\":2}");
+        JsonSerializer.Deserialize<Dictionary<CommandPath, int>>("{\"lockable.lock\":1}").ShouldBe(commands);
+        JsonSerializer.Deserialize<Dictionary<EventPath, int>>("{\"doorPosition.forced\":2}").ShouldBe(events);
+
+        // Every flattened standard type serialises (GET /types/{id}/versions/{version} answered 500 for ac.reader).
+        foreach (var type in catalog.List(new TypeQuery()))
+        {
+            Should.NotThrow(() => JsonSerializer.Serialize(catalog.Get(type.Ref).Value), type.Ref.Id.Value);
+        }
+    }
+
+    [Fact]
     public void MOD_U_002_Invalid_standard_library_is_fatal()
     {
         var folder = new Watchpoint.Model.Documents.Library.LibraryFolder

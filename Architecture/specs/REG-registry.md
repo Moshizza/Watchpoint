@@ -380,9 +380,11 @@ unless excluded).
 R1's valid-timezone check and R8's duplicate-key/required-field checks have no dedicated code in this
 catalogue; they return the generic Kernel codes `common.value.invalid_format` and
 `common.value.duplicate`/`common.value.required`. Attribute validation errors come from MOD
-(`model.value.*`) with paths `/changes/<i>/device/attributes/<key>` (not implemented: no code path
-builds device attributes through `IValueValidator` yet — a future task when a client writes attributes
-through the registry's own batch API rather than through a device's already-validated type).
+(`IValueValidator.ValidateAttributes`, codes `model.value.*`): the writer validates the attributes of every
+device a change creates, replaces or merges (`UpsertDevice`, `PatchDevice` with `AttributesMerge`, including
+the changes of a reconcile) against the device's type, and returns one `common.validation.failed` whose field
+errors carry the paths `/changes/<i>/device/attributes/<key>` of every faulty change of the batch (REG-U-014,
+X-REG-MOD-C-002/003). Keys the type's schema does not declare are not rejected.
 
 The `registry.changed` record is stored with the batch (§6 step 3, table `outbox` in §10) and
 published by PIP (§5.5); a log outage or a node stop cannot lose it.

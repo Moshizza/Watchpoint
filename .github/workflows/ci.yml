@@ -182,10 +182,10 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "origin/$BASE_REF...HEAD" | grep -qE '^(src/|tests/e2e/|types/|tools/wpsim/)'; then
+          elif git diff --name-only "origin/$BASE_REF...HEAD" | grep -qE '^(src/|tests/e2e/|tests/ui/|types/|tools/wpsim/)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No change under src/, tests/e2e/, types/ or tools/wpsim/: E2E scenarios not needed."
+            echo "No change under src/, tests/e2e/, tests/ui/, types/ or tools/wpsim/: E2E scenarios not needed."
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -220,6 +220,14 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         run: xvfb-run -a pnpm --filter @watchpoint/e2e run e2e --project=desktop --project=api
 
+      # Integration matrix §2.12 and X-DSK-API-C-002: the TypeScript client, live client and shell pinning against a node
+      # of the same harness (the builds above are reused). Runs even when a scenario failed.
+      - name: UI contract tests
+        if: ${{ !cancelled() && steps.changes.outputs.run == 'true' }}
+        env:
+          E2E_SKIP_BUILD: '1'
+        run: pnpm --filter @watchpoint/ui-contract run contract
+
       - name: Upload report
         if: failure() && steps.changes.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -227,6 +235,7 @@ jobs:
           name: e2e-report
           path: |
             tests/e2e/reports
+            tests/ui/contract/reports
             tests/e2e/.work/nodes/**/*.log
             tests/e2e/.work/wpsim
           if-no-files-found: ignore

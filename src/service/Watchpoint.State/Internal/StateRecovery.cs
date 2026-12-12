@@ -71,6 +71,10 @@ internal sealed class StateRecovery : IStateLifecycle
             }
         }
 
+        // The live change feed restarts above every sequence an earlier process can have used (STA §6.5): before the
+        // restore and the replay emit their first change.
+        _store.StartChangeEpoch(checkpoints.Count == 0 ? 0 : checkpoints.Values.Max());
+
         // Servers first, so their state exists when the devices are restored.
         var now = _time.GetUtcNow();
         var registered = new HashSet<Guid>();

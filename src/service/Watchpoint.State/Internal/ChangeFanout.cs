@@ -26,6 +26,9 @@ internal sealed class ChangeFanout(RecentChangesRing ring, ILogger<ChangeFanout>
     /// <inheritdoc />
     public IReadOnlyList<StateChange>? GetChangesSince(long sequence, int max) => ring.GetSince(sequence, max);
 
+    /// <inheritdoc />
+    public long LastSequence => ring.LastSequence;
+
     /// <summary>Delivers a change to every registered listener; never blocks.</summary>
     public void Publish(StateChange change)
     {

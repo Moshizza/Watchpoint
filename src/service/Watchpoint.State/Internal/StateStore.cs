@@ -681,7 +681,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         }
 
         var changedProperties = changedProperty is { } cp ? (IReadOnlyList<PropertyPath>)[cp] : [];
-        EmitChange(target, changedProperties, healthChanged, summary.State != current.Summary.State ? summary.State : null, now);
+        EmitChange(target, changedProperties, healthChanged, summary.State != current.Summary.State ? summary.State : null, now, record.Sequence);
         return transition;
     }
 
@@ -709,9 +709,18 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         }
     }
 
-    private void EmitChange(Guid entityId, IReadOnlyList<PropertyPath> changedProperties, bool healthChanged, OverallState? newOverallState, DateTimeOffset at)
+    /// <summary>
+    /// Starts the change feed's epoch above the event log sequence the state restarts from (spec STA §6.5, §8.2 step 1),
+    /// before anything is restored or replayed.
+    /// </summary>
+    /// <param name="logSequence">The highest checkpoint of the state's partitions.</param>
+    public void StartChangeEpoch(long logSequence) => _ring.StartAbove(logSequence);
+
+    // `floor`: the event log sequence of the record that produced the change (0 for changes no record produced, such as
+    // a restore, a registry change or a stale timer); the change-feed sequence is never below it (STA §6.5).
+    private void EmitChange(Guid entityId, IReadOnlyList<PropertyPath> changedProperties, bool healthChanged, OverallState? newOverallState, DateTimeOffset at, long floor = 0)
     {
-        var change = _ring.Append(entityId, changedProperties, healthChanged, newOverallState, at);
+        var change = _ring.Append(entityId, changedProperties, healthChanged, newOverallState, at, floor);
         _fanout.Publish(change);
     }
 

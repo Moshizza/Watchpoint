@@ -19,7 +19,7 @@ public sealed partial class RegistryUnitTests
         (await _outbox.ReadUnsentAsync(10, Ct)).Select(r => r.Revision).ShouldBe([1L, 2L]);
 
         // A new writer on the same database (node restart) continues the persisted revision: no restart at 1, no reuse.
-        using var restarted = new RegistryWriter(_factory, _types, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot);
+        using var restarted = new RegistryWriter(_factory, _types, _values, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot);
         (await restarted.ApplyAsync(SiteBatch("Europe/Paris"), _context, Ct)).IsSuccess.ShouldBeTrue();
 
         (await _outbox.ReadUnsentAsync(10, Ct)).Select(r => r.Revision).ShouldBe([1L, 2L, 3L]);

@@ -182,6 +182,19 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 - `RecentChangesRing`: lock-free ring of the last `State:RecentChanges` (default 200,000)
   `StateChange`s ordered by sequence; `GetChangesSince(s)` returns changes with sequence > s
   if s ≥ oldest retained, else null.
+- **Change-feed sequence** (T1.25b): the ring assigns the one sequence domain of the live
+  `devices` and `aggregates` topics (snapshot stamps, deltas, resume; API §8.4), distinct from
+  the event log sequence of `DeviceState.Sequence` and `IStateReader.CurrentSequence`. A single
+  strictly increasing counter: a change gets `max(previous + 1, floor)`, where the floor is the
+  event log sequence of the record that produced it (0 for a restore, registry change or stale
+  timer), so a lagging partition never numbers a change below a snapshot already stamped. The
+  ring is in memory: at recovery (§8.2 step 1, before restore and replay) the epoch starts
+  above the highest checkpoint (`StartAbove`), and with the record floor the counter follows
+  the log across restarts, so a client's sequence from an earlier process is answered with a
+  snapshot rather than a wrong resume (residual case: after a crash, a client that resumes from
+  a sequence the replay has already passed again is treated as resumed; its missed changes are
+  replays of records it had seen). `IStateChangeFeed.LastSequence` is the snapshot stamp, read
+  before the states, so every later change arrives as a greater delta.
 
 ### 6.6 Queries
 
@@ -383,6 +396,8 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-047 | U | Recovery restores snapshot participants | Persisted participant item and checkpoint → `Restore` and `RestoreCheckpoint` called per partition |
 | STA-U-048 | U | Aggregates move with devices reassigned by a location delete | Building A (one forced, one closed door) deleted with `ReassignTo` B → A counts 0, B `Total=3`, `Alarm=1`; changes only for the two moved doors; no drift |
 | STA-U-049 | U | Aggregates move with a location subtree | Floor with a door re-parented from building A to B → A 0, B 1, floor 1 |
+| STA-U-055 | U | Change-feed epoch and record floor | `StartAbove(500)` → stamp 500, since 499 or 67 → null; appends with floors 0, 600, 550, 0 → 501, 600, 601, 602; base never lowers; 20,000 concurrent appends → distinct, last = max |
+| STA-U-056 | U | Pipeline stopping during a periodic snapshot | the interval's partition job fails with `pipeline.log.unavailable` after the loop was asked to stop → `StopAsync` completes without error (failure logged) and writes the final snapshot (checkpoint = last applied sequence) |
 | STA-I-001 | I | Snapshot persisted to PostgreSQL | After interval, `wp_state.items` has rows with JSON payloads; checkpoint rows per partition |
 | STA-I-002 | I | Restart restores state | Ingest, stop node gracefully, start → same states (excluding derived timestamps) |
 | STA-I-003 | I | Crash restores state | Kill node without shutdown snapshot → restart → state equals last acknowledged ingest (replay) |
