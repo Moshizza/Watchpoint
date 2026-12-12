@@ -268,7 +268,13 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
         var root = node.Get<IRegistryReader>().Root();
         const int partition = 7;
         var connection = ConnectionId.New();
+        // The server's state is stored under the same kind as the devices': keep it out of the partition counted below.
         var server = Builders.Server(root, connection);
+        while (Partitioning.Of(server.Id) == partition)
+        {
+            server = server with { Id = ServerId.New() };
+        }
+
         await node.ApplyAsync(new RegistryChange.UpsertServer(server));
         var devices = DeviceIdsIn(partition, 12_000)
             .Select((id, i) => Builders.Device(server.Id, root, nativeId: $"p{i}") with { Id = id })
