@@ -153,6 +153,14 @@ internal sealed class ObservationBatcher(Action<HostToNode> send, int maxBatchIt
             if (!online)
             {
                 Persist();
+
+                // Unacknowledged when the loss is noticed: late, whatever the link looked like when it was reported.
+                durable.Buffer.MarkOffline();
+                foreach (var item in _inFlightMessage?.Observations.Items ?? [])
+                {
+                    item.Replayed = true;
+                }
+
                 CompleteWaiters(done);
             }
             else

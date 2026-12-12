@@ -257,6 +257,19 @@ internal sealed class ObservationBuffer : IDisposable
         }
     }
 
+    /// <summary>
+    /// The link was found lost: everything still buffered is unacknowledged and reaches the node late, so it is replayed,
+    /// including what was buffered before the loss was noticed (a silent cut is seen only at the keepalive timeout).
+    /// </summary>
+    public void MarkOffline()
+    {
+        lock (_lock)
+        {
+            using var update = Command("UPDATE observations SET offline = 1 WHERE offline = 0");
+            update.ExecuteNonQuery();
+        }
+    }
+
     /// <summary>The lowest sequence number still buffered, or <see cref="long.MaxValue"/>.</summary>
     public long FirstSeq()
     {

@@ -57,6 +57,31 @@ public sealed class AuditWriterTests
     }
 
     [Fact]
+    public async Task AUD_U_006_A_store_that_also_fails_the_head_check_after_a_failed_batch_does_not_stop_the_writer()
+    {
+        await using var h = new AuditHarness();
+        await h.StartAsync();
+        await h.WriteStoredAsync(2);
+
+        // The append fails, then so does the head check that follows it: the batch is simply tried again.
+        h.Store.FailAppends = 1;
+        h.Store.FailHeads = 1;
+        var timers = h.Clock.TimersCreated;
+        var failing = h.WriteAsync(AuditHarness.Record(severity: AuditSeverity.Critical)).AsTask();
+        await AuditHarness.UntilAsync(() => h.Logs.WithEventId(2861).Any());
+
+        // Armed: the critical write's wait for its batch, then the writer's 1 s retry delay.
+        await h.Clock.WaitForTimersAsync(timers + 2, TestContext.Current.CancellationToken);
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        await failing;
+
+        h.Store.FailHeads.ShouldBe(0);
+        h.Store.Rows.Select(r => r.Sequence).ShouldBe([1L, 2, 3]);
+        await h.WriteStoredAsync(1);
+        h.Store.Rows.Count.ShouldBe(4);
+    }
+
+    [Fact]
     public async Task AUD_U_007_Critical_records_are_flushed_immediately_and_logged_as_warning()
     {
         await using var h = new AuditHarness(s => s with { BatchDelay = TimeSpan.FromSeconds(30) });
@@ -90,6 +115,10 @@ public sealed class AuditWriterTests
 
         await h.StartAsync();
         await AuditHarness.UntilAsync(() => h.Logs.WithEventId(2850).Any());
+
+        // The writer loop arms its batch-delay timer (the second, after the channel-full wait) only after logging
+        // "started": advancing before it is armed would leave the queued batch waiting forever.
+        await h.Clock.WaitForTimersAsync(2, TestContext.Current.CancellationToken);
         h.Clock.Advance(TimeSpan.FromMilliseconds(10));
         await AuditHarness.UntilAsync(() => h.Store.Rows.Count == 3);
 

@@ -87,8 +87,15 @@ public sealed class QueryTests
             fixture.Registry.CreateDevice(TestEntities.Door());
         }
 
+        var query = new StateQuery(new DeviceQuery(), Where: new PropertyCondition(TestTypes.Position, WpValue.Enum("closed")));
+
+        // The scan is measured, not the first-call JIT of the query path nor a collection left over from creating 50,000
+        // entities: either alone exceeded the CI ceiling on a loaded runner (T0.20e).
+        _ = fixture.Store.Query(query, new PageRequest()).Value;
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
         var stopwatch = Stopwatch.StartNew();
-        var page = fixture.Store.Query(new StateQuery(new DeviceQuery(), Where: new PropertyCondition(TestTypes.Position, WpValue.Enum("closed"))), new PageRequest()).Value;
+        var page = fixture.Store.Query(query, new PageRequest()).Value;
         stopwatch.Stop();
 
         page.Items.Count.ShouldBe(PageRequest.DefaultLimit);

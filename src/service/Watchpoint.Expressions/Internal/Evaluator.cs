@@ -34,6 +34,14 @@ internal struct Evaluator
         }
     }
 
+    /// <summary>
+    /// Matches with the linear-time engine and no wall-clock timeout (EXP §5). With a finite match timeout, a freshly
+    /// built NonBacktracking regex (the static cache rebuilds evicted patterns) can time out on a loaded machine and, at
+    /// times, even return <see langword="false"/> without an exception: <c>"x".matches("x")</c> failed that way in CI
+    /// (T0.20e, reproduced: 4 wrong results in 3.2 million matches; none without the timeout).
+    /// </summary>
+    private static bool Match(string input, string pattern) => Regex.IsMatch(input, pattern, RegexOptions.NonBacktracking);
+
     private void Step()
     {
         _stepCount++;
@@ -291,11 +299,7 @@ internal struct Evaluator
                 {
                     try
                     {
-                        var isMatch = Regex.IsMatch(
-                            targetRes.Value.AsString(),
-                            reRes.Value.AsString(),
-                            RegexOptions.NonBacktracking,
-                            TimeSpan.FromMilliseconds(10));
+                        var isMatch = Match(targetRes.Value.AsString(), reRes.Value.AsString());
                         return new EvalResult(WpValue.Bool(isMatch), null);
                     }
                     catch (RegexMatchTimeoutException)

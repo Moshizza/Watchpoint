@@ -156,6 +156,7 @@ public sealed class SupervisorIntegrationTests
         }
 
         var data = HostProcess.NewDataDirectory("i007");
+        List<FileStream> pipes = [];
         try
         {
             await NatsServerBinary.InstallAsync(Path.Combine(data, "bin"), Ct);
@@ -175,6 +176,13 @@ public sealed class SupervisorIntegrationTests
                     _limit,
                     "nats-server has written its last start-up line",
                     ct: Ct);
+
+                // Even so, the leftover still died in CI within a second of the host's death, before the next start could
+                // kill it (T0.20e): any later line kills it. Hold its stdout and stderr pipes open from here (opening
+                // /proc/<pid>/fd/<n> of a pipe gives another end of that pipe) so its writes have a reader and only the
+                // janitor ends it. (Stopping it instead does not work: the host's death orphans its process group, and the
+                // kernel then sends a stopped group SIGHUP and SIGCONT, after which nats-server logs its reload and dies.)
+                pipes = [OpenPipe(leftover, 1), OpenPipe(leftover, 2)];
 
                 // The host dies without any chance to stop its child: the server and its pid file stay behind.
                 await crashed.KillHostOnlyAsync(Ct);
@@ -214,6 +222,11 @@ public sealed class SupervisorIntegrationTests
         }
         finally
         {
+            foreach (var pipe in pipes)
+            {
+                await pipe.DisposeAsync();
+            }
+
             TryDelete(data);
         }
     }
@@ -392,6 +405,10 @@ public sealed class SupervisorIntegrationTests
             return false;
         }
     }
+
+    /// <summary>A read end of the pipe a process writes to through file descriptor <paramref name="fd"/> (Linux).</summary>
+    private static FileStream OpenPipe(int pid, int fd) =>
+        new(FormattableString.Invariant($"/proc/{pid}/fd/{fd}"), FileMode.Open, FileAccess.Read, FileShare.ReadWrite, 1, FileOptions.None);
 
     private static bool CanConnect(int port)
     {
