@@ -1,3 +1,4 @@
+import { useT } from '@watchpoint/i18n';
 import { renderOperation, tokens, type Handler, type HarnessOptions } from '@watchpoint/operation/testing';
 import { useParams } from 'react-router';
 import { createConfigurationExtension } from '../app/ConfigurationApp.tsx';
@@ -35,7 +36,8 @@ export const locations: ConfigObjectType = {
 
 function LocationEditor() {
   const params = useParams();
-  return <ObjectEditor objectType={locations} id={params['id'] ?? ''} title="Location" />;
+  const t = useT('app');
+  return <ObjectEditor objectType={locations} id={params['id'] ?? ''} title={t('config.sections.locations')} />;
 }
 
 function MarksList() {
@@ -159,12 +161,13 @@ export function renderConfig(options: ConfigOptions = {}) {
     },
     'GET /api/v1/drafts/{id}/diff': () => ({ items: [] }),
     'GET /api/v1/config/settings': () => ({ publishCommentRequired: false, approvalRequiredFor: [] }),
+    // Also matches `POST /config/locks/{lockId}/renew`: same answer, a later expiry.
     'POST /api/v1/config/locks/{type}/{objectId}': ({ params }) => ({
       id: 'lock-1',
       ref: { type: params['type'], id: params['objectId'] },
       user: 'user-1',
       acquiredAt: '2026-12-17T10:00:00Z',
-      expiresAt: '2026-12-17T10:30:00Z',
+      expiresAt: params['objectId'] === 'renew' ? '2026-12-17T10:31:00Z' : '2026-12-17T10:30:00Z',
     }),
     'DELETE /api/v1/config/locks/{lockId}': () => new Response(null, { status: 204 }),
     ...options.routes,

@@ -179,7 +179,7 @@ describe('api client', () => {
     expect(sent[0]).toBeInstanceOf(FormData);
   });
 
-  it('send passes extra headers and returns the status, body and headers', async () => {
+  it('UIF-U-008 send passes extra headers (If-Match) and returns the status, body and headers', async () => {
     const transport = scriptedTransport(
       new Response(JSON.stringify({ draftId: 'd1' }), {
         status: 202,
