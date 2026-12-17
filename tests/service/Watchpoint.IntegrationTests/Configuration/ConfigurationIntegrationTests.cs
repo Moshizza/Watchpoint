@@ -3,6 +3,11 @@ using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Alarms.Internal.Configuration;
+using Watchpoint.Alarms.Internal.Procedures;
+using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Host.Modules;
@@ -26,7 +31,7 @@ namespace Watchpoint.IntegrationTests.Configuration;
 
 /// <summary>
 /// Publish end to end (spec CFG §13, CFG-I-001…006, 008; T3.02): a node with the registry and the configuration modules
-/// on PostgreSQL and NATS; the registry is the module that applies (ALM and IRT types come with their tasks).
+/// on PostgreSQL and NATS; the registry applies, with the integration runtime (T3.02b) and the alarms (T3.02c) where a test needs them.
 /// </summary>
 [Trait("layer", "I")]
 [Trait("spec", "CFG")]
@@ -130,6 +135,67 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         node.Registry.GetLocation(LocationId.From(lobby)).IsSuccess.ShouldBeFalse();
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(0);
         node.Connections.Get(connection).Value.Version.ShouldBe(live.Version);
+    }
+
+    [Fact]
+    public async Task CFG_I_001_Publish_across_registry_alarm_and_integration_types_in_one_transaction()
+    {
+        await using var node = await StartAsync("i001alm", alarms: true);
+        var connection = (await node.Connections.CreateAsync(Simulator(node), new ChangeContext(null, "test"), Ct)).Value;
+        var lobby = Guid.CreateVersion7();
+        var procedure = Guid.CreateVersion7();
+        var rule = ForcedRule("it.cfg.forced") with { Procedure = ProcedureId.From(procedure) };
+        var live = (await node.Services.GetRequiredService<IntegrationsConfigSource>().LoadAsync(IntegrationsDocuments.ConnectionType, connection.Value, Ct))!;
+        var edited = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(live.Content)!;
+        edited["name"] = JsonSerializer.SerializeToElement(new { @default = "Renamed simulator" });
+        var settings = (await Type(node, AlarmDocuments.SettingsType).LoadAsync(AlarmDocuments.SettingsId, Ct))!;
+
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, "registry.location", lobby, EntryOperation.Create, $$"""{"name":{"default":"Lobby"},"kind":"zone","parentId":"{{node.Root.Value}}"}""");
+        draft = await SetAsync(node, draft, IntegrationsDocuments.ConnectionType, connection.Value, EntryOperation.Update, JsonSerializer.Serialize(edited), live.Version);
+        draft = await SetAsync(node, draft, AlarmDocuments.ProcedureType, procedure, EntryOperation.Create,
+            """{"name":{"default":"Forced door"},"steps":[{"id":"read","kind":"instruction","label":{"default":"Check the door"},"mandatory":true}]}""");
+        draft = await SetAsync(node, draft, AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, AlarmDocuments.Of(rule).Content.GetRawText());
+        draft = await SetAsync(node, draft, AlarmDocuments.SettingsType, AlarmDocuments.SettingsId, EntryOperation.Update,
+            """{"priorityBands":[{"name":"urgent","min":1,"max":499},{"name":"normal","min":500,"max":1000}]}""", settings.Version);
+        draft.Problems.Where(p => p.Severity == ProblemSeverity.Error).ShouldBeEmpty(string.Join("; ", draft.Problems.Select(p => p.Code + " " + p.Path)));
+
+        (await PublishAsync(node, draft)).ShouldBe(new PublishOutcome(DraftStatus.Published, 1));
+
+        var stored = node.Services.GetRequiredService<AlarmRuleService>().Get(rule.Id).Value;
+        stored.Version.ShouldBe(1);
+        stored.Procedure.ShouldBe(ProcedureId.From(procedure));
+        node.Services.GetRequiredService<Watchpoint.Alarms.RuleSet>().Index.Rules.Select(r => r.Rule.Id).ShouldContain(rule.Id, "the rule compiles: its procedure was applied first");
+        node.Services.GetRequiredService<ProcedureService>().Current(ProcedureId.From(procedure))!.Version.ShouldBe(1);
+        node.Services.GetRequiredService<PriorityBands>().BandOf(300).ShouldBe("urgent");
+        node.Connections.Get(connection).Value.Name.Default.ShouldBe("Renamed simulator");
+        node.Registry.GetLocation(LocationId.From(lobby)).IsSuccess.ShouldBeTrue();
+        (await node.ScalarAsync<long>("SELECT version FROM wp_alarms.rules WHERE id = @id", Ct, ("id", rule.Id.Value))).ShouldBe(1);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_alarms.procedures WHERE id = @id", Ct, ("id", procedure))).ShouldBe(1);
+        (await node.ScalarAsync<string>("SELECT document::text FROM wp_alarms.settings WHERE key = 'priorityBands.version'", Ct)).ShouldBe("1");
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.version_entries WHERE version = 1", Ct)).ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task CFG_I_001_A_refusal_of_the_connection_rolls_back_the_alarm_rule()
+    {
+        await using var node = await StartAsync("i001almrb", alarms: true);
+        var connection = (await node.Connections.CreateAsync(Simulator(node), new ChangeContext(null, "test"), Ct)).Value;
+        var rule = ForcedRule("it.cfg.rolledback");
+        var live = (await node.Services.GetRequiredService<IntegrationsConfigSource>().LoadAsync(IntegrationsDocuments.ConnectionType, connection.Value, Ct))!;
+        var edited = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(live.Content)!;
+        edited["describeInterval"] = JsonSerializer.SerializeToElement("PT1S"); // below the minute the runtime accepts
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Create, AlarmDocuments.Of(rule).Content.GetRawText());
+        draft = await SetAsync(node, draft, IntegrationsDocuments.ConnectionType, connection.Value, EntryOperation.Update, JsonSerializer.Serialize(edited), live.Version);
+
+        var result = await node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, draft.Owner, draft.Version, null, null, Ct);
+
+        result.IsSuccess.ShouldBeFalse();
+        var rules = node.Services.GetRequiredService<AlarmRuleService>();
+        rules.Get(rule.Id).IsSuccess.ShouldBeFalse();
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_alarms.rules WHERE id = @id", Ct, ("id", rule.Id.Value))).ShouldBe(0);
+        (await rules.SaveAsync(ForcedRule("it.cfg.direct"), create: true, Ct).WaitAsync(_wait, Ct)).IsSuccess.ShouldBeTrue("the alarm gates were released");
     }
 
     [Fact]
@@ -273,6 +339,40 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task CFG_I_005_Rollback_end_to_end_restores_the_previous_rule_and_device()
+    {
+        await using var node = await StartAsync("i005alm", alarms: true);
+        var (_, door) = await SeedAsync(node);
+        var rules = node.Services.GetRequiredService<AlarmRuleService>();
+        var rule = (await rules.SaveAsync(ForcedRule("it.cfg.rollback"), create: true, Ct)).Value;
+        var liveRule = (await Type(node, AlarmDocuments.RuleType).LoadAsync(rule.Id.Value, Ct))!;
+        var editedRule = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(liveRule.Content)!;
+        editedRule["priority"] = JsonSerializer.SerializeToElement(50);
+        editedRule["enabled"] = JsonSerializer.SerializeToElement(false);
+        var liveDevice = RegistryDocuments.Load(node.Registry, "registry.device", door.Value)!;
+        var editedDevice = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(liveDevice.Content)!;
+        editedDevice["maintenance"] = JsonSerializer.SerializeToElement(true);
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, AlarmDocuments.RuleType, rule.Id.Value, EntryOperation.Update, JsonSerializer.Serialize(editedRule), liveRule.Version);
+        draft = await SetAsync(node, draft, "registry.device", door.Value, EntryOperation.Update, JsonSerializer.Serialize(editedDevice), liveDevice.Version);
+        await PublishAsync(node, draft);
+        rules.Get(rule.Id).Value.Priority.ShouldBe(50);
+        node.Registry.GetDevice(door).Value.Maintenance.ShouldBeTrue();
+
+        var rollbackId = (await Versions(node).CreateRollbackDraftAsync(1, _bob, restore: false, Ct)).Value;
+        var rollback = (await Drafts(node).GetAsync(rollbackId, _bob, Ct)).Value;
+        (await PublishAsync(node, rollback, _bob)).Version.ShouldBe(2);
+
+        var restored = rules.Get(rule.Id).Value;
+        restored.Priority.ShouldBe(rule.Priority);
+        restored.Enabled.ShouldBeTrue();
+        restored.Version.ShouldBe(3);
+        node.Services.GetRequiredService<Watchpoint.Alarms.RuleSet>().Index.Rules.Single(r => r.Rule.Id == rule.Id).Rule.Priority.ShouldBe(rule.Priority);
+        (await node.ScalarAsync<long>("SELECT version FROM wp_alarms.rules WHERE id = @id", Ct, ("id", rule.Id.Value))).ShouldBe(3);
+        node.Registry.GetDevice(door).Value.Maintenance.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task CFG_I_006_Scheduled_publish_end_to_end()
     {
         await using var node = await StartAsync("i006");
@@ -311,9 +411,9 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         (await node.ScalarAsync<string>("SELECT comment FROM wp_config.versions WHERE version = 1", Ct)).ShouldBe("please check");
     }
 
-    private Task<ConnectionNode> StartAsync(string name, bool crashAfterCommit = false, Dictionary<string, string?>? settings = null) =>
+    private Task<ConnectionNode> StartAsync(string name, bool crashAfterCommit = false, Dictionary<string, string?>? settings = null, bool alarms = false) =>
         ConnectionNode.StartAsync(postgres, "cfg-" + name, new NodeOptions(
-            [new ConfigurationModule()],
+            alarms ? [new StateModule(), new HistoryModule(), new EventsModule(), new AlarmsModule(), new ConfigurationModule()] : [new ConfigurationModule()],
             settings ?? [],
             services =>
             {
@@ -348,6 +448,20 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
         result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value);
         return (server, door);
     }
+
+    /// <summary>A rule on the doors' forced event (it compiles against the standard library).</summary>
+    private static AlarmRule ForcedRule(string key) => new()
+    {
+        Id = AlarmRuleId.New(),
+        Key = key,
+        Name = LocalizedName.Of(key),
+        Scope = new RuleScope { TypeKeys = ["ac.door"] },
+        Trigger = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.OnEvent(["doorPosition.closedAgain"])),
+        Priority = 300,
+        Lifecycle = new LifecyclePolicy(),
+    };
+
+    private static IConfigurableObjectType Type(ConnectionNode node, string type) => node.Services.GetRequiredService<IConfigObjectTypeRegistry>().Find(type)!;
 
     private static IDraftService Drafts(ConnectionNode node) => node.Services.GetRequiredService<IDraftService>();
 

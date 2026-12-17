@@ -149,6 +149,8 @@ public static class AlarmEndpoints
             }
 
             await store.SetSettingAsync(PriorityBands.SettingKey, bands.ToJson(), h.RequestAborted).ConfigureAwait(false);
+            bands.SetVersion(bands.Version + 1);
+            await store.SetSettingAsync(PriorityBands.VersionKey, bands.Version.ToString(System.Globalization.CultureInfo.InvariantCulture), h.RequestAborted).ConfigureAwait(false);
             return Results.Json(new SettingsDto([.. bands.Bands]), ApiJson.Options);
         }).RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmSettings_Put").WithSummary("Replace the priority bands");
         return endpoints;

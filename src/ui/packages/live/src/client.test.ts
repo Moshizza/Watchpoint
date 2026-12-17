@@ -129,6 +129,35 @@ describe('live client', () => {
     expect(seen.snapshots.at(-1)).toMatchObject({ items: [['fresh']], sequence: 50, complete: true });
   });
 
+  it('UIC-U-014 a fresh snapshot sent before the answer to a resume is kept, the old state dropped before it', async () => {
+    const { hub, client } = setup();
+    await client.start();
+    const order: string[] = [];
+    client.subscribe(
+      'devices',
+      {},
+      {
+        onSnapshot: (items) => order.push(`snapshot ${JSON.stringify(items)}`),
+        onDelta: (delta) => order.push(`delta ${JSON.stringify(delta)}`),
+        onResync: (reason) => order.push(`resync ${reason}`),
+      },
+    );
+    await vi.advanceTimersByTimeAsync(0);
+    hub.delta('s1', 5, [['x']]);
+
+    // The server's order (a restarted node): the snapshot goes out while Subscribe runs, the answer after it.
+    hub.answers.set('Subscribe', (request) => {
+      const id = (request as { ClientSubscriptionId: string }).ClientSubscriptionId;
+      hub.snapshot(id, 3, [['fresh']], 0, 1);
+      return { SubscriptionId: id, Resumed: false, Sequence: 3, Error: null };
+    });
+    hub.dropAndReconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    hub.delta('s1', 4, [['after']]);
+
+    expect(order).toEqual(['delta ["x"]', 'resync notResumed', 'snapshot [["fresh"]]', 'delta ["after"]']);
+  });
+
   it('UIC-U-015 Resync clears the subscription state and accepts the new snapshot at a lower sequence', async () => {
     const { hub, client } = setup();
     await client.start();

@@ -94,6 +94,11 @@ interface Entry {
   /** Chunks of the snapshot being received, by index; applied in order. */
   pending: Map<number, SnapshotWire>;
   nextChunk: number;
+  /**
+   * A Subscribe asking to resume is in flight. The server sends a fresh snapshot before it answers `Resumed: false`, so
+   * a snapshot arriving now is that answer: the old state is dropped before the snapshot, not after it.
+   */
+  resuming: boolean;
   subscribed: boolean;
   closed: boolean;
 }
@@ -144,25 +149,35 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     ClientSubscriptionId: entry.id,
   });
 
+  const notResumed = (entry: Entry) => {
+    entry.resuming = false;
+    entry.lastSequence = 0;
+    entry.pending.clear();
+    entry.nextChunk = 0;
+    entry.handlers.onResync('notResumed');
+  };
+
   const subscribeEntry = async (entry: Entry, resume: boolean): Promise<void> => {
     const resumeFrom = resume && entry.lastSequence > 0 ? entry.lastSequence : null;
+    entry.resuming = resumeFrom !== null;
     try {
       const result = await invoke<SubscribeResult>('Subscribe', request(entry, resumeFrom));
+      const resuming = entry.resuming;
+      entry.resuming = false;
       if (result.Error) {
         entry.subscribed = false;
         entry.handlers.onError?.(toApiError(result.Error));
         return;
       }
       entry.subscribed = true;
-      if (resumeFrom !== null && !result.Resumed) {
-        // The server could not replay what was missed: it sends a fresh snapshot, so start from scratch.
-        entry.lastSequence = 0;
-        entry.pending.clear();
-        entry.nextChunk = 0;
-        entry.handlers.onResync('notResumed');
+      if (resuming && !result.Resumed) {
+        // The server could not replay what was missed: it sends a fresh snapshot, so start from scratch. (Unless that
+        // snapshot already arrived: then the Snapshot handler did this, and clearing now would drop it.)
+        notResumed(entry);
       }
     } catch (cause) {
       entry.subscribed = false;
+      entry.resuming = false;
       if (!stopped) {
         entry.handlers.onError?.(
           cause instanceof ApiError ? cause : new ApiError({ status: 0, code: 'api.live.subscribe_failed' }),
@@ -235,6 +250,10 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         return;
       }
       if (wireMessage.Chunk === 0) {
+        if (entry.resuming) {
+          // A snapshot while resuming: the server did not resume (its answer follows).
+          notResumed(entry);
+        }
         // A new snapshot supersedes anything half received.
         entry.pending.clear();
         entry.nextChunk = 0;
@@ -357,6 +376,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         lastSequence: 0,
         pending: new Map(),
         nextChunk: 0,
+        resuming: false,
         subscribed: false,
         closed: false,
       };

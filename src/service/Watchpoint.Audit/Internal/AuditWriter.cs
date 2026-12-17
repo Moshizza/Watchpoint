@@ -173,7 +173,8 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
             _started.TrySetResult();
             while (await _channel.Reader.WaitToReadAsync(abort).ConfigureAwait(false))
             {
-                batch = await CollectAsync(abort).ConfigureAwait(false);
+                // Collected into the loop's own list: records read from the channel when the abort comes go to the fallback below.
+                await CollectAsync(batch, abort).ConfigureAwait(false);
                 await WriteBatchAsync(batch, abort).ConfigureAwait(false);
                 batch = [];
             }
@@ -228,9 +229,8 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
         return total;
     }
 
-    private async Task<List<Pending>> CollectAsync(CancellationToken ct)
+    private async Task CollectAsync(List<Pending> batch, CancellationToken ct)
     {
-        List<Pending> batch = [];
         using var window = CancellationTokenSource.CreateLinkedTokenSource(ct);
         Task? timer = null;
         while (batch.Count < _settings.BatchSize)
@@ -261,7 +261,6 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
         }
 
         await window.CancelAsync().ConfigureAwait(false);
-        return batch;
     }
 
     private async Task WriteBatchAsync(List<Pending> batch, CancellationToken ct)
@@ -288,15 +287,10 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
                 AuditLog.BatchFailed(_logger, ex.GetType().Name);
                 await Task.Delay(delay, _clock, ct).ConfigureAwait(false);
                 delay = TimeSpan.FromSeconds(Math.Min(30, delay.TotalSeconds * 2));
-                var head = await _store.GetHeadAsync(_settings.ChainId, ct).ConfigureAwait(false);
-                if (head is not null && head.Sequence >= rows[^1].Sequence && head.Hash.AsSpan().SequenceEqual(rows[^1].Hash))
+                if (await CommittedAsync(rows, ct).ConfigureAwait(false))
                 {
-                    // The failed attempt had committed: the batch is stored.
-                    _head = head;
                     break;
                 }
-
-                _head = head;
             }
         }
 
@@ -308,6 +302,27 @@ internal sealed class AuditWriter : IAuditSink, IHostedService, IAsyncDisposable
 
         var elapsedMs = (long)_clock.GetElapsedTime(started).TotalMilliseconds;
         AuditLog.BatchWritten(_logger, batch.Count, elapsedMs);
+    }
+
+    /// <summary>
+    /// After a failed append, reloads the head: whether the attempt had committed after all. A store that still fails
+    /// here leaves the head as it was and the batch is tried again; it must not end the writer loop.
+    /// </summary>
+    private async Task<bool> CommittedAsync(List<AuditRow> rows, CancellationToken ct)
+    {
+        AuditChainHead? head;
+        try
+        {
+            head = await _store.GetHeadAsync(_settings.ChainId, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            AuditLog.BatchFailed(_logger, ex.GetType().Name);
+            return false;
+        }
+
+        _head = head;
+        return head is not null && head.Sequence >= rows[^1].Sequence && head.Hash.AsSpan().SequenceEqual(rows[^1].Hash);
     }
 
     private List<AuditRow> Seal(List<Pending> batch, DateTimeOffset recordedAt)
