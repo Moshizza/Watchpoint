@@ -255,7 +255,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
         try
         {
             await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            var entity = await db.Sessions.FindAsync([id], ct).ConfigureAwait(false);
+            var entity = await db.Sessions.AsTracking().FirstOrDefaultAsync(s => s.Id == id, ct).ConfigureAwait(false);
 
             // Revoking twice keeps the first instant and reason and is published once.
             if (entity is not null && entity.RevokedAt is null)
@@ -368,7 +368,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             try
             {
                 await using var db = await _dbFactory.CreateDbContextAsync().ConfigureAwait(false);
-                var entity = await db.Sessions.FindAsync([id]).ConfigureAwait(false);
+                var entity = await db.Sessions.AsTracking().FirstOrDefaultAsync(s => s.Id == id).ConfigureAwait(false);
                 if (entity is not null)
                 {
                     entity.LastActivityAt = now;

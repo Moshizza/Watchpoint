@@ -182,7 +182,7 @@ internal sealed class WebAuthnService
         }
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var credential = await db.WebAuthnCredentials.FirstOrDefaultAsync(c => c.CredentialId == raw.RawId, ct).ConfigureAwait(false);
+        var credential = await db.WebAuthnCredentials.AsTracking().FirstOrDefaultAsync(c => c.CredentialId == raw.RawId, ct).ConfigureAwait(false);
         if (credential is null || credential.UserId != userId)
         {
             return _invalid;
