@@ -54,7 +54,7 @@ internal sealed class TestNode
         Renewer = new LeaseRenewer(Leases, Settings, clock, log);
         Identity = new ClusterNodeIdentity(
             Id, "node-" + Id.Value.ToString("N")[..6], roles ?? Enum.GetValues<NodeRole>().ToHashSet(), "1.2.3",
-            [new Uri("https://node.example:8443")], "linux", siteId ?? cluster.SiteId);
+            [new Uri($"https://node-{Id.Value.ToString("N")[^12..]}.example:8443"), new Uri($"nats://node-{Id.Value.ToString("N")[^12..]}.example:6222")], "linux", siteId ?? cluster.SiteId);
         Membership = new MembershipService(_members, Identity, Settings, Quorum, clock, log, joinBlocked);
         Failover = new FailoverMonitor(Leases, Membership, Settings, clock, log);
         Ownership = new OwnershipService(Renewer, Leases, Membership, Quorum, Settings, clock, log, failover: Failover);

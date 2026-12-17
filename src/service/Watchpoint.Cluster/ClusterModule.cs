@@ -107,6 +107,7 @@ public static class ClusterModule
         services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);
         services.AddSingleton(sp => new ClusterHealthCheck(sp.GetRequiredService<MembershipService>()));
         services.AddSingleton<IApiWriteGate>(sp => new ClusterWriteGate(sp.GetRequiredService<MembershipService>()));
+        services.AddSingleton<IClientNodeList>(sp => new ClusterClientNodeList(sp.GetRequiredService<MembershipService>()));
         return services;
     }
 
