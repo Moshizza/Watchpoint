@@ -47,19 +47,31 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build "$SOLUTION" --no-restore --configuration Release
 
-      # Unit, integration (Testcontainers; Docker is available on the Linux runner), contract and
-      # architecture tests. WATCHPOINT_REQUIRE_CONTAINERS=1 turns "Docker not available" skips into
-      # failures (TST §5.4). The .NET 10 test runner fails on a solution without projects, so the
-      # step is skipped until the first project is added (T0.03).
+      # Unit, integration (Testcontainers; Docker is available on the Linux runner) and architecture
+      # tests. WATCHPOINT_REQUIRE_CONTAINERS=1 turns "Docker not available" skips into failures
+      # (TST §5.4). The .NET 10 test runner fails on a solution without projects, so the step is
+      # skipped until the first project is added (T0.03). The contract tests run in the next step,
+      # not in parallel with the integration tests: their containers and large fixtures share the
+      # runner and pushed the timed integration tests (HIS-I-007) past their CI limit.
       - name: Test
         env:
           WATCHPOINT_REQUIRE_CONTAINERS: "1"
+          WP_SKIP_CONTRACT_TESTS: "true"
         run: |
           if ! grep -q '<Project ' "$SOLUTION"; then
             echo "No projects in $SOLUTION yet; nothing to test."
             exit 0
           fi
           dotnet test --solution "$SOLUTION" --no-build --configuration Release \
+            --results-directory "$GITHUB_WORKSPACE/TestResults"
+
+      # Contract tests between modules and processes (Architecture/tests/integration-matrix.md).
+      - name: Contract tests
+        if: ${{ !cancelled() }}
+        env:
+          WATCHPOINT_REQUIRE_CONTAINERS: "1"
+        run: |
+          dotnet test --project tests/service/Watchpoint.ContractTests --no-build --configuration Release \
             --results-directory "$GITHUB_WORKSPACE/TestResults"
 
       # Standard type library (SCM §8); package folders are added here when the first package exists.

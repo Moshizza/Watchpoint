@@ -7,6 +7,8 @@
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Watchpoint.ContractTests</RootNamespace>
+    <!-- CI runs this module in its own step; WP_SKIP_CONTRACT_TESTS=true leaves it out of the solution test run. -->
+    <IsTestingPlatformApplication Condition="'$(WP_SKIP_CONTRACT_TESTS)' == 'true'">false</IsTestingPlatformApplication>
   </PropertyGroup>
 
   <ItemGroup>
