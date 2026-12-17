@@ -71,6 +71,45 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
         return updated;
     }
 
+    /// <summary>
+    /// Directory mappings (IDN §8): adds the user to <paramref name="add"/> and removes them from <paramref name="remove"/>.
+    /// A system change made at sign-in, so no actor check; unknown groups (deleted since the mapping was written) are skipped.
+    /// </summary>
+    /// <returns>The groups that did not exist.</returns>
+    public async Task<IReadOnlyList<UserGroupId>> SetDirectoryMembershipAsync(UserId user, IReadOnlyList<UserGroupId> add, IReadOnlyList<UserGroupId> remove, CancellationToken ct)
+    {
+        var missing = new List<UserGroupId>();
+        foreach (var (id, member) in add.Select(g => (g, true)).Concat(remove.Where(g => !add.Contains(g)).Select(g => (g, false))))
+        {
+            while (true)
+            {
+                if (!_groups.TryGetValue(id, out var group))
+                {
+                    missing.Add(id);
+                    break;
+                }
+
+                if (group.Members.Contains(user) == member)
+                {
+                    break;
+                }
+
+                var updated = group with
+                {
+                    Members = member ? [.. group.Members, user] : [.. group.Members.Where(m => m != user)],
+                    Version = group.Version + 1,
+                };
+                if (_groups.TryUpdate(id, updated, group))
+                {
+                    await persistence.SaveGroupAsync(updated, ct).ConfigureAwait(false);
+                    break;
+                }
+            }
+        }
+
+        return missing;
+    }
+
     public async Task<Result> DeleteAsync(UserGroupId id, UserId actor, CancellationToken ct)
     {
         if (!CanEdit(actor))

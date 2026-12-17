@@ -8004,6 +8004,497 @@
         },
         "x-wp-permission": "config.users.view"
       }
+    },
+    "/api/v1/auth/oidc/providers": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Enabled OpenID Connect providers (sign-in buttons)",
+        "operationId": "Auth_ListOidcProviders",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/{providerId}/start": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Start an OpenID Connect sign-in (302 to the provider)",
+        "operationId": "Auth_StartOidc",
+        "parameters": [
+          {
+            "name": "providerId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          },
+          {
+            "name": "clientInstanceId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "clientKind",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "redirect",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "side",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workstationId",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/callback": {
+      "get": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Provider redirect target (302 to the client with an exchange code)",
+        "operationId": "Auth_OidcCallback",
+        "parameters": [
+          {
+            "name": "code",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "error",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "state",
+            "in": "query",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/auth/oidc/exchange": {
+      "post": {
+        "tags": [
+          "Auth"
+        ],
+        "summary": "Exchange the one-time code for tokens",
+        "operationId": "Auth_ExchangeOidc",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExchangeBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        }
+      }
+    },
+    "/api/v1/identity-providers": {
+      "get": {
+        "tags": [
+          "Identity providers"
+        ],
+        "summary": "LDAP and OIDC providers",
+        "operationId": "IdentityProviders_List",
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.users.view"
+      },
+      "post": {
+        "tags": [
+          "Identity providers"
+        ],
+        "summary": "Create a provider (administrators)",
+        "operationId": "IdentityProviders_Create",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.users.edit"
+      }
+    },
+    "/api/v1/identity-providers/{id}": {
+      "get": {
+        "tags": [
+          "Identity providers"
+        ],
+        "summary": "One provider",
+        "operationId": "IdentityProviders_Get",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.users.view"
+      },
+      "put": {
+        "tags": [
+          "Identity providers"
+        ],
+        "summary": "Replace a provider; secret omitted keeps it, empty removes it",
+        "operationId": "IdentityProviders_Update",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ProviderBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "412": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "428": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.users.edit"
+      },
+      "delete": {
+        "tags": [
+          "Identity providers"
+        ],
+        "summary": "Delete a provider and its account links",
+        "operationId": "IdentityProviders_Delete",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "uuid"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.users.edit"
+      }
     }
   },
   "components": {
@@ -8604,6 +9095,36 @@
       "CopyWhat": {
         "type": "string"
       },
+      "DirectoryGroupMapping": {
+        "required": [
+          "group",
+          "templateUserId",
+          "userGroupIds"
+        ],
+        "type": "object",
+        "properties": {
+          "group": {
+            "type": "string",
+            "description": "The directory group: its DN (LDAP, compared case-insensitively) or the value of the groups claim (OIDC)."
+          },
+          "templateUserId": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "The template user whose rights are merged into the user; the first matching mapping with a template wins.",
+                "$ref": "#/components/schemas/UserId"
+              }
+            ]
+          },
+          "userGroupIds": {
+            "type": "array",
+            "description": "The user groups the user is put in while they belong to Group."
+          }
+        },
+        "description": "A directory group → Watchpoint template and user groups mapping (spec IDN §8, §9; RGT §8)."
+      },
       "EndMode": {
         "required": [
           "type"
@@ -8767,6 +9288,47 @@
           "notClosed",
           "repeatedCount"
         ]
+      },
+      "ExchangeBody": {
+        "required": [
+          "exchangeCode",
+          "clientKind",
+          "clientInstanceId",
+          "workstationId"
+        ],
+        "type": "object",
+        "properties": {
+          "exchangeCode": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clientKind": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "clientInstanceId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workstationId": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "side": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
       },
       "ExportBody": {
         "required": [
@@ -8994,6 +9556,13 @@
           "resetMfa"
         ]
       },
+      "IdentityProviderKind": {
+        "enum": [
+          "ldap",
+          "oidc",
+          null
+        ]
+      },
       "IgnoreBody": {
         "required": [
           "nativeIds",
@@ -9109,6 +9678,145 @@
         }
       },
       "JsonElement": { },
+      "LdapAttributeMap": {
+        "type": "object",
+        "properties": {
+          "displayName": {
+            "type": "string",
+            "description": "Display name attribute.",
+            "default": "displayName"
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail attribute.",
+            "default": "mail"
+          },
+          "phone": {
+            "type": "string",
+            "description": "Telephone attribute.",
+            "default": "telephoneNumber"
+          },
+          "language": {
+            "type": "string",
+            "description": "Preferred language attribute (kept only when it is a supported culture).",
+            "default": "preferredLanguage"
+          },
+          "uniqueId": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Attribute holding an immutable id of the entry (`objectGUID` on Active Directory, `entryUUID` on OpenLDAP);\nwhen null or absent the DN is the external id.",
+            "default": "objectGUID"
+          }
+        },
+        "description": "Directory attributes read for a user (spec IDN §8)."
+      },
+      "LdapGroupMembership": {
+        "enum": [
+          "memberOf",
+          "nestedMemberOf",
+          "groupSearch"
+        ],
+        "description": "How the groups of a directory user are found (spec IDN §8).",
+        "default": "memberOf"
+      },
+      "LdapProviderSettings": {
+        "required": [
+          "servers",
+          "tls",
+          "bindDn",
+          "userSearchBase",
+          "userFilter"
+        ],
+        "type": "object",
+        "properties": {
+          "servers": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Server URIs (`ldaps://host:636` or `ldap://host:389`), tried in order."
+          },
+          "tls": {
+            "description": "Transport security.",
+            "$ref": "#/components/schemas/LdapTlsMode"
+          },
+          "bindDn": {
+            "type": "string",
+            "description": "DN of the service account used for searches."
+          },
+          "userSearchBase": {
+            "type": "string",
+            "description": "Base DN of the user search (subtree)."
+          },
+          "userFilter": {
+            "type": "string",
+            "description": "User filter; `{login}` is replaced by the login escaped per RFC 4515."
+          },
+          "groupMembership": {
+            "description": "How groups are found.",
+            "$ref": "#/components/schemas/LdapGroupMembership"
+          },
+          "attributes": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Attributes read.",
+                "$ref": "#/components/schemas/LdapAttributeMap"
+              }
+            ]
+          },
+          "allowInsecure": {
+            "type": "boolean",
+            "description": "Must be set for LdapTlsMode.None.",
+            "default": false
+          },
+          "caCertificatePem": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "CA certificate(s) the server chain must end in, instead of the system trust store."
+          },
+          "certificatePin": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Base64 SHA-256 of the server certificate's SubjectPublicKeyInfo; when set the server must present that key."
+          },
+          "groupSearchBase": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Base DN of group searches (LdapGroupMembership.NestedMemberOf, LdapGroupMembership.GroupSearch)."
+          },
+          "groupFilter": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Group filter of LdapGroupMembership.GroupSearch; `{dn}` is replaced by the escaped user DN."
+          },
+          "effectiveAttributes": {
+            "description": "Gets the attribute map, or the defaults.",
+            "$ref": "#/components/schemas/LdapAttributeMap"
+          }
+        },
+        "description": "Settings of an LDAP / Active Directory provider (spec IDN §8). The bind password is a vault secret."
+      },
+      "LdapTlsMode": {
+        "enum": [
+          "ldaps",
+          "startTls",
+          "none"
+        ],
+        "description": "Transport security of an LDAP provider (spec IDN §8)."
+      },
       "LifecyclePolicy": {
         "type": "object",
         "properties": {
@@ -9234,6 +9942,109 @@
           }
         }
       },
+      "OidcClaimMap": {
+        "required": [
+          "login"
+        ],
+        "type": "object",
+        "properties": {
+          "login": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Claims tried in order for the login (first present and valid wins)."
+          },
+          "displayName": {
+            "type": "string",
+            "description": "Display name claim.",
+            "default": "name"
+          },
+          "email": {
+            "type": "string",
+            "description": "E-mail claim.",
+            "default": "email"
+          },
+          "groups": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "Groups claim (a string array), or null when groups are not mapped."
+          }
+        },
+        "description": "Claims read from an ID token (spec IDN §9)."
+      },
+      "OidcProviderSettings": {
+        "required": [
+          "issuer",
+          "clientId"
+        ],
+        "type": "object",
+        "properties": {
+          "issuer": {
+            "type": "string",
+            "description": "Issuer URL; discovery reads `{issuer}/.well-known/openid-configuration`."
+          },
+          "clientId": {
+            "type": "string",
+            "description": "Client id registered at the IdP."
+          },
+          "scopes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Scopes requested; must contain `openid`."
+          },
+          "claims": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "description": "Claim mapping, or the defaults.",
+                "$ref": "#/components/schemas/OidcClaimMap"
+              }
+            ]
+          },
+          "confidentialClient": {
+            "type": "boolean",
+            "description": "Whether the client authenticates with a secret at the token endpoint (PKCE is always used).",
+            "default": false
+          },
+          "allowInsecureHttp": {
+            "type": "boolean",
+            "description": "Allows an `http://` issuer (development and tests only).",
+            "default": false
+          },
+          "callbackUrl": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "The node's callback URL registered at the IdP (`https://node/api/v1/auth/oidc/callback`); when null the API\nderives it from the request."
+          },
+          "effectiveScopes": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "Gets the scopes, or `openid profile email`."
+          },
+          "effectiveClaims": {
+            "description": "Gets the claim map, or the defaults.",
+            "$ref": "#/components/schemas/OidcClaimMap"
+          }
+        },
+        "description": "Settings of an OpenID Connect provider (spec IDN §9). The client secret, if any, is a vault secret."
+      },
       "PriorityBand": {
         "required": [
           "name",
@@ -9325,6 +10136,103 @@
           "call",
           "action",
           "wait"
+        ]
+      },
+      "ProviderBody": {
+        "required": [
+          "name",
+          "kind",
+          "enabled",
+          "order",
+          "provisioning",
+          "mappings",
+          "ldap",
+          "oidc",
+          "secret"
+        ],
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "kind": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IdentityProviderKind"
+              }
+            ]
+          },
+          "enabled": {
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "order": {
+            "type": [
+              "null",
+              "integer"
+            ],
+            "format": "int32"
+          },
+          "provisioning": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ProvisioningMode"
+              }
+            ]
+          },
+          "mappings": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "$ref": "#/components/schemas/DirectoryGroupMapping"
+            }
+          },
+          "ldap": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LdapProviderSettings"
+              }
+            ]
+          },
+          "oidc": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/OidcProviderSettings"
+              }
+            ]
+          },
+          "secret": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "ProvisioningMode": {
+        "enum": [
+          "jit",
+          "existingOnly",
+          null
         ]
       },
       "ReasonBody": {
@@ -10187,6 +11095,7 @@
           }
         }
       },
+      "UserId": { },
       "VerificationBody": {
         "required": [
           "chainId",
@@ -10294,6 +11203,9 @@
     },
     {
       "name": "Users"
+    },
+    {
+      "name": "Identity providers"
     }
   ]
 }

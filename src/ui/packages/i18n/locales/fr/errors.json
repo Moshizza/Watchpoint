@@ -328,11 +328,22 @@
       "exists": "Un compte de secours existe déjà.",
       "invalid": "Le code d'accès de secours n'est pas valide."
     },
+    "directory": {
+      "unavailable": "L’annuaire est injoignable. Réessayez plus tard ou utilisez le compte de secours."
+    },
+    "external": {
+      "account_conflict": "Un compte avec cet identifiant existe déjà et n’est pas lié à ce fournisseur de connexion. Contactez votre administrateur."
+    },
     "mfa": {
       "already_enrolled": "La vérification en deux étapes est déjà configurée pour ce compte.",
       "code_invalid": "Le code de vérification n'est pas valide.",
       "not_enrolled": "La vérification en deux étapes n'est pas configurée pour ce compte.",
       "vault_unavailable": "La vérification en deux étapes est indisponible pour le moment ; réessayez plus tard."
+    },
+    "oidc": {
+      "provider_error": "Le fournisseur de connexion a signalé une erreur. Réessayez.",
+      "state_invalid": "Cette connexion a expiré ou a déjà été utilisée. Recommencez.",
+      "token_invalid": "La réponse du fournisseur de connexion n’a pas pu être vérifiée."
     },
     "password": {
       "breached": "Ce mot de passe figure dans une liste de mots de passe divulgués ; choisissez-en un autre.",
@@ -343,6 +354,10 @@
       "too_long": "Le mot de passe est trop long ({max} caractères au plus).",
       "too_short": "Le mot de passe est trop court (au moins {min} caractères).",
       "too_simple": "Le mot de passe est trop facile à deviner."
+    },
+    "provider": {
+      "not_found": "Ce fournisseur de connexion n’existe pas ou est désactivé.",
+      "secret_unavailable": "Le secret du fournisseur de connexion ne peut pas être lu (coffre de secrets indisponible)."
     },
     "refresh": {
       "invalid": "Votre session est terminée ; reconnectez-vous.",
@@ -378,7 +393,8 @@
       "last_administrator": "Au moins un administrateur actif doit rester.",
       "login_taken": "L'identifiant {login} est déjà utilisé.",
       "not_found": "L'utilisateur {userId} est introuvable.",
-      "self_change_forbidden": "Vous ne pouvez pas modifier vos propres réglages administrateur, activé ou type."
+      "self_change_forbidden": "Vous ne pouvez pas modifier vos propres réglages administrateur, activé ou type.",
+      "external_account": "Ce compte se connecte via un annuaire ou un fournisseur : il n’a pas de mot de passe Watchpoint."
     },
     "webauthn": {
       "not_configured": "Les clés de sécurité ne sont pas configurées sur ce site."

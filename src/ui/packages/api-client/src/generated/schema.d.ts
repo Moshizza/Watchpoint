@@ -2127,6 +2127,111 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/auth/oidc/providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Enabled OpenID Connect providers (sign-in buttons) */
+        get: operations["Auth_ListOidcProviders"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/{providerId}/start": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Start an OpenID Connect sign-in (302 to the provider) */
+        get: operations["Auth_StartOidc"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/callback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Provider redirect target (302 to the client with an exchange code) */
+        get: operations["Auth_OidcCallback"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/auth/oidc/exchange": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Exchange the one-time code for tokens */
+        post: operations["Auth_ExchangeOidc"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/identity-providers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** LDAP and OIDC providers */
+        get: operations["IdentityProviders_List"];
+        put?: never;
+        /** Create a provider (administrators) */
+        post: operations["IdentityProviders_Create"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/identity-providers/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One provider */
+        get: operations["IdentityProviders_Get"];
+        /** Replace a provider; secret omitted keeps it, empty removes it */
+        put: operations["IdentityProviders_Update"];
+        post?: never;
+        /** Delete a provider and its account links */
+        delete: operations["IdentityProviders_Delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -2266,6 +2371,14 @@ export interface components {
             reason: null | string;
         };
         CopyWhat: string;
+        /** @description A directory group → Watchpoint template and user groups mapping (spec IDN §8, §9; RGT §8). */
+        DirectoryGroupMapping: {
+            /** @description The directory group: its DN (LDAP, compared case-insensitively) or the value of the groups claim (OIDC). */
+            group: string;
+            templateUserId: null | components["schemas"]["UserId"];
+            /** @description The user groups the user is put in while they belong to Group. */
+            userGroupIds: unknown[];
+        };
         EndMode: components["schemas"]["EndModeImmediate"] | components["schemas"]["EndModeOnEvent"] | components["schemas"]["EndModeOnCondition"] | components["schemas"]["EndModeManual"];
         EndModeImmediate: {
             /** @enum {string} */
@@ -2303,6 +2416,13 @@ export interface components {
         };
         /** @enum {unknown} */
         EscalationWhen: "notAcknowledged" | "notResolved" | "notClosed" | "repeatedCount";
+        ExchangeBody: {
+            exchangeCode: null | string;
+            clientKind: null | string;
+            clientInstanceId: null | string;
+            workstationId: null | string;
+            side?: null | string;
+        };
         ExportBody: {
             query: null | components["schemas"]["ExportQueryBody"];
             format: null | string;
@@ -2348,6 +2468,8 @@ export interface components {
         };
         /** @enum {unknown} */
         GroupBulkAction: "disable" | "extendValidity" | "signOut" | "forcePasswordChange" | "resetMfa";
+        /** @enum {unknown} */
+        IdentityProviderKind: "ldap" | "oidc" | null;
         IgnoreBody: {
             nativeIds: null | string[];
             ignored: null | boolean;
@@ -2370,6 +2492,77 @@ export interface components {
             tags: null | string[];
         };
         JsonElement: unknown;
+        /** @description Directory attributes read for a user (spec IDN §8). */
+        LdapAttributeMap: {
+            /**
+             * @description Display name attribute.
+             * @default displayName
+             */
+            displayName: string;
+            /**
+             * @description E-mail attribute.
+             * @default mail
+             */
+            email: string;
+            /**
+             * @description Telephone attribute.
+             * @default telephoneNumber
+             */
+            phone: string;
+            /**
+             * @description Preferred language attribute (kept only when it is a supported culture).
+             * @default preferredLanguage
+             */
+            language: string;
+            /**
+             * @description Attribute holding an immutable id of the entry (`objectGUID` on Active Directory, `entryUUID` on OpenLDAP);
+             *     when null or absent the DN is the external id.
+             * @default objectGUID
+             */
+            uniqueId: null | string;
+        };
+        /**
+         * @description How the groups of a directory user are found (spec IDN §8).
+         * @default memberOf
+         * @enum {unknown}
+         */
+        LdapGroupMembership: "memberOf" | "nestedMemberOf" | "groupSearch";
+        /** @description Settings of an LDAP / Active Directory provider (spec IDN §8). The bind password is a vault secret. */
+        LdapProviderSettings: {
+            /** @description Server URIs (`ldaps://host:636` or `ldap://host:389`), tried in order. */
+            servers: string[];
+            /** @description Transport security. */
+            tls: components["schemas"]["LdapTlsMode"];
+            /** @description DN of the service account used for searches. */
+            bindDn: string;
+            /** @description Base DN of the user search (subtree). */
+            userSearchBase: string;
+            /** @description User filter; `{login}` is replaced by the login escaped per RFC 4515. */
+            userFilter: string;
+            /** @description How groups are found. */
+            groupMembership?: components["schemas"]["LdapGroupMembership"];
+            attributes?: null | components["schemas"]["LdapAttributeMap"];
+            /**
+             * @description Must be set for LdapTlsMode.None.
+             * @default false
+             */
+            allowInsecure: boolean;
+            /** @description CA certificate(s) the server chain must end in, instead of the system trust store. */
+            caCertificatePem?: null | string;
+            /** @description Base64 SHA-256 of the server certificate's SubjectPublicKeyInfo; when set the server must present that key. */
+            certificatePin?: null | string;
+            /** @description Base DN of group searches (LdapGroupMembership.NestedMemberOf, LdapGroupMembership.GroupSearch). */
+            groupSearchBase?: null | string;
+            /** @description Group filter of LdapGroupMembership.GroupSearch; `{dn}` is replaced by the escaped user DN. */
+            groupFilter?: null | string;
+            /** @description Gets the attribute map, or the defaults. */
+            effectiveAttributes?: components["schemas"]["LdapAttributeMap"];
+        };
+        /**
+         * @description Transport security of an LDAP provider (spec IDN §8).
+         * @enum {unknown}
+         */
+        LdapTlsMode: "ldaps" | "startTls" | "none";
         LifecyclePolicy: {
             /** @default true */
             acknowledgeRequired: boolean;
@@ -2409,6 +2602,52 @@ export interface components {
             /** Format: uuid */
             location: null | string;
         };
+        /** @description Claims read from an ID token (spec IDN §9). */
+        OidcClaimMap: {
+            /** @description Claims tried in order for the login (first present and valid wins). */
+            login: string[];
+            /**
+             * @description Display name claim.
+             * @default name
+             */
+            displayName: string;
+            /**
+             * @description E-mail claim.
+             * @default email
+             */
+            email: string;
+            /** @description Groups claim (a string array), or null when groups are not mapped. */
+            groups?: null | string;
+        };
+        /** @description Settings of an OpenID Connect provider (spec IDN §9). The client secret, if any, is a vault secret. */
+        OidcProviderSettings: {
+            /** @description Issuer URL; discovery reads `{issuer}/.well-known/openid-configuration`. */
+            issuer: string;
+            /** @description Client id registered at the IdP. */
+            clientId: string;
+            /** @description Scopes requested; must contain `openid`. */
+            scopes?: null | string[];
+            claims?: null | components["schemas"]["OidcClaimMap"];
+            /**
+             * @description Whether the client authenticates with a secret at the token endpoint (PKCE is always used).
+             * @default false
+             */
+            confidentialClient: boolean;
+            /**
+             * @description Allows an `http://` issuer (development and tests only).
+             * @default false
+             */
+            allowInsecureHttp: boolean;
+            /**
+             * @description The node's callback URL registered at the IdP (`https://node/api/v1/auth/oidc/callback`); when null the API
+             *     derives it from the request.
+             */
+            callbackUrl?: null | string;
+            /** @description Gets the scopes, or `openid profile email`. */
+            effectiveScopes?: null | string[];
+            /** @description Gets the claim map, or the defaults. */
+            effectiveClaims?: components["schemas"]["OidcClaimMap"];
+        };
         PriorityBand: {
             name: string;
             /** Format: int32 */
@@ -2434,6 +2673,20 @@ export interface components {
         };
         /** @enum {unknown} */
         ProcedureStepKind: "instruction" | "checklist" | "question" | "input" | "call" | "action" | "wait";
+        ProviderBody: {
+            name: null | string;
+            kind: null | components["schemas"]["IdentityProviderKind"];
+            enabled: null | boolean;
+            /** Format: int32 */
+            order: null | number;
+            provisioning: null | components["schemas"]["ProvisioningMode"];
+            mappings: null | components["schemas"]["DirectoryGroupMapping"][];
+            ldap: null | components["schemas"]["LdapProviderSettings"];
+            oidc: null | components["schemas"]["OidcProviderSettings"];
+            secret: null | string;
+        };
+        /** @enum {unknown} */
+        ProvisioningMode: "jit" | "existingOnly" | null;
         ReasonBody: {
             reason: null | string;
         };
@@ -2607,6 +2860,7 @@ export interface components {
             group: null | string;
             message: null | string;
         };
+        UserId: unknown;
         VerificationBody: {
             chainId: null | string;
             /** Format: int64 */
@@ -11905,6 +12159,549 @@ export interface operations {
         };
     };
     Users_GetUser: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Auth_ListOidcProviders: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Auth_StartOidc: {
+        parameters: {
+            query?: {
+                clientInstanceId?: string;
+                clientKind?: string;
+                redirect?: string;
+                side?: string;
+                workstationId?: string;
+            };
+            header?: never;
+            path: {
+                providerId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Auth_OidcCallback: {
+        parameters: {
+            query?: {
+                code?: string;
+                error?: string;
+                state?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Auth_ExchangeOidc: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ExchangeBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    IdentityProviders_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    IdentityProviders_Create: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    IdentityProviders_Get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    IdentityProviders_Update: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ProviderBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            412: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            428: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    IdentityProviders_Delete: {
         parameters: {
             query?: never;
             header?: never;

@@ -504,6 +504,31 @@ public sealed class RightsCopyTests : IDisposable
     }
 
     [Fact]
+    public async Task RGT_U_087_Directory_mapping_target_applies_the_template_and_sets_the_mapped_groups()
+    {
+        var t = _h.Template("template", "operate.devices.view");
+        var u = _h.NewUser("u");
+        var other = _h.NewUser("other");
+        var night = await _h.GroupAsync(other);
+        var day = await _h.GroupAsync(u, other);
+        var target = new Watchpoint.Rights.Internal.Adapters.DirectoryMappingTarget(_h.Copy, _h.Groups);
+        var provider = Guid.NewGuid();
+
+        (await target.ApplyAsync(new DirectoryMappingRequest(u, provider, t, "CN=Night", [night], [day]), CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
+
+        _h.GrantsOf(u).Single().Source.ShouldBe(new GrantSource.DirectoryMapping(provider, "CN=Night", t));
+        _h.Groups.Get(night).Value.Members.ShouldBe([other, u]);
+        _h.Groups.Get(day).Value.Members.ShouldBe([other]);
+
+        // Idempotent; a group deleted since the mapping was written is reported, the others are still set.
+        var version = _h.Groups.Get(night).Value.Version;
+        var gone = UserGroupId.New();
+        var result = await target.ApplyAsync(new DirectoryMappingRequest(u, provider, null, null, [night, gone], []), CopyHarness.Ct);
+        result.Error.Code.Value.ShouldBe("rights.group.not_found");
+        _h.Groups.Get(night).Value.Version.ShouldBe(version);
+    }
+
+    [Fact]
     public async Task RGT_U_088_Copy_and_undo_are_audited()
     {
         var t = _h.Template("template", "operate.devices.view");

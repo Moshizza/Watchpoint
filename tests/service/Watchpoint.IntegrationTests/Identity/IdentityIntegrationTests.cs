@@ -197,7 +197,7 @@ public sealed class IdentityIntegrationTests(PostgresContainerFixture postgres) 
         return db;
     }
 
-    private static async Task<IdentityNode> NodeAsync(PostgresDatabase db, NodeEnvironment env = NodeEnvironment.Development)
+    internal static async Task<IdentityNode> NodeAsync(PostgresDatabase db, NodeEnvironment env = NodeEnvironment.Development, Action<IServiceCollection>? configure = null)
     {
         var cs = new NpgsqlConnectionStringBuilder(db.ConnectionString);
         var settings = new Dictionary<string, string?>
@@ -224,6 +224,7 @@ public sealed class IdentityIntegrationTests(PostgresContainerFixture postgres) 
         {
             b.UseArgon2Parameters(Argon2PasswordHasher.TestParameters);
         });
+        configure?.Invoke(services);
 
         node.Services = services.BuildServiceProvider();
         await node.Services.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
@@ -238,7 +239,7 @@ public sealed class IdentityIntegrationTests(PostgresContainerFixture postgres) 
         return (T)(await command.ExecuteScalarAsync(Ct))!;
     }
 
-    private sealed class IdentityNode : IAsyncDisposable
+    internal sealed class IdentityNode : IAsyncDisposable
     {
         public LogCollector Logs { get; } = new();
         public TestClock Clock { get; } = new();
