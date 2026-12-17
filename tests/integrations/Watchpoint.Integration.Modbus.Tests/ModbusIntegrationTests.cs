@@ -1,3 +1,5 @@
+using System.Buffers.Binary;
+using System.Diagnostics;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
 using Shouldly;
@@ -6,6 +8,7 @@ using Watchpoint.Integration.Modbus.Protocol;
 using Watchpoint.Integration.Modbus.Transport;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
 using Xunit;
 
 namespace Watchpoint.Integration.Modbus.Tests;
@@ -13,7 +16,7 @@ namespace Watchpoint.Integration.Modbus.Tests;
 public sealed class ModbusIntegrationTests
 {
     [Fact]
-    public async Task RealLoopback_ReadCoilsAndRegisters()
+    public async Task MODB_I_007_RealLoopback_ReadCoilsAndRegisters()
     {
         await using var server = new ModbusTestServer();
         server.Coils[0] = true;
@@ -35,7 +38,7 @@ public sealed class ModbusIntegrationTests
     }
 
     [Fact]
-    public async Task RealLoopback_WriteSingleAndMultipleRegisters()
+    public async Task MODB_I_008_RealLoopback_WriteSingleAndMultipleRegisters()
     {
         await using var server = new ModbusTestServer();
         var client = new ModbusTcpClient("127.0.0.1", server.Port);
@@ -106,7 +109,7 @@ public sealed class ModbusIntegrationTests
     }
 
     [Fact]
-    public async Task RealLoopback_ReconnectionAfterDrop()
+    public async Task MODB_I_009_RealLoopback_ReconnectionAfterDrop()
     {
         var tempTemplatePath = Path.Combine(Path.GetTempPath(), $"modbus-reconn-{Guid.NewGuid():N}.json");
         var templateContent = """
@@ -182,5 +185,226 @@ public sealed class ModbusIntegrationTests
         {
             if (File.Exists(tempTemplatePath)) File.Delete(tempTemplatePath);
         }
+    }
+
+    [Fact]
+    public async Task MODB_I_001_ThreeUnits_TwoHundredPoints_PollingAndChangesReported()
+    {
+        var templatePaths = new[]
+        {
+            WriteGeneratedTemplate("u1", 70),
+            WriteGeneratedTemplate("u2", 70),
+            WriteGeneratedTemplate("u3", 60),
+        };
+
+        try
+        {
+            await using var server = new ModbusTestServer();
+            for (ushort i = 0; i < 70; i++) server.HoldingRegisters[i] = (ushort)(1000 + i);
+            for (ushort i = 0; i < 70; i++) server.HoldingRegisters[1000 + i] = (ushort)(2000 + i);
+            for (ushort i = 0; i < 60; i++) server.HoldingRegisters[2000 + i] = (ushort)(3000 + i);
+
+            var settingsJson = $$"""
+            {
+              "host": "127.0.0.1",
+              "port": {{server.Port}},
+              "units": [
+                { "unitId": 1, "template": "{{templatePaths[0].Replace("\\", "/")}}", "offset": 0 },
+                { "unitId": 2, "template": "{{templatePaths[1].Replace("\\", "/")}}", "offset": 1000 },
+                { "unitId": 3, "template": "{{templatePaths[2].Replace("\\", "/")}}", "offset": 2000 }
+              ]
+            }
+            """;
+            var settings = JsonDocument.Parse(settingsJson).RootElement;
+            var time = TestTime.CreateProvider();
+            var connector = new ModbusConnector();
+
+            using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>());
+            var initRes = await connector.InitializeAsync(context, CancellationToken.None);
+            initRes.IsSuccess.ShouldBeTrue();
+
+            var snapshot = await connector.DescribeAsync(CancellationToken.None);
+            snapshot.Devices.Count.ShouldBe(200);
+
+            await connector.StartAsync(CancellationToken.None);
+            for (var i = 0; i < 100 && context.Sink.Properties.Select(p => p.Device).Distinct().Count() < 200; i++)
+            {
+                time.Advance(TimeSpan.FromMilliseconds(500));
+                await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
+            }
+
+            context.Sink.Properties.Select(p => p.Device).Distinct().Count().ShouldBe(200);
+
+            var unit2Pt5 = context.Sink.Properties.First(p => p.Device.ServerNativeId == "unit-2" && p.Device.NativeId == "pt5");
+            unit2Pt5.Value.AsDecimal().ShouldBe(2004m);
+
+            context.Sink.Clear();
+
+            server.HoldingRegisters[1004] = 9999; // unit-2 offset 1000 + address 4 (pt5)
+            for (var i = 0; i < 100 && context.Sink.Properties.Count == 0; i++)
+            {
+                time.Advance(TimeSpan.FromMilliseconds(500));
+                await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
+            }
+
+            context.Sink.Properties.Any(p =>
+                p.Device.ServerNativeId == "unit-2" && p.Device.NativeId == "pt5" && p.Value.AsDecimal() == 9999m).ShouldBeTrue();
+
+            await connector.StopAsync(CancellationToken.None);
+        }
+        finally
+        {
+            foreach (var path in templatePaths)
+            {
+                if (File.Exists(path)) File.Delete(path);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task MODB_I_003_ServerRestart_ReconnectAndRecovery()
+    {
+        var templatePath = WriteGeneratedTemplate("restart", 5);
+
+        try
+        {
+            var server = new ModbusTestServer();
+            for (ushort i = 0; i < 5; i++) server.HoldingRegisters[i] = (ushort)(100 + i);
+
+            var settingsJson = $$"""
+            {
+              "host": "127.0.0.1",
+              "port": {{server.Port}},
+              "units": [ { "unitId": 1, "template": "{{templatePath.Replace("\\", "/")}}" } ]
+            }
+            """;
+            var settings = JsonDocument.Parse(settingsJson).RootElement;
+            var time = TestTime.CreateProvider();
+            var connector = new ModbusConnector();
+
+            using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>());
+            await connector.InitializeAsync(context, CancellationToken.None);
+            await connector.StartAsync(CancellationToken.None);
+
+            for (var i = 0; i < 50 && context.Sink.Properties.Count < 5; i++)
+            {
+                time.Advance(TimeSpan.FromMilliseconds(500));
+                await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
+            }
+
+            context.Sink.Properties.Count.ShouldBeGreaterThanOrEqualTo(5);
+            context.Sink.Properties.ShouldAllBe(p => p.Quality == Quality.Good);
+            var baseline = context.Sink.Properties.Count;
+
+            var port = server.Port;
+            await server.DisposeAsync();
+
+            // Outage: repeated reconnect attempts fail while the server is down; nothing
+            // stale or incorrect is reported in the meantime.
+            for (var i = 0; i < 10; i++)
+            {
+                time.Advance(TimeSpan.FromSeconds(2));
+                await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
+            }
+
+            context.Sink.Properties.Count.ShouldBe(baseline);
+
+            var newServer = new ModbusTestServer(port: port);
+            for (ushort i = 0; i < 5; i++) newServer.HoldingRegisters[i] = (ushort)(900 + i);
+
+            for (var i = 0; i < 50 && context.Sink.Properties.Count == baseline; i++)
+            {
+                time.Advance(TimeSpan.FromSeconds(2));
+                await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
+            }
+
+            context.Sink.Properties.Count.ShouldBeGreaterThan(baseline);
+            var recovered = context.Sink.Properties.Skip(baseline).ToList();
+            recovered.Count.ShouldBeGreaterThanOrEqualTo(5);
+            recovered.ShouldAllBe(p => p.Quality == Quality.Good);
+            recovered.Any(p => p.Value.AsDecimal() == 900m).ShouldBeTrue();
+
+            await connector.StopAsync(CancellationToken.None);
+            await newServer.DisposeAsync();
+        }
+        finally
+        {
+            if (File.Exists(templatePath)) File.Delete(templatePath);
+        }
+    }
+
+    [Fact]
+    public async Task MODB_I_006_Load_FiftyUnitsByHundredRegisters_NoBacklog()
+    {
+        const int unitCount = 50;
+        const int registersPerUnit = 100;
+        const int rounds = 3;
+        var pollInterval = TimeSpan.FromSeconds(1);
+
+        await using var server = new ModbusTestServer();
+        for (byte unit = 1; unit <= unitCount; unit++)
+        {
+            var baseAddr = (unit - 1) * registersPerUnit;
+            for (var i = 0; i < registersPerUnit; i++)
+            {
+                server.HoldingRegisters[baseAddr + i] = (ushort)((unit * 1000) + i);
+            }
+        }
+
+        var client = new ModbusTcpClient("127.0.0.1", server.Port, maxInFlight: 4);
+        await client.ConnectAsync(CancellationToken.None);
+
+        for (var round = 0; round < rounds; round++)
+        {
+            var stopwatch = Stopwatch.StartNew();
+
+            var tasks = new Task<ModbusPdu>[unitCount];
+            for (byte unit = 1; unit <= unitCount; unit++)
+            {
+                var baseAddr = (ushort)((unit - 1) * registersPerUnit);
+                var pdu = ModbusPdu.BuildReadRequest(FunctionCodes.ReadHoldingRegisters, baseAddr, registersPerUnit);
+                tasks[unit - 1] = client.SendAsync(unit, pdu, CancellationToken.None);
+            }
+
+            var responses = await Task.WhenAll(tasks);
+            stopwatch.Stop();
+
+            (stopwatch.Elapsed < pollInterval).ShouldBeTrue(
+                $"round {round} of {unitCount} units took {stopwatch.Elapsed}, over the {pollInterval} polling budget — backlog would build up");
+
+            for (byte unit = 1; unit <= unitCount; unit++)
+            {
+                var data = responses[unit - 1].Data.Span.Slice(1);
+                var first = BinaryPrimitives.ReadUInt16BigEndian(data.Slice(0, 2));
+                first.ShouldBe((ushort)(unit * 1000));
+            }
+        }
+
+        server.RequestCount.ShouldBe(unitCount * rounds);
+
+        await client.DisposeAsync();
+    }
+
+    private static string WriteGeneratedTemplate(string idPrefix, int pointCount)
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"modbus-{idPrefix}-{Guid.NewGuid():N}.json");
+        var json = $$"""
+        {
+          "id": "tpl-{{idPrefix}}",
+          "name": { "en": "Generated Template" },
+          "devices": [
+            {
+              "key": "pt{index}",
+              "type": "generic.analog-input",
+              "repeat": { "count": {{pointCount}} },
+              "points": [
+                { "property": "value", "table": "holding", "address": "{index-1}", "dataType": "uint16" }
+              ]
+            }
+          ]
+        }
+        """;
+        File.WriteAllText(path, json);
+        return path;
     }
 }
