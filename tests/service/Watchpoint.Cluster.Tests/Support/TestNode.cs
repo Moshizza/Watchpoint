@@ -1,9 +1,10 @@
-using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Cluster.Internal.Failover;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Internal.Ownership;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Testing.Logging;
 using Watchpoint.Testing.Time;
 
 namespace Watchpoint.Cluster.Tests.Support;
@@ -33,6 +34,8 @@ internal sealed class TestNode
     private readonly TestCluster _cluster;
     private readonly Dictionary<string, ulong> _seenMembers = new(StringComparer.Ordinal);
     private readonly Dictionary<string, ulong> _seenLeases = new(StringComparer.Ordinal);
+    private readonly SwitchableKv _members;
+    private readonly SwitchableKv _leases;
 
     public TestNode(TestCluster cluster, TestClock clock, ClusterSettings? settings = null, IReadOnlySet<NodeRole>? roles = null,
         Func<string?>? joinBlocked = null, Guid? siteId = null)
@@ -41,21 +44,39 @@ internal sealed class TestNode
         Clock = clock;
         Settings = settings ?? new ClusterSettings();
         Id = NodeId.New();
-        var log = NullLogger.Instance;
+        var log = Logs.CreateLogger("cluster");
         Quorum = new QuorumMonitor(Settings, clock, log);
-        Leases = new JetStreamLeaseManager(cluster.Leases, Id, Settings, clock, log);
+        _members = new SwitchableKv(cluster.Members);
+        _leases = new SwitchableKv(cluster.Leases);
+        Leases = new JetStreamLeaseManager(_leases, Id, Settings, clock, log);
         Leases.WriteSucceeded += Quorum.ReportSuccess;
         Leases.WriteFailed += Quorum.ReportFailure;
         Renewer = new LeaseRenewer(Leases, Settings, clock, log);
         Identity = new ClusterNodeIdentity(
             Id, "node-" + Id.Value.ToString("N")[..6], roles ?? Enum.GetValues<NodeRole>().ToHashSet(), "1.2.3",
             [new Uri("https://node.example:8443")], "linux", siteId ?? cluster.SiteId);
-        Membership = new MembershipService(cluster.Members, Identity, Settings, Quorum, clock, log, joinBlocked);
-        Ownership = new OwnershipService(Renewer, Leases, Membership, Quorum, Settings, clock, log);
+        Membership = new MembershipService(_members, Identity, Settings, Quorum, clock, log, joinBlocked);
+        Failover = new FailoverMonitor(Leases, Membership, Settings, clock, log);
+        Ownership = new OwnershipService(Renewer, Leases, Membership, Quorum, Settings, clock, log, failover: Failover);
         Gate = new ClusterLeaseGate(Renewer, Leases, Membership, Ownership, Settings, clock);
     }
 
     public NodeId Id { get; }
+
+    public LogCollector Logs { get; } = new();
+
+    /// <summary>Sets whether this node alone is cut from the JetStream majority (its writes fail, it sees no changes).</summary>
+    public bool Isolated
+    {
+        get => _leases.Unavailable;
+        set
+        {
+            _members.Unavailable = value;
+            _leases.Unavailable = value;
+        }
+    }
+
+    public FailoverMonitor Failover { get; }
 
     public TestClock Clock { get; }
 
@@ -78,6 +99,11 @@ internal sealed class TestNode
     /// <summary>Applies the watched changes of both buckets made since the last sync.</summary>
     public void Sync()
     {
+        if (Isolated)
+        {
+            return;
+        }
+
         foreach (var entry in _cluster.Members.Entries.Values.OrderBy(e => e.Revision))
         {
             if (!_seenMembers.TryGetValue(entry.Key, out var seen) || seen < entry.Revision)

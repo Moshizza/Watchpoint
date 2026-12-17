@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Cluster.Internal.Failover;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Kernel.Cluster;
@@ -12,9 +13,11 @@ namespace Watchpoint.Cluster.Internal.Ownership;
 /// What this node owns (spec CLU §6): pipeline partitions on nodes with the <see cref="NodeRole.Pipeline"/> role,
 /// declared connections on nodes with the <see cref="NodeRole.Integration"/> role, and singletons acquired through the
 /// <see cref="ClusterLeaseGate"/>. A free partition or connection lease is acquired at once by its preferred node
-/// (<see cref="Rendezvous"/>), by any other eligible node after <see cref="ClusterSettings.TakeoverGrace"/>; nothing is
+/// (<see cref="IPlacementProposal"/>), by any other eligible node after <see cref="ClusterSettings.TakeoverGrace"/>; nothing is
 /// acquired before <see cref="ClusterSettings.SettleDelay"/> after start (the members are known by then), without quorum
-/// or while the node is not <see cref="NodeState.Active"/>. Moving held leases (rebalance, drain) is T9.03.
+/// or while the node is not <see cref="NodeState.Active"/>. A lease of another node that expired beyond the clock skew
+/// allowance is free (failover, spec CLU §7): an unreachable owner is not a candidate, so the proposal goes to a live node.
+/// Moving held leases (rebalance, drain) is T9.03.
 /// </summary>
 internal sealed class OwnershipService : IOwnership, IWorkOwnership
 {
@@ -24,6 +27,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     private readonly ClusterSettings _settings;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly IPlacementProposal _placement;
+    private readonly FailoverMonitor? _failover;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, DateTimeOffset> _freeSince = new(StringComparer.Ordinal);
     private readonly DateTimeOffset _startedAt;
@@ -37,8 +42,12 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         QuorumMonitor quorum,
         ClusterSettings settings,
         TimeProvider time,
-        ILogger logger)
+        ILogger logger,
+        IPlacementProposal? placement = null,
+        FailoverMonitor? failover = null)
     {
+        _placement = placement ?? RendezvousPlacement.Instance;
+        _failover = failover;
         _renewer = renewer;
         _leases = leases;
         _membership = membership;
@@ -118,6 +127,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
             return;
         }
 
+        _failover?.Observe();
         var members = _membership.Members;
         var pipeline = Eligible(members, NodeRole.Pipeline);
         for (var p = 0; p < Partitioning.PartitionCount; p++)
@@ -145,6 +155,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
                 Raise(handle.Key, gained: false, token: null);
             }
         }
+
+        _failover?.Observe();
     }
 
     /// <summary>Reconciles every <see cref="ClusterSettings.RenewInterval"/> until cancelled.</summary>
@@ -178,12 +190,12 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     /// The nodes that may own work of a role: active, or joining (a joining node is active after its next heartbeat; counting
     /// it keeps the others from taking the leases it is preferred for while it starts).
     /// </summary>
-    private static List<NodeId> Eligible(IReadOnlyList<NodeInfo> members, NodeRole role) =>
-        [.. members.Where(m => m.State is NodeState.Active or NodeState.Joining && m.Roles.Contains(role)).Select(m => m.Id)];
+    private static List<NodeInfo> Eligible(IReadOnlyList<NodeInfo> members, NodeRole role) =>
+        [.. members.Where(m => m.State is NodeState.Active or NodeState.Joining && m.Roles.Contains(role))];
 
-    private async Task ConsiderAsync(LeaseKey key, List<NodeId> candidates, CancellationToken ct)
+    private async Task ConsiderAsync(LeaseKey key, List<NodeInfo> candidates, CancellationToken ct)
     {
-        if (_renewer.Find(key) is not null || !candidates.Contains(_membership.Self))
+        if (_renewer.Find(key) is not null || !candidates.Exists(c => c.Id == _membership.Self))
         {
             return;
         }
@@ -200,7 +212,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
             return;
         }
 
-        if (Rendezvous.Preferred(key.Value, candidates) != _membership.Self)
+        if (_placement.Propose(key, candidates) != _membership.Self)
         {
             lock (_gate)
             {
