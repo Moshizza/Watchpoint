@@ -220,7 +220,7 @@ public sealed class ApiTests
         v = await SetLocationAsync(owner, id, v, 1, "create", null, "Hall");
         var noComment = await SendAsync(owner, HttpMethod.Post, $"/api/v1/drafts/{id}/publish", v, new { comment = " " });
         noComment.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
-        (await ReadAsync(noComment)).GetProperty("fieldErrors")[0].GetProperty("path").GetString().ShouldBe("/comment");
+        (await ReadAsync(noComment)).GetProperty("errors")[0].GetProperty("path").GetString().ShouldBe("/comment");
 
         var requested = await SendAsync(owner, HttpMethod.Post, $"/api/v1/drafts/{id}/publish", v, new { comment = "needs a second pair of eyes" });
         requested.StatusCode.ShouldBe(HttpStatusCode.Accepted);
