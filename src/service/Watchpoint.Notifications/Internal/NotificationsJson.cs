@@ -13,6 +13,7 @@ namespace Watchpoint.Notifications.Internal;
 [JsonSerializable(typeof(SubscriptionDocument))]
 [JsonSerializable(typeof(UserNotificationSettings))]
 [JsonSerializable(typeof(ChannelDocument))]
+[JsonSerializable(typeof(Watchpoint.Notifications.Internal.Configuration.TemplateDocument))]
 [JsonSerializable(typeof(NotificationContext))]
 [JsonSerializable(typeof(List<ChannelKind>))]
 [JsonSerializable(typeof(List<Guid>))]

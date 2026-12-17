@@ -49,6 +49,7 @@ public abstract record RecipientRef
 
 /// <summary>Identifier of an external contact.</summary>
 /// <param name="Value">The UUID.</param>
+[System.Text.Json.Serialization.JsonConverter(typeof(Internal.GuidIdConverter<ContactId>))]
 public readonly record struct ContactId(Guid Value)
 {
     /// <summary>Creates a new identifier (UUID v7).</summary>
@@ -61,6 +62,7 @@ public readonly record struct ContactId(Guid Value)
 
 /// <summary>Identifier of an on-call roster.</summary>
 /// <param name="Value">The UUID.</param>
+[System.Text.Json.Serialization.JsonConverter(typeof(Internal.GuidIdConverter<RosterId>))]
 public readonly record struct RosterId(Guid Value)
 {
     /// <summary>Creates a new identifier (UUID v7).</summary>
@@ -73,6 +75,7 @@ public readonly record struct RosterId(Guid Value)
 
 /// <summary>Identifier of a subscription.</summary>
 /// <param name="Value">The UUID.</param>
+[System.Text.Json.Serialization.JsonConverter(typeof(Internal.GuidIdConverter<SubscriptionId>))]
 public readonly record struct SubscriptionId(Guid Value)
 {
     /// <summary>Creates a new identifier (UUID v7).</summary>
