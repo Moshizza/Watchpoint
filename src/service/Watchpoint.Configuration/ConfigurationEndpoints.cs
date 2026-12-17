@@ -151,7 +151,7 @@ public static class ConfigurationEndpoints
                 var job = s.StartValidation(draft.Id, actor, ct);
                 using var timer = new PeriodicTimer(TimeSpan.FromMilliseconds(250));
                 var completion = job.Completion;
-                while (!completion.IsCompleted && await timer.WaitForNextTickAsync(ct).ConfigureAwait(false))
+                while (await Task.WhenAny(completion, timer.WaitForNextTickAsync(ct).AsTask()).ConfigureAwait(false) != completion)
                 {
                     progress.Report(job.Total == 0 ? 0 : job.Done * 100 / job.Total);
                 }

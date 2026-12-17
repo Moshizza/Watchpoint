@@ -24,19 +24,19 @@ internal sealed class PublishHarness : IDisposable
 {
     private readonly ILoggerFactory _loggers;
 
-    public PublishHarness(ConfigurationSettings? settings = null)
+    public PublishHarness(ConfigurationSettings? settings = null, params IConfigurableObjectType[] extra)
     {
-        Config = new ConfigHarness(settings);
+        Config = new ConfigHarness(settings, true, extra);
         _loggers = LoggerFactory.Create(b => b.SetMinimumLevel(LogLevel.Trace).AddProvider(Logs));
         foreach (var module in Config.Types.All.Select(t => t.Module).Distinct())
         {
             Appliers[module] = new FakeApplier(module, Config.Source, Calls);
         }
 
-        Orchestrator = new PublishOrchestrator(Config.Repository, Config.Drafts, Config.Types, Appliers.Values, Store, Time,
+        Orchestrator = new PublishOrchestrator(Config.Stored, Config.Drafts, Config.Types, Appliers.Values, Store, Time,
             _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit)
         { Node = Node };
-        Publisher = new DraftPublisher(Config.Drafts, Config.Repository, Orchestrator, Config.Types, Config.Authorizer, Config.Approval, Store, Time,
+        Publisher = new DraftPublisher(Config.Drafts, Config.Stored, Orchestrator, Config.Types, Config.Authorizer, Config.Approval, Store, Time,
             _loggers.CreateLogger<DraftPublisher>(), Scheduler);
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
     }

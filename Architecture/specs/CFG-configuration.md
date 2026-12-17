@@ -45,6 +45,8 @@ Watchpoint.Configuration/
 │   ├── Locks/SoftLockService.cs (+ in-memory store); Storage/PostgresSoftLockStore.cs (wp_config.locks)
 │   ├── ImportExport/ImportExportService.cs, BundleExporter.cs, BundleImporter.cs, TabularImporter.cs, TableFiles.cs (CSV/XLSX), JsonPointers.cs
 │   └── QuickEdit.cs
+│   ├── Api/ConfigApiDtos.cs, DraftsTopic.cs (+ DraftChangeFeed, NotifyingDraftRepository)   REST DTOs and the `drafts` live topic (T3.02d)
+├── ConfigurationEndpoints.cs        REST API (T3.02d)
 ├── ConfigurationModule.cs
 └── ConfigurationLog.cs              event ids 1300–1399
 ```
@@ -239,6 +241,34 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
 | `DELETE /api/v1/drafts/{id}` | Discard |
 
 All draft endpoints are `ConfigurationEndpoint()` (desktop only) with the object types' permissions.
+
+**REST API as built (T3.02d, `ConfigurationEndpoints`).** Every endpoint is `RequireAuthentication()` + `ConfigurationEndpoint()`;
+the services check the permission of each object type (and scope), so a refusal is `403 common.forbidden` (arg `permission`).
+Changes to a draft name the draft version the editor read in `If-Match` (`Versioned()`; required on `PUT`/`DELETE`, and on the
+`POST`s that change the draft: `428 common.version.required` without it); answers that return a draft carry its version as
+`ETag`. Drafts expose entry summaries (no documents); documents are read per entry or per object.
+
+| Method and path | Description |
+|---|---|
+| `GET /api/v1/drafts?mine=` · `POST /api/v1/drafts {name}` | Summaries (newest first) · create (`201`, name as text or localized name) |
+| `GET` · `DELETE /api/v1/drafts/{id}` | Draft (entries summary, problems, `errors`/`warnings` counts) · discard (owner, `204`) |
+| `PUT /api/v1/drafts/{id}/entries` · `GET`/`DELETE …/entries/{entryId}` | Set entry → `{ draft, entry, problems }` · entry with document · revert |
+| `POST …/entries/{entryId}/rebase {resolved?}` | §8 → `{ merged, conflicts, liveVersion, draft }` |
+| `GET …/objects/{type}/{objectId}` | `{ source: draft|live|deleted|missing, document, liveVersion }` |
+| `GET …/diff` | `{ items: [{ entryId, ref, operation, baseVersion, liveVersion, changedMeanwhile, changes }] }` against live (§7.4) |
+| `POST …/validate` | Draft; above `ValidationChunkSize` entries `202` with an API job (progress; result = draft summary) |
+| `POST …/collaborators {user}` | Owner adds a collaborator |
+| `POST …/publish {comment, publishAt?}` · `…/approve` · `…/reject {reason}` | `200 {status: published, version}` or `202 {status: awaitingApproval|scheduled}` · same · `204` |
+| `GET /api/v1/config/versions` (paged; `type`, `objectId`, `from`, `to`) · `GET …/{version}` | Versions (caller views at least one type) · entries and diff of the types the caller may view |
+| `POST …/{version}/rollback {restore?}` · `GET …/{version}/objects/{type}/{id}` | Rollback / restore draft (`201`) · document right after the version |
+| `GET`/`POST /api/v1/config/locks/{type}/{id}` · `POST …/locks/{lockId}/renew` · `DELETE …/locks/{lockId}` · `POST …/locks/{type}/{id}/break {reason}` | §9 (renew/release only by the holder; `204` when no lock) |
+| `POST /api/v1/config/export` · `POST /api/v1/config/import {bundle, mode, dryRun, mapping, draftName}` | Bundle file · import report (§10.1) |
+| `GET`/`POST /api/v1/config/tables/{type}?format=csv|xlsx` (`culture`, `dryRun`) | Table file · table import of the request body (§10.2) |
+
+The `drafts` topic (`DraftsTopic`, fed by a decorator of `IDraftRepository`) accepts `{}` (the caller's drafts and those awaiting
+its approval) or `{ "ids": [...] }` (at most 500); items are `{ id, name, owner, status, entryCount, errors, warnings, updatedAt,
+version }`; a draft that leaves the caller's view (discarded, collaborator removed) gets one last delta; other client kinds than
+desktop are refused (`api.client_kind.not_allowed`). Per-node sequence, no resume.
 
 Live topic `drafts` (registered through API `ILiveTopic`): filter `{ "ids": [...] }` (drafts the
 user owns or collaborates on, or awaiting the user's approval); snapshot = draft summary
@@ -568,6 +598,15 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-064 | U | XLSX round-trip |
 | CFG-U-065 | U | Import creates a draft, nothing live until publish |
 | CFG-U-066…070 | U | Large import (10,000 devices) performance: draft creation < 30 s, validation job < 60 s (066 bundle import draft, 067 its validation job, 068 CSV import, 069 XLSX import, 070 bundle + XLSX export, each < 30 s except 067) |
+| CFG-U-071 | U | Draft API round trip over HTTP: create, set entry with `If-Match` (428 without, 412 stale), get with `ETag`, entry, object overlay, diff with `changedMeanwhile`, revert, list, discard |
+| CFG-U-072 | U | Every configuration endpoint is authenticated, desktop only (`api.client_kind.not_allowed` for web and mobile) and marked `x-wp-config` in the committed OpenAPI document |
+| CFG-U-073 | U | Permission per object type over HTTP (`403 common.forbidden` with the permission); version detail limited to viewable types |
+| CFG-U-074 | U | Publish, approval (self-approval refused), rejection with reason, re-request and approval over HTTP |
+| CFG-U-075 | U | Versions list, detail, object at version, rollback and restore drafts over HTTP |
+| CFG-U-076 | U | Soft locks over HTTP: acquire, held by, refused draft edit, holder-only renew/release, break with permission and reason |
+| CFG-U-077 | U | Bundle export, dry run and import into a draft, invalid bundle, CSV export and table dry run over HTTP |
+| CFG-U-078 | U | Validation of a large draft as an API job with its result; small drafts validate inline |
+| CFG-U-079 | U | `drafts` topic: snapshot, deltas on entries/validation/collaborators/approval, approvers only with publish rights, last delta on discard, ids filter, refused filters and client kinds |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -576,6 +615,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-I-006 | I | Scheduled publish end-to-end |
 | CFG-I-007 | I | Quick edit via `PATCH /devices/{id}` creates version |
 | CFG-I-008 | I | Approval end-to-end |
+| CFG-I-009 | I | Draft edited, published and rolled back over HTTP on a composed node (REST API, T3.02d) |
 
 ## 14. Tasks
 
@@ -587,3 +627,4 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.02b2 | §4 (SCH, IDN, HIS appliers) | — |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
+| T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |
