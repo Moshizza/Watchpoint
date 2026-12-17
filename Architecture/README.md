@@ -91,6 +91,7 @@ a documented reason), **may** (optional).
 │   ├── integrations/               connector tests
 │   ├── tools/                      tests of tools/
 │   ├── e2e/                        end-to-end scenarios (Playwright + test harness; M1, T1.25)
+│   ├── ui/contract/                TypeScript contract tests against a harness node (integration matrix §2.12; T1.25b)
 │   └── perf/                       k6 scripts, load scenarios and perf orchestrator (M9, T9.08)
 ├── tools/                          wptypes (type validator), wpsim (simulator CLI), next-task.py, semgrep rules, spikes;
 │                                   wppack (package builder) and code generators later
@@ -284,7 +285,7 @@ Each spec states its range in §3; a module never logs outside it.
 |---|---|---|---|---|
 | Unit | `U` | One class or function, no I/O (fakes for dependencies) | `tests/service/Watchpoint.<Module>.Tests`, `*.test.ts` | Every push |
 | Integration | `I` | A module with its real infrastructure (PostgreSQL, NATS via Testcontainers) | `tests/service/Watchpoint.IntegrationTests/<Module>` | Every push |
-| Contract | `C` | The agreement between two modules or processes (interface behaviour, API schema, gRPC messages), run against the real provider | `tests/service/Watchpoint.ContractTests` | Every push |
+| Contract | `C` | The agreement between two modules or processes (interface behaviour, API schema, gRPC messages), run against the real provider | `tests/service/Watchpoint.ContractTests`; TypeScript clients in `tests/ui/contract` | Every push |
 | End-to-end | `E` | Full node + client scenarios | `tests/e2e` | Nightly and before merge of milestone branches |
 | Performance | `P` | Throughput, latency, capacity ([P-001…P-012](tests/performance-tests.md)) | `tests/perf` | Weekly and before releases on reference hardware |
 | Security | `S` | Hardening and security checks ([S-001…S-030](tests/security-tests.md)) | `tests/security` + CI scanners | Every push (scanners), before releases (full) |

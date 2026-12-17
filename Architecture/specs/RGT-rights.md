@@ -257,6 +257,10 @@ public interface IDirectoryRightsMapping
 }
 ```
 
+IDN calls it through its hook `IDirectoryMappingTarget` (IDN §8 step 4), implemented by RGT's `DirectoryMappingTarget`:
+the template of the first matching mapping through `ApplyTemplateAsync`, then the mapped user groups (members added and
+removed as a system change, no actor check; a group deleted since is skipped and reported as `rights.group.not_found`).
+
 Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_source`,
 `rights.self_change_forbidden` (the actor), `rights.copy.target_administrator`,
 `rights.copy.target_disabled`. Warnings (`Problem` codes, severity Warning):

@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
-  <!-- Unit tests of configuration (spec CFG §13): drafts, change sets, validation, module adapters, on fakes. -->
+  <!-- Unit tests of configuration (spec CFG §13): drafts, change sets, validation, module adapters and the REST API (TestServer), on fakes. -->
   <PropertyGroup>
     <OutputType>Exe</OutputType>
     <RootNamespace>Watchpoint.Configuration.Tests</RootNamespace>
@@ -9,6 +9,7 @@
   <ItemGroup>
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Shouldly" />
+    <PackageReference Include="Microsoft.AspNetCore.TestHost" />
     <PackageReference Include="Microsoft.Extensions.Logging" />
   </ItemGroup>
 

@@ -48,6 +48,7 @@ internal static class AuthEndpoints
         var users = endpoints.MapGroup("/api/v1/users").WithTags("Users").RequirePermission(UsersView);
         users.MapGet("/", ListUsers).WithPaging().WithName("Users_ListUsers").WithSummary("Users");
         users.MapGet("/{id:guid}", GetUser).WithName("Users_GetUser").WithSummary("One user");
+        ExternalSignInEndpoints.Map(endpoints);
     }
 
     internal sealed record SignInBody(string? Login, string? Password, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null);
@@ -211,7 +212,7 @@ internal static class AuthEndpoints
     private static IResult GetUser(Guid id, [FromServices] IUserDirectory users) =>
         HttpResults.From(users.Get(UserId.From(id)), u => HttpResults.Versioned(UserDto.Of(u), u.Version));
 
-    private static IResult Outcome(SignInOutcome outcome) => outcome switch
+    internal static IResult Outcome(SignInOutcome outcome) => outcome switch
     {
         SignInOutcome.Signed signed => ApiResults.Ok(TokensDto.Of(signed.Tokens, UserDto.Of(signed.User))),
         SignInOutcome.MfaRequired mfa => ApiResults.Ok(new { next = "mfa", mfaToken = mfa.MfaToken, methods = mfa.Methods }),
@@ -228,7 +229,7 @@ internal static class AuthEndpoints
         }
     }
 
-    private static ClientContext? Client(HttpContext http, string? kind, string? instanceId, string? workstationId, string? side, List<FieldError> fields)
+    internal static ClientContext? Client(HttpContext http, string? kind, string? instanceId, string? workstationId, string? side, List<FieldError> fields)
     {
         if (!Enum.TryParse<ClientKind>(kind, ignoreCase: true, out var clientKind) || !Enum.IsDefined(clientKind) || int.TryParse(kind, out _))
         {

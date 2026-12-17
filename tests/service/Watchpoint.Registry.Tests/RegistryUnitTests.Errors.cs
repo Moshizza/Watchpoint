@@ -145,7 +145,7 @@ public sealed partial class RegistryUnitTests
     public async Task REG_U_060_Device_parent_type_not_allowed()
     {
         var root = Root;
-        using var writer = new RegistryWriter(_factory, new RestrictiveChildTypeCatalog(), _outbox, _clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed);
+        using var writer = new RegistryWriter(_factory, new RestrictiveChildTypeCatalog(), _values, _outbox, _clock, Microsoft.Extensions.Logging.Abstractions.NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed);
 
         var srvId = ServerId.New();
         var srv = new Server(srvId, new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), ConnectionId.New(), null, "srv", null, "V", root.Id, [], new Dictionary<string, WpValue>(), true, false, 0);

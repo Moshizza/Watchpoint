@@ -7,7 +7,8 @@ namespace Watchpoint.Host.Modules;
 
 /// <summary>
 /// Configuration module (spec CFG §3, HST §5.2): drafts and validation, publish with versions and rollback on PostgreSQL
-/// (<c>wp_config</c>), and the object types of the modules that can publish (REG; the others follow with T3.02b).
+/// (<c>wp_config</c>), the object types of the modules that can publish, and the configuration REST API with the <c>drafts</c>
+/// live topic (T3.02d).
 /// </summary>
 public sealed class ConfigurationModule : IWatchpointModule
 {
@@ -38,9 +39,13 @@ public sealed class ConfigurationModule : IWatchpointModule
         }
 
         services.AddConfigurationPublishing();
+        services.AddConfigurationApi();
         services.AddStartupTask<ConfigurationTypesStartupTask>();
         services.AddStartupTask<ConfigurationSchedulesStartupTask>();
     }
+
+    /// <inheritdoc />
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapConfigurationEndpoints();
 }
 
 /// <summary>Registers the publishable object types once the registry is loaded (phase <c>Configuration</c>).</summary>

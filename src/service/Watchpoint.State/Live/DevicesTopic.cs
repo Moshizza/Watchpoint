@@ -210,7 +210,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             }
             else
             {
-                outcome = new SubscribeOutcome(false, SendSnapshot(Snapshot()));
+                outcome = new SubscribeOutcome(false, SendSnapshot(Snapshot));
             }
 
             _pump = Task.Run(() => PumpAsync(_listener, _stop.Token), CancellationToken.None);
@@ -241,7 +241,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             var added = after.Where(id => !before.Contains(id)).ToList();
             if (added.Count > 0)
             {
-                SendSnapshot(topic._states.GetMany(added).Select(Item).Cast<object>().ToList());
+                SendSnapshot(() => [.. topic._states.GetMany(added).Select(Item)]);
             }
 
             return Result.Success();
@@ -263,7 +263,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             }
 
             sink.Resync(reason);
-            SendSnapshot(Snapshot());
+            SendSnapshot(Snapshot);
         }
 
         public async ValueTask DisposeAsync()
@@ -296,10 +296,14 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             return [.. topic._states.GetMany(ids).Select(Item)];
         }
 
-        private long SendSnapshot(IReadOnlyList<object> items)
+        /// <summary>
+        /// Sends the states read by <paramref name="read"/>, stamped with the change-feed sequence taken before they are
+        /// read (STA §6.5): a change after the stamp arrives as a delta with a greater sequence.
+        /// </summary>
+        private long SendSnapshot(Func<List<object>> read)
         {
-            var sequence = topic._states.CurrentSequence;
-            sink.SendSnapshot(sequence, items);
+            var sequence = topic._feed.LastSequence;
+            sink.SendSnapshot(sequence, read());
             return sequence;
         }
 
@@ -311,7 +315,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
                 : null;
             return new DeviceStateItem(
                 dto.Id, name, Camel(dto.Kind.ToString()), dto.Type.Id, dto.Type.Version, Camel(dto.Overall.ToString()), Camel(dto.Underlying.ToString()), dto.Cause,
-                dto.ServerUnavailable, Health(dto.Health), dto.Properties.ToDictionary(p => p.Key, p => Property(p.Value), StringComparer.Ordinal), dto.Sequence, dto.UpdatedAt);
+                dto.ServerUnavailable, Health(dto.Health), dto.Properties.ToDictionary(p => p.Key, p => Property(p.Value), StringComparer.Ordinal), dto.Sequence, Ms(dto.UpdatedAt));
         }
 
         private async Task PumpAsync(IStateChangeListener listener, CancellationToken ct)
@@ -371,10 +375,15 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
         }
 
         private static LiveHealthItem Health(HealthStateDto h) =>
-            new(Camel(h.Connectivity.ToString()), h.Faults, h.Reason, h.LastContact, h.Since);
+            new(Camel(h.Connectivity.ToString()), h.Faults, h.Reason, Ms(h.LastContact), Ms(h.Since));
 
         private static LivePropertyItem Property(PropertyStateDto p) =>
-            new(p.Value is { } v && !v.IsNull ? JsonSerializer.Serialize(v, DeviceStateJson.Options) : null, Camel(p.Quality.ToString()), p.SourceTime, p.ReceivedTime, p.LastSeen, p.Sequence);
+            new(p.Value is { } v && !v.IsNull ? JsonSerializer.Serialize(v, DeviceStateJson.Options) : null, Camel(p.Quality.ToString()), Ms(p.SourceTime), Ms(p.ReceivedTime), Ms(p.LastSeen), p.Sequence);
+
+        // Timestamps on the wire have millisecond precision (README §5.3 "Time"), as in the REST state of the same device.
+        private static DateTimeOffset Ms(DateTimeOffset t) => new(t.Ticks - (t.Ticks % TimeSpan.TicksPerMillisecond), t.Offset);
+
+        private static DateTimeOffset? Ms(DateTimeOffset? t) => t is { } value ? Ms(value) : null;
 
         private static string Camel(string name) => JsonNamingPolicy.CamelCase.ConvertName(name);
     }
