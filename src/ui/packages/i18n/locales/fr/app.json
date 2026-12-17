@@ -1016,5 +1016,48 @@
       "remote": "Distant"
     },
     "bufferDropped": "{count, plural, one {# observation en mémoire tampon perdue} other {# observations en mémoire tampon perdues}} pendant que l'hôte était hors ligne"
+  },
+  "config": {
+    "side": {
+      "switch": "Côté",
+      "operation": "Exploitation",
+      "configuration": "Configuration",
+      "shortcut": "Ctrl+Maj+C"
+    },
+    "navigator": "Sections de configuration",
+    "sections": {
+      "integrations": "Intégrations",
+      "devices": "Équipements",
+      "locations": "Emplacements",
+      "tags": "Étiquettes",
+      "alarmRules": "Règles d'alarme",
+      "procedures": "Procédures",
+      "calendars": "Calendriers",
+      "users": "Utilisateurs",
+      "groups": "Groupes d'utilisateurs",
+      "rightsCopy": "Copie de droits",
+      "sessions": "Sessions",
+      "audit": "Audit",
+      "drafts": "Brouillons",
+      "versions": "Versions"
+    },
+    "groups": {
+      "integrations": "Intégrations",
+      "devices": "Équipements",
+      "locationsTags": "Emplacements et étiquettes",
+      "alarms": "Alarmes",
+      "calendars": "Calendriers",
+      "usersRights": "Utilisateurs et droits",
+      "sessions": "Sessions",
+      "audit": "Audit",
+      "history": "Brouillons et historique"
+    },
+    "home": {
+      "title": "Configuration",
+      "choose": "Choisissez une section dans le navigateur.",
+      "none": "Vous n'avez aucune permission de configuration."
+    },
+    "notYet": "Cet éditeur n'est pas encore disponible.",
+    "forbidden": "Vous n'êtes pas autorisé à ouvrir cette page."
   }
 }

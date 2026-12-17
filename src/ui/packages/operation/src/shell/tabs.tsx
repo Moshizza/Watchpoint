@@ -19,7 +19,11 @@ export interface TabsApi {
   currentPath: string;
   canGoBack: boolean;
   canGoForward: boolean;
-  /** Opens `path` in the active tab; `replace` rewrites the current history entry. */
+  /** The side shown: `operation`, or an extension's side (UIF §4). */
+  side: string;
+  /** Shows a side with the tabs it had (its home path the first time). */
+  switchSide(id: string): void;
+  /** Opens `path` in the active tab (of the side the path belongs to); `replace` rewrites the current history entry. */
   navigate(path: string, options?: { replace?: boolean }): void;
   openInNewTab(path: string): void;
   activate(id: string): void;
@@ -28,9 +32,24 @@ export interface TabsApi {
   forward(): void;
 }
 
-interface State {
+/** A side of the shell as the tabs see it: the paths under `root` belong to it. */
+export interface TabSide {
+  id: string;
+  root: string;
+  home: string;
+}
+
+/** The operation side: every path that belongs to no other side. */
+export const operationSide = 'operation';
+
+interface SideTabs {
   tabs: TabState[];
   activeId: string;
+}
+
+interface State {
+  sides: Record<string, SideTabs>;
+  side: string;
   counter: number;
 }
 
@@ -39,48 +58,102 @@ type Action =
   | { type: 'open'; path: string }
   | { type: 'activate'; id: string }
   | { type: 'close'; id: string }
-  | { type: 'move'; delta: number };
+  | { type: 'move'; delta: number }
+  | { type: 'side'; id: string; home: string };
 
 const makeTab = (counter: number, path: string): TabState => ({ id: `tab-${counter}`, entries: [path], index: 0 });
 
-function update(state: State, id: string, change: (tab: TabState) => TabState): State {
-  return { ...state, tabs: state.tabs.map((tab) => (tab.id === id ? change(tab) : tab)) };
+/** The side `path` belongs to. */
+export function sideOf(path: string, sides: readonly TabSide[]): string {
+  const found = sides.find(
+    (side) => path === side.root || path.startsWith(`${side.root}/`) || path.startsWith(`${side.root}?`),
+  );
+  return found?.id ?? operationSide;
 }
 
-function reduce(state: State, action: Action): State {
-  switch (action.type) {
-    case 'navigate':
-      return update(state, state.activeId, (tab) => {
-        if (tab.entries[tab.index] === action.path) {
-          return tab;
-        }
-        const kept = tab.entries.slice(0, action.replace ? tab.index : tab.index + 1);
-        const entries = [...kept, action.path].slice(-maxTabHistory);
-        return { ...tab, entries, index: entries.length - 1 };
-      });
-    case 'open': {
-      const counter = state.counter + 1;
-      const tab = makeTab(counter, action.path);
-      return { tabs: [...state.tabs, tab], activeId: tab.id, counter };
-    }
-    case 'activate':
-      return state.tabs.some((tab) => tab.id === action.id) ? { ...state, activeId: action.id } : state;
-    case 'close': {
-      if (state.tabs.length === 1) {
-        return state;
-      }
-      const at = state.tabs.findIndex((tab) => tab.id === action.id);
-      const tabs = state.tabs.filter((tab) => tab.id !== action.id);
-      const activeId =
-        action.id === state.activeId ? (tabs[Math.min(at, tabs.length - 1)]?.id ?? state.activeId) : state.activeId;
-      return { ...state, tabs, activeId };
-    }
-    case 'move':
-      return update(state, state.activeId, (tab) => {
-        const index = tab.index + action.delta;
-        return index < 0 || index >= tab.entries.length ? tab : { ...tab, index };
-      });
+function current(state: State): SideTabs {
+  const side = state.sides[state.side];
+  if (side === undefined) {
+    throw new Error(`Unknown side ${state.side}`);
   }
+  return side;
+}
+
+function withSide(state: State, change: (side: SideTabs) => SideTabs): State {
+  return { ...state, sides: { ...state.sides, [state.side]: change(current(state)) } };
+}
+
+function update(state: State, id: string, change: (tab: TabState) => TabState): State {
+  return withSide(state, (side) => ({ ...side, tabs: side.tabs.map((tab) => (tab.id === id ? change(tab) : tab)) }));
+}
+
+/** Shows side `id`, opening its first tab on `home` when it has none. */
+function show(state: State, id: string, home: string): State {
+  if (state.sides[id] !== undefined) {
+    return state.side === id ? state : { ...state, side: id };
+  }
+  const counter = state.counter + 1;
+  const tab = makeTab(counter, home);
+  return { sides: { ...state.sides, [id]: { tabs: [tab], activeId: tab.id } }, side: id, counter };
+}
+
+function createReducer(sides: readonly TabSide[]) {
+  return function reduce(state: State, action: Action): State {
+    switch (action.type) {
+      case 'side':
+        return show(state, action.id, action.home);
+      case 'navigate': {
+        const target = sideOf(action.path, sides);
+        if (target !== state.side) {
+          // A path of another side opens there, in its active tab (or as its first tab).
+          const shown = show(state, target, action.path);
+          return shown.sides[target] === state.sides[target] ? reduce(shown, action) : shown;
+        }
+        const side = current(state);
+        return update(state, side.activeId, (tab) => {
+          if (tab.entries[tab.index] === action.path) {
+            return tab;
+          }
+          const kept = tab.entries.slice(0, action.replace ? tab.index : tab.index + 1);
+          const entries = [...kept, action.path].slice(-maxTabHistory);
+          return { ...tab, entries, index: entries.length - 1 };
+        });
+      }
+      case 'open': {
+        const target = sideOf(action.path, sides);
+        const counter = state.counter + 1;
+        const tab = makeTab(counter, action.path);
+        const existing = state.sides[target];
+        const next: SideTabs =
+          existing === undefined
+            ? { tabs: [tab], activeId: tab.id }
+            : { tabs: [...existing.tabs, tab], activeId: tab.id };
+        return { sides: { ...state.sides, [target]: next }, side: target, counter };
+      }
+      case 'activate':
+        return withSide(state, (side) =>
+          side.tabs.some((tab) => tab.id === action.id) ? { ...side, activeId: action.id } : side,
+        );
+      case 'close':
+        return withSide(state, (side) => {
+          if (side.tabs.length === 1) {
+            return side;
+          }
+          const at = side.tabs.findIndex((tab) => tab.id === action.id);
+          const tabs = side.tabs.filter((tab) => tab.id !== action.id);
+          const activeId =
+            action.id === side.activeId ? (tabs[Math.min(at, tabs.length - 1)]?.id ?? side.activeId) : side.activeId;
+          return { tabs, activeId };
+        });
+      case 'move': {
+        const side = current(state);
+        return update(state, side.activeId, (tab) => {
+          const index = tab.index + action.delta;
+          return index < 0 || index >= tab.entries.length ? tab : { ...tab, index };
+        });
+      }
+    }
+  };
 }
 
 const TabsContext = createContext<TabsApi | undefined>(undefined);
@@ -93,13 +166,28 @@ export function useTabs(): TabsApi {
   return api;
 }
 
-/** Tab state of the shell: each tab has its own history; the active tab's route renders in the main area. */
-export function TabsProvider(props: { initialPath: string; onPath?: (path: string) => void; children: ReactNode }) {
+const noSides: readonly TabSide[] = [];
+const noTabs: SideTabs = { tabs: [], activeId: '' };
+
+/**
+ * Tab state of the shell: each tab has its own history; the active tab's route renders in the main area. Each side
+ * (operation, configuration) has its own tabs, kept while the other side is shown.
+ */
+export function TabsProvider(props: {
+  initialPath: string;
+  onPath?: (path: string) => void;
+  sides?: readonly TabSide[];
+  children: ReactNode;
+}) {
+  const sides = props.sides ?? noSides;
+  const reduce = useMemo(() => createReducer(sides), [sides]);
   const [state, dispatch] = useReducer(reduce, undefined, (): State => {
     const tab = makeTab(1, props.initialPath);
-    return { tabs: [tab], activeId: tab.id, counter: 1 };
+    const side = sideOf(props.initialPath, sides);
+    return { sides: { [side]: { tabs: [tab], activeId: tab.id } }, side, counter: 1 };
   });
-  const active = state.tabs.find((tab) => tab.id === state.activeId) ?? state.tabs[0];
+  const tabsOfSide = state.sides[state.side] ?? noTabs;
+  const active = tabsOfSide.tabs.find((tab) => tab.id === tabsOfSide.activeId) ?? tabsOfSide.tabs[0];
   const currentPath = active?.entries[active.index] ?? props.initialPath;
   const { onPath } = props;
   useEffect(() => {
@@ -108,11 +196,16 @@ export function TabsProvider(props: { initialPath: string; onPath?: (path: strin
 
   const api = useMemo<TabsApi>(
     () => ({
-      tabs: state.tabs,
-      activeId: state.activeId,
+      tabs: tabsOfSide.tabs,
+      activeId: tabsOfSide.activeId,
       currentPath,
       canGoBack: (active?.index ?? 0) > 0,
       canGoForward: active !== undefined && active.index < active.entries.length - 1,
+      side: state.side,
+      switchSide: (id) => {
+        const side = sides.find((s) => s.id === id);
+        dispatch({ type: 'side', id, home: side?.home ?? '/explore' });
+      },
       navigate: (path, options) => {
         dispatch({ type: 'navigate', path, replace: options?.replace ?? false });
       },
@@ -132,7 +225,7 @@ export function TabsProvider(props: { initialPath: string; onPath?: (path: strin
         dispatch({ type: 'move', delta: 1 });
       },
     }),
-    [state, active, currentPath],
+    [tabsOfSide, state.side, active, currentPath, sides],
   );
   return <TabsContext.Provider value={api}>{props.children}</TabsContext.Provider>;
 }

@@ -1016,5 +1016,48 @@
       "remote": "Remote"
     },
     "bufferDropped": "{count, plural, one {# buffered observation dropped} other {# buffered observations dropped}} while the host was offline"
+  },
+  "config": {
+    "side": {
+      "switch": "Side",
+      "operation": "Operation",
+      "configuration": "Configuration",
+      "shortcut": "Ctrl+Shift+C"
+    },
+    "navigator": "Configuration sections",
+    "sections": {
+      "integrations": "Integrations",
+      "devices": "Devices",
+      "locations": "Locations",
+      "tags": "Tags",
+      "alarmRules": "Alarm rules",
+      "procedures": "Procedures",
+      "calendars": "Calendars",
+      "users": "Users",
+      "groups": "User groups",
+      "rightsCopy": "Rights copy",
+      "sessions": "Sessions",
+      "audit": "Audit",
+      "drafts": "Drafts",
+      "versions": "Versions"
+    },
+    "groups": {
+      "integrations": "Integrations",
+      "devices": "Devices",
+      "locationsTags": "Locations and tags",
+      "alarms": "Alarms",
+      "calendars": "Calendars",
+      "usersRights": "Users and rights",
+      "sessions": "Sessions",
+      "audit": "Audit",
+      "history": "Drafts and history"
+    },
+    "home": {
+      "title": "Configuration",
+      "choose": "Choose a section in the navigator.",
+      "none": "You have no configuration permission."
+    },
+    "notYet": "This editor is not available yet.",
+    "forbidden": "You are not allowed to open this page."
   }
 }

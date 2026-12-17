@@ -1016,5 +1016,48 @@
       "remote": "بعيد"
     },
     "bufferDropped": "{count, plural, zero {لم تُفقد أي ملاحظة} one {فُقدت ملاحظة واحدة} two {فُقدت ملاحظتان} few {فُقدت # ملاحظات} many {فُقدت # ملاحظة} other {فُقدت # ملاحظة}} من المخزن المؤقت أثناء انقطاع المضيف"
+  },
+  "config": {
+    "side": {
+      "switch": "الجانب",
+      "operation": "التشغيل",
+      "configuration": "الإعداد",
+      "shortcut": "Ctrl+Shift+C"
+    },
+    "navigator": "أقسام الإعداد",
+    "sections": {
+      "integrations": "التكاملات",
+      "devices": "الأجهزة",
+      "locations": "المواقع",
+      "tags": "الوسوم",
+      "alarmRules": "قواعد الإنذار",
+      "procedures": "الإجراءات",
+      "calendars": "التقويمات",
+      "users": "المستخدمون",
+      "groups": "مجموعات المستخدمين",
+      "rightsCopy": "نسخ الصلاحيات",
+      "sessions": "الجلسات",
+      "audit": "التدقيق",
+      "drafts": "المسودات",
+      "versions": "الإصدارات"
+    },
+    "groups": {
+      "integrations": "التكاملات",
+      "devices": "الأجهزة",
+      "locationsTags": "المواقع والوسوم",
+      "alarms": "الإنذارات",
+      "calendars": "التقويمات",
+      "usersRights": "المستخدمون والصلاحيات",
+      "sessions": "الجلسات",
+      "audit": "التدقيق",
+      "history": "المسودات والسجل"
+    },
+    "home": {
+      "title": "الإعداد",
+      "choose": "اختر قسمًا من المتصفح.",
+      "none": "ليس لديك أي صلاحية إعداد."
+    },
+    "notYet": "هذا المحرر غير متاح بعد.",
+    "forbidden": "غير مسموح لك بفتح هذه الصفحة."
   }
 }
