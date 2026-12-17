@@ -115,6 +115,9 @@ internal sealed record VersionDetailDto(VersionDto Version, IReadOnlyList<Applie
 /// <summary>What happened to a draft asked to publish (or approved).</summary>
 internal sealed record PublishOutcomeDto(DraftStatus Status, long? Version);
 
+/// <summary>The publish settings the configuration UI shows (UIF §5.4).</summary>
+internal sealed record ConfigSettingsDto(bool PublishCommentRequired, IReadOnlyList<string> ApprovalRequiredFor);
+
 /// <summary>A rebase (spec CFG §8).</summary>
 internal sealed record RebaseDto(JsonElement Merged, IReadOnlyList<string> Conflicts, long? LiveVersion, DraftDto Draft, JsonElement? Base, JsonElement? Live, JsonElement? Mine);
 

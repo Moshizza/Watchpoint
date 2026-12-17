@@ -120,7 +120,7 @@ public sealed class ApiTests
         await using var h = await StartAsync();
         var configuration = h.Endpoints.Where(e => e.Metadata.GetMetadata<ConfigurationEndpointMarker>() is not null).ToList();
         var names = configuration.Select(e => e.Metadata.GetMetadata<Microsoft.AspNetCore.Routing.IEndpointNameMetadata>()?.EndpointName).ToList();
-        names.Count.ShouldBe(28);
+        names.Count.ShouldBe(29);
         names.ShouldAllBe(n => n != null && (n.StartsWith("Drafts_") || n.StartsWith("Versions_") || n.StartsWith("Locks_") || n.StartsWith("Config_")));
         configuration.ShouldAllBe(e => e.Metadata.GetMetadata<AuthenticationRequired>() != null);
 
@@ -210,11 +210,17 @@ public sealed class ApiTests
             direct.Publish.Source.Documents.ShouldContainKey(new ConfigObjectRef(Location, L(1)));
         }
 
-        await using var h = await StartAsync(new ConfigurationSettings { ApprovalRequiredFor = [Location] });
+        await using var h = await StartAsync(new ConfigurationSettings { ApprovalRequiredFor = [Location], PublishCommentRequired = true });
         var owner = h.Client();
+        var settings = await ReadAsync(await owner.GetAsync("/api/v1/config/settings", TestContext.Current.CancellationToken));
+        settings.GetProperty("publishCommentRequired").GetBoolean().ShouldBeTrue();
+        settings.GetProperty("approvalRequiredFor").EnumerateArray().Select(t => t.GetString()).ShouldBe([Location]);
         var approver = h.Client(Bob);
         var (id, v) = await CreateDraftAsync(owner);
         v = await SetLocationAsync(owner, id, v, 1, "create", null, "Hall");
+        var noComment = await SendAsync(owner, HttpMethod.Post, $"/api/v1/drafts/{id}/publish", v, new { comment = " " });
+        noComment.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+        (await ReadAsync(noComment)).GetProperty("fieldErrors")[0].GetProperty("path").GetString().ShouldBe("/comment");
 
         var requested = await SendAsync(owner, HttpMethod.Post, $"/api/v1/drafts/{id}/publish", v, new { comment = "needs a second pair of eyes" });
         requested.StatusCode.ShouldBe(HttpStatusCode.Accepted);
