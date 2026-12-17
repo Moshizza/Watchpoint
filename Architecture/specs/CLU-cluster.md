@@ -226,6 +226,26 @@ refused (`pipeline.partition.not_owned`) rather than forwarded. A connection and
 different nodes, so a later task (T9.02 or T9.03) forwards ingest across nodes (or places connections with their
 partitions).
 
+As built (T9.02):
+
+- **Detection** (`Internal/Failover/FailoverMonitor.cs`, run by the ownership loop before and after each round): a member
+  shown `Unreachable` (10 s, always before its leases can expire at TTL + skew) or holding a partition/connection lease
+  expired beyond the skew allowance is lost; its partition and connection leases (with their tokens) form one failover,
+  complete when none is still that node's lease with the same token. A node reachable again with none of its leases
+  expired was only slow: dropped, nothing reported. The active member with the lowest id reports (log 3520, histogram
+  `watchpoint.cluster.failover.duration`, from the lost owner's last renewal to the last lease taken), so each failover
+  counts once.
+- **Proposal**: `Internal/Ownership/IPlacementProposal` (rendezvous over the reachable eligible members; T9.03 replaces it
+  with the placement engine). Unreachable owners are not candidates, so the proposed live node acquires at the first round
+  after expiry; the others wait `TakeoverGrace`; the CAS settles races (CLU-U-038).
+- **Command queues** (CMD): on partition loss the old owner's `ConnectionDispatcher`s drop that partition's queued commands
+  (they stay `Queued` in the log for the new owner's CMD §8 recovery); a dispatch refused on its partition with
+  `pipeline.partition.not_owned` is handed over (log 2442, not an error), each batch child separately. A command dispatched
+  by the lost owner is settled by CMD §8 on the new owner (idempotent first attempt → attempt 2 with the new connection
+  token, otherwise `commands.outcome_unknown`).
+- **Connections**: the connection store (cursors) is in the shared database, so the new owner's `IEventCatchUp` resumes from
+  the previous owner's cursor (CLU-U-045).
+
 Targets (verified by CLU-I tests): failover < 30 s p95 for 2,000 devices and 20 connections; zero
 lost events from catch-up-capable connectors; zero duplicate command dispatch.
 
@@ -237,6 +257,11 @@ lost events from catch-up-capable connectors; zero duplicate command dispatch.
 - Connector-level protection: for vendor systems allowing one client session, the new owner's
   connection may kick the old one — acceptable since the old owner is fenced.
 - Tests inject partitions with Toxiproxy between nodes/witness (CLU-I).
+- As built (T9.02), verified at the lease level: quorum loss drops every lease at `QuorumLossTimeout` (10 s), a frozen node's
+  leases end at the local deadline (TTL − skew) — both before another node can take them (TTL + skew); a node that comes
+  back after the takeover gets `cluster.lease.lost` on renewal and acquires nothing held; one that comes back before re-acquires
+  with **new** tokens (CLU-U-046…050). A connection whose lease was lost is not restarted by a fault of its (kicked) session
+  (CLU-U-051).
 
 ## 9. Placement (T9.03)
 
