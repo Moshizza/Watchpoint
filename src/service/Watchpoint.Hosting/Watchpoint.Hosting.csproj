@@ -7,6 +7,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Watchpoint.Hosting.Tests" />
     <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
+    <InternalsVisibleTo Include="Watchpoint.ContractTests" />
   </ItemGroup>
 
   <ItemGroup>

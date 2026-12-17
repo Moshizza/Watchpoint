@@ -96,6 +96,13 @@ internal sealed class ObservationValidator(IIngestDirectory directory, IValueVal
                     return new ValidationOutcome(null, Error.NotFound(ModelErrors.PropertyNotFound.Value, ("property", propertyPath.Value)));
                 }
 
+                // A number without a unit in its type takes the device's unit attribute (SCM §5, measurement), so that a
+                // value reported in another compatible unit is converted (PIP §6.2 step 5).
+                if (property.Unit is null && target.Unit is not null && property.ValueType is "decimal" or "integer")
+                {
+                    property = property with { Unit = target.Unit };
+                }
+
                 var normalised = values.ValidateProperty(property, observation.Value, observation.ReportedUnit);
                 if (!normalised.IsSuccess)
                 {

@@ -32,4 +32,14 @@ public interface IValueValidator
     /// <param name="attributes">The JSON attributes.</param>
     /// <returns>The validated attribute dictionary, or a validation error.</returns>
     Result<IReadOnlyDictionary<string, WpValue>> ValidateAttributes(DeviceTypeDefinition type, JsonElement attributes);
+
+    /// <summary>
+    /// Validates device attributes already held as values (the registry's own device records, REG R8) against the
+    /// device type attribute schema.
+    /// </summary>
+    /// <param name="type">The device type definition.</param>
+    /// <param name="attributes">The attribute values, by key.</param>
+    /// <returns>The validated attribute dictionary with defaults applied, or a validation error whose field paths are
+    /// <c>/&lt;key&gt;</c>.</returns>
+    Result<IReadOnlyDictionary<string, WpValue>> ValidateAttributes(DeviceTypeDefinition type, IReadOnlyDictionary<string, WpValue> attributes);
 }

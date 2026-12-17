@@ -34,4 +34,7 @@ internal static partial class ConfigurationLog
 
     [LoggerMessage(EventId = 1321, Level = LogLevel.Information, Message = "Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates")]
     public static partial void Imported(ILogger logger, Guid draftId, Guid userId, int creates, int updates);
+
+    [LoggerMessage(EventId = 1330, Level = LogLevel.Warning, Message = "drafts live topic: could not send the change of draft {DraftId}")]
+    public static partial void DraftTopicFailed(ILogger logger, Guid draftId, Exception exception);
 }

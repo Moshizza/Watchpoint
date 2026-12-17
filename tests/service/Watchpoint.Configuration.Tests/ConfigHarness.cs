@@ -2,6 +2,7 @@ using System.Text.Json;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal;
+using Watchpoint.Configuration.Internal.Api;
 using Microsoft.Extensions.Time.Testing;
 using Watchpoint.Configuration.Internal.Drafts;
 using Watchpoint.Configuration.Internal.ImportExport;
@@ -34,10 +35,11 @@ internal sealed class ConfigHarness
         }
 
         Repository = new InMemoryDraftRepository();
+        Stored = new NotifyingDraftRepository(Repository, Feed);
         var secrets = new DraftSecrets(Vault);
         Validator = new DraftValidator(Types, Licence);
         Locks = new SoftLockService(LockStore, Types, Authorizer, Settings, Time, Notifier);
-        Drafts = new DraftService(Repository, Types, Authorizer, secrets, Validator, Settings, TimeProvider.System, Locks);
+        Drafts = new DraftService(Stored, Types, Authorizer, secrets, Validator, Settings, TimeProvider.System, Locks);
         ImportExport = new ImportExportService(Drafts, Types, Authorizer, Time);
         Approval = new TestApproval(Settings);
         Quick = new QuickEdit(Drafts, Types, Authorizer, Approval, Publisher);
@@ -62,6 +64,11 @@ internal sealed class ConfigHarness
     public FakeLicence Licence { get; } = new();
 
     public InMemoryDraftRepository Repository { get; }
+
+    /// <summary>The repository the services use: <see cref="Repository"/>, announcing every change on <see cref="Feed"/> (the <c>drafts</c> live topic).</summary>
+    public NotifyingDraftRepository Stored { get; }
+
+    public DraftChangeFeed Feed { get; } = new();
 
     public FakeTimeProvider Time { get; } = new(new DateTimeOffset(2026, 12, 5, 9, 0, 0, TimeSpan.Zero));
 

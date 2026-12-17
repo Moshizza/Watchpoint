@@ -278,8 +278,9 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 
 ### 8.4 Sequences and resume
 
-- Each topic defines the meaning of `Sequence`: for `devices` and `aggregates` it is the STA change
-  sequence (event-log sequence); for `alarms`/`events`/`commands` (M2) the log sequence of the
+- Each topic defines the meaning of `Sequence`: for `devices` and `aggregates` it is the STA
+  change-feed sequence (STA §6.5; not the event-log sequence: one domain for the snapshot stamp,
+  the deltas and `ResumeFrom`, kept above any earlier process's values across restarts); for `alarms`/`events`/`commands` (M2) the log sequence of the
   record; for `connections`/`system`/`jobs` a per-node counter (resume not supported: always
   snapshot).
 - `ResumeFrom` given and the topic can serve changes since that sequence (STA

@@ -175,7 +175,8 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
 
         private long SendSnapshot(AggregateScope[] scopes)
         {
-            var sequence = topic._states.CurrentSequence;
+            // The change-feed sequence before the counts are read (STA §6.5): a later change arrives as a greater delta.
+            var sequence = topic._feed.LastSequence;
             var counts = topic._aggregates.GetMany(scopes);
             var items = new List<object>(scopes.Length);
             lock (_lock)
