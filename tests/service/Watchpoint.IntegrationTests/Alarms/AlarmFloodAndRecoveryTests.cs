@@ -20,6 +20,9 @@ public class AlarmFloodFixture(PostgresContainerFixture postgres) : ApiNodeFixtu
 {
     internal const string RuleKey = "it.flood";
 
+    /// <summary>The id of the flood rule once created.</summary>
+    internal Guid RuleId { get; private set; }
+
     internal static string Scenario()
     {
         var steps = new StringBuilder();
@@ -42,7 +45,7 @@ public class AlarmFloodFixture(PostgresContainerFixture postgres) : ApiNodeFixtu
 
     protected override async Task AfterReadyAsync(HttpClient admin, CancellationToken ct)
     {
-        await AlarmNodeFixture.CreateRuleAsync(admin, new AlarmRule
+        RuleId = (await AlarmNodeFixture.CreateRuleAsync(admin, new AlarmRule
         {
             Id = AlarmRuleId.New(),
             Key = RuleKey,
@@ -51,7 +54,7 @@ public class AlarmFloodFixture(PostgresContainerFixture postgres) : ApiNodeFixtu
             Trigger = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Manual()),
             Priority = 300,
             Lifecycle = new LifecyclePolicy(Repeat: RepeatBehaviour.NewAlarm),
-        }, ct);
+        }, ct)).Id.Value;
         await PatchSimulatorSettingsAsync(admin, new Dictionary<string, object> { ["scenario"] = Scenario() }, ct);
     }
 }
@@ -69,7 +72,7 @@ public sealed class AlarmFloodIntegrationTests(AlarmFloodFixture node) : IClassF
     public async Task ALM_I_010_Flood_of_1000_alarms_per_minute_reaches_the_console_within_one_second_p95()
     {
         await using var client = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
-        (await client.SubscribeAsync("alarms", """{"ruleKeys":["it.flood"]}""", "flood", Ct)).Error.ShouldBeNull();
+        (await client.SubscribeAsync("alarms", $$"""{"rules":["{{node.RuleId}}"]}""", "flood", Ct)).Error.ShouldBeNull();
 
         var received = new List<(AlarmDto Alarm, DateTimeOffset At)>();
         int seen = 0;

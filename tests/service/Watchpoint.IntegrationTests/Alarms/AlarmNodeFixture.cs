@@ -35,6 +35,9 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
 
     internal static JsonSerializerOptions Json => ApiJson.Options;
 
+    /// <summary>The id of the "forced door" rule once created.</summary>
+    internal Guid ForcedRuleId { get; private set; }
+
     protected override void Configure(Dictionary<string, JsonNode> sections)
     {
         var identity = (JsonObject)sections["Identity"]!;
@@ -45,7 +48,7 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
     protected override async Task AfterReadyAsync(HttpClient admin, CancellationToken ct)
     {
         await PatchSimulatorSettingsAsync(admin, new Dictionary<string, object> { ["scenario"] = Scenario }, ct);
-        await CreateRuleAsync(admin, ForcedDoorRule(), ct);
+        ForcedRuleId = (await CreateRuleAsync(admin, ForcedDoorRule(), ct)).Id.Value;
         await CreateRuleAsync(admin, Rule("it.analog.high", new RuleTrigger.OnState("device.measurement.value > 80.0"), "generic.analog-input"), ct);
         await CreateRuleAsync(admin, Rule("it.denied.burst", new RuleTrigger.OnCount(["accessEvents.denied"], null, 3, TimeSpan.FromSeconds(30), false, new EndMode.Manual()), "ac.door", "ac.reader"), ct);
         await CreateRuleAsync(admin, Rule("it.forced.nogrant", new RuleTrigger.OnSequence(

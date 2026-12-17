@@ -76,7 +76,7 @@ public sealed class AlarmApiIntegrationTests(AlarmNodeFixture node) : IClassFixt
     {
         await using var client = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
 
-        var subscribed = await client.SubscribeAsync("alarms", """{"ruleKeys":["it.door.forced"]}""", "alarms", Ct);
+        var subscribed = await client.SubscribeAsync("alarms", $$"""{"rules":["{{node.ForcedRuleId}}"]}""", "alarms", Ct);
         subscribed.Error.ShouldBeNull();
 
         var deltas = await Eventually.UntilAsync(
