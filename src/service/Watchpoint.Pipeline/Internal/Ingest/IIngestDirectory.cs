@@ -1,4 +1,5 @@
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 
@@ -9,11 +10,13 @@ namespace Watchpoint.Pipeline.Internal.Ingest;
 /// <param name="Enabled">Whether the target is enabled.</param>
 /// <param name="Type">The type of the target, or <see langword="null"/> when the catalogue does not hold it.</param>
 /// <param name="UnsupportedCapabilities">Optional capabilities the device does not support.</param>
+/// <param name="Unit">The device's <c>unit</c> attribute (UCUM): the unit of its numbers whose type declares none (SCM §5, <c>measurement</c>).</param>
 internal sealed record IngestTarget(
     ConnectionId Connection,
     bool Enabled,
     DeviceTypeDefinition? Type,
-    IReadOnlySet<CapabilityId> UnsupportedCapabilities);
+    IReadOnlySet<CapabilityId> UnsupportedCapabilities,
+    string? Unit = null);
 
 /// <summary>Looks up the targets of observations: the registry and the type catalogue behind one small interface.</summary>
 internal interface IIngestDirectory
@@ -42,7 +45,9 @@ internal sealed class RegistryIngestDirectory(IRegistryReader registry, ITypeCat
             return null;
         }
 
-        return new IngestTarget(server.Value.ConnectionId, device.Value.Enabled, TypeOf(device.Value.Type), device.Value.UnsupportedCaps);
+        // A measurement's unit is a device attribute (SCM §5, capability measurement): the unit values are converted to.
+        var unit = device.Value.Attributes.TryGetValue("unit", out var u) && u.Kind == WpValueKind.String ? u.AsString() : null;
+        return new IngestTarget(server.Value.ConnectionId, device.Value.Enabled, TypeOf(device.Value.Type), device.Value.UnsupportedCaps, unit);
     }
 
     public IngestTarget? FindServer(ServerId id)

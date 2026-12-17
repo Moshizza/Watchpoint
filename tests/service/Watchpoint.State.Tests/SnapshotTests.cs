@@ -1,4 +1,5 @@
 using System.Text;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
@@ -179,6 +180,29 @@ public sealed class SnapshotTests
         fixture.Persistence.CheckpointOf("things", partition).ShouldBe(record.Sequence);
     }
 
+    [Fact]
+    public async Task STA_U_056_Pipeline_stopping_during_a_periodic_snapshot_does_not_fail_the_shutdown()
+    {
+        var fixture = new StateFixture();
+        fixture.Types.Add(TestTypes.Door());
+        var device = TestEntities.Door();
+        fixture.Registry.CreateDevice(device);
+        var record = fixture.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("open"));
+        fixture.Apply(record);
+        var work = new StoppingPartitionWork();
+        var options = new StateOptions();
+        await using var snapshotter = new Snapshotter(fixture.Store, work, fixture.Persistence, [], options, fixture.Time, NullLogger<Snapshotter>.Instance);
+        snapshotter.Start();
+        fixture.Time.Advance(options.SnapshotInterval);
+        await work.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        var stop = snapshotter.StopAsync(CancellationToken.None);
+        work.Fail.SetResult();
+        await stop.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        fixture.Persistence.CheckpointOf("state", Partitioning.Of(device.Id)).ShouldBe(record.Sequence);
+    }
+
     internal static List<Guid> IdsInPartition(int partition, int count)
     {
         var result = new List<Guid>(count);
@@ -219,4 +243,30 @@ internal sealed class TestParticipant : ISnapshotParticipant
     public void Restore(int partition, IReadOnlyList<StateItem> items) => Restored[partition] = items;
 
     public void RestoreCheckpoint(int partition, long checkpoint) => RestoredCheckpoints[partition] = checkpoint;
+}
+
+/// <summary>
+/// Partition work whose first job waits for <see cref="Fail"/>, then fails as the partition router does once the
+/// pipeline is stopping (<c>pipeline.log.unavailable</c>); later jobs run in place.
+/// </summary>
+internal sealed class StoppingPartitionWork : IPartitionWork
+{
+    private int _calls;
+
+    public TaskCompletionSource Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public TaskCompletionSource Fail { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+    public async Task RunAsync(int partition, Action work, CancellationToken ct)
+    {
+        if (Interlocked.Increment(ref _calls) > 1)
+        {
+            work();
+            return;
+        }
+
+        Entered.SetResult();
+        await Fail.Task.ConfigureAwait(false);
+        throw new PipelineException(PipelineErrors.LogUnavailable("The pipeline is stopping."));
+    }
 }

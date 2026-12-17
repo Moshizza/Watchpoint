@@ -47,19 +47,31 @@ jobs:
       - name: Build (warnings as errors)
         run: dotnet build "$SOLUTION" --no-restore --configuration Release
 
-      # Unit, integration (Testcontainers; Docker is available on the Linux runner), contract and
-      # architecture tests. WATCHPOINT_REQUIRE_CONTAINERS=1 turns "Docker not available" skips into
-      # failures (TST §5.4). The .NET 10 test runner fails on a solution without projects, so the
-      # step is skipped until the first project is added (T0.03).
+      # Unit, integration (Testcontainers; Docker is available on the Linux runner) and architecture
+      # tests. WATCHPOINT_REQUIRE_CONTAINERS=1 turns "Docker not available" skips into failures
+      # (TST §5.4). The .NET 10 test runner fails on a solution without projects, so the step is
+      # skipped until the first project is added (T0.03). The contract tests run in the next step,
+      # not in parallel with the integration tests: their containers and large fixtures share the
+      # runner and pushed the timed integration tests (HIS-I-007) past their CI limit.
       - name: Test
         env:
           WATCHPOINT_REQUIRE_CONTAINERS: "1"
+          WP_SKIP_CONTRACT_TESTS: "true"
         run: |
           if ! grep -q '<Project ' "$SOLUTION"; then
             echo "No projects in $SOLUTION yet; nothing to test."
             exit 0
           fi
           dotnet test --solution "$SOLUTION" --no-build --configuration Release \
+            --results-directory "$GITHUB_WORKSPACE/TestResults"
+
+      # Contract tests between modules and processes (Architecture/tests/integration-matrix.md).
+      - name: Contract tests
+        if: ${{ !cancelled() }}
+        env:
+          WATCHPOINT_REQUIRE_CONTAINERS: "1"
+        run: |
+          dotnet test --project tests/service/Watchpoint.ContractTests --no-build --configuration Release \
             --results-directory "$GITHUB_WORKSPACE/TestResults"
 
       # Standard type library (SCM §8); package folders are added here when the first package exists.
@@ -182,10 +194,10 @@ jobs:
         run: |
           if [ "${{ github.event_name }}" != "pull_request" ]; then
             echo "run=true" >> "$GITHUB_OUTPUT"
-          elif git diff --name-only "origin/$BASE_REF...HEAD" | grep -qE '^(src/|tests/e2e/|types/|tools/wpsim/)'; then
+          elif git diff --name-only "origin/$BASE_REF...HEAD" | grep -qE '^(src/|tests/e2e/|tests/ui/|types/|tools/wpsim/)'; then
             echo "run=true" >> "$GITHUB_OUTPUT"
           else
-            echo "No change under src/, tests/e2e/, types/ or tools/wpsim/: E2E scenarios not needed."
+            echo "No change under src/, tests/e2e/, tests/ui/, types/ or tools/wpsim/: E2E scenarios not needed."
             echo "run=false" >> "$GITHUB_OUTPUT"
           fi
 
@@ -220,6 +232,14 @@ jobs:
         if: steps.changes.outputs.run == 'true'
         run: xvfb-run -a pnpm --filter @watchpoint/e2e run e2e --project=desktop --project=api
 
+      # Integration matrix §2.12 and X-DSK-API-C-002: the TypeScript client, live client and shell pinning against a node
+      # of the same harness (the builds above are reused). Runs even when a scenario failed.
+      - name: UI contract tests
+        if: ${{ !cancelled() && steps.changes.outputs.run == 'true' }}
+        env:
+          E2E_SKIP_BUILD: '1'
+        run: pnpm --filter @watchpoint/ui-contract run contract
+
       - name: Upload report
         if: failure() && steps.changes.outputs.run == 'true'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -227,6 +247,7 @@ jobs:
           name: e2e-report
           path: |
             tests/e2e/reports
+            tests/ui/contract/reports
             tests/e2e/.work/nodes/**/*.log
             tests/e2e/.work/wpsim
           if-no-files-found: ignore
