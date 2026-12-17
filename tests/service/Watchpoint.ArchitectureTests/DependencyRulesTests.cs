@@ -45,4 +45,7 @@ public sealed class DependencyRulesTests
 
     [Fact]
     public void TST_I_008_ARCH_11_Permission_codes_are_known() => ArchitectureRules.Arch11(Solution).ShouldBeEmpty();
+
+    [Fact]
+    public void TST_I_008_ARCH_12_Sqlite_test_contexts_do_not_track_like_production() => TrackingRule.Violations(RepositoryPaths.Root).ShouldBeEmpty();
 }
