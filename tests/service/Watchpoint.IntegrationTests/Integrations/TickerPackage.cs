@@ -141,6 +141,16 @@ internal static class TickerPackage
         File.Move(go + ".tmp", go, overwrite: true);
     }
 
+    /// <summary>
+    /// Whether the connector has completely finished batch <paramref name="k"/>: <c>done-&lt;k&gt;</c> written and
+    /// <c>go-&lt;k&gt;</c> deleted. A host killed before that leaves <c>go-&lt;k&gt;</c> behind for the next connector.
+    /// </summary>
+    public static bool Finished(string folder, int k)
+    {
+        var name = k.ToString(CultureInfo.InvariantCulture);
+        return File.Exists(Path.Combine(folder, "done-" + name)) && !File.Exists(Path.Combine(folder, "go-" + name));
+    }
+
     /// <summary>The last event number of batch <paramref name="k"/> once the connector flushed it, else <see langword="null"/>.</summary>
     public static long? Done(string folder, int k)
     {

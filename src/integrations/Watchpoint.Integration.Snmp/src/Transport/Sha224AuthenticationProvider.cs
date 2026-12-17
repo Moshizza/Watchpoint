@@ -1,5 +1,6 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
+using System.Runtime.CompilerServices;
 using Lextm.SharpSnmpLib;
 using Lextm.SharpSnmpLib.Security;
 
@@ -28,6 +29,11 @@ internal sealed class Sha224AuthenticationProvider : IAuthenticationProvider
     public int DigestLength => MacLength;
 
     /// <inheritdoc/>
+    /// <remarks>
+    /// Cached per passphrase and engine id: the privacy providers ask for their key again on every message they encrypt
+    /// or decrypt, and each localisation hashes 1 MiB (hundreds of milliseconds for the first messages to an agent,
+    /// enough on a loaded machine to exceed a request timeout).
+    /// </remarks>
     public byte[] PasswordToKey(byte[] password, byte[] engineId)
     {
         ArgumentNullException.ThrowIfNull(password);
@@ -36,6 +42,15 @@ internal sealed class Sha224AuthenticationProvider : IAuthenticationProvider
         {
             throw new ArgumentException("The authentication passphrase must have at least 8 characters.", nameof(password));
         }
+
+        var key = _keys.GetOrAdd(Convert.ToHexString(password) + ":" + Convert.ToHexString(engineId), _ => Localise(password, engineId));
+        return (byte[])key.Clone();
+    }
+
+    /// <summary>RFC 3414 A.2.2 with SHA-224; optimised at once, as the 1 MiB loop would otherwise start as tier-0 code.</summary>
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
+    private static byte[] Localise(byte[] password, byte[] engineId)
+    {
 
         // RFC 3414 A.2.2: hash 1 MiB of the repeated password, then localise with the engine id.
         var hash = new Sha224();
@@ -64,7 +79,7 @@ internal sealed class Sha224AuthenticationProvider : IAuthenticationProvider
     {
         ArgumentNullException.ThrowIfNull(parameters);
         var engineId = parameters.EngineId?.GetRaw() ?? [];
-        var key = _keys.GetOrAdd(Convert.ToHexString(engineId), _ => PasswordToKey(_password, engineId));
+        var key = PasswordToKey(_password, engineId);
         var message = ByteTool.PackMessage(length, version, header, parameters, data).ToBytes();
         var mac = Hmac(key, message);
         return new OctetString(mac.AsSpan(0, MacLength).ToArray());
@@ -155,6 +170,7 @@ internal sealed class Sha224
         return result;
     }
 
+    [MethodImpl(MethodImplOptions.AggressiveOptimization)]
     private void Compress(ReadOnlySpan<byte> block)
     {
         for (var i = 0; i < 16; i++)

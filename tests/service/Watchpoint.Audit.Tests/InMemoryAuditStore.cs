@@ -24,6 +24,9 @@ internal sealed class InMemoryAuditStore : IAuditStore
 
     public bool CommitBeforeFailing { get; set; }
 
+    /// <summary>Number of next <see cref="GetHeadAsync"/> calls that fail, as a store still down after a failed append.</summary>
+    public int FailHeads { get; set; }
+
     public AuditRowFilter? LastFilter { get; private set; }
 
     public Task EnsureSchemaAsync(CancellationToken ct) => Task.CompletedTask;
@@ -32,6 +35,12 @@ internal sealed class InMemoryAuditStore : IAuditStore
     {
         lock (_gate)
         {
+            if (FailHeads > 0)
+            {
+                FailHeads--;
+                throw new InvalidOperationException("store unavailable");
+            }
+
             var last = Rows.Where(r => r.ChainId == chainId).OrderBy(r => r.Sequence).LastOrDefault();
             return Task.FromResult(last is null ? null : new AuditChainHead(last.Sequence, last.Hash));
         }

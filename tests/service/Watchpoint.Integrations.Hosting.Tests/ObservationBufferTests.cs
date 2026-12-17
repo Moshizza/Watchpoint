@@ -171,6 +171,7 @@ public sealed class ObservationBufferTests : IDisposable
         instances.Clear();
         batcher.SetOnline(true);
         sent[^1].Items.Single().Property.Value.IntValue.ShouldBe(11);
+        sent[^1].Items.Single().Replayed.ShouldBeTrue("reported online but unacknowledged when the loss was noticed: it arrives late");
         var resent = sent.Count;
         batcher.Reset();
         batcher.SetOnline(false);

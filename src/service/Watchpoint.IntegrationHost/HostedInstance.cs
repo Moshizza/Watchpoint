@@ -32,6 +32,10 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
     {
         var info = init.Info.ToModel();
         ConnectionId = init.Info.Id;
+
+        // First: the instance is registered already, and device map updates sent after Initialize are applied to Map as
+        // they come. Resetting after the package download (a remote host fetching it) dropped those that came meanwhile.
+        Map.Reset(init.Devices.Select(d => d.ToModel()));
         _connector = session.ConnectorFactory?.Invoke(init);
         if (_connector is null)
         {
@@ -42,7 +46,6 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
             _connector = ConnectorClass.Create(_lease.Context, init.ConnectorClass);
         }
 
-        Map.Reset(init.Devices.Select(d => d.ToModel()));
         _redaction = new SecretRedaction([.. init.SecretFields]);
         var sink = new HostSink(Id, session.Observations);
         var scheduler = _scheduler = new ConnectorScheduler(sink, session.Time);
