@@ -13,7 +13,7 @@ namespace Watchpoint.Integration.Modbus.Tests;
 public sealed class ModbusIntegrationTests
 {
     [Fact]
-    public async Task MODB_I_001_RealLoopback_ReadCoilsAndRegisters()
+    public async Task RealLoopback_ReadCoilsAndRegisters()
     {
         await using var server = new ModbusTestServer();
         server.Coils[0] = true;
@@ -35,7 +35,7 @@ public sealed class ModbusIntegrationTests
     }
 
     [Fact]
-    public async Task MODB_I_003_RealLoopback_WriteSingleAndMultipleRegisters()
+    public async Task RealLoopback_WriteSingleAndMultipleRegisters()
     {
         await using var server = new ModbusTestServer();
         var client = new ModbusTcpClient("127.0.0.1", server.Port);
@@ -106,7 +106,7 @@ public sealed class ModbusIntegrationTests
     }
 
     [Fact]
-    public async Task MODB_I_006_RealLoopback_ReconnectionAfterDrop()
+    public async Task RealLoopback_ReconnectionAfterDrop()
     {
         var tempTemplatePath = Path.Combine(Path.GetTempPath(), $"modbus-reconn-{Guid.NewGuid():N}.json");
         var templateContent = """
