@@ -58,7 +58,7 @@ internal sealed class ContactVerification(
         var lifetime = options.Value.VerificationCodeLifetime;
         await using (var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
-            var row = await db.Verifications.FirstOrDefaultAsync(v => v.UserId == user.Value && v.Channel == (short)channel, ct).ConfigureAwait(false);
+            var row = await db.Verifications.AsTracking().FirstOrDefaultAsync(v => v.UserId == user.Value && v.Channel == (short)channel, ct).ConfigureAwait(false);
             if (row is null)
             {
                 row = new VerificationRecord { UserId = user.Value, Channel = (short)channel };
@@ -91,7 +91,7 @@ internal sealed class ContactVerification(
     {
         var now = time.GetUtcNow();
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var row = await db.Verifications.FirstOrDefaultAsync(v => v.UserId == user.Value && v.Channel == (short)channel, ct).ConfigureAwait(false);
+        var row = await db.Verifications.AsTracking().FirstOrDefaultAsync(v => v.UserId == user.Value && v.Channel == (short)channel, ct).ConfigureAwait(false);
         if (row?.CodeHash is null || row.ExpiresAt is not { } expires || expires <= now || Address(user, channel) != row.Address)
         {
             return Error.Unprocessable(NotificationErrors.VerificationExpired);

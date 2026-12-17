@@ -55,7 +55,7 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
     {
         await WriteAsync(async db =>
         {
-            var row = await db.Channels.FirstOrDefaultAsync(c => c.Id == id, ct).ConfigureAwait(false);
+            var row = await db.Channels.AsTracking().FirstOrDefaultAsync(c => c.Id == id, ct).ConfigureAwait(false);
             if (row is null)
             {
                 db.Channels.Add(new ChannelRecord { Id = id, InstanceId = document.InstanceId, Kind = (short)document.Kind, Document = NotificationsJson.Serialize(document), RowVersion = 1 });
@@ -78,7 +78,7 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
         ArgumentNullException.ThrowIfNull(template);
         await WriteAsync(async db =>
         {
-            var row = await db.Templates.FirstOrDefaultAsync(t => t.Id == id, ct).ConfigureAwait(false);
+            var row = await db.Templates.AsTracking().FirstOrDefaultAsync(t => t.Id == id, ct).ConfigureAwait(false);
             if (row is null)
             {
                 row = new TemplateRecord { Id = id, RowVersion = 0 };
@@ -106,7 +106,7 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
         long? version = null;
         await WriteAsync(async db =>
         {
-            var row = await db.Contacts.FirstOrDefaultAsync(c => c.Id == id.Value, ct).ConfigureAwait(false);
+            var row = await db.Contacts.AsTracking().FirstOrDefaultAsync(c => c.Id == id.Value, ct).ConfigureAwait(false);
             if (row is null)
             {
                 if (expectedVersion is > 0)
@@ -144,7 +144,7 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
             subscription.Channels, subscription.QuietCalendar);
         await WriteAsync(async db =>
         {
-            var row = await db.Subscriptions.FirstOrDefaultAsync(s => s.Id == subscription.Id.Value, ct).ConfigureAwait(false);
+            var row = await db.Subscriptions.AsTracking().FirstOrDefaultAsync(s => s.Id == subscription.Id.Value, ct).ConfigureAwait(false);
             if (row is null)
             {
                 row = new SubscriptionRecord { Id = subscription.Id.Value, RowVersion = 0 };
@@ -169,7 +169,7 @@ internal sealed class NotificationConfigStore(IDbContextFactory<NotificationsDbC
     {
         await WriteAsync(async db =>
         {
-            var row = await db.UserSettings.FirstOrDefaultAsync(s => s.UserId == user.Value, ct).ConfigureAwait(false);
+            var row = await db.UserSettings.AsTracking().FirstOrDefaultAsync(s => s.UserId == user.Value, ct).ConfigureAwait(false);
             if (row is null)
             {
                 row = new UserSettingsRecord { UserId = user.Value };

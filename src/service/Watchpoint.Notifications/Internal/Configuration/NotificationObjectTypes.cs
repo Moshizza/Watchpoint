@@ -106,7 +106,7 @@ internal sealed class ChannelObjectType(NotificationConfigStore store, ChannelVa
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(entry);
         var id = entry.Ref.Id;
-        var row = await db.Channels.FirstOrDefaultAsync(c => c.Id == id, ct).ConfigureAwait(false);
+        var row = await db.Channels.AsTracking().FirstOrDefaultAsync(c => c.Id == id, ct).ConfigureAwait(false);
         if (entry.Operation == EntryOperation.Delete)
         {
             if (row is not null)
@@ -154,7 +154,7 @@ internal sealed class TemplateObjectType(NotificationConfigStore store, ITemplat
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(entry);
         var id = entry.Ref.Id;
-        var row = await db.Templates.FirstOrDefaultAsync(t => t.Id == id, ct).ConfigureAwait(false);
+        var row = await db.Templates.AsTracking().FirstOrDefaultAsync(t => t.Id == id, ct).ConfigureAwait(false);
         if (entry.Operation == EntryOperation.Delete)
         {
             if (row is not null)
@@ -200,7 +200,7 @@ internal sealed class ContactObjectType(NotificationConfigStore store) : Notific
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(entry);
         var id = entry.Ref.Id;
-        var row = await db.Contacts.FirstOrDefaultAsync(c => c.Id == id, ct).ConfigureAwait(false);
+        var row = await db.Contacts.AsTracking().FirstOrDefaultAsync(c => c.Id == id, ct).ConfigureAwait(false);
         if (entry.Operation == EntryOperation.Delete)
         {
             if (row is not null)

@@ -80,8 +80,7 @@ internal sealed partial class NotificationRouter(
 
         var snapshot = await config.GetAsync(ct).ConfigureAwait(false);
         var matched = subscriptions.Match(snapshot.Subscriptions, request).ToList();
-        var users = request.Recipients.OfType<RecipientRef.User>().Select(u => u.Id.Value)
-            .Concat(matched.Select(s => s.User.Value)).ToList();
+        var users = recipients.Users(request.Recipients, now).Concat(matched.Select(s => s.User.Value)).ToList();
         var verifiedSet = await verified.GetAsync(users, request.Kind == NotificationKind.ContactVerification, ct).ConfigureAwait(false);
 
         // 3. Expand recipients, then add the subscribers (their own channels and quiet calendar).

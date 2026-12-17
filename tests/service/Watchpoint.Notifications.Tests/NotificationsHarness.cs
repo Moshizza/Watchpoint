@@ -169,7 +169,14 @@ internal sealed class NotificationsHarness : IDisposable
     public async Task VerifyAsync(UserId user, ChannelKind channel, string address)
     {
         await using var db = await Factory.CreateDbContextAsync(Ct);
-        db.Verifications.Add(new VerificationRecord { UserId = user.Value, Channel = (short)channel, Address = address, VerifiedAt = Clock.GetUtcNow() });
+        var row = await db.Verifications.AsTracking().FirstOrDefaultAsync(v => v.UserId == user.Value && v.Channel == (short)channel, Ct);
+        if (row is null)
+        {
+            row = new VerificationRecord { UserId = user.Value, Channel = (short)channel };
+            db.Verifications.Add(row);
+        }
+
+        (row.Address, row.VerifiedAt, row.CodeHash) = (address, Clock.GetUtcNow(), null);
         await db.SaveChangesAsync(Ct);
     }
 

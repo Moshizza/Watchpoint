@@ -75,6 +75,39 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
         return [.. result.Values];
     }
 
+    /// <summary>The users the references reach (directly, through groups and rosters), for the verified-address lookup.</summary>
+    public IReadOnlyCollection<Guid> Users(IEnumerable<RecipientRef> refs, DateTimeOffset now)
+    {
+        ArgumentNullException.ThrowIfNull(refs);
+        var users = new HashSet<Guid>();
+        void Walk(RecipientRef r, int depth)
+        {
+            switch (r)
+            {
+                case RecipientRef.User u:
+                    users.Add(u.Id.Value);
+                    break;
+                case RecipientRef.Group g when groups?.Get(g.Id).TryGetValue(out var group, out _) == true:
+                    users.UnionWith(group.Members.Select(m => m.Value));
+                    break;
+                case RecipientRef.Roster roster when depth < 3:
+                    foreach (var entry in rosters?.OnDuty(roster.Id, now) ?? [])
+                    {
+                        Walk(entry, depth + 1);
+                    }
+
+                    break;
+            }
+        }
+
+        foreach (var r in refs)
+        {
+            Walk(r, 0);
+        }
+
+        return users;
+    }
+
     /// <summary>A user as a recipient, or <see langword="null"/> when the user may not receive notifications.</summary>
     public ResolvedRecipient? ForUser(UserId id, NotificationKind kind, Snapshot config, IReadOnlySet<(Guid User, ChannelKind Channel, string Address)> verified,
         DateTimeOffset now, out string? reason)
