@@ -92,6 +92,9 @@ internal sealed class SoftLockService(
     public async Task<SoftLock?> GetAsync(ConfigObjectRef obj, CancellationToken ct) =>
         await LiveAsync(await store.GetAsync(obj, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
 
+    public async Task<SoftLock?> FindAsync(Guid lockId, CancellationToken ct) =>
+        await LiveAsync(await store.FindAsync(lockId, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
+
     public async Task<Result> BreakAsync(ConfigObjectRef obj, UserId admin, string reason, CancellationToken ct)
     {
         if (!await authorizer.IsAllowedAsync(admin, BreakPermission, obj, ct).ConfigureAwait(false))
