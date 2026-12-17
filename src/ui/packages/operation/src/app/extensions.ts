@@ -38,6 +38,8 @@ export interface ShellSideExtension {
   home: string;
   /** The side's navigator. */
   navigator: ReactNode;
+  /** Shown under the side's tab content while the side is shown (the configuration draft bar, UIF §5.2). */
+  footer?: ReactNode;
   /** Title of a tab showing `path` (translated), or undefined for the path itself. */
   tabTitle?(path: string, t: (key: string, args?: Record<string, unknown>) => string): string | undefined;
 }

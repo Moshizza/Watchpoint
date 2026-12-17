@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useReducer, type ReactNode } from 'react';
+import { createContext, useContext, useEffect, useMemo, useReducer, useRef, type ReactNode } from 'react';
 import { useRoutes } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { createTabRoutes } from '../app/routes.tsx';
@@ -30,7 +30,18 @@ export interface TabsApi {
   close(id: string): void;
   back(): void;
   forward(): void;
+  /**
+   * Installs the guard asked before the shown route changes (navigate, back/forward, another tab or side, closing the
+   * active tab), e.g. an editor with unsaved changes (UIF §6); returns the function that removes it.
+   */
+  setLeaveGuard(guard: LeaveGuard): () => void;
 }
+
+/**
+ * Asked before the shown route changes: true lets it happen now; false holds it, and the guard calls `proceed` later
+ * to let it happen after all (e.g. once the user confirmed leaving).
+ */
+export type LeaveGuard = (proceed: () => void) => boolean;
 
 /** A side of the shell as the tabs see it: the paths under `root` belong to it. */
 export interface TabSide {
@@ -190,12 +201,20 @@ export function TabsProvider(props: {
   const active = tabsOfSide.tabs.find((tab) => tab.id === tabsOfSide.activeId) ?? tabsOfSide.tabs[0];
   const currentPath = active?.entries[active.index] ?? props.initialPath;
   const { onPath } = props;
+  const guard = useRef<LeaveGuard | undefined>(undefined);
   useEffect(() => {
     onPath?.(currentPath);
   }, [currentPath, onPath]);
 
-  const api = useMemo<TabsApi>(
-    () => ({
+  const api = useMemo<TabsApi>(() => {
+    // Runs `action` unless the guard holds it; a held action runs when the guard calls `proceed`.
+    const leave = (action: () => void) => {
+      const current = guard.current;
+      if (current === undefined || current(action)) {
+        action();
+      }
+    };
+    return {
       tabs: tabsOfSide.tabs,
       activeId: tabsOfSide.activeId,
       currentPath,
@@ -204,29 +223,60 @@ export function TabsProvider(props: {
       side: state.side,
       switchSide: (id) => {
         const side = sides.find((s) => s.id === id);
-        dispatch({ type: 'side', id, home: side?.home ?? '/explore' });
+        leave(() => {
+          dispatch({ type: 'side', id, home: side?.home ?? '/explore' });
+        });
       },
       navigate: (path, options) => {
-        dispatch({ type: 'navigate', path, replace: options?.replace ?? false });
+        leave(() => {
+          dispatch({ type: 'navigate', path, replace: options?.replace ?? false });
+        });
       },
       openInNewTab: (path) => {
-        dispatch({ type: 'open', path });
+        leave(() => {
+          dispatch({ type: 'open', path });
+        });
       },
       activate: (id) => {
-        dispatch({ type: 'activate', id });
+        const run = () => {
+          dispatch({ type: 'activate', id });
+        };
+        if (id === tabsOfSide.activeId) {
+          run();
+        } else {
+          leave(run);
+        }
       },
       close: (id) => {
-        dispatch({ type: 'close', id });
+        const run = () => {
+          dispatch({ type: 'close', id });
+        };
+        if (id === tabsOfSide.activeId) {
+          leave(run);
+        } else {
+          run();
+        }
       },
       back: () => {
-        dispatch({ type: 'move', delta: -1 });
+        leave(() => {
+          dispatch({ type: 'move', delta: -1 });
+        });
       },
       forward: () => {
-        dispatch({ type: 'move', delta: 1 });
+        leave(() => {
+          dispatch({ type: 'move', delta: 1 });
+        });
       },
-    }),
-    [tabsOfSide, state.side, active, currentPath, sides],
-  );
+      setLeaveGuard: (next) => {
+        guard.current = next;
+        return () => {
+          if (guard.current === next) {
+            guard.current = undefined;
+          }
+        };
+      },
+    };
+  }, [tabsOfSide, state.side, active, currentPath, sides]);
   return <TabsContext.Provider value={api}>{props.children}</TabsContext.Provider>;
 }
 

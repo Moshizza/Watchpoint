@@ -97,8 +97,8 @@ function SideFrame() {
   const { extensions } = useOperation();
   const { side } = useTabs();
   const bottom = extensions.find((extension) => extension.bottomPanel !== undefined)?.bottomPanel;
-  const navigator =
-    side === operationSide ? <Navigator /> : extensions.find((e) => e.side?.id === side)?.side?.navigator;
+  const shown = side === operationSide ? undefined : extensions.find((e) => e.side?.id === side)?.side;
+  const navigator = shown?.navigator;
   return (
     <AppShell
       header={<Header />}
@@ -109,6 +109,7 @@ function SideFrame() {
       <Banner />
       <TabBar />
       <TabView />
+      {shown?.footer}
     </AppShell>
   );
 }

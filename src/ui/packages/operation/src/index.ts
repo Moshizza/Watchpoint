@@ -13,5 +13,5 @@ export * from './shared/errors.ts';
 export * from './shared/liveStatus.ts';
 export * from './shared/session.ts';
 export * from './sounds/webAudio.ts';
-export { operationSide, sideOf, useTabs, type TabSide, type TabsApi } from './shell/tabs.tsx';
+export { operationSide, sideOf, useTabs, type LeaveGuard, type TabSide, type TabsApi } from './shell/tabs.tsx';
 export { TabLink } from './shell/TabLink.tsx';

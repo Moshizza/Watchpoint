@@ -1058,6 +1058,149 @@
       "none": "Vous n'avez aucune permission de configuration."
     },
     "notYet": "Cet éditeur n'est pas encore disponible.",
-    "forbidden": "Vous n'êtes pas autorisé à ouvrir cette page."
+    "forbidden": "Vous n'êtes pas autorisé à ouvrir cette page.",
+    "drafts": {
+      "active": "Brouillon actif",
+      "none": "Aucun brouillon (modification directe)",
+      "new": "Nouveau brouillon…",
+      "name": "Nom du brouillon",
+      "create": "Créer",
+      "bar": "Brouillon actif",
+      "entries": "{count, plural, =0 {Aucune modification} one {# modification} other {# modifications}}",
+      "errors": "{count, plural, one {# erreur} other {# erreurs}}",
+      "warnings": "{count, plural, one {# avertissement} other {# avertissements}}",
+      "diff": "Différences",
+      "validate": "Valider",
+      "publish": "Publier…",
+      "discard": "Abandonner",
+      "discardTitle": "Abandonner le brouillon ?",
+      "discardText": "Toutes les modifications de « {name} » seront perdues.",
+      "makeActive": "Rendre actif",
+      "validating": "Validation lancée ; les problèmes seront mis à jour à la fin.",
+      "mark": {
+        "create": "Créé dans le brouillon",
+        "update": "Modifié dans le brouillon",
+        "delete": "Supprimé dans le brouillon"
+      },
+      "status": {
+        "open": "Ouvert",
+        "awaitingApproval": "En attente d’approbation",
+        "scheduled": "Planifié",
+        "publishing": "Publication en cours",
+        "published": "Publié",
+        "discarded": "Abandonné",
+        "failed": "Échec"
+      }
+    },
+    "publish": {
+      "title": "Publier le brouillon",
+      "comment": "Commentaire",
+      "when": "Quand",
+      "nowOption": "Publier maintenant",
+      "atOption": "Planifier le",
+      "now": "Publier",
+      "schedule": "Planifier",
+      "approvalRequired": "Approbation requise pour : {types}",
+      "blocked": "{count, plural, one {# erreur empêche la publication} other {# erreurs empêchent la publication}}",
+      "acknowledge": "{count, plural, one {J’ai lu l’avertissement} other {J’ai lu les # avertissements}}",
+      "published": "Publié en version {version}",
+      "awaitingApproval": "Envoyé pour approbation.",
+      "scheduled": "Publication planifiée.",
+      "failed": "La publication a échoué."
+    },
+    "approval": {
+      "title": "En attente d’approbation",
+      "none": "Aucun brouillon en attente d’approbation.",
+      "approve": "Approuver",
+      "reject": "Rejeter",
+      "rejectTitle": "Rejeter le brouillon ?",
+      "rejectText": "Le brouillon est rouvert pour son propriétaire avec votre motif.",
+      "reason": "Motif",
+      "own": "Vous avez demandé cette approbation : une autre personne doit l’approuver."
+    },
+    "diff": {
+      "field": "Champ",
+      "before": "En service",
+      "after": "Brouillon",
+      "empty": "Le brouillon ne contient aucune modification.",
+      "versions": "base v{base} · en service v{live}",
+      "changedMeanwhile": "Modifié entre-temps : résoudre",
+      "revert": "Annuler la modification",
+      "operation": {
+        "create": "Création",
+        "update": "Modification",
+        "delete": "Suppression"
+      }
+    },
+    "conflicts": {
+      "title": "Résoudre les conflits",
+      "field": "Champ",
+      "base": "Base",
+      "live": "En service",
+      "mine": "Le mien",
+      "keepLive": "Garder la valeur en service pour {field}",
+      "keepMine": "Garder ma valeur pour {field}",
+      "edit": "Modifier {field}",
+      "editShort": "Modifier",
+      "value": "Valeur de {field}",
+      "apply": "Appliquer"
+    },
+    "versions": {
+      "title": "Version {version}",
+      "version": "Version",
+      "when": "Publiée",
+      "author": "Auteur",
+      "comment": "Commentaire",
+      "entries": "Modifications",
+      "rollback": "Revenir à cette version"
+    },
+    "locks": {
+      "heldBy": "En cours de modification par {user} depuis {since} : lecture seule.",
+      "takeOver": "Prendre la main",
+      "takeOverTitle": "Prendre la main ?",
+      "takeOverText": "Le verrou de l’autre utilisateur est levé ; il en est informé avec le motif.",
+      "reason": "Motif"
+    },
+    "editor": {
+      "toolbar": "Actions de l’éditeur",
+      "unsavedMark": "Modifications non enregistrées",
+      "revert": "Annuler",
+      "delete": "Supprimer",
+      "history": "Historique",
+      "saved": "Enregistré et publié.",
+      "savedInDraft": "Enregistré dans le brouillon.",
+      "needsDraft": "Choisissez un brouillon pour modifier cet objet.",
+      "conflict": "Quelqu’un a modifié cet objet entre-temps.",
+      "merge": "Recharger en gardant mes modifications",
+      "reload": "Recharger",
+      "awaitingApproval": "Votre modification attend une approbation.",
+      "leaveTitle": "Quitter sans enregistrer ?",
+      "leaveText": "Vos modifications non enregistrées seront perdues.",
+      "leave": "Quitter"
+    },
+    "problems": {
+      "title": "Problèmes",
+      "filter": "Afficher",
+      "all": "Tous",
+      "error": "Erreurs",
+      "warning": "Avertissements",
+      "none": "Aucun problème.",
+      "draft": "Brouillon",
+      "severity": {
+        "error": "Erreur",
+        "warning": "Avertissement"
+      }
+    },
+    "validation": {
+      "required": "Ce champ est obligatoire.",
+      "type": "Valeur de type {type} attendue.",
+      "minimum": "Doit être au moins {limit}.",
+      "maximum": "Doit être au plus {limit}.",
+      "minLength": "Au moins {limit} caractères.",
+      "maxLength": "Au plus {limit} caractères.",
+      "enum": "Choisissez une des valeurs autorisées.",
+      "pattern": "Le format de la valeur est incorrect.",
+      "invalid": "La valeur n’est pas valide."
+    }
   }
 }
