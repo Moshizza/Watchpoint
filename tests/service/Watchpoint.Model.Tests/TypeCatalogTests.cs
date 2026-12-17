@@ -1014,7 +1014,7 @@ public class TypeCatalogTests
     }
 }
 
-/// <summary>Model contexts on an in-memory SQLite database, not tracking by default as production (STO §3, T0.21).</summary>
+/// <summary>Model contexts on an in-memory SQLite database, not tracking by default as production (STO §5, T0.21).</summary>
 internal sealed class SqliteModelContexts : IDbContextFactory<ModelDbContext>
 {
     private readonly DbContextOptions _options;

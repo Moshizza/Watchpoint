@@ -6,7 +6,7 @@ namespace Watchpoint.ArchitectureTests;
 
 /// <summary>
 /// ARCH-12 (T0.21): a test double of the database must not track changes when production does not. Production contexts
-/// default to <c>QueryTrackingBehavior.NoTracking</c> (STO §3); a SQLite harness that tracks hides an entity loaded and
+/// default to <c>QueryTrackingBehavior.NoTracking</c> (STO §5); a SQLite harness that tracks hides an entity loaded and
 /// edited in place without <c>AsTracking()</c>, which saves nothing on PostgreSQL while its unit test passes.
 /// </summary>
 internal static class TrackingRule
@@ -38,7 +38,7 @@ internal static class TrackingRule
                 {
                     var line = call.GetLocation().GetLineSpan().StartLinePosition.Line + 1;
                     violations.Add($"{RepositoryPaths.Relative(repositoryRoot, file)}:{line} calls UseSqlite without " +
-                        $"UseQueryTrackingBehavior({NoTracking}) in the same statement (production does not track, STO §3)");
+                        $"UseQueryTrackingBehavior({NoTracking}) in the same statement (production does not track, STO §5)");
                 }
             }
         }

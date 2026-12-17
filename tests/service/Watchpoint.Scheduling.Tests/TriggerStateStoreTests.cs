@@ -31,7 +31,7 @@ public sealed class TriggerStateStoreTests : IDisposable
 
     public void Dispose() => _connection.Dispose();
 
-    /// <summary>Scheduling contexts on SQLite, not tracking by default as production (STO §3).</summary>
+    /// <summary>Scheduling contexts on SQLite, not tracking by default as production (STO §5).</summary>
     private sealed class Contexts : IDbContextFactory<SchedulingDbContext>
     {
         private readonly DbContextOptions _options;
