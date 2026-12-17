@@ -29,6 +29,9 @@ internal static partial class CommandsLog
     [LoggerMessage(EventId = 2440, Level = LogLevel.Error, Message = "Command dispatch of connection {ConnectionId} failed")]
     public static partial void DispatchFailed(ILogger logger, Exception exception, Guid connectionId);
 
+    [LoggerMessage(EventId = 2442, Level = LogLevel.Debug, Message = "Command {CommandId} left to the new owner of partition {Partition}")]
+    public static partial void HandedOver(ILogger logger, Guid commandId, int partition);
+
     [LoggerMessage(EventId = 2420, Level = LogLevel.Debug, Message = "Ignored late transition {Kind} for command {CommandId} in state {State}")]
     public static partial void IgnoredTransition(ILogger logger, string kind, Guid commandId, string state);
 }

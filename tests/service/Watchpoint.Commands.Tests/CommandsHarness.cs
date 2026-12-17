@@ -509,8 +509,16 @@ internal sealed class FakePartitions(CommandProcessor processor, TimeProvider ti
     /// <summary>Awaited between the work and the append: widens the window in which a racing update could interleave.</summary>
     public Func<Task>? BetweenWorkAndAppend { get; set; }
 
+    /// <summary>Whether this node owns a partition (cluster); <see langword="null"/>: every partition (one node).</summary>
+    public Func<int, bool>? Owns { get; set; }
+
     public async Task<T> RunAsync<T>(int partition, Func<ICommandEmitter, T> work, CancellationToken ct)
     {
+        if (Owns is { } owns && !owns(partition))
+        {
+            throw new PipelineException(PipelineErrors.PartitionNotOwned(partition));
+        }
+
         await _partitions[partition].WaitAsync(ct).ConfigureAwait(false);
         try
         {
