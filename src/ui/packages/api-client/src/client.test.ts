@@ -178,4 +178,27 @@ describe('api client', () => {
     expect(FakeXhr.last.headers).toMatchObject({ Authorization: 'Bearer token-1', 'Accept-Language': 'en' });
     expect(sent[0]).toBeInstanceOf(FormData);
   });
+
+  it('send passes extra headers and returns the status, body and headers', async () => {
+    const transport = scriptedTransport(
+      new Response(JSON.stringify({ draftId: 'd1' }), {
+        status: 202,
+        headers: { 'Content-Type': 'application/json', ETag: '"4"' },
+      }),
+      new Response(null, { status: 204 }),
+    );
+    const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });
+
+    const answer = await api.send('PATCH', '/api/v1/devices/d1', {
+      body: { name: 'x' },
+      headers: { 'If-Match': '"3"' },
+    });
+    const empty = await api.send('DELETE', '/api/v1/drafts/d1');
+
+    expect(answer).toMatchObject({ status: 202, body: { draftId: 'd1' } });
+    expect(answer.headers.get('ETag')).toBe('"4"');
+    expect(transport.requests[0]?.headers.get('If-Match')).toBe('"3"');
+    expect(transport.requests[0]?.headers.get('Authorization')).toBe('Bearer token-1');
+    expect(empty).toMatchObject({ status: 204, body: undefined });
+  });
 });

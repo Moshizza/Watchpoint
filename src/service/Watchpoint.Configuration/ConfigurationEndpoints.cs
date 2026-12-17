@@ -102,7 +102,7 @@ public static class ConfigurationEndpoints
             }
 
             var result = await p.RebaseEntryAsync(DraftId.From(id), http.CurrentUser().UserId, expected, entryId, body?.Resolved, http.RequestAborted).ConfigureAwait(false);
-            return HttpResults.From(result, r => HttpResults.Versioned(new RebaseDto(r.Merged, r.Conflicts, r.LiveVersion, DraftDto.Of(r.Draft)), r.Draft.Version));
+            return HttpResults.From(result, r => HttpResults.Versioned(new RebaseDto(r.Merged, r.Conflicts, r.LiveVersion, DraftDto.Of(r.Draft), r.Base, r.Live, r.Mine), r.Draft.Version));
         }).Config("Drafts_Rebase", "Three-way merge an entry with live; with resolved, take the resolution (If-Match: draft version)").Versioned();
 
         drafts.MapGet("/{id:guid}/objects/{type}/{objectId:guid}", async (Guid id, string type, Guid objectId, HttpContext http, [FromServices] IDraftService s) =>

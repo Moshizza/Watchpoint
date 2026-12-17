@@ -116,7 +116,7 @@ internal sealed record VersionDetailDto(VersionDto Version, IReadOnlyList<Applie
 internal sealed record PublishOutcomeDto(DraftStatus Status, long? Version);
 
 /// <summary>A rebase (spec CFG §8).</summary>
-internal sealed record RebaseDto(JsonElement Merged, IReadOnlyList<string> Conflicts, long? LiveVersion, DraftDto Draft);
+internal sealed record RebaseDto(JsonElement Merged, IReadOnlyList<string> Conflicts, long? LiveVersion, DraftDto Draft, JsonElement? Base, JsonElement? Live, JsonElement? Mine);
 
 /// <summary>A soft lock (spec CFG §9).</summary>
 internal sealed record LockDto(Guid Id, RefDto Ref, Guid User, DateTimeOffset AcquiredAt, DateTimeOffset ExpiresAt)
