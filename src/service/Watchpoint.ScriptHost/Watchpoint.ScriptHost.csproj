@@ -33,7 +33,7 @@
   </ItemGroup>
 
   <ItemGroup>
-    <InternalsVisibleTo Include="Watchpoint.ScriptHost.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.Scripting.Tests" />
     <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
   </ItemGroup>
 
