@@ -21,7 +21,7 @@ public interface IWorkstationService
     /// <summary>Enrols a workstation: consumes the code and issues its client certificate (anonymous caller).</summary>
     /// <param name="request">The enrolment request.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>The workstation and its certificate, or <c>workstation.enrol.invalid_code</c> / <c>invalid_csr</c>.</returns>
+    /// <returns>The workstation and its certificate, or <c>workstation.enrol.invalid_code</c> / <c>invalid_csr</c>, or <c>common.rate_limited</c>.</returns>
     Task<Result<EnrolledWorkstation>> EnrollAsync(WorkstationEnrolment request, CancellationToken ct);
 
     /// <summary>Lists the workstations, revoked ones included, newest enrolment first.</summary>
@@ -61,7 +61,9 @@ public sealed record EnrolmentCode(string Code, DateTimeOffset ExpiresAt);
 /// <param name="OsVersion">Operating system version (≤ 100 characters).</param>
 /// <param name="ShellVersion">Desktop shell version (≤ 50 characters).</param>
 /// <param name="ClientInstanceId">The shell's client instance id (uuid).</param>
-public sealed record WorkstationEnrolment(string Code, string CsrPem, string Name, string Os, string? OsVersion, string ShellVersion, string ClientInstanceId);
+/// <param name="RemoteIp">The caller's address, for the sign-in rate limit (IDN §7.1).</param>
+public sealed record WorkstationEnrolment(string Code, string CsrPem, string Name, string Os, string? OsVersion, string ShellVersion, string ClientInstanceId,
+    System.Net.IPAddress? RemoteIp = null);
 
 /// <summary>An enrolled workstation and its certificate.</summary>
 /// <param name="WorkstationId">The new workstation id (the certificate's common name).</param>

@@ -43,7 +43,8 @@ public sealed partial class WorkstationTests : IAsyncLifetime
                 o.MasterKeyProvider = "file";
             })
             .BuildServiceProvider();
-        _service = new WorkstationService(_harness.DbFactory, Certificates, _harness.SessionRegistry, _harness.Auditor, _harness.Clock);
+        _service = new WorkstationService(_harness.DbFactory, Certificates, _harness.SessionRegistry, _harness.Auditor,
+            new Internal.Lockout.SignInRateLimiter(_harness.Clock, new SignInRateLimiterOptions(RatePerIp: 1000)), _harness.Clock);
     }
 
     public async ValueTask InitializeAsync() =>
@@ -166,6 +167,19 @@ public sealed partial class WorkstationTests : IAsyncLifetime
         // Body validation.
         var invalid = await _service.EnrollAsync(new WorkstationEnrolment(fresh.Code, Csr(key), "", "beos", new string('v', 101), "", "not-a-uuid"), Ct);
         Fields(invalid).ShouldBe(["/clientInstanceId", "/name", "/os", "/osVersion", "/shellVersion"], ignoreOrder: true);
+
+        // Rate-limited per address like the sign-in.
+        var limited = new WorkstationService(_harness.DbFactory, Certificates, _harness.SessionRegistry, _harness.Auditor,
+            new Internal.Lockout.SignInRateLimiter(_harness.Clock), _harness.Clock);
+        var answers = new List<string>();
+        for (var i = 0; i < 25; i++)
+        {
+            answers.Add((await limited.EnrollAsync(Request("ZZZZ-ZZZZ-ZZZZ", Csr(key)) with { RemoteIp = IPAddress.Parse("10.6.6.6") }, Ct)).Error.Code.Value);
+        }
+
+        answers.ShouldContain("common.rate_limited");
+        answers.Take(20).ShouldAllBe(a => a == "workstation.enrol.invalid_code");
+        (await limited.EnrollAsync(Request("ZZZZ-ZZZZ-ZZZZ", Csr(key)) with { RemoteIp = IPAddress.Parse("10.6.6.7") }, Ct)).Error.Code.Value.ShouldBe("workstation.enrol.invalid_code");
 
         // Audited with the code's creator as actor.
         var audited = _harness.Audit.Of("identity.workstationEnrolled").ToList();

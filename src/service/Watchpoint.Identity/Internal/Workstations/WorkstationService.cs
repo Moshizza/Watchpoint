@@ -7,6 +7,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal.Audit;
+using Watchpoint.Identity.Internal.Lockout;
 using Watchpoint.Identity.Internal.Storage;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -20,6 +21,7 @@ internal sealed class WorkstationService(
     ISiteCertificateService certificates,
     ISessionRegistry sessions,
     IdentityAuditor auditor,
+    SignInRateLimiter rateLimiter,
     TimeProvider clock,
     ILogger<WorkstationService>? logger = null) : IWorkstationService
 {
@@ -83,6 +85,13 @@ internal sealed class WorkstationService(
     public async Task<Result<EnrolledWorkstation>> EnrollAsync(WorkstationEnrolment request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
+
+        // The sign-in limit per address (no login: the code is not one, and guessing codes is what it slows down).
+        if (!rateLimiter.TryAcquire(request.RemoteIp, string.Empty))
+        {
+            return IdentityErrors.RateLimited();
+        }
+
         if (Validate(request) is { } invalid)
         {
             return invalid;
