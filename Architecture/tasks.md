@@ -197,7 +197,7 @@ spec that must exist and pass.
 | T1.23 | UI operation part 1: app shell, sign-in, device explorer (locations/servers), device page (read-only), connection banner | UIO §4–§6 | T1.21, T1.22 | UIO-U-001…UIO-U-030 | [#34](https://github.com/Moshizza/Watchpoint/issues/34) | claude-ezza1/T1.23-operation-shell | done |
 | T1.24 | Desktop shell part 1: hardened Electron shell, site profiles, certificate pinning, token vault, preload bridge, UI hosting on the node, dev packaging | DSK §4–§8 | T1.23 | DSK-U-001…DSK-U-020 | [#35](https://github.com/Moshizza/Watchpoint/issues/35) | claude-ezza1/T1.24-hardened-desktop-shell | done |
 | T1.25 | E2E harness (compose stack, seeded node, Playwright for desktop and browser) + scenarios E-001…E-004 + CI job | tests/e2e-scenarios §1–§2 | T1.24, T1.17 | E-001…E-004, CI job `e2e` | [#36](https://github.com/Moshizza/Watchpoint/issues/36) | claude-ezza1/T1.25-e2e-harness-m1-scenarios | done |
-| T1.25b | M1 contract tests: `Watchpoint.ContractTests` (§2.1–§2.11, §2.13) and `tests/ui/contract` (§2.12) | tests/integration-matrix §2 | T1.25 | X-*-C-* rows of §2 | [#253](https://github.com/Moshizza/Watchpoint/issues/253) | claude-ezza1/T1.25b-m1-contract-tests | in review |
+| T1.25b | M1 contract tests: `Watchpoint.ContractTests` (§2.1–§2.11, §2.13) and `tests/ui/contract` (§2.12) | tests/integration-matrix §2 | T1.25 | X-*-C-* rows of §2 | [#253](https://github.com/Moshizza/Watchpoint/issues/253) | claude-ezza1/T1.25b-m1-contract-tests | done |
 
 ### M2 — Act and react
 
@@ -247,7 +247,7 @@ spec that must exist and pass.
 | T3.13 | UI configuration: alarm rules (with CEL editor), procedures editor | UIF §9 | T3.10, T2.11, T2.07 | UIF-U-071…UIF-U-090 | [#66](https://github.com/Moshizza/Watchpoint/issues/66) | — | todo |
 | T3.14 | UI configuration: users, groups, rights editor, rights-copy wizard, sessions, maintenance dialog | UIF §10–§11 | T3.10, T3.05, T3.09, T3.06 | UIF-U-091…UIF-U-120 | [#67](https://github.com/Moshizza/Watchpoint/issues/67) | — | todo |
 | T3.16 | Desktop shell part 3: workstation enrolment and certificate sign-in, kiosk mode | DSK §11–§12 | T2.17, T3.08 | DSK-U-030…DSK-U-034, DSK-U-035 (written, enabled by T9.03) | [#69](https://github.com/Moshizza/Watchpoint/issues/69) | claude-ezza3/T3.16-workstation-enrolment-kiosk | done |
-| T3.16b | Workstation enrolment & certificate sign-in — server/node pieces (enrol/sign-in/kiosk-exit-check endpoints, workstation store, CSR signing, admin UI page) | DSK §11–§12 (contract from T3.16), API | T3.16, T3.08, T1.18s | (E2E, once desktop side lands) | [#259](https://github.com/Moshizza/Watchpoint/issues/259) | — | todo |
+| T3.16b | Workstation enrolment & certificate sign-in — server/node pieces (enrol/sign-in/kiosk-exit-check endpoints, workstation store, CSR signing, admin UI page) | DSK §11–§12 (contract from T3.16), API | T3.16, T3.08, T1.18s | (E2E, once desktop side lands) | [#259](https://github.com/Moshizza/Watchpoint/issues/259) | claude-ezza1/T3.16b-workstation-enrolment-sign-in | in progress |
 | T3.15 | E2E scenarios E-020…E-028 | tests/e2e-scenarios | T3.11…T3.14 | E-020…E-028 | [#68](https://github.com/Moshizza/Watchpoint/issues/68) | — | todo |
 
 ### M4 — Real protocols
