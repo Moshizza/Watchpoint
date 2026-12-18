@@ -107,7 +107,7 @@ internal sealed class LockoutService : ILockoutManager, IDisposable
     {
         var now = _clock.GetUtcNow();
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var lockout = await db.Lockouts.FindAsync([userId], ct).ConfigureAwait(false);
+        var lockout = await db.Lockouts.AsTracking().FirstOrDefaultAsync(l => l.UserId == userId, ct).ConfigureAwait(false);
 
         if (lockout is null)
         {
@@ -174,7 +174,7 @@ internal sealed class LockoutService : ILockoutManager, IDisposable
     public async Task ResetFailuresAsync(UserId userId, CancellationToken ct = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var lockout = await db.Lockouts.FindAsync([userId], ct).ConfigureAwait(false);
+        var lockout = await db.Lockouts.AsTracking().FirstOrDefaultAsync(l => l.UserId == userId, ct).ConfigureAwait(false);
         if (lockout is not null)
         {
             lockout.FailuresJson = "[]";
@@ -186,7 +186,7 @@ internal sealed class LockoutService : ILockoutManager, IDisposable
     public async Task UnlockAsync(UserId userId, CancellationToken ct = default)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var lockout = await db.Lockouts.FindAsync([userId], ct).ConfigureAwait(false);
+        var lockout = await db.Lockouts.AsTracking().FirstOrDefaultAsync(l => l.UserId == userId, ct).ConfigureAwait(false);
         if (lockout is not null)
         {
             lockout.LockedUntil = null;

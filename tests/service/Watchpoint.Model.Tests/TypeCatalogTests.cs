@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
@@ -8,17 +10,19 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Internal;
+using Watchpoint.Model.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Model.Tests;
 
 public class TypeCatalogTests
 {
-    private static (TypeCatalog Catalog, LoadedLibrary Library) CreateCatalog()
+    private static (TypeCatalog Catalog, LoadedLibrary Library) CreateCatalog(IDbContextFactory<ModelDbContext>? db = null)
     {
         var reader = DocumentReaderFactory.FromEmbeddedSchemas();
         var library = StandardLibraryLoader.Load(reader, NullLogger.Instance).Value;
         var clock = TestTime.CreateProvider();
-        var catalog = new TypeCatalog(library, null, reader, NullLogger<TypeCatalog>.Instance, clock, new ModelMetrics());
+        var catalog = new TypeCatalog(library, db, reader, NullLogger<TypeCatalog>.Instance, clock, new ModelMetrics());
         return (catalog, library);
     }
 
@@ -581,7 +585,10 @@ public class TypeCatalogTests
     [Fact]
     public async Task MOD_U_015_Unregister_keeps_type_resolvable()
     {
-        var (catalog, _) = CreateCatalog();
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        var db = new SqliteModelContexts(connection);
+        var (catalog, _) = CreateCatalog(db);
         var id = TypeId.FromTrusted("vendor.unreg");
         var pkg = PackageId.FromTrusted("vendor.unreg");
 
@@ -607,6 +614,11 @@ public class TypeCatalogTests
 
         await catalog.UnregisterPackageAsync(pkg, SemVersion.Parse("1.0.0").Value, CancellationToken.None);
         catalog.List(new TypeQuery(Source: pkg.Value)).ShouldBeEmpty();
+        db.Removed(id.Value).ShouldBeTrue("the database copy is marked removed (T0.21: lost with an untracked context)");
+
+        // Registered again: the copy is current again.
+        await catalog.RegisterPackageAsync(pkg, SemVersion.Parse("1.0.0").Value, new PackageTypeDocuments([], [doc], new Dictionary<string, JsonDocument>(), new Dictionary<string, ReadOnlyMemory<byte>>()), CancellationToken.None);
+        db.Removed(id.Value).ShouldBeFalse();
     }
 
     [Fact]
@@ -1018,5 +1030,27 @@ public class TypeCatalogTests
     private sealed class FakeStateView(IReadOnlyDictionary<PropertyPath, PropertyValueView> values) : IDeviceStateView
     {
         public bool TryGet(PropertyPath path, out PropertyValueView value) => values.TryGetValue(path, out value);
+    }
+}
+
+/// <summary>Model contexts on an in-memory SQLite database, not tracking by default as production (STO §5, T0.21).</summary>
+internal sealed class SqliteModelContexts : IDbContextFactory<ModelDbContext>
+{
+    private readonly DbContextOptions _options;
+    private readonly StorageContextInfo _info = new(ModelDbContext.ModuleName, StorageNaming.TablePrefixes, TimeProvider.System);
+
+    public SqliteModelContexts(SqliteConnection connection)
+    {
+        _options = new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options;
+        using var db = CreateDbContext();
+        db.Database.EnsureCreated();
+    }
+
+    public ModelDbContext CreateDbContext() => new(_options, _info);
+
+    public bool Removed(string typeId)
+    {
+        using var db = CreateDbContext();
+        return db.Documents.Single(d => d.Kind == "type" && d.Id == typeId).RemovedAt is not null;
     }
 }
