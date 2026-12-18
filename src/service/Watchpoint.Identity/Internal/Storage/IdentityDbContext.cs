@@ -229,6 +229,52 @@ internal sealed class IdentityProviderEntity
 /// EF Core entity linking an external account (provider + immutable external id) to a user (spec IDN §8, §9 table
 /// <c>external_identities</c>), with the user groups the provider's mappings last put the user in.
 /// </summary>
+internal sealed class WorkstationEntity
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string Os { get; set; } = string.Empty;
+
+    public string? OsVersion { get; set; }
+
+    public string ShellVersion { get; set; } = string.Empty;
+
+    public string ClientInstanceId { get; set; } = string.Empty;
+
+    public DateTimeOffset EnrolledAt { get; set; }
+
+    public UserId EnrolledBy { get; set; }
+
+    public DateTimeOffset? LastSeenAt { get; set; }
+
+    public string CertificateSerial { get; set; } = string.Empty;
+
+    public DateTimeOffset CertificateNotAfter { get; set; }
+
+    public DateTimeOffset? RevokedAt { get; set; }
+
+    public UserId? RevokedBy { get; set; }
+}
+
+internal sealed class WorkstationEnrolmentCodeEntity
+{
+    public string CodeHash { get; set; } = string.Empty;
+
+    public string? Name { get; set; }
+
+    public UserId CreatedBy { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public DateTimeOffset ExpiresAt { get; set; }
+
+    public DateTimeOffset? UsedAt { get; set; }
+
+    public Guid? WorkstationId { get; set; }
+}
+
 internal sealed class ExternalIdentityEntity
 {
     public Guid Id { get; set; }
@@ -270,6 +316,10 @@ internal class IdentityDbContext(DbContextOptions options, StorageContextInfo in
     public DbSet<IdentityProviderEntity> IdentityProviders => Set<IdentityProviderEntity>();
 
     public DbSet<ExternalIdentityEntity> ExternalIdentities => Set<ExternalIdentityEntity>();
+
+    public DbSet<WorkstationEntity> Workstations => Set<WorkstationEntity>();
+
+    public DbSet<WorkstationEnrolmentCodeEntity> WorkstationEnrolmentCodes => Set<WorkstationEnrolmentCodeEntity>();
 
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
@@ -438,6 +488,39 @@ internal class IdentityDbContext(DbContextOptions options, StorageContextInfo in
             b.Property(e => e.LastSignInAt).HasColumnName("last_sign_in_at");
             b.HasIndex(e => new { e.ProviderId, e.ExternalId }).IsUnique();
             b.HasIndex(e => e.UserId);
+        });
+
+        modelBuilder.Entity<WorkstationEntity>(b =>
+        {
+            b.ToTable("workstations");
+            b.HasKey(w => w.Id);
+            b.Property(w => w.Id).HasColumnName("id");
+            b.Property(w => w.Name).HasColumnName("name").HasMaxLength(100).IsRequired();
+            b.Property(w => w.Os).HasColumnName("os").HasMaxLength(16).IsRequired();
+            b.Property(w => w.OsVersion).HasColumnName("os_version").HasMaxLength(100);
+            b.Property(w => w.ShellVersion).HasColumnName("shell_version").HasMaxLength(50).IsRequired();
+            b.Property(w => w.ClientInstanceId).HasColumnName("client_instance_id").HasMaxLength(64).IsRequired();
+            b.Property(w => w.EnrolledAt).HasColumnName("enrolled_at");
+            b.Property(w => w.EnrolledBy).HasColumnName("enrolled_by");
+            b.Property(w => w.LastSeenAt).HasColumnName("last_seen_at");
+            b.Property(w => w.CertificateSerial).HasColumnName("certificate_serial").HasMaxLength(64).IsRequired();
+            b.Property(w => w.CertificateNotAfter).HasColumnName("certificate_not_after");
+            b.Property(w => w.RevokedAt).HasColumnName("revoked_at");
+            b.Property(w => w.RevokedBy).HasColumnName("revoked_by");
+        });
+
+        modelBuilder.Entity<WorkstationEnrolmentCodeEntity>(b =>
+        {
+            b.ToTable("workstation_enrolment_codes");
+            b.HasKey(c => c.CodeHash);
+            b.Property(c => c.CodeHash).HasColumnName("code_hash").HasMaxLength(64);
+            b.Property(c => c.Name).HasColumnName("name").HasMaxLength(100);
+            b.Property(c => c.CreatedBy).HasColumnName("created_by");
+            b.Property(c => c.CreatedAt).HasColumnName("created_at");
+            b.Property(c => c.ExpiresAt).HasColumnName("expires_at");
+            b.Property(c => c.UsedAt).HasColumnName("used_at");
+            b.Property(c => c.WorkstationId).HasColumnName("workstation_id");
+            b.HasIndex(c => c.ExpiresAt);
         });
     }
 }
@@ -755,5 +838,61 @@ internal sealed class ExternalIdentityProvidersMigration : Migration
     {
         migrationBuilder.DropTable(name: "external_identities", schema: "wp_identity");
         migrationBuilder.DropTable(name: "identity_providers", schema: "wp_identity");
+    }
+}
+
+[DbContext(typeof(IdentityPostgresDbContext))]
+[Migration("20261218120000_Workstations")]
+internal sealed class WorkstationsMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.CreateTable(
+            name: "workstations",
+            schema: "wp_identity",
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: false),
+                os = table.Column<string>(type: "character varying(16)", maxLength: 16, nullable: false),
+                os_version = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
+                shell_version = table.Column<string>(type: "character varying(50)", maxLength: 50, nullable: false),
+                client_instance_id = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                enrolled_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+                enrolled_by = table.Column<Guid>(type: "uuid", nullable: false),
+                last_seen_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: true),
+                certificate_serial = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                certificate_not_after = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+                revoked_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: true),
+                revoked_by = table.Column<Guid>(type: "uuid", nullable: true),
+            },
+            constraints: table => table.PrimaryKey("pk_workstations", x => x.id));
+
+        migrationBuilder.CreateTable(
+            name: "workstation_enrolment_codes",
+            schema: "wp_identity",
+            columns: table => new
+            {
+                code_hash = table.Column<string>(type: "character varying(64)", maxLength: 64, nullable: false),
+                name = table.Column<string>(type: "character varying(100)", maxLength: 100, nullable: true),
+                created_by = table.Column<Guid>(type: "uuid", nullable: false),
+                created_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+                expires_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: false),
+                used_at = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: true),
+                workstation_id = table.Column<Guid>(type: "uuid", nullable: true),
+            },
+            constraints: table => table.PrimaryKey("pk_workstation_enrolment_codes", x => x.code_hash));
+
+        migrationBuilder.CreateIndex(
+            name: "ix_workstation_enrolment_codes_expires_at",
+            schema: "wp_identity",
+            table: "workstation_enrolment_codes",
+            column: "expires_at");
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropTable(name: "workstation_enrolment_codes", schema: "wp_identity");
+        migrationBuilder.DropTable(name: "workstations", schema: "wp_identity");
     }
 }
