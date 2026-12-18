@@ -171,7 +171,7 @@ internal sealed class WorkstationService(
     {
         await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
-            var workstation = await db.Workstations.FindAsync([id], ct).ConfigureAwait(false);
+            var workstation = await db.Workstations.AsTracking().FirstOrDefaultAsync(w => w.Id == id, ct).ConfigureAwait(false);
             if (workstation is null)
             {
                 return WorkstationErrors.NotFound(id);
@@ -207,7 +207,7 @@ internal sealed class WorkstationService(
 
         var id = Guid.Parse(certificate.GetNameInfo(X509NameType.SimpleName, forIssuer: false));
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var workstation = await db.Workstations.FindAsync([id], ct).ConfigureAwait(false);
+        var workstation = await db.Workstations.AsTracking().FirstOrDefaultAsync(w => w.Id == id, ct).ConfigureAwait(false);
         if (workstation is null)
         {
             return Refuse(certificate, "unknown workstation");
