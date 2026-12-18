@@ -109,6 +109,52 @@ internal sealed class FakeHistoryStore : IHistoryStore
         return Task.FromResult<IReadOnlyList<HistoryBucketRow>>([]);
     }
 
+    public Dictionary<string, int> RetentionOverrides { get; } = [];
+
+    public List<IReadOnlyDictionary<string, TimeSpan>> RetentionCalls { get; } = [];
+
+    public Func<IReadOnlyDictionary<string, TimeSpan>, DateTimeOffset, HistoryRetentionResult>? RetentionResult { get; set; }
+
+    public int CompressionCalls { get; private set; }
+
+    public int AggregatesSchemaCalls { get; private set; }
+
+    public List<DateTimeOffset> AggregateRefreshCalls { get; } = [];
+
+    public Func<DateTimeOffset, IReadOnlyDictionary<string, long>>? AggregateRefreshResult { get; set; }
+
+    public Dictionary<string, long> TableSizes { get; } = [];
+
+    public Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<string, int>>(new Dictionary<string, int>(RetentionOverrides, StringComparer.Ordinal));
+
+    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct)
+    {
+        RetentionCalls.Add(retentionByTable);
+        return Task.FromResult(RetentionResult?.Invoke(retentionByTable, now) ?? new HistoryRetentionResult(new Dictionary<string, int>(StringComparer.Ordinal)));
+    }
+
+    public Task ApplyCompressionAsync(CancellationToken ct)
+    {
+        CompressionCalls++;
+        return Task.CompletedTask;
+    }
+
+    public Task EnsureAggregatesSchemaAsync(CancellationToken ct)
+    {
+        AggregatesSchemaCalls++;
+        return Task.CompletedTask;
+    }
+
+    public Task<IReadOnlyDictionary<string, long>> RefreshAggregatesAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        AggregateRefreshCalls.Add(now);
+        return Task.FromResult(AggregateRefreshResult?.Invoke(now) ?? new Dictionary<string, long>(StringComparer.Ordinal));
+    }
+
+    public Task<IReadOnlyDictionary<string, long>> GetTableSizesAsync(CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<string, long>>(new Dictionary<string, long>(TableSizes, StringComparer.Ordinal));
+
     /// <summary>When set, writes wait for it (a slow database).</summary>
     public Task? Gate { get; set; }
 

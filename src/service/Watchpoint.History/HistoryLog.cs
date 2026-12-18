@@ -25,4 +25,16 @@ internal static partial class HistoryLog
 
     [LoggerMessage(EventId = 3207, Level = LogLevel.Warning, Message = "History schema upkeep failed ({Error}); retrying")]
     public static partial void SchemaFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 3210, Level = LogLevel.Information, Message = "Retention dropped {Chunks} chunks of {Table} older than {Limit}")]
+    public static partial void RetentionDropped(ILogger logger, int chunks, string table, TimeSpan limit);
+
+    [LoggerMessage(EventId = 3211, Level = LogLevel.Warning, Message = "History retention or compression pass failed ({Error}); retrying")]
+    public static partial void RetentionFailed(ILogger logger, string error);
+
+    [LoggerMessage(EventId = 3212, Level = LogLevel.Debug, Message = "Fallback aggregates refreshed: {Rows} rows across {Count} aggregates")]
+    public static partial void AggregatesRefreshed(ILogger logger, long rows, int count);
+
+    [LoggerMessage(EventId = 3213, Level = LogLevel.Warning, Message = "History retention setting {Category} '{Value}' is invalid ({Reason}); using the default")]
+    public static partial void RetentionSettingInvalid(ILogger logger, string category, int value, string reason);
 }

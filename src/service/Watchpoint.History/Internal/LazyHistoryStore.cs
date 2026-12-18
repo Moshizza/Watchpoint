@@ -47,4 +47,17 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create) : IHistorySto
 
     public Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct) =>
         Inner.CountAsync(request, timeout, ct);
+
+    public Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct) => Inner.GetRetentionOverridesAsync(ct);
+
+    public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct) =>
+        Inner.ApplyRetentionAsync(retentionByTable, now, ct);
+
+    public Task ApplyCompressionAsync(CancellationToken ct) => Inner.ApplyCompressionAsync(ct);
+
+    public Task EnsureAggregatesSchemaAsync(CancellationToken ct) => Inner.EnsureAggregatesSchemaAsync(ct);
+
+    public Task<IReadOnlyDictionary<string, long>> RefreshAggregatesAsync(DateTimeOffset now, CancellationToken ct) => Inner.RefreshAggregatesAsync(now, ct);
+
+    public Task<IReadOnlyDictionary<string, long>> GetTableSizesAsync(CancellationToken ct) => Inner.GetTableSizesAsync(ct);
 }

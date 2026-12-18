@@ -1,0 +1,349 @@
+using Npgsql;
+using NpgsqlTypes;
+using Watchpoint.Storage.Contracts;
+
+namespace Watchpoint.Storage.Postgres.History;
+
+internal sealed partial class PostgresHistoryStore
+{
+    private static readonly string[] _aggregateTables = [HistoryAggregates.EventsHourly, HistoryAggregates.AlarmsDaily, HistoryAggregates.PropertyHourly];
+
+    // Table, column to compress by, days after which a chunk is compressed (spec HIS §9).
+    private static readonly (string Table, string SegmentBy, int AfterDays)[] _compression =
+    [
+        ("events", "entity_id", 7),
+        ("alarms", "source_id", 30),
+        ("alarm_timeline", "alarm_id", 30),
+        ("commands", "device_id", 30),
+        ("property_changes", "device_id", 7),
+    ];
+
+    public async Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct)
+    {
+        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand("SELECT category, retention_days FROM wp_history.settings", connection);
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            result[reader.GetString(0)] = reader.GetInt32(1);
+        }
+
+        return result;
+    }
+
+    public async Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct)
+    {
+        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var dropped = new Dictionary<string, int>(StringComparer.Ordinal);
+        if (await IsTimescaleAsync(connection, ct).ConfigureAwait(false))
+        {
+            foreach (var (table, retention) in retentionByTable)
+            {
+                await using (var remove = new NpgsqlCommand($"SELECT remove_retention_policy('wp_history.{table}', if_exists => true)", connection))
+                {
+                    await remove.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                }
+
+                await using var add = new NpgsqlCommand($"SELECT add_retention_policy('wp_history.{table}', INTERVAL '{Days(retention)} days', if_not_exists => true)", connection);
+                await add.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+
+                // TimescaleDB drops chunks on its own background schedule, not synchronously with this call.
+                dropped[table] = 0;
+            }
+
+            return new HistoryRetentionResult(dropped);
+        }
+
+        foreach (var table in _tables)
+        {
+            if (!retentionByTable.TryGetValue(table, out var retention))
+            {
+                continue;
+            }
+
+            await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_retention'))", ct).ConfigureAwait(false);
+            var existing = await ExistingPartitionsAsync(connection, transaction, table, ct).ConfigureAwait(false);
+            var toDrop = HistoryPartitionPlanner.PlanDrop(existing, now, retention);
+            foreach (var partition in toDrop)
+            {
+                await ExecuteAsync(connection, transaction, $"DROP TABLE IF EXISTS wp_history.{partition.Name}", ct).ConfigureAwait(false);
+            }
+
+            await EnsurePartitionsAsync(connection, transaction, table, now, ct).ConfigureAwait(false);
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            dropped[table] = toDrop.Count;
+        }
+
+        foreach (var aggregate in _aggregateTables)
+        {
+            if (!retentionByTable.TryGetValue(aggregate, out var retention))
+            {
+                continue;
+            }
+
+            await using var command = new NpgsqlCommand($"DELETE FROM wp_history.{aggregate} WHERE bucket < @cutoff", connection);
+            command.Parameters.Add(new NpgsqlParameter("cutoff", NpgsqlDbType.TimestampTz) { Value = (now - retention).UtcDateTime });
+            dropped[aggregate] = await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+
+        return new HistoryRetentionResult(dropped);
+    }
+
+    public async Task ApplyCompressionAsync(CancellationToken ct)
+    {
+        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        if (!await IsTimescaleAsync(connection, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        foreach (var (table, segmentBy, afterDays) in _compression)
+        {
+            await using (var alter = new NpgsqlCommand(
+                $"ALTER TABLE wp_history.{table} SET (timescaledb.compress, timescaledb.compress_segmentby = '{segmentBy}', timescaledb.compress_orderby = 'time DESC')",
+                connection))
+            {
+                await alter.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+            }
+
+            await using var policy = new NpgsqlCommand($"SELECT add_compression_policy('wp_history.{table}', INTERVAL '{afterDays} days', if_not_exists => true)", connection);
+            await policy.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    public async Task EnsureAggregatesSchemaAsync(CancellationToken ct)
+    {
+        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var timescale = await IsTimescaleAsync(connection, ct).ConfigureAwait(false);
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_aggregates'))", ct).ConfigureAwait(false);
+        if (!timescale)
+        {
+            await ExecuteAsync(connection, transaction, PostgresProvider.EmbeddedSql("continuous_aggregates.sql"), ct).ConfigureAwait(false);
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+            return;
+        }
+
+        await ExecuteAsync(connection, transaction, $"""
+            CREATE MATERIALIZED VIEW IF NOT EXISTS wp_history.{HistoryAggregates.EventsHourly}
+            WITH (timescaledb.continuous) AS
+            SELECT time_bucket('1 hour', time) AS bucket, location_id, kind, severity, count(*) AS count
+            FROM wp_history.events GROUP BY 1, 2, 3, 4
+            WITH NO DATA
+            """, ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"""
+            SELECT add_continuous_aggregate_policy('wp_history.{HistoryAggregates.EventsHourly}',
+                start_offset => INTERVAL '3 hours', end_offset => INTERVAL '1 hour', schedule_interval => INTERVAL '15 minutes', if_not_exists => true)
+            """, ct).ConfigureAwait(false);
+
+        await ExecuteAsync(connection, transaction, $"""
+            CREATE MATERIALIZED VIEW IF NOT EXISTS wp_history.{HistoryAggregates.AlarmsDaily}
+            WITH (timescaledb.continuous) AS
+            SELECT time_bucket('1 day', time) AS bucket, location_id, rule_key, priority_final,
+                   count(*) AS raised_count,
+                   count(*) FILTER (WHERE acknowledged_at IS NOT NULL) AS acknowledged_count,
+                   avg(EXTRACT(EPOCH FROM (acknowledged_at - time))) FILTER (WHERE acknowledged_at IS NOT NULL) AS avg_time_to_ack_seconds,
+                   max(EXTRACT(EPOCH FROM (acknowledged_at - time))) FILTER (WHERE acknowledged_at IS NOT NULL) AS max_time_to_ack_seconds,
+                   avg(EXTRACT(EPOCH FROM (closed_at - time))) FILTER (WHERE closed_at IS NOT NULL) AS avg_time_to_close_seconds,
+                   count(*) FILTER (WHERE false_alarm) AS false_alarm_count
+            FROM wp_history.alarms GROUP BY 1, 2, 3, 4
+            WITH NO DATA
+            """, ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"""
+            SELECT add_continuous_aggregate_policy('wp_history.{HistoryAggregates.AlarmsDaily}',
+                start_offset => INTERVAL '3 days', end_offset => INTERVAL '1 hour', schedule_interval => INTERVAL '1 hour', if_not_exists => true)
+            """, ct).ConfigureAwait(false);
+
+        await ExecuteAsync(connection, transaction, $"""
+            CREATE MATERIALIZED VIEW IF NOT EXISTS wp_history.{HistoryAggregates.PropertyHourly}
+            WITH (timescaledb.continuous) AS
+            SELECT time_bucket('1 hour', time) AS bucket, device_id, path, min(v_num) AS min, avg(v_num) AS avg, max(v_num) AS max,
+                   last(v_num, time) AS last, count(*) AS count
+            FROM wp_history.property_changes WHERE v_num IS NOT NULL GROUP BY 1, 2, 3
+            WITH NO DATA
+            """, ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"""
+            SELECT add_continuous_aggregate_policy('wp_history.{HistoryAggregates.PropertyHourly}',
+                start_offset => INTERVAL '3 hours', end_offset => INTERVAL '1 hour', schedule_interval => INTERVAL '15 minutes', if_not_exists => true)
+            """, ct).ConfigureAwait(false);
+
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyDictionary<string, long>> RefreshAggregatesAsync(DateTimeOffset now, CancellationToken ct)
+    {
+        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        if (await IsTimescaleAsync(connection, ct).ConfigureAwait(false))
+        {
+            // Continuous aggregates refresh themselves through their policy.
+            return new Dictionary<string, long>(StringComparer.Ordinal);
+        }
+
+        var written = new Dictionary<string, long>(StringComparer.Ordinal)
+        {
+            [HistoryAggregates.EventsHourly] = await RefreshEventsHourlyAsync(connection, now, ct).ConfigureAwait(false),
+            [HistoryAggregates.AlarmsDaily] = await RefreshAlarmsDailyAsync(connection, now, ct).ConfigureAwait(false),
+            [HistoryAggregates.PropertyHourly] = await RefreshPropertyHourlyAsync(connection, now, ct).ConfigureAwait(false),
+        };
+        return written;
+    }
+
+    public async Task<IReadOnlyDictionary<string, long>> GetTableSizesAsync(CancellationToken ct)
+    {
+        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        var result = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var table in _tables.Concat(_aggregateTables))
+        {
+            await using var command = new NpgsqlCommand("SELECT pg_total_relation_size(@name)", connection);
+            command.Parameters.AddWithValue("name", $"wp_history.{table}");
+            try
+            {
+                result[table] = Convert.ToInt64(await command.ExecuteScalarAsync(ct).ConfigureAwait(false), System.Globalization.CultureInfo.InvariantCulture);
+            }
+            catch (PostgresException ex) when (string.Equals(ex.SqlState, "42P01", StringComparison.Ordinal))
+            {
+                // The table (an aggregate that was never created, or a hypertable reported through its chunks) is not there yet.
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>Recomputes the window since the watermark (minus a safety margin for late alarm updates), oldest to <paramref name="now"/> minus lag.</summary>
+    private static async Task<long> RefreshEventsHourlyAsync(NpgsqlConnection connection, DateTimeOffset now, CancellationToken ct)
+    {
+        var (from, to) = await WindowAsync(connection, HistoryAggregates.EventsHourly, now, TimeSpan.FromMinutes(5), TimeSpan.FromHours(3), ct).ConfigureAwait(false);
+        if (to <= from)
+        {
+            return 0;
+        }
+
+        const string Sql = """
+            INSERT INTO wp_history.events_hourly (bucket, location_id, kind, severity, count)
+            SELECT date_bin('1 hour', time, TIMESTAMPTZ '2000-01-01'), location_id, kind, severity, count(*)
+            FROM wp_history.events WHERE time >= @from AND time < @to GROUP BY 1, 2, 3, 4
+            ON CONFLICT (bucket, location_id, kind, severity) DO UPDATE SET count = EXCLUDED.count
+            """;
+        var rows = await ExecuteWindowAsync(connection, Sql, from, to, ct).ConfigureAwait(false);
+        await AdvanceWatermarkAsync(connection, HistoryAggregates.EventsHourly, to, ct).ConfigureAwait(false);
+        return rows;
+    }
+
+    private static async Task<long> RefreshAlarmsDailyAsync(NpgsqlConnection connection, DateTimeOffset now, CancellationToken ct)
+    {
+        var (from, to) = await WindowAsync(connection, HistoryAggregates.AlarmsDaily, now, TimeSpan.FromHours(1), TimeSpan.FromDays(3), ct).ConfigureAwait(false);
+        if (to <= from)
+        {
+            return 0;
+        }
+
+        const string Sql = """
+            INSERT INTO wp_history.alarms_daily (bucket, location_id, rule_key, priority_final, raised_count, acknowledged_count,
+                avg_time_to_ack_seconds, max_time_to_ack_seconds, avg_time_to_close_seconds, false_alarm_count)
+            SELECT date_bin('1 day', time, TIMESTAMPTZ '2000-01-01'), location_id, rule_key, priority_final,
+                   count(*),
+                   count(*) FILTER (WHERE acknowledged_at IS NOT NULL),
+                   avg(EXTRACT(EPOCH FROM (acknowledged_at - time))) FILTER (WHERE acknowledged_at IS NOT NULL),
+                   max(EXTRACT(EPOCH FROM (acknowledged_at - time))) FILTER (WHERE acknowledged_at IS NOT NULL),
+                   avg(EXTRACT(EPOCH FROM (closed_at - time))) FILTER (WHERE closed_at IS NOT NULL),
+                   count(*) FILTER (WHERE false_alarm)
+            FROM wp_history.alarms WHERE time >= @from AND time < @to GROUP BY 1, 2, 3, 4
+            ON CONFLICT (bucket, location_id, rule_key, priority_final) DO UPDATE SET
+                raised_count = EXCLUDED.raised_count, acknowledged_count = EXCLUDED.acknowledged_count,
+                avg_time_to_ack_seconds = EXCLUDED.avg_time_to_ack_seconds, max_time_to_ack_seconds = EXCLUDED.max_time_to_ack_seconds,
+                avg_time_to_close_seconds = EXCLUDED.avg_time_to_close_seconds, false_alarm_count = EXCLUDED.false_alarm_count
+            """;
+        var rows = await ExecuteWindowAsync(connection, Sql, from, to, ct).ConfigureAwait(false);
+        await AdvanceWatermarkAsync(connection, HistoryAggregates.AlarmsDaily, to, ct).ConfigureAwait(false);
+        return rows;
+    }
+
+    private static async Task<long> RefreshPropertyHourlyAsync(NpgsqlConnection connection, DateTimeOffset now, CancellationToken ct)
+    {
+        var (from, to) = await WindowAsync(connection, HistoryAggregates.PropertyHourly, now, TimeSpan.FromMinutes(5), TimeSpan.FromHours(3), ct).ConfigureAwait(false);
+        if (to <= from)
+        {
+            return 0;
+        }
+
+        const string Sql = """
+            INSERT INTO wp_history.property_hourly (bucket, device_id, path, min, avg, max, last, count)
+            SELECT date_bin('1 hour', time, TIMESTAMPTZ '2000-01-01'), device_id, path, min(v_num), avg(v_num), max(v_num),
+                   (array_agg(v_num ORDER BY time DESC))[1], count(*)
+            FROM wp_history.property_changes WHERE v_num IS NOT NULL AND time >= @from AND time < @to GROUP BY 1, 2, 3
+            ON CONFLICT (bucket, device_id, path) DO UPDATE SET min = EXCLUDED.min, avg = EXCLUDED.avg, max = EXCLUDED.max, last = EXCLUDED.last, count = EXCLUDED.count
+            """;
+        var rows = await ExecuteWindowAsync(connection, Sql, from, to, ct).ConfigureAwait(false);
+        await AdvanceWatermarkAsync(connection, HistoryAggregates.PropertyHourly, to, ct).ConfigureAwait(false);
+        return rows;
+    }
+
+    private static async Task<long> ExecuteWindowAsync(NpgsqlConnection connection, string sql, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand(sql, connection);
+        command.Parameters.Add(new NpgsqlParameter("from", NpgsqlDbType.TimestampTz) { Value = from.UtcDateTime });
+        command.Parameters.Add(new NpgsqlParameter("to", NpgsqlDbType.TimestampTz) { Value = to.UtcDateTime });
+        return await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The window to (re)compute: from the watermark minus a margin (late updates, e.g. an alarm acknowledged after its bucket), to <paramref name="now"/> minus <paramref name="lag"/>; empty before the first margin's worth of history.</summary>
+    private static async Task<(DateTimeOffset From, DateTimeOffset To)> WindowAsync(NpgsqlConnection connection, string name, DateTimeOffset now, TimeSpan lag, TimeSpan margin, CancellationToken ct)
+    {
+        DateTimeOffset? watermark = null;
+        await using (var select = new NpgsqlCommand("SELECT watermark FROM wp_history.aggregate_watermarks WHERE name = @name", connection))
+        {
+            select.Parameters.AddWithValue("name", name);
+            if (await select.ExecuteScalarAsync(ct).ConfigureAwait(false) is DateTime stored)
+            {
+                watermark = new DateTimeOffset(DateTime.SpecifyKind(stored, DateTimeKind.Utc), TimeSpan.Zero);
+            }
+        }
+
+        var to = now - lag;
+        var from = watermark is { } w ? w - margin : to - margin;
+        return (from, to);
+    }
+
+    private static async Task AdvanceWatermarkAsync(NpgsqlConnection connection, string name, DateTimeOffset watermark, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand(
+            "INSERT INTO wp_history.aggregate_watermarks (name, watermark) VALUES (@name, @watermark) ON CONFLICT (name) DO UPDATE SET watermark = EXCLUDED.watermark",
+            connection);
+        command.Parameters.AddWithValue("name", name);
+        command.Parameters.Add(new NpgsqlParameter("watermark", NpgsqlDbType.TimestampTz) { Value = watermark.UtcDateTime });
+        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    private static async Task<bool> IsTimescaleAsync(NpgsqlConnection connection, CancellationToken ct)
+    {
+        await using var probe = new NpgsqlCommand("SELECT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'timescaledb')", connection);
+        return (bool)(await probe.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+    }
+
+    private static async Task<IReadOnlyList<HistoryPartitionInfo>> ExistingPartitionsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string table, CancellationToken ct)
+    {
+        await using var command = new NpgsqlCommand(
+            """
+            SELECT c.relname FROM pg_inherits i JOIN pg_class c ON c.oid = i.inhrelid JOIN pg_class p ON p.oid = i.inhparent
+            JOIN pg_namespace n ON n.oid = p.relnamespace WHERE n.nspname = 'wp_history' AND p.relname = @table
+            """,
+            connection,
+            transaction);
+        command.Parameters.AddWithValue("table", table);
+        var result = new List<HistoryPartitionInfo>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            if (HistoryPartitionPlanner.Parse(table, reader.GetString(0)) is { } info)
+            {
+                result.Add(info);
+            }
+        }
+
+        return result;
+    }
+
+    private static int Days(TimeSpan retention) => Math.Max(1, (int)Math.Round(retention.TotalDays, MidpointRounding.AwayFromZero));
+}

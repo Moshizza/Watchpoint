@@ -17,6 +17,9 @@ public static class HistoryErrors
     /// <summary><c>history.query.invalid</c>.</summary>
     public const string InvalidQueryCode = "history.query.invalid";
 
+    /// <summary><c>history.retention.invalid</c>.</summary>
+    public const string InvalidRetentionCode = "history.retention.invalid";
+
     /// <summary>A raw series has more points than allowed: ask for a bucket.</summary>
     /// <param name="max">The most raw points.</param>
     /// <returns>The error.</returns>
@@ -36,4 +39,10 @@ public static class HistoryErrors
     /// <param name="reason">A short machine-readable reason, e.g. <c>not_whitelisted</c>.</param>
     /// <returns>The error.</returns>
     public static Error InvalidQuery(string field, string reason) => Error.Create(ErrorKind.Validation, InvalidQueryCode, ("field", field), ("reason", reason));
+
+    /// <summary>A retention setting is out of range, an unknown category, or (personal fields) longer than its category.</summary>
+    /// <param name="category">The retention category.</param>
+    /// <param name="reason">A short machine-readable reason: <c>unknown_category</c>, <c>out_of_range</c>, <c>exceeds_category</c>.</param>
+    /// <returns>The error.</returns>
+    public static Error InvalidRetention(string category, string reason) => Error.Create(ErrorKind.Validation, InvalidRetentionCode, ("category", category), ("reason", reason));
 }
