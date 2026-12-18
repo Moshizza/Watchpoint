@@ -49,4 +49,8 @@ public static class ContainerImages
     /// <summary>Keycloak 26.8.2, the OpenID provider of the OIDC sign-in tests (IDN-I-009, IDN-I-010).</summary>
     public const string Keycloak =
         "keycloak/keycloak:26.8.2@sha256:b12c63c23040beff917078db3d32acfefae21383dc96362cd4b47dd7a9e3ec43";
+
+    /// <summary>Mailpit (MIT), a MailHog-compatible SMTP test server with an HTTP API (spec NOT-I-001, NOT-I-004).</summary>
+    public const string Mailpit =
+        "axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d";
 }
