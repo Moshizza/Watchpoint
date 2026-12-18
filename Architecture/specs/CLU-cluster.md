@@ -417,5 +417,5 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | T9.01b | §4 join: endpoint `POST /api/v1/cluster/join-tokens`, `wpctl cluster join`, node certificate issuance (SEC), secrets bundle delivery, licence `Standby`, route TLS and authorization | CLU-U-007 (certificate), CLU-I-003, CLU-I-005 |
 | T9.02 | §7–§8; API §8.4 feed epoch; client node list (§10 endpoint, without drain exclusion) | CLU-U-036…CLU-U-060, CLU-I-008, 009 |
 | T9.02b | §7 cross-node forwarding (ingest, command channel, partition invocations) | CLU-I-007, 010, 011, 012, 013, 015 |
-| T9.03 | §9–§10 | CLU-U-061…CLU-U-080 |
+| T9.03 | §9–§10; Object Store replicator | CLU-U-061…CLU-U-080, CLU-I-014 |
 | T9.04 | §11 | Spike report, CLU-I-016…CLU-I-020 |
