@@ -5,11 +5,19 @@ namespace Watchpoint.ScriptHost.Isolates;
 /// <summary>
 /// The only host object an isolate sees (SCR §5): passed once to the bootstrap function and captured in its closure, never put on
 /// the global object. Only the members marked <see cref="ScriptMemberAttribute"/> are visible to script code; all of them work
-/// with strings and numbers only. Every call runs on the isolate's thread.
+/// with strings and numbers only. Every call runs on the isolate's thread. Public because ClearScript exposes members of public
+/// types only; it cannot be created outside the host.
 /// </summary>
 [DefaultScriptUsage(ScriptAccess.None)]
-internal sealed class ApiBindings(ScriptIsolate isolate)
+public sealed class ApiBindings
 {
+    private readonly ScriptIsolate isolate;
+
+    internal ApiBindings(ScriptIsolate isolate)
+    {
+        this.isolate = isolate;
+    }
+
     /// <summary>Starts an API call; returns its id, or <c>!&lt;code&gt; &lt;message&gt;</c> when refused.</summary>
     [ScriptMember("Call", ScriptAccess.Full)]
     public string Call(string method, string args) => isolate.Call(method, args);

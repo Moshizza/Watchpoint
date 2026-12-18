@@ -275,8 +275,10 @@ internal sealed class ScriptRunner(string scriptId, IsolatePool pool, IHostOutbo
                 if (_share is { } share && share.Exceeded(now))
                 {
                     _shareRetry?.Dispose();
+                    // Checked again when the share is expected back, at least every second.
                     var wait = share.AvailableAt(now) - now;
-                    _shareRetry = time.CreateTimer(_ => Pump(), null, wait > TimeSpan.Zero ? wait : TimeSpan.FromMilliseconds(10), Timeout.InfiniteTimeSpan);
+                    wait = wait < TimeSpan.FromMilliseconds(10) ? TimeSpan.FromMilliseconds(10) : wait > TimeSpan.FromSeconds(1) ? TimeSpan.FromSeconds(1) : wait;
+                    _shareRetry = time.CreateTimer(_ => Pump(), null, wait, Timeout.InfiniteTimeSpan);
                     break;
                 }
 
