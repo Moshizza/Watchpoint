@@ -108,6 +108,7 @@ export function DevicesTable(props: {
       },
       {
         id: 'name',
+        accessorFn: (device) => device.displayName,
         header: t('config.registry.columns.name'),
         cell: ({ row }) => (
           <TabLink to={`/config/devices/${row.original.id}`}>
@@ -117,9 +118,15 @@ export function DevicesTable(props: {
           </TabLink>
         ),
       },
-      { id: 'type', header: t('config.registry.columns.type'), cell: ({ row }) => row.original.type.id },
+      {
+        id: 'type',
+        accessorFn: (device) => device.type.id,
+        header: t('config.registry.columns.type'),
+        cell: ({ row }) => row.original.type.id,
+      },
       {
         id: 'location',
+        accessorFn: (device) => device.locationId,
         header: t('config.registry.columns.location'),
         cell: ({ row }) => paths.get(row.original.locationId) ?? row.original.locationId,
       },
@@ -337,11 +344,6 @@ export function DevicesPage() {
           onSelectionChange={setSelected}
         />
       </div>
-      {pages.hasNextPage ? (
-        <button type="button" className={buttonClass} onClick={() => void pages.fetchNextPage()}>
-          {t('config.registry.devices.more')}
-        </button>
-      ) : null}
       {dialog === 'bulk' ? (
         <BulkEditDialog
           devices={selected}

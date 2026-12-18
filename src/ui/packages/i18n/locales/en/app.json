@@ -1230,8 +1230,7 @@
       "devices": {
         "selectAll": "Select all loaded devices",
         "select": "Select {name}",
-        "selected": "{count, plural, =0 {None selected} one {# selected} other {# selected}}",
-        "more": "Load more"
+        "selected": "{count, plural, =0 {None selected} one {# selected} other {# selected}}"
       },
       "readOnlyScope": "Read-only: this device is outside the locations you may configure.",
       "device": {

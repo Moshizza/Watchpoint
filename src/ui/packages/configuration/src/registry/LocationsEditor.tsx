@@ -314,11 +314,7 @@ export function LocationsPage() {
           </TabLink>
         </p>
       )}
-      <ul
-        aria-label={t('config.sections.locations')}
-        data-testid="locations-tree"
-        className="text-sm"
-      >
+      <ul aria-label={t('config.sections.locations')} data-testid="locations-tree" className="text-sm">
         <TreeRows
           nodes={tree}
           depth={0}

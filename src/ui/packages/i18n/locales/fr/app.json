@@ -1230,8 +1230,7 @@
       "devices": {
         "selectAll": "Sélectionner tous les équipements chargés",
         "select": "Sélectionner {name}",
-        "selected": "{count, plural, =0 {Aucune sélection} one {# sélectionné} other {# sélectionnés}}",
-        "more": "Charger la suite"
+        "selected": "{count, plural, =0 {Aucune sélection} one {# sélectionné} other {# sélectionnés}}"
       },
       "readOnlyScope": "Lecture seule : cet équipement est hors des emplacements que vous pouvez configurer.",
       "device": {

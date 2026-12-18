@@ -1230,8 +1230,7 @@
       "devices": {
         "selectAll": "تحديد كل الأجهزة المحمّلة",
         "select": "تحديد {name}",
-        "selected": "{count, plural, =0 {لا شيء محدد} one {# محدد} other {# محددة}}",
-        "more": "تحميل المزيد"
+        "selected": "{count, plural, =0 {لا شيء محدد} one {# محدد} other {# محددة}}"
       },
       "readOnlyScope": "للقراءة فقط: هذا الجهاز خارج المواقع التي يمكنك إعدادها.",
       "device": {
