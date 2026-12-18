@@ -17,7 +17,8 @@ public sealed class NotificationsModule : IWatchpointModule
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(context);
-        services.TryAddSingleton<IQuietHoursCalendar>(sp => new SchedulingQuietHours(sp.GetRequiredService<ICalendarService>()));
+        // Quiet hours follow SCH calendars when the scheduling module is composed; without it no calendar is ever active.
+        services.TryAddSingleton<IQuietHoursCalendar>(sp => new SchedulingQuietHours(sp.GetService<ICalendarService>()));
         services.AddWatchpointNotifications(context.Configuration);
         services.AddStartupTask<NotificationsStartupTask>();
     }
@@ -26,11 +27,11 @@ public sealed class NotificationsModule : IWatchpointModule
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapNotificationsEndpoints();
 
     /// <summary>Quiet hours from SCH calendars.</summary>
-    private sealed class SchedulingQuietHours(ICalendarService calendars) : IQuietHoursCalendar
+    private sealed class SchedulingQuietHours(ICalendarService? calendars) : IQuietHoursCalendar
     {
-        public bool IsActive(string calendarKey, DateTimeOffset instant) => calendars.IsActive(calendarKey, instant);
+        public bool IsActive(string calendarKey, DateTimeOffset instant) => calendars?.IsActive(calendarKey, instant) ?? false;
 
-        public DateTimeOffset? NextTransition(string calendarKey, DateTimeOffset after) => calendars.NextTransition(calendarKey, after);
+        public DateTimeOffset? NextTransition(string calendarKey, DateTimeOffset after) => calendars?.NextTransition(calendarKey, after);
     }
 
     /// <summary>Phase <c>Configuration</c>: registers the object types and record kind, loads the configuration after the migrations.</summary>

@@ -66,7 +66,7 @@ public static class NotificationsModule
         services.TryAddSingleton<OutboxSignal>();
         services.TryAddSingleton<VerifiedAddresses>();
         services.TryAddSingleton(sp => new RecipientResolver(sp.GetRequiredService<IUserDirectory>(), sp.GetService<IUserGroupService>(),
-            sp.GetService<IOnCallResolver>(), SiteTimeZone(sp)));
+            sp.GetService<IOnCallResolver>(), SiteTimeZone(sp.GetService<IRegistryReader>())));
         services.TryAddSingleton(sp => new SubscriptionMatcher(Ancestors(sp.GetService<IRegistryReader>())));
         services.TryAddSingleton(sp => new AlarmVisibility(sp.GetRequiredService<IRightsEvaluator>(), sp.GetService<IAlarmViewerDirectory>()));
         services.TryAddSingleton(sp => new QuietHours(sp.GetService<IQuietHoursCalendar>()));
@@ -118,7 +118,7 @@ public static class NotificationsModule
 
         services.TryAddSingleton(sp => new SystemEventNotifier(sp.GetRequiredService<INotificationService>(), sp.GetRequiredService<IOptions<SystemEventOptions>>(),
             sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<SystemEventNotifier>>(), sp.GetService<ISystemEventCatalogue>(), sp.GetService<IMaintenanceStatus>()));
-        Decorate<ISystemEventPublisher>(services, (sp, inner) => new NotifyingSystemEventPublisher(inner, sp.GetRequiredService<SystemEventNotifier>()));
+        Decorate<ISystemEventPublisher>(services, (sp, inner) => new NotifyingSystemEventPublisher(inner, () => sp.GetRequiredService<SystemEventNotifier>()));
 
         // CFG object types and applier.
         services.TryAddSingleton<ChannelObjectType>();
@@ -181,8 +181,8 @@ public static class NotificationsModule
         };
     }
 
-    private static string SiteTimeZone(IServiceProvider services) =>
-        services.GetService<IRegistryReader>() is { } registry ? registry.Site.DefaultTimezone : "UTC";
+    /// <summary>The site's time zone, read when a message is routed (the registry loads its snapshot from the database at first use).</summary>
+    private static Func<string> SiteTimeZone(IRegistryReader? registry) => () => registry?.Site.DefaultTimezone ?? "UTC";
 
     private static Func<string> SiteName(IRegistryReader? registry) => () => registry?.Site.Name.Default ?? "Watchpoint";
 

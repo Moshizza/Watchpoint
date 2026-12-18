@@ -208,12 +208,23 @@ internal sealed class SystemEventNotifier(
     };
 }
 
-/// <summary>Publishes system events as before, then hands them to the <see cref="SystemEventNotifier"/> (decorator of EVT's publisher).</summary>
-internal sealed class NotifyingSystemEventPublisher(ISystemEventPublisher inner, SystemEventNotifier notifier) : ISystemEventPublisher
+/// <summary>
+/// Publishes system events as before, then hands them to the <see cref="SystemEventNotifier"/> (decorator of EVT's publisher). The notifier
+/// is resolved at the first event, not when the publisher is built: the notifier needs the router, which needs the user directory, which
+/// itself needs this publisher (a construction cycle that deadlocks the container).
+/// </summary>
+internal sealed class NotifyingSystemEventPublisher(ISystemEventPublisher inner, Func<SystemEventNotifier> notifier) : ISystemEventPublisher
 {
+    private readonly Lazy<SystemEventNotifier> _notifier = new(notifier);
+
+    public NotifyingSystemEventPublisher(ISystemEventPublisher inner, SystemEventNotifier notifier)
+        : this(inner, () => notifier)
+    {
+    }
+
     public async ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
     {
         await inner.PublishAsync(kind, payload, relatedEntity, origin, ct).ConfigureAwait(false);
-        await notifier.HandleAsync(kind, payload, relatedEntity, ct).ConfigureAwait(false);
+        await _notifier.Value.HandleAsync(kind, payload, relatedEntity, ct).ConfigureAwait(false);
     }
 }

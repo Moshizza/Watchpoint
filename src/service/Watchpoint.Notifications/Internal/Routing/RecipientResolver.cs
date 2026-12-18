@@ -59,8 +59,14 @@ internal sealed record ResolvedRecipient(
 /// (template, script and expired users never receive notifications), contacts from the configuration, ad-hoc addresses as given. Duplicates
 /// merge (first occurrence wins).
 /// </summary>
-internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService? groups, IOnCallResolver? rosters, string siteTimeZone)
+internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService? groups, IOnCallResolver? rosters, Func<string> siteTimeZone)
 {
+    /// <summary>Creates the resolver with a fixed site time zone (tests).</summary>
+    public RecipientResolver(IUserDirectory users, IUserGroupService? groups, IOnCallResolver? rosters, string siteTimeZone)
+        : this(users, groups, rosters, () => siteTimeZone)
+    {
+    }
+
     public IReadOnlyList<ResolvedRecipient> Resolve(IEnumerable<RecipientRef> refs, NotificationKind kind, Snapshot config, IReadOnlySet<(Guid User, ChannelKind Channel, string Address)> verified,
         DateTimeOffset now, Action<string, string>? skipped = null)
     {
@@ -132,7 +138,7 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
         return new ResolvedRecipient("user:" + id.Value, "user", id.Value, user.DisplayName, email,
             email is not null && verified.Contains((id.Value, ChannelKind.Email, email)), phone,
             phone is not null && verified.Contains((id.Value, ChannelKind.Sms, phone)), null,
-            user.Language, user.TimeZone ?? siteTimeZone, settings.ChannelsFor(kind), settings.QuietCalendar, settings.DeliverLater);
+            user.Language, user.TimeZone ?? siteTimeZone(), settings.ChannelsFor(kind), settings.QuietCalendar, settings.DeliverLater);
     }
 
     private void Expand(RecipientRef r, NotificationKind kind, Snapshot config, IReadOnlySet<(Guid, ChannelKind, string)> verified, DateTimeOffset now,
@@ -169,7 +175,7 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
                 if (config.Contacts.TryGetValue(c.Id, out var contact))
                 {
                     into.TryAdd("contact:" + c.Id.Value, new ResolvedRecipient("contact:" + c.Id.Value, "contact", c.Id.Value, contact.Name, contact.Email, true,
-                        contact.Phone, true, null, contact.Language, contact.TimeZone ?? siteTimeZone, contact.PreferredChannels, null, null));
+                        contact.Phone, true, null, contact.Language, contact.TimeZone ?? siteTimeZone(), contact.PreferredChannels, null, null));
                 }
                 else
                 {
@@ -188,7 +194,7 @@ internal sealed class RecipientResolver(IUserDirectory users, IUserGroupService?
                 var key = a.Channel.ToString().ToLowerInvariant() + ":" + a.Value;
                 into.TryAdd(key, new ResolvedRecipient(key, "address", null, a.Value,
                     a.Channel == ChannelKind.Email ? a.Value : null, true, a.Channel == ChannelKind.Sms ? a.Value : null, true,
-                    a.Channel == ChannelKind.Webhook ? a.Value : null, "en", siteTimeZone, [a.Channel], null, null));
+                    a.Channel == ChannelKind.Webhook ? a.Value : null, "en", siteTimeZone(), [a.Channel], null, null));
                 break;
         }
     }
