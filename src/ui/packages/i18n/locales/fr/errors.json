@@ -727,5 +727,35 @@
     "transfer": {
       "target_invalid": "Cette cible de transfert n'est pas valide."
     }
+  },
+  "scr": {
+    "api": {
+      "invalid_arguments": "Les arguments de l'appel du script ne sont pas valides.",
+      "unknown_method": "Le script a appelé une méthode d'API qui n'existe pas."
+    },
+    "host": {
+      "unavailable": "L'hôte de scripts n'est pas disponible pour le moment."
+    },
+    "licence": {
+      "missing": "Les scripts ne font pas partie de la licence de ce site."
+    },
+    "limit": {
+      "cpu": "Le script a utilisé plus de temps processeur que permis.",
+      "heap": "Le script a utilisé plus de mémoire que permis.",
+      "pending": "Le script a trop d'appels d'API en attente.",
+      "queue": "Le script a trop d'exécutions en attente ; celle-ci a été abandonnée.",
+      "timers": "Le script a trop de minuteries actives."
+    },
+    "module": {
+      "not_allowed": "Le script importe un module qui n'est pas autorisé."
+    },
+    "payload": {
+      "too_large": "Les données dépassent 1 Mio."
+    },
+    "script": {
+      "error": "Le script a échoué.",
+      "suspended": "Le script est suspendu après des échecs répétés.",
+      "terminated": "Le script a été arrêté car une nouvelle version l'a remplacé."
+    }
   }
 }

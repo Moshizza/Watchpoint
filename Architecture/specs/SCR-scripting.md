@@ -35,7 +35,8 @@ types/script-api/watchpoint.d.ts             public API declarations (versioned 
 Watchpoint.Scripting/
 ├── Contracts/ScriptDocument.cs (files, entry, identity, limits, triggers metadata), ScriptRun.cs, IScriptService.cs, ScriptErrors.cs
 ├── Internal/
-│   ├── Host/ScriptHostManager.cs (process via IHO ProcessSupervisor), HostLink.cs (gRPC server side), Deployment.cs (load/swap/unload)
+│   ├── Host/ScriptHostManager.cs (process via IHO ProcessSupervisor; deployment, crash recovery), HostLink.cs (session: correlation, writer),
+│   │   ScriptHostServer.cs (local socket/pipe gRPC server), FailurePolicy.cs (suspension), EventBuffer.cs (invocations while not deployed)
 │   ├── Compile/ServerCompiler.cs (asks the host's compiler isolate), SiteTypingsGenerator.cs
 │   ├── Gateway/ScriptApiGateway.cs (dispatch API calls, rights), Handlers/*.cs (devices, commands, alarms, events, notify, http, storage, automations, time, log)
 │   ├── Triggers/ScriptTriggerIndex.cs, ScriptSubscriber.cs (Order 450), WebhookTriggers.cs, Schedules.cs
@@ -43,32 +44,47 @@ Watchpoint.Scripting/
 │   └── Testing/TestSessionService.cs, InspectorBridge.cs
 ├── ScriptingModule.cs, ScriptingLog.cs
 Watchpoint.ScriptHost/
-├── Program.cs (--pipe, --token), HostLinkClient.cs
-├── Isolates/IsolatePool.cs, ScriptIsolate.cs (one per script), Limits.cs (heap, CPU time watchdog), ApiBindings.cs (JS ↔ gRPC calls), Timers.cs
-├── Compiler/CompilerIsolate.cs (typescript.js), ModuleLoader.cs (site libraries, bundled utilities)
+├── Program.cs (--pipe; the one-time token in WATCHPOINT_SCRIPT_HOST_TOKEN, never on the command line), HostLinkClient.cs
+├── Isolates/IsolatePool.cs, ScriptRunner.cs (per script: active + draining isolates, queue, concurrency), ScriptIsolate.cs (one per
+│   published version: slices, CPU watchdog, heap limit, timers, API calls), IsolateThread.cs, CpuShareMeter.cs, EffectiveLimits.cs,
+│   ApiBindings.cs (the only host object: JS ↔ gRPC calls)
+├── Runtime/bootstrap.js (lockdown + runtime), watchpoint.js, wp-date.js, wp-csv.js, wp-crypto.js (embedded)
+├── Compiler/CompilerIsolate.cs (typescript.js, T8.05), ModuleLoader.cs (site libraries, bundled utilities)
 └── Inspector/InspectorServer.cs (V8 inspector protocol over the link)
 Watchpoint.Integration.Virtual/              (package watchpoint.integration.virtual, builtin, licence class included)
 ```
 
 ## 4. Script host process (T8.03)
 
-- One script host process per node (M8), started by `ScriptHostManager` through IHO's
-  `ProcessSupervisor` (same readiness, liveness, restart and crash-loop rules, IHO §6.2);
-  resource limits as IHO §6.3 (default memory 2 GB for the whole host).
+- One script host process per node (M8), started on first use by `ScriptHostManager` through IHO's
+  `ProcessSupervisor` (`Watchpoint.Integrations.Hosting.Contracts`: same readiness, liveness, restart and
+  crash-loop rules as isolated hosts, IHO §6.2; one-time session token in the host's environment);
+  resource limits as IHO §6.3 through `HostProcessLaunchers.ForMachine` (default memory 2 GB for the whole host).
+  The build deploys the host with its V8 natives to `script-host/` next to the node (`ScriptHost.Deploy.targets`).
 - Protocol `script_host.proto`: host is the gRPC client on a local pipe/socket (as IHO §5.1),
   bidirectional `Session` stream with messages: `Deploy(scriptId, version, compiled JS modules,
   source maps, limits)`, `Undeploy`, `Invoke(scriptId, handlerId, payload, invocationId,
   deadline)`, `InvocationResult`, `ApiCall(invocationId, method, args JSON)` /
   `ApiResult`, `Log`, `Metrics`, `TimerFired` (timers live in the host), `Compile(files)` /
-  `CompileResult`, `Inspector` frames, `Status`.
-- Payloads JSON (UTF-8) with a 1 MB cap per message (larger → error `scr.payload.too_large`).
+  `CompileResult`, `Inspector` frames, `Status` (every status interval: the liveness signal), `ScriptFault`
+  (an isolate died: the node redeploys the script). `Hello`/`Welcome` open the session (token, protocol
+  version 1). `Compile` is answered `scr.compile.failed` until the compiler isolate (T8.05); inspector frames
+  are ignored until T8.06.
+- Payloads JSON (UTF-8) with a 1 MiB cap per message (larger → error `scr.payload.too_large`), checked on both
+  sides: invocation arguments and results, API call arguments and results.
 
 ## 5. Isolates and limits (T8.03)
 
 - One **V8 isolate per published script** (ClearScript `V8ScriptEngine` with
   `V8ScriptEngineFlags.EnableTaskPromiseConversion`, no host objects except the API bindings,
-  `AllowReflection = false`, no `require`, no `eval`/`Function` constructor — disabled via V8
-  flag `--disallow-code-generation-from-strings`).
+  `AllowReflection = false`, no `require`, no `eval`/`Function` constructor). ClearScript has no API for the V8
+  flag `--disallow-code-generation-from-strings`, so `bootstrap.js` locks the realm before any script code runs:
+  `eval`, `Function` and the constructors of async, generator and async generator functions throw `EvalError`;
+  `WebAssembly`, `SharedArrayBuffer`, `Atomics` and the engine's `console` are removed. The bindings object is
+  passed to the bootstrap function and captured in its closure, never put on the global object (the only
+  non-standard global left is ClearScript's own non-configurable `EngineInternal`, plain JavaScript helpers).
+  Async handlers of one isolate interleave on its single thread; script code runs in *slices* (top-level code,
+  handler start, continuation after an API result, timer callback), each timed and guarded by the watchdog.
 - Modules: ES modules compiled from TypeScript; imports only of the script's own files, site
   libraries (`@site/<lib>`), and bundled utilities (`@wp/date` (date-fns subset, MIT), `@wp/csv`,
   `@wp/crypto` (SHA-256/HMAC via host binding)).
@@ -76,17 +92,20 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
 
 | Limit | Default | Enforcement |
 |---|---|---|
-| Heap | 64 MB | `MaxRuntimeHeapSize`; breach → isolate terminated, script restarted (counts as failure) |
-| CPU per handler invocation | 2 s | Watchdog `Interrupt()` after deadline (CPU time measured by isolate) → invocation fails `scr.limit.cpu` |
+| Heap | 64 MB | `MaxRuntimeHeapSize` (sampled every 5 ms; the hard V8 limit is set far above so a breach never ends the process); breach → isolate terminated, script restarted (counts as failure) |
+| CPU per handler invocation | 2 s | Watchdog `Interrupt()` after deadline (CPU time measured as the time of the invocation's slices on the isolate's thread, summed across awaits) → invocation fails `scr.limit.cpu` |
 | Total CPU share | 25 % of one core per script (sliding 1 min) | Invocations delayed when exceeded (queue) |
-| Concurrent invocations | 8 per script (async handlers interleave on one thread per isolate) | Further queued (≤ 1,000, then dropped and counted) |
+| Concurrent invocations | 8 per script (async handlers interleave on one thread per isolate) | Further queued (≤ 1,000, then dropped and counted: `scr.limit.queue`) |
 | Timers | 100 active | `scr.limit.timers` |
 | Pending API calls | 50 | `scr.limit.pending` |
 | Outbound HTTP | 60 calls/min | gateway |
 | Storage | 10 MB per script, values ≤ 256 KB | gateway |
 
 - **Failure policy**: an exception or limit breach aborts only that invocation (logged with
-  source-mapped stack). ≥ 10 failures in 5 min → script **suspended** (system event
+  source-mapped stack). Counted: `scr.script.error`, `scr.limit.*` except `scr.limit.queue`,
+  `scr.payload.too_large`, `scr.module.not_allowed`, `scr.api.invalid_arguments`, and failing timer callbacks; not
+  counted: host unavailable, replaced version terminated, full queue. A suspended script is undeployed from the
+  host (no timers) until resumed. ≥ 10 failures in 5 min → script **suspended** (system event
   `scripts.suspended`, alarm-able), resumed manually or after `scr.suspendCooldown` (30 min) if
   configured.
 - Host crash: node restarts the host, redeploys published scripts; events that arrived meanwhile
@@ -101,8 +120,13 @@ Watchpoint.Integration.Virtual/              (package watchpoint.integration.vir
   (scripts pin `@site/lib@<publishedVersion>` implicitly at publish).
 - Apply: `Deploy` new version into a fresh isolate, run its top-level module code (registers
   handlers via the API, max 5 s), then atomically switch triggers to the new isolate and
-  `Undeploy` the old one after its running invocations finish (≤ 30 s, then terminated). Storage
-  is kept across versions.
+  `Undeploy` the old one after its running invocations finish (≤ 30 s, then terminated:
+  `scr.script.terminated`). Storage is kept across versions (API calls carry the script id; the version only for
+  logs). A version that fails to load (top-level error, `scr.limit.cpu` at registration, refused import) is
+  discarded and the previous one keeps running. Handlers are registered by the top-level code only
+  (`on.<kind>(…, fn)` → id `<kind>:<n>`); exported functions are handlers `export:<name>`.
+- T8.03 provides the deployment contract (`IScriptHost.DeployAsync`); the CFG object types, their applier and
+  the node's registration of the module arrive with the API gateway (T8.04) and server compile (T8.05).
 - `opt.scripting` licence feature required (LIC gate); without it publish is refused.
 
 ## 7. Script API (T8.04)
@@ -246,19 +270,29 @@ handler, trigger summary, started_at, duration_ms, outcome, error, logs excerpt)
 | `POST /api/v1/scripts/hooks/{scriptKey}/{name}` | hook signature | Webhooks |
 
 Errors: `scr.compile.failed`, `scr.limit.cpu`, `scr.limit.heap`, `scr.limit.timers`,
-`scr.limit.pending`, `scr.limit.http`, `scr.limit.storage`, `scr.payload.too_large`,
-`scr.script.suspended`, `scr.http.endpoint_not_allowed`, `scr.api.invalid_arguments`,
+`scr.limit.pending`, `scr.limit.queue`, `scr.limit.http`, `scr.limit.storage`, `scr.payload.too_large`,
+`scr.script.error` (the script threw), `scr.script.terminated` (replaced version did not finish its drain),
+`scr.script.suspended`, `scr.module.not_allowed`, `scr.http.endpoint_not_allowed`, `scr.api.invalid_arguments`,
+`scr.api.unknown_method` (no such API method, or no gateway installed),
 `scr.api.forbidden` (permission, target), `scr.host.unavailable`, `scr.licence.missing`.
 
 | EventId | Level | Message |
 |---|---|---|
 | 3000 | Information | Script host ready (V8 {V8Version}), {Scripts} scripts deployed |
 | 3001 | Error | Script host exited ({ExitCode}); restarting |
+| 3002 | Warning | Script host session refused: {Reason} |
+| 3003 | Error | Script host in a crash loop; next try in {Cooldown} |
 | 3010 | Information | Script {Key} v{Version} deployed in {ElapsedMs} ms |
+| 3011 | Warning | Script {Key} v{Version} not deployed: {Error} |
 | 3020 | Warning | Script {Key} invocation {Handler} failed: {Error} |
 | 3021 | Warning | Script {Key} limit breached: {Limit} |
 | 3022 | Error | Script {Key} suspended after {Failures} failures |
+| 3023 | Information | Script {Key} resumed |
+| 3024 | Warning | Script {Key} isolate terminated: {Error}; deploying it again |
 | 3050 | Information | [script {Key}] {Message} (script log) |
+| 3090 | Information | Script host process ready (V8 {V8Version}) (host's stderr) |
+| 3091 | Error | Script host process lost its link to the node: {Reason} (host's stderr) |
+| 3092 | Error | Script host process session refused by the node (host's stderr) |
 
 Metrics: `watchpoint.scripts.invocations` (counter: script, outcome),
 `watchpoint.scripts.duration` (histogram), `watchpoint.scripts.queue.depth` (gauge),
@@ -295,8 +329,8 @@ Metrics: `watchpoint.scripts.invocations` (counter: script, outcome),
 | SCR-I-002 | Infinite loop script interrupted at 2 s; others unaffected |
 | SCR-I-003 | Memory bomb script terminated at heap limit; host stays up |
 | SCR-I-004 | Kill script host process → restart and redeploy; buffered events delivered |
-| SCR-I-005 | Forced door script on simulator: PTZ preset commands and custom alarm end-to-end with rights |
-| SCR-I-006 | Load: 100 scripts × 50 events/s — p99 invocation latency < 50 ms |
+| SCR-I-005 | Forced door script: PTZ preset commands and custom alarm end-to-end with rights (T8.03: against a dispatcher standing in for the gateway; T8.04 runs it on the simulator through the real gateway) |
+| SCR-I-006 | Load: 100 scripts × 50 events/s — p99 invocation latency < 50 ms (steady state: measured after 1 s of warm-up) |
 
 ## 15. Tasks
 

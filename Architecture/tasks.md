@@ -108,6 +108,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-ezza2` | Mohcine (Moshizza) | 2026-12-04 |
 | `claude-ezza4` | Mohcine (Moshizza) | 2026-12-05 |
 | `claude-moshi1` | Mohcine (Moshizza) | 2026-12-04 |
+| `claude-bellatrix` | Mohcine (Moshizza) | 2026-12-17 |
 | `claude-ezza5` | Mohcine (Moshizza) | 2026-12-05 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
@@ -312,7 +313,7 @@ spec that must exist and pass.
 |---|---|---|---|---|---|---|---|
 | T8.01 | Automations engine: triggers, conditions, steps, persisted runs, concurrency policies, dry run | AUT §4–§8 | T2.12, T2.07, T3.02 | AUT-U-001…AUT-U-060, AUT-I-001…AUT-I-008 | [#101](https://github.com/Moshizza/Watchpoint/issues/101) | — | todo |
 | T8.02 | Automations editor (React Flow) and runs panel | AUT §9–§10 | T8.01, T3.10 | AUT-U-061…AUT-U-085 | [#102](https://github.com/Moshizza/Watchpoint/issues/102) | — | todo |
-| T8.03 | Script host process: V8 isolates (ClearScript), limits, gRPC protocol, restart | SCR §4–§6 | T4.01, T3.02 | SCR-U-001…SCR-U-030, SCR-I-001…SCR-I-006 | [#103](https://github.com/Moshizza/Watchpoint/issues/103) | — | todo |
+| T8.03 | Script host process: V8 isolates (ClearScript), limits, gRPC protocol, restart | SCR §4–§6 | T4.01, T3.02 | SCR-U-001…SCR-U-030, SCR-I-001…SCR-I-006 | [#103](https://github.com/Moshizza/Watchpoint/issues/103) | claude-bellatrix/T8.03-script-host-process | in review |
 | T8.04 | Script API (service side gateway, triggers, devices, commands, alarms, virtual devices, storage, fetch allow-list) | SCR §7–§9 | T8.03, T8.01 | SCR-U-031…SCR-U-070 | [#104](https://github.com/Moshizza/Watchpoint/issues/104) | — | todo |
 | T8.05 | Script IDE: Monaco, generated site typings, diagnostics, versions | SCR §10–§11 | T8.04, T3.10 | SCR-U-071…SCR-U-090 | [#105](https://github.com/Moshizza/Watchpoint/issues/105) | — | todo |
 | T8.06 | Script test mode and debugging (simulated events, dry-run commands, inspector bridge) | SCR §12–§13 | T8.05 | SCR-U-091…SCR-U-105 | [#106](https://github.com/Moshizza/Watchpoint/issues/106) | — | todo |

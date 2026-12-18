@@ -1,0 +1,32 @@
+<Project>
+
+  <!--
+    Deploys the isolated script host (SCR §4) next to a program that starts it: the host's complete build output goes to
+    script-host/ under the output (and publish) folder, with its own deps.json and dependencies, independent of the
+    shared frameworks of the program (the node runs on ASP.NET Core; the host does not, and it carries the V8 natives). Import it in a project that has a
+    ProjectReference to Watchpoint.ScriptHost.csproj.
+  -->
+  <PropertyGroup>
+    <_WpScriptHostProject>$(MSBuildThisFileDirectory)Watchpoint.ScriptHost.csproj</_WpScriptHostProject>
+  </PropertyGroup>
+
+  <Target Name="_WpResolveScriptHostFiles">
+    <MSBuild Projects="$(_WpScriptHostProject)" Targets="GetTargetPath" RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishDir">
+      <Output TaskParameter="TargetOutputs" ItemName="_WpScriptHostTarget" />
+    </MSBuild>
+    <ItemGroup>
+      <_WpScriptHostFile Include="%(_WpScriptHostTarget.RootDir)%(_WpScriptHostTarget.Directory)**/*" />
+    </ItemGroup>
+  </Target>
+
+  <Target Name="WpCopyScriptHost" AfterTargets="Build" DependsOnTargets="_WpResolveScriptHostFiles">
+    <Copy SourceFiles="@(_WpScriptHostFile)" DestinationFiles="@(_WpScriptHostFile->'$(OutDir)script-host/%(RecursiveDir)%(Filename)%(Extension)')"
+      SkipUnchangedFiles="true" />
+  </Target>
+
+  <Target Name="WpPublishScriptHost" AfterTargets="Publish" DependsOnTargets="_WpResolveScriptHostFiles">
+    <Copy SourceFiles="@(_WpScriptHostFile)" DestinationFiles="@(_WpScriptHostFile->'$(PublishDir)script-host/%(RecursiveDir)%(Filename)%(Extension)')"
+      SkipUnchangedFiles="true" />
+  </Target>
+
+</Project>
