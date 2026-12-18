@@ -181,7 +181,10 @@ outside Development.
 - Minimum server version: 16. Lower → `storage.provider.unsupported_version`.
 - EF Core: `UseNpgsql(dataSource, o => o.MigrationsHistoryTable("__ef_migrations", schema))`,
   `UseSnakeCaseNamingConvention()` (EFCore.NamingConventions, Apache-2), no lazy loading,
-  `QueryTrackingBehavior.NoTracking` by default.
+  `QueryTrackingBehavior.NoTracking` by default. An entity that is loaded and then edited in place
+  must be loaded with `AsTracking()` (or passed to `Update`): otherwise `SaveChanges` writes nothing.
+  Test contexts on SQLite set `NoTracking` too, so the unit tests catch a missing `AsTracking()`
+  (ARCH-12, T0.21).
 
 ## 6. Connections, migrations, health
 

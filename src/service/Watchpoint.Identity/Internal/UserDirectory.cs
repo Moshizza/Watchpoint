@@ -494,7 +494,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         ArgumentNullException.ThrowIfNull(ctx);
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var entity = await db.Users.FindAsync([id], ct).ConfigureAwait(false);
+        var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
         if (entity is null || entity.DeletedAt is not null)
         {
             return IdentityErrors.UserNotFound(id);
@@ -545,7 +545,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         ArgumentNullException.ThrowIfNull(ctx);
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var entity = await db.Users.FindAsync([id], ct).ConfigureAwait(false);
+        var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
         if (entity is null || entity.DeletedAt is not null)
         {
             return IdentityErrors.UserNotFound(id);
@@ -603,7 +603,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     private async Task<Result> ChangeOwnPasswordCoreAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var entity = await db.Users.FindAsync([id], ct).ConfigureAwait(false);
+        var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
         if (entity is null || entity.DeletedAt is not null)
         {
             return IdentityErrors.UserNotFound(id);

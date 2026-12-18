@@ -46,6 +46,7 @@ public sealed partial class RegistryUnitTests : IDisposable
         _connection.Open();
         _options = new DbContextOptionsBuilder<RegistryDbContext>()
             .UseSqlite(_connection)
+            .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking) // as production (PostgresProvider, ModuleContextActivator)
             .Options;
         _info = new StorageContextInfo("Registry", StorageNaming.Schemas, _clock);
 
