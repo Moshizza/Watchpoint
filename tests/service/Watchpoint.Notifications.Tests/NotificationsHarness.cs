@@ -199,7 +199,7 @@ internal sealed class NotificationsHarness : IDisposable
         new(kind, recipients, channels, null, JsonOf(model), priority, context ?? new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Tests")), DeduplicationKey: dedup);
 
     public static string AlarmModelJson(string title = "Door forced", int priority = 50) =>
-        "{\"alarm\":{\"id\":\"a1\",\"title\":\"" + title + "\",\"priority\":" + priority.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        "{\"alarm\":{\"id\":\"a1\",\"title\":\"" + JsonEncodedText.Encode(title) + "\",\"priority\":" + priority.ToString(System.Globalization.CultureInfo.InvariantCulture)
         + ",\"priorityBand\":\"critical\",\"raisedAt\":\"2026-12-17T08:30:00Z\",\"procedure\":[]},\"source\":{\"name\":\"Door 1\",\"locationPath\":\"HQ / Lobby\"}}";
 
     public void Dispose()
