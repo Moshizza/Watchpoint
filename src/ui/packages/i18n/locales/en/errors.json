@@ -727,5 +727,56 @@
     "transfer": {
       "target_invalid": "This transfer target is not valid."
     }
+  },
+  "notifications": {
+    "request": {
+      "invalid": "The notification request is invalid."
+    },
+    "channel": {
+      "not_found": "Channel {instance} was not found.",
+      "unavailable": "Channel {instance} cannot deliver now.",
+      "invalid": "The channel settings are invalid ({reason})."
+    },
+    "template": {
+      "invalid": "The template is invalid: {placeholder} on line {line} ({reason}).",
+      "not_found": "The template was not found."
+    },
+    "recipient": {
+      "no_address": "The recipient has no address for {channel}."
+    },
+    "address": {
+      "unverified": "This address is not verified.",
+      "invalid": "This address is invalid.",
+      "forbidden": "Ad-hoc addresses need the permission {permission}."
+    },
+    "quota": {
+      "exceeded": "The notification quota is exceeded."
+    },
+    "callback": {
+      "invalid_signature": "The callback signature is invalid."
+    },
+    "modem": {
+      "not_ready": "The GSM modem is not ready."
+    },
+    "message": {
+      "not_found": "Message {id} was not found.",
+      "not_dead_letter": "Message {id} is not a dead letter."
+    },
+    "contact": {
+      "not_found": "Contact {id} was not found.",
+      "invalid": "The contact is invalid ({reason})."
+    },
+    "subscription": {
+      "not_found": "Subscription {id} was not found.",
+      "invalid": "The subscription is invalid."
+    },
+    "verification": {
+      "expired": "No verification is pending or the code expired; request a new code.",
+      "invalid_code": "Wrong code ({attemptsLeft} attempts left).",
+      "too_many_attempts": "Too many wrong codes; request a new code."
+    },
+    "preview": {
+      "no_sample": "There is no alarm to preview with yet."
+    }
   }
 }

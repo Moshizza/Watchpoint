@@ -202,6 +202,8 @@ internal sealed class SystemEventNotifier(
     private static string Text(WpValue value) => value.Kind switch
     {
         WpValueKind.String => value.AsString(),
+        WpValueKind.Int => value.AsInt().ToString(CultureInfo.InvariantCulture),
+        WpValueKind.Bool => value.AsBool() ? "true" : "false",
         _ => value.ToString() ?? string.Empty,
     };
 }
