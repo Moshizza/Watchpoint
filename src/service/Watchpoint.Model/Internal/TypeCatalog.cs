@@ -430,7 +430,7 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
                     var id = parts[1];
                     var ver = parts[2];
 
-                    var existingRecord = await db.Documents.FirstOrDefaultAsync(
+                    var existingRecord = await db.Documents.AsTracking().FirstOrDefaultAsync(
                         d => d.Kind == kind && d.Id == id && d.Version == ver, ct).ConfigureAwait(false);
 
                     if (existingRecord is null)
@@ -512,7 +512,7 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
             {
                 await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
                 var now = _clock.GetUtcNow();
-                var records = await db.Documents
+                var records = await db.Documents.AsTracking() // edited below: the contexts default to no tracking
                     .Where(d => d.Source == package.Value && d.SourceVersion == packageVersion.ToString() && d.RemovedAt == null)
                     .ToListAsync(ct).ConfigureAwait(false);
 
