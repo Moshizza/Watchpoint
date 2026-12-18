@@ -44,7 +44,7 @@ packages/configuration/src/
 ├── registry/      (T3.12)            DevicesGrid, DeviceEditor, LocationsEditor, TagsEditor, LinksEditor, BulkEditDialog, ImportExportDialog
 ├── alarms/        (T3.13)            AlarmRulesList, AlarmRuleEditor, ScopeBuilder, TriggerEditor, CelEditor, OverridesEditor, ProceduresList, ProcedureEditor
 ├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge
-├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer
+├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer; WorkstationsPage (T3.16b)
 └── shared/                           ConfigPage, Toolbar, EmptyState, usePermission, routes.ts
 ```
 
@@ -64,6 +64,7 @@ packages/configuration/src/
 | Calendars | `/config/calendars` | `config.calendars.edit` |
 | Users and rights | `/config/users`, `/config/groups`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
 | Sessions | `/config/sessions` | `admin.sessions.view` |
+| Workstations | `/config/workstations` | `admin.workstations.view` |
 | Maintenance | dialog from top bar | `config.maintenance` |
 | Audit | `/config/audit` | `admin.audit.view` |
 | Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit` |
@@ -272,6 +273,11 @@ settings edit (same form), devices of this connection (link to devices grid filt
 
 - **SessionsGrid** (`admin.sessions.view`): user, client kind, workstation, IP, started, last
   activity, side; live updates; **Sign out** (`admin.sessions.manage`) single/bulk with reason.
+- **WorkstationsPage** (`admin.workstations.view`, T3.16b, DSK §11.1): enrolled desktop workstations — name, OS and
+  version, shell version, enrolled (when, by), last seen, certificate expiry, state (active / revoked / certificate
+  expired); **New enrolment code** (`admin.workstations.manage`): optional name and validity (default 60 min), then the
+  code `XXXX-XXXX-XXXX` and its expiry shown once with a copy button; **Revoke** (`admin.workstations.manage`) with a
+  confirmation saying that the workstation's sessions are signed out.
 - **MaintenanceDialog** (`config.maintenance`): scope (whole site / locations picker), reason,
   expected end (with quick choices +1 h/+4 h/end of day), auto-end, notification mode,
   pause non-safety automations, notify group; **Impact** step calls `/maintenance/impact` and
@@ -412,6 +418,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-118 | Audit viewer filters → query params; detail drawer; diff rendering |
 | UIF-U-119 | Audit verification chip and verify now job |
 | UIF-U-120 | Audit CSV export |
+| UIF-U-121 | U | Workstations page: list and states, new enrolment code shown once, revoke with confirmation, actions hidden without `admin.workstations.manage` |
 
 ## 13. Tasks
 
@@ -422,3 +429,4 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | T3.12 | §8 | UIF-U-051…UIF-U-070 |
 | T3.13 | §9 | UIF-U-071…UIF-U-090 |
 | T3.14 | §10–§11 | UIF-U-091…UIF-U-120 |
+| T3.16b | §11 WorkstationsPage | UIF-U-121 |

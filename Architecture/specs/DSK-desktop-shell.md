@@ -354,6 +354,10 @@ body there over `node:https` with the key and certificate, checking the server a
 the system CAs for `trustMode=system`) and the host name. It returns `{ status, body }` unchanged; any other
 failure is `{ status: 0 }`, and the UI then falls back to the ordinary sign-in.
 
+**Node side (T3.16b).** IDN §12.1 (store, certificate check, kiosk exit check), API §7 (endpoints, mTLS listener),
+HST §4.1 `Http:DesktopSignIn:Port` (default 8444), UIF §11 *WorkstationsPage*. `enrolledBy` in the list is the
+code creator's login.
+
 **As built (T3.16).**
 - Code entry: the shell's **About** page has a *Workstation identity* section for the active profile: its state,
   and a one-time-code form. Shell-page channels `wp:workstation.view()` and `wp:workstation.enrollLocal(code ≤ 40)`
@@ -402,8 +406,8 @@ failure is `{ status: 0 }`, and the UI then falls back to the ordinary sign-in.
   password). Its IPC channels `wp:kiosk.exit(login ≤ 200, password ≤ 1024)` and `wp:kiosk.cancel()` answer that
   prompt window only. The shell posts the credentials to the node shown in the kiosk window, through the UI
   session (pins apply): `POST /api/v1/workstations/kiosk-exit-check { login, password }` → `204` valid
-  administrator, `401`/`403` refused, anything else (or no node) "unreachable". **Open item:** the endpoint is not
-  on the node yet (no task owns it; see the T3.16 pull request). Five refusals in a row lock the prompt for 60 s.
+  administrator, `401`/`403` refused, anything else (or no node) "unreachable". The node side is T3.16b (IDN §12.1).
+  Five refusals in a row lock the prompt for 60 s.
   Only then does the shell quit. With the node unreachable, kiosk mode cannot be left from the shell (stop it from
   the OS).
 - **Crash recovery** (all windows, `windows/CrashRecovery.ts`): `render-process-gone` other than `clean-exit` →
