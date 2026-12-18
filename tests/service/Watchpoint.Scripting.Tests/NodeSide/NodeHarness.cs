@@ -16,7 +16,9 @@ internal sealed class NodeHarness : IAsyncDisposable, IScriptApiDispatcher, IScr
     {
         Time = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-01T08:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
         Host = new InProcessHost();
-        Manager = new ScriptHostManager(options ?? new ScriptingOptions { ShutdownGrace = TimeSpan.Zero }, Host, "memory", this, licensed ? new Licence(true) : null, [this], Time, NullLogger.Instance);
+        // The host's status runs on real time while the node's clock is fake: liveness is not under test here.
+        options = (options ?? new ScriptingOptions()) with { ShutdownGrace = TimeSpan.Zero, LivenessTimeout = TimeSpan.FromDays(30) };
+        Manager = new ScriptHostManager(options, Host, "memory", this, licensed ? new Licence(true) : null, [this], Time, NullLogger.Instance);
         Host.Manager = Manager;
     }
 
