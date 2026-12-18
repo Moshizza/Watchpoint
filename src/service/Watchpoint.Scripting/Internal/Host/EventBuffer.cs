@@ -40,5 +40,5 @@ internal sealed class EventBuffer(int capacity)
         _scripts.Remove(scriptId, out var queue) ? [.. queue] : [];
 
     /// <summary>A buffered invocation.</summary>
-    public sealed record Buffered(ScriptInvocation Invocation, TaskCompletionSource<ScriptInvocationResult> Done);
+    internal sealed record Buffered(ScriptInvocation Invocation, TaskCompletionSource<ScriptInvocationResult> Done);
 }
