@@ -732,6 +732,36 @@
       "target_invalid": "This transfer target is not valid."
     }
   },
+  "scr": {
+    "api": {
+      "invalid_arguments": "The arguments of the script call are not valid.",
+      "unknown_method": "The script called an API method that does not exist."
+    },
+    "host": {
+      "unavailable": "The script host is not available right now."
+    },
+    "licence": {
+      "missing": "Scripting is not included in the licence of this site."
+    },
+    "limit": {
+      "cpu": "The script used more CPU time than allowed.",
+      "heap": "The script used more memory than allowed.",
+      "pending": "The script has too many API calls waiting.",
+      "queue": "The script has too many invocations waiting; this one was dropped.",
+      "timers": "The script has too many active timers."
+    },
+    "module": {
+      "not_allowed": "The script imports a module that is not allowed."
+    },
+    "payload": {
+      "too_large": "The data is larger than 1 MiB."
+    },
+    "script": {
+      "error": "The script failed.",
+      "suspended": "The script is suspended after repeated failures.",
+      "terminated": "The script was stopped because a new version replaced it."
+    }
+  },
   "workstation": {
     "enrol": {
       "invalid_code": "This enrolment code is not valid, has already been used or has expired.",

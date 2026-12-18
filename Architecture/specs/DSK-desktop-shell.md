@@ -355,7 +355,7 @@ the system CAs for `trustMode=system`) and the host name. It returns `{ status, 
 failure is `{ status: 0 }`, and the UI then falls back to the ordinary sign-in.
 
 **Node side (T3.16b).** IDN §12.1 (store, certificate check, kiosk exit check), API §7 (endpoints, mTLS listener),
-HST §4.1 `Http:DesktopSignIn:Port` (default 8444), UIF §11 *WorkstationsPage*. `enrolledBy` in the list is the
+HST §4.1 `Http:DesktopSignIn:Port` (default 8444), UIF §11 *WorkstationsPage* (T3.14). `enrolledBy` in the list is the
 code creator's login.
 
 **As built (T3.16).**

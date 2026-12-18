@@ -108,6 +108,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-ezza2` | Mohcine (Moshizza) | 2026-12-04 |
 | `claude-ezza4` | Mohcine (Moshizza) | 2026-12-05 |
 | `claude-moshi1` | Mohcine (Moshizza) | 2026-12-04 |
+| `claude-bellatrix` | Mohcine (Moshizza) | 2026-12-17 |
 | `claude-ezza5` | Mohcine (Moshizza) | 2026-12-05 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
@@ -247,9 +248,9 @@ spec that must exist and pass.
 | T3.11 | UI configuration: integrations catalogue, connection wizard (test, discovery, import), connection details | UIF §7 | T3.10, T1.16 | UIF-U-031…UIF-U-050 | [#64](https://github.com/Moshizza/Watchpoint/issues/64) | — | todo |
 | T3.12 | UI configuration: devices, locations, tags, links, bulk edit | UIF §8 | T3.10 | UIF-U-051…UIF-U-070 | [#65](https://github.com/Moshizza/Watchpoint/issues/65) | — | todo |
 | T3.13 | UI configuration: alarm rules (with CEL editor), procedures editor | UIF §9 | T3.10, T2.11, T2.07 | UIF-U-071…UIF-U-090 | [#66](https://github.com/Moshizza/Watchpoint/issues/66) | — | todo |
-| T3.14 | UI configuration: users, groups, rights editor, rights-copy wizard, sessions, maintenance dialog | UIF §10–§11 | T3.10, T3.05, T3.09, T3.06 | UIF-U-091…UIF-U-120 | [#67](https://github.com/Moshizza/Watchpoint/issues/67) | — | todo |
+| T3.14 | UI configuration: users, groups, rights editor, rights-copy wizard, sessions, maintenance dialog | UIF §10–§11 | T3.10, T3.05, T3.09, T3.06 | UIF-U-091…UIF-U-121 | [#67](https://github.com/Moshizza/Watchpoint/issues/67) | — | todo |
 | T3.16 | Desktop shell part 3: workstation enrolment and certificate sign-in, kiosk mode | DSK §11–§12 | T2.17, T3.08 | DSK-U-030…DSK-U-034, DSK-U-035 (written, enabled by T9.03) | [#69](https://github.com/Moshizza/Watchpoint/issues/69) | claude-ezza3/T3.16-workstation-enrolment-kiosk | done |
-| T3.16b | Workstation enrolment & certificate sign-in — server/node pieces (enrol/sign-in/kiosk-exit-check endpoints, workstation store, CSR signing, admin UI page) | DSK §11–§12 (contract from T3.16), API | T3.16, T3.08, T1.18s | (E2E, once desktop side lands) | [#259](https://github.com/Moshizza/Watchpoint/issues/259) | claude-ezza1/T3.16b-workstation-enrolment-sign-in | in progress |
+| T3.16b | Workstation enrolment & certificate sign-in — server/node pieces (enrol/sign-in/kiosk-exit-check endpoints, workstation store, CSR signing, admin API; the admin page is UIF-U-121 in T3.14) | DSK §11–§12 (contract from T3.16), API | T3.16, T3.08, T1.18s | IDN-U-137…IDN-U-142, IDN-I-014, API-U-056, API-U-057, API-I-026, HST-U-050 (E2E once the desktop side lands) | [#259](https://github.com/Moshizza/Watchpoint/issues/259) | claude-ezza1/T3.16b-workstation-enrolment-sign-in | in review |
 | T3.15 | E2E scenarios E-020…E-028 | tests/e2e-scenarios | T3.11…T3.14 | E-020…E-028 | [#68](https://github.com/Moshizza/Watchpoint/issues/68) | — | todo |
 
 ### M4 — Real protocols
@@ -312,7 +313,7 @@ spec that must exist and pass.
 |---|---|---|---|---|---|---|---|
 | T8.01 | Automations engine: triggers, conditions, steps, persisted runs, concurrency policies, dry run | AUT §4–§8 | T2.12, T2.07, T3.02 | AUT-U-001…AUT-U-060, AUT-I-001…AUT-I-008 | [#101](https://github.com/Moshizza/Watchpoint/issues/101) | — | todo |
 | T8.02 | Automations editor (React Flow) and runs panel | AUT §9–§10 | T8.01, T3.10 | AUT-U-061…AUT-U-085 | [#102](https://github.com/Moshizza/Watchpoint/issues/102) | — | todo |
-| T8.03 | Script host process: V8 isolates (ClearScript), limits, gRPC protocol, restart | SCR §4–§6 | T4.01, T3.02 | SCR-U-001…SCR-U-030, SCR-I-001…SCR-I-006 | [#103](https://github.com/Moshizza/Watchpoint/issues/103) | — | todo |
+| T8.03 | Script host process: V8 isolates (ClearScript), limits, gRPC protocol, restart | SCR §4–§6 | T4.01, T3.02 | SCR-U-001…SCR-U-030, SCR-I-001…SCR-I-006 | [#103](https://github.com/Moshizza/Watchpoint/issues/103) | claude-bellatrix/T8.03-script-host-process | in review |
 | T8.04 | Script API (service side gateway, triggers, devices, commands, alarms, virtual devices, storage, fetch allow-list) | SCR §7–§9 | T8.03, T8.01 | SCR-U-031…SCR-U-070 | [#104](https://github.com/Moshizza/Watchpoint/issues/104) | — | todo |
 | T8.05 | Script IDE: Monaco, generated site typings, diagnostics, versions | SCR §10–§11 | T8.04, T3.10 | SCR-U-071…SCR-U-090 | [#105](https://github.com/Moshizza/Watchpoint/issues/105) | — | todo |
 | T8.06 | Script test mode and debugging (simulated events, dry-run commands, inspector bridge) | SCR §12–§13 | T8.05 | SCR-U-091…SCR-U-105 | [#106](https://github.com/Moshizza/Watchpoint/issues/106) | — | todo |
