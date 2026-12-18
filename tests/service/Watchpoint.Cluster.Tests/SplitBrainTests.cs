@@ -2,6 +2,7 @@ using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Tests.Support;
 using Watchpoint.Kernel.Cluster;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Testing.Time;
 using Xunit;
 
@@ -192,5 +193,51 @@ public sealed class SplitBrainTests
         takeover.ShouldNotBeNull().ShouldBeGreaterThan(a.Settings.LeaseTtl + a.Settings.MaxClockSkew);
         stoppedAt.Max().ShouldBeLessThan(takeover.Value);
         a.Logs.WithEventId(3512).Count().ShouldBe(handles.Count);
+    }
+    [Fact]
+    public void CLU_U_050_The_local_deadline_counts_from_the_stored_renewal_not_from_a_late_answer_or_a_late_timer()
+    {
+        var settings = new ClusterSettings();
+        var clock = new StalledTimers(new DateTimeOffset(2026, 1, 1, 0, 0, 0, TimeSpan.Zero));
+        var start = clock.Now;
+        var key = LeaseKey.Partition(7);
+        Lease Stored(DateTimeOffset sentAt) =>
+            new(key, NodeId.New(), new FencingToken(1), sentAt + settings.LeaseTtl) { Ttl = settings.LeaseTtl, Revision = 1 };
+        using var handle = new Watchpoint.Cluster.Internal.Leases.LeaseHandle(Stored(start), settings.MaxClockSkew, clock);
+        handle.Deadline.ShouldBe(start + settings.LocalValidity);
+
+        // A renewal written at +1 s whose answer only arrives at +6 s: the deadline follows the write, not the answer.
+        clock.Now = start + TimeSpan.FromSeconds(6);
+        handle.Renewed(Stored(start + TimeSpan.FromSeconds(1)));
+        handle.Deadline.ShouldBe(start + TimeSpan.FromSeconds(1) + settings.LocalValidity);
+        handle.LastRenewal.ShouldBe(start + TimeSpan.FromSeconds(1));
+
+        // The deadline passes while the Lost timer is held up (starved thread pool): the lease is no longer held anyway,
+        // still before the earliest takeover by another node (stored expiry + skew).
+        clock.Now = handle.Deadline;
+        handle.Lost.IsCancellationRequested.ShouldBeFalse("the timer has not run");
+        handle.IsHeld.ShouldBeFalse();
+        handle.Deadline.ShouldBeLessThan(handle.Lease.ExpiresAt + settings.MaxClockSkew);
+    }
+
+    /// <summary>A clock set by hand whose timers never fire (a starved thread pool, at the extreme).</summary>
+    private sealed class StalledTimers(DateTimeOffset start) : TimeProvider
+    {
+        public DateTimeOffset Now { get; set; } = start;
+
+        public override DateTimeOffset GetUtcNow() => Now;
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period) => new Never();
+
+        private sealed class Never : ITimer
+        {
+            public bool Change(TimeSpan dueTime, TimeSpan period) => true;
+
+            public void Dispose()
+            {
+            }
+
+            public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+        }
     }
 }
