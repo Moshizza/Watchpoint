@@ -139,6 +139,28 @@ public sealed class RuleViolationTests : IDisposable
         violations.ShouldHaveSingleItem().ShouldContain("fixture.unknown.view");
     }
 
+    [Fact]
+    public void TST_I_009_ARCH_12_detects_a_violation()
+    {
+        var root = Directory.CreateTempSubdirectory("wp-arch-repo-").FullName;
+        _fixtureRoots.Add(root);
+        var dir = Path.Combine(root, "tests", "service", "Watchpoint.Fixture.Tests");
+        Directory.CreateDirectory(dir);
+        File.WriteAllText(Path.Combine(dir, "Harness.cs"), """
+            using Microsoft.EntityFrameworkCore;
+            namespace Watchpoint.Fixture.Tests;
+            internal static class Harness
+            {
+                public static DbContextOptions Tracks(string cs) => new DbContextOptionsBuilder().UseSqlite(cs).Options;
+                public static DbContextOptions Matches(string cs) =>
+                    new DbContextOptionsBuilder().UseSqlite(cs).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options;
+            }
+            """);
+
+        var violation = TrackingRule.Violations(root).ShouldHaveSingleItem();
+        violation.ShouldStartWith(Path.Combine("tests", "service", "Watchpoint.Fixture.Tests", "Harness.cs") + ":5 calls UseSqlite");
+    }
+
     private static IReadOnlyList<ArchAssembly> FixtureAssemblies() => [new("Watchpoint.Fixture", "unused", [], [])];
 
     private string FixtureRepository(string errorsAndObservability)
