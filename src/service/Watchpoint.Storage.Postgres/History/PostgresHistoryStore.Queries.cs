@@ -204,6 +204,11 @@ internal sealed partial class PostgresHistoryStore
                 ct).ConfigureAwait(false);
         }
 
+        if (HistoryAggregates.CanRouteSeries(bucket))
+        {
+            return await QuerySeriesFromHourlyAsync(request, bucket, timeout, ct).ConfigureAwait(false);
+        }
+
         q.Param("bucket", bucket, NpgsqlDbType.Interval);
         q.Param("origin", _binOrigin, NpgsqlDbType.TimestampTz);
         return await ReadAsync(
@@ -212,6 +217,40 @@ internal sealed partial class PostgresHistoryStore
             timeout,
             r => new HistorySeriesRow(Time(r, 0), null, null, null, null, Nullable<decimal>(r, 1), Nullable<decimal>(r, 2), Nullable<decimal>(r, 3), checked((int)r.GetInt64(4))),
             ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Serves a bucketed series of 1 h or a multiple of it from <c>property_hourly</c> instead of the raw table (spec HIS §10).
+    /// For an exact 1 h bucket the aggregate rows are read directly; for a wider one they are re-aggregated, weighting the
+    /// average by each hourly bucket's own count so the result matches computing it from raw rows.
+    /// </summary>
+    private async Task<IReadOnlyList<HistorySeriesRow>> QuerySeriesFromHourlyAsync(HistorySeriesRequest request, TimeSpan bucket, TimeSpan timeout, CancellationToken ct)
+    {
+        var q = new QueryBuilder();
+        q.Param("device", request.DeviceId, NpgsqlDbType.Uuid);
+        q.Param("path", request.Path, NpgsqlDbType.Text);
+        q.Param("from", Utc(request.From), NpgsqlDbType.TimestampTz);
+        q.Param("to", Utc(request.To), NpgsqlDbType.TimestampTz);
+        q.Param("limit", request.Limit, NpgsqlDbType.Integer);
+        const string Filter = "WHERE device_id = @device AND path = @path AND bucket >= @from AND bucket < @to";
+        HistorySeriesRow Map(DbDataReader r) =>
+            new(Time(r, 0), null, null, null, null, Nullable<decimal>(r, 1), Nullable<decimal>(r, 2), Nullable<decimal>(r, 3), checked((int)r.GetInt64(4)));
+        if (bucket == HistoryAggregates.HourlyBucket)
+        {
+            return await ReadAsync(
+                $"SELECT bucket, min, avg, max, count FROM wp_history.{HistoryAggregates.PropertyHourly} {Filter} ORDER BY bucket LIMIT @limit",
+                q, timeout, Map, ct).ConfigureAwait(false);
+        }
+
+        q.Param("bucket", bucket, NpgsqlDbType.Interval);
+        q.Param("origin", _binOrigin, NpgsqlDbType.TimestampTz);
+        return await ReadAsync(
+            $"""
+            SELECT date_bin(@bucket, bucket, @origin) AS b, min(min) AS mn,
+                   CASE WHEN sum(count) > 0 THEN sum(avg * count) / sum(count) ELSE NULL END AS av, max(max) AS mx, sum(count) AS n
+            FROM wp_history.{HistoryAggregates.PropertyHourly} {Filter} GROUP BY 1 ORDER BY 1 LIMIT @limit
+            """,
+            q, timeout, Map, ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct)
@@ -227,6 +266,14 @@ internal sealed partial class PostgresHistoryStore
             {
                 throw new ArgumentException($"Column '{column}' is not whitelisted for {request.Table}.", nameof(request));
             }
+        }
+
+        // The aggregates carry only location_id, not the ancestor chain or the source/device id, so they can serve only an
+        // unrestricted (no scope) request; a scoped one always falls back to the raw table below.
+        if (request.Scope.LocationIds is null && request.Scope.EntityIds is null
+            && HistoryAggregates.TryRouteCount(request.Table, request.Bucket, request.GroupBy, [.. request.Filters.Select(f => f.Column)], out var aggregate))
+        {
+            return await CountFromAggregateAsync(aggregate, request, timeout, ct).ConfigureAwait(false);
         }
 
         var q = new QueryBuilder();
@@ -257,6 +304,52 @@ internal sealed partial class PostgresHistoryStore
 
         return await ReadAsync(
             $"SELECT {select} FROM wp_history.{request.Table}{q.WhereSql} GROUP BY {groupBy} ORDER BY {groupBy}",
+            q,
+            timeout,
+            r =>
+            {
+                var group = new Dictionary<string, string?>(StringComparer.Ordinal);
+                for (var i = 0; i < groups.Count; i++)
+                {
+                    group[groups[i]] = r.IsDBNull(i + 1) ? null : r.GetString(i + 1);
+                }
+
+                return new HistoryBucketRow(Time(r, 0), group, r.GetInt64(groups.Count + 1));
+            },
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Answers an unrestricted count request from <paramref name="aggregate"/> (spec HIS §10) instead of the raw table.</summary>
+    private async Task<IReadOnlyList<HistoryBucketRow>> CountFromAggregateAsync(string aggregate, HistoryCountRequest request, TimeSpan timeout, CancellationToken ct)
+    {
+        var q = new QueryBuilder();
+        q.Where("bucket >= @from AND bucket < @to", ("from", Utc(request.From), NpgsqlDbType.TimestampTz), ("to", Utc(request.To), NpgsqlDbType.TimestampTz));
+        var n = 0;
+        foreach (var filter in request.Filters)
+        {
+            var name = "f" + (n++).ToString(CultureInfo.InvariantCulture);
+            q.Where($"{filter.Column}::text = ANY(@{name})", (name, filter.Values.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Text));
+        }
+
+        q.Param("bucket", request.Bucket, NpgsqlDbType.Interval);
+        q.Param("origin", _binOrigin, NpgsqlDbType.TimestampTz);
+        var groups = request.GroupBy.Distinct(StringComparer.Ordinal).ToList();
+        var valueColumn = aggregate == HistoryAggregates.EventsHourly ? "count" : "raised_count";
+        var select = new StringBuilder("date_bin(@bucket, bucket, @origin) AS b");
+        foreach (var g in groups)
+        {
+            select.Append(", ").Append(g).Append("::text AS ").Append(g);
+        }
+
+        select.Append(", sum(").Append(valueColumn).Append(") AS n");
+        var groupBy = new StringBuilder("1");
+        for (var i = 0; i < groups.Count; i++)
+        {
+            groupBy.Append(", ").Append((i + 2).ToString(CultureInfo.InvariantCulture));
+        }
+
+        return await ReadAsync(
+            $"SELECT {select} FROM wp_history.{aggregate}{q.WhereSql} GROUP BY {groupBy} ORDER BY {groupBy}",
             q,
             timeout,
             r =>
