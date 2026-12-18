@@ -1,0 +1,22 @@
+namespace Watchpoint.Scripting.Contracts;
+
+/// <summary>A published, compiled version of a script (the <c>scripts.script</c> object, SCR §6), as it is deployed.</summary>
+/// <param name="ScriptId">The script.</param>
+/// <param name="Key">Its key (logs, events).</param>
+/// <param name="Version">The published version.</param>
+/// <param name="Entry">The entry module (a <see cref="ScriptModuleSource.Specifier"/>).</param>
+/// <param name="Modules">The compiled modules of the script and the site libraries it imports.</param>
+public sealed record ScriptDocument(Guid ScriptId, string Key, long Version, string Entry, IReadOnlyList<ScriptModuleSource> Modules)
+{
+    /// <summary>Gets the limits.</summary>
+    public ScriptLimits Limits { get; init; } = ScriptLimits.Default;
+
+    /// <summary>Gets whether the script runs (a disabled script is not deployed).</summary>
+    public bool Enabled { get; init; } = true;
+
+    /// <summary>
+    /// Gets the age beyond which events buffered while the script host was down are skipped instead of delivered
+    /// (<c>skipStaleAfter</c>, SCR §5), or <see langword="null"/> to deliver them all.
+    /// </summary>
+    public TimeSpan? SkipStaleAfter { get; init; }
+}

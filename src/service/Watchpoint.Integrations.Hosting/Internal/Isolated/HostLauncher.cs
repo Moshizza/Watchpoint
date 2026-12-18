@@ -70,7 +70,7 @@ internal sealed class ProcessHostLauncher(HostingOptions options, IResourceLimit
             HostingLog.LimitsNotApplied(_logger, hostId, _limiter.Name, ex.Message);
         }
 
-        return new HostProcess(process, tail => _limiter.ExitReason(hostId, tail), () => _limiter.Release(hostId));
+        return new LimitedProcess(process, tail => _limiter.ExitReason(hostId, tail), () => _limiter.Release(hostId));
     }
 
     /// <summary>How a host is started (IHO §6.2): its program, <c>--isolated --host-id --endpoint</c>, the token in its environment only.</summary>
@@ -112,90 +112,5 @@ internal sealed class ProcessHostLauncher(HostingOptions options, IResourceLimit
         }
 
         return (path, []);
-    }
-
-    private sealed class HostProcess : IHostProcess
-    {
-        private const int TailLines = 200;
-        private readonly Process _process;
-        private readonly Queue<string> _tail = new();
-        private readonly TaskCompletionSource<int> _exited = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        private readonly Func<IReadOnlyList<string>, string?> _exitReason;
-        private readonly Action _release;
-
-        public HostProcess(Process process, Func<IReadOnlyList<string>, string?> exitReason, Action release)
-        {
-            _process = process;
-            _exitReason = exitReason;
-            _release = release;
-            process.EnableRaisingEvents = true;
-            process.ErrorDataReceived += (_, e) =>
-            {
-                if (e.Data is { } line)
-                {
-                    lock (_tail)
-                    {
-                        _tail.Enqueue(line);
-                        while (_tail.Count > TailLines)
-                        {
-                            _tail.Dequeue();
-                        }
-                    }
-                }
-            };
-            process.OutputDataReceived += (_, _) => { };
-            process.Exited += (_, _) => _exited.TrySetResult(SafeExitCode(process));
-            process.BeginErrorReadLine();
-            process.BeginOutputReadLine();
-            if (process.HasExited)
-            {
-                _exited.TrySetResult(SafeExitCode(process));
-            }
-        }
-
-        public Task<int> Exited => _exited.Task;
-
-        public string? ExitReason => _exited.Task.IsCompleted ? _exitReason(StderrTail) : null;
-
-        public IReadOnlyList<string> StderrTail
-        {
-            get
-            {
-                lock (_tail)
-                {
-                    return [.. _tail];
-                }
-            }
-        }
-
-        public void Kill()
-        {
-            try
-            {
-                _process.Kill(entireProcessTree: true);
-            }
-            catch (InvalidOperationException)
-            {
-                // Already exited.
-            }
-        }
-
-        public void Dispose()
-        {
-            _release();
-            _process.Dispose();
-        }
-
-        private static int SafeExitCode(Process process)
-        {
-            try
-            {
-                return process.ExitCode;
-            }
-            catch (InvalidOperationException)
-            {
-                return -1;
-            }
-        }
     }
 }

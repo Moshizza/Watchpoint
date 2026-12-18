@@ -1026,5 +1026,191 @@
       "remote": "Remote"
     },
     "bufferDropped": "{count, plural, one {# buffered observation dropped} other {# buffered observations dropped}} while the host was offline"
+  },
+  "config": {
+    "side": {
+      "switch": "Side",
+      "operation": "Operation",
+      "configuration": "Configuration",
+      "shortcut": "Ctrl+Shift+C"
+    },
+    "navigator": "Configuration sections",
+    "sections": {
+      "integrations": "Integrations",
+      "devices": "Devices",
+      "locations": "Locations",
+      "tags": "Tags",
+      "alarmRules": "Alarm rules",
+      "procedures": "Procedures",
+      "calendars": "Calendars",
+      "users": "Users",
+      "groups": "User groups",
+      "rightsCopy": "Rights copy",
+      "sessions": "Sessions",
+      "audit": "Audit",
+      "drafts": "Drafts",
+      "versions": "Versions"
+    },
+    "groups": {
+      "integrations": "Integrations",
+      "devices": "Devices",
+      "locationsTags": "Locations and tags",
+      "alarms": "Alarms",
+      "calendars": "Calendars",
+      "usersRights": "Users and rights",
+      "sessions": "Sessions",
+      "audit": "Audit",
+      "history": "Drafts and history"
+    },
+    "home": {
+      "title": "Configuration",
+      "choose": "Choose a section in the navigator.",
+      "none": "You have no configuration permission."
+    },
+    "notYet": "This editor is not available yet.",
+    "forbidden": "You are not allowed to open this page.",
+    "drafts": {
+      "active": "Active draft",
+      "none": "No draft (quick edit)",
+      "new": "New draft…",
+      "name": "Draft name",
+      "create": "Create",
+      "bar": "Active draft",
+      "entries": "{count, plural, =0 {No changes} one {# change} other {# changes}}",
+      "errors": "{count, plural, one {# error} other {# errors}}",
+      "warnings": "{count, plural, one {# warning} other {# warnings}}",
+      "diff": "Diff",
+      "validate": "Validate",
+      "publish": "Publish…",
+      "discard": "Discard",
+      "discardTitle": "Discard the draft?",
+      "discardText": "All changes of “{name}” are lost.",
+      "makeActive": "Make active",
+      "validating": "Validation started; the problems update when it ends.",
+      "mark": {
+        "create": "Created in the draft",
+        "update": "Changed in the draft",
+        "delete": "Deleted in the draft"
+      },
+      "status": {
+        "open": "Open",
+        "awaitingApproval": "Awaiting approval",
+        "scheduled": "Scheduled",
+        "publishing": "Publishing",
+        "published": "Published",
+        "discarded": "Discarded",
+        "failed": "Failed"
+      }
+    },
+    "publish": {
+      "title": "Publish the draft",
+      "comment": "Comment",
+      "when": "When",
+      "nowOption": "Publish now",
+      "atOption": "Schedule at",
+      "now": "Publish",
+      "schedule": "Schedule",
+      "approvalRequired": "Approval required for: {types}",
+      "blocked": "{count, plural, one {# error blocks publishing} other {# errors block publishing}}",
+      "acknowledge": "{count, plural, one {I have read the warning} other {I have read the # warnings}}",
+      "published": "Published as version {version}",
+      "awaitingApproval": "Sent for approval.",
+      "scheduled": "Publication scheduled.",
+      "failed": "Publishing failed."
+    },
+    "approval": {
+      "title": "Awaiting approval",
+      "none": "No draft awaits approval.",
+      "approve": "Approve",
+      "reject": "Reject",
+      "rejectTitle": "Reject the draft?",
+      "rejectText": "The draft opens again for its owner with your reason.",
+      "reason": "Reason",
+      "own": "You requested this approval: someone else must approve it."
+    },
+    "diff": {
+      "field": "Field",
+      "before": "Live",
+      "after": "Draft",
+      "empty": "The draft has no changes.",
+      "versions": "base v{base} · live v{live}",
+      "changedMeanwhile": "Changed meanwhile: resolve",
+      "revert": "Revert",
+      "operation": {
+        "create": "Create",
+        "update": "Update",
+        "delete": "Delete"
+      }
+    },
+    "conflicts": {
+      "title": "Resolve conflicts",
+      "field": "Field",
+      "base": "Base",
+      "live": "Live",
+      "mine": "Mine",
+      "keepLive": "Keep live for {field}",
+      "keepMine": "Keep mine for {field}",
+      "edit": "Edit {field}",
+      "editShort": "Edit",
+      "value": "Value of {field}",
+      "apply": "Apply"
+    },
+    "versions": {
+      "title": "Version {version}",
+      "version": "Version",
+      "when": "Published",
+      "author": "Author",
+      "comment": "Comment",
+      "entries": "Changes",
+      "rollback": "Roll back"
+    },
+    "locks": {
+      "heldBy": "Being edited by {user} since {since}: read only.",
+      "takeOver": "Take over",
+      "takeOverTitle": "Take over the lock?",
+      "takeOverText": "The other user’s lock is broken; they are told why.",
+      "reason": "Reason"
+    },
+    "editor": {
+      "toolbar": "Editor actions",
+      "unsavedMark": "Unsaved changes",
+      "revert": "Revert",
+      "delete": "Delete",
+      "history": "History",
+      "saved": "Saved and published.",
+      "savedInDraft": "Saved in the draft.",
+      "needsDraft": "Choose a draft to change this object.",
+      "conflict": "Someone changed this object meanwhile.",
+      "merge": "Reload and keep my changes",
+      "reload": "Reload",
+      "awaitingApproval": "Your change awaits approval.",
+      "leaveTitle": "Leave without saving?",
+      "leaveText": "Your unsaved changes are lost.",
+      "leave": "Leave"
+    },
+    "problems": {
+      "title": "Problems",
+      "filter": "Show",
+      "all": "All",
+      "error": "Errors",
+      "warning": "Warnings",
+      "none": "No problem.",
+      "draft": "Draft",
+      "severity": {
+        "error": "Error",
+        "warning": "Warning"
+      }
+    },
+    "validation": {
+      "required": "This field is required.",
+      "type": "Expected a {type} value.",
+      "minimum": "Must be at least {limit}.",
+      "maximum": "Must be at most {limit}.",
+      "minLength": "At least {limit} characters.",
+      "maxLength": "At most {limit} characters.",
+      "enum": "Choose one of the allowed values.",
+      "pattern": "The value has the wrong format.",
+      "invalid": "The value is not valid."
+    }
   }
 }

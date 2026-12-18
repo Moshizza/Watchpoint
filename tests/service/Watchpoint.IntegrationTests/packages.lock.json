@@ -1006,6 +1006,14 @@
           "Watchpoint.Storage": "[1.0.0, )"
         }
       },
+      "watchpoint.scripting": {
+        "type": "Project",
+        "dependencies": {
+          "Grpc.AspNetCore": "[2.85.0, )",
+          "Watchpoint.Integrations.Hosting": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )"
+        }
+      },
       "watchpoint.secrets": {
         "type": "Project",
         "dependencies": {
