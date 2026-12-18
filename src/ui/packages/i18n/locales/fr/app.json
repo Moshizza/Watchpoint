@@ -1352,7 +1352,7 @@
         "applied": "Import écrit dans un nouveau brouillon, désormais actif.",
         "dependencies": "Inclure les dépendances de la sélection",
         "exportBundle": "{count, plural, =0 {Sélectionnez des équipements pour exporter un paquet} one {Exporter # objet en JSON} other {Exporter # objets en JSON}}",
-        "bundleFile": "Paquet JSON",
+        "bundleFile": "Fichier de paquet (JSON)",
         "bundleSummary": "{creates} à créer, {updates} à modifier, {unchanged} inchangés, {conflicts} conflits"
       },
       "tableColumns": {

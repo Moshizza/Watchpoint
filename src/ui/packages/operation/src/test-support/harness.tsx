@@ -45,8 +45,8 @@ export function fakeServer(routes: Record<string, Handler>) {
     const url = new URL(request.url);
     const text = request.method === 'GET' ? '' : await request.clone().text();
     // JSON bodies are parsed; others (CSV/XLSX uploads) are kept as text.
-    const json = (request.headers.get('Content-Type') ?? 'application/json').includes('json');
-    const body: unknown = text ? (json ? (JSON.parse(text) as unknown) : text) : undefined;
+    const isJson = (request.headers.get('Content-Type') ?? 'application/json').includes('json');
+    const body: unknown = text ? (isJson ? (JSON.parse(text) as unknown) : text) : undefined;
     requests.push({ method: request.method, url, body });
     for (const route of compiled) {
       const match = route.pattern.exec(url.pathname);

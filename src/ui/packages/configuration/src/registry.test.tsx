@@ -287,7 +287,11 @@ describe('locations', () => {
     await waitFor(() => {
       expect(h.stored).toHaveLength(1);
     });
-    expect(h.stored[0]).toMatchObject({ ref: { type: 'registry.location', id: 'store' }, operation: 'update', baseVersion: 2 });
+    expect(h.stored[0]).toMatchObject({
+      ref: { type: 'registry.location', id: 'store' },
+      operation: 'update',
+      baseVersion: 2,
+    });
     expect(h.stored[0]?.content).toMatchObject({ name: { default: 'Store' }, parentId: 'bldg' });
 
     // Never under itself.
@@ -352,17 +356,18 @@ describe('locations', () => {
     await waitFor(() => {
       expect((kind as HTMLSelectElement).value).toBe('room');
     });
-    expect(within(kind).getAllByRole('option').map((o) => o.textContent)).toEqual([
-      '(none)',
-      'Site',
-      'Building',
-      'Floor',
-      'Zone',
-      'Room',
-    ]);
+    expect(
+      within(kind)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['(none)', 'Site', 'Building', 'Floor', 'Zone', 'Room']);
     await user.selectOptions(kind, 'zone');
     const zone = within(editor).getByLabelText('Time zone');
-    expect(within(zone).getAllByRole('option').some((o) => o.getAttribute('value') === 'Europe/Paris')).toBe(true);
+    expect(
+      within(zone)
+        .getAllByRole('option')
+        .some((o) => o.getAttribute('value') === 'Europe/Paris'),
+    ).toBe(true);
     await user.selectOptions(zone, 'Europe/Paris');
     // The parent picker never offers the location itself (or below it).
     const parent = within(editor).getByLabelText('Parent location');
@@ -446,5 +451,221 @@ describe('links', () => {
       expect(h.stored).toHaveLength(2);
     });
     expect(h.stored[1]).toEqual({ ref: { type: 'registry.link', id: 'k1' }, operation: 'delete', baseVersion: 1 });
+  });
+});
+
+describe('import and export', () => {
+  /** Files handed to the browser as downloads. */
+  const captureDownloads = () => {
+    const saved: { blob: Blob; name: string }[] = [];
+    let last: Blob | undefined;
+    Object.assign(URL, {
+      createObjectURL: vi.fn((blob: Blob) => {
+        last = blob;
+        return 'blob:test';
+      }),
+      revokeObjectURL: vi.fn(),
+    });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      if (last !== undefined) {
+        saved.push({ blob: last, name: this.download });
+      }
+    });
+    return saved;
+  };
+  const file = (text: string, name: string, type: string) => new File([text], name, { type });
+  const openDialog = async (user: ReturnType<typeof userEvent.setup>, mode?: string) => {
+    await user.click(await screen.findByRole('button', { name: 'Import / export' }));
+    const dialog = await screen.findByTestId('import-export');
+    if (mode !== undefined) {
+      await user.click(within(dialog).getByRole('radio', { name: mode }));
+    }
+    return dialog;
+  };
+  const csv =
+    'Id,Name,Device type,Server,Location,Parent,Tags,Enabled,Maintenance\r\nid,/name/default,/type,/serverId,/locationId,/parentId,/tags,/enabled,/maintenance\r\nd1,Camera 1,acme.camera@1,s1,lobby,,t-cam,true,false\r\n';
+
+  it('UIF-U-065 export CSV/XLSX with column chooser', async () => {
+    const saved = captureDownloads();
+    const h = await renderRegistry({
+      initialEntries: ['/config/devices'],
+      routes: {
+        'GET /api/v1/config/tables/{type}': ({ url }) =>
+          new Response(url.searchParams.get('format') === 'csv' ? csv : 'PK-xlsx', {
+            headers: {
+              'Content-Type': 'text/csv',
+              'Content-Disposition': `attachment; filename="registry.device.${url.searchParams.get('format') ?? ''}"`,
+            },
+          }),
+      },
+    });
+    const user = userEvent.setup();
+    const dialog = await openDialog(user);
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Tags' }));
+    await user.click(within(dialog).getByRole('checkbox', { name: 'Maintenance' }));
+    await user.click(within(dialog).getByRole('button', { name: 'Export' }));
+    await waitFor(() => {
+      expect(saved).toHaveLength(1);
+    });
+    const request = h.server.requests.find((r) => r.url.pathname === '/api/v1/config/tables/registry.device');
+    expect(request?.url.searchParams.get('format')).toBe('csv');
+    expect(request?.url.searchParams.get('culture')).toBe('en');
+    expect(saved[0]?.name).toBe('registry.device.csv');
+    const rows = (await saved[0]?.blob.text())?.split('\r\n') ?? [];
+    expect(rows[1]).toBe('id,/name/default,/type,/serverId,/locationId,/parentId,/enabled');
+    expect(rows[2]).toBe('d1,Camera 1,acme.camera@1,s1,lobby,,true');
+
+    // XLSX: every column (the chooser is off), the server's file as is.
+    await user.click(within(dialog).getByRole('radio', { name: 'Excel (XLSX)' }));
+    expect(
+      (within(dialog).getByRole('checkbox', { name: 'Tags' }) as HTMLInputElement).closest('fieldset')?.disabled,
+    ).toBe(true);
+    await user.click(within(dialog).getByRole('button', { name: 'Export' }));
+    await waitFor(() => {
+      expect(saved).toHaveLength(2);
+    });
+    expect(saved[1]?.name).toBe('registry.device.xlsx');
+    expect(await saved[1]?.blob.text()).toBe('PK-xlsx');
+    expectNoUntranslatedText(dialog);
+  });
+
+  it('UIF-U-066 import preview with per-row problems', async () => {
+    const h = await renderRegistry({
+      initialEntries: ['/config/devices'],
+      routes: {
+        'POST /api/v1/config/tables/{type}': () => ({
+          rows: 2,
+          creates: 0,
+          updates: 1,
+          problems: [
+            {
+              row: 4,
+              problem: {
+                severity: 'error',
+                code: 'common.value.required',
+                args: {},
+                object: null,
+                path: '/locationId',
+                fixes: [],
+              },
+            },
+          ],
+          draft: null,
+        }),
+      },
+    });
+    const user = userEvent.setup();
+    const dialog = await openDialog(user, 'Import table');
+    const upload = `${csv}d2,Door 2,acme.camera@1,s1,,,,true,false\r\n`;
+    await user.upload(within(dialog).getByLabelText('CSV or XLSX file'), file(upload, 'devices.csv', 'text/csv'));
+    const summary = await within(dialog).findByTestId('import-summary');
+    expect(plain(summary.textContent)).toBe('2 rows: 0 to create, 1 to update, 1 problem');
+    const request = h.server.requests.find((r) => r.url.pathname === '/api/v1/config/tables/registry.device');
+    expect(request?.url.searchParams.get('dryRun')).toBe('true');
+    expect(request?.url.searchParams.get('format')).toBe('csv');
+    expect(request?.body).toBe(upload);
+    const row4 = within(dialog).getByTestId('import-row-4');
+    expect(row4.getAttribute('data-problem')).toBe('true');
+    expect(plain(row4.textContent)).toContain('Door 2');
+    expect(row4.textContent).not.toBe('');
+    expect(within(dialog).getByTestId('import-row-3').getAttribute('data-problem')).toBeNull();
+    // An error blocks the import.
+    expect((within(dialog).getByRole('button', { name: 'Apply to a new draft' }) as HTMLButtonElement).disabled).toBe(
+      true,
+    );
+  });
+
+  it('UIF-U-067 import apply to draft', async () => {
+    const imported = draftOf({ id: 'd9', name: { default: 'Import', translations: {} } });
+    const h = await renderRegistry({
+      initialEntries: ['/config/devices'],
+      routes: {
+        'POST /api/v1/config/tables/{type}': ({ url }) => ({
+          rows: 1,
+          creates: 0,
+          updates: 1,
+          problems: [],
+          draft: url.searchParams.get('dryRun') === 'true' ? null : 'd9',
+        }),
+        'GET /api/v1/drafts/{id}': () => imported,
+      },
+    });
+    const user = userEvent.setup();
+    const dialog = await openDialog(user, 'Import table');
+    await user.upload(within(dialog).getByLabelText('CSV or XLSX file'), file(csv, 'devices.csv', 'text/csv'));
+    await within(dialog).findByTestId('import-summary');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply to a new draft' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('import-export')).toBeNull();
+    });
+    const posts = h.server.requests
+      .filter((r) => r.url.pathname === '/api/v1/config/tables/registry.device')
+      .map((r) => r.url.searchParams.get('dryRun'));
+    expect(posts).toEqual(['true', 'false']);
+    await waitFor(() => {
+      expect(h.storage.data.get('config.activeDraft.user-1')).toBe('d9');
+    });
+    expect(await screen.findByText('Import written to a new draft, now the active draft.')).toBeTruthy();
+  });
+
+  it('UIF-U-068 JSON bundle export/import of selection', async () => {
+    const saved = captureDownloads();
+    const bundle = {
+      format: 'watchpoint-config',
+      objects: [{ type: 'registry.device', id: 'd1', version: 5, content: {} }],
+    };
+    const h = await renderRegistry({
+      initialEntries: ['/config/devices'],
+      routes: {
+        'POST /api/v1/config/export': () =>
+          new Response(JSON.stringify(bundle), {
+            headers: {
+              'Content-Type': 'application/json',
+              'Content-Disposition': 'attachment; filename="watchpoint-config.json"',
+            },
+          }),
+        'POST /api/v1/config/import': ({ body }) => ({
+          items: [],
+          creates: 0,
+          updates: 1,
+          unchanged: 0,
+          matched: 0,
+          conflicts: 0,
+          unmappedReferences: [],
+          secrets: [],
+          draft: (body as { dryRun: boolean }).dryRun ? null : 'd9',
+        }),
+        'GET /api/v1/drafts/{id}': () => draftOf({ id: 'd9' }),
+      },
+    });
+    await screen.findByText('Camera 1');
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('checkbox', { name: named('Select Camera 1') }));
+    const dialog = await openDialog(user, 'JSON bundle');
+    await user.click(within(dialog).getByRole('button', { name: named('Export 1 object as JSON') }));
+    await waitFor(() => {
+      expect(saved).toHaveLength(1);
+    });
+    expect(h.server.requests.find((r) => r.url.pathname === '/api/v1/config/export')?.body).toEqual({
+      objects: [{ type: 'registry.device', id: 'd1' }],
+      includeDependencies: true,
+    });
+    expect(saved[0]?.name).toBe('watchpoint-config.json');
+
+    await user.upload(
+      within(dialog).getByLabelText('Bundle file (JSON)'),
+      file(JSON.stringify(bundle), 'b.json', 'application/json'),
+    );
+    const summary = await within(dialog).findByTestId('bundle-summary');
+    expect(plain(summary.textContent)).toBe('0 to create, 1 to update, 0 unchanged, 0 conflicts');
+    await user.click(within(dialog).getByRole('button', { name: 'Apply to a new draft' }));
+    await waitFor(() => {
+      expect(h.storage.data.get('config.activeDraft.user-1')).toBe('d9');
+    });
+    const imports = h.server.requests.filter((r) => r.url.pathname === '/api/v1/config/import').map((r) => r.body);
+    expect(imports).toEqual([
+      { bundle, dryRun: true },
+      { bundle, dryRun: false },
+    ]);
   });
 });

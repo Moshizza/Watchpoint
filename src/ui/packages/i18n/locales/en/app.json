@@ -1352,7 +1352,7 @@
         "applied": "Import written to a new draft, now the active draft.",
         "dependencies": "Include what the selection depends on",
         "exportBundle": "{count, plural, =0 {Select devices to export a bundle} one {Export # object as JSON} other {Export # objects as JSON}}",
-        "bundleFile": "JSON bundle",
+        "bundleFile": "Bundle file (JSON)",
         "bundleSummary": "{creates} to create, {updates} to update, {unchanged} unchanged, {conflicts} conflicts"
       },
       "tableColumns": {

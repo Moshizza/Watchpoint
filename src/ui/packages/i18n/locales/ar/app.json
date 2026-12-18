@@ -1352,7 +1352,7 @@
         "applied": "كُتب الاستيراد في مسودة جديدة أصبحت المسودة النشطة.",
         "dependencies": "تضمين ما يعتمد عليه التحديد",
         "exportBundle": "{count, plural, =0 {حدد أجهزة لتصدير حزمة} one {تصدير كائن واحد بصيغة JSON} other {تصدير # كائنات بصيغة JSON}}",
-        "bundleFile": "حزمة JSON",
+        "bundleFile": "ملف الحزمة (JSON)",
         "bundleSummary": "{creates} للإنشاء، {updates} للتعديل، {unchanged} دون تغيير، {conflicts} تعارضات"
       },
       "tableColumns": {
