@@ -21,8 +21,8 @@ namespace Watchpoint.Identity.Tests;
 public sealed partial class WorkstationTests : IAsyncLifetime
 {
     private const string Password = "ValidPassword123!";
-    private static readonly ChangeContext SystemCtx = new(null, "test");
-    private static readonly ClientContext Kiosk = new(ClientKind.Desktop, "inst-1", RemoteIp: IPAddress.Parse("10.1.2.3"));
+    private static readonly ChangeContext _systemCtx = new(null, "test");
+    private static readonly ClientContext _kiosk = new(ClientKind.Desktop, "inst-1", RemoteIp: IPAddress.Parse("10.1.2.3"));
 
     private readonly string _data = Directory.CreateTempSubdirectory("wp-wks-").FullName;
     private readonly RaceInterceptor _race = new();
@@ -47,7 +47,7 @@ public sealed partial class WorkstationTests : IAsyncLifetime
     }
 
     public async ValueTask InitializeAsync() =>
-        _admin = (await _harness.UserDirectory.CreateAsync(new NewUser("wks.admin", "Admin", Administrator: true, Mfa: MfaPolicy.NotRequired), Password, SystemCtx, Ct)).Value;
+        _admin = (await _harness.UserDirectory.CreateAsync(new NewUser("wks.admin", "Admin", Administrator: true, Mfa: MfaPolicy.NotRequired), Password, _systemCtx, Ct)).Value;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -261,11 +261,11 @@ public sealed partial class WorkstationTests : IAsyncLifetime
         using var otherCertificate = X509Certificate2.CreateFromPem(other.CertificatePem);
         var auth = _harness.CreateAuthService();
         var onIt = (await auth.SignInLocalAsync(new SignInRequest("wks.admin", Password,
-            Kiosk with { WorkstationId = enrolled.WorkstationId.ToString(), WorkstationVerified = true }), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+            _kiosk with { WorkstationId = enrolled.WorkstationId.ToString(), WorkstationVerified = true }), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
         var elsewhere = (await auth.SignInLocalAsync(new SignInRequest("wks.admin", Password,
-            Kiosk with { WorkstationId = other.WorkstationId.ToString(), WorkstationVerified = true }), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+            _kiosk with { WorkstationId = other.WorkstationId.ToString(), WorkstationVerified = true }), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
 
-        var operatorId = (await _harness.UserDirectory.CreateAsync(new NewUser("someone", "Someone"), Password, SystemCtx, Ct)).Value;
+        var operatorId = (await _harness.UserDirectory.CreateAsync(new NewUser("someone", "Someone"), Password, _systemCtx, Ct)).Value;
         _harness.Clock.Advance(TimeSpan.FromMinutes(1));
         (await _service.RevokeAsync(enrolled.WorkstationId, operatorId, Ct)).IsSuccess.ShouldBeTrue();
 
@@ -291,17 +291,17 @@ public sealed partial class WorkstationTests : IAsyncLifetime
     public async Task IDN_U_142_Kiosk_exit_check_passes_only_a_local_administrator()
     {
         var auth = _harness.CreateAuthService();
-        (await auth.CheckKioskExitAsync("wks.admin", Password, Kiosk, Ct)).IsSuccess.ShouldBeTrue();
+        (await auth.CheckKioskExitAsync("wks.admin", Password, _kiosk, Ct)).IsSuccess.ShouldBeTrue();
         _harness.SessionRegistry.ListActive(new SessionQuery()).ShouldBeEmpty();
 
-        var operatorId = (await _harness.UserDirectory.CreateAsync(new NewUser("op.one", "Operator"), Password, SystemCtx, Ct)).Value;
-        (await _harness.UserDirectory.CreateAsync(new NewUser("old.admin", "Old", Enabled: false, Administrator: true, Mfa: MfaPolicy.NotRequired), Password, SystemCtx, Ct))
+        var operatorId = (await _harness.UserDirectory.CreateAsync(new NewUser("op.one", "Operator"), Password, _systemCtx, Ct)).Value;
+        (await _harness.UserDirectory.CreateAsync(new NewUser("old.admin", "Old", Enabled: false, Administrator: true, Mfa: MfaPolicy.NotRequired), Password, _systemCtx, Ct))
             .IsSuccess.ShouldBeTrue();
-        await _harness.UserDirectory.CreateAsync(new NewUser("ldap.admin", "Directory", Administrator: true, AuthSource: AuthSource.Directory, ExternalId: "cn=a"), null, SystemCtx, Ct);
+        await _harness.UserDirectory.CreateAsync(new NewUser("ldap.admin", "Directory", Administrator: true, AuthSource: AuthSource.Directory, ExternalId: "cn=a"), null, _systemCtx, Ct);
 
         foreach (var (login, password) in new[] { ("wks.admin", "WrongPassword123!"), ("nobody", Password), ("op.one", Password), ("old.admin", Password), ("ldap.admin", Password) })
         {
-            (await auth.CheckKioskExitAsync(login, password, Kiosk with { RemoteIp = IPAddress.Parse("10.9.9." + login.Length) }, Ct))
+            (await auth.CheckKioskExitAsync(login, password, _kiosk with { RemoteIp = IPAddress.Parse("10.9.9." + login.Length) }, Ct))
                 .Error.Code.Value.ShouldBe("identity.kiosk.exit_refused", login);
         }
 
@@ -315,18 +315,18 @@ public sealed partial class WorkstationTests : IAsyncLifetime
         // A wrong password counts for the lockout; once locked, even the right one is refused.
         for (var i = 0; i < 6; i++)
         {
-            await auth.CheckKioskExitAsync("wks.admin", "WrongPassword123!", Kiosk with { RemoteIp = IPAddress.Parse("10.8.0." + i) }, Ct);
+            await auth.CheckKioskExitAsync("wks.admin", "WrongPassword123!", _kiosk with { RemoteIp = IPAddress.Parse("10.8.0." + i) }, Ct);
         }
 
         (await _harness.LockoutService.CheckLockoutAsync(_admin, Ct)).Item1.ShouldBeTrue();
-        (await auth.CheckKioskExitAsync("wks.admin", Password, Kiosk with { RemoteIp = IPAddress.Parse("10.8.1.1") }, Ct)).Error.Code.Value.ShouldBe("identity.kiosk.exit_refused");
+        (await auth.CheckKioskExitAsync("wks.admin", Password, _kiosk with { RemoteIp = IPAddress.Parse("10.8.1.1") }, Ct)).Error.Code.Value.ShouldBe("identity.kiosk.exit_refused");
 
         // Rate-limited like the sign-in.
         var limited = _harness.CreateAuthService(new Internal.Lockout.SignInRateLimiter(_harness.Clock));
         var answers = new List<string?>();
         for (var i = 0; i < 30; i++)
         {
-            var result = await limited.CheckKioskExitAsync("op.one", Password, Kiosk with { RemoteIp = IPAddress.Parse("10.7.7.7") }, Ct);
+            var result = await limited.CheckKioskExitAsync("op.one", Password, _kiosk with { RemoteIp = IPAddress.Parse("10.7.7.7") }, Ct);
             answers.Add(result.IsSuccess ? null : result.Error.Code.Value);
         }
 

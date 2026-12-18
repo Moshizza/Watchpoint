@@ -32,7 +32,7 @@ internal sealed class WorkstationService(
 
     private const string ClientAuthOid = "1.3.6.1.5.5.7.3.2";
 
-    private static readonly string[] OperatingSystems = ["win32", "linux", "darwin"];
+    private static readonly string[] _operatingSystems = ["win32", "linux", "darwin"];
 
     private readonly ILogger _logger = logger ?? NullLogger<WorkstationService>.Instance;
 
@@ -269,7 +269,7 @@ internal sealed class WorkstationService(
         Text(request.CsrPem, "/csr", 16 * 1024, fields);
         Text(request.Name, "/name", 100, fields);
         Text(request.ShellVersion, "/shellVersion", 50, fields);
-        if (!OperatingSystems.Contains(request.Os, StringComparer.Ordinal))
+        if (!_operatingSystems.Contains(request.Os, StringComparer.Ordinal))
         {
             fields.Add(FieldError.Create("/os", CommonErrorCodes.ValueNotAllowed));
         }
