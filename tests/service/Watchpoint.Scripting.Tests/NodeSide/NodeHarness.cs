@@ -1,0 +1,89 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Time.Testing;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Scripting.Contracts;
+using Watchpoint.Scripting.Internal.Host;
+
+namespace Watchpoint.Scripting.Tests.NodeSide;
+
+/// <summary>A node-side <see cref="ScriptHostManager"/> on a fake clock with the real script host in-process.</summary>
+internal sealed class NodeHarness : IAsyncDisposable, IScriptApiDispatcher, IScriptObserver
+{
+    public static readonly TimeSpan Wait = TimeSpan.FromSeconds(30);
+
+    public NodeHarness(ScriptingOptions? options = null, bool licensed = true)
+    {
+        Time = new FakeTimeProvider(DateTimeOffset.Parse("2026-12-01T08:00:00Z", System.Globalization.CultureInfo.InvariantCulture));
+        Host = new InProcessHost();
+        Manager = new ScriptHostManager(options ?? new ScriptingOptions { ShutdownGrace = TimeSpan.Zero }, Host, "memory", this, licensed ? new Licence(true) : null, [this], Time, NullLogger.Instance);
+        Host.Manager = Manager;
+    }
+
+    public FakeTimeProvider Time { get; }
+
+    public InProcessHost Host { get; }
+
+    public ScriptHostManager Manager { get; }
+
+    public ConcurrentQueue<ScriptApiCall> Calls { get; } = new();
+
+    public ConcurrentQueue<string> Events { get; } = new();
+
+    /// <summary>Gets or sets the answer of the API (default: <c>null</c> at once).</summary>
+    public Func<ScriptApiCall, Task<Result<string>>> Api { get; set; } = _ => Task.FromResult<Result<string>>("null");
+
+    public static ScriptDocument Script(Guid id, long version, string main, ScriptLimits? limits = null, TimeSpan? skipStaleAfter = null) =>
+        new(id, "script-" + id.ToString("N")[..6], version, "main.js", [new ScriptModuleSource("main.js", main)])
+        {
+            Limits = limits ?? ScriptLimits.Default,
+            SkipStaleAfter = skipStaleAfter,
+        };
+
+    public async Task<ScriptDeployment> DeployAsync(ScriptDocument script)
+    {
+        var result = await Manager.DeployAsync(script, CancellationToken.None).WaitAsync(Wait);
+        return result.IsSuccess ? result.Value : throw new InvalidOperationException(result.Error.Code.Value + " " + result.Error.DeveloperDetail);
+    }
+
+    public Task<ScriptInvocationResult> InvokeAsync(Guid scriptId, string handler, string payload = "null", DateTimeOffset? occurredAt = null) =>
+        Manager.InvokeAsync(new ScriptInvocation(scriptId, handler, payload, occurredAt ?? Time.GetUtcNow()), CancellationToken.None).WaitAsync(Wait);
+
+    public Task<Result<string>> DispatchAsync(ScriptApiCall apiCall, CancellationToken ct)
+    {
+        Calls.Enqueue(apiCall);
+        return Api(apiCall);
+    }
+
+    public void OnSuspended(Guid scriptId, string key, int failures) => Events.Enqueue($"suspended {scriptId} {failures}");
+
+    public void OnResumed(Guid scriptId) => Events.Enqueue($"resumed {scriptId}");
+
+    public void OnLog(Guid scriptId, string invocationId, int level, string message) => Events.Enqueue($"log {message}");
+
+    /// <summary>Waits for a condition (the host runs on real threads).</summary>
+    public static async Task UntilAsync(Func<bool> condition)
+    {
+        var deadline = DateTime.UtcNow + Wait;
+        while (!condition())
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException("The condition did not hold in time.");
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System);
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        using var stop = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        await Manager.StopAsync(stop.Token);
+    }
+
+    public sealed class Licence(bool licensed) : IScriptingLicence
+    {
+        public bool IsScriptingLicensed { get; } = licensed;
+    }
+}
