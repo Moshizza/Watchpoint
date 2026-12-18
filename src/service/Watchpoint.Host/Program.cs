@@ -200,6 +200,31 @@ public static class Program
                 }
             }
 
+            // Desktop certificate sign-in (DSK §11.1, HST §4.1): a dedicated port, so that browsers on the main port are never asked
+            // for a client certificate. A certificate is required for the handshake; IDN checks it, so that a refused one gets the 401
+            // problem rather than a failed handshake.
+            if (settings.Http.EffectiveDesktopSignInPort() is { } desktopPort)
+            {
+                foreach (var host in settings.Http.DesktopSignInHosts())
+                {
+                    options.Listen(
+                        host == "0.0.0.0" ? IPAddress.Any : (IPAddress.TryParse(host.Trim('[', ']'), out var ip) ? ip : IPAddress.Loopback),
+                        desktopPort,
+                        listenOptions =>
+                        {
+                            listenOptions.Protocols = Microsoft.AspNetCore.Server.Kestrel.Core.HttpProtocols.Http1AndHttp2;
+                            var services = listenOptions.ApplicationServices;
+                            listenOptions.UseHttps(https =>
+                            {
+                                https.ServerCertificateSelector = (_, _) => ServerCertificate(settings, services);
+                                https.ClientCertificateMode = Microsoft.AspNetCore.Server.Kestrel.Https.ClientCertificateMode.RequireCertificate;
+                                https.ClientCertificateValidation = (_, _, _) => true;
+                                https.CheckCertificateRevocation = false;
+                            });
+                        });
+                }
+            }
+
             // Bind Management:Urls
             foreach (var urlStr in settings.Management.Urls)
             {

@@ -30,7 +30,7 @@ internal static class SystemEndpoints
 
     private static IResult Info(SystemInfo info, IServiceProvider services, TimeProvider time) => Results.Json(new SystemInfoDto(
         "Watchpoint", info.Version, ApiVersion, LiveProtocol, services.GetService<ISiteNameProvider>()?.GetSiteName(),
-        info.NodeId, info.NodeName, info.Environment, info.Features, SupportedCultures.All, time.GetUtcNow()), ApiJson.Options);
+        info.NodeId, info.NodeName, info.Environment, info.Features, SupportedCultures.All, time.GetUtcNow(), info.DesktopSignInPort), ApiJson.Options);
 
     private static IResult Ca(IServiceProvider services)
     {
@@ -67,7 +67,8 @@ internal static class SystemEndpoints
         job is not null && (job.Owner == user.UserId || user.IsAdministrator) ? job : null;
 
     internal sealed record SystemInfoDto(string Product, string Version, string ApiVersion, int LiveProtocol, string? SiteName, Guid NodeId,
-        string NodeName, string Environment, IReadOnlyList<string> Features, IReadOnlyList<string> SupportedCultures, DateTimeOffset Time);
+        string NodeName, string Environment, IReadOnlyList<string> Features, IReadOnlyList<string> SupportedCultures, DateTimeOffset Time,
+        [property: System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull)] int? DesktopSignInPort = null);
 
     internal sealed record CaDto(string Pem, string FingerprintSha256);
 
