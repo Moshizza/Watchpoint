@@ -1,0 +1,428 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Testing</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Testing.Async.Eventually">
+            <summary>
+            Polls a condition until it holds or a timeout expires. For real asynchronous infrastructure only
+            (containers, background services); unit tests use <see cref="T:Watchpoint.Testing.Time.TestClock"/> and direct calls.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Async.Eventually.UntilAsync(System.Func{System.Boolean},System.Nullable{System.TimeSpan},System.String,System.Nullable{System.TimeSpan},System.Threading.CancellationToken)">
+            <summary>Waits until <paramref name="condition"/> returns <see langword="true"/>.</summary>
+            <param name="condition">The condition, evaluated immediately and then on every poll.</param>
+            <param name="timeout">The timeout; <see cref="P:Watchpoint.Testing.Async.TestTimeouts.Default"/> when <see langword="null"/>.</param>
+            <param name="because">Explanation included in the failure message.</param>
+            <param name="pollInterval">The real-time polling interval; <see cref="P:Watchpoint.Testing.Async.TestTimeouts.PollInterval"/> when <see langword="null"/>.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when the condition holds.</returns>
+            <exception cref="T:Watchpoint.Testing.TestAssertionException">The condition did not hold within the timeout.</exception>
+        </member>
+        <member name="M:Watchpoint.Testing.Async.Eventually.UntilAsync``1(System.Func{``0},System.Nullable{System.TimeSpan},System.String,System.Nullable{System.TimeSpan},System.Threading.CancellationToken)">
+            <summary>Waits until <paramref name="probe"/> returns a non-null value and returns it.</summary>
+            <typeparam name="T">The value type.</typeparam>
+            <param name="probe">The probe, evaluated immediately and then on every poll.</param>
+            <param name="timeout">The timeout; <see cref="P:Watchpoint.Testing.Async.TestTimeouts.Default"/> when <see langword="null"/>.</param>
+            <param name="because">Explanation included in the failure message.</param>
+            <param name="pollInterval">The real-time polling interval; <see cref="P:Watchpoint.Testing.Async.TestTimeouts.PollInterval"/> when <see langword="null"/>.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The first non-null value.</returns>
+            <exception cref="T:Watchpoint.Testing.TestAssertionException">The probe returned <see langword="null"/> until the timeout.</exception>
+        </member>
+        <member name="T:Watchpoint.Testing.Async.TestTimeouts">
+            <summary>Standard timeouts for tests that wait on real asynchronous infrastructure.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Async.TestTimeouts.Default">
+            <summary>Gets the default timeout for <see cref="T:Watchpoint.Testing.Async.Eventually"/>: 5 s.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Async.TestTimeouts.Container">
+            <summary>Gets the timeout for container-backed tests: 30 s in CI (<c>CI=true</c>), 10 s locally.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Async.TestTimeouts.PollInterval">
+            <summary>Gets the default polling interval of <see cref="T:Watchpoint.Testing.Async.Eventually"/>: 20 ms.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Async.TestTimeouts.IsCi">
+            <summary>Gets a value indicating whether the tests run in CI.</summary>
+        </member>
+        <member name="T:Watchpoint.Testing.Async.TimingLimits">
+            <summary>
+            Limits for tests that assert real elapsed time (TST §4.7). The spec's strict limit applies on a developer machine
+            and in benchmark runs (<c>WATCHPOINT_STRICT_TIMING=1</c>); on shared CI runners (<c>CI=true</c>) a wider ceiling
+            applies, because their CPU and disk I/O noise alone exceeds tight limits. The ceiling still catches a broken
+            implementation (an order of magnitude slower), not a regression of a few percent: that is the benchmark's job.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Async.TimingLimits.StrictVariable">
+            <summary>The environment variable that forces the strict limit, even with <c>CI=true</c> (benchmark runs).</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Async.TimingLimits.For(System.TimeSpan,System.TimeSpan)">
+            <summary>Gets the limit for the current process environment.</summary>
+            <param name="strict">The spec's limit (developer machine, benchmark run).</param>
+            <param name="sharedCiCeiling">The ceiling on shared CI runners; at least <paramref name="strict"/>.</param>
+            <returns><paramref name="sharedCiCeiling"/> when <c>CI=true</c> and the strict variable is not <c>1</c>; otherwise <paramref name="strict"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Async.TimingLimits.For(System.TimeSpan,System.TimeSpan,System.Func{System.String,System.String})">
+            <summary>Gets the limit for the given environment.</summary>
+            <param name="strict">The spec's limit (developer machine, benchmark run).</param>
+            <param name="sharedCiCeiling">The ceiling on shared CI runners; at least <paramref name="strict"/>.</param>
+            <param name="environment">Reads an environment variable by name; <see langword="null"/> when unset.</param>
+            <returns><paramref name="sharedCiCeiling"/> when <c>CI=true</c> and the strict variable is not <c>1</c>; otherwise <paramref name="strict"/>.</returns>
+            <exception cref="T:System.ArgumentOutOfRangeException"><paramref name="sharedCiCeiling"/> is below <paramref name="strict"/>.</exception>
+        </member>
+        <member name="T:Watchpoint.Testing.Ids.TestIds">
+            <summary>
+            Deterministic, version-7 shaped ids: <c>TestIds.Device(1)</c> is <c>00000000-0000-7000-8000-000000000001</c>.
+            The sequence number is written in decimal digits so failures stay readable.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Ids.TestIds.MaxSequence">
+            <summary>The largest supported sequence number.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Uuid(System.Int64)">
+            <summary>Returns the deterministic UUID for <paramref name="n"/>.</summary>
+            <param name="n">The sequence number, 0 to <see cref="F:Watchpoint.Testing.Ids.TestIds.MaxSequence"/>.</param>
+            <returns>The UUID <c>00000000-0000-7000-8000-nnnnnnnnnnnn</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Site(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.SiteId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Node(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.NodeId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Server(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.ServerId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Device(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.DeviceId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Location(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.LocationId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Tag(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.TagId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.TagFamily(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.TagFamilyId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Link(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.LinkId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Connection(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.ConnectionId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Host(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.HostId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.User(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.UserId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.UserGroup(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.UserGroupId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Session(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.SessionId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.RightGrant(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.RightGrantId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Draft(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.DraftId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.ChangeSet(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.ChangeSetId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.CustomField(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.CustomFieldId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.HolidaySet(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.HolidaySetId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Workstation(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.WorkstationId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Alarm(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.AlarmId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.AlarmRule(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.AlarmRuleId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Procedure(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.ProcedureId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.EventRecord(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.EventRecordId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Command(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.CommandId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Calendar(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.CalendarId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Synoptic(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.SynopticId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Automation(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.AutomationId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.AutomationRun(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.AutomationRunId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Script(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.ScriptId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Notification(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.NotificationId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Report(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.ReportId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.File(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.FileId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Secret(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.SecretId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Licence(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.LicenceId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.FederationLink(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.FederationLinkId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Observation(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.ObservationId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Job(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.JobId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Ids.TestIds.Incident(System.Int64)">
+            <summary>Returns the deterministic <see cref="T:Watchpoint.Kernel.Ids.IncidentId"/> number <paramref name="n"/>.</summary>
+            <param name="n">The sequence number.</param>
+            <returns>The id.</returns>
+        </member>
+        <member name="T:Watchpoint.Testing.Json.JsonAssert">
+            <summary>Semantic JSON comparison: property order and whitespace are ignored, numbers are compared by value.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Json.JsonAssert.Equivalent(System.String,System.String,Watchpoint.Testing.Json.JsonAssertOptions)">
+            <summary>Asserts that two JSON documents are equivalent.</summary>
+            <param name="expectedJson">The expected JSON.</param>
+            <param name="actualJson">The actual JSON.</param>
+            <param name="options">Comparison options; <see langword="null"/> for none.</param>
+            <exception cref="T:Watchpoint.Testing.TestAssertionException">The documents differ; the message gives the JSON pointer of the first difference.</exception>
+        </member>
+        <member name="T:Watchpoint.Testing.Json.JsonAssertOptions">
+            <summary>Options for <see cref="M:Watchpoint.Testing.Json.JsonAssert.Equivalent(System.String,System.String,Watchpoint.Testing.Json.JsonAssertOptions)"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Json.JsonAssertOptions.IgnoredPaths">
+            <summary>Gets the JSON pointers (RFC 6901, e.g. <c>/traceId</c>) whose values are not compared.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Json.JsonAssertOptions.Ignoring(System.String[])">
+            <summary>Creates options ignoring the given JSON pointers.</summary>
+            <param name="paths">The JSON pointers.</param>
+            <returns>The options.</returns>
+        </member>
+        <member name="T:Watchpoint.Testing.Logging.CapturedLog">
+            <summary>A log entry captured by <see cref="T:Watchpoint.Testing.Logging.LogCollector"/>.</summary>
+            <param name="Category">The logger category.</param>
+            <param name="Level">The level.</param>
+            <param name="EventId">The event id.</param>
+            <param name="MessageTemplate">The message template (<c>{OriginalFormat}</c>), or the rendered message when absent.</param>
+            <param name="Properties">The structured properties, without <c>{OriginalFormat}</c>.</param>
+            <param name="RenderedMessage">The formatted message.</param>
+            <param name="Exception">The exception, if any.</param>
+        </member>
+        <member name="M:Watchpoint.Testing.Logging.CapturedLog.#ctor(System.String,Microsoft.Extensions.Logging.LogLevel,System.Int32,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object},System.String,System.Exception)">
+            <summary>A log entry captured by <see cref="T:Watchpoint.Testing.Logging.LogCollector"/>.</summary>
+            <param name="Category">The logger category.</param>
+            <param name="Level">The level.</param>
+            <param name="EventId">The event id.</param>
+            <param name="MessageTemplate">The message template (<c>{OriginalFormat}</c>), or the rendered message when absent.</param>
+            <param name="Properties">The structured properties, without <c>{OriginalFormat}</c>.</param>
+            <param name="RenderedMessage">The formatted message.</param>
+            <param name="Exception">The exception, if any.</param>
+        </member>
+        <member name="P:Watchpoint.Testing.Logging.CapturedLog.Category">
+            <summary>The logger category.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Logging.CapturedLog.Level">
+            <summary>The level.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Logging.CapturedLog.EventId">
+            <summary>The event id.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Logging.CapturedLog.MessageTemplate">
+            <summary>The message template (<c>{OriginalFormat}</c>), or the rendered message when absent.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Logging.CapturedLog.Properties">
+            <summary>The structured properties, without <c>{OriginalFormat}</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Logging.CapturedLog.RenderedMessage">
+            <summary>The formatted message.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Logging.CapturedLog.Exception">
+            <summary>The exception, if any.</summary>
+        </member>
+        <member name="T:Watchpoint.Testing.Logging.LogCollector">
+            <summary><see cref="T:Microsoft.Extensions.Logging.ILoggerProvider"/> capturing structured log entries for assertions. Thread-safe.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Logging.LogCollector.Entries">
+            <summary>Gets a snapshot of the captured entries, in logging order.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Logging.LogCollector.WithEventId(System.Int32)">
+            <summary>Returns the captured entries with the given event id.</summary>
+            <param name="id">The event id.</param>
+            <returns>The matching entries.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Logging.LogCollector.Clear">
+            <summary>Removes all captured entries.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Logging.LogCollector.CreateLogger(System.String)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Testing.Logging.LogCollector.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Testing.Logging.SecretLeakDetector">
+            <summary>
+            Fails a test when a registered secret appears in captured logs: in the rendered message, the template,
+            a property value or the exception text; plain, base64 or URL-encoded; compared case-insensitively.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Logging.SecretLeakDetector.Register(System.String)">
+            <summary>Registers a secret value used by the test (for example a password).</summary>
+            <param name="secretValue">The secret; must not be empty.</param>
+        </member>
+        <member name="M:Watchpoint.Testing.Logging.SecretLeakDetector.AssertNoLeak(Watchpoint.Testing.Logging.LogCollector)">
+            <summary>Asserts that no registered secret appears in <paramref name="logs"/>.</summary>
+            <param name="logs">The captured logs.</param>
+            <exception cref="T:Watchpoint.Testing.TestAssertionException">A secret was found; the message names the entry and field, never the secret.</exception>
+        </member>
+        <member name="T:Watchpoint.Testing.TestAssertionException">
+            <summary>Thrown by the shared test helpers when an assertion fails; any test framework reports it as a failure.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.TestAssertionException.#ctor">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Testing.TestAssertionException"/> class.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.TestAssertionException.#ctor(System.String)">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Testing.TestAssertionException"/> class.</summary>
+            <param name="message">The failure message.</param>
+        </member>
+        <member name="M:Watchpoint.Testing.TestAssertionException.#ctor(System.String,System.Exception)">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Testing.TestAssertionException"/> class.</summary>
+            <param name="message">The failure message.</param>
+            <param name="innerException">The cause.</param>
+        </member>
+        <member name="T:Watchpoint.Testing.Time.TestClock">
+            <summary>
+            Deterministic clock for tests: a <see cref="T:Microsoft.Extensions.Time.Testing.FakeTimeProvider"/> starting at <see cref="F:Watchpoint.Testing.Time.TestClock.DefaultStart"/>
+            with auto-advance disabled. <see cref="M:Microsoft.Extensions.Time.Testing.FakeTimeProvider.Advance(System.TimeSpan)"/> fires due timers in order.
+            </summary>
+            <remarks>
+            <see cref="M:Microsoft.Extensions.Time.Testing.FakeTimeProvider.Advance(System.TimeSpan)"/> only fires timers that already exist: advancing before code
+            under test has armed its timer (for example <c>Task.Delay(delay, clock, ct)</c> on another thread) loses the
+            advance. Await <see cref="M:Watchpoint.Testing.Time.TestClock.WaitForTimersAsync(System.Int64,System.Threading.CancellationToken)"/> first, so the advance is applied to an armed timer.
+            </remarks>
+        </member>
+        <member name="F:Watchpoint.Testing.Time.TestClock.DefaultStart">
+            <summary>The default start instant: 2026-01-15 09:00:00 UTC.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Time.TestClock.#ctor(System.Nullable{System.DateTimeOffset})">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Testing.Time.TestClock"/> class.</summary>
+            <param name="start">The start instant (UTC); <see cref="F:Watchpoint.Testing.Time.TestClock.DefaultStart"/> when <see langword="null"/>.</param>
+        </member>
+        <member name="P:Watchpoint.Testing.Time.TestClock.TimersCreated">
+            <summary>Gets the number of timers created on this clock so far (including <c>Task.Delay</c> timers).</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Time.TestClock.AdvanceTo(System.DateTimeOffset)">
+            <summary>Advances the clock to <paramref name="utc"/>, firing due timers in order.</summary>
+            <param name="utc">The target instant; must not be in the past.</param>
+            <exception cref="T:System.ArgumentOutOfRangeException"><paramref name="utc"/> is before the current time.</exception>
+        </member>
+        <member name="M:Watchpoint.Testing.Time.TestClock.CreateTimer(System.Threading.TimerCallback,System.Object,System.TimeSpan,System.TimeSpan)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Testing.Time.TestClock.WaitForTimersAsync(System.Int64,System.Threading.CancellationToken)">
+            <summary>
+            Completes once at least <paramref name="count"/> timers have been created on this clock since it was made.
+            </summary>
+            <param name="count">The total number of timers to wait for (1 for the first timer).</param>
+            <param name="ct">Cancels the wait.</param>
+            <returns>A task that completes when the timer count is reached.</returns>
+        </member>
+    </members>
+</doc>

@@ -1,0 +1,72 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Storage.Postgres</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Storage.Postgres.Audit.PostgresAuditStore">
+            <summary>The audit store on PostgreSQL (spec AUD §8): append-only records written with binary COPY in one transaction.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Postgres.Audit.PostgresAuditStore.#ctor(Npgsql.NpgsqlDataSource)">
+            <summary>The audit store on PostgreSQL (spec AUD §8): append-only records written with binary COPY in one transaction.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Postgres.History.PostgresHistoryStore">
+            <summary>
+            The history store on PostgreSQL (spec HIS §4–§7): TimescaleDB hypertables when the extension is installed, monthly range
+            partitions otherwise. Bulk writes use binary COPY into a temporary table and one <c>INSERT … SELECT … ON CONFLICT</c>
+            per batch, in one transaction.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Postgres.History.PostgresHistoryStore.#ctor(Npgsql.NpgsqlDataSource)">
+            <summary>
+            The history store on PostgreSQL (spec HIS §4–§7): TimescaleDB hypertables when the extension is installed, monthly range
+            partitions otherwise. Bulk writes use binary COPY into a temporary table and one <c>INSERT … SELECT … ON CONFLICT</c>
+            per batch, in one transaction.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Postgres.History.PostgresHistoryStore.QueryBuilder">
+            <summary>Collects the conditions and parameters of one query; names are chosen by the caller, values are never concatenated into the SQL.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Postgres.PostgresDataSources">
+            <summary>One <see cref="T:Npgsql.NpgsqlDataSource"/> per database definition (spec STO §5.1).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Postgres.PostgresDataSources.#ctor(Watchpoint.Storage.Contracts.IDatabasePasswordProvider)">
+            <summary>One <see cref="T:Npgsql.NpgsqlDataSource"/> per database definition (spec STO §5.1).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Postgres.PostgresMigrationLock">
+            <summary>Session advisory lock <c>hashtext('watchpoint.migrations')</c> on a dedicated connection (spec STO §6.3).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Postgres.PostgresMigrationLock.#ctor(Npgsql.NpgsqlDataSource,System.TimeProvider)">
+            <summary>Session advisory lock <c>hashtext('watchpoint.migrations')</c> on a dedicated connection (spec STO §6.3).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Postgres.PostgresProvider">
+            <summary>The PostgreSQL provider (spec STO §5.1): minimum server version 16; TimescaleDB optional (probed).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Postgres.PostgresProvider.#ctor(Watchpoint.Storage.Postgres.PostgresDataSources,System.TimeProvider)">
+            <summary>The PostgreSQL provider (spec STO §5.1): minimum server version 16; TimescaleDB optional (probed).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Postgres.PostgresProvider.CreateAuditStore(Watchpoint.Storage.Contracts.DatabaseDefinition)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Storage.Postgres.PostgresProvider.ShortVersion(System.String)">
+            <summary><c>17.2 (Debian 17.2-1.pgdg120+1)</c> → <c>17.2</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Postgres.PostgresStateStore">
+            <summary>State snapshots in <c>wp_state.items</c> and <c>wp_state.checkpoints</c> (spec STO §7.3).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Postgres.PostgresStateStore.#ctor(Npgsql.NpgsqlDataSource)">
+            <summary>State snapshots in <c>wp_state.items</c> and <c>wp_state.checkpoints</c> (spec STO §7.3).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Postgres.PostgresStateStore.BeforeCommit">
+            <summary>Test hook (STO-I-010): runs after the writes, before the commit.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Postgres.PostgresStorageServiceCollectionExtensions">
+            <summary>Registration of the PostgreSQL provider.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Postgres.PostgresStorageServiceCollectionExtensions.AddPostgresStorage(Microsoft.Extensions.DependencyInjection.IServiceCollection)">
+            <summary>Registers the <c>postgres</c> storage provider (with <c>AddWatchpointStorage</c>).</summary>
+            <param name="services">The services.</param>
+            <returns><paramref name="services"/>.</returns>
+        </member>
+    </members>
+</doc>

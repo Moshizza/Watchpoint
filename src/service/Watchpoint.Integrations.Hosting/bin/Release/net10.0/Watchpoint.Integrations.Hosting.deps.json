@@ -1,0 +1,404 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "Watchpoint.Integrations.Hosting/1.0.0": {
+        "dependencies": {
+          "Grpc.AspNetCore": "2.85.0",
+          "Watchpoint.Integration.Abstractions": "1.0.0",
+          "Watchpoint.Integrations.Loading": "1.0.0",
+          "Watchpoint.Kernel": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Integrations.Hosting.dll": {}
+        }
+      },
+      "Google.Protobuf/3.36.2": {
+        "runtime": {
+          "lib/net8.0/Google.Protobuf.dll": {
+            "assemblyVersion": "3.36.2.0",
+            "fileVersion": "3.36.2.0"
+          }
+        }
+      },
+      "Grpc.AspNetCore/2.85.0": {
+        "dependencies": {
+          "Google.Protobuf": "3.36.2",
+          "Grpc.AspNetCore.Server.ClientFactory": "2.85.0"
+        }
+      },
+      "Grpc.AspNetCore.Server/2.85.0": {
+        "dependencies": {
+          "Grpc.Net.Common": "2.85.0"
+        },
+        "runtime": {
+          "lib/net10.0/Grpc.AspNetCore.Server.dll": {
+            "assemblyVersion": "2.0.0.0",
+            "fileVersion": "2.85.0.0"
+          }
+        }
+      },
+      "Grpc.AspNetCore.Server.ClientFactory/2.85.0": {
+        "dependencies": {
+          "Grpc.AspNetCore.Server": "2.85.0",
+          "Grpc.Net.ClientFactory": "2.85.0"
+        },
+        "runtime": {
+          "lib/net10.0/Grpc.AspNetCore.Server.ClientFactory.dll": {
+            "assemblyVersion": "2.0.0.0",
+            "fileVersion": "2.85.0.0"
+          }
+        }
+      },
+      "Grpc.Core.Api/2.85.0": {
+        "runtime": {
+          "lib/netstandard2.1/Grpc.Core.Api.dll": {
+            "assemblyVersion": "2.0.0.0",
+            "fileVersion": "2.85.0.0"
+          }
+        }
+      },
+      "Grpc.Net.Client/2.85.0": {
+        "dependencies": {
+          "Grpc.Net.Common": "2.85.0"
+        },
+        "runtime": {
+          "lib/net10.0/Grpc.Net.Client.dll": {
+            "assemblyVersion": "2.0.0.0",
+            "fileVersion": "2.85.0.0"
+          }
+        }
+      },
+      "Grpc.Net.ClientFactory/2.85.0": {
+        "dependencies": {
+          "Grpc.Net.Client": "2.85.0"
+        },
+        "runtime": {
+          "lib/net10.0/Grpc.Net.ClientFactory.dll": {
+            "assemblyVersion": "2.0.0.0",
+            "fileVersion": "2.85.0.0"
+          }
+        }
+      },
+      "Grpc.Net.Common/2.85.0": {
+        "dependencies": {
+          "Grpc.Core.Api": "2.85.0"
+        },
+        "runtime": {
+          "lib/net10.0/Grpc.Net.Common.dll": {
+            "assemblyVersion": "2.0.0.0",
+            "fileVersion": "2.85.0.0"
+          }
+        }
+      },
+      "libsodium/1.0.22": {
+        "runtimeTargets": {
+          "runtimes/android-arm/native/libsodium.so": {
+            "rid": "android-arm",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/android-arm64/native/libsodium.so": {
+            "rid": "android-arm64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/android-x64/native/libsodium.so": {
+            "rid": "android-x64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/android-x86/native/libsodium.so": {
+            "rid": "android-x86",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/ios-arm64/native/libsodium.a": {
+            "rid": "ios-arm64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/linux-arm/native/libsodium.so": {
+            "rid": "linux-arm",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/linux-arm64/native/libsodium.so": {
+            "rid": "linux-arm64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/linux-musl-arm/native/libsodium.so": {
+            "rid": "linux-musl-arm",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/linux-musl-arm64/native/libsodium.so": {
+            "rid": "linux-musl-arm64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/linux-musl-x64/native/libsodium.so": {
+            "rid": "linux-musl-x64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/linux-x64/native/libsodium.so": {
+            "rid": "linux-x64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/maccatalyst-arm64/native/libsodium.a": {
+            "rid": "maccatalyst-arm64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/maccatalyst-x64/native/libsodium.a": {
+            "rid": "maccatalyst-x64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/osx-arm64/native/libsodium.dylib": {
+            "rid": "osx-arm64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/osx-x64/native/libsodium.dylib": {
+            "rid": "osx-x64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/tvos-arm64/native/libsodium.a": {
+            "rid": "tvos-arm64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/win-arm64/native/libsodium.dll": {
+            "rid": "win-arm64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/win-x64/native/libsodium.dll": {
+            "rid": "win-x64",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          },
+          "runtimes/win-x86/native/libsodium.dll": {
+            "rid": "win-x86",
+            "assetType": "native",
+            "fileVersion": "0.0.0.0"
+          }
+        }
+      },
+      "NodaTime/3.3.7": {
+        "runtime": {
+          "lib/net8.0/NodaTime.dll": {
+            "assemblyVersion": "3.3.7.0",
+            "fileVersion": "3.3.7.0"
+          }
+        }
+      },
+      "NSec.Cryptography/26.4.0": {
+        "dependencies": {
+          "libsodium": "1.0.22"
+        },
+        "runtime": {
+          "lib/net9.0/NSec.Cryptography.dll": {
+            "assemblyVersion": "26.4.0.0",
+            "fileVersion": "26.4.0.0"
+          }
+        }
+      },
+      "Polly.Core/8.9.1": {
+        "runtime": {
+          "lib/net10.0/Polly.Core.dll": {
+            "assemblyVersion": "8.0.0.0",
+            "fileVersion": "8.9.1.6313"
+          }
+        }
+      },
+      "Watchpoint.Integration.Abstractions/1.0.0": {
+        "dependencies": {
+          "Watchpoint.Kernel": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Integration.Abstractions.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Integration.Sdk/1.0.0": {
+        "dependencies": {
+          "Polly.Core": "8.9.1",
+          "Watchpoint.Integration.Abstractions": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Integration.Sdk.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Integrations.Loading/1.0.0": {
+        "dependencies": {
+          "Google.Protobuf": "3.36.2",
+          "Grpc.Net.Client": "2.85.0",
+          "NSec.Cryptography": "26.4.0",
+          "Watchpoint.Integration.Abstractions": "1.0.0",
+          "Watchpoint.Integration.Sdk": "1.0.0",
+          "Watchpoint.Kernel.Protobuf": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Integrations.Loading.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Kernel/1.0.0": {
+        "dependencies": {
+          "NodaTime": "3.3.7"
+        },
+        "runtime": {
+          "Watchpoint.Kernel.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Kernel.Protobuf/1.0.0": {
+        "dependencies": {
+          "Google.Protobuf": "3.36.2",
+          "Watchpoint.Kernel": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Kernel.Protobuf.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Watchpoint.Integrations.Hosting/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Google.Protobuf/3.36.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-Ci1q1iJg74qAE5riTA2FbMS0wPbpruPQI/JQ9DrAsRo2VsSxgt1e/pmxGxgrci+pXJEgrSYg2vPl8rrStZkclQ==",
+      "path": "google.protobuf/3.36.2",
+      "hashPath": "google.protobuf.3.36.2.nupkg.sha512"
+    },
+    "Grpc.AspNetCore/2.85.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-i+PHjG3+aYOVvGLWen0bUGzBaTbfwKtD6ri9DpHZHTOj/0QvK7UmN1q8MF2yZmV67gUHDfq2jIb4KgJBXzVaFw==",
+      "path": "grpc.aspnetcore/2.85.0",
+      "hashPath": "grpc.aspnetcore.2.85.0.nupkg.sha512"
+    },
+    "Grpc.AspNetCore.Server/2.85.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-0ECGrMKizFFYCqgHP7SMcOmC0z3eCIRekExrgp9rPj6Lner+0ZyCTjiArJ6h5vfBV7W13D1ypPY2uwyTkBbnMg==",
+      "path": "grpc.aspnetcore.server/2.85.0",
+      "hashPath": "grpc.aspnetcore.server.2.85.0.nupkg.sha512"
+    },
+    "Grpc.AspNetCore.Server.ClientFactory/2.85.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-9rVCh9l2JiGbAfdTHL4unLisUPLtpKpx13M8QgPqarAPWVYlF98my4v5TGnOnFnuSoUvHkq/ObD1sgwKsD4Kkg==",
+      "path": "grpc.aspnetcore.server.clientfactory/2.85.0",
+      "hashPath": "grpc.aspnetcore.server.clientfactory.2.85.0.nupkg.sha512"
+    },
+    "Grpc.Core.Api/2.85.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-cpYu/nw/QhwHcRZMJbYD8lEllKrdwYMiDS4U3oH61nhYPUMNkcCcef4ulv11svHvTBThYV+ju332N9bCrfe7cQ==",
+      "path": "grpc.core.api/2.85.0",
+      "hashPath": "grpc.core.api.2.85.0.nupkg.sha512"
+    },
+    "Grpc.Net.Client/2.85.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-BPMA5mb96ihVQfXTuIUpC1aie2I0ODBD6QCc0UXYS5zQMK6sJW5yck8NZ2ffvGHfOanWyn2Yg0tJbYY3nV+zIw==",
+      "path": "grpc.net.client/2.85.0",
+      "hashPath": "grpc.net.client.2.85.0.nupkg.sha512"
+    },
+    "Grpc.Net.ClientFactory/2.85.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-JN5nbheButtbUO5kJ/h/JfOnSp5O6/Zf75n019BwC7e1oXfxPPwVolrr98SP4AGYwVDlrR0yn+X/Is2zwAeIzw==",
+      "path": "grpc.net.clientfactory/2.85.0",
+      "hashPath": "grpc.net.clientfactory.2.85.0.nupkg.sha512"
+    },
+    "Grpc.Net.Common/2.85.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-e+RczhQVHb5MacI1oMTLMK6InZLH22POZcE4gsy5SnolsElLaqhSwEhqm+cF0m4Q1JGmlhjf1nbnKh7sBbjJVg==",
+      "path": "grpc.net.common/2.85.0",
+      "hashPath": "grpc.net.common.2.85.0.nupkg.sha512"
+    },
+    "libsodium/1.0.22": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-KPD9SloJFclrsjnhABu7dzWrcyYkwPbvx5l1gRSPAX/0n+OBtSiVCKtGFv4n+ecWUHU0tCG9LSSwoZZx673zBQ==",
+      "path": "libsodium/1.0.22",
+      "hashPath": "libsodium.1.0.22.nupkg.sha512"
+    },
+    "NodaTime/3.3.7": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-4Rc3zup1sZqtlcgkWZOsjoVbhm+RkDvxrFDJfIxi7nr32ZgzVW+zCTBr827+KG/4r5owpchUjqx8tO4K2ZtpOw==",
+      "path": "nodatime/3.3.7",
+      "hashPath": "nodatime.3.3.7.nupkg.sha512"
+    },
+    "NSec.Cryptography/26.4.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-0vsCtY5f+YgQROiWNqzgWp+l2pddfk9FkWoGV/bEo0MuEYPKlJWuoA8aOfO6qp3f+EnObKE3zSJhn1PspJeJVg==",
+      "path": "nsec.cryptography/26.4.0",
+      "hashPath": "nsec.cryptography.26.4.0.nupkg.sha512"
+    },
+    "Polly.Core/8.9.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-L0vfggkkI2nDAW9lCFYSqX9g/+3TkVXhAq+sh6owBq656X9XW0kE2NG+dPYGNQGeK66HS1rKHRPWMm1bMv91kw==",
+      "path": "polly.core/8.9.1",
+      "hashPath": "polly.core.8.9.1.nupkg.sha512"
+    },
+    "Watchpoint.Integration.Abstractions/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Integration.Sdk/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Integrations.Loading/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Kernel/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Kernel.Protobuf/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

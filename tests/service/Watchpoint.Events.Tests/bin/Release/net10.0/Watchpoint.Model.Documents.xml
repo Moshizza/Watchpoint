@@ -1,0 +1,295 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Model.Documents</name>
+    </assembly>
+    <members>
+        <member name="M:Watchpoint.Model.Documents.DocumentReader.#ctor(System.String)">
+            <summary>Loads the four schemas from <paramref name="schemasDirectory"/> (the repository's <c>schemas/</c>).</summary>
+            <param name="schemasDirectory">The folder holding <c>*.schema.json</c>.</param>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.DocumentReader.#ctor(Json.Schema.JsonSchema,Json.Schema.JsonSchema,Json.Schema.JsonSchema,Json.Schema.JsonSchema)">
+            <summary>Uses already built schemas (their references must have been resolved when they were built).</summary>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.DocumentReader.FromSchemaTexts(System.Func{System.String,System.String})">
+            <summary>Creates a reader from schema texts (file name → JSON), built in a private registry (never the global one).</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.DocumentReaderFactory">
+            <summary>Creates a <see cref="T:Watchpoint.Model.Documents.DocumentReader"/> from the schemas embedded in this assembly (no file-system access).</summary>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.DocumentReaderFactory.FromEmbeddedSchemas">
+            <summary>The reader using the embedded copies of <c>schemas/*.schema.json</c>.</summary>
+            <returns>The shared reader (thread-safe: it holds no mutable state).</returns>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.LibraryLoader">
+            <summary>Reads a library folder: the standard library layout (<c>capabilities/</c>, <c>device-types/</c>, <c>symbols/</c>, <c>i18n/</c>) or a package (<c>manifest.json</c>).</summary>
+        </member>
+        <member name="F:Watchpoint.Model.Documents.Library.LibraryLoader.MaxDocumentBytes">
+            <summary>Maximum document size (spec SCM §9).</summary>
+        </member>
+        <member name="F:Watchpoint.Model.Documents.Library.LibraryLoader.Cultures">
+            <summary>The cultures every library translates.</summary>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.LibraryLoader.Load(System.String,Watchpoint.Model.Documents.IDocumentReader)">
+            <summary>Reads <paramref name="root"/>; unreadable documents become <see cref="P:Watchpoint.Model.Documents.Library.LibraryFolder.LoadProblems"/>.</summary>
+            <param name="root">The folder.</param>
+            <param name="reader">The document reader.</param>
+            <returns>The folder content.</returns>
+            <exception cref="T:System.IO.DirectoryNotFoundException">The folder does not exist.</exception>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.LibraryLoader.Relative(System.String,System.String)">
+            <summary>Path relative to the library folder, with forward slashes.</summary>
+            <param name="root">The folder.</param>
+            <param name="file">The file.</param>
+            <returns>The relative path.</returns>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.LibraryLoader.Contained(System.String,System.Collections.Generic.IEnumerable{System.String},System.Collections.Generic.List{Watchpoint.Model.Documents.Library.DocumentProblem})">
+            <summary>Full paths of <paramref name="relativePaths"/> that stay inside <paramref name="root"/>; others are reported.</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.ProblemSeverity">
+            <summary>Severity of a <see cref="T:Watchpoint.Model.Documents.Library.DocumentProblem"/>.</summary>
+        </member>
+        <member name="F:Watchpoint.Model.Documents.Library.ProblemSeverity.Warning">
+            <summary>Accepted, reported.</summary>
+        </member>
+        <member name="F:Watchpoint.Model.Documents.Library.ProblemSeverity.Error">
+            <summary>The library is invalid.</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.DocumentProblem">
+            <summary>A problem found in a document of a library (spec SCM §7).</summary>
+            <param name="Severity">Error or warning.</param>
+            <param name="SourcePath">File, relative to the library folder.</param>
+            <param name="JsonPath">JSON Pointer inside the file (empty for the whole file).</param>
+            <param name="Code">Problem code, e.g. <c>scm.capability.missing</c>.</param>
+            <param name="Args">Arguments of the message <c>errors.&lt;code&gt;</c>.</param>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.DocumentProblem.#ctor(Watchpoint.Model.Documents.Library.ProblemSeverity,System.String,System.String,Watchpoint.Kernel.Ids.ErrorCode,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})">
+            <summary>A problem found in a document of a library (spec SCM §7).</summary>
+            <param name="Severity">Error or warning.</param>
+            <param name="SourcePath">File, relative to the library folder.</param>
+            <param name="JsonPath">JSON Pointer inside the file (empty for the whole file).</param>
+            <param name="Code">Problem code, e.g. <c>scm.capability.missing</c>.</param>
+            <param name="Args">Arguments of the message <c>errors.&lt;code&gt;</c>.</param>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.DocumentProblem.Severity">
+            <summary>Error or warning.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.DocumentProblem.SourcePath">
+            <summary>File, relative to the library folder.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.DocumentProblem.JsonPath">
+            <summary>JSON Pointer inside the file (empty for the whole file).</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.DocumentProblem.Code">
+            <summary>Problem code, e.g. <c>scm.capability.missing</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.DocumentProblem.Args">
+            <summary>Arguments of the message <c>errors.&lt;code&gt;</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.DocumentProblem.ToString">
+            <summary>Formats the problem for a console: <c>error file#/path code key=value…</c>.</summary>
+            <returns>The text.</returns>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.LibraryValidationReport">
+            <summary>Result of a library validation.</summary>
+            <param name="Problems">The problems, ordered by file and path.</param>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.LibraryValidationReport.#ctor(System.Collections.Generic.IReadOnlyList{Watchpoint.Model.Documents.Library.DocumentProblem})">
+            <summary>Result of a library validation.</summary>
+            <param name="Problems">The problems, ordered by file and path.</param>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryValidationReport.Problems">
+            <summary>The problems, ordered by file and path.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryValidationReport.HasErrors">
+            <summary>Gets whether at least one problem is an error.</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.LibraryValidationOptions">
+            <summary>Options of a library validation.</summary>
+            <param name="StrictI18n">Missing <c>fr</c>/<c>ar</c> keys are errors instead of warnings.</param>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.LibraryValidationOptions.#ctor(System.Boolean)">
+            <summary>Options of a library validation.</summary>
+            <param name="StrictI18n">Missing <c>fr</c>/<c>ar</c> keys are errors instead of warnings.</param>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryValidationOptions.StrictI18n">
+            <summary>Missing <c>fr</c>/<c>ar</c> keys are errors instead of warnings.</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.SourceDocument`1">
+            <summary>A document and the file it came from.</summary>
+            <typeparam name="T">The document type.</typeparam>
+            <param name="SourcePath">File, relative to its library folder.</param>
+            <param name="Document">The parsed document.</param>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.SourceDocument`1.#ctor(System.String,`0)">
+            <summary>A document and the file it came from.</summary>
+            <typeparam name="T">The document type.</typeparam>
+            <param name="SourcePath">File, relative to its library folder.</param>
+            <param name="Document">The parsed document.</param>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.SourceDocument`1.SourcePath">
+            <summary>File, relative to its library folder.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.SourceDocument`1.Document">
+            <summary>The parsed document.</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.LibraryFolder">
+            <summary>The content of one library folder: the standard library (<c>types/</c>) or a package.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryFolder.Root">
+            <summary>Gets the folder path.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryFolder.Capabilities">
+            <summary>Gets the capabilities.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryFolder.Types">
+            <summary>Gets the device and server types.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryFolder.Bundles">
+            <summary>Gets the translation bundles by culture (<c>en</c>, <c>fr</c>, <c>ar</c>), with their file.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryFolder.Symbols">
+            <summary>Gets the symbol files: symbol id → state (<c>default</c> included) → file path (absolute).</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryFolder.Manifest">
+            <summary>Gets the manifest, for a package folder.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryFolder.RuleTemplates">
+            <summary>Gets the keys of the alarm rule templates of the folder (<c>rules/*.json</c>, their <c>key</c>; spec ALM §4.4).</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibraryFolder.LoadProblems">
+            <summary>Gets the problems found while reading the folder (unreadable or invalid documents).</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.LibrarySet">
+            <summary>What is validated: one primary folder, with the folders it depends on (e.g. a package with the standard library).</summary>
+            <param name="Primary">The folder whose documents are validated.</param>
+            <param name="Dependencies">Folders providing capabilities, types, translations and symbols.</param>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.LibrarySet.#ctor(Watchpoint.Model.Documents.Library.LibraryFolder,System.Collections.Generic.IReadOnlyList{Watchpoint.Model.Documents.Library.LibraryFolder})">
+            <summary>What is validated: one primary folder, with the folders it depends on (e.g. a package with the standard library).</summary>
+            <param name="Primary">The folder whose documents are validated.</param>
+            <param name="Dependencies">Folders providing capabilities, types, translations and symbols.</param>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibrarySet.Primary">
+            <summary>The folder whose documents are validated.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibrarySet.Dependencies">
+            <summary>Folders providing capabilities, types, translations and symbols.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.LibrarySet.All">
+            <summary>Gets all folders, primary first.</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.ILibraryValidator">
+            <summary>Cross-document checks over a set of folders (spec SCM §7).</summary>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.ILibraryValidator.Validate(Watchpoint.Model.Documents.Library.LibrarySet,Watchpoint.Model.Documents.Library.LibraryValidationOptions)">
+            <summary>Validates the primary folder of <paramref name="library"/>.</summary>
+            <param name="library">The folders.</param>
+            <param name="options">The options.</param>
+            <returns>The report.</returns>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.ResolvedType">
+            <summary>A type with its <c>extends</c> chain applied (spec SCM §5.1).</summary>
+            <param name="Document">The type's own document.</param>
+            <param name="Capabilities">Capabilities of the chain, parents first; a child's use of the same capability replaces the parent's.</param>
+            <param name="AttributeNames">Attribute names of the chain.</param>
+            <param name="Display">The child's display.</param>
+            <param name="LicenceClass">The child's licence class.</param>
+            <param name="DefaultAlarmRules">The child's rules if it declares any, else the parent's.</param>
+            <param name="StateOverrides">Overrides of the chain, child first.</param>
+            <param name="Chain">Type ids from the child to the root.</param>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.ResolvedType.#ctor(Watchpoint.Model.Documents.DeviceTypeDocument,System.Collections.Generic.IReadOnlyList{Watchpoint.Model.Documents.CapabilityUse},System.Collections.Generic.IReadOnlyList{System.String},Watchpoint.Model.Documents.TypeDisplay,Watchpoint.Model.Documents.LicenceClass,System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{Watchpoint.Model.Documents.StateSummaryOverride},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TypeId})">
+            <summary>A type with its <c>extends</c> chain applied (spec SCM §5.1).</summary>
+            <param name="Document">The type's own document.</param>
+            <param name="Capabilities">Capabilities of the chain, parents first; a child's use of the same capability replaces the parent's.</param>
+            <param name="AttributeNames">Attribute names of the chain.</param>
+            <param name="Display">The child's display.</param>
+            <param name="LicenceClass">The child's licence class.</param>
+            <param name="DefaultAlarmRules">The child's rules if it declares any, else the parent's.</param>
+            <param name="StateOverrides">Overrides of the chain, child first.</param>
+            <param name="Chain">Type ids from the child to the root.</param>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.ResolvedType.Document">
+            <summary>The type's own document.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.ResolvedType.Capabilities">
+            <summary>Capabilities of the chain, parents first; a child's use of the same capability replaces the parent's.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.ResolvedType.AttributeNames">
+            <summary>Attribute names of the chain.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.ResolvedType.Display">
+            <summary>The child's display.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.ResolvedType.LicenceClass">
+            <summary>The child's licence class.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.ResolvedType.DefaultAlarmRules">
+            <summary>The child's rules if it declares any, else the parent's.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.ResolvedType.StateOverrides">
+            <summary>Overrides of the chain, child first.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Library.ResolvedType.Chain">
+            <summary>Type ids from the child to the root.</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.LibraryValidator">
+            <summary>Cross-document checks (spec SCM §7): references, extends chains, effects, translations, symbols, package files.</summary>
+        </member>
+        <member name="F:Watchpoint.Model.Documents.Library.LibraryValidator.MaxExtendsDepth">
+            <summary>Maximum <c>extends</c> hops.</summary>
+        </member>
+        <member name="F:Watchpoint.Model.Documents.Library.LibraryValidator.SymbolStates">
+            <summary>Overall states that need a symbol (spec SCM §3.1), plus <c>default</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.LibraryValidator.Validate(Watchpoint.Model.Documents.Library.LibrarySet,Watchpoint.Model.Documents.Library.LibraryValidationOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.LibraryValidator.Resolve(Watchpoint.Model.Documents.Library.LibrarySet,Watchpoint.Kernel.Ids.TypeId)">
+            <summary>Resolves a type of the set with its <c>extends</c> chain.</summary>
+            <param name="set">The folders.</param>
+            <param name="typeId">The type.</param>
+            <returns>The resolved type, or <see langword="null"/> when the type or a parent is missing or the chain is invalid.</returns>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.LibraryValidator.Run.ResolveType(Watchpoint.Model.Documents.Library.SourceDocument{Watchpoint.Model.Documents.DeviceTypeDocument},Watchpoint.Model.Documents.Library.SourceDocument{Watchpoint.Model.Documents.DeviceTypeDocument})">
+            <summary>Resolves the chain; reports cycle/depth/missing parent problems against <paramref name="report"/> when given.</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.ProblemCodes">
+            <summary>Codes of the cross-document checks (spec SCM §7).</summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.Library.SvgSafety">
+            <summary>Symbol checks (spec SCM §6.3, §9): no script, event handlers, external references, raster images or foreign objects; ≤ 200 KB.</summary>
+        </member>
+        <member name="F:Watchpoint.Model.Documents.Library.SvgSafety.MaxBytes">
+            <summary>Maximum SVG size.</summary>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Library.SvgSafety.Check(System.String)">
+            <summary>Checks an SVG file.</summary>
+            <param name="path">The file.</param>
+            <returns><see langword="null"/> when safe, else the reason.</returns>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.ParameterSchema">
+            <summary>
+            Parsed restricted parameter schema with validation and default application.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.ParameterSchema.CheckRange(System.Text.Json.JsonElement,System.Text.Json.JsonElement,System.String,System.Collections.Generic.List{Watchpoint.Kernel.Results.FieldError})">
+            <summary>
+            Checks a numeric value against the field's <c>minimum</c> and <c>maximum</c> (both inclusive, each optional; bounds that are not
+            numbers, such as the ISO bounds of durations, are not checked here). A value outside gives <c>common.value.out_of_range</c> with the
+            arguments <c>min</c> and <c>max</c> (null when that side is unbounded).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.SemVersion">
+            <summary>
+            A semantic version (MAJOR.MINOR.PATCH with optional prerelease and build metadata).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Model.Documents.SemVersionRange">
+            <summary>
+            A semantic version range supporting MAJOR.MINOR.PATCH, ^x.y, and *.
+            </summary>
+        </member>
+    </members>
+</doc>

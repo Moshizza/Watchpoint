@@ -1,0 +1,82 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Maintenance.Tests</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Maintenance.Tests.MaintenanceHarness">
+            <summary>A maintenance service, its collaborators and a SQLite-backed <see cref="T:Watchpoint.Maintenance.Internal.Storage.MaintenanceDbContext"/> for the unit tests.</summary>
+        </member>
+        <member name="M:Watchpoint.Maintenance.Tests.MaintenanceHarness.StartAsync(Watchpoint.Maintenance.Contracts.MaintenanceScope,Watchpoint.Kernel.Ids.UserId,System.String,System.Nullable{System.DateTimeOffset},System.Boolean,Watchpoint.Maintenance.Contracts.MaintenanceNotificationMode)">
+            <summary>Starts a period directly through <see cref="P:Watchpoint.Maintenance.Tests.MaintenanceHarness.Service"/> (preview, then start) with sensible defaults.</summary>
+        </member>
+        <member name="T:Watchpoint.Maintenance.Tests.FakeRegistry">
+            <summary>Minimal in-memory location/device tree, enough for subtree and ancestor checks.</summary>
+        </member>
+        <member name="T:Watchpoint.Maintenance.Tests.FakeUserDirectory">
+            <summary>In-memory user directory; only <see cref="M:Watchpoint.Maintenance.Tests.FakeUserDirectory.Add(System.String,System.Boolean)"/>, <see cref="M:Watchpoint.Maintenance.Tests.FakeUserDirectory.Get(Watchpoint.Kernel.Ids.UserId)"/> and <see cref="M:Watchpoint.Maintenance.Tests.FakeUserDirectory.FindByLogin(System.String)"/> are exercised.</summary>
+        </member>
+        <member name="T:Watchpoint.Maintenance.Tests.FakeSessionRegistry">
+            <summary>In-memory session registry; records <see cref="M:Watchpoint.Maintenance.Tests.FakeSessionRegistry.RevokeWhereAsync(System.Func{Watchpoint.Identity.Contracts.Session,System.Boolean},System.String,System.Threading.CancellationToken)"/> calls for the revoke-reason assertions.</summary>
+        </member>
+        <member name="T:Watchpoint.Maintenance.Tests.FakeRightsEvaluator">
+            <summary>In-memory grant set for <c>IRightsEvaluator.HasPermission</c>; the other members are unused here.</summary>
+        </member>
+        <member name="T:Watchpoint.Maintenance.Tests.RecordingEventPublisher">
+            <summary>Records every published system event.</summary>
+        </member>
+        <member name="T:Watchpoint.Maintenance.Tests.RecordingAuditSink">
+            <summary>Records every written audit record.</summary>
+        </member>
+        <member name="T:Watchpoint.Maintenance.Tests.RecordingLiveHubControl">
+            <summary>Records calls that would tell the live hub to close or resync connections.</summary>
+        </member>
+        <member name="T:Watchpoint.Maintenance.Tests.MaintenanceUnitTests">
+            <summary>Unit tests of the maintenance module (spec MNT §11, MNT-U-001…020).</summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

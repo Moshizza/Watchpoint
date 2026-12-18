@@ -1,0 +1,39 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "Watchpoint.Wpsim/1.0.0": {
+        "dependencies": {
+          "Watchpoint.Integration.Simulator.Engine": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Wpsim.dll": {}
+        }
+      },
+      "Watchpoint.Integration.Simulator.Engine/1.0.0": {
+        "runtime": {
+          "Watchpoint.Integration.Simulator.Engine.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Watchpoint.Wpsim/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Integration.Simulator.Engine/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

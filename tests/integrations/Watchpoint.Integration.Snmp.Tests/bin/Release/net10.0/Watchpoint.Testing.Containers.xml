@@ -1,0 +1,456 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Testing.Containers</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Testing.Containers.ContainerFixtureOptions">
+            <summary>Options of the container fixtures; the defaults suit normal test runs.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.ContainerFixtureOptions.DockerProbe">
+            <summary>Gets the Docker availability probe; <see cref="M:Watchpoint.Testing.Containers.DockerAvailability.IsAvailable"/> when <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.ContainerFixtureOptions.RequireContainers">
+            <summary>
+            Gets a value indicating whether missing Docker fails the test instead of skipping it;
+            <see cref="P:Watchpoint.Testing.Containers.DockerAvailability.ContainersRequired"/> (<c>WATCHPOINT_REQUIRE_CONTAINERS=1</c>) when <see langword="null"/>.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.ContainerImages">
+            <summary>
+            Container images used by the test fixtures, pinned by digest (spec TST §5.1). Updated only by the
+            dependency-upgrade task, never ad hoc; keep the PostgreSQL major version equal to the bundled one.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.ContainerImages.TimescaleDb">
+            <summary>PostgreSQL 17 with TimescaleDB 2.31.0.</summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.ContainerImages.TimescaleDbPg16">
+            <summary>PostgreSQL 16 with TimescaleDB 2.31.0 (nightly storage matrix only).</summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.ContainerImages.TimescaleDbPg18">
+            <summary>PostgreSQL 18 with TimescaleDB 2.31.0 (nightly storage matrix only).</summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.ContainerImages.PostgresMajorVariable">
+            <summary>The environment variable choosing the PostgreSQL major version of the fixture: <c>16</c>, <c>17</c> or <c>18</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.ContainerImages.Postgres">
+            <summary>
+            Gets the PostgreSQL image of the fixture: <see cref="F:Watchpoint.Testing.Containers.ContainerImages.TimescaleDb"/> (the bundled major) unless
+            <see cref="F:Watchpoint.Testing.Containers.ContainerImages.PostgresMajorVariable"/> names another supported major (spec TST §5.1).
+            </summary>
+            <exception cref="T:System.InvalidOperationException">The variable names an unsupported major version.</exception>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.ContainerImages.Nats">
+            <summary>NATS server 2.15.2 (started with JetStream enabled).</summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.ContainerImages.Toxiproxy">
+            <summary>Toxiproxy 2.13.0, to cut the network between a remote integration host and the node (IHO-I-011).</summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.ContainerImages.OpenLdap">
+            <summary>OpenLDAP 2.4 (osixia/openldap 1.5.0), for the directory sign-in tests (IDN-I-007…IDN-I-012).</summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.ContainerImages.Keycloak">
+            <summary>Keycloak 26.8.2, the OpenID provider of the OIDC sign-in tests (IDN-I-009, IDN-I-010).</summary>
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.DockerAvailability">
+            <summary>
+            Docker availability rules (spec TST §5.4): without Docker, container tests are skipped locally; CI sets
+            <c>WATCHPOINT_REQUIRE_CONTAINERS=1</c>, which turns the skip into a failure.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.DockerAvailability.RequireVariable">
+            <summary>The environment variable that makes containers mandatory.</summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.DockerAvailability.SkipReason">
+            <summary>The skip reason used when Docker is missing.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.DockerAvailability.ContainersRequired">
+            <summary>Gets a value indicating whether <c>WATCHPOINT_REQUIRE_CONTAINERS</c> is <c>1</c> or <c>true</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.DockerAvailability.IsAvailable">
+            <summary>Returns whether a Docker endpoint was found by Testcontainers.</summary>
+            <returns><see langword="true"/> when Docker is reachable.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.DockerAvailability.Ensure(Watchpoint.Testing.Containers.ContainerFixtureOptions)">
+            <summary>Returns when Docker is available; otherwise skips the current test, or fails it when containers are required.</summary>
+            <param name="options">The fixture options.</param>
+            <exception cref="T:System.InvalidOperationException">Docker is missing and containers are required.</exception>
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.KeycloakContainer">
+            <summary>
+            A Keycloak server (<see cref="F:Watchpoint.Testing.Containers.ContainerImages.Keycloak"/>, development mode, plain HTTP) with one imported realm, for the
+            OIDC sign-in tests (spec IDN-I-009, IDN-I-010). <see cref="M:Watchpoint.Testing.Containers.KeycloakContainer.SignInAsync(System.Uri,System.String,System.String,System.Threading.CancellationToken)"/> plays the browser on its login page. Not
+            shared: each test class starts its own.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.KeycloakContainer.Issuer">
+            <summary>The realm's issuer (<c>http://host:port/realms/&lt;realm&gt;</c>).</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.KeycloakContainer.StartAsync(System.String,System.String,Watchpoint.Testing.Containers.ContainerFixtureOptions,System.Threading.CancellationToken)">
+            <summary>Starts Keycloak with <paramref name="realmJson"/> imported. Skips the test when Docker is missing.</summary>
+            <param name="realm">The realm's name (as in the JSON).</param>
+            <param name="realmJson">The realm export (clients, users, groups).</param>
+            <param name="options">The fixture options; the defaults when <see langword="null"/>.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The started container; the caller disposes it.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.KeycloakContainer.SignInAsync(System.Uri,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            Plays the browser: opens <paramref name="authorizeUrl"/>, posts the login form and returns where Keycloak redirects
+            (the client's redirect URI with <c>code</c> and <c>state</c>, or <c>error</c>).
+            </summary>
+            <param name="authorizeUrl">The authorization request the client built.</param>
+            <param name="username">The user.</param>
+            <param name="password">The password.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The redirect.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.KeycloakContainer.DisposeAsync">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.KeycloakContainer.LoginForm">
+            <remarks>
+            Pattern:<br/>
+            <code>&lt;form[^&gt;]*"kc-form-login"[^&gt;]*&gt;</code><br/>
+            Options:<br/>
+            <code>RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match the string "&lt;form".<br/>
+            ○ Match a character other than '&gt;' greedily any number of times.<br/>
+            ○ Match the string "\"kc-form-login\"".<br/>
+            ○ Match a character other than '&gt;' atomically any number of times.<br/>
+            ○ Match '&gt;'.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.KeycloakContainer.ActionAttribute">
+            <remarks>
+            Pattern:<br/>
+            <code>action="([^"]+)"</code><br/>
+            Options:<br/>
+            <code>RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match the string "action=\"".<br/>
+            ○ 1st capture group.<br/>
+                ○ Match a character other than '"' atomically at least once.<br/>
+            ○ Match '"'.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.NatsContainerFixture">
+            <summary>
+            NATS server with JetStream shared by a test assembly (register with
+            <c>[assembly: AssemblyFixture(typeof(NatsContainerFixture))]</c>). Started lazily by <see cref="M:Watchpoint.Testing.Containers.NatsContainerFixture.StartAsync(System.Threading.CancellationToken)"/>;
+            test classes isolate themselves with a <see cref="T:Watchpoint.Testing.Containers.NatsScope"/>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.NatsContainerFixture.#ctor">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Testing.Containers.NatsContainerFixture"/> class with default options.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.NatsContainerFixture.WithOptions(Watchpoint.Testing.Containers.ContainerFixtureOptions)">
+            <summary>Creates a fixture with explicit options (the assembly fixture uses the defaults).</summary>
+            <param name="options">The options.</param>
+            <returns>The fixture; the caller disposes it.</returns>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.NatsContainerFixture.Url">
+            <summary>Gets the server URL (<c>nats://host:port</c>).</summary>
+            <exception cref="T:System.InvalidOperationException">The container is not started.</exception>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.NatsContainerFixture.InitializeAsync">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.NatsContainerFixture.StartAsync(System.Threading.CancellationToken)">
+            <summary>Starts the container once. Skips or fails the test when Docker is missing.</summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when the server is ready.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.NatsContainerFixture.CreateScope(System.String)">
+            <summary>Creates a unique subject and stream prefix for a test class.</summary>
+            <param name="testClassName">The test class name, used in the prefix hash.</param>
+            <returns>The scope.</returns>
+            <exception cref="T:System.InvalidOperationException">The container is not started.</exception>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.NatsContainerFixture.DisposeAsync">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.NatsScope">
+            <summary>
+            Subject and stream prefixes isolating one test class on the shared NATS server, e.g. subject prefix
+            <c>t1a2b3c4d.wp</c> and stream prefix <c>T1A2B3C4D_</c>. Modules using NATS accept these prefixes via options (PIP §8).
+            </summary>
+            <param name="SubjectPrefix">The subject prefix (no trailing dot).</param>
+            <param name="StreamPrefix">The stream name prefix (ends with an underscore).</param>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.NatsScope.#ctor(System.String,System.String)">
+            <summary>
+            Subject and stream prefixes isolating one test class on the shared NATS server, e.g. subject prefix
+            <c>t1a2b3c4d.wp</c> and stream prefix <c>T1A2B3C4D_</c>. Modules using NATS accept these prefixes via options (PIP §8).
+            </summary>
+            <param name="SubjectPrefix">The subject prefix (no trailing dot).</param>
+            <param name="StreamPrefix">The stream name prefix (ends with an underscore).</param>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.NatsScope.SubjectPrefix">
+            <summary>The subject prefix (no trailing dot).</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.NatsScope.StreamPrefix">
+            <summary>The stream name prefix (ends with an underscore).</summary>
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.OpenLdapContainer">
+            <summary>
+            An OpenLDAP server (<see cref="F:Watchpoint.Testing.Containers.ContainerImages.OpenLdap"/>) for the directory sign-in tests (spec IDN-I-007…IDN-I-012):
+            base <see cref="F:Watchpoint.Testing.Containers.OpenLdapContainer.BaseDn"/>, plain LDAP (StartTLS available) on 389 and LDAPS on 636 with a server certificate issued by a
+            CA made for this container (<see cref="P:Watchpoint.Testing.Containers.OpenLdapContainer.CaCertificatePem"/>, <see cref="P:Watchpoint.Testing.Containers.OpenLdapContainer.ServerPin"/>). Not shared: each test starts its own.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.OpenLdapContainer.BaseDn">
+            <summary>The base DN (domain <c>corp.example</c>).</summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.OpenLdapContainer.AdminDn">
+            <summary>The administrator DN (the service account of the tests).</summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.OpenLdapContainer.AdminPassword">
+            <summary>The administrator password.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.OpenLdapContainer.Host">
+            <summary>The host name to connect to; the server certificate names it.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.OpenLdapContainer.LdapPort">
+            <summary>The published port of plain LDAP (389).</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.OpenLdapContainer.LdapsPort">
+            <summary>The published port of LDAPS (636).</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.OpenLdapContainer.CaCertificatePem">
+            <summary>The PEM of the CA that issued the server certificate.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.OpenLdapContainer.ServerPin">
+            <summary>The base64 SHA-256 of the server certificate's SubjectPublicKeyInfo.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.OpenLdapContainer.StartAsync(System.String,Watchpoint.Testing.Containers.ContainerFixtureOptions,System.Threading.CancellationToken)">
+            <summary>
+            Starts the server with <paramref name="seedLdif"/> added at bootstrap (entries under <see cref="F:Watchpoint.Testing.Containers.OpenLdapContainer.BaseDn"/>). Skips the
+            test when Docker is missing.
+            </summary>
+            <param name="seedLdif">The entries to add.</param>
+            <param name="options">The fixture options; the defaults when <see langword="null"/>.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The started container; the caller disposes it.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.OpenLdapContainer.ModifyAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Applies an LDIF change (<c>ldapmodify</c> as the administrator).</summary>
+            <param name="ldif">The change records.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.OpenLdapContainer.StopAsync(System.Threading.CancellationToken)">
+            <summary>Stops the server (the directory becomes unreachable).</summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.OpenLdapContainer.DisposeAsync">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.PostgresContainerFixture">
+            <summary>
+            PostgreSQL + TimescaleDB container shared by a test assembly (register with
+            <c>[assembly: AssemblyFixture(typeof(PostgresContainerFixture))]</c>). Started lazily on first use; every test class
+            gets its own database cloned from a template that already has the <c>timescaledb</c> and <c>pgcrypto</c> extensions.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Testing.Containers.PostgresContainerFixture.TemplateDatabase">
+            <summary>The template database name.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.PostgresContainerFixture.#ctor">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Testing.Containers.PostgresContainerFixture"/> class with default options.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.PostgresContainerFixture.WithOptions(Watchpoint.Testing.Containers.ContainerFixtureOptions)">
+            <summary>Creates a fixture with explicit options (the assembly fixture uses the defaults).</summary>
+            <param name="options">The options.</param>
+            <returns>The fixture; the caller disposes it.</returns>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.PostgresContainerFixture.AdminConnectionString">
+            <summary>Gets the connection string of the <c>postgres</c> maintenance database (superuser).</summary>
+            <exception cref="T:System.InvalidOperationException">The container is not started.</exception>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.PostgresContainerFixture.InitializeAsync">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.PostgresContainerFixture.StartAsync(System.Threading.CancellationToken)">
+            <summary>Starts the container and creates the template database, once. Skips or fails the test when Docker is missing.</summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when the server is ready.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.PostgresContainerFixture.CreateDatabaseAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Creates a dedicated database (<c>t_&lt;hash&gt;</c>) for a test class, cloned from the template.</summary>
+            <param name="testClassName">The test class name, used in the database name hash.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The database; dispose it to drop the database.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.PostgresContainerFixture.DisposeAsync">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.PostgresDatabase">
+            <summary>A database dedicated to one test class; disposing it drops the database (<c>WITH (FORCE)</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.PostgresDatabase.Name">
+            <summary>Gets the database name (<c>t_&lt;hash&gt;_&lt;unique&gt;</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.PostgresDatabase.ConnectionString">
+            <summary>Gets the connection string of the database.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.PostgresDatabase.DisposeAsync">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.RestartableNatsContainer">
+            <summary>
+            A NATS server with JetStream of its own for tests that stop and start the server (the shared
+            <see cref="T:Watchpoint.Testing.Containers.NatsContainerFixture"/> must stay up for the other tests). The host port is fixed, so clients reconnect
+            to the same URL after a restart; JetStream data stays in the container between stop and start.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.RestartableNatsContainer.Url">
+            <summary>Gets the server URL (<c>nats://host:port</c>), the same before and after a restart.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.RestartableNatsContainer.StartNewAsync(System.Threading.CancellationToken)">
+            <summary>Starts a dedicated server. Skips or fails the test when Docker is missing.</summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>The running server; the caller disposes it.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.RestartableNatsContainer.StopAsync(System.Threading.CancellationToken)">
+            <summary>Stops the server (graceful stop of the container).</summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when the container stopped.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.RestartableNatsContainer.StartAsync(System.Threading.CancellationToken)">
+            <summary>Starts the stopped server again with its data.</summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when the container started.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.RestartableNatsContainer.DisposeAsync">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.ToxiproxyFixture">
+            <summary>
+            A Toxiproxy server (<see cref="F:Watchpoint.Testing.Containers.ContainerImages.Toxiproxy"/>) between a client and a server of this machine, to cut and
+            restore the network between them (spec IHO-I-011). The container uses the host's network (Linux only; skipped
+            elsewhere): its API and its proxies listen on the loopback address and reach servers listening there directly, with no
+            port forwarding in between that could itself drop or keep connections. Not shared: each test starts and disposes its own.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.ToxiproxyFixture.StartAsync(Watchpoint.Testing.Containers.ContainerFixtureOptions,System.Threading.CancellationToken)">
+            <summary>Starts a Toxiproxy server. Skips the test when Docker is missing or the machine is not Linux (host network).</summary>
+            <param name="options">The fixture options; the defaults when <see langword="null"/>.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The started fixture; the caller disposes it.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.ToxiproxyFixture.FreePort">
+            <summary>A free TCP port of the loopback address (to be listened on soon after; another process could take it meanwhile).</summary>
+            <returns>The port.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.ToxiproxyFixture.CreateProxyAsync(System.String,System.Int32,System.Threading.CancellationToken)">
+            <summary>Creates an enabled proxy on a free loopback port to a loopback port of this machine.</summary>
+            <param name="name">The proxy's name (unique in the fixture).</param>
+            <param name="upstreamPort">The port it forwards to; it need not be listening yet.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The proxy.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.ToxiproxyFixture.DisposeAsync">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Testing.Containers.ToxiproxyFixture.Proxy">
+            <summary>A proxy of the fixture, listening on <c>127.0.0.1:</c><see cref="P:Watchpoint.Testing.Containers.ToxiproxyFixture.Proxy.Port"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.ToxiproxyFixture.Proxy.Name">
+            <summary>Gets the proxy's name.</summary>
+        </member>
+        <member name="P:Watchpoint.Testing.Containers.ToxiproxyFixture.Proxy.Port">
+            <summary>Gets the loopback port clients connect to.</summary>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.ToxiproxyFixture.Proxy.CutAsync(System.Threading.CancellationToken)">
+            <summary>Cuts the network: open connections are closed and new ones refused until <see cref="M:Watchpoint.Testing.Containers.ToxiproxyFixture.Proxy.RestoreAsync(System.Threading.CancellationToken)"/>.</summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when the proxy is disabled.</returns>
+        </member>
+        <member name="M:Watchpoint.Testing.Containers.ToxiproxyFixture.Proxy.RestoreAsync(System.Threading.CancellationToken)">
+            <summary>Restores the network after <see cref="M:Watchpoint.Testing.Containers.ToxiproxyFixture.Proxy.CutAsync(System.Threading.CancellationToken)"/>.</summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when the proxy listens again.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.LoginForm_0">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the LoginForm method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.LoginForm_0.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.LoginForm_0.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.LoginForm_0.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.LoginForm_0.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.LoginForm_0.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.LoginForm_0.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.LoginForm_0.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.LoginForm_0.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.ActionAttribute_1">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the ActionAttribute method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.ActionAttribute_1.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ActionAttribute_1.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.ActionAttribute_1.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ActionAttribute_1.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.ActionAttribute_1.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ActionAttribute_1.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ActionAttribute_1.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.ActionAttribute_1.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.Utilities">
+            <summary>Helper methods used by generated <see cref="T:System.Text.RegularExpressions.Regex"/>-derived implementations.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_D6FD0700BD901A2F95ECFBAB38CE43B20AA3686B1B6E08CC31BBA0E58A2F81D2">
+            <summary>Supports searching for the string "&lt;form".</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_indexOfString_F6E7BE8C415EC942DDDBD8C09B64E1C86348A84E7BA7B3352BAEAE08191D1845">
+            <summary>Supports searching for the string "action=\"".</summary>
+        </member>
+    </members>
+</doc>

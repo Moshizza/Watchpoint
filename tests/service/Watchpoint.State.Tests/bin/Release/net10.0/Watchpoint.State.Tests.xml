@@ -1,0 +1,180 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.State.Tests</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.State.Tests.Fakes.FakeRegistryReader">
+            <summary>
+            An in-memory <see cref="T:Watchpoint.Registry.Contracts.IRegistryReader"/> for state module unit tests (spec STA §13: "fake registry"). Mutation
+            methods mirror what a real <c>IRegistryWriter.ApplyAsync</c> does: they change the snapshot, then raise
+            <see cref="E:Watchpoint.State.Tests.Fakes.FakeRegistryReader.Changed"/> with the batch that caused it, exactly as REG does after the snapshot swap.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Fakes.FakeRegistryReader.DeleteLocation(Watchpoint.Kernel.Ids.LocationId,Watchpoint.Kernel.Ids.LocationId)">
+            <summary>
+            Deletes a location and moves its devices and servers to <paramref name="reassignTo"/>, as REG does for
+            <c>DeleteLocation(id, ReassignTo)</c>: the moved entities are not named in the batch.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Fakes.FakeRegistryReader.MoveLocation(Watchpoint.Registry.Contracts.Location,Watchpoint.Kernel.Ids.LocationId)">
+            <summary>Moves a location under another parent: the entities of its subtree get new ancestors without being named.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Fakes.FakeRegistryReader.Raise(System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.RegistryChange},Watchpoint.Registry.Contracts.ChangeContext)">
+            <summary>Raises <see cref="E:Watchpoint.State.Tests.Fakes.FakeRegistryReader.Changed"/> directly, for batches the simple helpers above do not cover.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Fakes.FakeRegistryReader.Paginate``1(System.Collections.Generic.SortedSet{System.Guid},System.Func{System.Guid,``0},System.Func{``0,System.Guid},System.Func{``0,System.Boolean},Watchpoint.Kernel.Paging.PageRequest)">
+            <summary>
+            Pages <paramref name="ids"/> in ascending order, seeking to the cursor with <see cref="M:System.Collections.Generic.SortedSet`1.GetViewBetween(`0,`0)"/>
+            (O(log n)) instead of rescanning every item from the start on each page, like a real keyset query would with an
+            id index.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.Fakes.FakeStateStore">
+            <summary>An in-memory <see cref="T:Watchpoint.Storage.Contracts.IStateStore"/> that records every batch and can fail on demand.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Tests.Fakes.FakeStateStore.Batches">
+            <summary>Gets every batch written successfully, in order.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Tests.Fakes.FakeStateStore.FailNext">
+            <summary>Gets or sets the number of next writes that fail.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.Fakes.FakeStateSummaryEvaluator">
+            <summary>
+            A test double of MOD's <see cref="T:Watchpoint.Model.Contracts.IStateSummaryEvaluator"/> (internal to <c>Watchpoint.Model</c>, so not directly
+            usable from this module's tests): the documented contract of <see cref="M:Watchpoint.Model.Contracts.IStateSummaryEvaluator.Evaluate(Watchpoint.Model.Contracts.DeviceTypeDefinition,Watchpoint.Model.Contracts.IDeviceStateView,Watchpoint.Model.Contracts.DeviceFlags,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},Watchpoint.Model.Contracts.StateSummary)"/>,
+            enough to drive the state module's own behaviour (recompute, aggregates, change feed) — not a conformance test of
+            MOD's own override and hysteresis rules, which belong to <c>Watchpoint.Model.Tests</c>.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.Fakes.FakeTypeCatalog">
+            <summary>A minimal <see cref="T:Watchpoint.Model.Contracts.ITypeCatalog"/> holding the type definitions a test registers.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.Fakes.TestRecordTypeRegistry">
+            <summary>
+            A plain-reflection <see cref="T:Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry"/> for tests: builds and reads the bodies of synthetic
+            <see cref="T:Watchpoint.Pipeline.Contracts.LogRecord"/>s without depending on <c>Watchpoint.Pipeline</c>'s internal registry. The real registry's
+            camelCase, source-generated JSON is a production (no-reflection-at-runtime) concern, irrelevant to whether the
+            state module applies a body correctly.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.RecoveryTests">
+            <summary>The recovery: snapshot + replay (spec STA §8.2).</summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.SnapshotTests">
+            <summary>The snapshotter (spec STA §8.1).</summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.TestParticipant">
+            <summary>A snapshot participant that hands out what a test put in <see cref="P:Watchpoint.State.Tests.TestParticipant.Pending"/> and records restores.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.StoppingPartitionWork">
+            <summary>
+            Partition work whose first job waits for <see cref="P:Watchpoint.State.Tests.StoppingPartitionWork.Fail"/>, then fails as the partition router does once the
+            pipeline is stopping (<c>pipeline.log.unavailable</c>); later jobs run in place.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.Support.RecordBuilders">
+            <summary>Builds synthetic <see cref="T:Watchpoint.Pipeline.Contracts.LogRecord"/>s for state module unit tests.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Support.RecordBuilders.#ctor(Watchpoint.State.Tests.Fakes.TestRecordTypeRegistry,System.TimeProvider)">
+            <summary>Builds synthetic <see cref="T:Watchpoint.Pipeline.Contracts.LogRecord"/>s for state module unit tests.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.Support.SynchronousPartitionWork">
+            <summary>Runs posted partition work synchronously, in place (spec STA §13's unit layer has no real pipeline).</summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.Support.StateFixture">
+            <summary>Wires the state engine with fakes, for unit tests (spec STA §13).</summary>
+        </member>
+        <member name="P:Watchpoint.State.Tests.Support.StateFixture.Log">
+            <summary>Every record applied through <see cref="M:Watchpoint.State.Tests.Support.StateFixture.Apply(System.Collections.Generic.IReadOnlyList{Watchpoint.Pipeline.Contracts.LogRecord},System.Boolean)"/>: the event log of the test.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Support.StateFixture.Restart(System.Collections.Generic.IReadOnlyList{Watchpoint.State.Contracts.ISnapshotParticipant})">
+            <summary>
+            Simulates a restart: this fixture stops listening to the registry and a new one shares the registry, types,
+            clock, record builder and persisted snapshot (not the in-memory state). The log is carried over.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Support.StateFixture.RecoverAsync(Watchpoint.Pipeline.Contracts.ILastValueSink)">
+            <summary>
+            Runs the recovery as the host and the pipeline do (spec STA §8.2, PIP §7.4): restore, replay of the log after
+            each partition's checkpoint, last values to <paramref name="sink"/>, then completion of every partition.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Support.StateFixture.Apply(Watchpoint.Pipeline.Contracts.LogRecord,System.Boolean)">
+            <summary>
+            Applies a single record directly on <see cref="P:Watchpoint.State.Tests.Support.StateFixture.Store"/> (spec STA §6.1), and — exactly as
+            <see cref="M:Watchpoint.State.Internal.StateSubscriber.OnRecords(Watchpoint.Pipeline.Contracts.PartitionContext,System.Collections.Generic.IReadOnlyList{Watchpoint.Pipeline.Contracts.LogRecord})"/> does — runs any resulting server-availability transition through
+            <see cref="P:Watchpoint.State.Tests.Support.StateFixture.Cascade"/>. <see cref="T:Watchpoint.Pipeline.Contracts.PartitionContext"/> is internal to <c>Watchpoint.Pipeline</c>, so unit tests
+            drive the engine directly rather than through <see cref="T:Watchpoint.Pipeline.Contracts.IPartitionSubscriber"/>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Support.StateFixture.Apply(System.Collections.Generic.IReadOnlyList{Watchpoint.Pipeline.Contracts.LogRecord},System.Boolean)">
+            <summary>Applies several records of the same partition in one batch.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.Support.TestEntities">
+            <summary>Builds <see cref="T:Watchpoint.Registry.Contracts.Device"/>s and <see cref="M:Watchpoint.State.Tests.Support.TestEntities.Server(System.Nullable{Watchpoint.Kernel.Ids.ServerId},System.Nullable{Watchpoint.Kernel.Ids.ConnectionId},System.Nullable{Watchpoint.Kernel.Ids.ServerId},System.Nullable{Watchpoint.Kernel.Ids.LocationId},System.Boolean,System.Boolean)"/>s with sensible defaults for state module tests.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Tests.Support.TestTypes">
+            <summary>Builds minimal <see cref="T:Watchpoint.Model.Contracts.DeviceTypeDefinition"/>s for state module unit tests.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Support.TestTypes.Door(System.Nullable{System.TimeSpan},System.Nullable{Watchpoint.Kernel.Values.WpValue},Watchpoint.Model.Contracts.TypeRef)">
+            <summary>
+            A door type whose <c>doorPosition.position</c> property is <c>Alarm</c> when forced, with an optional
+            <c>StaleAfter</c> and default value for staleness and default-value tests (STA-U-002, 011…013).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Support.TestTypes.DoorV2DroppingPosition">
+            <summary>
+            A second door version that drops <c>doorPosition.position</c> and declares <c>doorPosition.locked</c> instead
+            (STA-U-016: "properties no longer in the type are dropped; new ones initialised", spec STA §6.3).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Tests.Support.TestTypes.Server">
+            <summary>A minimal server type, with no properties and no state overrides.</summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

@@ -1,0 +1,2387 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Storage</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Storage.Contracts.ConfigurationDbContextBase">
+            <summary>
+            Base of every module's configuration-store context (spec STO §6.2): default schema from the module name, Kernel id
+            converters, UTC-only <see cref="T:System.DateTimeOffset"/> with millisecond precision, <see cref="T:Watchpoint.Storage.Contracts.IVersioned"/> concurrency
+            token and <see cref="T:Watchpoint.Storage.Contracts.ITimestamped"/> columns. Modules derive a provider-neutral context, then one empty subclass per
+            provider that owns that provider's migrations.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.RowVersionColumn">
+            <summary>Column of the concurrency token.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.#ctor(Microsoft.EntityFrameworkCore.DbContextOptions,Watchpoint.Storage.Contracts.StorageContextInfo)">
+            <summary>Creates the context.</summary>
+            <param name="options">EF options built by the storage module for the configured provider.</param>
+            <param name="info">Module name, naming and clock.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.Info">
+            <summary>Gets the module name, naming and clock.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.Schema">
+            <summary>Gets the schema (or table prefix) of the module, e.g. <c>wp_registry</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.SaveChanges(System.Boolean)">
+            <inheritdoc/>
+            <exception cref="T:Watchpoint.Storage.Contracts.StorageException"><c>storage.concurrency.conflict</c> when a <see cref="T:Watchpoint.Storage.Contracts.IVersioned"/> entity changed meanwhile.</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.SaveChangesAsync(System.Boolean,System.Threading.CancellationToken)">
+            <inheritdoc/>
+            <exception cref="T:Watchpoint.Storage.Contracts.StorageException"><c>storage.concurrency.conflict</c> when a <see cref="T:Watchpoint.Storage.Contracts.IVersioned"/> entity changed meanwhile.</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.ConfigureConventions(Microsoft.EntityFrameworkCore.ModelConfigurationBuilder)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.OnModelCreating(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.OnModuleModelCreating(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <summary>The module's model; called by <see cref="M:Watchpoint.Storage.Contracts.ConfigurationDbContextBase.OnModelCreating(Microsoft.EntityFrameworkCore.ModelBuilder)"/> before the conventions are applied.</summary>
+            <param name="modelBuilder">The model builder.</param>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.TlsMode">
+            <summary>TLS mode of a database connection.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.TlsMode.Disable">
+            <summary>No TLS (allowed only for local hosts unless <c>Database:AllowInsecureRemote</c>).</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.TlsMode.Prefer">
+            <summary>TLS when the server offers it.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.TlsMode.Require">
+            <summary>TLS required, certificate not verified.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.TlsMode.VerifyCa">
+            <summary>TLS required, certificate chain verified.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.TlsMode.VerifyFull">
+            <summary>TLS required, certificate chain and host name verified.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.DatabaseDefinition">
+            <summary>A database a store can be mapped to (spec STO §5, settings §8).</summary>
+            <param name="Key">Settings key, e.g. <c>default</c>.</param>
+            <param name="ProviderId">Provider id, e.g. <c>postgres</c>.</param>
+            <param name="Host">Host name, IP address or Unix socket directory.</param>
+            <param name="Port">Port.</param>
+            <param name="Database">Database name.</param>
+            <param name="Username">User name.</param>
+            <param name="PasswordRef">Reference of the password secret (SEC); resolved by <see cref="T:Watchpoint.Storage.Contracts.IDatabasePasswordProvider"/>.</param>
+            <param name="Tls">TLS mode.</param>
+            <param name="ExtraOptions">Provider-specific connection options (<c>Key=Value;…</c>), applied last.</param>
+            <param name="AdditionalHosts">Failover hosts (<c>host:port</c>).</param>
+            <param name="MaxPoolSize">Maximum pooled connections.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.DatabaseDefinition.#ctor(System.String,System.String,System.String,System.Int32,System.String,System.String,System.String,Watchpoint.Storage.Contracts.TlsMode,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Int32)">
+            <summary>A database a store can be mapped to (spec STO §5, settings §8).</summary>
+            <param name="Key">Settings key, e.g. <c>default</c>.</param>
+            <param name="ProviderId">Provider id, e.g. <c>postgres</c>.</param>
+            <param name="Host">Host name, IP address or Unix socket directory.</param>
+            <param name="Port">Port.</param>
+            <param name="Database">Database name.</param>
+            <param name="Username">User name.</param>
+            <param name="PasswordRef">Reference of the password secret (SEC); resolved by <see cref="T:Watchpoint.Storage.Contracts.IDatabasePasswordProvider"/>.</param>
+            <param name="Tls">TLS mode.</param>
+            <param name="ExtraOptions">Provider-specific connection options (<c>Key=Value;…</c>), applied last.</param>
+            <param name="AdditionalHosts">Failover hosts (<c>host:port</c>).</param>
+            <param name="MaxPoolSize">Maximum pooled connections.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.Key">
+            <summary>Settings key, e.g. <c>default</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.ProviderId">
+            <summary>Provider id, e.g. <c>postgres</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.Host">
+            <summary>Host name, IP address or Unix socket directory.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.Port">
+            <summary>Port.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.Database">
+            <summary>Database name.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.Username">
+            <summary>User name.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.PasswordRef">
+            <summary>Reference of the password secret (SEC); resolved by <see cref="T:Watchpoint.Storage.Contracts.IDatabasePasswordProvider"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.Tls">
+            <summary>TLS mode.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.ExtraOptions">
+            <summary>Provider-specific connection options (<c>Key=Value;…</c>), applied last.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.AdditionalHosts">
+            <summary>Failover hosts (<c>host:port</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.MaxPoolSize">
+            <summary>Maximum pooled connections.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseDefinition.PasswordDev">
+            <summary>Gets the clear-text password allowed in Development only (<c>PasswordDev</c>); never logged.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.DatabaseDefinition.ToString">
+            <summary>Returns a description safe for logs: no password.</summary>
+            <returns><c>provider://user@host:port/database</c>.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.DatabaseInfo">
+            <summary>What a probe found on the server.</summary>
+            <param name="ServerVersion">Server version, e.g. <c>17.2</c>.</param>
+            <param name="Edition">Edition, when the server has editions.</param>
+            <param name="Extensions">Installed extensions.</param>
+            <param name="SizeBytes">Database size.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.DatabaseInfo.#ctor(System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Int64)">
+            <summary>What a probe found on the server.</summary>
+            <param name="ServerVersion">Server version, e.g. <c>17.2</c>.</param>
+            <param name="Edition">Edition, when the server has editions.</param>
+            <param name="Extensions">Installed extensions.</param>
+            <param name="SizeBytes">Database size.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseInfo.ServerVersion">
+            <summary>Server version, e.g. <c>17.2</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseInfo.Edition">
+            <summary>Edition, when the server has editions.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseInfo.Extensions">
+            <summary>Installed extensions.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.DatabaseInfo.SizeBytes">
+            <summary>Database size.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IVersioned">
+            <summary>An entity with an optimistic concurrency token <c>row_version</c> (incremented by the base context on save; used for ETags).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.IVersioned.RowVersion">
+            <summary>Gets or sets the version; starts at 0 for new entities, +1 on every saved modification.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.ITimestamped">
+            <summary>An entity with <c>created_at</c> and <c>updated_at</c>, set by the base context from the node clock.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ITimestamped.CreatedAt">
+            <summary>Gets or sets the creation time (UTC).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ITimestamped.UpdatedAt">
+            <summary>Gets or sets the time of the last saved modification (UTC).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StorageContextInfo">
+            <summary>What a module context needs besides its EF options: module name, naming rules and clock.</summary>
+            <param name="Module">The module name, e.g. <c>Registry</c>.</param>
+            <param name="Naming">The naming rules of the provider.</param>
+            <param name="Clock">The node clock.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageContextInfo.#ctor(System.String,Watchpoint.Storage.Contracts.IStorageNaming,System.TimeProvider)">
+            <summary>What a module context needs besides its EF options: module name, naming rules and clock.</summary>
+            <param name="Module">The module name, e.g. <c>Registry</c>.</param>
+            <param name="Naming">The naming rules of the provider.</param>
+            <param name="Clock">The node clock.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StorageContextInfo.Module">
+            <summary>The module name, e.g. <c>Registry</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StorageContextInfo.Naming">
+            <summary>The naming rules of the provider.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StorageContextInfo.Clock">
+            <summary>The node clock.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryScopeClause">
+            <summary>The scope restriction of a history query: at most one of the two lists is set; both <see langword="null"/> means unrestricted.</summary>
+            <param name="LocationIds">Rows whose <c>location_ids</c> overlap these locations.</param>
+            <param name="EntityIds">Rows about these devices (<c>entity_id</c>, <c>source_id</c> or <c>device_id</c>).</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryScopeClause.#ctor(System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.Guid})">
+            <summary>The scope restriction of a history query: at most one of the two lists is set; both <see langword="null"/> means unrestricted.</summary>
+            <param name="LocationIds">Rows whose <c>location_ids</c> overlap these locations.</param>
+            <param name="EntityIds">Rows about these devices (<c>entity_id</c>, <c>source_id</c> or <c>device_id</c>).</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryScopeClause.LocationIds">
+            <summary>Rows whose <c>location_ids</c> overlap these locations.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryScopeClause.EntityIds">
+            <summary>Rows about these devices (<c>entity_id</c>, <c>source_id</c> or <c>device_id</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryScopeClause.Unrestricted">
+            <summary>No restriction.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryKeyset">
+            <summary>The keyset position after which a page continues.</summary>
+            <param name="Time">The time of the last item of the previous page.</param>
+            <param name="Id">The id of the last item.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryKeyset.#ctor(System.DateTimeOffset,System.Guid)">
+            <summary>The keyset position after which a page continues.</summary>
+            <param name="Time">The time of the last item of the previous page.</param>
+            <param name="Id">The id of the last item.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryKeyset.Time">
+            <summary>The time of the last item of the previous page.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryKeyset.Id">
+            <summary>The id of the last item.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryEventFilter">
+            <summary>Filters of an events query. Lists are alternatives (any of); <see langword="null"/> means no filter.</summary>
+            <param name="From">Inclusive start.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Categories">The categories.</param>
+            <param name="KindsExact">Exact kinds.</param>
+            <param name="KindPrefixes">Kind prefixes (<c>doorPosition.</c> for <c>doorPosition.*</c>).</param>
+            <param name="MinSeverity">The lowest severity.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Servers">The servers.</param>
+            <param name="Entities">The devices or servers.</param>
+            <param name="TagKeys">Tag keys; a row matches when it has any.</param>
+            <param name="PersonRef">A holder or credential reference.</param>
+            <param name="OperatorUser">The user who produced the event.</param>
+            <param name="Text">A text searched in payload and title arguments (case-insensitive).</param>
+            <param name="Scope">The scope restriction.</param>
+            <param name="Descending">Newest first.</param>
+            <param name="After">The keyset position, or <see langword="null"/> for the first page.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryEventFilter.#ctor(System.DateTimeOffset,System.DateTimeOffset,System.Collections.Generic.IReadOnlyList{System.Int16},System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{System.String},System.Nullable{System.Int16},System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Nullable{System.Guid},System.String,Watchpoint.Storage.Contracts.HistoryScopeClause,System.Boolean,Watchpoint.Storage.Contracts.HistoryKeyset)">
+            <summary>Filters of an events query. Lists are alternatives (any of); <see langword="null"/> means no filter.</summary>
+            <param name="From">Inclusive start.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Categories">The categories.</param>
+            <param name="KindsExact">Exact kinds.</param>
+            <param name="KindPrefixes">Kind prefixes (<c>doorPosition.</c> for <c>doorPosition.*</c>).</param>
+            <param name="MinSeverity">The lowest severity.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Servers">The servers.</param>
+            <param name="Entities">The devices or servers.</param>
+            <param name="TagKeys">Tag keys; a row matches when it has any.</param>
+            <param name="PersonRef">A holder or credential reference.</param>
+            <param name="OperatorUser">The user who produced the event.</param>
+            <param name="Text">A text searched in payload and title arguments (case-insensitive).</param>
+            <param name="Scope">The scope restriction.</param>
+            <param name="Descending">Newest first.</param>
+            <param name="After">The keyset position, or <see langword="null"/> for the first page.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.From">
+            <summary>Inclusive start.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.To">
+            <summary>Exclusive end.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.Categories">
+            <summary>The categories.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.KindsExact">
+            <summary>Exact kinds.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.KindPrefixes">
+            <summary>Kind prefixes (<c>doorPosition.</c> for <c>doorPosition.*</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.MinSeverity">
+            <summary>The lowest severity.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.LocationsSubtree">
+            <summary>Locations, each standing for its subtree.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.Servers">
+            <summary>The servers.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.Entities">
+            <summary>The devices or servers.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.TagKeys">
+            <summary>Tag keys; a row matches when it has any.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.PersonRef">
+            <summary>A holder or credential reference.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.OperatorUser">
+            <summary>The user who produced the event.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.Text">
+            <summary>A text searched in payload and title arguments (case-insensitive).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.Scope">
+            <summary>The scope restriction.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.Descending">
+            <summary>Newest first.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventFilter.After">
+            <summary>The keyset position, or <see langword="null"/> for the first page.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryAlarmFilter">
+            <summary>Filters of an alarms query.</summary>
+            <param name="From">Inclusive start of the raised time.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="RuleIds">The rules.</param>
+            <param name="RuleKeys">The rule keys.</param>
+            <param name="Sources">The sources.</param>
+            <param name="States">The states.</param>
+            <param name="MinPriority">The lowest final priority.</param>
+            <param name="FalseAlarm">Only false (or only genuine) alarms.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Scope">The scope restriction.</param>
+            <param name="Descending">Newest first.</param>
+            <param name="After">The keyset position.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryAlarmFilter.#ctor(System.DateTimeOffset,System.DateTimeOffset,System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.Int16},System.Nullable{System.Int32},System.Nullable{System.Boolean},System.Collections.Generic.IReadOnlyList{System.Guid},Watchpoint.Storage.Contracts.HistoryScopeClause,System.Boolean,Watchpoint.Storage.Contracts.HistoryKeyset)">
+            <summary>Filters of an alarms query.</summary>
+            <param name="From">Inclusive start of the raised time.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="RuleIds">The rules.</param>
+            <param name="RuleKeys">The rule keys.</param>
+            <param name="Sources">The sources.</param>
+            <param name="States">The states.</param>
+            <param name="MinPriority">The lowest final priority.</param>
+            <param name="FalseAlarm">Only false (or only genuine) alarms.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Scope">The scope restriction.</param>
+            <param name="Descending">Newest first.</param>
+            <param name="After">The keyset position.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.From">
+            <summary>Inclusive start of the raised time.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.To">
+            <summary>Exclusive end.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.RuleIds">
+            <summary>The rules.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.RuleKeys">
+            <summary>The rule keys.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.Sources">
+            <summary>The sources.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.States">
+            <summary>The states.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.MinPriority">
+            <summary>The lowest final priority.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.FalseAlarm">
+            <summary>Only false (or only genuine) alarms.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.LocationsSubtree">
+            <summary>Locations, each standing for its subtree.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.Scope">
+            <summary>The scope restriction.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.Descending">
+            <summary>Newest first.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmFilter.After">
+            <summary>The keyset position.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryCommandFilter">
+            <summary>Filters of a commands query.</summary>
+            <param name="From">Inclusive start of the request time.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Devices">The devices.</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="States">The states.</param>
+            <param name="Path">The command path.</param>
+            <param name="MinRisk">The lowest risk.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Scope">The scope restriction.</param>
+            <param name="Descending">Newest first.</param>
+            <param name="After">The keyset position.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryCommandFilter.#ctor(System.DateTimeOffset,System.DateTimeOffset,System.Collections.Generic.IReadOnlyList{System.Guid},System.Nullable{System.Guid},System.Collections.Generic.IReadOnlyList{System.Int16},System.String,System.Nullable{System.Int16},System.Collections.Generic.IReadOnlyList{System.Guid},Watchpoint.Storage.Contracts.HistoryScopeClause,System.Boolean,Watchpoint.Storage.Contracts.HistoryKeyset)">
+            <summary>Filters of a commands query.</summary>
+            <param name="From">Inclusive start of the request time.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Devices">The devices.</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="States">The states.</param>
+            <param name="Path">The command path.</param>
+            <param name="MinRisk">The lowest risk.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Scope">The scope restriction.</param>
+            <param name="Descending">Newest first.</param>
+            <param name="After">The keyset position.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.From">
+            <summary>Inclusive start of the request time.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.To">
+            <summary>Exclusive end.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.Devices">
+            <summary>The devices.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.IssuerUser">
+            <summary>The issuing user.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.States">
+            <summary>The states.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.Path">
+            <summary>The command path.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.MinRisk">
+            <summary>The lowest risk.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.LocationsSubtree">
+            <summary>Locations, each standing for its subtree.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.Scope">
+            <summary>The scope restriction.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.Descending">
+            <summary>Newest first.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandFilter.After">
+            <summary>The keyset position.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistorySeriesRequest">
+            <summary>A property series request.</summary>
+            <param name="DeviceId">The device.</param>
+            <param name="Path">The property path.</param>
+            <param name="From">Inclusive start.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Bucket">The bucket width, or <see langword="null"/> for raw points.</param>
+            <param name="Limit">The most rows to return.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistorySeriesRequest.#ctor(System.Guid,System.String,System.DateTimeOffset,System.DateTimeOffset,System.Nullable{System.TimeSpan},System.Int32)">
+            <summary>A property series request.</summary>
+            <param name="DeviceId">The device.</param>
+            <param name="Path">The property path.</param>
+            <param name="From">Inclusive start.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Bucket">The bucket width, or <see langword="null"/> for raw points.</param>
+            <param name="Limit">The most rows to return.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRequest.DeviceId">
+            <summary>The device.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRequest.Path">
+            <summary>The property path.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRequest.From">
+            <summary>Inclusive start.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRequest.To">
+            <summary>Exclusive end.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRequest.Bucket">
+            <summary>The bucket width, or <see langword="null"/> for raw points.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRequest.Limit">
+            <summary>The most rows to return.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistorySeriesRow">
+            <summary>A point of a property series: a raw point, or the aggregate of a bucket.</summary>
+            <param name="Time">The time of the point, or the start of the bucket.</param>
+            <param name="VNum">Raw numeric value.</param>
+            <param name="VText">Raw text value.</param>
+            <param name="VBool">Raw boolean value.</param>
+            <param name="VJson">Raw JSON value.</param>
+            <param name="Min">Bucket minimum (numeric properties).</param>
+            <param name="Avg">Bucket average.</param>
+            <param name="Max">Bucket maximum.</param>
+            <param name="Count">Number of stored points (1 for raw points).</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistorySeriesRow.#ctor(System.DateTimeOffset,System.Nullable{System.Decimal},System.String,System.Nullable{System.Boolean},System.String,System.Nullable{System.Decimal},System.Nullable{System.Decimal},System.Nullable{System.Decimal},System.Int32)">
+            <summary>A point of a property series: a raw point, or the aggregate of a bucket.</summary>
+            <param name="Time">The time of the point, or the start of the bucket.</param>
+            <param name="VNum">Raw numeric value.</param>
+            <param name="VText">Raw text value.</param>
+            <param name="VBool">Raw boolean value.</param>
+            <param name="VJson">Raw JSON value.</param>
+            <param name="Min">Bucket minimum (numeric properties).</param>
+            <param name="Avg">Bucket average.</param>
+            <param name="Max">Bucket maximum.</param>
+            <param name="Count">Number of stored points (1 for raw points).</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRow.Time">
+            <summary>The time of the point, or the start of the bucket.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRow.VNum">
+            <summary>Raw numeric value.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRow.VText">
+            <summary>Raw text value.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRow.VBool">
+            <summary>Raw boolean value.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRow.VJson">
+            <summary>Raw JSON value.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRow.Min">
+            <summary>Bucket minimum (numeric properties).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRow.Avg">
+            <summary>Bucket average.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRow.Max">
+            <summary>Bucket maximum.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistorySeriesRow.Count">
+            <summary>Number of stored points (1 for raw points).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryCountFilter">
+            <summary>A filter of a count request: the column holds one of the values (as text).</summary>
+            <param name="Column">A whitelisted column (<see cref="T:Watchpoint.Storage.Contracts.HistoryCountColumns"/>).</param>
+            <param name="Values">The accepted values.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryCountFilter.#ctor(System.String,System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>A filter of a count request: the column holds one of the values (as text).</summary>
+            <param name="Column">A whitelisted column (<see cref="T:Watchpoint.Storage.Contracts.HistoryCountColumns"/>).</param>
+            <param name="Values">The accepted values.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountFilter.Column">
+            <summary>A whitelisted column (<see cref="T:Watchpoint.Storage.Contracts.HistoryCountColumns"/>).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountFilter.Values">
+            <summary>The accepted values.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryCountRequest">
+            <summary>A count request.</summary>
+            <param name="Table"><c>events</c>, <c>alarms</c> or <c>commands</c>.</param>
+            <param name="From">Inclusive start.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Bucket">The bucket width.</param>
+            <param name="GroupBy">Whitelisted columns.</param>
+            <param name="Filters">Whitelisted filters, all of which must match.</param>
+            <param name="Scope">The scope restriction.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryCountRequest.#ctor(System.String,System.DateTimeOffset,System.DateTimeOffset,System.TimeSpan,System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.HistoryCountFilter},Watchpoint.Storage.Contracts.HistoryScopeClause)">
+            <summary>A count request.</summary>
+            <param name="Table"><c>events</c>, <c>alarms</c> or <c>commands</c>.</param>
+            <param name="From">Inclusive start.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Bucket">The bucket width.</param>
+            <param name="GroupBy">Whitelisted columns.</param>
+            <param name="Filters">Whitelisted filters, all of which must match.</param>
+            <param name="Scope">The scope restriction.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountRequest.Table">
+            <summary><c>events</c>, <c>alarms</c> or <c>commands</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountRequest.From">
+            <summary>Inclusive start.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountRequest.To">
+            <summary>Exclusive end.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountRequest.Bucket">
+            <summary>The bucket width.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountRequest.GroupBy">
+            <summary>Whitelisted columns.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountRequest.Filters">
+            <summary>Whitelisted filters, all of which must match.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountRequest.Scope">
+            <summary>The scope restriction.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryBucketRow">
+            <summary>One count of a bucket and group.</summary>
+            <param name="Bucket">The start of the bucket.</param>
+            <param name="Group">The group-by values as text, by column.</param>
+            <param name="Count">The number of rows.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryBucketRow.#ctor(System.DateTimeOffset,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String},System.Int64)">
+            <summary>One count of a bucket and group.</summary>
+            <param name="Bucket">The start of the bucket.</param>
+            <param name="Group">The group-by values as text, by column.</param>
+            <param name="Count">The number of rows.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryBucketRow.Bucket">
+            <summary>The start of the bucket.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryBucketRow.Group">
+            <summary>The group-by values as text, by column.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryBucketRow.Count">
+            <summary>The number of rows.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryCountColumns">
+            <summary>The columns that count requests may group and filter by (spec HIS §7 whitelist), with their types.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryCountColumns.ColumnType">
+            <summary>The kind of a column.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.HistoryCountColumns.ColumnType.Text">
+            <summary>Text.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.HistoryCountColumns.ColumnType.ShortInteger">
+            <summary>A 16-bit integer.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.HistoryCountColumns.ColumnType.Number">
+            <summary>A 32-bit number.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.HistoryCountColumns.ColumnType.Uuid">
+            <summary>A UUID.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCountColumns.Tables">
+            <summary>Gets the table names.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryCountColumns.TryGetColumns(System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Storage.Contracts.HistoryCountColumns.ColumnType}@)">
+            <summary>Returns the whitelisted columns of a table.</summary>
+            <param name="table">The table.</param>
+            <param name="columns">The columns and their types.</param>
+            <returns><see langword="false"/> for an unknown table.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryEventRow">
+            <summary>A row of <c>wp_history.events</c> (spec HIS §4). JSON columns are carried as JSON text.</summary>
+            <param name="Time">The received time.</param>
+            <param name="Id">The record id.</param>
+            <param name="Seq">The <c>WP_LOG</c> sequence, or 0 for <c>WP_SYS</c>.</param>
+            <param name="Kind">The event kind.</param>
+            <param name="Category">The event category (<c>EventCategory</c> as a number).</param>
+            <param name="Severity">The severity (<c>Severity</c> as a number).</param>
+            <param name="SourceTime">The source time, if known.</param>
+            <param name="EntityId">The device or server the event is about.</param>
+            <param name="EntityKind">0 for a device, 1 for a server.</param>
+            <param name="ServerId">The server.</param>
+            <param name="LocationId">The location of the source.</param>
+            <param name="LocationIds">The location and its ancestors, root first.</param>
+            <param name="TypeId">The type of the source.</param>
+            <param name="TagKeys">The tag keys of the source.</param>
+            <param name="OriginType">The origin type (<c>RecordOriginType</c> as a number).</param>
+            <param name="OriginId">The origin id.</param>
+            <param name="PayloadJson">The payload without personal fields (JSON object).</param>
+            <param name="PersonalJson">The personal fields only (JSON object), or <see langword="null"/>.</param>
+            <param name="PersonRefs">The holder and credential references of the payload.</param>
+            <param name="TitleKey">The translation key of the title.</param>
+            <param name="TitleArgsJson">The title arguments (JSON object).</param>
+            <param name="SourceName">The display name of the source at the time.</param>
+            <param name="LocationNames">The names of the location and its ancestors.</param>
+            <param name="CorrelationJson">The correlation (JSON object), or <see langword="null"/>.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryEventRow.#ctor(System.DateTimeOffset,System.Guid,System.Int64,System.String,System.Int16,System.Int16,System.Nullable{System.DateTimeOffset},System.Nullable{System.Guid},System.Nullable{System.Int16},System.Nullable{System.Guid},System.Nullable{System.Guid},System.Collections.Generic.IReadOnlyList{System.Guid},System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Int16,System.Nullable{System.Guid},System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String,System.String,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String)">
+            <summary>A row of <c>wp_history.events</c> (spec HIS §4). JSON columns are carried as JSON text.</summary>
+            <param name="Time">The received time.</param>
+            <param name="Id">The record id.</param>
+            <param name="Seq">The <c>WP_LOG</c> sequence, or 0 for <c>WP_SYS</c>.</param>
+            <param name="Kind">The event kind.</param>
+            <param name="Category">The event category (<c>EventCategory</c> as a number).</param>
+            <param name="Severity">The severity (<c>Severity</c> as a number).</param>
+            <param name="SourceTime">The source time, if known.</param>
+            <param name="EntityId">The device or server the event is about.</param>
+            <param name="EntityKind">0 for a device, 1 for a server.</param>
+            <param name="ServerId">The server.</param>
+            <param name="LocationId">The location of the source.</param>
+            <param name="LocationIds">The location and its ancestors, root first.</param>
+            <param name="TypeId">The type of the source.</param>
+            <param name="TagKeys">The tag keys of the source.</param>
+            <param name="OriginType">The origin type (<c>RecordOriginType</c> as a number).</param>
+            <param name="OriginId">The origin id.</param>
+            <param name="PayloadJson">The payload without personal fields (JSON object).</param>
+            <param name="PersonalJson">The personal fields only (JSON object), or <see langword="null"/>.</param>
+            <param name="PersonRefs">The holder and credential references of the payload.</param>
+            <param name="TitleKey">The translation key of the title.</param>
+            <param name="TitleArgsJson">The title arguments (JSON object).</param>
+            <param name="SourceName">The display name of the source at the time.</param>
+            <param name="LocationNames">The names of the location and its ancestors.</param>
+            <param name="CorrelationJson">The correlation (JSON object), or <see langword="null"/>.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.Time">
+            <summary>The received time.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.Id">
+            <summary>The record id.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.Seq">
+            <summary>The <c>WP_LOG</c> sequence, or 0 for <c>WP_SYS</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.Kind">
+            <summary>The event kind.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.Category">
+            <summary>The event category (<c>EventCategory</c> as a number).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.Severity">
+            <summary>The severity (<c>Severity</c> as a number).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.SourceTime">
+            <summary>The source time, if known.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.EntityId">
+            <summary>The device or server the event is about.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.EntityKind">
+            <summary>0 for a device, 1 for a server.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.ServerId">
+            <summary>The server.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.LocationId">
+            <summary>The location of the source.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.LocationIds">
+            <summary>The location and its ancestors, root first.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.TypeId">
+            <summary>The type of the source.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.TagKeys">
+            <summary>The tag keys of the source.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.OriginType">
+            <summary>The origin type (<c>RecordOriginType</c> as a number).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.OriginId">
+            <summary>The origin id.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.PayloadJson">
+            <summary>The payload without personal fields (JSON object).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.PersonalJson">
+            <summary>The personal fields only (JSON object), or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.PersonRefs">
+            <summary>The holder and credential references of the payload.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.TitleKey">
+            <summary>The translation key of the title.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.TitleArgsJson">
+            <summary>The title arguments (JSON object).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.SourceName">
+            <summary>The display name of the source at the time.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.LocationNames">
+            <summary>The names of the location and its ancestors.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryEventRow.CorrelationJson">
+            <summary>The correlation (JSON object), or <see langword="null"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryAlarmRow">
+            <summary>A row of <c>wp_history.alarms</c> (spec HIS §4), plus <see cref="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.Seq"/>, the sequence of the newest record merged into it.</summary>
+            <param name="Time">The time the alarm was raised.</param>
+            <param name="Id">The alarm id.</param>
+            <param name="Seq">The log sequence of the newest record merged into the row (state and final priority follow it).</param>
+            <param name="RuleId">The rule.</param>
+            <param name="RuleKey">The rule key.</param>
+            <param name="RuleVersion">The rule version.</param>
+            <param name="SourceId">The source.</param>
+            <param name="SourceKind">The source kind.</param>
+            <param name="SourceName">The source name at the time.</param>
+            <param name="LocationId">The location.</param>
+            <param name="LocationIds">The location and its ancestors.</param>
+            <param name="TypeId">The type of the source.</param>
+            <param name="TagKeys">The tag keys of the source.</param>
+            <param name="State">The alarm state.</param>
+            <param name="PriorityInitial">The priority when raised.</param>
+            <param name="PriorityFinal">The latest priority.</param>
+            <param name="Count">The number of occurrences.</param>
+            <param name="LastOccurrenceAt">The latest occurrence.</param>
+            <param name="AcknowledgedAt">When acknowledged (set once).</param>
+            <param name="AcknowledgedBy">Who acknowledged.</param>
+            <param name="ResolvedAt">When resolved (set once).</param>
+            <param name="ClosedAt">When closed (set once).</param>
+            <param name="ClosedBy">Who closed.</param>
+            <param name="Report">The closing report.</param>
+            <param name="OwnerJson">The owner (JSON), or <see langword="null"/>.</param>
+            <param name="EscalationLevel">The escalation level.</param>
+            <param name="ProcedureId">The procedure.</param>
+            <param name="ProcedureVersion">The procedure version.</param>
+            <param name="FalseAlarm">Whether the operator called it a false alarm.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryAlarmRow.#ctor(System.DateTimeOffset,System.Guid,System.Int64,System.Guid,System.String,System.Int64,System.Nullable{System.Guid},System.Nullable{System.Int16},System.String,System.Nullable{System.Guid},System.Collections.Generic.IReadOnlyList{System.Guid},System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Int16,System.Int32,System.Int32,System.Int32,System.DateTimeOffset,System.Nullable{System.DateTimeOffset},System.Nullable{System.Guid},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.Guid},System.String,System.String,System.Int32,System.Nullable{System.Guid},System.Nullable{System.Int64},System.Nullable{System.Boolean})">
+            <summary>A row of <c>wp_history.alarms</c> (spec HIS §4), plus <see cref="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.Seq"/>, the sequence of the newest record merged into it.</summary>
+            <param name="Time">The time the alarm was raised.</param>
+            <param name="Id">The alarm id.</param>
+            <param name="Seq">The log sequence of the newest record merged into the row (state and final priority follow it).</param>
+            <param name="RuleId">The rule.</param>
+            <param name="RuleKey">The rule key.</param>
+            <param name="RuleVersion">The rule version.</param>
+            <param name="SourceId">The source.</param>
+            <param name="SourceKind">The source kind.</param>
+            <param name="SourceName">The source name at the time.</param>
+            <param name="LocationId">The location.</param>
+            <param name="LocationIds">The location and its ancestors.</param>
+            <param name="TypeId">The type of the source.</param>
+            <param name="TagKeys">The tag keys of the source.</param>
+            <param name="State">The alarm state.</param>
+            <param name="PriorityInitial">The priority when raised.</param>
+            <param name="PriorityFinal">The latest priority.</param>
+            <param name="Count">The number of occurrences.</param>
+            <param name="LastOccurrenceAt">The latest occurrence.</param>
+            <param name="AcknowledgedAt">When acknowledged (set once).</param>
+            <param name="AcknowledgedBy">Who acknowledged.</param>
+            <param name="ResolvedAt">When resolved (set once).</param>
+            <param name="ClosedAt">When closed (set once).</param>
+            <param name="ClosedBy">Who closed.</param>
+            <param name="Report">The closing report.</param>
+            <param name="OwnerJson">The owner (JSON), or <see langword="null"/>.</param>
+            <param name="EscalationLevel">The escalation level.</param>
+            <param name="ProcedureId">The procedure.</param>
+            <param name="ProcedureVersion">The procedure version.</param>
+            <param name="FalseAlarm">Whether the operator called it a false alarm.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.Time">
+            <summary>The time the alarm was raised.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.Id">
+            <summary>The alarm id.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.Seq">
+            <summary>The log sequence of the newest record merged into the row (state and final priority follow it).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.RuleId">
+            <summary>The rule.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.RuleKey">
+            <summary>The rule key.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.RuleVersion">
+            <summary>The rule version.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.SourceId">
+            <summary>The source.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.SourceKind">
+            <summary>The source kind.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.SourceName">
+            <summary>The source name at the time.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.LocationId">
+            <summary>The location.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.LocationIds">
+            <summary>The location and its ancestors.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.TypeId">
+            <summary>The type of the source.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.TagKeys">
+            <summary>The tag keys of the source.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.State">
+            <summary>The alarm state.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.PriorityInitial">
+            <summary>The priority when raised.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.PriorityFinal">
+            <summary>The latest priority.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.Count">
+            <summary>The number of occurrences.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.LastOccurrenceAt">
+            <summary>The latest occurrence.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.AcknowledgedAt">
+            <summary>When acknowledged (set once).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.AcknowledgedBy">
+            <summary>Who acknowledged.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.ResolvedAt">
+            <summary>When resolved (set once).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.ClosedAt">
+            <summary>When closed (set once).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.ClosedBy">
+            <summary>Who closed.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.Report">
+            <summary>The closing report.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.OwnerJson">
+            <summary>The owner (JSON), or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.EscalationLevel">
+            <summary>The escalation level.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.ProcedureId">
+            <summary>The procedure.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.ProcedureVersion">
+            <summary>The procedure version.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.FalseAlarm">
+            <summary>Whether the operator called it a false alarm.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow">
+            <summary>A row of <c>wp_history.alarm_timeline</c> (spec HIS §4).</summary>
+            <param name="Time">The record time.</param>
+            <param name="AlarmId">The alarm.</param>
+            <param name="RecordId">The record id (idempotency key).</param>
+            <param name="Kind">The record kind.</param>
+            <param name="ActorUser">The acting user.</param>
+            <param name="ActorSession">The acting session.</param>
+            <param name="ClientKind">The client kind.</param>
+            <param name="BodyJson">The record detail (JSON object).</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow.#ctor(System.DateTimeOffset,System.Guid,System.Guid,System.String,System.Nullable{System.Guid},System.Nullable{System.Guid},System.Nullable{System.Int16},System.String)">
+            <summary>A row of <c>wp_history.alarm_timeline</c> (spec HIS §4).</summary>
+            <param name="Time">The record time.</param>
+            <param name="AlarmId">The alarm.</param>
+            <param name="RecordId">The record id (idempotency key).</param>
+            <param name="Kind">The record kind.</param>
+            <param name="ActorUser">The acting user.</param>
+            <param name="ActorSession">The acting session.</param>
+            <param name="ClientKind">The client kind.</param>
+            <param name="BodyJson">The record detail (JSON object).</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow.Time">
+            <summary>The record time.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow.AlarmId">
+            <summary>The alarm.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow.RecordId">
+            <summary>The record id (idempotency key).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow.Kind">
+            <summary>The record kind.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow.ActorUser">
+            <summary>The acting user.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow.ActorSession">
+            <summary>The acting session.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow.ClientKind">
+            <summary>The client kind.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow.BodyJson">
+            <summary>The record detail (JSON object).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryCommandRow">
+            <summary>A row of <c>wp_history.commands</c> (spec HIS §4), plus <see cref="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Seq"/>. A row built from a record that is not the request has an empty <see cref="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Path"/>.</summary>
+            <param name="Time">The time the command was requested.</param>
+            <param name="Id">The command id.</param>
+            <param name="Seq">The log sequence of the newest record merged into the row.</param>
+            <param name="GroupId">The command group.</param>
+            <param name="DeviceId">The device.</param>
+            <param name="DeviceName">The device name at the time.</param>
+            <param name="LocationIds">The location and its ancestors.</param>
+            <param name="Path">The command path; empty when the request record is not merged yet.</param>
+            <param name="ArgumentsJson">The arguments (JSON object).</param>
+            <param name="IssuerJson">The issuer (JSON object).</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="Reason">The reason.</param>
+            <param name="Risk">The risk.</param>
+            <param name="Priority">The priority.</param>
+            <param name="State">The state.</param>
+            <param name="FailureJson">The failure (JSON), or <see langword="null"/>.</param>
+            <param name="QueuedAt">When queued (set once).</param>
+            <param name="DispatchedAt">When first dispatched (set once).</param>
+            <param name="CompletedAt">When finished (set once).</param>
+            <param name="VerifiedAt">When verified (set once).</param>
+            <param name="Attempt">The attempt number.</param>
+            <param name="ApprovalJson">The approval (JSON), or <see langword="null"/>.</param>
+            <param name="CorrelationJson">The correlation (JSON), or <see langword="null"/>.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryCommandRow.#ctor(System.DateTimeOffset,System.Guid,System.Int64,System.Nullable{System.Guid},System.Guid,System.String,System.Collections.Generic.IReadOnlyList{System.Guid},System.String,System.String,System.String,System.Nullable{System.Guid},System.String,System.Int16,System.Int16,System.Int16,System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Int32,System.String,System.String)">
+            <summary>A row of <c>wp_history.commands</c> (spec HIS §4), plus <see cref="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Seq"/>. A row built from a record that is not the request has an empty <see cref="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Path"/>.</summary>
+            <param name="Time">The time the command was requested.</param>
+            <param name="Id">The command id.</param>
+            <param name="Seq">The log sequence of the newest record merged into the row.</param>
+            <param name="GroupId">The command group.</param>
+            <param name="DeviceId">The device.</param>
+            <param name="DeviceName">The device name at the time.</param>
+            <param name="LocationIds">The location and its ancestors.</param>
+            <param name="Path">The command path; empty when the request record is not merged yet.</param>
+            <param name="ArgumentsJson">The arguments (JSON object).</param>
+            <param name="IssuerJson">The issuer (JSON object).</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="Reason">The reason.</param>
+            <param name="Risk">The risk.</param>
+            <param name="Priority">The priority.</param>
+            <param name="State">The state.</param>
+            <param name="FailureJson">The failure (JSON), or <see langword="null"/>.</param>
+            <param name="QueuedAt">When queued (set once).</param>
+            <param name="DispatchedAt">When first dispatched (set once).</param>
+            <param name="CompletedAt">When finished (set once).</param>
+            <param name="VerifiedAt">When verified (set once).</param>
+            <param name="Attempt">The attempt number.</param>
+            <param name="ApprovalJson">The approval (JSON), or <see langword="null"/>.</param>
+            <param name="CorrelationJson">The correlation (JSON), or <see langword="null"/>.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Time">
+            <summary>The time the command was requested.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Seq">
+            <summary>The log sequence of the newest record merged into the row.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.GroupId">
+            <summary>The command group.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.DeviceId">
+            <summary>The device.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.DeviceName">
+            <summary>The device name at the time.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.LocationIds">
+            <summary>The location and its ancestors.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Path">
+            <summary>The command path; empty when the request record is not merged yet.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.ArgumentsJson">
+            <summary>The arguments (JSON object).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.IssuerJson">
+            <summary>The issuer (JSON object).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.IssuerUser">
+            <summary>The issuing user.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Reason">
+            <summary>The reason.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Risk">
+            <summary>The risk.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Priority">
+            <summary>The priority.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.State">
+            <summary>The state.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.FailureJson">
+            <summary>The failure (JSON), or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.QueuedAt">
+            <summary>When queued (set once).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.DispatchedAt">
+            <summary>When first dispatched (set once).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.CompletedAt">
+            <summary>When finished (set once).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.VerifiedAt">
+            <summary>When verified (set once).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.Attempt">
+            <summary>The attempt number.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.ApprovalJson">
+            <summary>The approval (JSON), or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryCommandRow.CorrelationJson">
+            <summary>The correlation (JSON), or <see langword="null"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryPropertyRow">
+            <summary>
+            A row of <c>wp_history.property_changes</c> (spec HIS §4). Exactly one of the value columns is set, none for a null value.
+            </summary>
+            <param name="Time">The time of the change.</param>
+            <param name="DeviceId">The device.</param>
+            <param name="Path">The property path.</param>
+            <param name="VNum">Numeric value (integers, decimals, durations in seconds).</param>
+            <param name="VText">Text value (enums, strings, ISO timestamps).</param>
+            <param name="VBool">Boolean value.</param>
+            <param name="VJson">JSON value (geo points, lists, objects).</param>
+            <param name="Quality">The quality as a number.</param>
+            <param name="SourceTime">The source time.</param>
+            <param name="RecordId">The record id (idempotency key).</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryPropertyRow.#ctor(System.DateTimeOffset,System.Guid,System.String,System.Nullable{System.Decimal},System.String,System.Nullable{System.Boolean},System.String,System.Int16,System.Nullable{System.DateTimeOffset},System.Guid)">
+            <summary>
+            A row of <c>wp_history.property_changes</c> (spec HIS §4). Exactly one of the value columns is set, none for a null value.
+            </summary>
+            <param name="Time">The time of the change.</param>
+            <param name="DeviceId">The device.</param>
+            <param name="Path">The property path.</param>
+            <param name="VNum">Numeric value (integers, decimals, durations in seconds).</param>
+            <param name="VText">Text value (enums, strings, ISO timestamps).</param>
+            <param name="VBool">Boolean value.</param>
+            <param name="VJson">JSON value (geo points, lists, objects).</param>
+            <param name="Quality">The quality as a number.</param>
+            <param name="SourceTime">The source time.</param>
+            <param name="RecordId">The record id (idempotency key).</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.Time">
+            <summary>The time of the change.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.DeviceId">
+            <summary>The device.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.Path">
+            <summary>The property path.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.VNum">
+            <summary>Numeric value (integers, decimals, durations in seconds).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.VText">
+            <summary>Text value (enums, strings, ISO timestamps).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.VBool">
+            <summary>Boolean value.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.VJson">
+            <summary>JSON value (geo points, lists, objects).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.Quality">
+            <summary>The quality as a number.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.SourceTime">
+            <summary>The source time.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPropertyRow.RecordId">
+            <summary>The record id (idempotency key).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryPolicyOverrideRow">
+            <summary>A property history policy override stored in <c>wp_history.policy_overrides</c> (spec HIS §6).</summary>
+            <param name="Scope"><c>device</c> or <c>type</c>.</param>
+            <param name="Key">The device id, or the type id.</param>
+            <param name="Path">The property path.</param>
+            <param name="PolicyJson">The policy document (<c>mode</c>, <c>type</c>, <c>threshold</c>, <c>interval</c>).</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryPolicyOverrideRow.#ctor(System.String,System.String,System.String,System.String)">
+            <summary>A property history policy override stored in <c>wp_history.policy_overrides</c> (spec HIS §6).</summary>
+            <param name="Scope"><c>device</c> or <c>type</c>.</param>
+            <param name="Key">The device id, or the type id.</param>
+            <param name="Path">The property path.</param>
+            <param name="PolicyJson">The policy document (<c>mode</c>, <c>type</c>, <c>threshold</c>, <c>interval</c>).</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPolicyOverrideRow.Scope">
+            <summary><c>device</c> or <c>type</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPolicyOverrideRow.Key">
+            <summary>The device id, or the type id.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPolicyOverrideRow.Path">
+            <summary>The property path.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.HistoryPolicyOverrideRow.PolicyJson">
+            <summary>The policy document (<c>mode</c>, <c>type</c>, <c>threshold</c>, <c>interval</c>).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.AuditRow">
+            <summary>A stored audit record (spec AUD §8, <c>wp_audit.records</c>); the JSON columns are opaque to the store.</summary>
+            <param name="Id">Store-assigned id (0 before the row is inserted).</param>
+            <param name="ChainId">The chain (node id).</param>
+            <param name="Sequence">Monotonic position in the chain, starting at 1.</param>
+            <param name="OccurredAt">When the action happened.</param>
+            <param name="RecordedAt">When the writer stored it.</param>
+            <param name="Action">The action, <c>&lt;module&gt;.&lt;verb&gt;</c>.</param>
+            <param name="Outcome">The outcome as a number (0 success, 1 failure, 2 denied).</param>
+            <param name="Severity">The severity as a number (0 normal, 1 sensitive, 2 critical).</param>
+            <param name="ActorJson">The actor as JSON.</param>
+            <param name="ActorId">The actor id, for the actor index.</param>
+            <param name="ObjectsJson">The affected objects as a JSON array.</param>
+            <param name="ObjectIds">The ids of the affected objects, for the object index.</param>
+            <param name="Reason">The reason.</param>
+            <param name="DetailsJson">The details as canonical JSON.</param>
+            <param name="CorrelationId">The correlation id.</param>
+            <param name="PrevHash">The hash of the previous record (32 bytes).</param>
+            <param name="Hash">The hash of this record (32 bytes).</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.AuditRow.#ctor(System.Int64,System.String,System.Int64,System.DateTimeOffset,System.DateTimeOffset,System.String,System.Int16,System.Int16,System.String,System.Nullable{System.Guid},System.String,System.Collections.Generic.IReadOnlyList{System.Guid},System.String,System.String,System.Nullable{System.Guid},System.Byte[],System.Byte[])">
+            <summary>A stored audit record (spec AUD §8, <c>wp_audit.records</c>); the JSON columns are opaque to the store.</summary>
+            <param name="Id">Store-assigned id (0 before the row is inserted).</param>
+            <param name="ChainId">The chain (node id).</param>
+            <param name="Sequence">Monotonic position in the chain, starting at 1.</param>
+            <param name="OccurredAt">When the action happened.</param>
+            <param name="RecordedAt">When the writer stored it.</param>
+            <param name="Action">The action, <c>&lt;module&gt;.&lt;verb&gt;</c>.</param>
+            <param name="Outcome">The outcome as a number (0 success, 1 failure, 2 denied).</param>
+            <param name="Severity">The severity as a number (0 normal, 1 sensitive, 2 critical).</param>
+            <param name="ActorJson">The actor as JSON.</param>
+            <param name="ActorId">The actor id, for the actor index.</param>
+            <param name="ObjectsJson">The affected objects as a JSON array.</param>
+            <param name="ObjectIds">The ids of the affected objects, for the object index.</param>
+            <param name="Reason">The reason.</param>
+            <param name="DetailsJson">The details as canonical JSON.</param>
+            <param name="CorrelationId">The correlation id.</param>
+            <param name="PrevHash">The hash of the previous record (32 bytes).</param>
+            <param name="Hash">The hash of this record (32 bytes).</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.Id">
+            <summary>Store-assigned id (0 before the row is inserted).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.ChainId">
+            <summary>The chain (node id).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.Sequence">
+            <summary>Monotonic position in the chain, starting at 1.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.OccurredAt">
+            <summary>When the action happened.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.RecordedAt">
+            <summary>When the writer stored it.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.Action">
+            <summary>The action, <c>&lt;module&gt;.&lt;verb&gt;</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.Outcome">
+            <summary>The outcome as a number (0 success, 1 failure, 2 denied).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.Severity">
+            <summary>The severity as a number (0 normal, 1 sensitive, 2 critical).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.ActorJson">
+            <summary>The actor as JSON.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.ActorId">
+            <summary>The actor id, for the actor index.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.ObjectsJson">
+            <summary>The affected objects as a JSON array.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.ObjectIds">
+            <summary>The ids of the affected objects, for the object index.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.Reason">
+            <summary>The reason.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.DetailsJson">
+            <summary>The details as canonical JSON.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.CorrelationId">
+            <summary>The correlation id.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.PrevHash">
+            <summary>The hash of the previous record (32 bytes).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRow.Hash">
+            <summary>The hash of this record (32 bytes).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.AuditCheckpointRow">
+            <summary>A signed checkpoint of a chain (spec AUD §6).</summary>
+            <param name="ChainId">The chain.</param>
+            <param name="Sequence">The checkpointed sequence.</param>
+            <param name="Hash">The hash of the record at <paramref name="Sequence"/>.</param>
+            <param name="At">When the checkpoint was taken.</param>
+            <param name="Signature">Ed25519 signature over <c>chainId|sequence|hash|at</c>.</param>
+            <param name="KeyId">Id of the signing key.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.AuditCheckpointRow.#ctor(System.String,System.Int64,System.Byte[],System.DateTimeOffset,System.Byte[],System.String)">
+            <summary>A signed checkpoint of a chain (spec AUD §6).</summary>
+            <param name="ChainId">The chain.</param>
+            <param name="Sequence">The checkpointed sequence.</param>
+            <param name="Hash">The hash of the record at <paramref name="Sequence"/>.</param>
+            <param name="At">When the checkpoint was taken.</param>
+            <param name="Signature">Ed25519 signature over <c>chainId|sequence|hash|at</c>.</param>
+            <param name="KeyId">Id of the signing key.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditCheckpointRow.ChainId">
+            <summary>The chain.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditCheckpointRow.Sequence">
+            <summary>The checkpointed sequence.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditCheckpointRow.Hash">
+            <summary>The hash of the record at <paramref name="Sequence"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditCheckpointRow.At">
+            <summary>When the checkpoint was taken.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditCheckpointRow.Signature">
+            <summary>Ed25519 signature over <c>chainId|sequence|hash|at</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditCheckpointRow.KeyId">
+            <summary>Id of the signing key.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.AuditChainHead">
+            <summary>The newest record of a chain.</summary>
+            <param name="Sequence">Its sequence.</param>
+            <param name="Hash">Its hash.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.AuditChainHead.#ctor(System.Int64,System.Byte[])">
+            <summary>The newest record of a chain.</summary>
+            <param name="Sequence">Its sequence.</param>
+            <param name="Hash">Its hash.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditChainHead.Sequence">
+            <summary>Its sequence.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditChainHead.Hash">
+            <summary>Its hash.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.AuditVerificationState">
+            <summary>Verification progress of a chain (<c>wp_audit.verification_state</c>).</summary>
+            <param name="ChainId">The chain.</param>
+            <param name="LastVerifiedSequence">Highest sequence verified without issue.</param>
+            <param name="LastFullVerificationAt">When the whole chain was last verified.</param>
+            <param name="LastResultJson">The last verification report as JSON.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.AuditVerificationState.#ctor(System.String,System.Int64,System.Nullable{System.DateTimeOffset},System.String)">
+            <summary>Verification progress of a chain (<c>wp_audit.verification_state</c>).</summary>
+            <param name="ChainId">The chain.</param>
+            <param name="LastVerifiedSequence">Highest sequence verified without issue.</param>
+            <param name="LastFullVerificationAt">When the whole chain was last verified.</param>
+            <param name="LastResultJson">The last verification report as JSON.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditVerificationState.ChainId">
+            <summary>The chain.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditVerificationState.LastVerifiedSequence">
+            <summary>Highest sequence verified without issue.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditVerificationState.LastFullVerificationAt">
+            <summary>When the whole chain was last verified.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditVerificationState.LastResultJson">
+            <summary>The last verification report as JSON.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.AuditRowFilter">
+            <summary>Filter of an audit query at store level.</summary>
+            <param name="From">Inclusive lower bound of <c>occurred_at</c>.</param>
+            <param name="To">Exclusive upper bound of <c>occurred_at</c>.</param>
+            <param name="Actors">Actor ids, or <see langword="null"/> for any.</param>
+            <param name="ActionPrefixes">Action prefixes, or <see langword="null"/> for any.</param>
+            <param name="ObjectType">Object type among the objects, or <see langword="null"/>.</param>
+            <param name="ObjectId">Object id among the objects, or <see langword="null"/>.</param>
+            <param name="Outcome">Outcome number, or <see langword="null"/>.</param>
+            <param name="MinSeverity">Minimum severity number, or <see langword="null"/>.</param>
+            <param name="CorrelationId">Correlation id, or <see langword="null"/>.</param>
+            <param name="Text">Case-insensitive text in the reason or the object labels, or <see langword="null"/>.</param>
+            <param name="Descending">Newest first when <see langword="true"/>.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.AuditRowFilter.#ctor(System.DateTimeOffset,System.DateTimeOffset,System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Nullable{System.Guid},System.Nullable{System.Int16},System.Nullable{System.Int16},System.Nullable{System.Guid},System.String,System.Boolean)">
+            <summary>Filter of an audit query at store level.</summary>
+            <param name="From">Inclusive lower bound of <c>occurred_at</c>.</param>
+            <param name="To">Exclusive upper bound of <c>occurred_at</c>.</param>
+            <param name="Actors">Actor ids, or <see langword="null"/> for any.</param>
+            <param name="ActionPrefixes">Action prefixes, or <see langword="null"/> for any.</param>
+            <param name="ObjectType">Object type among the objects, or <see langword="null"/>.</param>
+            <param name="ObjectId">Object id among the objects, or <see langword="null"/>.</param>
+            <param name="Outcome">Outcome number, or <see langword="null"/>.</param>
+            <param name="MinSeverity">Minimum severity number, or <see langword="null"/>.</param>
+            <param name="CorrelationId">Correlation id, or <see langword="null"/>.</param>
+            <param name="Text">Case-insensitive text in the reason or the object labels, or <see langword="null"/>.</param>
+            <param name="Descending">Newest first when <see langword="true"/>.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.From">
+            <summary>Inclusive lower bound of <c>occurred_at</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.To">
+            <summary>Exclusive upper bound of <c>occurred_at</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.Actors">
+            <summary>Actor ids, or <see langword="null"/> for any.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.ActionPrefixes">
+            <summary>Action prefixes, or <see langword="null"/> for any.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.ObjectType">
+            <summary>Object type among the objects, or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.ObjectId">
+            <summary>Object id among the objects, or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.Outcome">
+            <summary>Outcome number, or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.MinSeverity">
+            <summary>Minimum severity number, or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.CorrelationId">
+            <summary>Correlation id, or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.Text">
+            <summary>Case-insensitive text in the reason or the object labels, or <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditRowFilter.Descending">
+            <summary>Newest first when <see langword="true"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.AuditCursorPosition">
+            <summary>Keyset position of a query page: the last row returned.</summary>
+            <param name="OccurredAt">Its <c>occurred_at</c>.</param>
+            <param name="Id">Its id.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.AuditCursorPosition.#ctor(System.DateTimeOffset,System.Int64)">
+            <summary>Keyset position of a query page: the last row returned.</summary>
+            <param name="OccurredAt">Its <c>occurred_at</c>.</param>
+            <param name="Id">Its id.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditCursorPosition.OccurredAt">
+            <summary>Its <c>occurred_at</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.AuditCursorPosition.Id">
+            <summary>Its id.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IAuditStore">
+            <summary>
+            The audit store (spec STO §3, AUD §8): append-only records, checkpoints and verification state. Records are never updated;
+            only <see cref="M:Watchpoint.Storage.Contracts.IAuditStore.PurgeUpToAsync(System.String,System.Int64,System.Threading.CancellationToken)"/> deletes, and only whole chain segments up to a checkpoint.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.EnsureSchemaAsync(System.Threading.CancellationToken)">
+            <summary>Creates the tables, indexes, roles and the update/delete guards if missing; safe to call repeatedly.</summary>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.GetHeadAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Gets the newest record of a chain.</summary>
+            <param name="chainId">The chain.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The head, or <see langword="null"/> when the chain has no record.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.AppendAsync(System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.AuditRow},System.Threading.CancellationToken)">
+            <summary>Inserts rows in one transaction; a duplicate <c>(chain, sequence)</c> fails the whole batch.</summary>
+            <param name="rows">The rows, in sequence order.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.ReadChainAsync(System.String,System.Int64,System.Nullable{System.Int64},System.Int32,System.Threading.CancellationToken)">
+            <summary>Reads chain rows in sequence order.</summary>
+            <param name="chainId">The chain.</param>
+            <param name="fromSequence">First sequence (inclusive).</param>
+            <param name="toSequence">Last sequence (inclusive), or <see langword="null"/> for the end of the chain.</param>
+            <param name="limit">Maximum number of rows.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The rows.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.ListChainsAsync(System.Threading.CancellationToken)">
+            <summary>Lists the chain ids that have records or checkpoints.</summary>
+            <param name="ct">Cancellation.</param>
+            <returns>The chain ids.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.QueryAsync(Watchpoint.Storage.Contracts.AuditRowFilter,Watchpoint.Storage.Contracts.AuditCursorPosition,System.Int32,System.Threading.CancellationToken)">
+            <summary>Queries records by time with keyset paging on <c>(occurred_at, id)</c>.</summary>
+            <param name="filter">The filter.</param>
+            <param name="after">The last row of the previous page, or <see langword="null"/>.</param>
+            <param name="limit">Maximum number of rows.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The rows.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.GetAsync(System.Int64,System.Threading.CancellationToken)">
+            <summary>Gets one record by id.</summary>
+            <param name="id">The id.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The row, or <see langword="null"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.AddCheckpointAsync(Watchpoint.Storage.Contracts.AuditCheckpointRow,System.Threading.CancellationToken)">
+            <summary>Stores a checkpoint (idempotent on <c>(chain, sequence)</c>).</summary>
+            <param name="checkpoint">The checkpoint.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.GetCheckpointsAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Gets the checkpoints of a chain in sequence order.</summary>
+            <param name="chainId">The chain.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The checkpoints.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.GetVerificationStateAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Gets the verification state of a chain.</summary>
+            <param name="chainId">The chain.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The state, or <see langword="null"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.SaveVerificationStateAsync(Watchpoint.Storage.Contracts.AuditVerificationState,System.Threading.CancellationToken)">
+            <summary>Stores the verification state of a chain.</summary>
+            <param name="state">The state.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IAuditStore.PurgeUpToAsync(System.String,System.Int64,System.Threading.CancellationToken)">
+            <summary>Deletes the records of a chain up to and including <paramref name="sequence"/> (retention, maintenance role).</summary>
+            <param name="chainId">The chain.</param>
+            <param name="sequence">The last sequence to delete; it must be covered by a checkpoint.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The number of records deleted.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IHistoryStore">
+            <summary>
+            The history store (spec STO §3, HIS §4): provider-specific bulk writes and queries on the history tables. Writes are
+            idempotent: a row written twice is stored once, and alarm and command rows merge monotonically.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.EnsureSchemaAsync(System.DateTimeOffset,System.Threading.CancellationToken)">
+            <summary>Creates the history tables, indexes and (hyper)tables or partitions if they are missing; safe to call repeatedly and from several nodes.</summary>
+            <param name="now">The current time: partitions are created from the month before it, up to three months ahead.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.WriteEventsAsync(System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.HistoryEventRow},System.Threading.CancellationToken)">
+            <summary>Stores event rows; rows whose <c>(id, time)</c> exist are ignored.</summary>
+            <param name="rows">The rows.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The number of rows inserted.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.WriteAlarmsAsync(System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.HistoryAlarmRow},System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.HistoryAlarmTimelineRow},System.Threading.CancellationToken)">
+            <summary>
+            Stores alarm rows (one per alarm) and timeline rows in one transaction. An existing alarm row is merged: state, final
+            priority and escalation follow the newest <see cref="P:Watchpoint.Storage.Contracts.HistoryAlarmRow.Seq"/>, timestamps are set once, the count only grows.
+            </summary>
+            <param name="alarms">The folded rows, at most one per alarm id.</param>
+            <param name="timeline">The timeline rows; rows whose <c>(record_id, time)</c> exist are ignored.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The number of alarm and timeline rows written.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.WriteCommandsAsync(System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.HistoryCommandRow},System.Threading.CancellationToken)">
+            <summary>Stores command rows (one per command), merged like alarm rows.</summary>
+            <param name="rows">The folded rows, at most one per command id.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The number of rows written.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.WritePropertyChangesAsync(System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.HistoryPropertyRow},System.Threading.CancellationToken)">
+            <summary>Stores property changes; rows whose <c>(record_id, time)</c> exist are ignored.</summary>
+            <param name="rows">The rows.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The number of rows inserted.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.GetCommandTimesAsync(System.Collections.Generic.IReadOnlyList{System.Guid},System.Threading.CancellationToken)">
+            <summary>Returns the request time (the row key) of the stored commands among <paramref name="ids"/>.</summary>
+            <param name="ids">The command ids.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The request time by command id; commands that are not stored are missing.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.GetLastPropertyRowsAsync(System.Collections.Generic.IReadOnlyList{System.ValueTuple{System.Guid,System.String}},System.Threading.CancellationToken)">
+            <summary>Returns the latest stored row of each (device, path) that has one.</summary>
+            <param name="keys">The keys.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The rows.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.GetPolicyOverridesAsync(System.Threading.CancellationToken)">
+            <summary>Returns all policy overrides.</summary>
+            <param name="ct">Cancellation.</param>
+            <returns>The overrides.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.QueryEventsAsync(Watchpoint.Storage.Contracts.HistoryEventFilter,System.Int32,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Queries events in keyset order (time, then id; direction per filter).</summary>
+            <param name="filter">The filter.</param>
+            <param name="limit">The most rows to return.</param>
+            <param name="timeout">The statement timeout.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The rows.</returns>
+            <exception cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.QueryAlarmsAsync(Watchpoint.Storage.Contracts.HistoryAlarmFilter,System.Int32,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Queries alarms in keyset order.</summary>
+            <param name="filter">The filter.</param>
+            <param name="limit">The most rows to return.</param>
+            <param name="timeout">The statement timeout.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The rows.</returns>
+            <exception cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.GetAlarmTimelineAsync(System.Guid,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Returns the timeline of an alarm, oldest first.</summary>
+            <param name="alarmId">The alarm.</param>
+            <param name="timeout">The statement timeout.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The rows.</returns>
+            <exception cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.QueryCommandsAsync(Watchpoint.Storage.Contracts.HistoryCommandFilter,System.Int32,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Queries commands in keyset order.</summary>
+            <param name="filter">The filter.</param>
+            <param name="limit">The most rows to return.</param>
+            <param name="timeout">The statement timeout.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The rows.</returns>
+            <exception cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.QuerySeriesAsync(Watchpoint.Storage.Contracts.HistorySeriesRequest,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Queries a property series, oldest first.</summary>
+            <param name="request">The request.</param>
+            <param name="timeout">The statement timeout.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>At most <see cref="P:Watchpoint.Storage.Contracts.HistorySeriesRequest.Limit"/> rows.</returns>
+            <exception cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IHistoryStore.CountAsync(Watchpoint.Storage.Contracts.HistoryCountRequest,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Counts rows per bucket and group.</summary>
+            <param name="request">The request; columns must be whitelisted (<see cref="T:Watchpoint.Storage.Contracts.HistoryCountColumns"/>).</param>
+            <param name="timeout">The statement timeout.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The counts, ordered by bucket.</returns>
+            <exception cref="T:System.ArgumentException">A column is not whitelisted.</exception>
+            <exception cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException">
+            <summary>A history query ran into its statement timeout.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException.#ctor">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException"/> class.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException.#ctor(System.Exception)">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException"/> class.</summary>
+            <param name="inner">The database exception.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException.#ctor(System.String)">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException"/> class.</summary>
+            <param name="message">The message.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException.#ctor(System.String,System.Exception)">
+            <summary>Initializes a new instance of the <see cref="T:Watchpoint.Storage.Contracts.HistoryQueryTimeoutException"/> class.</summary>
+            <param name="message">The message.</param>
+            <param name="inner">The database exception.</param>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IMigrationLock">
+            <summary>Serialises migrations of all nodes on one database (PostgreSQL: advisory lock).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IMigrationLock.AcquireAsync(System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Waits for the lock.</summary>
+            <param name="timeout">How long to wait.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The held lock (dispose to release), or <see langword="null"/> when <paramref name="timeout"/> elapsed.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IModuleStorageRegistration">
+            <summary>A module's configuration-store context (spec STO §6.2); created by <c>AddModuleStorage</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.IModuleStorageRegistration.Module">
+            <summary>Gets the module name, e.g. <c>Registry</c> (schema <c>wp_registry</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.IModuleStorageRegistration.DbContextType">
+            <summary>Gets the provider-neutral context type.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.IModuleStorageRegistration.ProviderContexts">
+            <summary>Gets the provider-specific context type per provider id (each has its own migrations).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.IModuleStorageRegistration.Order">
+            <summary>Gets the migration order (ascending).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IStateStore">
+            <summary>Snapshots of in-memory state (spec STO §7.2): items per kind and partition, with the consumer's checkpoints.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.IStateStore.MaxBatchItems">
+            <summary>Maximum items (upserts + deletes) of one batch.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStateStore.WriteSnapshotAsync(Watchpoint.Storage.Contracts.StateSnapshotBatch,System.Threading.CancellationToken)">
+            <summary>Writes a batch of item upserts/deletes and the consumer checkpoint for one partition, atomically.</summary>
+            <param name="batch">The batch (≤ <see cref="F:Watchpoint.Storage.Contracts.IStateStore.MaxBatchItems"/> items).</param>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+            <exception cref="T:Watchpoint.Storage.Contracts.StorageException"><c>storage.state.batch_too_large</c>.</exception>
+            <exception cref="T:System.ArgumentException">A kind is invalid (lowercase, ≤ 32 characters).</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStateStore.ReadItemsAsync(System.String,System.Collections.Generic.IReadOnlyCollection{System.Int32},System.Threading.CancellationToken)">
+            <summary>Reads all items of a kind for the given partitions (recovery), streamed.</summary>
+            <param name="kind">The kind.</param>
+            <param name="partitions">The partitions.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The items, in no particular order.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStateStore.ReadCheckpointsAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Reads the checkpoints of a consumer: partition → event-log sequence.</summary>
+            <param name="consumer">The consumer, e.g. <c>state</c>.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The checkpoints.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StateSnapshotBatch">
+            <summary>A snapshot batch: item changes of one partition and the consumer's checkpoint after them.</summary>
+            <param name="Consumer">Owner of the checkpoint, e.g. <c>state</c>, <c>alarms</c>.</param>
+            <param name="Partition">The partition.</param>
+            <param name="Sequence">The checkpoint: event-log sequence reflected by the batch.</param>
+            <param name="Upserts">Items to insert or replace.</param>
+            <param name="Deletes">Items to delete.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StateSnapshotBatch.#ctor(System.String,System.Int32,System.Int64,System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.StateItem},System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.StateItemKey})">
+            <summary>A snapshot batch: item changes of one partition and the consumer's checkpoint after them.</summary>
+            <param name="Consumer">Owner of the checkpoint, e.g. <c>state</c>, <c>alarms</c>.</param>
+            <param name="Partition">The partition.</param>
+            <param name="Sequence">The checkpoint: event-log sequence reflected by the batch.</param>
+            <param name="Upserts">Items to insert or replace.</param>
+            <param name="Deletes">Items to delete.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateSnapshotBatch.Consumer">
+            <summary>Owner of the checkpoint, e.g. <c>state</c>, <c>alarms</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateSnapshotBatch.Partition">
+            <summary>The partition.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateSnapshotBatch.Sequence">
+            <summary>The checkpoint: event-log sequence reflected by the batch.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateSnapshotBatch.Upserts">
+            <summary>Items to insert or replace.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateSnapshotBatch.Deletes">
+            <summary>Items to delete.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StateItem">
+            <summary>A state item.</summary>
+            <param name="Kind">Kind, e.g. <c>device</c>, <c>alarm</c> (lowercase, ≤ 32 characters).</param>
+            <param name="Key">The item key.</param>
+            <param name="Partition">The partition.</param>
+            <param name="PayloadJson">UTF-8 JSON document.</param>
+            <param name="Sequence">Event-log sequence of the last change reflected.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StateItem.#ctor(System.String,System.Guid,System.Int32,System.ReadOnlyMemory{System.Byte},System.Int64)">
+            <summary>A state item.</summary>
+            <param name="Kind">Kind, e.g. <c>device</c>, <c>alarm</c> (lowercase, ≤ 32 characters).</param>
+            <param name="Key">The item key.</param>
+            <param name="Partition">The partition.</param>
+            <param name="PayloadJson">UTF-8 JSON document.</param>
+            <param name="Sequence">Event-log sequence of the last change reflected.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateItem.Kind">
+            <summary>Kind, e.g. <c>device</c>, <c>alarm</c> (lowercase, ≤ 32 characters).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateItem.Key">
+            <summary>The item key.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateItem.Partition">
+            <summary>The partition.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateItem.PayloadJson">
+            <summary>UTF-8 JSON document.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateItem.Sequence">
+            <summary>Event-log sequence of the last change reflected.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StateItemKey">
+            <summary>Key of a state item.</summary>
+            <param name="Kind">The kind.</param>
+            <param name="Key">The key.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StateItemKey.#ctor(System.String,System.Guid)">
+            <summary>Key of a state item.</summary>
+            <param name="Kind">The kind.</param>
+            <param name="Key">The key.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateItemKey.Kind">
+            <summary>The kind.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StateItemKey.Key">
+            <summary>The key.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StateStoreRules">
+            <summary>Validation shared by state store implementations.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StateStoreRules.MaxNameLength">
+            <summary>Maximum length of a kind and of a consumer.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StateStoreRules.Validate(Watchpoint.Storage.Contracts.StateSnapshotBatch)">
+            <summary>Validates a batch before writing.</summary>
+            <param name="batch">The batch.</param>
+            <exception cref="T:Watchpoint.Storage.Contracts.StorageException"><c>storage.state.batch_too_large</c>.</exception>
+            <exception cref="T:System.ArgumentException">A kind or the consumer is invalid.</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StateStoreRules.ValidateName(System.String,System.String)">
+            <summary>Validates a kind or consumer: lowercase letters, digits and hyphens, ≤ 32 characters.</summary>
+            <param name="name">The name.</param>
+            <param name="parameter">Parameter name for the exception.</param>
+            <exception cref="T:System.ArgumentException">Invalid.</exception>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StateStoreRules.NamePattern">
+            <remarks>
+            Pattern:<br/>
+            <code>^[a-z][a-z0-9-]*$</code><br/>
+            Options:<br/>
+            <code>RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match if at the beginning of the string.<br/>
+            ○ Match a character in the set [a-z].<br/>
+            ○ Match a character in the set [\-0-9a-z] atomically any number of times.<br/>
+            ○ Match if at the end of the string or if before an ending newline.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IStorageNaming">
+            <summary>Database object naming (spec STO §4.1); hides schemas vs table prefixes from modules.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.IStorageNaming.UsesSchemas">
+            <summary>Gets whether the provider has schemas.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageNaming.SchemaFor(System.String)">
+            <summary>The schema (or prefix) of a module or store: <c>wp_&lt;name&gt;</c> in lowercase.</summary>
+            <param name="moduleOrStore">Module name, e.g. <c>Registry</c>, or store name, e.g. <c>state</c>.</param>
+            <returns>E.g. <c>wp_registry</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageNaming.TableName(System.String,System.String)">
+            <summary>The (schema, table) pair to use for a table of a schema.</summary>
+            <param name="schema">The schema from <see cref="M:Watchpoint.Storage.Contracts.IStorageNaming.SchemaFor(System.String)"/>.</param>
+            <param name="table">The table name.</param>
+            <returns>With schemas: (<paramref name="schema"/>, <paramref name="table"/>); without: (<see langword="null"/>, <c>&lt;schema&gt;__&lt;table&gt;</c>).</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StorageNaming">
+            <summary>The two naming strategies.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StorageNaming.Schemas">
+            <summary>Naming for providers with schemas (PostgreSQL, SQL Server).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StorageNaming.TablePrefixes">
+            <summary>Naming for providers without schemas (table prefixes <c>&lt;schema&gt;__&lt;table&gt;</c>).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IStorageProvider">
+            <summary>One database technology (spec STO §5). Implemented once per provider; registered as a singleton.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.IStorageProvider.ProviderId">
+            <summary>Gets the provider id, e.g. <c>postgres</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.IStorageProvider.Capabilities">
+            <summary>Gets the static capabilities; probed values are in <see cref="M:Watchpoint.Storage.Contracts.IStorageProvider.CapabilitiesFor(Watchpoint.Storage.Contracts.DatabaseInfo)"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.IStorageProvider.Naming">
+            <summary>Gets the naming rules (schemas or table prefixes).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.ProbeAsync(Watchpoint.Storage.Contracts.DatabaseDefinition,System.Threading.CancellationToken)">
+            <summary>Connects and reads version, extensions and size.</summary>
+            <param name="db">The database.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The info; <c>storage.unavailable</c> when unreachable; <c>storage.provider.unsupported_version</c> when too old.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.CapabilitiesFor(Watchpoint.Storage.Contracts.DatabaseInfo)">
+            <summary>Capabilities of a probed database (e.g. <see cref="P:Watchpoint.Storage.Contracts.ProviderCapabilities.TimeSeriesExtension"/>).</summary>
+            <param name="info">The probe result.</param>
+            <returns>The capabilities.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.ConfigureDbContext(Microsoft.EntityFrameworkCore.DbContextOptionsBuilder,Watchpoint.Storage.Contracts.DatabaseDefinition,System.String)">
+            <summary>Configures an EF Core context for <paramref name="db"/>, with its migration history table in <paramref name="migrationsHistorySchema"/>.</summary>
+            <param name="builder">The options builder.</param>
+            <param name="db">The database.</param>
+            <param name="migrationsHistorySchema">Schema of the module (history table <c>__ef_migrations</c>).</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.OpenConnectionAsync(Watchpoint.Storage.Contracts.DatabaseDefinition,System.Threading.CancellationToken)">
+            <summary>Opens a pooled connection.</summary>
+            <param name="db">The database.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The open connection; the caller disposes it.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.CreateMigrationLock(Watchpoint.Storage.Contracts.DatabaseDefinition)">
+            <summary>Creates the lock serialising migrations of all nodes on <paramref name="db"/>.</summary>
+            <param name="db">The database.</param>
+            <returns>The lock.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.BootstrapAsync(Watchpoint.Storage.Contracts.DatabaseDefinition,System.Collections.Generic.IReadOnlyCollection{System.String},System.Collections.Generic.IReadOnlyCollection{Watchpoint.Storage.Contracts.StoreKind},System.Threading.CancellationToken)">
+            <summary>
+            Creates the schemas if missing and runs provider-owned bootstrap SQL idempotently (STO §6.3 step 2), e.g. the state
+            tables when <paramref name="stores"/> contains <see cref="F:Watchpoint.Storage.Contracts.StoreKind.State"/>.
+            </summary>
+            <param name="db">The database.</param>
+            <param name="schemas">The module schemas to create.</param>
+            <param name="stores">The stores mapped to this database.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.CreateStateStore(Watchpoint.Storage.Contracts.DatabaseDefinition)">
+            <summary>Creates the state store on <paramref name="db"/> (spec STO §7.2).</summary>
+            <param name="db">The database of the state store.</param>
+            <returns>The store.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.GetPoolStatistics(Watchpoint.Storage.Contracts.DatabaseDefinition)">
+            <summary>Pool statistics for health and metrics, when the provider exposes them.</summary>
+            <param name="db">The database.</param>
+            <returns>The statistics, or <see langword="null"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.Sanitize(System.String)">
+            <summary>A description of a connection string safe for logs (password removed).</summary>
+            <param name="connectionString">The connection string.</param>
+            <returns>The sanitised connection string.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.CreateHistoryStore(Watchpoint.Storage.Contracts.DatabaseDefinition)">
+            <summary>Creates the history store on <paramref name="db"/> (spec HIS §4–§7).</summary>
+            <param name="db">The database of the history store.</param>
+            <returns>The store.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageProvider.CreateAuditStore(Watchpoint.Storage.Contracts.DatabaseDefinition)">
+            <summary>Creates the audit store on <paramref name="db"/> (spec AUD §8).</summary>
+            <param name="db">The database of the audit store.</param>
+            <returns>The store.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.PoolStatistics">
+            <summary>Connection pool statistics.</summary>
+            <param name="Total">Open connections.</param>
+            <param name="Idle">Idle connections.</param>
+            <param name="Busy">Connections in use.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.PoolStatistics.#ctor(System.Int32,System.Int32,System.Int32)">
+            <summary>Connection pool statistics.</summary>
+            <param name="Total">Open connections.</param>
+            <param name="Idle">Idle connections.</param>
+            <param name="Busy">Connections in use.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.PoolStatistics.Total">
+            <summary>Open connections.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.PoolStatistics.Idle">
+            <summary>Idle connections.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.PoolStatistics.Busy">
+            <summary>Connections in use.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IStorageStartup">
+            <summary>
+            Start-up work of the storage module, run by the host's start-up tasks (HST §5.3): phase <c>Infrastructure</c> calls
+            <see cref="M:Watchpoint.Storage.Contracts.IStorageStartup.WaitForDatabasesAsync(System.Threading.CancellationToken)"/>, phase <c>Schema</c> calls <see cref="M:Watchpoint.Storage.Contracts.IStorageStartup.MigrateAsync(System.Threading.CancellationToken)"/>. Failures throw
+            <see cref="T:Watchpoint.Storage.Contracts.StorageStartupException"/> carrying the exit code (78 settings, 75 database unreachable, 70 migration).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageStartup.WaitForDatabasesAsync(System.Threading.CancellationToken)">
+            <summary>Validates settings, then probes every database used by a store until reachable or <c>Database:StartupWait</c> elapses.</summary>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStorageStartup.MigrateAsync(System.Threading.CancellationToken)">
+            <summary>Runs the migration procedure of STO §6.3 on every database.</summary>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IStoreConnectionFactory">
+            <summary>Database, provider and connections of each store (spec STO §6.1).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStoreConnectionFactory.GetDatabase(Watchpoint.Storage.Contracts.StoreKind)">
+            <summary>The database a store is mapped to.</summary>
+            <param name="store">The store.</param>
+            <returns>The database.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStoreConnectionFactory.GetProvider(Watchpoint.Storage.Contracts.StoreKind)">
+            <summary>The provider of a store.</summary>
+            <param name="store">The store.</param>
+            <returns>The provider.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IStoreConnectionFactory.OpenConnectionAsync(Watchpoint.Storage.Contracts.StoreKind,System.Threading.CancellationToken)">
+            <summary>Opens a pooled connection to the database of a store.</summary>
+            <param name="store">The store.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The open connection; the caller disposes it.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.IDatabasePasswordProvider">
+            <summary>Resolves database passwords. Replaced by the secrets module (SEC, T1.05); the default only reads <c>PasswordDev</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.IDatabasePasswordProvider.GetPasswordAsync(Watchpoint.Storage.Contracts.DatabaseDefinition,System.Threading.CancellationToken)">
+            <summary>The password of a database, or <see langword="null"/> for none (e.g. trust/peer authentication).</summary>
+            <param name="db">The database.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The password.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.LocalizedNameJsonConverter">
+            <summary>Stores a <see cref="T:Watchpoint.Kernel.Text.LocalizedName"/> as JSON <c>{"default": "…", "translations": {"fr": "…"}}</c> (jsonb on PostgreSQL).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.LocalizedNameJsonConverter.#ctor">
+            <summary>Stores a <see cref="T:Watchpoint.Kernel.Text.LocalizedName"/> as JSON <c>{"default": "…", "translations": {"fr": "…"}}</c> (jsonb on PostgreSQL).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.LocalizedNameJsonConverter.ToJson(Watchpoint.Kernel.Text.LocalizedName)">
+            <summary>Serialises a name.</summary>
+            <param name="name">The name.</param>
+            <returns>The JSON text.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.LocalizedNameJsonConverter.FromJson(System.String)">
+            <summary>Parses a name written by <see cref="M:Watchpoint.Storage.Contracts.LocalizedNameJsonConverter.ToJson(Watchpoint.Kernel.Text.LocalizedName)"/>.</summary>
+            <param name="json">The JSON text.</param>
+            <returns>The name.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.LocalizedNameComparer">
+            <summary>Value comparison of <see cref="T:Watchpoint.Kernel.Text.LocalizedName"/> (the record compares its dictionary by reference).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.LocalizedNameComparer.#ctor">
+            <summary>Value comparison of <see cref="T:Watchpoint.Kernel.Text.LocalizedName"/> (the record compares its dictionary by reference).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.ModuleStorageServiceCollectionExtensions">
+            <summary>Registration of a module's configuration-store context (spec STO §6.2).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.ModuleStorageServiceCollectionExtensions.AddModuleStorage``1(Microsoft.Extensions.DependencyInjection.IServiceCollection,System.String,System.Action{Watchpoint.Storage.Contracts.ModuleStorageProviders{``0}},System.Nullable{System.Int32})">
+            <summary>
+            Registers the module's context: <see cref="T:Microsoft.EntityFrameworkCore.IDbContextFactory`1"/> creates the subclass registered for the configured
+            provider; the migration runner migrates it in registration order (or <paramref name="order"/>).
+            </summary>
+            <typeparam name="TContext">The provider-neutral context.</typeparam>
+            <param name="services">The services.</param>
+            <param name="module">Module name, e.g. <c>Registry</c> (schema <c>wp_registry</c>).</param>
+            <param name="providers">Adds one context per provider.</param>
+            <param name="order">Migration order; default: registration order.</param>
+            <returns><paramref name="services"/>.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.ModuleStorageProviders`1">
+            <summary>The provider-specific contexts of a module.</summary>
+            <typeparam name="TContext">The provider-neutral context.</typeparam>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.ModuleStorageProviders`1.Add``1(System.String)">
+            <summary>Adds the context owning the migrations for a provider.</summary>
+            <typeparam name="TProviderContext">The subclass, with a constructor (<see cref="T:Microsoft.EntityFrameworkCore.DbContextOptions"/>, <see cref="T:Watchpoint.Storage.Contracts.StorageContextInfo"/>).</typeparam>
+            <param name="providerId">The provider id, e.g. <c>postgres</c>.</param>
+            <returns>This builder.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.BulkInsertMethod">
+            <summary>How a provider inserts many rows.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.BulkInsertMethod.BinaryCopy">
+            <summary>PostgreSQL binary COPY.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.BulkInsertMethod.BulkCopy">
+            <summary>SQL Server bulk copy.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.BulkInsertMethod.MultiRowInsert">
+            <summary>Multi-row INSERT statements.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.ProviderCapabilities">
+            <summary>What a provider (and, for probed values, a database) supports (spec STO §5).</summary>
+            <param name="Schemas">Database schemas exist (else table prefixes are used).</param>
+            <param name="JsonDocuments">Indexed JSON documents (PostgreSQL <c>jsonb</c>).</param>
+            <param name="TimeSeriesExtension">TimescaleDB is installed (probed).</param>
+            <param name="NativeCompression">Native compression of history data.</param>
+            <param name="ContinuousAggregates">Continuous aggregates.</param>
+            <param name="Partitioning">Declarative partitioning.</param>
+            <param name="BulkInsert">Bulk insert method.</param>
+            <param name="MaxDatabaseSizeBytes">Maximum database size; <see langword="null"/> = unlimited.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.ProviderCapabilities.#ctor(System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,System.Boolean,Watchpoint.Storage.Contracts.BulkInsertMethod,System.Nullable{System.Int64})">
+            <summary>What a provider (and, for probed values, a database) supports (spec STO §5).</summary>
+            <param name="Schemas">Database schemas exist (else table prefixes are used).</param>
+            <param name="JsonDocuments">Indexed JSON documents (PostgreSQL <c>jsonb</c>).</param>
+            <param name="TimeSeriesExtension">TimescaleDB is installed (probed).</param>
+            <param name="NativeCompression">Native compression of history data.</param>
+            <param name="ContinuousAggregates">Continuous aggregates.</param>
+            <param name="Partitioning">Declarative partitioning.</param>
+            <param name="BulkInsert">Bulk insert method.</param>
+            <param name="MaxDatabaseSizeBytes">Maximum database size; <see langword="null"/> = unlimited.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ProviderCapabilities.Schemas">
+            <summary>Database schemas exist (else table prefixes are used).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ProviderCapabilities.JsonDocuments">
+            <summary>Indexed JSON documents (PostgreSQL <c>jsonb</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ProviderCapabilities.TimeSeriesExtension">
+            <summary>TimescaleDB is installed (probed).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ProviderCapabilities.NativeCompression">
+            <summary>Native compression of history data.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ProviderCapabilities.ContinuousAggregates">
+            <summary>Continuous aggregates.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ProviderCapabilities.Partitioning">
+            <summary>Declarative partitioning.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ProviderCapabilities.BulkInsert">
+            <summary>Bulk insert method.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.ProviderCapabilities.MaxDatabaseSizeBytes">
+            <summary>Maximum database size; <see langword="null"/> = unlimited.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StorageErrors">
+            <summary>Error codes and factories of the storage module (spec STO §9).</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageErrors.UnavailableCode">
+            <summary><c>storage.unavailable</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageErrors.ProviderUnknownCode">
+            <summary><c>storage.provider.unknown</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageErrors.UnsupportedVersionCode">
+            <summary><c>storage.provider.unsupported_version</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageErrors.MigrationFailedCode">
+            <summary><c>storage.migration.failed</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageErrors.MigrationLockTimeoutCode">
+            <summary><c>storage.migration.lock_timeout</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageErrors.ConcurrencyConflictCode">
+            <summary><c>storage.concurrency.conflict</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageErrors.StateBatchTooLargeCode">
+            <summary><c>storage.state.batch_too_large</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageErrors.ModuleContextMissingCode">
+            <summary><c>storage.module.context_missing</c>: a module has no context for the configured provider.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageErrors.SettingsInvalidCode">
+            <summary><c>storage.settings.invalid</c>: storage settings failed validation (field errors name the keys).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageErrors.Unavailable(System.String)">
+            <summary>Database of a store unreachable.</summary>
+            <param name="store">The store (or database key).</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageErrors.ProviderUnknown(System.String)">
+            <summary>Settings reference a provider that is not installed.</summary>
+            <param name="provider">The provider id.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageErrors.UnsupportedVersion(System.String,System.String)">
+            <summary>Server version too old.</summary>
+            <param name="minimum">Minimum version.</param>
+            <param name="actual">Server version.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageErrors.MigrationFailed(System.String,System.String)">
+            <summary>A migration failed.</summary>
+            <param name="module">The module.</param>
+            <param name="migration">The migration id (or empty when unknown).</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageErrors.MigrationLockTimeout(System.String)">
+            <summary>The migration lock could not be acquired in time.</summary>
+            <param name="database">The database key.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageErrors.StateBatchTooLarge(System.Int32,System.Int32)">
+            <summary>A snapshot batch has too many items.</summary>
+            <param name="count">Items in the batch.</param>
+            <param name="max">The maximum.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageErrors.ConcurrencyConflict(System.String)">
+            <summary><c>row_version</c> mismatch on save; modules map it to <c>common.version.conflict</c>.</summary>
+            <param name="entity">The entity type.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageErrors.ModuleContextMissing(System.String,System.String)">
+            <summary>A module registered no context for the configured provider.</summary>
+            <param name="module">The module.</param>
+            <param name="provider">The provider id.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageErrors.SettingsInvalid(System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Results.FieldError})">
+            <summary>Storage settings are invalid.</summary>
+            <param name="fields">The invalid keys.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StorageException">
+            <summary>A storage operation failed for a business reason carried by <see cref="P:Watchpoint.Storage.Contracts.StorageException.Error"/> (e.g. a concurrency conflict).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageException.#ctor(Watchpoint.Kernel.Results.Error,System.Exception)">
+            <summary>Creates the exception.</summary>
+            <param name="error">The error.</param>
+            <param name="inner">The cause.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageException.#ctor">
+            <summary>Creates the exception.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageException.#ctor(System.String)">
+            <summary>Creates the exception.</summary>
+            <param name="message">The message.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageException.#ctor(System.String,System.Exception)">
+            <summary>Creates the exception.</summary>
+            <param name="message">The message.</param>
+            <param name="innerException">The cause.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StorageException.Error">
+            <summary>Gets the error.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StorageStartupException">
+            <summary>A fatal storage failure during start-up; the host stops with <see cref="P:Watchpoint.Storage.Contracts.StorageStartupException.ExitCode"/>.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageStartupException.TempFail">
+            <summary>Exit code 75 (<c>EX_TEMPFAIL</c>): a required database stayed unreachable (HST §6.1).</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageStartupException.Software">
+            <summary>Exit code 70 (<c>EX_SOFTWARE</c>): start-up task failure.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageStartupException.Config">
+            <summary>Exit code 78 (<c>EX_CONFIG</c>): invalid settings.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageStartupException.#ctor(Watchpoint.Kernel.Results.Error,System.Int32,System.Exception)">
+            <summary>Creates the exception.</summary>
+            <param name="error">The error.</param>
+            <param name="exitCode">The exit code the host must use.</param>
+            <param name="inner">The cause.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageStartupException.#ctor">
+            <summary>Creates the exception (serialisation-free default).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageStartupException.#ctor(System.String)">
+            <summary>Creates the exception.</summary>
+            <param name="message">The message.</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageStartupException.#ctor(System.String,System.Exception)">
+            <summary>Creates the exception.</summary>
+            <param name="message">The message.</param>
+            <param name="innerException">The cause.</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StorageStartupException.Error">
+            <summary>Gets the error.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StorageStartupException.ExitCode">
+            <summary>Gets the exit code the host must use.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StorageServiceCollectionExtensions">
+            <summary>Registration of the storage module (providers register themselves, e.g. <c>AddPostgresStorage()</c>).</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StorageServiceCollectionExtensions.HealthCheckName">
+            <summary>Health check name (tag <c>ready</c>).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StorageServiceCollectionExtensions.AddWatchpointStorage(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfiguration,System.Boolean)">
+            <summary>Registers settings, store map, connections, state store, start-up (wait and migrations), health check and metrics.</summary>
+            <param name="services">The services.</param>
+            <param name="configuration">The configuration root (section <c>Database</c>).</param>
+            <param name="isDevelopment">Whether the node runs in Development (<c>PasswordDev</c> allowed).</param>
+            <returns><paramref name="services"/>.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StoreKind">
+            <summary>The four stores of a node (spec STO §4); each is mapped to a database by settings.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StoreKind.Configuration">
+            <summary>Configuration entities (one schema per module, EF Core).</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StoreKind.State">
+            <summary>State snapshots (STA, ALM, CMD).</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StoreKind.History">
+            <summary>Property history (HIS).</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Contracts.StoreKind.Audit">
+            <summary>Audit trail (AUD).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Contracts.StoreBinding">
+            <summary>Binding of a store to a provider and a database definition.</summary>
+            <param name="Kind">The store.</param>
+            <param name="ProviderId">Provider id, e.g. <c>postgres</c>.</param>
+            <param name="DatabaseKey">Key of the database definition (<c>Database:Databases:&lt;key&gt;</c>).</param>
+        </member>
+        <member name="M:Watchpoint.Storage.Contracts.StoreBinding.#ctor(Watchpoint.Storage.Contracts.StoreKind,System.String,System.String)">
+            <summary>Binding of a store to a provider and a database definition.</summary>
+            <param name="Kind">The store.</param>
+            <param name="ProviderId">Provider id, e.g. <c>postgres</c>.</param>
+            <param name="DatabaseKey">Key of the database definition (<c>Database:Databases:&lt;key&gt;</c>).</param>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StoreBinding.Kind">
+            <summary>The store.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StoreBinding.ProviderId">
+            <summary>Provider id, e.g. <c>postgres</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Contracts.StoreBinding.DatabaseKey">
+            <summary>Key of the database definition (<c>Database:Databases:&lt;key&gt;</c>).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.InstrumentedStateStore">
+            <summary>Validates batches and records snapshot metrics and log 1220 around the provider's state store.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.InstrumentedStateStore.#ctor(Watchpoint.Storage.Contracts.IStateStore,Watchpoint.Storage.Internal.StorageMetrics,System.TimeProvider,Microsoft.Extensions.Logging.ILogger{Watchpoint.Storage.Internal.InstrumentedStateStore})">
+            <summary>Validates batches and records snapshot metrics and log 1220 around the provider's state store.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.MigrationRunner">
+            <summary>Migration procedure (spec STO §6.3): per database lock → bootstrap → module migrations in order → release.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.MigrationRunner.#ctor(Watchpoint.Storage.Internal.StoreMapHolder,System.Collections.Generic.IEnumerable{Watchpoint.Storage.Contracts.IModuleStorageRegistration},Watchpoint.Storage.Internal.IModuleMigrator,Microsoft.Extensions.Logging.ILogger{Watchpoint.Storage.Internal.MigrationRunner})">
+            <summary>Migration procedure (spec STO §6.3): per database lock → bootstrap → module migrations in order → release.</summary>
+        </member>
+        <member name="F:Watchpoint.Storage.Internal.MigrationRunner.LockTimeout">
+            <summary>How long a node waits for another node's migrations.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.MigrationRunner.ValidateRegistrations">
+            <summary>Every module must have a context for the configuration store's provider (exit 78 otherwise).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.IModuleMigrator">
+            <summary>Applies the migrations of one module.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.IModuleMigrator.MigrateAsync(Watchpoint.Storage.Contracts.IModuleStorageRegistration,System.Threading.CancellationToken)">
+            <summary>Migrates the module's context to the latest migration.</summary>
+            <param name="registration">The module.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The migrations applied by this call, in order.</returns>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.ModuleMigrationException">
+            <summary>A module migration failed; names the migration when known.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.ModuleMigrationException.#ctor(System.String,System.Exception)">
+            <summary>A module migration failed; names the migration when known.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.ModuleContextActivator">
+            <summary>Creates a module's provider-specific context for the provider of the configuration store.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.ModuleContextActivator.#ctor(Watchpoint.Storage.Contracts.IStoreConnectionFactory,System.TimeProvider)">
+            <summary>Creates a module's provider-specific context for the provider of the configuration store.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.ModuleDbContextFactory`1">
+            <summary><see cref="T:Microsoft.EntityFrameworkCore.IDbContextFactory`1"/> of a module: the provider-specific subclass of <typeparamref name="TContext"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.ModuleDbContextFactory`1.#ctor(Watchpoint.Storage.Internal.ModuleContextActivator,Watchpoint.Storage.Internal.ModuleStorageRegistration{`0})">
+            <summary><see cref="T:Microsoft.EntityFrameworkCore.IDbContextFactory`1"/> of a module: the provider-specific subclass of <typeparamref name="TContext"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.StorageHealthCheck">
+            <summary>Readiness check (spec STO §6.4): <c>SELECT 1</c> with a 2 s timeout on every database used by a store.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.StorageHealthCheck.#ctor(Watchpoint.Storage.Internal.StoreMapHolder)">
+            <summary>Readiness check (spec STO §6.4): <c>SELECT 1</c> with a 2 s timeout on every database used by a store.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.StorageMetrics">
+            <summary>Metrics of meter <c>Watchpoint.Storage</c> (spec STO §10).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.DatabaseSizePoller">
+            <summary>Polls database sizes every 10 minutes for <c>watchpoint.storage.database.size</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.DatabaseSizePoller.#ctor(Watchpoint.Storage.Internal.StoreMapHolder,Watchpoint.Storage.Internal.StorageMetrics,System.TimeProvider)">
+            <summary>Polls database sizes every 10 minutes for <c>watchpoint.storage.database.size</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.StorageSettings">
+            <summary>Settings section <c>Database</c> (spec STO §8), bound from configuration.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Internal.StorageSettings.StartupWait">
+            <summary>ISO 8601 duration, default <c>PT5M</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.DevelopmentPasswordProvider">
+            <summary>Default password source until the secrets module exists: <c>PasswordDev</c> (Development only, enforced by settings validation).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.StoreMap">
+            <summary>Validated settings: store → database definition → provider (spec STO §4, §8, §11).</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Internal.StoreMap.Warnings">
+            <summary>Accepted but risky settings (logged at start-up), e.g. insecure remote connections allowed explicitly.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Internal.StoreMap.UsedDatabases">
+            <summary>Databases used by at least one store.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.StoreMap.IsLocal(System.String)">
+            <summary>Local host: loopback name or address, or a Unix socket directory.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.StoreMapHolder">
+            <summary>Builds the <see cref="T:Watchpoint.Storage.Internal.StoreMap"/> once from settings and the installed providers.</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.StoreMapHolder.#ctor(Watchpoint.Storage.Internal.StorageSettings,System.Collections.Generic.IEnumerable{Watchpoint.Storage.Contracts.IStorageProvider},Watchpoint.Storage.Internal.StorageEnvironment)">
+            <summary>Builds the <see cref="T:Watchpoint.Storage.Internal.StoreMap"/> once from settings and the installed providers.</summary>
+        </member>
+        <member name="P:Watchpoint.Storage.Internal.StoreMapHolder.Map">
+            <summary>The map; invalid settings throw <see cref="T:Watchpoint.Storage.Contracts.StorageStartupException"/> with exit code 78.</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.Internal.StorageEnvironment">
+            <summary>Whether the node runs in Development (clear-text dev passwords allowed).</summary>
+        </member>
+        <member name="M:Watchpoint.Storage.Internal.StorageEnvironment.#ctor(System.Boolean)">
+            <summary>Whether the node runs in Development (clear-text dev passwords allowed).</summary>
+        </member>
+        <member name="T:Watchpoint.Storage.StorageLog">
+            <summary>Log events of the storage module (spec STO §10, event ids 1200–1299).</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.NamePattern_0">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the NamePattern method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.NamePattern_0.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.NamePattern_0.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.NamePattern_0.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.NamePattern_0.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.NamePattern_0.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.NamePattern_0.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.NamePattern_0.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.NamePattern_0.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.Utilities">
+            <summary>Helper methods used by generated <see cref="T:System.Text.RegularExpressions.Regex"/>-derived implementations.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_defaultTimeout">
+            <summary>Default timeout value set in <see cref="T:System.AppContext"/>, or <see cref="F:System.Text.RegularExpressions.Regex.InfiniteMatchTimeout"/> if none was set.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_hasTimeout">
+            <summary>Whether <see cref="F:System.Text.RegularExpressions.Generated.Utilities.s_defaultTimeout"/> is non-infinite.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.Utilities.s_asciiLettersLowerAndDigitsAndDash">
+            <summary>Supports searching for characters in or not in "-0123456789abcdefghijklmnopqrstuvwxyz".</summary>
+        </member>
+    </members>
+</doc>

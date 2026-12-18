@@ -1,0 +1,20 @@
+{
+  "version": 2,
+  "dgSpecHash": "ID02q36waJ8=",
+  "success": true,
+  "projectFilePath": "/tmp/wp_fix/repo/src/service/Watchpoint.Integrations.Loading/Watchpoint.Integrations.Loading.csproj",
+  "expectedPackageFiles": [
+    "/root/.nuget/packages/google.protobuf/3.36.2/google.protobuf.3.36.2.nupkg.sha512",
+    "/root/.nuget/packages/grpc.core.api/2.85.0/grpc.core.api.2.85.0.nupkg.sha512",
+    "/root/.nuget/packages/grpc.net.client/2.85.0/grpc.net.client.2.85.0.nupkg.sha512",
+    "/root/.nuget/packages/grpc.net.common/2.85.0/grpc.net.common.2.85.0.nupkg.sha512",
+    "/root/.nuget/packages/grpc.tools/2.85.0/grpc.tools.2.85.0.nupkg.sha512",
+    "/root/.nuget/packages/libsodium/1.0.22/libsodium.1.0.22.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.dependencyinjection.abstractions/10.0.14/microsoft.extensions.dependencyinjection.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.logging.abstractions/10.0.14/microsoft.extensions.logging.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/nodatime/3.3.7/nodatime.3.3.7.nupkg.sha512",
+    "/root/.nuget/packages/nsec.cryptography/26.4.0/nsec.cryptography.26.4.0.nupkg.sha512",
+    "/root/.nuget/packages/polly.core/8.9.1/polly.core.8.9.1.nupkg.sha512"
+  ],
+  "logs": []
+}

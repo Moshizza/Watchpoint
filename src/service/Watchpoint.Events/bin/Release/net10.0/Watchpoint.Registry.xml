@@ -1,0 +1,1775 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Registry</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Registry.Contracts.Site">
+            <summary>
+            Root site entity representing the supervised deployment.
+            </summary>
+            <param name="Id">The unique site identifier.</param>
+            <param name="Name">Localized name.</param>
+            <param name="DefaultTimezone">Default IANA timezone string.</param>
+            <param name="Version">Optimistic concurrency row version.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Site.#ctor(Watchpoint.Kernel.Ids.SiteId,Watchpoint.Kernel.Text.LocalizedName,System.String,System.Int64)">
+            <summary>
+            Root site entity representing the supervised deployment.
+            </summary>
+            <param name="Id">The unique site identifier.</param>
+            <param name="Name">Localized name.</param>
+            <param name="DefaultTimezone">Default IANA timezone string.</param>
+            <param name="Version">Optimistic concurrency row version.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.Site.Id">
+            <summary>The unique site identifier.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.Site.Name">
+            <summary>Localized name.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.Site.DefaultTimezone">
+            <summary>Default IANA timezone string.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.Site.Version">
+            <summary>Optimistic concurrency row version.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.LocationKind">
+            <summary>
+            Kind of location in the hierarchy.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LocationKind.Site">
+            <summary>Site level.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LocationKind.Building">
+            <summary>Building.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LocationKind.Floor">
+            <summary>Floor.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LocationKind.Zone">
+            <summary>Zone.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LocationKind.Room">
+            <summary>Room.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LocationKind.Outdoor">
+            <summary>Outdoor area.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.Location">
+            <summary>
+            Hierarchical location node.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Location.#ctor(Watchpoint.Kernel.Ids.LocationId,System.Nullable{Watchpoint.Kernel.Ids.LocationId},Watchpoint.Kernel.Text.LocalizedName,Watchpoint.Registry.Contracts.LocationKind,System.String,System.Int32,System.String,System.String,System.String,System.Int32,System.Int64)">
+            <summary>
+            Hierarchical location node.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.TagCardinality">
+            <summary>
+            Tag cardinality rule.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.TagCardinality.ZeroOrOne">
+            <summary>At most one tag from this family per target.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.TagCardinality.ZeroOrMore">
+            <summary>Any number of tags from this family per target.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.TagFamily">
+            <summary>
+            Tag family grouping related tags.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.TagFamily.#ctor(Watchpoint.Kernel.Ids.TagFamilyId,System.String,Watchpoint.Kernel.Text.LocalizedName,System.String,Watchpoint.Registry.Contracts.TagCardinality,System.Int64)">
+            <summary>
+            Tag family grouping related tags.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.Tag">
+            <summary>
+            Tag entity assigned to entities.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Tag.#ctor(Watchpoint.Kernel.Ids.TagId,Watchpoint.Kernel.Ids.TagFamilyId,System.String,Watchpoint.Kernel.Text.LocalizedName,System.String,System.Int64)">
+            <summary>
+            Tag entity assigned to entities.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.Server">
+            <summary>
+            Server entity representing an integration server instance.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Server.#ctor(Watchpoint.Kernel.Ids.ServerId,Watchpoint.Model.Contracts.TypeRef,Watchpoint.Kernel.Ids.ConnectionId,System.Nullable{Watchpoint.Kernel.Ids.ServerId},System.String,Watchpoint.Kernel.Text.LocalizedName,System.String,Watchpoint.Kernel.Ids.LocationId,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId},System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.Boolean,System.Boolean,System.Int64)">
+            <summary>
+            Server entity representing an integration server instance.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.DeviceGeometry">
+            <summary>
+            Geometric position and area of a device on a map or floorplan.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.DeviceGeometry.#ctor(System.String,System.Collections.Generic.IReadOnlyList{System.Double})">
+            <summary>
+            Geometric position and area of a device on a map or floorplan.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.Device">
+            <summary>
+            Device entity supervised in the system.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Device.#ctor(Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Model.Contracts.TypeRef,Watchpoint.Kernel.Ids.ServerId,System.Nullable{Watchpoint.Kernel.Ids.DeviceId},System.String,Watchpoint.Kernel.Text.LocalizedName,System.String,Watchpoint.Kernel.Ids.LocationId,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId},System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.Collections.Generic.IReadOnlyDictionary{Watchpoint.Kernel.Ids.CustomFieldId,Watchpoint.Kernel.Values.WpValue},System.Collections.Generic.IReadOnlySet{Watchpoint.Kernel.Ids.CapabilityId},Watchpoint.Registry.Contracts.DeviceGeometry,System.Boolean,System.Boolean,System.Boolean,System.DateTimeOffset,System.Int64)">
+            <summary>
+            Device entity supervised in the system.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.LinkKind">
+            <summary>
+            Kind of semantic link between two devices (REG §4).
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LinkKind.CameraViews">
+            <summary>A camera device views the target device.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LinkKind.MemberOf">
+            <summary>The source is a member of the target (e.g. a reader of a door).</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LinkKind.Controls">
+            <summary>The source controls the target.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LinkKind.Powers">
+            <summary>The source powers the target.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LinkKind.PartOf">
+            <summary>The source is part of the target.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.LinkDirection">
+            <summary>
+            Direction filter for <see cref="M:Watchpoint.Registry.Contracts.IRegistryReader.GetLinks(Watchpoint.Kernel.Ids.DeviceId,System.Nullable{Watchpoint.Registry.Contracts.LinkKind},Watchpoint.Registry.Contracts.LinkDirection)"/>.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LinkDirection.Both">
+            <summary>Links where the device is the source and the target.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LinkDirection.Outgoing">
+            <summary>Links where the device is the source (<see cref="P:Watchpoint.Registry.Contracts.DeviceLink.From"/>).</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.LinkDirection.Incoming">
+            <summary>Links where the device is the target (<see cref="P:Watchpoint.Registry.Contracts.DeviceLink.To"/>).</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.DeviceLink">
+            <summary>
+            Directed semantic link between two devices (REG §4).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.DeviceLink.#ctor(Watchpoint.Kernel.Ids.LinkId,Watchpoint.Registry.Contracts.LinkKind,Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Kernel.Ids.DeviceId,System.Int64)">
+            <summary>
+            Directed semantic link between two devices (REG §4).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.CustomFieldTarget">
+            <summary>
+            Target entity type for custom field definitions.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.CustomFieldTarget.Device">
+            <summary>Custom field on device.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.CustomFieldTarget.Server">
+            <summary>Custom field on server.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.CustomFieldTarget.Location">
+            <summary>Custom field on location.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.CustomFieldDefinition">
+            <summary>
+            Custom field definition.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.CustomFieldDefinition.#ctor(Watchpoint.Kernel.Ids.CustomFieldId,Watchpoint.Registry.Contracts.CustomFieldTarget,System.String,Watchpoint.Kernel.Text.LocalizedName,Watchpoint.Kernel.Values.WpValueKind,System.Boolean,System.Nullable{Watchpoint.Kernel.Values.WpValue},System.Int64)">
+            <summary>
+            Custom field definition.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.LocationQuery">
+            <summary>
+            Filter criteria for querying locations.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.LocationQuery.#ctor(System.Nullable{Watchpoint.Kernel.Ids.LocationId},System.String,System.String)">
+            <summary>
+            Filter criteria for querying locations.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.ServerQuery">
+            <summary>
+            Filter criteria for querying servers.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.ServerQuery.#ctor(System.Nullable{Watchpoint.Kernel.Ids.ConnectionId},System.Nullable{Watchpoint.Kernel.Ids.LocationId},System.Nullable{System.Boolean},System.String)">
+            <summary>
+            Filter criteria for querying servers.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.DeviceQuery">
+            <summary>
+            Filter criteria for querying devices (REG §5). Every list filter matches any of its values, except
+            <see cref="P:Watchpoint.Registry.Contracts.DeviceQuery.TagsAll"/>, which needs all of them; the filters combine with AND.
+            </summary>
+            <param name="Servers">Only devices of these servers.</param>
+            <param name="LocationsSubtree">Only devices located in one of these locations or their descendants.</param>
+            <param name="Types">Only devices of these types or of types descending from them (<c>IsA</c>; exact match without a type catalog).</param>
+            <param name="Categories">Only devices whose type has one of these categories (needs the type catalog).</param>
+            <param name="Capabilities">Only devices whose type has one of these capabilities (needs the type catalog).</param>
+            <param name="TagsAll">Only devices carrying all of these tags.</param>
+            <param name="TagsAny">Only devices carrying at least one of these tags.</param>
+            <param name="Text">Case- and diacritic-insensitive contains on names, vendor name and native id.</param>
+            <param name="Enabled">Only devices with this enabled flag.</param>
+            <param name="Maintenance">Only devices with this maintenance flag.</param>
+            <param name="Orphaned">Only devices with this orphaned flag.</param>
+            <param name="Parent">Only direct children of this device.</param>
+            <param name="RootsOnly">Only devices without a parent.</param>
+            <param name="Within">Only these devices (the caller's visible set, RGT).</param>
+            <param name="Sort">Sort order; fields <c>name</c>, <c>type</c>, <c>location</c>, <c>createdAt</c>; default <c>name</c> ascending.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.DeviceQuery.#ctor(System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.ServerId},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.LocationId},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TypeId},System.Collections.Generic.IReadOnlyList{Watchpoint.Model.Documents.Category},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.CapabilityId},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId},System.String,System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{System.Boolean},System.Nullable{Watchpoint.Kernel.Ids.DeviceId},System.Boolean,System.Collections.Generic.IReadOnlySet{Watchpoint.Kernel.Ids.DeviceId},Watchpoint.Kernel.Paging.SortSpec)">
+            <summary>
+            Filter criteria for querying devices (REG §5). Every list filter matches any of its values, except
+            <see cref="P:Watchpoint.Registry.Contracts.DeviceQuery.TagsAll"/>, which needs all of them; the filters combine with AND.
+            </summary>
+            <param name="Servers">Only devices of these servers.</param>
+            <param name="LocationsSubtree">Only devices located in one of these locations or their descendants.</param>
+            <param name="Types">Only devices of these types or of types descending from them (<c>IsA</c>; exact match without a type catalog).</param>
+            <param name="Categories">Only devices whose type has one of these categories (needs the type catalog).</param>
+            <param name="Capabilities">Only devices whose type has one of these capabilities (needs the type catalog).</param>
+            <param name="TagsAll">Only devices carrying all of these tags.</param>
+            <param name="TagsAny">Only devices carrying at least one of these tags.</param>
+            <param name="Text">Case- and diacritic-insensitive contains on names, vendor name and native id.</param>
+            <param name="Enabled">Only devices with this enabled flag.</param>
+            <param name="Maintenance">Only devices with this maintenance flag.</param>
+            <param name="Orphaned">Only devices with this orphaned flag.</param>
+            <param name="Parent">Only direct children of this device.</param>
+            <param name="RootsOnly">Only devices without a parent.</param>
+            <param name="Within">Only these devices (the caller's visible set, RGT).</param>
+            <param name="Sort">Sort order; fields <c>name</c>, <c>type</c>, <c>location</c>, <c>createdAt</c>; default <c>name</c> ascending.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Servers">
+            <summary>Only devices of these servers.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.LocationsSubtree">
+            <summary>Only devices located in one of these locations or their descendants.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Types">
+            <summary>Only devices of these types or of types descending from them (<c>IsA</c>; exact match without a type catalog).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Categories">
+            <summary>Only devices whose type has one of these categories (needs the type catalog).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Capabilities">
+            <summary>Only devices whose type has one of these capabilities (needs the type catalog).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.TagsAll">
+            <summary>Only devices carrying all of these tags.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.TagsAny">
+            <summary>Only devices carrying at least one of these tags.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Text">
+            <summary>Case- and diacritic-insensitive contains on names, vendor name and native id.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Enabled">
+            <summary>Only devices with this enabled flag.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Maintenance">
+            <summary>Only devices with this maintenance flag.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Orphaned">
+            <summary>Only devices with this orphaned flag.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Parent">
+            <summary>Only direct children of this device.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.RootsOnly">
+            <summary>Only devices without a parent.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Within">
+            <summary>Only these devices (the caller's visible set, RGT).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.Sort">
+            <summary>Sort order; fields <c>name</c>, <c>type</c>, <c>location</c>, <c>createdAt</c>; default <c>name</c> ascending.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.DeviceQuery.SortFields">
+            <summary>The sort fields <see cref="P:Watchpoint.Registry.Contracts.DeviceQuery.Sort"/> accepts.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceQuery.DefaultSort">
+            <summary>The default sort order: name ascending.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.DevicePatch">
+            <summary>
+            Incremental device edit (REG §6; JSON Merge Patch at the API): omitted fields are left alone.
+            </summary>
+            <param name="Name">New name; <c>null</c> value clears the user override (the vendor name shows again).</param>
+            <param name="Location">New location.</param>
+            <param name="TagsSet">Replaces the whole tag list.</param>
+            <param name="TagsAdd">Tags to add (after <paramref name="TagsSet"/>, when both are given).</param>
+            <param name="TagsRemove">Tags to remove (after add).</param>
+            <param name="Enabled">New enabled flag.</param>
+            <param name="Maintenance">New maintenance flag.</param>
+            <param name="AttributesMerge">Attributes to set; a <see cref="F:Watchpoint.Kernel.Values.WpValue.Null"/> value removes the attribute.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.DevicePatch.#ctor(Watchpoint.Registry.Contracts.Optional{Watchpoint.Kernel.Text.LocalizedName},Watchpoint.Registry.Contracts.Optional{Watchpoint.Kernel.Ids.LocationId},Watchpoint.Registry.Contracts.Optional{System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId}},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId},Watchpoint.Registry.Contracts.Optional{System.Boolean},Watchpoint.Registry.Contracts.Optional{System.Boolean},Watchpoint.Registry.Contracts.Optional{System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue}})">
+            <summary>
+            Incremental device edit (REG §6; JSON Merge Patch at the API): omitted fields are left alone.
+            </summary>
+            <param name="Name">New name; <c>null</c> value clears the user override (the vendor name shows again).</param>
+            <param name="Location">New location.</param>
+            <param name="TagsSet">Replaces the whole tag list.</param>
+            <param name="TagsAdd">Tags to add (after <paramref name="TagsSet"/>, when both are given).</param>
+            <param name="TagsRemove">Tags to remove (after add).</param>
+            <param name="Enabled">New enabled flag.</param>
+            <param name="Maintenance">New maintenance flag.</param>
+            <param name="AttributesMerge">Attributes to set; a <see cref="F:Watchpoint.Kernel.Values.WpValue.Null"/> value removes the attribute.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DevicePatch.Name">
+            <summary>New name; <c>null</c> value clears the user override (the vendor name shows again).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DevicePatch.Location">
+            <summary>New location.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DevicePatch.TagsSet">
+            <summary>Replaces the whole tag list.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DevicePatch.TagsAdd">
+            <summary>Tags to add (after <paramref name="TagsSet"/>, when both are given).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DevicePatch.TagsRemove">
+            <summary>Tags to remove (after add).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DevicePatch.Enabled">
+            <summary>New enabled flag.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DevicePatch.Maintenance">
+            <summary>New maintenance flag.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DevicePatch.AttributesMerge">
+            <summary>Attributes to set; a <see cref="F:Watchpoint.Kernel.Values.WpValue.Null"/> value removes the attribute.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.DeviceEnrichment">
+            <summary>
+            Enrichment of a device for streaming pipelines (REG §5, §7.2): the slowly-changing fields a consumer needs per
+            observation without querying the registry on every record. Cached by <see cref="M:Watchpoint.Registry.Contracts.IRegistryReader.GetEnrichment(Watchpoint.Kernel.Ids.DeviceId)"/>
+            and invalidated per affected device when the location, tags or links of its subtree change.
+            </summary>
+            <param name="Id">The device id.</param>
+            <param name="DisplayNameDefault">The device's display name in the default culture (user override or vendor name).</param>
+            <param name="ServerId">The device's server.</param>
+            <param name="LocationId">The device's location.</param>
+            <param name="LocationPath">The location's path.</param>
+            <param name="LocationNames">The names of the location and its ancestors, default culture, root first.</param>
+            <param name="TagKeys">The keys of the device's tags.</param>
+            <param name="Type">The device's type.</param>
+            <param name="LinkedCameras">Devices linked to this one with <see cref="F:Watchpoint.Registry.Contracts.LinkKind.CameraViews"/> (the cameras viewing it).</param>
+            <param name="Enabled">Whether the device is enabled.</param>
+            <param name="Maintenance">Whether the device is in maintenance.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.DeviceEnrichment.#ctor(Watchpoint.Kernel.Ids.DeviceId,System.String,Watchpoint.Kernel.Ids.ServerId,Watchpoint.Kernel.Ids.LocationId,System.String,System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{System.String},Watchpoint.Model.Contracts.TypeRef,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.DeviceId},System.Boolean,System.Boolean)">
+            <summary>
+            Enrichment of a device for streaming pipelines (REG §5, §7.2): the slowly-changing fields a consumer needs per
+            observation without querying the registry on every record. Cached by <see cref="M:Watchpoint.Registry.Contracts.IRegistryReader.GetEnrichment(Watchpoint.Kernel.Ids.DeviceId)"/>
+            and invalidated per affected device when the location, tags or links of its subtree change.
+            </summary>
+            <param name="Id">The device id.</param>
+            <param name="DisplayNameDefault">The device's display name in the default culture (user override or vendor name).</param>
+            <param name="ServerId">The device's server.</param>
+            <param name="LocationId">The device's location.</param>
+            <param name="LocationPath">The location's path.</param>
+            <param name="LocationNames">The names of the location and its ancestors, default culture, root first.</param>
+            <param name="TagKeys">The keys of the device's tags.</param>
+            <param name="Type">The device's type.</param>
+            <param name="LinkedCameras">Devices linked to this one with <see cref="F:Watchpoint.Registry.Contracts.LinkKind.CameraViews"/> (the cameras viewing it).</param>
+            <param name="Enabled">Whether the device is enabled.</param>
+            <param name="Maintenance">Whether the device is in maintenance.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.Id">
+            <summary>The device id.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.DisplayNameDefault">
+            <summary>The device's display name in the default culture (user override or vendor name).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.ServerId">
+            <summary>The device's server.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.LocationId">
+            <summary>The device's location.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.LocationPath">
+            <summary>The location's path.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.LocationNames">
+            <summary>The names of the location and its ancestors, default culture, root first.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.TagKeys">
+            <summary>The keys of the device's tags.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.Type">
+            <summary>The device's type.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.LinkedCameras">
+            <summary>Devices linked to this one with <see cref="F:Watchpoint.Registry.Contracts.LinkKind.CameraViews"/> (the cameras viewing it).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.Enabled">
+            <summary>Whether the device is enabled.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DeviceEnrichment.Maintenance">
+            <summary>Whether the device is in maintenance.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange">
+            <summary>
+            Discriminated union of atomic mutations in the registry (REG §6).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.UpdateSite">
+            <summary>Update site configuration.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.UpdateSite.#ctor(Watchpoint.Registry.Contracts.Site,System.Nullable{System.Int64})">
+            <summary>Update site configuration.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.UpsertLocation">
+            <summary>Upsert a location node (Path/Depth are computed by the writer).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.UpsertLocation.#ctor(Watchpoint.Registry.Contracts.Location,System.Nullable{System.Int64})">
+            <summary>Upsert a location node (Path/Depth are computed by the writer).</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.DeleteLocation">
+            <summary>
+            Delete a location node. A location with children or objects requires <paramref name="ReassignTo"/>
+            (children and objects move there), else <c>registry.location.not_empty</c>; the root location cannot be
+            deleted (<c>registry.location.root_immutable</c>).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.DeleteLocation.#ctor(Watchpoint.Kernel.Ids.LocationId,System.Nullable{Watchpoint.Kernel.Ids.LocationId},System.Nullable{System.Int64})">
+            <summary>
+            Delete a location node. A location with children or objects requires <paramref name="ReassignTo"/>
+            (children and objects move there), else <c>registry.location.not_empty</c>; the root location cannot be
+            deleted (<c>registry.location.root_immutable</c>).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.UpsertTag">
+            <summary>Upsert a tag.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.UpsertTag.#ctor(Watchpoint.Registry.Contracts.Tag,System.Nullable{System.Int64})">
+            <summary>Upsert a tag.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.DeleteTag">
+            <summary>Delete a tag.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.DeleteTag.#ctor(Watchpoint.Kernel.Ids.TagId)">
+            <summary>Delete a tag.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.UpsertTagFamily">
+            <summary>Upsert a tag family.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.UpsertTagFamily.#ctor(Watchpoint.Registry.Contracts.TagFamily,System.Nullable{System.Int64})">
+            <summary>Upsert a tag family.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.DeleteTagFamily">
+            <summary>Delete a tag family (additive to the spec sketch: no code references it yet).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.DeleteTagFamily.#ctor(Watchpoint.Kernel.Ids.TagFamilyId,System.Nullable{System.Int64})">
+            <summary>Delete a tag family (additive to the spec sketch: no code references it yet).</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.UpsertServer">
+            <summary>Upsert a server instance.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.UpsertServer.#ctor(Watchpoint.Registry.Contracts.Server,System.Nullable{System.Int64})">
+            <summary>Upsert a server instance.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.DeleteServer">
+            <summary>
+            Delete a server instance. <paramref name="DeleteDevices"/> <see langword="false"/> with devices still on the
+            server fails with <c>registry.server.not_empty</c>; <see langword="true"/> cascades to its devices and their links.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.DeleteServer.#ctor(Watchpoint.Kernel.Ids.ServerId,System.Boolean)">
+            <summary>
+            Delete a server instance. <paramref name="DeleteDevices"/> <see langword="false"/> with devices still on the
+            server fails with <c>registry.server.not_empty</c>; <see langword="true"/> cascades to its devices and their links.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.UpsertDevice">
+            <summary>Upsert a device instance.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.UpsertDevice.#ctor(Watchpoint.Registry.Contracts.Device,System.Nullable{System.Int64})">
+            <summary>Upsert a device instance.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.PatchDevice">
+            <summary>Patch device properties (bulk edits).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.PatchDevice.#ctor(Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Registry.Contracts.DevicePatch,System.Nullable{System.Int64})">
+            <summary>Patch device properties (bulk edits).</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.DeleteDevice">
+            <summary>
+            Delete a device instance. <paramref name="DeleteChildren"/> <see langword="false"/> with child devices fails
+            with <c>registry.device.has_children</c>; <see langword="true"/> cascades to the subtree. Links of deleted
+            devices are deleted.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.DeleteDevice.#ctor(Watchpoint.Kernel.Ids.DeviceId,System.Boolean)">
+            <summary>
+            Delete a device instance. <paramref name="DeleteChildren"/> <see langword="false"/> with child devices fails
+            with <c>registry.device.has_children</c>; <see langword="true"/> cascades to the subtree. Links of deleted
+            devices are deleted.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.UpsertLink">
+            <summary>Upsert a device link.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.UpsertLink.#ctor(Watchpoint.Registry.Contracts.DeviceLink)">
+            <summary>Upsert a device link.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.DeleteLink">
+            <summary>Delete a device link.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.DeleteLink.#ctor(Watchpoint.Kernel.Ids.LinkId)">
+            <summary>Delete a device link.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.UpsertCustomField">
+            <summary>Upsert a custom field definition.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.UpsertCustomField.#ctor(Watchpoint.Registry.Contracts.CustomFieldDefinition,System.Nullable{System.Int64})">
+            <summary>Upsert a custom field definition.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChange.DeleteCustomField">
+            <summary>Delete a custom field definition (additive to the spec sketch: no code references it yet).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChange.DeleteCustomField.#ctor(Watchpoint.Kernel.Ids.CustomFieldId,System.Nullable{System.Int64})">
+            <summary>Delete a custom field definition (additive to the spec sketch: no code references it yet).</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChangeBatch">
+            <summary>
+            Atomic batch of mutations.
+            </summary>
+            <param name="Changes">The list of mutations to apply atomically.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChangeBatch.#ctor(System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.RegistryChange})">
+            <summary>
+            Atomic batch of mutations.
+            </summary>
+            <param name="Changes">The list of mutations to apply atomically.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryChangeBatch.Changes">
+            <summary>The list of mutations to apply atomically.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.ChangeContext">
+            <summary>
+            Context metadata for a change batch execution (REG §6).
+            </summary>
+            <param name="Actor">The user who initiated the change, or <see langword="null"/> for a system-initiated change.</param>
+            <param name="Origin">
+            Where the change came from: <c>"api"</c>, <c>"integration:&lt;connectionId&gt;"</c>, <c>"seed"</c> or
+            <c>"publish:&lt;changeSetId&gt;"</c> (CFG §7, AUD §4 key on these values).
+            </param>
+            <param name="ChangeSet">The configuration change set this batch came from (CFG), when <paramref name="Origin"/> is a <c>publish:…</c> batch.</param>
+            <param name="Comment">Optional free-text audit comment.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.ChangeContext.#ctor(System.Nullable{Watchpoint.Kernel.Ids.UserId},System.String,System.Nullable{Watchpoint.Kernel.Ids.ChangeSetId},System.String)">
+            <summary>
+            Context metadata for a change batch execution (REG §6).
+            </summary>
+            <param name="Actor">The user who initiated the change, or <see langword="null"/> for a system-initiated change.</param>
+            <param name="Origin">
+            Where the change came from: <c>"api"</c>, <c>"integration:&lt;connectionId&gt;"</c>, <c>"seed"</c> or
+            <c>"publish:&lt;changeSetId&gt;"</c> (CFG §7, AUD §4 key on these values).
+            </param>
+            <param name="ChangeSet">The configuration change set this batch came from (CFG), when <paramref name="Origin"/> is a <c>publish:…</c> batch.</param>
+            <param name="Comment">Optional free-text audit comment.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ChangeContext.Actor">
+            <summary>The user who initiated the change, or <see langword="null"/> for a system-initiated change.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ChangeContext.Origin">
+            <summary>
+            Where the change came from: <c>"api"</c>, <c>"integration:&lt;connectionId&gt;"</c>, <c>"seed"</c> or
+            <c>"publish:&lt;changeSetId&gt;"</c> (CFG §7, AUD §4 key on these values).
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ChangeContext.ChangeSet">
+            <summary>The configuration change set this batch came from (CFG), when <paramref name="Origin"/> is a <c>publish:…</c> batch.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ChangeContext.Comment">
+            <summary>Optional free-text audit comment.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryChangedEventArgs">
+            <summary>
+            Event arguments for registry changed notification.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryChangedEventArgs.#ctor(Watchpoint.Registry.Contracts.RegistryChangeBatch,Watchpoint.Registry.Contracts.ChangeContext)">
+            <summary>
+            Initializes a new instance of <see cref="T:Watchpoint.Registry.Contracts.RegistryChangedEventArgs"/>.
+            </summary>
+            <param name="batch">The batch applied.</param>
+            <param name="context">The change context.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryChangedEventArgs.Batch">
+            <summary>Gets the batch of changes applied.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryChangedEventArgs.Context">
+            <summary>Gets the context in which changes were made.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.EntityChange">
+            <summary>One entity changed by an applied batch (spec REG §6).</summary>
+            <param name="Entity">The entity type: <c>site</c>, <c>location</c>, <c>tagFamily</c>, <c>tag</c>, <c>server</c>, <c>device</c>, <c>link</c> or <c>customField</c>.</param>
+            <param name="Id">The entity id (for a link: its source device).</param>
+            <param name="Kind">What happened to the entity.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.EntityChange.#ctor(System.String,System.Guid,Watchpoint.Registry.Contracts.ChangeKind)">
+            <summary>One entity changed by an applied batch (spec REG §6).</summary>
+            <param name="Entity">The entity type: <c>site</c>, <c>location</c>, <c>tagFamily</c>, <c>tag</c>, <c>server</c>, <c>device</c>, <c>link</c> or <c>customField</c>.</param>
+            <param name="Id">The entity id (for a link: its source device).</param>
+            <param name="Kind">What happened to the entity.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.EntityChange.Entity">
+            <summary>The entity type: <c>site</c>, <c>location</c>, <c>tagFamily</c>, <c>tag</c>, <c>server</c>, <c>device</c>, <c>link</c> or <c>customField</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.EntityChange.Id">
+            <summary>The entity id (for a link: its source device).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.EntityChange.Kind">
+            <summary>What happened to the entity.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.ChangeKind">
+            <summary>What happened to an entity.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.ChangeKind.Created">
+            <summary>The entity was created.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.ChangeKind.Updated">
+            <summary>The entity was updated.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.ChangeKind.Deleted">
+            <summary>The entity was deleted.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.DiscoveredStatus">
+            <summary>
+            Status of a discovered item in the discovery inventory.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.DiscoveredStatus.New">
+            <summary>Item was newly discovered and awaits review or import.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.DiscoveredStatus.Ignored">
+            <summary>Item was ignored by administrator and will not be auto-imported.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.DiscoveredStatus.Imported">
+            <summary>Item was imported into active registry configuration.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.InventoryReport">
+            <summary>
+            Inventory report containing servers and devices reported by an integration connector.
+            </summary>
+            <param name="Servers">Servers in the inventory report.</param>
+            <param name="Devices">Devices in the inventory report.</param>
+            <param name="IsComplete">Whether this is a complete snapshot of the system.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.InventoryReport.#ctor(System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.InventoryServer},System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.InventoryDevice},System.Boolean)">
+            <summary>
+            Inventory report containing servers and devices reported by an integration connector.
+            </summary>
+            <param name="Servers">Servers in the inventory report.</param>
+            <param name="Devices">Devices in the inventory report.</param>
+            <param name="IsComplete">Whether this is a complete snapshot of the system.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryReport.Servers">
+            <summary>Servers in the inventory report.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryReport.Devices">
+            <summary>Devices in the inventory report.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryReport.IsComplete">
+            <summary>Whether this is a complete snapshot of the system.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.InventoryServer">
+            <summary>
+            Server item reported in an inventory report.
+            </summary>
+            <param name="NativeId">Native vendor identifier of the server.</param>
+            <param name="ParentNativeId">Native identifier of the parent server, or null.</param>
+            <param name="Type">Type reference of the server.</param>
+            <param name="VendorName">Vendor-reported display name.</param>
+            <param name="VendorAttributes">Vendor-managed attributes.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.InventoryServer.#ctor(System.String,System.String,Watchpoint.Model.Contracts.TypeRef,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue})">
+            <summary>
+            Server item reported in an inventory report.
+            </summary>
+            <param name="NativeId">Native vendor identifier of the server.</param>
+            <param name="ParentNativeId">Native identifier of the parent server, or null.</param>
+            <param name="Type">Type reference of the server.</param>
+            <param name="VendorName">Vendor-reported display name.</param>
+            <param name="VendorAttributes">Vendor-managed attributes.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryServer.NativeId">
+            <summary>Native vendor identifier of the server.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryServer.ParentNativeId">
+            <summary>Native identifier of the parent server, or null.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryServer.Type">
+            <summary>Type reference of the server.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryServer.VendorName">
+            <summary>Vendor-reported display name.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryServer.VendorAttributes">
+            <summary>Vendor-managed attributes.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.InventoryDevice">
+            <summary>
+            Device item reported in an inventory report.
+            </summary>
+            <param name="NativeId">Native vendor identifier of the device.</param>
+            <param name="ServerNativeId">Native identifier of the server managing this device.</param>
+            <param name="ParentNativeId">Native identifier of the parent device, or null.</param>
+            <param name="Type">Type reference of the device.</param>
+            <param name="VendorName">Vendor-reported display name.</param>
+            <param name="VendorAttributes">Vendor-managed attributes.</param>
+            <param name="UnsupportedOptionalCapabilities">Optional capabilities unsupported by this physical device.</param>
+            <param name="Links">Links to other devices reported by native identifiers.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.InventoryDevice.#ctor(System.String,System.String,System.String,Watchpoint.Model.Contracts.TypeRef,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.Collections.Generic.IReadOnlySet{Watchpoint.Kernel.Ids.CapabilityId},System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.InventoryLink})">
+            <summary>
+            Device item reported in an inventory report.
+            </summary>
+            <param name="NativeId">Native vendor identifier of the device.</param>
+            <param name="ServerNativeId">Native identifier of the server managing this device.</param>
+            <param name="ParentNativeId">Native identifier of the parent device, or null.</param>
+            <param name="Type">Type reference of the device.</param>
+            <param name="VendorName">Vendor-reported display name.</param>
+            <param name="VendorAttributes">Vendor-managed attributes.</param>
+            <param name="UnsupportedOptionalCapabilities">Optional capabilities unsupported by this physical device.</param>
+            <param name="Links">Links to other devices reported by native identifiers.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryDevice.NativeId">
+            <summary>Native vendor identifier of the device.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryDevice.ServerNativeId">
+            <summary>Native identifier of the server managing this device.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryDevice.ParentNativeId">
+            <summary>Native identifier of the parent device, or null.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryDevice.Type">
+            <summary>Type reference of the device.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryDevice.VendorName">
+            <summary>Vendor-reported display name.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryDevice.VendorAttributes">
+            <summary>Vendor-managed attributes.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryDevice.UnsupportedOptionalCapabilities">
+            <summary>Optional capabilities unsupported by this physical device.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryDevice.Links">
+            <summary>Links to other devices reported by native identifiers.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.InventoryLink">
+            <summary>
+            Link between devices defined by native identifiers.
+            </summary>
+            <param name="Kind">Role or kind of link.</param>
+            <param name="ToNativeId">Native identifier of the target device.</param>
+            <param name="ToServerNativeId">Native identifier of the target server, or null if same server.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.InventoryLink.#ctor(System.String,System.String,System.String)">
+            <summary>
+            Link between devices defined by native identifiers.
+            </summary>
+            <param name="Kind">Role or kind of link.</param>
+            <param name="ToNativeId">Native identifier of the target device.</param>
+            <param name="ToServerNativeId">Native identifier of the target server, or null if same server.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryLink.Kind">
+            <summary>Role or kind of link.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryLink.ToNativeId">
+            <summary>Native identifier of the target device.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.InventoryLink.ToServerNativeId">
+            <summary>Native identifier of the target server, or null if same server.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.ReconcileOptions">
+            <summary>
+            Options controlling inventory reconciliation behavior.
+            </summary>
+            <param name="AutoImportNew">Whether newly discovered devices should be automatically imported.</param>
+            <param name="DefaultLocation">Default location to place auto-imported devices or servers.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.ReconcileOptions.#ctor(System.Boolean,Watchpoint.Kernel.Ids.LocationId)">
+            <summary>
+            Options controlling inventory reconciliation behavior.
+            </summary>
+            <param name="AutoImportNew">Whether newly discovered devices should be automatically imported.</param>
+            <param name="DefaultLocation">Default location to place auto-imported devices or servers.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconcileOptions.AutoImportNew">
+            <summary>Whether newly discovered devices should be automatically imported.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconcileOptions.DefaultLocation">
+            <summary>Default location to place auto-imported devices or servers.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.ReconcileWarning">
+            <summary>
+            Warning produced during inventory reconciliation.
+            </summary>
+            <param name="Code">Warning code identifier.</param>
+            <param name="NativeId">Native identifier of entity generating the warning.</param>
+            <param name="Args">Warning arguments and context details.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.ReconcileWarning.#ctor(System.String,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String})">
+            <summary>
+            Warning produced during inventory reconciliation.
+            </summary>
+            <param name="Code">Warning code identifier.</param>
+            <param name="NativeId">Native identifier of entity generating the warning.</param>
+            <param name="Args">Warning arguments and context details.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconcileWarning.Code">
+            <summary>Warning code identifier.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconcileWarning.NativeId">
+            <summary>Native identifier of entity generating the warning.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconcileWarning.Args">
+            <summary>Warning arguments and context details.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.ReconciliationResult">
+            <summary>
+            Result statistics and warnings of an inventory reconciliation run.
+            </summary>
+            <param name="Unchanged">Count of existing items that were unchanged.</param>
+            <param name="Updated">Count of existing items that were updated.</param>
+            <param name="Orphaned">Count of existing items marked orphaned.</param>
+            <param name="Restored">Count of previously orphaned items that were restored.</param>
+            <param name="NewDiscovered">Count of new devices added to discovered list.</param>
+            <param name="Imported">Count of newly auto-imported servers and devices.</param>
+            <param name="Warnings">Warnings produced during reconciliation.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.ReconciliationResult.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.ReconcileWarning})">
+            <summary>
+            Result statistics and warnings of an inventory reconciliation run.
+            </summary>
+            <param name="Unchanged">Count of existing items that were unchanged.</param>
+            <param name="Updated">Count of existing items that were updated.</param>
+            <param name="Orphaned">Count of existing items marked orphaned.</param>
+            <param name="Restored">Count of previously orphaned items that were restored.</param>
+            <param name="NewDiscovered">Count of new devices added to discovered list.</param>
+            <param name="Imported">Count of newly auto-imported servers and devices.</param>
+            <param name="Warnings">Warnings produced during reconciliation.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconciliationResult.Unchanged">
+            <summary>Count of existing items that were unchanged.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconciliationResult.Updated">
+            <summary>Count of existing items that were updated.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconciliationResult.Orphaned">
+            <summary>Count of existing items marked orphaned.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconciliationResult.Restored">
+            <summary>Count of previously orphaned items that were restored.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconciliationResult.NewDiscovered">
+            <summary>Count of new devices added to discovered list.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconciliationResult.Imported">
+            <summary>Count of newly auto-imported servers and devices.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ReconciliationResult.Warnings">
+            <summary>Warnings produced during reconciliation.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.DiscoveredItem">
+            <summary>
+            Item stored in the discovered items staging table.
+            </summary>
+            <param name="ConnectionId">Connection that discovered this item.</param>
+            <param name="NativeId">Native identifier of the discovered device.</param>
+            <param name="Kind">Item kind, e.g. "device".</param>
+            <param name="ServerNativeId">Native identifier of the managing server.</param>
+            <param name="ParentNativeId">Native identifier of parent device, or null.</param>
+            <param name="Type">Proposed type reference.</param>
+            <param name="VendorName">Vendor-reported display name.</param>
+            <param name="VendorAttributes">Vendor-managed attributes.</param>
+            <param name="Status">Discovery status.</param>
+            <param name="FirstSeen">Timestamp when this item was first discovered.</param>
+            <param name="LastSeen">Timestamp when this item was last reported.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.DiscoveredItem.#ctor(Watchpoint.Kernel.Ids.ConnectionId,System.String,System.String,System.String,System.String,Watchpoint.Model.Contracts.TypeRef,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},Watchpoint.Registry.Contracts.DiscoveredStatus,System.DateTimeOffset,System.DateTimeOffset)">
+            <summary>
+            Item stored in the discovered items staging table.
+            </summary>
+            <param name="ConnectionId">Connection that discovered this item.</param>
+            <param name="NativeId">Native identifier of the discovered device.</param>
+            <param name="Kind">Item kind, e.g. "device".</param>
+            <param name="ServerNativeId">Native identifier of the managing server.</param>
+            <param name="ParentNativeId">Native identifier of parent device, or null.</param>
+            <param name="Type">Proposed type reference.</param>
+            <param name="VendorName">Vendor-reported display name.</param>
+            <param name="VendorAttributes">Vendor-managed attributes.</param>
+            <param name="Status">Discovery status.</param>
+            <param name="FirstSeen">Timestamp when this item was first discovered.</param>
+            <param name="LastSeen">Timestamp when this item was last reported.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.ConnectionId">
+            <summary>Connection that discovered this item.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.NativeId">
+            <summary>Native identifier of the discovered device.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.Kind">
+            <summary>Item kind, e.g. "device".</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.ServerNativeId">
+            <summary>Native identifier of the managing server.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.ParentNativeId">
+            <summary>Native identifier of parent device, or null.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.Type">
+            <summary>Proposed type reference.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.VendorName">
+            <summary>Vendor-reported display name.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.VendorAttributes">
+            <summary>Vendor-managed attributes.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.Status">
+            <summary>Discovery status.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.FirstSeen">
+            <summary>Timestamp when this item was first discovered.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.DiscoveredItem.LastSeen">
+            <summary>Timestamp when this item was last reported.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.ImportOverrides">
+            <summary>
+            Property overrides applied when importing a discovered item.
+            </summary>
+            <param name="DisplayName">Optional override for the display name.</param>
+            <param name="LocationId">Optional location override.</param>
+            <param name="Tags">Optional tags override.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.ImportOverrides.#ctor(Watchpoint.Kernel.Text.LocalizedName,System.Nullable{Watchpoint.Kernel.Ids.LocationId},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId})">
+            <summary>
+            Property overrides applied when importing a discovered item.
+            </summary>
+            <param name="DisplayName">Optional override for the display name.</param>
+            <param name="LocationId">Optional location override.</param>
+            <param name="Tags">Optional tags override.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ImportOverrides.DisplayName">
+            <summary>Optional override for the display name.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ImportOverrides.LocationId">
+            <summary>Optional location override.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ImportOverrides.Tags">
+            <summary>Optional tags override.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.ImportRequest">
+            <summary>
+            Request to import selected discovered items into active registry.
+            </summary>
+            <param name="NativeIds">List of native device IDs to import.</param>
+            <param name="Overrides">Optional per-device property overrides keyed by native ID, or null.</param>
+            <param name="DefaultLocation">Default location if not overridden.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.ImportRequest.#ctor(System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Registry.Contracts.ImportOverrides},System.Nullable{Watchpoint.Kernel.Ids.LocationId})">
+            <summary>
+            Request to import selected discovered items into active registry.
+            </summary>
+            <param name="NativeIds">List of native device IDs to import.</param>
+            <param name="Overrides">Optional per-device property overrides keyed by native ID, or null.</param>
+            <param name="DefaultLocation">Default location if not overridden.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ImportRequest.NativeIds">
+            <summary>List of native device IDs to import.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ImportRequest.Overrides">
+            <summary>Optional per-device property overrides keyed by native ID, or null.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.ImportRequest.DefaultLocation">
+            <summary>Default location if not overridden.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.IInventoryReconciler">
+            <summary>
+            Contract for reconciling connector inventory with the registry.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IInventoryReconciler.ReconcileAsync(Watchpoint.Kernel.Ids.ConnectionId,Watchpoint.Registry.Contracts.InventoryReport,Watchpoint.Registry.Contracts.ReconcileOptions,System.Threading.CancellationToken)">
+            <summary>
+            Reconciles an inventory report against current registry configuration.
+            </summary>
+            <param name="connection">The connection identifier.</param>
+            <param name="report">The inventory report.</param>
+            <param name="options">Reconciliation options.</param>
+            <param name="ct">Cancellation token.</param>
+            <returns>Result containing reconciliation counts and warnings.</returns>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IInventoryReconciler.GetDiscoveredAsync(Watchpoint.Kernel.Ids.ConnectionId,System.Nullable{Watchpoint.Registry.Contracts.DiscoveredStatus},System.Threading.CancellationToken)">
+            <summary>
+            Retrieves discovered items for a connection.
+            </summary>
+            <param name="connection">The connection identifier.</param>
+            <param name="status">Optional status filter.</param>
+            <param name="ct">Cancellation token.</param>
+            <returns>List of discovered items matching filter.</returns>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IInventoryReconciler.ImportAsync(Watchpoint.Kernel.Ids.ConnectionId,Watchpoint.Registry.Contracts.ImportRequest,Watchpoint.Registry.Contracts.ChangeContext,System.Threading.CancellationToken)">
+            <summary>
+            Imports selected discovered items into active registry configuration.
+            </summary>
+            <param name="connection">The connection identifier.</param>
+            <param name="request">The import request with selected IDs and optional overrides.</param>
+            <param name="ctx">Change context metadata.</param>
+            <param name="ct">Cancellation token.</param>
+            <returns>Result of applying the import batch.</returns>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IInventoryReconciler.SetIgnoredAsync(Watchpoint.Kernel.Ids.ConnectionId,System.Collections.Generic.IReadOnlyList{System.String},System.Boolean,System.Threading.CancellationToken)">
+            <summary>
+            Sets the ignored status of discovered items.
+            </summary>
+            <param name="connection">The connection identifier.</param>
+            <param name="nativeIds">Native identifiers of items to update.</param>
+            <param name="ignored">True to ignore, false to set back to new.</param>
+            <param name="ct">Cancellation token.</param>
+            <returns>Result of updating items.</returns>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.IRegistryOutbox">
+            <summary>
+            The registry's transactional outbox (spec REG §6, §10; PIP §5.5). The writer stores one <see cref="T:Watchpoint.Registry.Contracts.RegistryOutboxRecord"/>
+            per applied batch in the transaction of the batch; the pipeline module's outbox publisher reads the unsent records in
+            revision order, appends them to the event log and marks each one sent after the log acknowledged it. Sent records are
+            kept for a bounded time (PIP §5.5) and then deleted by the publisher.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryOutbox.ReadUnsentAsync(System.Int32,System.Threading.CancellationToken)">
+            <summary>Reads the oldest unsent records, in revision order.</summary>
+            <param name="limit">The maximum number of records to return (at least 1).</param>
+            <param name="ct">Cancellation token.</param>
+            <returns>The unsent records with the lowest revisions, at most <paramref name="limit"/>; empty when everything is sent.</returns>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryOutbox.MarkSentAsync(System.Int64,System.Threading.CancellationToken)">
+            <summary>Marks a record sent (the log acknowledged it). Marking a sent or unknown revision does nothing.</summary>
+            <param name="revision">The revision of the record.</param>
+            <param name="ct">Cancellation token.</param>
+            <returns>A task completing when the mark is stored.</returns>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryOutbox.DeleteSentBeforeAsync(System.DateTimeOffset,System.Threading.CancellationToken)">
+            <summary>Deletes the records sent before <paramref name="threshold"/>. Unsent records are never deleted.</summary>
+            <param name="threshold">Records with a sent time before this instant are deleted.</param>
+            <param name="ct">Cancellation token.</param>
+            <returns>The number of deleted records.</returns>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryOutbox.WaitForRecordsAsync(System.Threading.CancellationToken)">
+            <summary>
+            Waits until a record was added by this node since the previous wait completed (a signal, not a queue: several
+            commits before the next wait complete it once). Lets the publisher react at once without polling; records written
+            by another node sharing the database are only seen by the publisher's periodic poll.
+            </summary>
+            <param name="ct">Cancellation token.</param>
+            <returns>A task completing when at least one record was added.</returns>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryQuickEditResult">
+            <summary>How a routed quick edit ended (spec CFG §6.4).</summary>
+            <param name="Handled">Whether the router took the change; <see langword="false"/> lets the endpoint apply it directly.</param>
+            <param name="AwaitingApproval">The change waits for an approver (HTTP 202); no version was written.</param>
+            <param name="DraftId">The draft awaiting approval.</param>
+            <param name="Error">The refusal (rights, version conflict, validation problems), when the edit failed.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryQuickEditResult.#ctor(System.Boolean,System.Boolean,System.Nullable{System.Guid},Watchpoint.Kernel.Results.Error)">
+            <summary>How a routed quick edit ended (spec CFG §6.4).</summary>
+            <param name="Handled">Whether the router took the change; <see langword="false"/> lets the endpoint apply it directly.</param>
+            <param name="AwaitingApproval">The change waits for an approver (HTTP 202); no version was written.</param>
+            <param name="DraftId">The draft awaiting approval.</param>
+            <param name="Error">The refusal (rights, version conflict, validation problems), when the edit failed.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryQuickEditResult.Handled">
+            <summary>Whether the router took the change; <see langword="false"/> lets the endpoint apply it directly.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryQuickEditResult.AwaitingApproval">
+            <summary>The change waits for an approver (HTTP 202); no version was written.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryQuickEditResult.DraftId">
+            <summary>The draft awaiting approval.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryQuickEditResult.Error">
+            <summary>The refusal (rights, version conflict, validation problems), when the edit failed.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryQuickEditResult.NotHandled">
+            <summary>Gets the result of a router that does not take the change.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.IRegistryQuickEditRouter">
+            <summary>
+            Optional seam that lets the configuration module take over direct registry endpoints as quick edits (spec CFG §6.4): the
+            change becomes a version of the configuration, with approval rules applied. Defined here so that the registry endpoints
+            need no reference to the configuration module; without an implementation they write directly.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryQuickEditRouter.PatchDeviceAsync(Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Registry.Contracts.DevicePatch,System.Nullable{System.Int64},Watchpoint.Kernel.Ids.UserId,System.Threading.CancellationToken)">
+            <summary>Applies a device patch (<c>PATCH /devices/{id}</c>) as a quick edit.</summary>
+            <param name="id">The device.</param>
+            <param name="patch">The merge patch.</param>
+            <param name="expectedVersion">The <c>If-Match</c> version, if the caller sent one.</param>
+            <param name="actor">The user.</param>
+            <param name="ct">Cancels the operation.</param>
+            <returns>The outcome.</returns>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.IRegistryReader">
+            <summary>
+            Read-only in-memory query interface for registry data (REG §5).
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.IRegistryReader.Revision">
+            <summary>Gets the registry revision: increments with every applied batch.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.IRegistryReader.Site">
+            <summary>Gets the current site configuration.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetLocation(Watchpoint.Kernel.Ids.LocationId)">
+            <summary>Gets a location by id.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetLocationTree">
+            <summary>Gets every location, ordered by path then sort order.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetAncestors(Watchpoint.Kernel.Ids.LocationId)">
+            <summary>Gets the ancestors of a location, root first; empty when the location is the root or unknown.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetServer(Watchpoint.Kernel.Ids.ServerId)">
+            <summary>Gets a server by id.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetDevice(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>Gets a device by id.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.FindDeviceByNativeId(Watchpoint.Kernel.Ids.ServerId,System.String)">
+            <summary>Gets a device by server id and native id.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetServersOfConnection(Watchpoint.Kernel.Ids.ConnectionId)">
+            <summary>Gets every server of a connection.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetChildren(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>Gets the direct children of a device.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetLinks(Watchpoint.Kernel.Ids.DeviceId,System.Nullable{Watchpoint.Registry.Contracts.LinkKind},Watchpoint.Registry.Contracts.LinkDirection)">
+            <summary>Gets the links of a device, optionally filtered by kind, in the given direction.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.QueryDevices(Watchpoint.Registry.Contracts.DeviceQuery,Watchpoint.Kernel.Paging.PageRequest)">
+            <summary>Queries devices with paging.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.QueryServers(Watchpoint.Registry.Contracts.ServerQuery,Watchpoint.Kernel.Paging.PageRequest)">
+            <summary>Queries servers with paging.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetTags">
+            <summary>Gets every tag.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetTagFamilies">
+            <summary>Gets every tag family.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetCustomFields(Watchpoint.Registry.Contracts.CustomFieldTarget)">
+            <summary>Gets the custom field definitions of a target kind.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryReader.GetEnrichment(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>Gets the cached enrichment of a device (used by PIP on every observation, REG §7.2).</summary>
+            <param name="id">The device id. The device must exist (callers resolve it first with <see cref="M:Watchpoint.Registry.Contracts.IRegistryReader.GetDevice(Watchpoint.Kernel.Ids.DeviceId)"/>).</param>
+        </member>
+        <member name="E:Watchpoint.Registry.Contracts.IRegistryReader.Changed">
+            <summary>Raised after a change batch has been committed and the in-memory snapshot updated.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.IRegistryRecordLimit">
+            <summary>
+            The event log's record limit for <c>registry.changed</c> records (spec REG §6, PIP §5.5). Implemented by the module
+            that publishes the outbox (the pipeline), with the same serialiser and envelope its publisher uses, so the registry
+            writer refuses, before commit, a batch whose record the log would refuse (<c>registry.batch.too_large</c>, arg
+            <c>bytes</c>). Without an implementation (no pipeline module) no record is ever published and no size is checked.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.IRegistryRecordLimit.MaxBytes">
+            <summary>The largest message the log stores, in bytes (header block and payload).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryRecordLimit.Measure(Watchpoint.Registry.Contracts.RegistryOutboxRecord)">
+            <summary>
+            The exact size, in bytes, of the log message the publisher would append for <paramref name="record"/>: header
+            block (with every optional header the publisher may add) and payload.
+            </summary>
+            <param name="record">The record, as the writer is about to store it in the outbox.</param>
+            <returns>The message size in bytes.</returns>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.IRegistryWriter">
+            <summary>
+            Transactional write interface for mutating registry configuration (REG §6).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryWriter.ApplyAsync(Watchpoint.Registry.Contracts.RegistryChangeBatch,Watchpoint.Registry.Contracts.ChangeContext,System.Threading.CancellationToken)">
+            <summary>
+            Applies an atomic batch of mutations.
+            </summary>
+            <param name="batch">The batch of changes.</param>
+            <param name="context">Change context metadata.</param>
+            <param name="ct">Cancellation token.</param>
+            <returns>Result indicating success or validation/conflict error.</returns>
+        </member>
+        <member name="E:Watchpoint.Registry.Contracts.IRegistryWriter.Changed">
+            <summary>
+            Event fired after a change batch has been committed and in-memory snapshot updated (in-process, after the
+            snapshot swap). The same event is also exposed on <see cref="T:Watchpoint.Registry.Contracts.IRegistryReader"/>.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.IRegistryTransactionalWriter">
+            <summary>
+            Writes a batch inside a transaction of the configuration database that the caller owns (CFG §7.1, publish of a
+            change set across modules). Implemented by the registry writer.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IRegistryTransactionalWriter.PrepareAsync(Watchpoint.Registry.Contracts.RegistryChangeBatch,Watchpoint.Registry.Contracts.ChangeContext,System.Data.Common.DbConnection,System.Data.Common.DbTransaction,System.Threading.CancellationToken)">
+            <summary>
+            Stages the batch, checks it as <see cref="M:Watchpoint.Registry.Contracts.IRegistryWriter.ApplyAsync(Watchpoint.Registry.Contracts.RegistryChangeBatch,Watchpoint.Registry.Contracts.ChangeContext,System.Threading.CancellationToken)"/> does, and writes it (with its revision and
+            <c>registry.changed</c> outbox record) through <paramref name="connection"/> in <paramref name="transaction"/>,
+            without committing. Other registry writes wait until the batch is completed or aborted.
+            </summary>
+            <param name="batch">The changes.</param>
+            <param name="context">Who and why (origin <c>publish:&lt;changeSetId&gt;</c>).</param>
+            <param name="connection">The open connection of the configuration database.</param>
+            <param name="transaction">The caller's transaction on it.</param>
+            <param name="ct">Cancels the operation.</param>
+            <returns>The prepared batch, or the reason it is refused (nothing written).</returns>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.IPreparedRegistryBatch">
+            <summary>A registry batch written in a caller's transaction, not visible yet.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.IPreparedRegistryBatch.Staged">
+            <summary>Gets the registry as it will be once the batch is completed (new versions, computed paths).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IPreparedRegistryBatch.Complete">
+            <summary>After the commit: makes the batch visible (snapshot, enrichment, outbox, change event) and lets other writes go.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.IPreparedRegistryBatch.Abort">
+            <summary>After a rollback: forgets the batch and lets other writes go.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.Optional`1">
+            <summary>
+            Discriminated value indicating whether a patch property was specified (and what its value is) or omitted.
+            </summary>
+            <typeparam name="T">The underlying property type.</typeparam>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Optional`1.#ctor(`0)">
+            <summary>
+            Initializes a specified optional value.
+            </summary>
+            <param name="value">The specified value.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.Optional`1.IsSpecified">
+            <summary>
+            Gets whether a value was specified.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.Optional`1.Value">
+            <summary>
+            Gets the value if specified, or default.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Optional`1.op_Implicit(`0)~Watchpoint.Registry.Contracts.Optional{`0}">
+            <summary>
+            Implicit conversion from a value of type T to an Optional with that value.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Optional`1.Equals(Watchpoint.Registry.Contracts.Optional{`0})">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Optional`1.Equals(System.Object)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Optional`1.GetHashCode">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Optional`1.op_Equality(Watchpoint.Registry.Contracts.Optional{`0},Watchpoint.Registry.Contracts.Optional{`0})">
+            <summary>Equality operator.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.Optional`1.op_Inequality(Watchpoint.Registry.Contracts.Optional{`0},Watchpoint.Registry.Contracts.Optional{`0})">
+            <summary>Inequality operator.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryEndpoints">
+            <summary>The registry endpoints (REG §11) on the API framework.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.RegistryEndpoints.ViewPermission">
+            <summary>Permission of the reads (M1 fallback: any authenticated user; M3: scopes via RGT).</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.RegistryEndpoints.EditPermission">
+            <summary>Permission of the writes (M1–M2: administrators).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryEndpoints.MapRegistryEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)">
+            <summary>Maps the registry endpoints.</summary>
+            <param name="endpoints">The route builder.</param>
+            <returns><paramref name="endpoints"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryEndpoints.BindDeviceQuery(Microsoft.AspNetCore.Http.HttpContext,Watchpoint.Api.Contracts.IVisibleScope)">
+            <summary>
+            Binds the device filters of <c>GET /api/v1/devices</c> (REG §11): <c>server</c>, <c>location</c> (subtree),
+            <c>type</c>, <c>category</c>, <c>capability</c>, <c>tag</c> (all), <c>anyTag</c>, <c>text</c>, <c>enabled</c>,
+            <c>maintenance</c>, <c>orphaned</c>, <c>parent</c>, <c>roots</c>, <c>sort</c>; list filters repeat or are comma-separated.
+            The visible scope of the caller becomes <see cref="P:Watchpoint.Registry.Contracts.DeviceQuery.Within"/>.
+            </summary>
+            <param name="http">The HTTP context.</param>
+            <param name="scope">The caller's visible scope.</param>
+            <returns>The query, or field errors on <c>/query/…</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryEndpoints.BindDeviceQuery(Microsoft.AspNetCore.Http.IQueryCollection,Watchpoint.Api.Contracts.IVisibleScope)">
+            <summary>Binds the device filters (see <see cref="M:Watchpoint.Registry.Contracts.RegistryEndpoints.BindDeviceQuery(Microsoft.AspNetCore.Http.HttpContext,Watchpoint.Api.Contracts.IVisibleScope)"/>) from any query collection, e.g. the live <c>devices</c> topic filter.</summary>
+            <param name="q">The filters, keyed as the REST query parameters.</param>
+            <param name="scope">The caller's visible scope.</param>
+            <returns>The query, or field errors on <c>/query/…</c>.</returns>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryErrors">
+            <summary>
+            Domain errors generated by the Registry module (REG §9). Codes are the API and UI contract: callers key plain
+            language problems on them, so every violation of a documented invariant returns one of these, never a generic one.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.SiteNotInitialised">
+            <summary><c>registry.site.not_initialised</c>: no site has ever been configured for this installation (R1).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.LocationNotFound(System.String)">
+            <summary><c>registry.location.not_found</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.ServerNotFound(System.String)">
+            <summary><c>registry.server.not_found</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.DeviceNotFound(System.String)">
+            <summary><c>registry.device.not_found</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.TagNotFound(System.String)">
+            <summary><c>registry.tag.not_found</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.LinkNotFound(System.String)">
+            <summary><c>registry.link.not_found</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.CustomFieldNotFound(System.String)">
+            <summary><c>registry.custom_field.not_found</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.TagFamilyNotFound(System.String)">
+            <summary><c>registry.tag_family.not_found</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.LocationCycle">
+            <summary><c>registry.location.cycle</c> (R2).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.LocationTooDeep(System.Int32)">
+            <summary><c>registry.location.too_deep</c> (R2).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.LocationDuplicateName(System.String)">
+            <summary><c>registry.location.duplicate_name</c> (R2): a sibling location already has this name.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.LocationNotEmpty(System.Int32,System.Int32)">
+            <summary><c>registry.location.not_empty</c> (REG §6 step 6): deleting a location with children or objects requires <c>ReassignTo</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.LocationRootImmutable">
+            <summary><c>registry.location.root_immutable</c>: the root location cannot be moved or deleted.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.TagDuplicateKey(System.String)">
+            <summary><c>registry.tag.duplicate_key</c> (R3).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.TagFamilyExclusive(System.String)">
+            <summary><c>registry.tag.family_exclusive</c> (R3): the target already holds a tag of this exclusive family.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.TypeInvalidRole(System.String,System.String)">
+            <summary><c>registry.type.invalid_role</c> (R4): the type resolves but with another role.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.DeviceDuplicateNativeId(System.String)">
+            <summary><c>registry.device.duplicate_native_id</c> (R5).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.ServerDuplicateNativeId(System.String)">
+            <summary><c>registry.server.duplicate_native_id</c> (R5).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.DeviceParentInvalid(System.String)">
+            <summary>
+            <c>registry.device.parent_invalid</c> (R6). <paramref name="reason"/> is one of <c>otherServer</c>,
+            <c>typeNotAllowed</c>, <c>cycle</c>, <c>tooDeep</c>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.ServerParentInvalid(System.String)">
+            <summary>
+            <c>registry.server.parent_invalid</c> (R7). <paramref name="reason"/> is one of <c>otherConnection</c>,
+            <c>cycle</c>, <c>tooDeep</c>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.DeviceHasChildren(System.Int32)">
+            <summary><c>registry.device.has_children</c> (REG §6 step 8): deleting a device with children requires <c>DeleteChildren</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.ServerNotEmpty(System.Int32)">
+            <summary><c>registry.server.not_empty</c> (REG §6 step 7): deleting a server with devices requires <c>DeleteDevices</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.LinkInvalid(System.String)">
+            <summary>
+            <c>registry.link.invalid</c> (R9). <paramref name="reason"/> is one of <c>sourceNotFound</c>,
+            <c>targetNotFound</c>, <c>duplicate</c>, <c>selfLink</c>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.BatchTooLarge(System.Int32)">
+            <summary><c>registry.batch.too_large</c> (REG §6): the batch exceeds the change-count limit <paramref name="max"/>; the record byte-size cause is <see cref="M:Watchpoint.Registry.Contracts.RegistryErrors.BatchRecordTooLarge(System.Int32,System.Int32)"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.BatchRecordTooLarge(System.Int32,System.Int32)">
+            <summary>
+            Batch whose <c>registry.changed</c> record would exceed the log's record limit (<c>registry.batch.too_large</c>,
+            REG §6): <paramref name="max"/> is the limit and <paramref name="bytes"/> the record size, both in bytes.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryErrors.VersionConflict(System.String,System.String,System.Int64,System.Nullable{System.Int64})">
+            <summary>Optimistic concurrency version conflict error (<c>common.version.conflict</c>).</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.RegistryErrors.ReconcileTypeMajorChange">
+            <summary>Reconcile warning code for major type changes.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Contracts.RegistryErrors.ReconcileLinkUnresolved">
+            <summary>Reconcile warning code for unresolved links.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Contracts.RegistryOutboxRecord">
+            <summary>
+            A <c>registry.changed</c> record waiting in the registry outbox (spec REG §6, §10): written in the transaction of the
+            batch it describes, published to the event log by the pipeline module in revision order.
+            </summary>
+            <param name="Revision">The registry revision after the batch: persisted, increased by one per committed batch, never reused.</param>
+            <param name="CreatedAt">When the batch was committed (node clock, UTC).</param>
+            <param name="Context">The change context of the batch.</param>
+            <param name="Changes">The entities named by the batch, in batch order.</param>
+        </member>
+        <member name="M:Watchpoint.Registry.Contracts.RegistryOutboxRecord.#ctor(System.Int64,System.DateTimeOffset,Watchpoint.Registry.Contracts.ChangeContext,System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.EntityChange})">
+            <summary>
+            A <c>registry.changed</c> record waiting in the registry outbox (spec REG §6, §10): written in the transaction of the
+            batch it describes, published to the event log by the pipeline module in revision order.
+            </summary>
+            <param name="Revision">The registry revision after the batch: persisted, increased by one per committed batch, never reused.</param>
+            <param name="CreatedAt">When the batch was committed (node clock, UTC).</param>
+            <param name="Context">The change context of the batch.</param>
+            <param name="Changes">The entities named by the batch, in batch order.</param>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryOutboxRecord.Revision">
+            <summary>The registry revision after the batch: persisted, increased by one per committed batch, never reused.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryOutboxRecord.CreatedAt">
+            <summary>When the batch was committed (node clock, UTC).</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryOutboxRecord.Context">
+            <summary>The change context of the batch.</summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Contracts.RegistryOutboxRecord.Changes">
+            <summary>The entities named by the batch, in batch order.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Api.RegistryJson">
+            <summary>JSON forms of the registry API (REG §11).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Api.RegistryJson.ParseBatch(System.Text.Json.JsonElement)">
+            <summary>
+            Parses <c>{"changes":[{"op":"upsertDevice","device":{…},"expectedVersion":3}, …]}</c>: each change is the
+            <see cref="T:Watchpoint.Registry.Contracts.RegistryChange"/> record in camelCase with an <c>op</c> discriminator; <c>patchDevice</c> carries a
+            JSON Merge Patch in <c>patch</c>. Errors are field errors on <c>/changes/&lt;index&gt;</c>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Api.RegistryJson.ParseDevicePatch(System.Text.Json.JsonElement,System.String,System.Collections.Generic.List{Watchpoint.Kernel.Results.FieldError})">
+            <summary>
+            JSON Merge Patch of a device (REG §11): <c>name</c> (null clears the override), <c>locationId</c>, <c>tags</c>
+            (replace), <c>tagsAdd</c>, <c>tagsRemove</c>, <c>enabled</c>, <c>maintenance</c>, <c>attributes</c> (merge; null
+            removes a key). Other members are refused.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Api.DeviceDto">
+            <summary>The JSON shape of a device (REG §11): <c>name</c> is the user override, <c>displayName</c> is resolved in the caller's culture.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Api.DeviceDto.#ctor(System.Guid,Watchpoint.Registry.Internal.Api.TypeRefDto,System.Guid,System.Nullable{System.Guid},System.String,Watchpoint.Kernel.Text.LocalizedName,System.String,System.String,System.Guid,System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},Watchpoint.Registry.Contracts.DeviceGeometry,System.Boolean,System.Boolean,System.Boolean,System.DateTimeOffset,System.Int64)">
+            <summary>The JSON shape of a device (REG §11): <c>name</c> is the user override, <c>displayName</c> is resolved in the caller's culture.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Api.TypeRefDto">
+            <summary>A type reference: <c>{ id, version }</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Api.TypeRefDto.#ctor(System.String,System.String)">
+            <summary>A type reference: <c>{ id, version }</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Api.ServerDto">
+            <summary>The JSON shape of a server.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Api.ServerDto.#ctor(System.Guid,Watchpoint.Registry.Internal.Api.TypeRefDto,System.Guid,System.Nullable{System.Guid},System.String,Watchpoint.Kernel.Text.LocalizedName,System.String,System.String,System.Guid,System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.Boolean,System.Boolean,System.Int64)">
+            <summary>The JSON shape of a server.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Api.DiscoveredDto">
+            <summary>A discovered item.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Api.DiscoveredDto.#ctor(System.String,System.String,System.String,System.String,Watchpoint.Registry.Internal.Api.TypeRefDto,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.String,System.DateTimeOffset,System.DateTimeOffset)">
+            <summary>A discovered item.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.DeviceEnrichmentCache">
+            <summary>
+            Cache of <see cref="T:Watchpoint.Registry.Contracts.DeviceEnrichment"/> for fast real-time access (REG §7.2). <see cref="M:Watchpoint.Registry.Internal.RegistryReader.GetEnrichment(Watchpoint.Kernel.Ids.DeviceId)"/>
+            fills it on a miss; the writer invalidates the entries of devices affected by a committed batch.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.DeviceEnrichmentCache.Get(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>Gets a cached enrichment, or <see langword="null"/> on a miss.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.DeviceEnrichmentCache.Put(Watchpoint.Registry.Contracts.DeviceEnrichment)">
+            <summary>Inserts or replaces a cached enrichment.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.DeviceEnrichmentCache.Remove(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>Removes a cached enrichment so the next access recomputes it.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.RegistryChangeFeed">
+            <summary>
+            The single <c>Changed</c> event raised by the writer after the snapshot swap (REG §6 step 5) and exposed on both
+            <see cref="T:Watchpoint.Registry.Contracts.IRegistryReader"/> and <see cref="T:Watchpoint.Registry.Contracts.IRegistryWriter"/> (REG §5, §6): one event, two contracts, so a
+            read-only consumer (e.g. PIP's enrichment cache) can subscribe without depending on the writer.
+            </summary>
+        </member>
+        <member name="E:Watchpoint.Registry.Internal.RegistryChangeFeed.Changed">
+            <summary>Raised after a change batch has been committed and the in-memory snapshot updated.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryChangeFeed.Raise(System.Object,Watchpoint.Registry.Contracts.RegistryChangedEventArgs)">
+            <summary>Raises <see cref="E:Watchpoint.Registry.Internal.RegistryChangeFeed.Changed"/>.</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Internal.RegistryMetrics.Revision">
+            <summary><c>watchpoint.registry.revision</c> (spec REG §12): the last revision committed by this node.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.RegistryOutbox">
+            <summary>
+            The outbox table of the registry (spec REG §10, table <c>outbox</c>). The writer adds the rows inside its transaction
+            (<see cref="M:Watchpoint.Registry.Internal.RegistryOutbox.Add(Watchpoint.Registry.Internal.Storage.RegistryDbContext,System.Int64,System.DateTimeOffset,Watchpoint.Registry.Contracts.ChangeContext,System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.EntityChange})"/>, <see cref="M:Watchpoint.Registry.Internal.RegistryOutbox.Signal"/>); the pipeline's publisher uses the <see cref="T:Watchpoint.Registry.Contracts.IRegistryOutbox"/> contract.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryOutbox.Add(Watchpoint.Registry.Internal.Storage.RegistryDbContext,System.Int64,System.DateTimeOffset,Watchpoint.Registry.Contracts.ChangeContext,System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.EntityChange})">
+            <summary>Adds the outbox row of a batch to the writer's context: saved and committed with the batch.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryOutbox.Signal">
+            <summary>Wakes a pending <see cref="M:Watchpoint.Registry.Internal.RegistryOutbox.WaitForRecordsAsync(System.Threading.CancellationToken)"/>; called by the writer after its transaction committed.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.RegistryOutbox.StoredChange">
+            <summary>The JSON shape of one change in the <c>changes</c> column: <c>{ "entity", "id", "kind" }</c>, like the log record body.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryOutbox.StoredChange.#ctor(System.String,System.Guid,Watchpoint.Registry.Contracts.ChangeKind)">
+            <summary>The JSON shape of one change in the <c>changes</c> column: <c>{ "entity", "id", "kind" }</c>, like the log record body.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryReader.Compute(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>Computes the enrichment of a device from the current snapshot (REG §7.2).</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.RegistrySiteHealthCheck">
+            <summary>
+            Readiness of the registry (spec REG §4 R1, §12): unhealthy with reason <c>siteId</c> while the stored site row's
+            id differs from the installation's configured <c>Site:Id</c> (2026-11 architecture review, D12). The node then
+            serves no traffic and, in a cluster, does not join (CLU-U-081) until the operator corrects <c>Site:Id</c> and
+            restarts.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistrySiteHealthCheck.#ctor(Watchpoint.Registry.Contracts.IRegistryReader,Watchpoint.Kernel.Ids.SiteId)">
+            <summary>
+            Readiness of the registry (spec REG §4 R1, §12): unhealthy with reason <c>siteId</c> while the stored site row's
+            id differs from the installation's configured <c>Site:Id</c> (2026-11 architecture review, D12). The node then
+            serves no traffic and, in a cluster, does not join (CLU-U-081) until the operator corrects <c>Site:Id</c> and
+            restarts.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Registry.Internal.RegistrySnapshot.Revision">
+            <summary>The registry revision after the batch that produced this snapshot (REG §5, §6 step 3).</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.RegistrySnapshotLoader">
+            <summary>
+            Builds the in-memory <see cref="T:Watchpoint.Registry.Internal.RegistrySnapshot"/> from the persisted registry (REG §7.1).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistrySnapshotLoader.Load(Watchpoint.Registry.Internal.Storage.RegistryDbContext,Watchpoint.Kernel.Ids.SiteId,Microsoft.Extensions.Logging.ILogger)">
+            <summary>
+            Loads the snapshot. Without a site row the site is the default site with <paramref name="configuredSiteId"/>;
+            the row is written with that id by the first <c>UpdateSite</c> (dev seed or API). A stored row with another id
+            wins and is reported once (event 1504): the stored id is what the installation's data refers to, and a node's
+            settings file must not rewrite the shared database.
+            </summary>
+            <param name="db">The registry context.</param>
+            <param name="configuredSiteId">The site id of the node settings (<c>Site:Id</c>, HST §4).</param>
+            <param name="logger">The logger for the mismatch warning.</param>
+            <returns>The snapshot.</returns>
+        </member>
+        <member name="F:Watchpoint.Registry.Internal.RegistryWriter.MaxBatchChanges">
+            <summary>Maximum number of changes per batch (REG §6); the record byte size is checked against <see cref="T:Watchpoint.Registry.Contracts.IRegistryRecordLimit"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryWriter.DescribeChanges(Watchpoint.Registry.Contracts.RegistryChangeBatch,Watchpoint.Registry.Internal.RegistrySnapshot)">
+            <summary>The entities named by the batch itself (not cascaded side effects), spec REG §6.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryWriter.PrepareAsync(Watchpoint.Registry.Contracts.RegistryChangeBatch,Watchpoint.Registry.Contracts.ChangeContext,System.Data.Common.DbConnection,System.Data.Common.DbTransaction,System.Threading.CancellationToken)">
+            <summary>
+            Stages and persists a batch in a transaction of the configuration database owned by the caller (CFG §7.1, publish):
+            nothing is visible in memory until <see cref="M:Watchpoint.Registry.Contracts.IPreparedRegistryBatch.Complete"/> after the commit. Other writes wait
+            until the batch is completed or aborted.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryWriter.StageAndPersistAsync(Watchpoint.Registry.Internal.Storage.RegistryDbContext,Watchpoint.Registry.Contracts.RegistryChangeBatch,Watchpoint.Registry.Contracts.ChangeContext,System.Threading.CancellationToken)">
+            <summary>Steps 1–4 without the commit: stage, check the invariants, persist with the revision and the outbox record.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryWriter.Publish(Watchpoint.Registry.Internal.RegistryWriter.Staged,Watchpoint.Registry.Contracts.RegistryChangeBatch,Watchpoint.Registry.Contracts.ChangeContext)">
+            <summary>Steps 5–7 after the commit: swap the snapshot, invalidate the enrichment, metrics, outbox and event.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.RegistryWriter.PreparedBatch">
+            <summary>A batch persisted in a caller's transaction, holding the writer's gate until it is completed or aborted.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryWriter.PreparedBatch.#ctor(Watchpoint.Registry.Internal.RegistryWriter,Watchpoint.Registry.Internal.RegistryWriter.Staged,Watchpoint.Registry.Contracts.RegistryChangeBatch,Watchpoint.Registry.Contracts.ChangeContext)">
+            <summary>A batch persisted in a caller's transaction, holding the writer's gate until it is completed or aborted.</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryWriter.InvalidateEnrichment(System.Collections.Generic.IReadOnlyList{Watchpoint.Registry.Contracts.EntityChange},System.Collections.Generic.IEnumerable{Watchpoint.Kernel.Ids.LocationId},Watchpoint.Registry.Internal.RegistrySnapshot)">
+            <summary>Removes the cached enrichment of every device the batch could have changed (REG §7.2, REG-U-029).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryWriter.ComputePlacement(System.Nullable{Watchpoint.Kernel.Ids.LocationId},System.String,System.Collections.Generic.Dictionary{Watchpoint.Kernel.Ids.LocationId,Watchpoint.Registry.Contracts.Location})">
+            <summary>Computes the path and depth a location would have under <paramref name="parentId"/> (REG §7.3).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryWriter.ValidateAttributes(Watchpoint.Registry.Contracts.RegistryChange,System.Int32,System.Collections.Generic.Dictionary{Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Registry.Contracts.Device},System.Collections.Generic.List{Watchpoint.Kernel.Results.FieldError})">
+            <summary>
+            R8: the attributes of a device the change writes (created, replaced or merged) are validated by MOD against the
+            device's type; MOD's field paths (<c>/&lt;key&gt;</c>) are placed under the change, e.g.
+            <c>/changes/0/device/attributes/heldOpenAfter</c>. A type that does not resolve is left to R4.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.RegistryWriter.NextRevisionAsync(Watchpoint.Registry.Internal.Storage.RegistryDbContext,System.Threading.CancellationToken)">
+            <summary>
+            Increments the persisted revision inside the current transaction and returns the new value. The row is created on
+            first use (databases created without the migration, e.g. the unit tests' SQLite). A concurrent writer on another
+            node fails on the concurrency token instead of reusing a revision.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Storage.Migrations.InitialRegistry">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.InitialRegistry.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.InitialRegistry.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.InitialRegistry.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Storage.Migrations.AddDiscoveredItems">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.AddDiscoveredItems.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.AddDiscoveredItems.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.AddDiscoveredItems.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Storage.Migrations.AddOutbox">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.AddOutbox.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.AddOutbox.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.AddOutbox.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Storage.Migrations.RealignOutboxAndDeviceLinks">
+            <summary>
+            Realigns the outbox and device link tables to REG §6, §10 (T1.07c, 2026-11 architecture review D1): the outbox's
+            <c>actor/reason/correlation_id</c> columns become <c>actor/origin/change_set/comment</c> (<c>ChangeContext(Actor,
+            Origin, ChangeSet, Comment)</c>), and device links get their own id and a closed <c>LinkKind</c> instead of a
+            composite key on a free-text role.
+            </summary>
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.RealignOutboxAndDeviceLinks.Up(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.RealignOutboxAndDeviceLinks.Down(Microsoft.EntityFrameworkCore.Migrations.MigrationBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Registry.Internal.Storage.Migrations.RealignOutboxAndDeviceLinks.BuildTargetModel(Microsoft.EntityFrameworkCore.ModelBuilder)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Storage.RevisionRecord">
+            <summary>The single row holding the registry revision (spec REG §10, table <c>revision</c>).</summary>
+        </member>
+        <member name="F:Watchpoint.Registry.Internal.Storage.RevisionRecord.SingletonId">
+            <summary>The key of the only row.</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.Internal.Storage.OutboxRecord">
+            <summary>One <c>registry.changed</c> record of the transactional outbox (spec REG §10, table <c>outbox</c>).</summary>
+        </member>
+        <member name="T:Watchpoint.Registry.RegistryModule">
+            <summary>
+            Service collection extensions for registering Watchpoint Registry module.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Registry.RegistryModule.RegistrySiteHealthCheckName">
+            <summary>The health check name registered under the <c>ready</c> tag (REG §12).</summary>
+        </member>
+        <member name="M:Watchpoint.Registry.RegistryModule.AddWatchpointRegistry(Microsoft.Extensions.DependencyInjection.IServiceCollection,Watchpoint.Kernel.Ids.SiteId)">
+            <summary>
+            Adds Watchpoint Registry services, including DbContext, in-memory reader, writer and the transactional outbox
+            (<see cref="T:Watchpoint.Registry.Contracts.IRegistryOutbox"/>, published to the event log by the pipeline module).
+            </summary>
+            <param name="services">The service collection.</param>
+            <param name="siteId">
+            The installation's site id (<c>Site:Id</c> of the node settings, HST §4). The site row is created with this id
+            (REG §4 R1); a stored row with another id is kept and reported once (event 1504).
+            </param>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

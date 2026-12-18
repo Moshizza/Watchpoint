@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Analyzers.CodeFixes</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Analyzers.WallClockCodeFixProvider">
+            <summary>
+            Code fix for WP0003: replaces <c>DateTime(Offset).Now/UtcNow</c> with a call on the <c>TimeProvider</c> in scope
+            (field, property, parameter or local), or on <c>TimeProvider.System</c> when none is in scope.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Analyzers.WallClockCodeFixProvider.FixableDiagnosticIds">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Analyzers.WallClockCodeFixProvider.GetFixAllProvider">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Analyzers.WallClockCodeFixProvider.RegisterCodeFixesAsync(Microsoft.CodeAnalysis.CodeFixes.CodeFixContext)">
+            <inheritdoc />
+        </member>
+    </members>
+</doc>

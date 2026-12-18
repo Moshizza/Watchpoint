@@ -1,0 +1,13 @@
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/bin/Release/net10.0/Watchpoint.Testing.Containers.deps.json
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/bin/Release/net10.0/Watchpoint.Testing.Containers.dll
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/bin/Release/net10.0/Watchpoint.Testing.Containers.xml
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/Watchpoint.Testing.Containers.csproj.AssemblyReference.cache
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/Watchpoint.Testing.Containers.GeneratedMSBuildEditorConfig.editorconfig
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/Watchpoint.Testing.Containers.AssemblyInfoInputs.cache
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/Watchpoint.Testing.Containers.AssemblyInfo.cs
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/Watchpoint.Testing.Containers.csproj.CoreCompileInputs.cache
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/Watchpoint.Testing.Containers.sourcelink.json
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/Watchpoint.Testing.Containers.dll
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/refint/Watchpoint.Testing.Containers.dll
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/Watchpoint.Testing.Containers.xml
+/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/obj/Release/net10.0/ref/Watchpoint.Testing.Containers.dll

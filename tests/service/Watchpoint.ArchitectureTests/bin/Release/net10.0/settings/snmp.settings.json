@@ -1,0 +1,231 @@
+{
+  "type": "object",
+  "required": [
+    "agents"
+  ],
+  "properties": {
+    "agents": {
+      "type": "array",
+      "maxItems": 5000,
+      "x-wp-ui": {
+        "widget": "table",
+        "csv": true,
+        "columns": [
+          "id",
+          "name",
+          "address",
+          "port",
+          "version",
+          "credentials",
+          "profiles",
+          "interval"
+        ]
+      },
+      "x-wp-items": {
+        "type": "object",
+        "required": [
+          "id",
+          "address"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "address": {
+            "type": "string",
+            "maxLength": 253
+          },
+          "port": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 65535,
+            "default": 161
+          },
+          "version": {
+            "type": "string",
+            "enum": [
+              "v1",
+              "v2c",
+              "v3"
+            ],
+            "default": "v2c"
+          },
+          "credentials": {
+            "type": "string",
+            "maxLength": 64,
+            "default": "default"
+          },
+          "profiles": {
+            "type": "array",
+            "maxItems": 20,
+            "default": [
+              "generic-mib2"
+            ],
+            "x-wp-items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          },
+          "interval": {
+            "type": "duration",
+            "default": "PT60S",
+            "minimum": "PT10S",
+            "maximum": "PT1H"
+          },
+          "timeout": {
+            "type": "duration",
+            "default": "PT2S",
+            "minimum": "PT0.1S",
+            "maximum": "PT30S"
+          },
+          "retries": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5,
+            "default": 1
+          },
+          "maxRepetitions": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 20
+          },
+          "maxVarbinds": {
+            "type": "integer",
+            "minimum": 1,
+            "maximum": 100,
+            "default": 30
+          },
+          "trapSources": {
+            "type": "array",
+            "maxItems": 32,
+            "x-wp-items": {
+              "type": "string",
+              "maxLength": 64
+            }
+          }
+        }
+      }
+    },
+    "credentialSets": {
+      "type": "array",
+      "maxItems": 100,
+      "default": [
+        {
+          "id": "default",
+          "version": "v2c"
+        }
+      ],
+      "x-wp-items": {
+        "type": "object",
+        "required": [
+          "id"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9._-]{1,64}$"
+          },
+          "version": {
+            "type": "string",
+            "enum": [
+              "v1",
+              "v2c",
+              "v3"
+            ]
+          },
+          "user": {
+            "type": "string",
+            "maxLength": 32
+          },
+          "authProtocol": {
+            "type": "string",
+            "enum": [
+              "none",
+              "md5",
+              "sha1",
+              "sha224",
+              "sha256",
+              "sha384",
+              "sha512"
+            ],
+            "default": "none"
+          },
+          "privProtocol": {
+            "type": "string",
+            "enum": [
+              "none",
+              "des",
+              "aes128",
+              "aes192",
+              "aes256"
+            ],
+            "default": "none"
+          },
+          "contextName": {
+            "type": "string",
+            "maxLength": 32
+          }
+        }
+      }
+    },
+    "traps": {
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "type": "boolean",
+          "default": true
+        },
+        "port": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 65535,
+          "default": 162
+        },
+        "bindAddress": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "acceptUnknownSources": {
+          "type": "boolean",
+          "default": false
+        }
+      }
+    },
+    "profiles": {
+      "type": "array",
+      "maxItems": 100,
+      "default": [],
+      "x-wp-items": {
+        "type": "object"
+      }
+    },
+    "mibs": {
+      "type": "array",
+      "maxItems": 200,
+      "default": [],
+      "x-wp-items": {
+        "type": "object",
+        "required": [
+          "name",
+          "text"
+        ],
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 128
+          },
+          "text": {
+            "type": "string",
+            "maxLength": 2097152
+          }
+        }
+      }
+    }
+  }
+}

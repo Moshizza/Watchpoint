@@ -1,0 +1,20 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Integration.Simulator</name>
+    </assembly>
+    <members>
+        <member name="P:Watchpoint.Integration.Simulator.Remote.RemoteTransport.HandshakeTimeout">
+            <summary>How long the server has to answer <c>hello</c> with <c>welcome</c> (C-SIM §7).</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Simulator.Remote.RemoteTransport.CursorKey">
+            <summary>Key of the catch-up cursor in the connection store: the highest event <c>seq</c> applied.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Simulator.Remote.RemoteTransport.ReceiveTextAsync(System.Threading.CancellationToken)">
+            <summary>Reads one text message; null when the server closed the socket.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Simulator.SimulatorConnector.RootServerNativeId">
+            <inheritdoc />
+        </member>
+    </members>
+</doc>

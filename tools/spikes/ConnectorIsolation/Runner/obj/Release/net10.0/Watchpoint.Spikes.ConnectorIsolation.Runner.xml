@@ -1,0 +1,183 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Spikes.ConnectorIsolation.Runner</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Runner.HostLinkServer">
+            <summary>The node side of HostLink: a gRPC server on a Unix domain socket; one session per host process.</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Runner.HostLinkServer.Sessions">
+            <summary>Raised when a host opens its session.</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Runner.HostLinkService">
+            <summary>gRPC service; static wiring is acceptable in spike code.</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Runner.HostSession">
+            <summary>One host's session: requests with correlation ids, hello, end of link.</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Runner.HostSession.Ended">
+            <summary>Completes when the link ends (host exit, crash, or shutdown).</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Runner.HostSession.EndedAt">
+            <summary>Stopwatch timestamp of the end of the link.</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Runner.Ingest">
+            <summary>
+            Stand-in for the pipeline ingest (PIP): a bounded channel and one consumer that records the latency
+            report → ingest of every observation. Same code for both modes.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Spikes.ConnectorIsolation.Runner.Ingest.Expect(System.Int32)">
+            <summary>Prepares a run of <paramref name="expected"/> observations; the task completes when all arrived.</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Runner.Ingest.Latencies">
+            <summary>Latencies of the last run, in Stopwatch ticks.</summary>
+        </member>
+        <member name="M:Watchpoint.Spikes.ConnectorIsolation.Runner.Ingest.CreateDirectSink">
+            <summary>A sink writing straight into the channel (in-process mode).</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Runner.IsolatedHost">
+            <summary>A started host process and its session (the supervisor of IHO §6.2, reduced to start/kill).</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Runner.IsolatedHost.StartToReadyMs">
+            <summary>Process start → Hello received (includes runtime start-up, gRPC connect and connector load).</summary>
+        </member>
+        <member name="M:Watchpoint.Spikes.ConnectorIsolation.Runner.IsolatedHost.ResidentMb">
+            <summary>Resident set size of the host process, in MB (Linux /proc).</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Runner.Layout">
+            <summary>Paths of the sibling build outputs (same configuration as the runner).</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Runner.Stats">
+            <summary>Percentiles of Stopwatch-tick samples, in milliseconds.</summary>
+        </member>
+        <member name="M:Watchpoint.Spikes.ConnectorIsolation.Runner.Stats.#ctor(System.Double,System.Double,System.Double,System.Double)">
+            <summary>Percentiles of Stopwatch-tick samples, in milliseconds.</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostLinkReflection">
+            <summary>Holder for reflection information generated from host_link.proto</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostLinkReflection.Descriptor">
+            <summary>File descriptor for host_link.proto</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostToNode.HelloFieldNumber">
+            <summary>Field number for the "hello" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostToNode.ObservationsFieldNumber">
+            <summary>Field number for the "observations" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostToNode.ReplyFieldNumber">
+            <summary>Field number for the "reply" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostToNode.StatusFieldNumber">
+            <summary>Field number for the "status" field.</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostToNode.BodyOneofCase">
+            <summary>Enum of possible cases for the "body" oneof.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Hello.PidFieldNumber">
+            <summary>Field number for the "pid" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Hello.LoadMsFieldNumber">
+            <summary>Field number for the "load_ms" field.</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Protocol.Hello.LoadMs">
+            <summary>
+            Time spent loading the connector in the host's load context.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Observation.DeviceFieldNumber">
+            <summary>Field number for the "device" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Observation.ValueFieldNumber">
+            <summary>Field number for the "value" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Observation.TimestampFieldNumber">
+            <summary>Field number for the "timestamp" field.</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Protocol.Observation.Timestamp">
+            <summary>
+            Stopwatch timestamp (CLOCK_MONOTONIC: comparable across processes).
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.ObservationBatch.ItemsFieldNumber">
+            <summary>Field number for the "items" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Reply.IdFieldNumber">
+            <summary>Field number for the "id" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Reply.ResultFieldNumber">
+            <summary>Field number for the "result" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostStatus.WorkingSetFieldNumber">
+            <summary>Field number for the "working_set" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.NodeToHost.RequestFieldNumber">
+            <summary>Field number for the "request" field.</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Protocol.NodeToHost.BodyOneofCase">
+            <summary>Enum of possible cases for the "body" oneof.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.IdFieldNumber">
+            <summary>Field number for the "id" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.EmitFieldNumber">
+            <summary>Field number for the "emit" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.ExecuteFieldNumber">
+            <summary>Field number for the "execute" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.MisbehaveFieldNumber">
+            <summary>Field number for the "misbehave" field.</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.HasMisbehave">
+            <summary>Gets whether the "misbehave" field is set</summary>
+        </member>
+        <member name="M:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.ClearMisbehave">
+            <summary> Clears the value of the oneof if it's currently set to "misbehave" </summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.ShutdownFieldNumber">
+            <summary>Field number for the "shutdown" field.</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.HasShutdown">
+            <summary>Gets whether the "shutdown" field is set</summary>
+        </member>
+        <member name="M:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.ClearShutdown">
+            <summary> Clears the value of the oneof if it's currently set to "shutdown" </summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Protocol.Request.KindOneofCase">
+            <summary>Enum of possible cases for the "kind" oneof.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Emit.CountFieldNumber">
+            <summary>Field number for the "count" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Emit.RatePerSecondFieldNumber">
+            <summary>Field number for the "rate_per_second" field.</summary>
+        </member>
+        <member name="F:Watchpoint.Spikes.ConnectorIsolation.Protocol.Execute.CommandFieldNumber">
+            <summary>Field number for the "command" field.</summary>
+        </member>
+        <member name="P:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostLink.Descriptor">
+            <summary>Service descriptor</summary>
+        </member>
+        <member name="T:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostLink.HostLinkBase">
+            <summary>Base class for server-side implementations of HostLink</summary>
+        </member>
+        <member name="M:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostLink.BindService(Watchpoint.Spikes.ConnectorIsolation.Protocol.HostLink.HostLinkBase)">
+            <summary>Creates service definition that can be registered with a server</summary>
+            <param name="serviceImpl">An object implementing the server-side handling logic.</param>
+        </member>
+        <member name="M:Watchpoint.Spikes.ConnectorIsolation.Protocol.HostLink.BindService(Grpc.Core.ServiceBinderBase,Watchpoint.Spikes.ConnectorIsolation.Protocol.HostLink.HostLinkBase)">
+            <summary>Register service method with a service binder with or without implementation. Useful when customizing the service binding logic.
+            Note: this method is part of an experimental API that can change or be removed without any prior notice.</summary>
+            <param name="serviceBinder">Service methods will be bound by calling <c>AddMethod</c> on this object.</param>
+            <param name="serviceImpl">An object implementing the server-side handling logic.</param>
+        </member>
+        <member name="T:Program">
+            <summary>
+            Auto-generated public partial Program class for top-level statement apps.
+            </summary>
+        </member>
+    </members>
+</doc>

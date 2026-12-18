@@ -1,0 +1,16 @@
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/bin/Release/net10.0/Watchpoint.Hosting.deps.json
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/bin/Release/net10.0/Watchpoint.Hosting.dll
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/bin/Release/net10.0/Watchpoint.Hosting.xml
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/bin/Release/net10.0/Watchpoint.Kernel.dll
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/bin/Release/net10.0/Watchpoint.Kernel.xml
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/Watchpoint.Hosting.csproj.AssemblyReference.cache
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/Watchpoint.Hosting.GeneratedMSBuildEditorConfig.editorconfig
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/Watchpoint.Hosting.AssemblyInfoInputs.cache
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/Watchpoint.Hosting.AssemblyInfo.cs
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/Watchpoint.Hosting.csproj.CoreCompileInputs.cache
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/Watchpoint.Hosting.sourcelink.json
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/Watchpoi.4354B029.Up2Date
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/Watchpoint.Hosting.dll
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/refint/Watchpoint.Hosting.dll
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/Watchpoint.Hosting.xml
+/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/obj/Release/net10.0/ref/Watchpoint.Hosting.dll

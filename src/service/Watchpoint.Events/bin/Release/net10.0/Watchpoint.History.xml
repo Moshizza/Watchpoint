@@ -1,0 +1,2078 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.History</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.History.Contracts.HistoryErrors">
+            <summary>Error codes and factories of the history module (spec HIS §13).</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.HistoryErrors.TooManyPointsCode">
+            <summary><c>history.query.too_many_points</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.HistoryErrors.TimeoutCode">
+            <summary><c>history.query.timeout</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.HistoryErrors.RangeTooLargeCode">
+            <summary><c>history.query.range_too_large</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.HistoryErrors.InvalidQueryCode">
+            <summary><c>history.query.invalid</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.HistoryErrors.TooManyPoints(System.Int32)">
+            <summary>A raw series has more points than allowed: ask for a bucket.</summary>
+            <param name="max">The most raw points.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.HistoryErrors.Timeout">
+            <summary>The query ran into the statement timeout.</summary>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.HistoryErrors.RangeTooLarge(System.Int32)">
+            <summary>The time range is longer than allowed.</summary>
+            <param name="maxDays">The most days.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.HistoryErrors.InvalidQuery(System.String,System.String)">
+            <summary>A query field is not allowed (unknown table, group-by column or filter, empty or inverted range).</summary>
+            <param name="field">The field.</param>
+            <param name="reason">A short machine-readable reason, e.g. <c>not_whitelisted</c>.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.HistoryRecordKinds">
+            <summary>
+            The record kinds history consumes (spec HIS §5). <c>event</c> and <c>property</c> belong to the pipeline
+            (<c>RecordKinds</c>) and <c>command.*</c> to CMD, which registers them: history reads their JSON bodies itself and does not
+            depend on that module. <c>sysevent</c>, <c>operator.note</c> and <c>alarm.*</c> are registered by history until their owning modules
+            (EVT, ALM) exist and then shared with them: the body types below are the contract those modules write.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.HistoryRecordKinds.SysEvent">
+            <summary>A system event (<see cref="T:Watchpoint.History.Contracts.SysEventBody"/>), in <c>WP_LOG</c> when device-bound, else <c>WP_SYS</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.HistoryRecordKinds.OperatorNote">
+            <summary>An operator note (<see cref="T:Watchpoint.History.Contracts.OperatorNoteBody"/>).</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.HistoryRecordKinds.AlarmFilter">
+            <summary>The filter of the alarms consumer.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.HistoryRecordKinds.CommandFilter">
+            <summary>The filter of the commands consumer.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistoryRecordKinds.AlarmKinds">
+            <summary>The alarm record kinds (ALM §7.2), all carrying an <see cref="T:Watchpoint.History.Contracts.AlarmTransitionBody"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.SysEventBody">
+            <summary>Body of a <see cref="F:Watchpoint.History.Contracts.HistoryRecordKinds.SysEvent"/> record (EVT §6).</summary>
+            <param name="Kind">The system event kind, e.g. <c>identity.accountLocked</c>.</param>
+            <param name="Payload">The event fields.</param>
+            <param name="Severity">The severity from the system event catalogue; <see cref="F:Watchpoint.Model.Contracts.Severity.Normal"/> when absent.</param>
+            <param name="PersonalFields">The payload fields that hold personal data (catalogue <c>PersonalDataFields</c>).</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.SysEventBody.#ctor(System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.Nullable{Watchpoint.Model.Contracts.Severity},System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>Body of a <see cref="F:Watchpoint.History.Contracts.HistoryRecordKinds.SysEvent"/> record (EVT §6).</summary>
+            <param name="Kind">The system event kind, e.g. <c>identity.accountLocked</c>.</param>
+            <param name="Payload">The event fields.</param>
+            <param name="Severity">The severity from the system event catalogue; <see cref="F:Watchpoint.Model.Contracts.Severity.Normal"/> when absent.</param>
+            <param name="PersonalFields">The payload fields that hold personal data (catalogue <c>PersonalDataFields</c>).</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SysEventBody.Kind">
+            <summary>The system event kind, e.g. <c>identity.accountLocked</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SysEventBody.Payload">
+            <summary>The event fields.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SysEventBody.Severity">
+            <summary>The severity from the system event catalogue; <see cref="F:Watchpoint.Model.Contracts.Severity.Normal"/> when absent.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SysEventBody.PersonalFields">
+            <summary>The payload fields that hold personal data (catalogue <c>PersonalDataFields</c>).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.OperatorNoteBody">
+            <summary>Body of a <see cref="F:Watchpoint.History.Contracts.HistoryRecordKinds.OperatorNote"/> record (EVT §7).</summary>
+            <param name="Text">The note.</param>
+            <param name="Location">The location it concerns.</param>
+            <param name="Attachments">The attached files.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.OperatorNoteBody.#ctor(System.String,System.Nullable{System.Guid},System.Collections.Generic.IReadOnlyList{System.Guid})">
+            <summary>Body of a <see cref="F:Watchpoint.History.Contracts.HistoryRecordKinds.OperatorNote"/> record (EVT §7).</summary>
+            <param name="Text">The note.</param>
+            <param name="Location">The location it concerns.</param>
+            <param name="Attachments">The attached files.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.OperatorNoteBody.Text">
+            <summary>The note.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.OperatorNoteBody.Location">
+            <summary>The location it concerns.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.OperatorNoteBody.Attachments">
+            <summary>The attached files.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.AlarmHistoryState">
+            <summary>The state of an alarm in history (ALM §7.2); stored as the numbers shown.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.AlarmHistoryState.Active">
+            <summary>Raised and not acknowledged.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.AlarmHistoryState.Acknowledged">
+            <summary>Acknowledged, condition still present.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.AlarmHistoryState.ActiveResolved">
+            <summary>Condition gone, not acknowledged yet.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.AlarmHistoryState.Resolved">
+            <summary>Acknowledged and condition gone.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.AlarmHistoryState.Closed">
+            <summary>Closed.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.AlarmHistoryState.Shelved">
+            <summary>Shelved.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.AlarmActor">
+            <summary>Who did something to an alarm.</summary>
+            <param name="User">The user; <see langword="null"/> for the system.</param>
+            <param name="Session">The session.</param>
+            <param name="ClientKind">The client kind as a number.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.AlarmActor.#ctor(System.Nullable{System.Guid},System.Nullable{System.Guid},System.Nullable{System.Int16})">
+            <summary>Who did something to an alarm.</summary>
+            <param name="User">The user; <see langword="null"/> for the system.</param>
+            <param name="Session">The session.</param>
+            <param name="ClientKind">The client kind as a number.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmActor.User">
+            <summary>The user; <see langword="null"/> for the system.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmActor.Session">
+            <summary>The session.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmActor.ClientKind">
+            <summary>The client kind as a number.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.AlarmTransitionBody">
+            <summary>
+            Body of every <c>alarm.*</c> record: the alarm as it is after the transition, plus who caused it (ALM §7.2). History
+            folds these into one row per alarm and one timeline entry per record.
+            </summary>
+            <param name="Id">The alarm id.</param>
+            <param name="RuleId">The rule.</param>
+            <param name="RuleKey">The rule key.</param>
+            <param name="RuleVersion">The rule version.</param>
+            <param name="State">The state after the transition.</param>
+            <param name="Priority">The priority after the transition.</param>
+            <param name="InitialPriority">The priority when raised.</param>
+            <param name="Count">The number of occurrences.</param>
+            <param name="RaisedAt">When the alarm was raised: the key of the history row, the same in every record of the alarm.</param>
+            <param name="LastOccurrenceAt">The latest occurrence.</param>
+            <param name="SourceId">The device or server the alarm is about (the record's <c>dev</c> or <c>srv</c> when absent).</param>
+            <param name="SourceKind">0 for a device, 1 for a server.</param>
+            <param name="AcknowledgedAt">When acknowledged.</param>
+            <param name="AcknowledgedBy">Who acknowledged.</param>
+            <param name="ResolvedAt">When resolved.</param>
+            <param name="ClosedAt">When closed.</param>
+            <param name="ClosedBy">Who closed.</param>
+            <param name="Report">The closing report.</param>
+            <param name="Owner">The owner (user or user group), as JSON.</param>
+            <param name="EscalationLevel">The escalation level.</param>
+            <param name="ProcedureId">The procedure.</param>
+            <param name="ProcedureVersion">The procedure version.</param>
+            <param name="FalseAlarm">Whether the operator called it a false alarm (procedure answer).</param>
+            <param name="Actor">Who caused the transition.</param>
+            <param name="Detail">Kind-specific detail kept in the timeline (comment text, shelve duration, answer…).</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.AlarmTransitionBody.#ctor(System.Guid,System.Guid,System.String,System.Int64,Watchpoint.History.Contracts.AlarmHistoryState,System.Int32,System.Int32,System.Int32,System.DateTimeOffset,System.DateTimeOffset,System.Nullable{System.Guid},System.Nullable{System.Int16},System.Nullable{System.DateTimeOffset},System.Nullable{System.Guid},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.Guid},System.String,System.Nullable{System.Text.Json.JsonElement},System.Int32,System.Nullable{System.Guid},System.Nullable{System.Int64},System.Nullable{System.Boolean},Watchpoint.History.Contracts.AlarmActor,System.Nullable{System.Text.Json.JsonElement})">
+            <summary>
+            Body of every <c>alarm.*</c> record: the alarm as it is after the transition, plus who caused it (ALM §7.2). History
+            folds these into one row per alarm and one timeline entry per record.
+            </summary>
+            <param name="Id">The alarm id.</param>
+            <param name="RuleId">The rule.</param>
+            <param name="RuleKey">The rule key.</param>
+            <param name="RuleVersion">The rule version.</param>
+            <param name="State">The state after the transition.</param>
+            <param name="Priority">The priority after the transition.</param>
+            <param name="InitialPriority">The priority when raised.</param>
+            <param name="Count">The number of occurrences.</param>
+            <param name="RaisedAt">When the alarm was raised: the key of the history row, the same in every record of the alarm.</param>
+            <param name="LastOccurrenceAt">The latest occurrence.</param>
+            <param name="SourceId">The device or server the alarm is about (the record's <c>dev</c> or <c>srv</c> when absent).</param>
+            <param name="SourceKind">0 for a device, 1 for a server.</param>
+            <param name="AcknowledgedAt">When acknowledged.</param>
+            <param name="AcknowledgedBy">Who acknowledged.</param>
+            <param name="ResolvedAt">When resolved.</param>
+            <param name="ClosedAt">When closed.</param>
+            <param name="ClosedBy">Who closed.</param>
+            <param name="Report">The closing report.</param>
+            <param name="Owner">The owner (user or user group), as JSON.</param>
+            <param name="EscalationLevel">The escalation level.</param>
+            <param name="ProcedureId">The procedure.</param>
+            <param name="ProcedureVersion">The procedure version.</param>
+            <param name="FalseAlarm">Whether the operator called it a false alarm (procedure answer).</param>
+            <param name="Actor">Who caused the transition.</param>
+            <param name="Detail">Kind-specific detail kept in the timeline (comment text, shelve duration, answer…).</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.Id">
+            <summary>The alarm id.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.RuleId">
+            <summary>The rule.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.RuleKey">
+            <summary>The rule key.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.RuleVersion">
+            <summary>The rule version.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.State">
+            <summary>The state after the transition.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.Priority">
+            <summary>The priority after the transition.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.InitialPriority">
+            <summary>The priority when raised.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.Count">
+            <summary>The number of occurrences.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.RaisedAt">
+            <summary>When the alarm was raised: the key of the history row, the same in every record of the alarm.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.LastOccurrenceAt">
+            <summary>The latest occurrence.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.SourceId">
+            <summary>The device or server the alarm is about (the record's <c>dev</c> or <c>srv</c> when absent).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.SourceKind">
+            <summary>0 for a device, 1 for a server.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.AcknowledgedAt">
+            <summary>When acknowledged.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.AcknowledgedBy">
+            <summary>Who acknowledged.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.ResolvedAt">
+            <summary>When resolved.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.ClosedAt">
+            <summary>When closed.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.ClosedBy">
+            <summary>Who closed.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.Report">
+            <summary>The closing report.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.Owner">
+            <summary>The owner (user or user group), as JSON.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.EscalationLevel">
+            <summary>The escalation level.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.ProcedureId">
+            <summary>The procedure.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.ProcedureVersion">
+            <summary>The procedure version.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.FalseAlarm">
+            <summary>Whether the operator called it a false alarm (procedure answer).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.Actor">
+            <summary>Who caused the transition.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTransitionBody.Detail">
+            <summary>Kind-specific detail kept in the timeline (comment text, shelve duration, answer…).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.CommandHistoryState">
+            <summary>The state of a command in history (CMD §4 <c>CommandState</c>); stored as the numbers shown.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Requested">
+            <summary>Requested.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Rejected">
+            <summary>Rejected by validation, or the approval was refused.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.AwaitingApproval">
+            <summary>Waiting for approval (also after the approval, until the command is queued).</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Queued">
+            <summary>Queued for dispatch.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Dispatched">
+            <summary>Sent to the integration.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Succeeded">
+            <summary>Executed.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Failed">
+            <summary>Failed.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.TimedOut">
+            <summary>No answer in time.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Expired">
+            <summary>Expired before dispatch.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Cancelled">
+            <summary>Cancelled.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Verified">
+            <summary>The expected effect was observed.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.CommandHistoryState.Unverified">
+            <summary>The expected effect was not observed.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.HistoryScope">
+            <summary>
+            What the caller may see (provided by RGT, spec RGT §7): visible locations, visible devices, or both, of which history
+            uses the smaller list. <see langword="null"/> lists mean unrestricted; an empty list means nothing is visible.
+            </summary>
+            <param name="VisibleLocations">The visible locations, each standing for its subtree.</param>
+            <param name="VisibleDevices">The visible devices.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.HistoryScope.#ctor(System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.LocationId},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.DeviceId})">
+            <summary>
+            What the caller may see (provided by RGT, spec RGT §7): visible locations, visible devices, or both, of which history
+            uses the smaller list. <see langword="null"/> lists mean unrestricted; an empty list means nothing is visible.
+            </summary>
+            <param name="VisibleLocations">The visible locations, each standing for its subtree.</param>
+            <param name="VisibleDevices">The visible devices.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistoryScope.VisibleLocations">
+            <summary>The visible locations, each standing for its subtree.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistoryScope.VisibleDevices">
+            <summary>The visible devices.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistoryScope.Unrestricted">
+            <summary>No restriction.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.HistorySettings">
+            <summary>Settings of the history module (spec HIS §13, section <c>History</c>).</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.HistorySettings.SectionName">
+            <summary>The configuration section.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistorySettings.BatchSize">
+            <summary><c>History:BatchSize</c>: the most records one batch writes (1 to 10,000).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistorySettings.LagWarning">
+            <summary><c>History:LagWarning</c>: the lag after which a warning is raised.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistorySettings.QueryTimeout">
+            <summary><c>History:QueryTimeout</c>: the statement timeout of queries.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistorySettings.MaxWait">
+            <summary>Gets how long a batch waits for more records before it is written (1 s).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistorySettings.RetryDelayMin">
+            <summary>Gets the first delay after a failed write; doubled up to <see cref="P:Watchpoint.History.Contracts.HistorySettings.RetryDelayMax"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistorySettings.RetryDelayMax">
+            <summary>Gets the longest delay between two attempts.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistorySettings.PolicyOverrideRefresh">
+            <summary>Gets how long a policy override is cached.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistorySettings.LastStoredCacheSize">
+            <summary>Gets the most (device, path) keys kept in the last-stored cache.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.HistorySettings.SchemaMaintenanceInterval">
+            <summary>Gets how often the partitions are topped up when the provider has no TimescaleDB.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.IHistoryQueries">
+            <summary>Read side of history (spec HIS §7). Failures are returned as errors (<see cref="T:Watchpoint.History.Contracts.HistoryErrors"/>), never thrown.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.IHistoryQueries.QueryEventsAsync(Watchpoint.History.Contracts.EventQuery,Watchpoint.Kernel.Paging.PageRequest,System.Threading.CancellationToken)">
+            <summary>Queries the journal of events, keyset-paged on (time, id).</summary>
+            <param name="query">The query.</param>
+            <param name="page">The page request.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The page, or <c>history.query.range_too_large</c> (more than 31 days), <c>history.query.invalid</c>, <c>common.cursor.invalid</c>, <c>history.query.timeout</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.IHistoryQueries.GetAlarmTimelineAsync(Watchpoint.Kernel.Ids.AlarmId,System.Threading.CancellationToken)">
+            <summary>Returns the timeline of an alarm, oldest first.</summary>
+            <param name="id">The alarm.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The entries, or <c>history.query.timeout</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.IHistoryQueries.QueryAlarmsAsync(Watchpoint.History.Contracts.AlarmHistoryQuery,Watchpoint.Kernel.Paging.PageRequest,System.Threading.CancellationToken)">
+            <summary>Queries alarms, keyset-paged on (raised time, id).</summary>
+            <param name="query">The query.</param>
+            <param name="page">The page request.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The page, or an error as for <see cref="M:Watchpoint.History.Contracts.IHistoryQueries.QueryEventsAsync(Watchpoint.History.Contracts.EventQuery,Watchpoint.Kernel.Paging.PageRequest,System.Threading.CancellationToken)"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.IHistoryQueries.QueryCommandsAsync(Watchpoint.History.Contracts.CommandHistoryQuery,Watchpoint.Kernel.Paging.PageRequest,System.Threading.CancellationToken)">
+            <summary>Queries commands, keyset-paged on (requested time, id).</summary>
+            <param name="query">The query.</param>
+            <param name="page">The page request.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The page, or an error as for <see cref="M:Watchpoint.History.Contracts.IHistoryQueries.QueryEventsAsync(Watchpoint.History.Contracts.EventQuery,Watchpoint.Kernel.Paging.PageRequest,System.Threading.CancellationToken)"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.IHistoryQueries.QuerySeriesAsync(Watchpoint.History.Contracts.SeriesQuery,System.Threading.CancellationToken)">
+            <summary>Returns the stored values of a property, raw or bucketed.</summary>
+            <param name="query">The query.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The points, or <c>history.query.too_many_points</c> (more than 10,000 raw points: ask for a bucket).</returns>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.IHistoryQueries.CountAsync(Watchpoint.History.Contracts.CountQuery,System.Threading.CancellationToken)">
+            <summary>Counts events, alarms or commands per bucket and group (reports, dashboards).</summary>
+            <param name="query">The query.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The counts, or <c>history.query.invalid</c> (unknown table, column or filter), <c>history.query.range_too_large</c> (more than 366 days).</returns>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.EventCategory">
+            <summary>The category of a journal event (EVT §4).</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.EventCategory.Device">
+            <summary>An event of a device.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.EventCategory.Health">
+            <summary>A health event (offline, fault).</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.EventCategory.System">
+            <summary>A system event.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.EventCategory.Operator">
+            <summary>An operator note.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.EventCategory.Alarm">
+            <summary>Alarm activity.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Contracts.EventCategory.Command">
+            <summary>Command activity.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.EventQuery">
+            <summary>
+            A journal query (EVT §7). History stores events, health events, system events and operator notes: the two
+            <c>Include…Activity</c> flags are kept for the journal (EVT, T2.14) and select nothing more here.
+            </summary>
+            <param name="From">Inclusive start (received time).</param>
+            <param name="To">Exclusive end; at most 31 days after <paramref name="From"/>.</param>
+            <param name="Categories">The categories, or <see langword="null"/> for all.</param>
+            <param name="Kinds">Exact kinds or prefixes written <c>doorPosition.*</c>.</param>
+            <param name="MinSeverity">The lowest severity.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Servers">The servers.</param>
+            <param name="Entities">The devices or servers.</param>
+            <param name="Tags">Tags; an event matches when its source has any.</param>
+            <param name="PersonRef">A holder or credential reference.</param>
+            <param name="Operator">The user who produced the event.</param>
+            <param name="Text">A text searched in payload and title arguments.</param>
+            <param name="IncludeAlarmActivity">Reserved for the journal.</param>
+            <param name="IncludeCommandActivity">Reserved for the journal.</param>
+            <param name="Scope">What the caller may see.</param>
+            <param name="Descending">Newest first.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.EventQuery.#ctor(System.DateTimeOffset,System.DateTimeOffset,System.Collections.Generic.IReadOnlyList{Watchpoint.History.Contracts.EventCategory},System.Collections.Generic.IReadOnlyList{System.String},System.Nullable{Watchpoint.Model.Contracts.Severity},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.LocationId},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.ServerId},System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId},System.String,System.Nullable{Watchpoint.Kernel.Ids.UserId},System.String,System.Boolean,System.Boolean,Watchpoint.History.Contracts.HistoryScope,System.Boolean)">
+            <summary>
+            A journal query (EVT §7). History stores events, health events, system events and operator notes: the two
+            <c>Include…Activity</c> flags are kept for the journal (EVT, T2.14) and select nothing more here.
+            </summary>
+            <param name="From">Inclusive start (received time).</param>
+            <param name="To">Exclusive end; at most 31 days after <paramref name="From"/>.</param>
+            <param name="Categories">The categories, or <see langword="null"/> for all.</param>
+            <param name="Kinds">Exact kinds or prefixes written <c>doorPosition.*</c>.</param>
+            <param name="MinSeverity">The lowest severity.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Servers">The servers.</param>
+            <param name="Entities">The devices or servers.</param>
+            <param name="Tags">Tags; an event matches when its source has any.</param>
+            <param name="PersonRef">A holder or credential reference.</param>
+            <param name="Operator">The user who produced the event.</param>
+            <param name="Text">A text searched in payload and title arguments.</param>
+            <param name="IncludeAlarmActivity">Reserved for the journal.</param>
+            <param name="IncludeCommandActivity">Reserved for the journal.</param>
+            <param name="Scope">What the caller may see.</param>
+            <param name="Descending">Newest first.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.From">
+            <summary>Inclusive start (received time).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.To">
+            <summary>Exclusive end; at most 31 days after <paramref name="From"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.Categories">
+            <summary>The categories, or <see langword="null"/> for all.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.Kinds">
+            <summary>Exact kinds or prefixes written <c>doorPosition.*</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.MinSeverity">
+            <summary>The lowest severity.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.LocationsSubtree">
+            <summary>Locations, each standing for its subtree.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.Servers">
+            <summary>The servers.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.Entities">
+            <summary>The devices or servers.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.Tags">
+            <summary>Tags; an event matches when its source has any.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.PersonRef">
+            <summary>A holder or credential reference.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.Operator">
+            <summary>The user who produced the event.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.Text">
+            <summary>A text searched in payload and title arguments.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.IncludeAlarmActivity">
+            <summary>Reserved for the journal.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.IncludeCommandActivity">
+            <summary>Reserved for the journal.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.Scope">
+            <summary>What the caller may see.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.EventQuery.Descending">
+            <summary>Newest first.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.JournalEventSource">
+            <summary>The device or server an event came from, as it was at the time.</summary>
+            <param name="EntityId">The entity.</param>
+            <param name="IsServer">Whether the entity is a server.</param>
+            <param name="DisplayName">The display name.</param>
+            <param name="TypeId">The type, as <c>id@version</c>.</param>
+            <param name="LocationId">The location.</param>
+            <param name="LocationNames">The names of the location and its ancestors.</param>
+            <param name="ServerId">The server.</param>
+            <param name="TagKeys">The tag keys.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.JournalEventSource.#ctor(System.Guid,System.Boolean,System.String,System.String,System.Nullable{System.Guid},System.Collections.Generic.IReadOnlyList{System.String},System.Nullable{System.Guid},System.Collections.Generic.IReadOnlyList{System.String})">
+            <summary>The device or server an event came from, as it was at the time.</summary>
+            <param name="EntityId">The entity.</param>
+            <param name="IsServer">Whether the entity is a server.</param>
+            <param name="DisplayName">The display name.</param>
+            <param name="TypeId">The type, as <c>id@version</c>.</param>
+            <param name="LocationId">The location.</param>
+            <param name="LocationNames">The names of the location and its ancestors.</param>
+            <param name="ServerId">The server.</param>
+            <param name="TagKeys">The tag keys.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEventSource.EntityId">
+            <summary>The entity.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEventSource.IsServer">
+            <summary>Whether the entity is a server.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEventSource.DisplayName">
+            <summary>The display name.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEventSource.TypeId">
+            <summary>The type, as <c>id@version</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEventSource.LocationId">
+            <summary>The location.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEventSource.LocationNames">
+            <summary>The names of the location and its ancestors.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEventSource.ServerId">
+            <summary>The server.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEventSource.TagKeys">
+            <summary>The tag keys.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.JournalEvent">
+            <summary>An event of the journal (EVT §4), read from history. Personal fields are returned unmasked: masking is the API's job.</summary>
+            <param name="Id">The record id.</param>
+            <param name="Sequence">The <c>WP_LOG</c> sequence, or 0 for <c>WP_SYS</c>.</param>
+            <param name="Kind">The kind.</param>
+            <param name="Category">The category.</param>
+            <param name="Severity">The severity.</param>
+            <param name="SourceTime">The source time.</param>
+            <param name="ReceivedTime">The received time.</param>
+            <param name="Source">The source.</param>
+            <param name="Origin">Who produced the event.</param>
+            <param name="Payload">The non-personal fields.</param>
+            <param name="Personal">The personal fields, or <see langword="null"/> when none or purged.</param>
+            <param name="TitleKey">The translation key of the title.</param>
+            <param name="TitleArgs">The title arguments.</param>
+            <param name="Correlation">The correlation.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.JournalEvent.#ctor(System.Guid,System.Int64,System.String,Watchpoint.History.Contracts.EventCategory,Watchpoint.Model.Contracts.Severity,System.Nullable{System.DateTimeOffset},System.DateTimeOffset,Watchpoint.History.Contracts.JournalEventSource,Watchpoint.Pipeline.Contracts.RecordOrigin,System.Text.Json.JsonElement,System.Nullable{System.Text.Json.JsonElement},System.String,System.Text.Json.JsonElement,Watchpoint.Pipeline.Contracts.RecordCorrelation)">
+            <summary>An event of the journal (EVT §4), read from history. Personal fields are returned unmasked: masking is the API's job.</summary>
+            <param name="Id">The record id.</param>
+            <param name="Sequence">The <c>WP_LOG</c> sequence, or 0 for <c>WP_SYS</c>.</param>
+            <param name="Kind">The kind.</param>
+            <param name="Category">The category.</param>
+            <param name="Severity">The severity.</param>
+            <param name="SourceTime">The source time.</param>
+            <param name="ReceivedTime">The received time.</param>
+            <param name="Source">The source.</param>
+            <param name="Origin">Who produced the event.</param>
+            <param name="Payload">The non-personal fields.</param>
+            <param name="Personal">The personal fields, or <see langword="null"/> when none or purged.</param>
+            <param name="TitleKey">The translation key of the title.</param>
+            <param name="TitleArgs">The title arguments.</param>
+            <param name="Correlation">The correlation.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Id">
+            <summary>The record id.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Sequence">
+            <summary>The <c>WP_LOG</c> sequence, or 0 for <c>WP_SYS</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Kind">
+            <summary>The kind.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Category">
+            <summary>The category.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Severity">
+            <summary>The severity.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.SourceTime">
+            <summary>The source time.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.ReceivedTime">
+            <summary>The received time.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Source">
+            <summary>The source.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Origin">
+            <summary>Who produced the event.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Payload">
+            <summary>The non-personal fields.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Personal">
+            <summary>The personal fields, or <see langword="null"/> when none or purged.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.TitleKey">
+            <summary>The translation key of the title.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.TitleArgs">
+            <summary>The title arguments.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.JournalEvent.Correlation">
+            <summary>The correlation.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.AlarmTimelineEntry">
+            <summary>An entry of the timeline of an alarm.</summary>
+            <param name="Time">The time of the record.</param>
+            <param name="RecordId">The record id.</param>
+            <param name="Kind">The record kind, e.g. <c>alarm.acknowledged</c>.</param>
+            <param name="ActorUser">The user.</param>
+            <param name="ActorSession">The session.</param>
+            <param name="ClientKind">The client kind.</param>
+            <param name="Body">The detail.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.AlarmTimelineEntry.#ctor(System.DateTimeOffset,System.Guid,System.String,System.Nullable{System.Guid},System.Nullable{System.Guid},System.Nullable{System.Int16},System.Text.Json.JsonElement)">
+            <summary>An entry of the timeline of an alarm.</summary>
+            <param name="Time">The time of the record.</param>
+            <param name="RecordId">The record id.</param>
+            <param name="Kind">The record kind, e.g. <c>alarm.acknowledged</c>.</param>
+            <param name="ActorUser">The user.</param>
+            <param name="ActorSession">The session.</param>
+            <param name="ClientKind">The client kind.</param>
+            <param name="Body">The detail.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTimelineEntry.Time">
+            <summary>The time of the record.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTimelineEntry.RecordId">
+            <summary>The record id.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTimelineEntry.Kind">
+            <summary>The record kind, e.g. <c>alarm.acknowledged</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTimelineEntry.ActorUser">
+            <summary>The user.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTimelineEntry.ActorSession">
+            <summary>The session.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTimelineEntry.ClientKind">
+            <summary>The client kind.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmTimelineEntry.Body">
+            <summary>The detail.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.AlarmHistoryQuery">
+            <summary>An alarm query.</summary>
+            <param name="From">Inclusive start of the raised time.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="RuleIds">The rules.</param>
+            <param name="RuleKeys">The rule keys.</param>
+            <param name="Sources">The sources.</param>
+            <param name="States">The states.</param>
+            <param name="MinPriority">The lowest final priority.</param>
+            <param name="FalseAlarm">Only false (or only genuine) alarms.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Scope">What the caller may see.</param>
+            <param name="Descending">Newest first.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.AlarmHistoryQuery.#ctor(System.DateTimeOffset,System.DateTimeOffset,System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{Watchpoint.History.Contracts.AlarmHistoryState},System.Nullable{System.Int32},System.Nullable{System.Boolean},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.LocationId},Watchpoint.History.Contracts.HistoryScope,System.Boolean)">
+            <summary>An alarm query.</summary>
+            <param name="From">Inclusive start of the raised time.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="RuleIds">The rules.</param>
+            <param name="RuleKeys">The rule keys.</param>
+            <param name="Sources">The sources.</param>
+            <param name="States">The states.</param>
+            <param name="MinPriority">The lowest final priority.</param>
+            <param name="FalseAlarm">Only false (or only genuine) alarms.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Scope">What the caller may see.</param>
+            <param name="Descending">Newest first.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.From">
+            <summary>Inclusive start of the raised time.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.To">
+            <summary>Exclusive end.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.RuleIds">
+            <summary>The rules.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.RuleKeys">
+            <summary>The rule keys.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.Sources">
+            <summary>The sources.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.States">
+            <summary>The states.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.MinPriority">
+            <summary>The lowest final priority.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.FalseAlarm">
+            <summary>Only false (or only genuine) alarms.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.LocationsSubtree">
+            <summary>Locations, each standing for its subtree.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.Scope">
+            <summary>What the caller may see.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryQuery.Descending">
+            <summary>Newest first.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.AlarmHistoryRow">
+            <summary>An alarm in history.</summary>
+            <param name="Id">The alarm.</param>
+            <param name="RaisedAt">When it was raised.</param>
+            <param name="RuleId">The rule.</param>
+            <param name="RuleKey">The rule key.</param>
+            <param name="RuleVersion">The rule version.</param>
+            <param name="SourceId">The source.</param>
+            <param name="SourceName">The source name at the time.</param>
+            <param name="LocationId">The location.</param>
+            <param name="TypeId">The type of the source.</param>
+            <param name="State">The state.</param>
+            <param name="InitialPriority">The priority when raised.</param>
+            <param name="FinalPriority">The latest priority.</param>
+            <param name="Count">The number of occurrences.</param>
+            <param name="LastOccurrenceAt">The latest occurrence.</param>
+            <param name="AcknowledgedAt">When acknowledged.</param>
+            <param name="AcknowledgedBy">Who acknowledged.</param>
+            <param name="ResolvedAt">When resolved.</param>
+            <param name="ClosedAt">When closed.</param>
+            <param name="ClosedBy">Who closed.</param>
+            <param name="Report">The closing report.</param>
+            <param name="EscalationLevel">The escalation level.</param>
+            <param name="FalseAlarm">Whether it was a false alarm.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.AlarmHistoryRow.#ctor(System.Guid,System.DateTimeOffset,System.Guid,System.String,System.Int64,System.Nullable{System.Guid},System.String,System.Nullable{System.Guid},System.String,Watchpoint.History.Contracts.AlarmHistoryState,System.Int32,System.Int32,System.Int32,System.DateTimeOffset,System.Nullable{System.DateTimeOffset},System.Nullable{System.Guid},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.Guid},System.String,System.Int32,System.Nullable{System.Boolean})">
+            <summary>An alarm in history.</summary>
+            <param name="Id">The alarm.</param>
+            <param name="RaisedAt">When it was raised.</param>
+            <param name="RuleId">The rule.</param>
+            <param name="RuleKey">The rule key.</param>
+            <param name="RuleVersion">The rule version.</param>
+            <param name="SourceId">The source.</param>
+            <param name="SourceName">The source name at the time.</param>
+            <param name="LocationId">The location.</param>
+            <param name="TypeId">The type of the source.</param>
+            <param name="State">The state.</param>
+            <param name="InitialPriority">The priority when raised.</param>
+            <param name="FinalPriority">The latest priority.</param>
+            <param name="Count">The number of occurrences.</param>
+            <param name="LastOccurrenceAt">The latest occurrence.</param>
+            <param name="AcknowledgedAt">When acknowledged.</param>
+            <param name="AcknowledgedBy">Who acknowledged.</param>
+            <param name="ResolvedAt">When resolved.</param>
+            <param name="ClosedAt">When closed.</param>
+            <param name="ClosedBy">Who closed.</param>
+            <param name="Report">The closing report.</param>
+            <param name="EscalationLevel">The escalation level.</param>
+            <param name="FalseAlarm">Whether it was a false alarm.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.Id">
+            <summary>The alarm.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.RaisedAt">
+            <summary>When it was raised.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.RuleId">
+            <summary>The rule.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.RuleKey">
+            <summary>The rule key.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.RuleVersion">
+            <summary>The rule version.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.SourceId">
+            <summary>The source.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.SourceName">
+            <summary>The source name at the time.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.LocationId">
+            <summary>The location.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.TypeId">
+            <summary>The type of the source.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.State">
+            <summary>The state.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.InitialPriority">
+            <summary>The priority when raised.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.FinalPriority">
+            <summary>The latest priority.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.Count">
+            <summary>The number of occurrences.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.LastOccurrenceAt">
+            <summary>The latest occurrence.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.AcknowledgedAt">
+            <summary>When acknowledged.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.AcknowledgedBy">
+            <summary>Who acknowledged.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.ResolvedAt">
+            <summary>When resolved.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.ClosedAt">
+            <summary>When closed.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.ClosedBy">
+            <summary>Who closed.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.Report">
+            <summary>The closing report.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.EscalationLevel">
+            <summary>The escalation level.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.AlarmHistoryRow.FalseAlarm">
+            <summary>Whether it was a false alarm.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.CommandHistoryQuery">
+            <summary>A command query.</summary>
+            <param name="From">Inclusive start of the request time.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Devices">The devices.</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="States">The states.</param>
+            <param name="Path">The command path.</param>
+            <param name="MinRisk">The lowest risk.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Scope">What the caller may see.</param>
+            <param name="Descending">Newest first.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.CommandHistoryQuery.#ctor(System.DateTimeOffset,System.DateTimeOffset,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.DeviceId},System.Nullable{Watchpoint.Kernel.Ids.UserId},System.Collections.Generic.IReadOnlyList{Watchpoint.History.Contracts.CommandHistoryState},System.String,System.Nullable{System.Int16},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.LocationId},Watchpoint.History.Contracts.HistoryScope,System.Boolean)">
+            <summary>A command query.</summary>
+            <param name="From">Inclusive start of the request time.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Devices">The devices.</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="States">The states.</param>
+            <param name="Path">The command path.</param>
+            <param name="MinRisk">The lowest risk.</param>
+            <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
+            <param name="Scope">What the caller may see.</param>
+            <param name="Descending">Newest first.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.From">
+            <summary>Inclusive start of the request time.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.To">
+            <summary>Exclusive end.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.Devices">
+            <summary>The devices.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.IssuerUser">
+            <summary>The issuing user.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.States">
+            <summary>The states.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.Path">
+            <summary>The command path.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.MinRisk">
+            <summary>The lowest risk.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.LocationsSubtree">
+            <summary>Locations, each standing for its subtree.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.Scope">
+            <summary>What the caller may see.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryQuery.Descending">
+            <summary>Newest first.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.CommandHistoryRow">
+            <summary>A command in history.</summary>
+            <param name="Id">The command.</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="GroupId">The command group.</param>
+            <param name="DeviceId">The device.</param>
+            <param name="DeviceName">The device name at the time.</param>
+            <param name="Path">The command path.</param>
+            <param name="Arguments">The arguments.</param>
+            <param name="Issuer">The issuer.</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="Reason">The reason.</param>
+            <param name="Risk">The risk.</param>
+            <param name="Priority">The priority.</param>
+            <param name="State">The state.</param>
+            <param name="Failure">The failure.</param>
+            <param name="QueuedAt">When queued.</param>
+            <param name="DispatchedAt">When first dispatched.</param>
+            <param name="CompletedAt">When finished.</param>
+            <param name="VerifiedAt">When verified.</param>
+            <param name="Attempt">The attempt.</param>
+            <param name="Approval">The approval.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.CommandHistoryRow.#ctor(System.Guid,System.DateTimeOffset,System.Nullable{System.Guid},System.Guid,System.String,System.String,System.Text.Json.JsonElement,System.Text.Json.JsonElement,System.Nullable{System.Guid},System.String,System.Int16,System.Int16,Watchpoint.History.Contracts.CommandHistoryState,System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Int32,System.Nullable{System.Text.Json.JsonElement})">
+            <summary>A command in history.</summary>
+            <param name="Id">The command.</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="GroupId">The command group.</param>
+            <param name="DeviceId">The device.</param>
+            <param name="DeviceName">The device name at the time.</param>
+            <param name="Path">The command path.</param>
+            <param name="Arguments">The arguments.</param>
+            <param name="Issuer">The issuer.</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="Reason">The reason.</param>
+            <param name="Risk">The risk.</param>
+            <param name="Priority">The priority.</param>
+            <param name="State">The state.</param>
+            <param name="Failure">The failure.</param>
+            <param name="QueuedAt">When queued.</param>
+            <param name="DispatchedAt">When first dispatched.</param>
+            <param name="CompletedAt">When finished.</param>
+            <param name="VerifiedAt">When verified.</param>
+            <param name="Attempt">The attempt.</param>
+            <param name="Approval">The approval.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Id">
+            <summary>The command.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.RequestedAt">
+            <summary>When it was requested.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.GroupId">
+            <summary>The command group.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.DeviceId">
+            <summary>The device.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.DeviceName">
+            <summary>The device name at the time.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Path">
+            <summary>The command path.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Arguments">
+            <summary>The arguments.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Issuer">
+            <summary>The issuer.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.IssuerUser">
+            <summary>The issuing user.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Reason">
+            <summary>The reason.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Risk">
+            <summary>The risk.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Priority">
+            <summary>The priority.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.State">
+            <summary>The state.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Failure">
+            <summary>The failure.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.QueuedAt">
+            <summary>When queued.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.DispatchedAt">
+            <summary>When first dispatched.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.CompletedAt">
+            <summary>When finished.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.VerifiedAt">
+            <summary>When verified.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Attempt">
+            <summary>The attempt.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CommandHistoryRow.Approval">
+            <summary>The approval.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.SeriesQuery">
+            <summary>A series query.</summary>
+            <param name="Device">The device.</param>
+            <param name="Path">The property.</param>
+            <param name="From">Inclusive start.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Bucket"><see langword="null"/> for raw points (at most 10,000), else min, average and max per bucket.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.SeriesQuery.#ctor(Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Kernel.Ids.PropertyPath,System.DateTimeOffset,System.DateTimeOffset,System.Nullable{System.TimeSpan})">
+            <summary>A series query.</summary>
+            <param name="Device">The device.</param>
+            <param name="Path">The property.</param>
+            <param name="From">Inclusive start.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Bucket"><see langword="null"/> for raw points (at most 10,000), else min, average and max per bucket.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesQuery.Device">
+            <summary>The device.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesQuery.Path">
+            <summary>The property.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesQuery.From">
+            <summary>Inclusive start.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesQuery.To">
+            <summary>Exclusive end.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesQuery.Bucket">
+            <summary><see langword="null"/> for raw points (at most 10,000), else min, average and max per bucket.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.SeriesPoint">
+            <summary>
+            A point of a series. A raw point has <paramref name="Value"/> (numbers come back as decimals and enums as strings:
+            history keeps the column, not the property type); a bucket has <paramref name="Min"/>, <paramref name="Avg"/> and <paramref name="Max"/> for numeric properties.
+            </summary>
+            <param name="Time">The time of the point, or the start of the bucket.</param>
+            <param name="Value">The raw value.</param>
+            <param name="Min">The bucket minimum.</param>
+            <param name="Avg">The bucket average.</param>
+            <param name="Max">The bucket maximum.</param>
+            <param name="Count">The number of stored values.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.SeriesPoint.#ctor(System.DateTimeOffset,System.Nullable{Watchpoint.Kernel.Values.WpValue},System.Nullable{System.Decimal},System.Nullable{System.Decimal},System.Nullable{System.Decimal},System.Int32)">
+            <summary>
+            A point of a series. A raw point has <paramref name="Value"/> (numbers come back as decimals and enums as strings:
+            history keeps the column, not the property type); a bucket has <paramref name="Min"/>, <paramref name="Avg"/> and <paramref name="Max"/> for numeric properties.
+            </summary>
+            <param name="Time">The time of the point, or the start of the bucket.</param>
+            <param name="Value">The raw value.</param>
+            <param name="Min">The bucket minimum.</param>
+            <param name="Avg">The bucket average.</param>
+            <param name="Max">The bucket maximum.</param>
+            <param name="Count">The number of stored values.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesPoint.Time">
+            <summary>The time of the point, or the start of the bucket.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesPoint.Value">
+            <summary>The raw value.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesPoint.Min">
+            <summary>The bucket minimum.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesPoint.Avg">
+            <summary>The bucket average.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesPoint.Max">
+            <summary>The bucket maximum.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.SeriesPoint.Count">
+            <summary>The number of stored values.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.CountQuery">
+            <summary>A count query (reports, dashboards).</summary>
+            <param name="Table"><c>events</c>, <c>alarms</c> or <c>commands</c>.</param>
+            <param name="From">Inclusive start; at most 366 days before <paramref name="To"/>.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Bucket">The bucket width (at least one second).</param>
+            <param name="GroupBy">Whitelisted columns (<c>kind</c>, <c>severity</c>, <c>location_id</c>, <c>rule_key</c>, <c>state</c>…).</param>
+            <param name="Filters">A JSON object whose members are whitelisted columns and whose values are a value or an array of values.</param>
+            <param name="Scope">What the caller may see.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.CountQuery.#ctor(System.String,System.DateTimeOffset,System.DateTimeOffset,System.TimeSpan,System.Collections.Generic.IReadOnlyList{System.String},System.Text.Json.JsonElement,Watchpoint.History.Contracts.HistoryScope)">
+            <summary>A count query (reports, dashboards).</summary>
+            <param name="Table"><c>events</c>, <c>alarms</c> or <c>commands</c>.</param>
+            <param name="From">Inclusive start; at most 366 days before <paramref name="To"/>.</param>
+            <param name="To">Exclusive end.</param>
+            <param name="Bucket">The bucket width (at least one second).</param>
+            <param name="GroupBy">Whitelisted columns (<c>kind</c>, <c>severity</c>, <c>location_id</c>, <c>rule_key</c>, <c>state</c>…).</param>
+            <param name="Filters">A JSON object whose members are whitelisted columns and whose values are a value or an array of values.</param>
+            <param name="Scope">What the caller may see.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CountQuery.Table">
+            <summary><c>events</c>, <c>alarms</c> or <c>commands</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CountQuery.From">
+            <summary>Inclusive start; at most 366 days before <paramref name="To"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CountQuery.To">
+            <summary>Exclusive end.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CountQuery.Bucket">
+            <summary>The bucket width (at least one second).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CountQuery.GroupBy">
+            <summary>Whitelisted columns (<c>kind</c>, <c>severity</c>, <c>location_id</c>, <c>rule_key</c>, <c>state</c>…).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CountQuery.Filters">
+            <summary>A JSON object whose members are whitelisted columns and whose values are a value or an array of values.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.CountQuery.Scope">
+            <summary>What the caller may see.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.BucketCount">
+            <summary>The number of rows of a bucket and group.</summary>
+            <param name="Bucket">The start of the bucket.</param>
+            <param name="Group">The group-by values as text, by column.</param>
+            <param name="Count">The number of rows.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.BucketCount.#ctor(System.DateTimeOffset,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String},System.Int64)">
+            <summary>The number of rows of a bucket and group.</summary>
+            <param name="Bucket">The start of the bucket.</param>
+            <param name="Group">The group-by values as text, by column.</param>
+            <param name="Count">The number of rows.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.BucketCount.Bucket">
+            <summary>The start of the bucket.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.BucketCount.Group">
+            <summary>The group-by values as text, by column.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.BucketCount.Count">
+            <summary>The number of rows.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.PeriodicPropertyValue">
+            <summary>A current value of a property whose history policy is <c>periodic</c>.</summary>
+            <param name="Device">The device.</param>
+            <param name="Path">The property path.</param>
+            <param name="Value">The current value.</param>
+            <param name="Quality">The quality.</param>
+            <param name="SourceTime">The source time of the value.</param>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.PeriodicPropertyValue.#ctor(Watchpoint.Kernel.Ids.DeviceId,System.String,Watchpoint.Kernel.Values.WpValue,Watchpoint.Kernel.Values.Quality,System.Nullable{System.DateTimeOffset})">
+            <summary>A current value of a property whose history policy is <c>periodic</c>.</summary>
+            <param name="Device">The device.</param>
+            <param name="Path">The property path.</param>
+            <param name="Value">The current value.</param>
+            <param name="Quality">The quality.</param>
+            <param name="SourceTime">The source time of the value.</param>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.PeriodicPropertyValue.Device">
+            <summary>The device.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.PeriodicPropertyValue.Path">
+            <summary>The property path.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.PeriodicPropertyValue.Value">
+            <summary>The current value.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.PeriodicPropertyValue.Quality">
+            <summary>The quality.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.PeriodicPropertyValue.SourceTime">
+            <summary>The source time of the value.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Contracts.IPeriodicPropertySource">
+            <summary>
+            Seam to the state module (STA): the current values of the properties that are sampled periodically. The
+            <c>PeriodicSampler</c> runs when an implementation is registered.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Contracts.IPeriodicPropertySource.Intervals">
+            <summary>Gets the sampling intervals in use (the <c>interval</c> of the periodic policies).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Contracts.IPeriodicPropertySource.GetValuesAsync(System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Returns the current values of the properties sampled every <paramref name="interval"/>.</summary>
+            <param name="interval">One of <see cref="P:Watchpoint.History.Contracts.IPeriodicPropertySource.Intervals"/>.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The values.</returns>
+        </member>
+        <member name="T:Watchpoint.History.HistoryLog">
+            <summary>Log events of the history module (spec HIS §13, event ids 3200–3249). Bodies are never logged, only ids and kinds.</summary>
+        </member>
+        <member name="T:Watchpoint.History.HistoryModule">
+            <summary>Service registration of the history module (spec HIS §3).</summary>
+        </member>
+        <member name="M:Watchpoint.History.HistoryModule.AddWatchpointHistory(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfiguration)">
+            <summary>
+            Adds history: the writers (a hosted service running the five durable consumers), the policy resolver, the optional periodic
+            sampler (when an <see cref="T:Watchpoint.History.Contracts.IPeriodicPropertySource"/> is registered), the history store of the configured provider and
+            <see cref="T:Watchpoint.History.Contracts.IHistoryQueries"/>. Settings come from the <c>History</c> section.
+            </summary>
+            <param name="services">The service collection.</param>
+            <param name="configuration">The configuration root.</param>
+            <returns><paramref name="services"/>.</returns>
+            <exception cref="T:System.InvalidOperationException">A setting is out of range.</exception>
+        </member>
+        <member name="T:Watchpoint.History.HistoryService">
+            <summary>
+            Hosted service of history (spec HIS §5–§6): creates the schema, runs the five consumers (events from <c>WP_LOG</c> and
+            <c>WP_SYS</c>, alarms, commands, properties) and, when a state source is registered, the periodic sampler.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.HistoryService.MaintainSchemaAsync(System.Threading.CancellationToken)">
+            <summary>Tops up the monthly partitions (no TimescaleDB) until the retention manager takes over (T5.01); a no-op with hypertables.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.HistorySource">
+            <summary>The source of a record as it is when the record is written: names, location, tags and type (spec HIS §4, REG §5).</summary>
+            <param name="EntityId">The device or server.</param>
+            <param name="IsServer">Whether the entity is a server.</param>
+            <param name="DisplayName">The display name.</param>
+            <param name="ServerId">The server.</param>
+            <param name="LocationId">The location.</param>
+            <param name="LocationIds">The location and its ancestors, root first.</param>
+            <param name="LocationNames">The names of the location and its ancestors, root first.</param>
+            <param name="TagKeys">The tag keys.</param>
+            <param name="TypeRef">The type, <c>id@version</c>.</param>
+            <param name="TypeId">The type id.</param>
+        </member>
+        <member name="M:Watchpoint.History.Internal.HistorySource.#ctor(System.Guid,System.Boolean,System.String,System.Guid,System.Guid,System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.String},System.Collections.Generic.IReadOnlyList{System.String},Watchpoint.Model.Contracts.TypeRef,System.String)">
+            <summary>The source of a record as it is when the record is written: names, location, tags and type (spec HIS §4, REG §5).</summary>
+            <param name="EntityId">The device or server.</param>
+            <param name="IsServer">Whether the entity is a server.</param>
+            <param name="DisplayName">The display name.</param>
+            <param name="ServerId">The server.</param>
+            <param name="LocationId">The location.</param>
+            <param name="LocationIds">The location and its ancestors, root first.</param>
+            <param name="LocationNames">The names of the location and its ancestors, root first.</param>
+            <param name="TagKeys">The tag keys.</param>
+            <param name="TypeRef">The type, <c>id@version</c>.</param>
+            <param name="TypeId">The type id.</param>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.EntityId">
+            <summary>The device or server.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.IsServer">
+            <summary>Whether the entity is a server.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.DisplayName">
+            <summary>The display name.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.ServerId">
+            <summary>The server.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.LocationId">
+            <summary>The location.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.LocationIds">
+            <summary>The location and its ancestors, root first.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.LocationNames">
+            <summary>The names of the location and its ancestors, root first.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.TagKeys">
+            <summary>The tag keys.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.TypeRef">
+            <summary>The type, <c>id@version</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistorySource.TypeId">
+            <summary>The type id.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.IHistoryEnrichment">
+            <summary>Resolves the denormalised source of a record; <see langword="null"/> when the entity is unknown (deleted since).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.RegistryHistoryEnrichment">
+            <summary>Enrichment from the in-memory registry.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.RegistryHistoryEnrichment.#ctor(Watchpoint.Registry.Contracts.IRegistryReader)">
+            <summary>Enrichment from the in-memory registry.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.IHistoryTagKeys">
+            <summary>Resolves tag ids to the tag keys stored with the rows.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.RegistryHistoryTagKeys">
+            <summary>Tag keys from the in-memory registry.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.RegistryHistoryTagKeys.#ctor(Watchpoint.Registry.Contracts.IRegistryReader)">
+            <summary>Tag keys from the in-memory registry.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.HistoryJson">
+            <summary>JSON used by the history writers and readers (Log profile, source generated).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.HistoryJson.Text(System.Nullable{System.Text.Json.JsonElement},System.String)">
+            <summary>The JSON text of an optional element; <paramref name="fallback"/> when absent or JSON null.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.HistoryJson.RegisterKinds(Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry)">
+            <summary>Registers the kinds history reads that are not the pipeline's own (idempotent, see <see cref="T:Watchpoint.History.Contracts.HistoryRecordKinds"/>).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.HistoryJsonContext">
+            <summary>Source-generated JSON metadata of the record bodies history reads and of the values it writes.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.Boolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.NullableBoolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.Double">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.NullableDouble">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.DictionaryStringWpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.IReadOnlyDictionaryStringWpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.IReadOnlyListGuid">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.IReadOnlyListString">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.DateTimeOffset">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.NullableDateTimeOffset">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.Guid">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.NullableGuid">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.JsonElement">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.NullableJsonElement">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.TimeSpan">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.NullableTimeSpan">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.AlarmActor">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.AlarmHistoryState">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.AlarmTransitionBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.OperatorNoteBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.SysEventBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.HistoryAlarmTimelineBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.HistoryCorrelation">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.HistoryPolicyDocument">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.WpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.Severity">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.NullableSeverity">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.Int32">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.Int64">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.NullableInt64">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.Int16">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.NullableInt16">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryJsonContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.HistoryJsonContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.History.Internal.HistoryJsonContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.History.Internal.HistoryJsonContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Watchpoint.History.Internal.HistoryAlarmTimelineBody">
+            <summary>The JSON stored in the <c>body</c> column of an alarm timeline entry.</summary>
+            <param name="State">The state after the transition.</param>
+            <param name="Priority">The priority after the transition.</param>
+            <param name="Count">The occurrence count after the transition.</param>
+            <param name="Detail">The kind-specific detail.</param>
+        </member>
+        <member name="M:Watchpoint.History.Internal.HistoryAlarmTimelineBody.#ctor(Watchpoint.History.Contracts.AlarmHistoryState,System.Int32,System.Int32,System.Nullable{System.Text.Json.JsonElement})">
+            <summary>The JSON stored in the <c>body</c> column of an alarm timeline entry.</summary>
+            <param name="State">The state after the transition.</param>
+            <param name="Priority">The priority after the transition.</param>
+            <param name="Count">The occurrence count after the transition.</param>
+            <param name="Detail">The kind-specific detail.</param>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryAlarmTimelineBody.State">
+            <summary>The state after the transition.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryAlarmTimelineBody.Priority">
+            <summary>The priority after the transition.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryAlarmTimelineBody.Count">
+            <summary>The occurrence count after the transition.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryAlarmTimelineBody.Detail">
+            <summary>The kind-specific detail.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.HistoryCorrelation">
+            <summary>The JSON stored in the <c>correlation</c> columns.</summary>
+            <param name="Command">The command.</param>
+            <param name="Alarm">The alarm.</param>
+            <param name="AutomationRun">The automation run.</param>
+        </member>
+        <member name="M:Watchpoint.History.Internal.HistoryCorrelation.#ctor(System.Nullable{System.Guid},System.Nullable{System.Guid},System.Nullable{System.Guid})">
+            <summary>The JSON stored in the <c>correlation</c> columns.</summary>
+            <param name="Command">The command.</param>
+            <param name="Alarm">The alarm.</param>
+            <param name="AutomationRun">The automation run.</param>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryCorrelation.Command">
+            <summary>The command.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryCorrelation.Alarm">
+            <summary>The alarm.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryCorrelation.AutomationRun">
+            <summary>The automation run.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.HistoryPolicyDocument">
+            <summary>A policy document of <c>wp_history.policy_overrides</c>.</summary>
+            <param name="Mode">The mode.</param>
+            <param name="Type"><c>absolute</c> or <c>percent</c>.</param>
+            <param name="Threshold">The deadband threshold.</param>
+            <param name="Interval">The sampling interval (ISO 8601 duration).</param>
+        </member>
+        <member name="M:Watchpoint.History.Internal.HistoryPolicyDocument.#ctor(System.String,System.String,System.Nullable{System.Double},System.Nullable{System.TimeSpan})">
+            <summary>A policy document of <c>wp_history.policy_overrides</c>.</summary>
+            <param name="Mode">The mode.</param>
+            <param name="Type"><c>absolute</c> or <c>percent</c>.</param>
+            <param name="Threshold">The deadband threshold.</param>
+            <param name="Interval">The sampling interval (ISO 8601 duration).</param>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryPolicyDocument.Mode">
+            <summary>The mode.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryPolicyDocument.Type">
+            <summary><c>absolute</c> or <c>percent</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryPolicyDocument.Threshold">
+            <summary>The deadband threshold.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.HistoryPolicyDocument.Interval">
+            <summary>The sampling interval (ISO 8601 duration).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.HistoryMetrics">
+            <summary>Metrics of the history module (spec HIS §13): meter <c>Watchpoint.History</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Lag.LagMonitor">
+            <summary>Measures how far a consumer is behind and raises the <c>history.lagWarning</c> system event (spec HIS §5).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Lag.LagMonitor.#ctor(Watchpoint.History.Contracts.HistorySettings,System.TimeProvider,Watchpoint.History.Internal.HistoryMetrics,Microsoft.Extensions.Logging.ILogger{Watchpoint.History.Internal.Lag.LagMonitor},Watchpoint.Pipeline.Contracts.IEventLogWriter,Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry)">
+            <summary>Measures how far a consumer is behind and raises the <c>history.lagWarning</c> system event (spec HIS §5).</summary>
+        </member>
+        <member name="F:Watchpoint.History.Internal.Lag.LagMonitor.WarningKind">
+            <summary>The system event kind raised when a consumer is too far behind.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Lag.LagMonitor.ObserveAsync(System.String,System.DateTimeOffset,System.Threading.CancellationToken)">
+            <summary>Records the lag of a consumer: the age of the oldest record it has not written; warns at most once per warning period.</summary>
+            <param name="consumer">The consumer.</param>
+            <param name="oldestRecord">The received time of the oldest record not written yet.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Lag.LagMonitor.Processed(System.String,System.DateTimeOffset)">
+            <summary>Records the lag after a batch was written: the age of its newest record.</summary>
+            <param name="consumer">The consumer.</param>
+            <param name="newestRecord">The received time of the newest record of the batch.</param>
+        </member>
+        <member name="T:Watchpoint.History.Internal.LazyHistoryStore">
+            <summary>
+            The history store of the configured provider, created on first use: the store map exists only after the storage start-up
+            phases, while the history service starts with the host. A failure (storage not ready) is not remembered: the caller retries.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.LazyHistoryStore.#ctor(System.Func{Watchpoint.Storage.Contracts.IHistoryStore})">
+            <summary>
+            The history store of the configured provider, created on first use: the store map exists only after the storage start-up
+            phases, while the history service starts with the host. A failure (storage not ready) is not remembered: the caller retries.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Policies.LastStoredCache">
+            <summary>
+            The last stored row of each (device, path) with a deadband policy (spec HIS §6), kept in memory and rebuilt lazily from the
+            latest row in the database the first time a key is seen. When the cache is full it is emptied (rebuilt lazily again).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.LastStoredCache.#ctor(System.Int32)">
+            <summary>
+            The last stored row of each (device, path) with a deadband policy (spec HIS §6), kept in memory and rebuilt lazily from the
+            latest row in the database the first time a key is seen. When the cache is full it is emptied (rebuilt lazily again).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Policies.PeriodicSampler">
+            <summary>
+            Stores the current values of <c>periodic</c> properties from the state module every interval, aligned to interval boundaries
+            (spec HIS §6). A sample has the boundary as its time and an id derived from (device, path, boundary): sampling a boundary twice
+            stores it once.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PeriodicSampler.#ctor(Watchpoint.History.Contracts.IPeriodicPropertySource,Watchpoint.Storage.Contracts.IHistoryStore,System.TimeProvider,Microsoft.Extensions.Logging.ILogger{Watchpoint.History.Internal.Policies.PeriodicSampler})">
+            <summary>
+            Stores the current values of <c>periodic</c> properties from the state module every interval, aligned to interval boundaries
+            (spec HIS §6). A sample has the boundary as its time and an id derived from (device, path, boundary): sampling a boundary twice
+            stores it once.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PeriodicSampler.NextBoundary(System.DateTimeOffset,System.TimeSpan)">
+            <summary>The first interval boundary after <paramref name="now"/>; boundaries are multiples of the interval counted from UTC midnight (so a day is divided evenly by any interval that divides it).</summary>
+            <param name="now">The time.</param>
+            <param name="interval">The interval (positive).</param>
+            <returns>The next boundary, strictly after <paramref name="now"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PeriodicSampler.BoundaryAtOrBefore(System.DateTimeOffset,System.TimeSpan)">
+            <summary>The boundary at or before <paramref name="now"/>.</summary>
+            <param name="now">The time.</param>
+            <param name="interval">The interval (positive).</param>
+            <returns>The boundary.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PeriodicSampler.RunAsync(System.Threading.CancellationToken)">
+            <summary>Runs one loop per interval until cancelled.</summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when cancelled.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PeriodicSampler.SampleAsync(System.TimeSpan,System.DateTimeOffset,System.Threading.CancellationToken)">
+            <summary>Stores the current values of the properties sampled every <paramref name="interval"/> with time <paramref name="boundary"/>.</summary>
+            <param name="interval">The interval.</param>
+            <param name="boundary">The boundary time.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The number of rows inserted.</returns>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PeriodicSampler.SampleId(System.Guid,System.String,System.DateTimeOffset)">
+            <summary>The id of the sample of a property at a boundary.</summary>
+            <param name="device">The device.</param>
+            <param name="path">The path.</param>
+            <param name="boundary">The boundary.</param>
+            <returns>A stable id.</returns>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Policies.PolicyResolver">
+            <summary>Finds the history policy of a property: override of the device, else override of the type, else the type definition (spec HIS §6).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PolicyResolver.#ctor(Watchpoint.Model.Contracts.ITypeCatalog,Watchpoint.Storage.Contracts.IHistoryStore,Watchpoint.History.Contracts.HistorySettings,System.TimeProvider)">
+            <summary>Finds the history policy of a property: override of the device, else override of the type, else the type definition (spec HIS §6).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PolicyResolver.RefreshAsync(System.Threading.CancellationToken)">
+            <summary>Reloads the overrides when they are older than <see cref="P:Watchpoint.History.Contracts.HistorySettings.PolicyOverrideRefresh"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PolicyResolver.Resolve(Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Model.Contracts.TypeRef,System.String)">
+            <summary>Resolves the policy. Unknown types and properties record every change: nothing is lost for want of a definition.</summary>
+            <param name="device">The device.</param>
+            <param name="type">The type of the device.</param>
+            <param name="path">The property path.</param>
+            <returns>The policy.</returns>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Policies.HistoryMode">
+            <summary>The recording modes of a property (spec HIS §6).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy">
+            <summary>A property history policy: mode and parameters.</summary>
+            <param name="Mode">The mode.</param>
+            <param name="Percent">Whether the deadband threshold is a percentage of the last stored value (else absolute).</param>
+            <param name="Threshold">The deadband threshold (a percentage such as 5 for 5 %).</param>
+            <param name="Interval">The sampling interval of <see cref="F:Watchpoint.History.Internal.Policies.HistoryMode.Periodic"/>.</param>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy.#ctor(Watchpoint.History.Internal.Policies.HistoryMode,System.Boolean,System.Decimal,System.Nullable{System.TimeSpan})">
+            <summary>A property history policy: mode and parameters.</summary>
+            <param name="Mode">The mode.</param>
+            <param name="Percent">Whether the deadband threshold is a percentage of the last stored value (else absolute).</param>
+            <param name="Threshold">The deadband threshold (a percentage such as 5 for 5 %).</param>
+            <param name="Interval">The sampling interval of <see cref="F:Watchpoint.History.Internal.Policies.HistoryMode.Periodic"/>.</param>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy.Mode">
+            <summary>The mode.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy.Percent">
+            <summary>Whether the deadband threshold is a percentage of the last stored value (else absolute).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy.Threshold">
+            <summary>The deadband threshold (a percentage such as 5 for 5 %).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy.Interval">
+            <summary>The sampling interval of <see cref="F:Watchpoint.History.Internal.Policies.HistoryMode.Periodic"/>.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy.MaxInterval">
+            <summary>A stored value is repeated at least this often under a deadband policy.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy.From(System.String,System.String,System.Nullable{System.Double},System.Nullable{System.TimeSpan})">
+            <summary>Reads the policy of a type definition (<c>all</c> is the catalogue's name of <c>everyChange</c>) or an override; unknown modes record every change.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy.ShouldStore(Watchpoint.Storage.Contracts.HistoryPropertyRow,Watchpoint.Storage.Contracts.HistoryPropertyRow)">
+            <summary>
+            Decides whether a property record is stored. Deadband stores the first value, a quality change, a change of a non-numeric
+            value, a numeric change of at least the threshold (absolute, or the percentage of the last stored value), and a value after
+            <see cref="F:Watchpoint.History.Internal.Policies.PropertyHistoryPolicy.MaxInterval"/> without a stored one.
+            </summary>
+            <param name="candidate">The row that would be stored.</param>
+            <param name="lastStored">The last stored row of the property, or <see langword="null"/> when none.</param>
+            <returns><see langword="true"/> to store.</returns>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Queries.HistoryCursor">
+            <summary>Keyset cursors of history pages: position (time, id), cursor version 1.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Queries.HistoryCursor.ToPage``2(System.Collections.Generic.IReadOnlyList{``0},System.Int32,System.Func{``0,System.DateTimeOffset},System.Func{``0,System.Guid},System.Func{``0,``1})">
+            <summary>Builds a page from up to <c>limit + 1</c> rows: the extra row only tells that more follow.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Queries.HistoryQueries">
+            <summary>The queries of history (spec HIS §7): validates, restricts to the caller's scope, pages by keyset, maps rows.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Queries.HistoryQueries.#ctor(Watchpoint.Storage.Contracts.IHistoryStore,Watchpoint.History.Internal.IHistoryTagKeys,Watchpoint.History.Contracts.HistorySettings)">
+            <summary>The queries of history (spec HIS §7): validates, restricts to the caller's scope, pages by keyset, maps rows.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Internal.Queries.HistoryQueries.MaxEventDays">
+            <summary>The longest range of an events query.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Internal.Queries.HistoryQueries.MaxCountDays">
+            <summary>The longest range of a count query.</summary>
+        </member>
+        <member name="F:Watchpoint.History.Internal.Queries.HistoryQueries.MaxSeriesPoints">
+            <summary>The most raw points of a series.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Queries.ScopeSelector">
+            <summary>Turns the caller's visible scope into one SQL restriction (spec HIS §7): locations or devices, whichever list is smaller.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Queries.ScopeSelector.Select(Watchpoint.History.Contracts.HistoryScope,System.Boolean@)">
+            <summary>Selects the restriction.</summary>
+            <param name="scope">The scope; <see langword="null"/> means unrestricted.</param>
+            <param name="nothingVisible">Set when the chosen list is empty: the query has no result and is not run.</param>
+            <returns>The clause.</returns>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.AlarmFolder">
+            <summary>
+            Folds <c>alarm.*</c> records into one row per alarm and one timeline row per record (spec HIS §5). Rows merge
+            monotonically: state, final priority, report, owner and procedure follow the newest record sequence, timestamps are set
+            once, the count and the escalation level only grow. The database applies the same rules when a row already exists.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.AlarmFolder.#ctor(Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry,Watchpoint.History.Internal.IHistoryEnrichment)">
+            <summary>
+            Folds <c>alarm.*</c> records into one row per alarm and one timeline row per record (spec HIS §5). Rows merge
+            monotonically: state, final priority, report, owner and procedure follow the newest record sequence, timestamps are set
+            once, the count and the escalation level only grow. The database applies the same rules when a row already exists.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.AlarmFolder.Merge(Watchpoint.Storage.Contracts.HistoryAlarmRow,Watchpoint.Storage.Contracts.HistoryAlarmRow)">
+            <summary>Merges the row of a newer or older record into the row so far (the rules above).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.CommandFolder">
+            <summary>
+            Folds <c>command.*</c> records into one row per command (spec HIS §5). The request record carries the command; the
+            others move the state and set their timestamp once. A row built from a record other than the request has an empty path
+            and risk and priority -1 until the request is merged. The others carry no request time, which is the row's key: it comes from
+            the request in the same batch, or from the stored row.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.CommandFolder.#ctor(Watchpoint.History.Internal.IHistoryEnrichment)">
+            <summary>
+            Folds <c>command.*</c> records into one row per command (spec HIS §5). The request record carries the command; the
+            others move the state and set their timestamp once. A row built from a record other than the request has an empty path
+            and risk and priority -1 until the request is merged. The others carry no request time, which is the row's key: it comes from
+            the request in the same batch, or from the stored row.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.CommandFolder.Merge(Watchpoint.Storage.Contracts.HistoryCommandRow,Watchpoint.Storage.Contracts.HistoryCommandRow)">
+            <summary>Merges the row of a newer or older record into the row so far.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.ParsedCommandRecord">
+            <summary>A <c>command.*</c> record as history needs it (read from the JSON body CMD writes, CMD §6).</summary>
+            <param name="Id">The command.</param>
+            <param name="State">The state the record moves the command to.</param>
+            <param name="Request">Whether the record is the request (it carries the whole command).</param>
+            <param name="RequestedAt">When the command was requested (request only).</param>
+            <param name="GroupId">The command group (request, rejection).</param>
+            <param name="Path">The command path.</param>
+            <param name="ArgumentsJson">The arguments.</param>
+            <param name="IssuerJson">The issuer.</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="Reason">The reason.</param>
+            <param name="Risk">The effective risk as a number.</param>
+            <param name="Priority">The priority as a number.</param>
+            <param name="Attempt">The attempt.</param>
+            <param name="FailureJson">The failure or rejection error.</param>
+            <param name="ApprovalJson">The approval decision.</param>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.ParsedCommandRecord.#ctor(System.Guid,Watchpoint.History.Contracts.CommandHistoryState,System.Boolean,System.Nullable{System.DateTimeOffset},System.Nullable{System.Guid},System.String,System.String,System.String,System.Nullable{System.Guid},System.String,System.Nullable{System.Int16},System.Nullable{System.Int16},System.Nullable{System.Int32},System.String,System.String)">
+            <summary>A <c>command.*</c> record as history needs it (read from the JSON body CMD writes, CMD §6).</summary>
+            <param name="Id">The command.</param>
+            <param name="State">The state the record moves the command to.</param>
+            <param name="Request">Whether the record is the request (it carries the whole command).</param>
+            <param name="RequestedAt">When the command was requested (request only).</param>
+            <param name="GroupId">The command group (request, rejection).</param>
+            <param name="Path">The command path.</param>
+            <param name="ArgumentsJson">The arguments.</param>
+            <param name="IssuerJson">The issuer.</param>
+            <param name="IssuerUser">The issuing user.</param>
+            <param name="Reason">The reason.</param>
+            <param name="Risk">The effective risk as a number.</param>
+            <param name="Priority">The priority as a number.</param>
+            <param name="Attempt">The attempt.</param>
+            <param name="FailureJson">The failure or rejection error.</param>
+            <param name="ApprovalJson">The approval decision.</param>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.Id">
+            <summary>The command.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.State">
+            <summary>The state the record moves the command to.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.Request">
+            <summary>Whether the record is the request (it carries the whole command).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.RequestedAt">
+            <summary>When the command was requested (request only).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.GroupId">
+            <summary>The command group (request, rejection).</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.Path">
+            <summary>The command path.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.ArgumentsJson">
+            <summary>The arguments.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.IssuerJson">
+            <summary>The issuer.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.IssuerUser">
+            <summary>The issuing user.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.Reason">
+            <summary>The reason.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.Risk">
+            <summary>The effective risk as a number.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.Priority">
+            <summary>The priority as a number.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.Attempt">
+            <summary>The attempt.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.FailureJson">
+            <summary>The failure or rejection error.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ParsedCommandRecord.ApprovalJson">
+            <summary>The approval decision.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.CommandRecordReader">
+            <summary>
+            Reads the JSON body of <c>command.*</c> records without a reference to the commands module: <c>command.requested</c> is the whole
+            command (camelCase members: <c>id</c>, <c>target</c>, <c>path</c>, <c>arguments</c>, <c>issuer</c>, <c>reason</c>,
+            <c>effectiveRisk</c>, <c>priority</c>, <c>requestedAt</c>, <c>groupId</c>), the others carry <c>id</c> and what changed.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.CommandRecordReader.StateOf(System.String)">
+            <summary>The state a record kind moves a command to; <see langword="null"/> for an unknown kind. <c>approved</c> leaves it awaiting until the queued record.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.CommandRecordReader.Read(Watchpoint.Pipeline.Contracts.LogRecord,System.String@)">
+            <summary>Reads a record; <see langword="null"/> with a reason when it cannot be used.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.CommandRecordReader.Issuer(System.String)">
+            <summary>The user behind an issuer: <c>userId</c> of a user, <c>identityId</c> of an automation or script.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.ConsumerRunner">
+            <summary>
+            Runs one durable consumer (spec HIS §5): reads a batch of at most <see cref="P:Watchpoint.History.Contracts.HistorySettings.BatchSize"/> records (or what arrived within
+            <see cref="P:Watchpoint.History.Contracts.HistorySettings.MaxWait"/>), writes it in one transaction, and acknowledges it only after the commit. A failing write is
+            repeated with back-off, the batch kept, for as long as it takes: the consumer reads nothing more meanwhile, so a slow or
+            down database holds back the log without any buffer growing, and the log keeps what it did not deliver.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.ConsumerRunner.#ctor(Watchpoint.Pipeline.Contracts.ILogConsumerFactory,Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry,Watchpoint.History.Contracts.HistorySettings,System.TimeProvider,Watchpoint.History.Internal.HistoryMetrics,Watchpoint.History.Internal.Lag.LagMonitor,Microsoft.Extensions.Logging.ILogger{Watchpoint.History.Internal.Writers.ConsumerRunner})">
+            <summary>
+            Runs one durable consumer (spec HIS §5): reads a batch of at most <see cref="P:Watchpoint.History.Contracts.HistorySettings.BatchSize"/> records (or what arrived within
+            <see cref="P:Watchpoint.History.Contracts.HistorySettings.MaxWait"/>), writes it in one transaction, and acknowledges it only after the commit. A failing write is
+            repeated with back-off, the batch kept, for as long as it takes: the consumer reads nothing more meanwhile, so a slow or
+            down database holds back the log without any buffer growing, and the log keeps what it did not deliver.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.ConsumerRunner.RunAsync(Watchpoint.History.Internal.Writers.HistoryConsumerDefinition,System.Threading.CancellationToken)">
+            <summary>Runs the consumer until cancelled; a consumer that ends or fails is started again after a delay.</summary>
+            <param name="definition">The consumer.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when <paramref name="ct"/> is cancelled.</returns>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.EventRowMapper">
+            <summary>Maps <c>event</c>, <c>sysevent</c> and <c>operator.note</c> records to event rows (spec HIS §4–§5).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.EventRowMapper.#ctor(Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry,Watchpoint.History.Internal.IHistoryEnrichment,Watchpoint.Model.Contracts.ITypeCatalog)">
+            <summary>Maps <c>event</c>, <c>sysevent</c> and <c>operator.note</c> records to event rows (spec HIS §4–§5).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.EventRowMapper.Map(Watchpoint.Pipeline.Contracts.LogRecord,Watchpoint.Pipeline.Contracts.LogStream)">
+            <summary>Maps one record; <see langword="null"/> for a kind that is not an event.</summary>
+            <param name="record">The record.</param>
+            <param name="stream">The stream it was read from: <c>WP_SYS</c> records get sequence 0.</param>
+            <returns>The row.</returns>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.ValueColumns">
+            <summary>The value columns of a property change (spec HIS §4): at most one is set.</summary>
+            <param name="Num">The numeric column.</param>
+            <param name="Text">The text column.</param>
+            <param name="Bool">The boolean column.</param>
+            <param name="Json">The JSON column.</param>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.ValueColumns.#ctor(System.Nullable{System.Decimal},System.String,System.Nullable{System.Boolean},System.String)">
+            <summary>The value columns of a property change (spec HIS §4): at most one is set.</summary>
+            <param name="Num">The numeric column.</param>
+            <param name="Text">The text column.</param>
+            <param name="Bool">The boolean column.</param>
+            <param name="Json">The JSON column.</param>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ValueColumns.Num">
+            <summary>The numeric column.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ValueColumns.Text">
+            <summary>The text column.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ValueColumns.Bool">
+            <summary>The boolean column.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.ValueColumns.Json">
+            <summary>The JSON column.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.ValueColumns.From(Watchpoint.Kernel.Values.WpValue)">
+            <summary>
+            Maps a value: Bool → <c>v_bool</c>; Int and Decimal → <c>v_num</c>; Enum and String → <c>v_text</c>; Timestamp → <c>v_text</c> (ISO 8601 UTC);
+            Duration → <c>v_num</c> in seconds; Geo, List and Object → <c>v_json</c>; Null → no column.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.ValueColumns.SameAs(Watchpoint.History.Internal.Writers.ValueColumns)">
+            <summary>Whether two values are the same stored value (numbers by value, the rest by text).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.HistoryConsumerDefinition">
+            <summary>One durable consumer of history: its name, stream, kinds and how a batch is written.</summary>
+            <param name="Name">The durable name.</param>
+            <param name="Stream">The stream.</param>
+            <param name="Kinds">The kind filter.</param>
+            <param name="Table">The table written, for metrics.</param>
+            <param name="Write">Writes a batch (already limited to readable records) and returns the number of rows written.</param>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.HistoryConsumerDefinition.#ctor(System.String,Watchpoint.Pipeline.Contracts.LogStream,System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Func{System.Collections.Generic.IReadOnlyList{Watchpoint.Pipeline.Contracts.LogRecord},System.Threading.CancellationToken,System.Threading.Tasks.Task{System.Int32}})">
+            <summary>One durable consumer of history: its name, stream, kinds and how a batch is written.</summary>
+            <param name="Name">The durable name.</param>
+            <param name="Stream">The stream.</param>
+            <param name="Kinds">The kind filter.</param>
+            <param name="Table">The table written, for metrics.</param>
+            <param name="Write">Writes a batch (already limited to readable records) and returns the number of rows written.</param>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.HistoryConsumerDefinition.Name">
+            <summary>The durable name.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.HistoryConsumerDefinition.Stream">
+            <summary>The stream.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.HistoryConsumerDefinition.Kinds">
+            <summary>The kind filter.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.HistoryConsumerDefinition.Table">
+            <summary>The table written, for metrics.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.HistoryConsumerDefinition.Write">
+            <summary>Writes a batch (already limited to readable records) and returns the number of rows written.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Internal.Writers.HistoryConsumerDefinition.RequiresKnownKind">
+            <summary>Gets a value indicating whether records of kinds this node has not registered are left out (false: the consumer reads the JSON body itself).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.HistoryWriters">
+            <summary>Creates the four consumers of history (spec HIS §5).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.HistoryWriters.#ctor(Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry,Watchpoint.History.Internal.IHistoryEnrichment,Watchpoint.Model.Contracts.ITypeCatalog,Watchpoint.Storage.Contracts.IHistoryStore,Watchpoint.History.Internal.Policies.PolicyResolver,Watchpoint.History.Internal.Policies.LastStoredCache,Microsoft.Extensions.Logging.ILoggerFactory)">
+            <summary>Creates the four consumers of history (spec HIS §5).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Internal.Writers.PropertyWriter">
+            <summary>Applies the history policy to <c>property</c> records and stores the ones it keeps (spec HIS §6).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.PropertyWriter.#ctor(Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry,Watchpoint.History.Internal.IHistoryEnrichment,Watchpoint.History.Internal.Policies.PolicyResolver,Watchpoint.History.Internal.Policies.LastStoredCache,Watchpoint.Storage.Contracts.IHistoryStore,Microsoft.Extensions.Logging.ILogger,System.String)">
+            <summary>Applies the history policy to <c>property</c> records and stores the ones it keeps (spec HIS §6).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Internal.Writers.PropertyWriter.WriteAsync(System.Collections.Generic.IReadOnlyList{Watchpoint.Pipeline.Contracts.LogRecord},System.Threading.CancellationToken)">
+            <summary>Evaluates the batch and writes the rows to keep. The cache is updated only after the write succeeded, so a repeated attempt decides the same.</summary>
+            <param name="records">The records of the batch.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>The number of rows inserted.</returns>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

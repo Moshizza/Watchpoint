@@ -1,0 +1,32 @@
+{
+  "version": 2,
+  "dgSpecHash": "IucW7h9dlwU=",
+  "success": true,
+  "projectFilePath": "/tmp/wp_fix/repo/src/service/Watchpoint.IntegrationHost/Watchpoint.IntegrationHost.csproj",
+  "expectedPackageFiles": [
+    "/root/.nuget/packages/google.protobuf/3.36.2/google.protobuf.3.36.2.nupkg.sha512",
+    "/root/.nuget/packages/grpc.core.api/2.85.0/grpc.core.api.2.85.0.nupkg.sha512",
+    "/root/.nuget/packages/grpc.net.client/2.85.0/grpc.net.client.2.85.0.nupkg.sha512",
+    "/root/.nuget/packages/grpc.net.common/2.85.0/grpc.net.common.2.85.0.nupkg.sha512",
+    "/root/.nuget/packages/libsodium/1.0.22/libsodium.1.0.22.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.data.sqlite/10.0.14/microsoft.data.sqlite.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.data.sqlite.core/10.0.14/microsoft.data.sqlite.core.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.dependencyinjection/10.0.14/microsoft.extensions.dependencyinjection.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.dependencyinjection.abstractions/10.0.14/microsoft.extensions.dependencyinjection.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.logging/10.0.14/microsoft.extensions.logging.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.logging.abstractions/10.0.14/microsoft.extensions.logging.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.options/10.0.14/microsoft.extensions.options.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.primitives/10.0.14/microsoft.extensions.primitives.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/nodatime/3.3.7/nodatime.3.3.7.nupkg.sha512",
+    "/root/.nuget/packages/nsec.cryptography/26.4.0/nsec.cryptography.26.4.0.nupkg.sha512",
+    "/root/.nuget/packages/polly.core/8.9.1/polly.core.8.9.1.nupkg.sha512",
+    "/root/.nuget/packages/sqlitepclraw.bundle_e_sqlite3/2.1.13/sqlitepclraw.bundle_e_sqlite3.2.1.13.nupkg.sha512",
+    "/root/.nuget/packages/sqlitepclraw.core/2.1.13/sqlitepclraw.core.2.1.13.nupkg.sha512",
+    "/root/.nuget/packages/sqlitepclraw.lib.e_sqlite3/2.1.13/sqlitepclraw.lib.e_sqlite3.2.1.13.nupkg.sha512",
+    "/root/.nuget/packages/sqlitepclraw.provider.e_sqlite3/2.1.13/sqlitepclraw.provider.e_sqlite3.2.1.13.nupkg.sha512",
+    "/root/.nuget/packages/system.diagnostics.eventlog/10.0.16/system.diagnostics.eventlog.10.0.16.nupkg.sha512",
+    "/root/.nuget/packages/system.security.cryptography.protecteddata/10.0.14/system.security.cryptography.protecteddata.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/system.serviceprocess.servicecontroller/10.0.16/system.serviceprocess.servicecontroller.10.0.16.nupkg.sha512"
+  ],
+  "logs": []
+}

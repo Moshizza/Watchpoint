@@ -1,0 +1,11 @@
+{
+  "version": 2,
+  "dgSpecHash": "8g6rPItFB6Q=",
+  "success": true,
+  "projectFilePath": "/tmp/wp_fix/repo/src/service/Watchpoint.Hosting/Watchpoint.Hosting.csproj",
+  "expectedPackageFiles": [
+    "/root/.nuget/packages/nodatime/3.3.7/nodatime.3.3.7.nupkg.sha512",
+    "/root/.nuget/packages/serilog/4.4.0/serilog.4.4.0.nupkg.sha512"
+  ],
+  "logs": []
+}

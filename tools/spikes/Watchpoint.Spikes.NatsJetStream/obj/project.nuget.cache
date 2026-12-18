@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "dgSpecHash": "zzGNKrmWjOo=",
+  "success": true,
+  "projectFilePath": "/tmp/wp_fix/repo/tools/spikes/Watchpoint.Spikes.NatsJetStream/Watchpoint.Spikes.NatsJetStream.csproj",
+  "expectedPackageFiles": [
+    "/root/.nuget/packages/microsoft.extensions.configuration.abstractions/10.0.14/microsoft.extensions.configuration.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.dependencyinjection.abstractions/10.0.14/microsoft.extensions.dependencyinjection.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.diagnostics.abstractions/10.0.14/microsoft.extensions.diagnostics.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.fileproviders.abstractions/10.0.14/microsoft.extensions.fileproviders.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.hosting.abstractions/10.0.14/microsoft.extensions.hosting.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.logging.abstractions/10.0.14/microsoft.extensions.logging.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.options/10.0.14/microsoft.extensions.options.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.primitives/10.0.14/microsoft.extensions.primitives.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/nats.client.abstractions/3.3.2/nats.client.abstractions.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.client.core/3.3.2/nats.client.core.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.client.hosting/3.3.2/nats.client.hosting.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.client.jetstream/3.3.2/nats.client.jetstream.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.client.keyvaluestore/3.3.2/nats.client.keyvaluestore.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.client.objectstore/3.3.2/nats.client.objectstore.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.client.serializers.json/3.3.2/nats.client.serializers.json.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.client.services/3.3.2/nats.client.services.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.client.simplified/3.3.2/nats.client.simplified.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.extensions.microsoft.dependencyinjection/3.3.2/nats.extensions.microsoft.dependencyinjection.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.net/3.3.2/nats.net.3.3.2.nupkg.sha512",
+    "/root/.nuget/packages/nats.nkeys/1.0.1/nats.nkeys.1.0.1.nupkg.sha512"
+  ],
+  "logs": []
+}

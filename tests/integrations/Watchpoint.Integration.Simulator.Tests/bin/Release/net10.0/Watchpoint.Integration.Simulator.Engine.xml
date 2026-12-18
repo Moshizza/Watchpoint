@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Integration.Simulator.Engine</name>
+    </assembly>
+    <members>
+        <member name="P:Watchpoint.Integration.Simulator.Engine.DeviceRuntimeState.Faults">
+            <summary>Health fault codes of the device (MOD <c>health.faults</c>), reported with its health, never as properties.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Simulator.Engine.DeviceRuntimeState.InitialHealthReported">
+            <summary>Whether the initial health (with <see cref="P:Watchpoint.Integration.Simulator.Engine.DeviceRuntimeState.Faults"/>) has been emitted.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Simulator.Engine.DeviceRuntimeState.Tick(System.TimeSpan,System.DateTimeOffset,Watchpoint.Integration.Simulator.Engine.Behaviours.ActivityRates,System.Double,Watchpoint.Integration.Simulator.Engine.SimulatedSite,System.Boolean)">
+            <summary>Advances the device's timers and, when <paramref name="randomEnabled"/>, its random activity.</summary>
+        </member>
+    </members>
+</doc>

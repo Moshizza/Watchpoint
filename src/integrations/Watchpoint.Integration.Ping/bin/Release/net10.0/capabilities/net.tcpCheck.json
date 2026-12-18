@@ -1,0 +1,70 @@
+{
+  "$schema": "https://schemas.watchpoint.dev/capability/1.json",
+  "id": "net.tcpCheck",
+  "version": "1.0.0",
+  "properties": [
+    {
+      "id": "status",
+      "valueType": "enum",
+      "enumValues": [
+        {
+          "code": "up",
+          "severity": "normal"
+        },
+        {
+          "code": "degraded",
+          "severity": "warning"
+        },
+        {
+          "code": "down",
+          "severity": "fault"
+        },
+        {
+          "code": "unknown",
+          "severity": "unknown"
+        }
+      ],
+      "history": {
+        "mode": "everyChange"
+      }
+    },
+    {
+      "id": "connectTime",
+      "valueType": "decimal",
+      "unit": "ms",
+      "decimals": 1,
+      "history": {
+        "mode": "deadband",
+        "type": "percent",
+        "threshold": 20
+      }
+    }
+  ],
+  "commands": [],
+  "events": [
+    {
+      "id": "wentDown",
+      "severity": "fault",
+      "payload": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "cameUp",
+      "severity": "info",
+      "payload": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "degraded",
+      "severity": "warning",
+      "payload": {
+        "type": "object",
+        "properties": {}
+      }
+    }
+  ]
+}

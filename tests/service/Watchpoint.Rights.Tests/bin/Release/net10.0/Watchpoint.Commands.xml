@@ -1,0 +1,2726 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Commands</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Commands.CommandsLog">
+            <summary>Log messages of the commands module, event ids 2400–2499 (spec CMD §14).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.CommandsModule">
+            <summary>Service registration of the commands module (spec CMD §3).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.CommandsModule.AddWatchpointCommands(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfiguration)">
+            <summary>
+            Adds the command service (<see cref="T:Watchpoint.Commands.Contracts.ICommandService"/>), its partition subscriber (order 200), the dispatch of queued commands to the connections (CMD §7–§8) and the M2 fallback
+            <see cref="T:Watchpoint.Commands.Contracts.ICommandAuthorizer"/> unless one is registered (RGT). Needs the registry, model, pipeline, identity and
+            integration runtime modules. Registers the live topics <c>commands</c>, <c>approvals</c> and
+            <c>commandGroups</c> (CMD §11); the endpoints are mapped by <see cref="M:Watchpoint.Commands.Contracts.CommandsEndpoints.MapCommandsEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)"/>. Settings come from the <c>Commands</c> section (CMD §12).
+            </summary>
+            <param name="services">The service collection.</param>
+            <param name="configuration">The configuration root.</param>
+            <returns><paramref name="services"/>.</returns>
+            <exception cref="T:System.InvalidOperationException">A setting is invalid.</exception>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.Command">
+            <summary>A command to one device and its lifecycle (spec CMD §4). Immutable: every transition is a new value.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.ClientCommandId">
+            <summary>The issuer's idempotency key (at most 64 characters).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.GroupId">
+            <summary>The group the command belongs to (T2.03).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Target">
+            <summary>The target device.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Path">
+            <summary>The command path, e.g. <c>openable.open</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Arguments">
+            <summary>The validated arguments, defaults applied; only parameters the definition declares.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Issuer">
+            <summary>The issuer.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Reason">
+            <summary>The reason given by the issuer.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.EffectiveRisk">
+            <summary>The effective risk (definition, <c>riskByArgument</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Priority">
+            <summary>The dispatch priority.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Timeout">
+            <summary>The execution timeout.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.NotBefore">
+            <summary>Not dispatched before this instant.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.ExpiresAt">
+            <summary>Not dispatched after this instant (<c>Commands:DefaultExpiry</c> after the request or <see cref="P:Watchpoint.Commands.Contracts.Command.NotBefore"/>, plus the approval window with four-eyes).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Verification">
+            <summary>The expected effect to verify after success (T2.03).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.VerificationJson">
+            <summary>The expected effect as serialised in records and snapshots.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Approval">
+            <summary>The approval, when the command needs one.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Correlation">
+            <summary>The correlation carried by every record of the command (<c>Command</c> is the command's own id).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.State">
+            <summary>The current state.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.RequestedAt">
+            <summary>When the command was requested.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.QueuedAt">
+            <summary>When the command was queued.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.DispatchedAt">
+            <summary>When the command was dispatched.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.CompletedAt">
+            <summary>When the command reached its outcome (terminal state or success).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.VerifiedAt">
+            <summary>When the expected effect was verified or found missing.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Attempt">
+            <summary>The dispatch attempt (2 after a recovery requeue, CMD §8).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.Command.Failure">
+            <summary>Why the command failed, was rejected, or timed out.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandApproval">
+            <summary>The approval of a four-eyes command (spec CMD §4).</summary>
+            <param name="ApprovedBy">The approver, once approved or rejected.</param>
+            <param name="ApprovedAt">When it was approved or rejected.</param>
+            <param name="RequestExpiresAt">The end of the approval window.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandApproval.#ctor(System.Nullable{Watchpoint.Kernel.Ids.UserId},System.Nullable{System.DateTimeOffset},System.DateTimeOffset)">
+            <summary>The approval of a four-eyes command (spec CMD §4).</summary>
+            <param name="ApprovedBy">The approver, once approved or rejected.</param>
+            <param name="ApprovedAt">When it was approved or rejected.</param>
+            <param name="RequestExpiresAt">The end of the approval window.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandApproval.ApprovedBy">
+            <summary>The approver, once approved or rejected.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandApproval.ApprovedAt">
+            <summary>When it was approved or rejected.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandApproval.RequestExpiresAt">
+            <summary>The end of the approval window.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandFailure">
+            <summary>Why a command did not succeed (spec CMD §4).</summary>
+            <param name="Category">The failure category.</param>
+            <param name="MessageKey"><c>errors.&lt;code&gt;</c> or a package key <c>packages.&lt;id&gt;.&lt;key&gt;</c>.</param>
+            <param name="Args">The message arguments, as invariant-culture text.</param>
+            <param name="VendorCode">The connector's own code, if any.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandFailure.#ctor(Watchpoint.Integration.Abstractions.Model.FailureCategory,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String},System.String)">
+            <summary>Why a command did not succeed (spec CMD §4).</summary>
+            <param name="Category">The failure category.</param>
+            <param name="MessageKey"><c>errors.&lt;code&gt;</c> or a package key <c>packages.&lt;id&gt;.&lt;key&gt;</c>.</param>
+            <param name="Args">The message arguments, as invariant-culture text.</param>
+            <param name="VendorCode">The connector's own code, if any.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandFailure.Category">
+            <summary>The failure category.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandFailure.MessageKey">
+            <summary><c>errors.&lt;code&gt;</c> or a package key <c>packages.&lt;id&gt;.&lt;key&gt;</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandFailure.Args">
+            <summary>The message arguments, as invariant-culture text.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandFailure.VendorCode">
+            <summary>The connector's own code, if any.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandErrors">
+            <summary>The error codes of the commands module (spec CMD §13).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.TargetNotFound(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary><c>commands.target.not_found</c>: no such device.</summary>
+            <param name="id">The device.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.TargetDisabled(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary><c>commands.target.disabled</c>: the device is disabled.</summary>
+            <param name="id">The device.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.TargetOrphaned(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary><c>commands.target.orphaned</c>: the device is no longer reported by its system.</summary>
+            <param name="id">The device.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.NotSupported(System.String)">
+            <summary><c>commands.not_supported</c>: the command's capability is unsupported by this device.</summary>
+            <param name="path">The command path.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.ClientKindNotAllowed(System.String)">
+            <summary><c>commands.client_kind_not_allowed</c>: the user's client may not run the command.</summary>
+            <param name="clientKind">The client kind.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.OutsideSchedule">
+            <summary><c>commands.outside_schedule</c>: the grant does not apply now (returned by the authorizer).</summary>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.ReasonRequired">
+            <summary><c>commands.reason.required</c>.</summary>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.ConnectionMissing(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary><c>commands.connection.missing</c>: the device's server has no connection.</summary>
+            <param name="id">The device.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.NotBeforeTooFar(System.Int32)">
+            <summary><c>commands.not_before.too_far</c>.</summary>
+            <param name="maxHours">The limit in hours.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.GroupTooLarge(System.Int32,System.Int32)">
+            <summary><c>commands.group.too_large</c>.</summary>
+            <param name="max">The limit.</param>
+            <param name="count">The number of targets.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.CancelTooLate(Watchpoint.Commands.Contracts.CommandState)">
+            <summary><c>commands.cancel.too_late</c>: the command is dispatched or finished.</summary>
+            <param name="state">Its state.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.ApprovalSelfForbidden">
+            <summary><c>commands.approval.self_forbidden</c>: the requester cannot approve their own command.</summary>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.ApprovalExpired">
+            <summary><c>commands.approval.expired</c>: the approval window passed.</summary>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.ApprovalNotPending(Watchpoint.Commands.Contracts.CommandState)">
+            <summary><c>commands.approval.not_pending</c>: the command is not awaiting approval.</summary>
+            <param name="state">Its state.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.CommandNotFound(Watchpoint.Kernel.Ids.CommandId)">
+            <summary><c>commands.command.not_found</c>: no active command and none finished in the last 24 h.</summary>
+            <param name="id">The command.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.OutcomeUnknown">
+            <summary>
+            <c>commands.outcome_unknown</c>: the node stopped while the command was dispatched and it may not be repeated
+            ("The outcome is unknown after a restart; check the device state", CMD §8).
+            </summary>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.ConnectionDown(System.String)">
+            <summary><c>commands.connection.down</c>: the device's connection is not connected (fail fast, CMD §7 step 3).</summary>
+            <param name="state">The connection state.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.ConnectorFailed">
+            <summary><c>commands.connector.failed</c>: the connector threw instead of returning a result (CMD §7 step 5).</summary>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandErrors.NothingToRetry">
+            <summary><c>commands.group.nothing_to_retry</c>: no child of the group failed, timed out or expired.</summary>
+            <returns>The error.</returns>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandGroupRecordKinds">
+            <summary>The kinds of the group records, appended to <c>WP_SYS</c> (spec CMD §10). Schema version 1.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandGroupRecordKinds.Requested">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandGroupRequestedBody"/>; written before the children are requested.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandGroupRecordKinds.Progress">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandGroupProgressBody"/>; at most every 500 ms per group.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandGroupRecordKinds.Completed">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandGroupProgressBody"/>; once, when every child is terminal.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandGroupRequestedBody">
+            <summary><c>commandGroup.requested</c>.</summary>
+            <param name="GroupId">The group id.</param>
+            <param name="Path">The command.</param>
+            <param name="Args">The arguments as requested (each child validates them).</param>
+            <param name="Issuer">The issuer.</param>
+            <param name="Count">The number of targets.</param>
+            <param name="Targets">The targets, in request order.</param>
+            <param name="RetryOf">The group whose failed children this group retries, if any.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandGroupRequestedBody.#ctor(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Model.Contracts.CommandPath,System.Text.Json.JsonElement,Watchpoint.Commands.Contracts.CommandIssuer,System.Int32,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.DeviceId},System.Nullable{Watchpoint.Kernel.Ids.CommandId})">
+            <summary><c>commandGroup.requested</c>.</summary>
+            <param name="GroupId">The group id.</param>
+            <param name="Path">The command.</param>
+            <param name="Args">The arguments as requested (each child validates them).</param>
+            <param name="Issuer">The issuer.</param>
+            <param name="Count">The number of targets.</param>
+            <param name="Targets">The targets, in request order.</param>
+            <param name="RetryOf">The group whose failed children this group retries, if any.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupRequestedBody.GroupId">
+            <summary>The group id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupRequestedBody.Path">
+            <summary>The command.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupRequestedBody.Args">
+            <summary>The arguments as requested (each child validates them).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupRequestedBody.Issuer">
+            <summary>The issuer.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupRequestedBody.Count">
+            <summary>The number of targets.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupRequestedBody.Targets">
+            <summary>The targets, in request order.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupRequestedBody.RetryOf">
+            <summary>The group whose failed children this group retries, if any.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandGroupProgressBody">
+            <summary><c>commandGroup.progress</c> / <c>commandGroup.completed</c>.</summary>
+            <param name="GroupId">The group id.</param>
+            <param name="Counters">The counters.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandGroupProgressBody.#ctor(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Commands.Contracts.CommandGroupCounters)">
+            <summary><c>commandGroup.progress</c> / <c>commandGroup.completed</c>.</summary>
+            <param name="GroupId">The group id.</param>
+            <param name="Counters">The counters.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupProgressBody.GroupId">
+            <summary>The group id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupProgressBody.Counters">
+            <summary>The counters.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandGroupCounters">
+            <summary>
+            The counters of a group (spec CMD §10). <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Succeeded"/> counts the children that succeeded, verified or not;
+            <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Verified"/> and <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Unverified"/> are parts of it. <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Failed"/> also counts expired and
+            cancelled children. <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Pending"/> = children not terminal yet.
+            </summary>
+            <param name="Total">The targets.</param>
+            <param name="Succeeded">Children that succeeded.</param>
+            <param name="Failed">Children that failed, expired or were cancelled.</param>
+            <param name="TimedOut">Children that timed out.</param>
+            <param name="Verified">Children whose effect was verified.</param>
+            <param name="Unverified">Children whose effect was not seen in time.</param>
+            <param name="Rejected">Children refused by validation or approval.</param>
+            <param name="Pending">Children not terminal yet.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandGroupCounters.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32)">
+            <summary>
+            The counters of a group (spec CMD §10). <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Succeeded"/> counts the children that succeeded, verified or not;
+            <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Verified"/> and <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Unverified"/> are parts of it. <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Failed"/> also counts expired and
+            cancelled children. <see cref="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Pending"/> = children not terminal yet.
+            </summary>
+            <param name="Total">The targets.</param>
+            <param name="Succeeded">Children that succeeded.</param>
+            <param name="Failed">Children that failed, expired or were cancelled.</param>
+            <param name="TimedOut">Children that timed out.</param>
+            <param name="Verified">Children whose effect was verified.</param>
+            <param name="Unverified">Children whose effect was not seen in time.</param>
+            <param name="Rejected">Children refused by validation or approval.</param>
+            <param name="Pending">Children not terminal yet.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Total">
+            <summary>The targets.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Succeeded">
+            <summary>Children that succeeded.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Failed">
+            <summary>Children that failed, expired or were cancelled.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupCounters.TimedOut">
+            <summary>Children that timed out.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Verified">
+            <summary>Children whose effect was verified.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Unverified">
+            <summary>Children whose effect was not seen in time.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Rejected">
+            <summary>Children refused by validation or approval.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupCounters.Pending">
+            <summary>Children not terminal yet.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandGroup">
+            <summary>A group as <see cref="M:Watchpoint.Commands.Contracts.ICommandService.GetGroup(Watchpoint.Kernel.Ids.CommandId)"/> returns it.</summary>
+            <param name="Id">The group id.</param>
+            <param name="Path">The command.</param>
+            <param name="Issuer">The issuer.</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="Counters">The counters.</param>
+            <param name="Children">One entry per target, in request order.</param>
+            <param name="RetryOf">The group it retries, if any.</param>
+            <param name="CompletedAt">When every child became terminal.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandGroup.#ctor(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Model.Contracts.CommandPath,Watchpoint.Commands.Contracts.CommandIssuer,System.DateTimeOffset,Watchpoint.Commands.Contracts.CommandGroupCounters,System.Collections.Generic.IReadOnlyList{Watchpoint.Commands.Contracts.CommandGroupChild},System.Nullable{Watchpoint.Kernel.Ids.CommandId},System.Nullable{System.DateTimeOffset})">
+            <summary>A group as <see cref="M:Watchpoint.Commands.Contracts.ICommandService.GetGroup(Watchpoint.Kernel.Ids.CommandId)"/> returns it.</summary>
+            <param name="Id">The group id.</param>
+            <param name="Path">The command.</param>
+            <param name="Issuer">The issuer.</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="Counters">The counters.</param>
+            <param name="Children">One entry per target, in request order.</param>
+            <param name="RetryOf">The group it retries, if any.</param>
+            <param name="CompletedAt">When every child became terminal.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroup.Id">
+            <summary>The group id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroup.Path">
+            <summary>The command.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroup.Issuer">
+            <summary>The issuer.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroup.RequestedAt">
+            <summary>When it was requested.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroup.Counters">
+            <summary>The counters.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroup.Children">
+            <summary>One entry per target, in request order.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroup.RetryOf">
+            <summary>The group it retries, if any.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroup.CompletedAt">
+            <summary>When every child became terminal.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandGroupChild">
+            <summary>A child of a group.</summary>
+            <param name="Target">The device.</param>
+            <param name="CommandId">The child command (also for a refused child).</param>
+            <param name="State">Its state.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandGroupChild.#ctor(Watchpoint.Kernel.Ids.DeviceId,System.Nullable{Watchpoint.Kernel.Ids.CommandId},Watchpoint.Commands.Contracts.CommandState)">
+            <summary>A child of a group.</summary>
+            <param name="Target">The device.</param>
+            <param name="CommandId">The child command (also for a refused child).</param>
+            <param name="State">Its state.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupChild.Target">
+            <summary>The device.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupChild.CommandId">
+            <summary>The child command (also for a refused child).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupChild.State">
+            <summary>Its state.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandIssuer">
+            <summary>Who issued a command (spec CMD §4). Every issuer acts under a user identity checked by the authorizer.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Identity">
+            <summary>The user identity the command runs under (the user, or the identity of the automation, script…).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandIssuer.User">
+            <summary>An interactive user.</summary>
+            <param name="UserId">The user.</param>
+            <param name="SessionId">The session the request came from (step-up tokens are bound to it).</param>
+            <param name="ClientKind">The client the user works with.</param>
+            <param name="WorkstationId">The workstation, if known.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandIssuer.User.#ctor(Watchpoint.Kernel.Ids.UserId,Watchpoint.Kernel.Ids.SessionId,Watchpoint.Identity.Contracts.ClientKind,System.String)">
+            <summary>An interactive user.</summary>
+            <param name="UserId">The user.</param>
+            <param name="SessionId">The session the request came from (step-up tokens are bound to it).</param>
+            <param name="ClientKind">The client the user works with.</param>
+            <param name="WorkstationId">The workstation, if known.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.User.UserId">
+            <summary>The user.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.User.SessionId">
+            <summary>The session the request came from (step-up tokens are bound to it).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.User.ClientKind">
+            <summary>The client the user works with.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.User.WorkstationId">
+            <summary>The workstation, if known.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.User.Identity">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandIssuer.Automation">
+            <summary>An automation run.</summary>
+            <param name="AutomationId">The automation.</param>
+            <param name="RunId">The run.</param>
+            <param name="IdentityId">The identity the automation runs under.</param>
+            <param name="LifeSafety">Whether the automation is flagged <c>lifeSafety</c> (fire, evacuation): its commands may run at <see cref="F:Watchpoint.Commands.Contracts.CommandPriority.Critical"/>.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandIssuer.Automation.#ctor(Watchpoint.Kernel.Ids.AutomationId,Watchpoint.Kernel.Ids.AutomationRunId,Watchpoint.Kernel.Ids.UserId,System.Boolean)">
+            <summary>An automation run.</summary>
+            <param name="AutomationId">The automation.</param>
+            <param name="RunId">The run.</param>
+            <param name="IdentityId">The identity the automation runs under.</param>
+            <param name="LifeSafety">Whether the automation is flagged <c>lifeSafety</c> (fire, evacuation): its commands may run at <see cref="F:Watchpoint.Commands.Contracts.CommandPriority.Critical"/>.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Automation.AutomationId">
+            <summary>The automation.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Automation.RunId">
+            <summary>The run.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Automation.IdentityId">
+            <summary>The identity the automation runs under.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Automation.LifeSafety">
+            <summary>Whether the automation is flagged <c>lifeSafety</c> (fire, evacuation): its commands may run at <see cref="F:Watchpoint.Commands.Contracts.CommandPriority.Critical"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Automation.Identity">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandIssuer.Script">
+            <summary>A script.</summary>
+            <param name="ScriptId">The script.</param>
+            <param name="IdentityId">The identity the script runs under.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandIssuer.Script.#ctor(Watchpoint.Kernel.Ids.ScriptId,Watchpoint.Kernel.Ids.UserId)">
+            <summary>A script.</summary>
+            <param name="ScriptId">The script.</param>
+            <param name="IdentityId">The identity the script runs under.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Script.ScriptId">
+            <summary>The script.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Script.IdentityId">
+            <summary>The identity the script runs under.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Script.Identity">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandIssuer.AlarmAction">
+            <summary>An alarm action.</summary>
+            <param name="AlarmId">The alarm.</param>
+            <param name="RuleId">The alarm rule.</param>
+            <param name="IdentityId">The identity the action runs under.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandIssuer.AlarmAction.#ctor(Watchpoint.Kernel.Ids.AlarmId,Watchpoint.Kernel.Ids.AlarmRuleId,Watchpoint.Kernel.Ids.UserId)">
+            <summary>An alarm action.</summary>
+            <param name="AlarmId">The alarm.</param>
+            <param name="RuleId">The alarm rule.</param>
+            <param name="IdentityId">The identity the action runs under.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.AlarmAction.AlarmId">
+            <summary>The alarm.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.AlarmAction.RuleId">
+            <summary>The alarm rule.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.AlarmAction.IdentityId">
+            <summary>The identity the action runs under.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.AlarmAction.Identity">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandIssuer.Federation">
+            <summary>A user of a federated site.</summary>
+            <param name="LinkId">The federation link.</param>
+            <param name="RemoteUser">The remote user's name.</param>
+            <param name="IdentityId">The local identity of the link.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandIssuer.Federation.#ctor(Watchpoint.Kernel.Ids.FederationLinkId,System.String,Watchpoint.Kernel.Ids.UserId)">
+            <summary>A user of a federated site.</summary>
+            <param name="LinkId">The federation link.</param>
+            <param name="RemoteUser">The remote user's name.</param>
+            <param name="IdentityId">The local identity of the link.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Federation.LinkId">
+            <summary>The federation link.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Federation.RemoteUser">
+            <summary>The remote user's name.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Federation.IdentityId">
+            <summary>The local identity of the link.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIssuer.Federation.Identity">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandListQuery">
+            <summary>The filters of <see cref="M:Watchpoint.Commands.Contracts.ICommandService.List(Watchpoint.Commands.Contracts.CommandListQuery,Watchpoint.Kernel.Paging.PageRequest)"/> (spec CMD §11); every filter given must match.</summary>
+            <param name="Issuer">Only the commands issued under this identity (<c>mine=true</c>).</param>
+            <param name="Device">Only the commands to this device.</param>
+            <param name="States">Only the commands in one of these states.</param>
+            <param name="From">Only the commands requested at or after this instant.</param>
+            <param name="To">Only the commands requested before this instant.</param>
+            <param name="Group">Only the children of this group.</param>
+            <param name="Within">Only the commands to these devices (the caller's visible scope), <see langword="null"/> for all.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandListQuery.#ctor(System.Nullable{Watchpoint.Kernel.Ids.UserId},System.Nullable{Watchpoint.Kernel.Ids.DeviceId},System.Collections.Generic.IReadOnlySet{Watchpoint.Commands.Contracts.CommandState},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{Watchpoint.Kernel.Ids.CommandId},System.Collections.Generic.IReadOnlySet{Watchpoint.Kernel.Ids.DeviceId})">
+            <summary>The filters of <see cref="M:Watchpoint.Commands.Contracts.ICommandService.List(Watchpoint.Commands.Contracts.CommandListQuery,Watchpoint.Kernel.Paging.PageRequest)"/> (spec CMD §11); every filter given must match.</summary>
+            <param name="Issuer">Only the commands issued under this identity (<c>mine=true</c>).</param>
+            <param name="Device">Only the commands to this device.</param>
+            <param name="States">Only the commands in one of these states.</param>
+            <param name="From">Only the commands requested at or after this instant.</param>
+            <param name="To">Only the commands requested before this instant.</param>
+            <param name="Group">Only the children of this group.</param>
+            <param name="Within">Only the commands to these devices (the caller's visible scope), <see langword="null"/> for all.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandListQuery.Issuer">
+            <summary>Only the commands issued under this identity (<c>mine=true</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandListQuery.Device">
+            <summary>Only the commands to this device.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandListQuery.States">
+            <summary>Only the commands in one of these states.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandListQuery.From">
+            <summary>Only the commands requested at or after this instant.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandListQuery.To">
+            <summary>Only the commands requested before this instant.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandListQuery.Group">
+            <summary>Only the children of this group.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandListQuery.Within">
+            <summary>Only the commands to these devices (the caller's visible scope), <see langword="null"/> for all.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandListQuery.Matches(Watchpoint.Commands.Contracts.Command)">
+            <summary>Whether <paramref name="command"/> passes every filter.</summary>
+            <param name="command">The command.</param>
+            <returns><see langword="true"/> when it matches.</returns>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandLiveItem">
+            <summary>
+            Item of the <c>commands</c> and <c>approvals</c> topics (spec CMD §11): a command after a transition. Enumerations are
+            camelCase text; the issuer, arguments and failure are their REST JSON (<c>GET /api/v1/commands/{id}</c>).
+            </summary>
+            <param name="Id">The command id.</param>
+            <param name="ClientCommandId">The issuer's idempotency key.</param>
+            <param name="GroupId">The group, if any.</param>
+            <param name="DeviceId">The target device.</param>
+            <param name="Command">The command path.</param>
+            <param name="State">The state (camelCase).</param>
+            <param name="IssuerUser">The identity the command runs under.</param>
+            <param name="IssuerJson">The issuer as JSON.</param>
+            <param name="ArgumentsJson">The validated arguments as a JSON object.</param>
+            <param name="Reason">The reason, if any.</param>
+            <param name="EffectiveRisk">The effective risk (camelCase).</param>
+            <param name="Priority">The priority (camelCase).</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="QueuedAt">When it was queued.</param>
+            <param name="DispatchedAt">When it was dispatched.</param>
+            <param name="CompletedAt">When it reached its outcome.</param>
+            <param name="VerifiedAt">When its effect was verified or found missing.</param>
+            <param name="ExpiresAt">Not dispatched after this instant.</param>
+            <param name="ApprovalExpiresAt">The end of the approval window, for a four-eyes command.</param>
+            <param name="ApprovedBy">Who approved or refused it.</param>
+            <param name="Attempt">The dispatch attempt.</param>
+            <param name="FailureJson">Why it did not succeed, as JSON.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandLiveItem.#ctor(System.Guid,System.String,System.Nullable{System.Guid},System.Guid,System.String,System.String,System.Guid,System.String,System.String,System.String,System.String,System.String,System.DateTimeOffset,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.DateTimeOffset,System.Nullable{System.DateTimeOffset},System.Nullable{System.Guid},System.Int32,System.String)">
+            <summary>
+            Item of the <c>commands</c> and <c>approvals</c> topics (spec CMD §11): a command after a transition. Enumerations are
+            camelCase text; the issuer, arguments and failure are their REST JSON (<c>GET /api/v1/commands/{id}</c>).
+            </summary>
+            <param name="Id">The command id.</param>
+            <param name="ClientCommandId">The issuer's idempotency key.</param>
+            <param name="GroupId">The group, if any.</param>
+            <param name="DeviceId">The target device.</param>
+            <param name="Command">The command path.</param>
+            <param name="State">The state (camelCase).</param>
+            <param name="IssuerUser">The identity the command runs under.</param>
+            <param name="IssuerJson">The issuer as JSON.</param>
+            <param name="ArgumentsJson">The validated arguments as a JSON object.</param>
+            <param name="Reason">The reason, if any.</param>
+            <param name="EffectiveRisk">The effective risk (camelCase).</param>
+            <param name="Priority">The priority (camelCase).</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="QueuedAt">When it was queued.</param>
+            <param name="DispatchedAt">When it was dispatched.</param>
+            <param name="CompletedAt">When it reached its outcome.</param>
+            <param name="VerifiedAt">When its effect was verified or found missing.</param>
+            <param name="ExpiresAt">Not dispatched after this instant.</param>
+            <param name="ApprovalExpiresAt">The end of the approval window, for a four-eyes command.</param>
+            <param name="ApprovedBy">Who approved or refused it.</param>
+            <param name="Attempt">The dispatch attempt.</param>
+            <param name="FailureJson">Why it did not succeed, as JSON.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.ClientCommandId">
+            <summary>The issuer's idempotency key.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.GroupId">
+            <summary>The group, if any.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.DeviceId">
+            <summary>The target device.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.Command">
+            <summary>The command path.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.State">
+            <summary>The state (camelCase).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.IssuerUser">
+            <summary>The identity the command runs under.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.IssuerJson">
+            <summary>The issuer as JSON.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.ArgumentsJson">
+            <summary>The validated arguments as a JSON object.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.Reason">
+            <summary>The reason, if any.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.EffectiveRisk">
+            <summary>The effective risk (camelCase).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.Priority">
+            <summary>The priority (camelCase).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.RequestedAt">
+            <summary>When it was requested.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.QueuedAt">
+            <summary>When it was queued.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.DispatchedAt">
+            <summary>When it was dispatched.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.CompletedAt">
+            <summary>When it reached its outcome.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.VerifiedAt">
+            <summary>When its effect was verified or found missing.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.ExpiresAt">
+            <summary>Not dispatched after this instant.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.ApprovalExpiresAt">
+            <summary>The end of the approval window, for a four-eyes command.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.ApprovedBy">
+            <summary>Who approved or refused it.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.Attempt">
+            <summary>The dispatch attempt.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandLiveItem.FailureJson">
+            <summary>Why it did not succeed, as JSON.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandLiveItem.Of(Watchpoint.Commands.Contracts.Command)">
+            <summary>The item of <paramref name="command"/>.</summary>
+            <param name="command">The command.</param>
+            <returns>The item.</returns>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandGroupLiveItem">
+            <summary>Item of the <c>commandGroups</c> topic (spec CMD §11): a group's counters; the children are read with <c>GET /api/v1/command-groups/{id}</c>.</summary>
+            <param name="Id">The group id.</param>
+            <param name="Command">The command path.</param>
+            <param name="IssuerUser">The identity the group runs under.</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="Total">The targets.</param>
+            <param name="Succeeded">Children that succeeded.</param>
+            <param name="Failed">Children that failed, expired or were cancelled.</param>
+            <param name="TimedOut">Children that timed out.</param>
+            <param name="Verified">Children whose effect was verified.</param>
+            <param name="Unverified">Children whose effect was not seen in time.</param>
+            <param name="Rejected">Children refused by validation or approval.</param>
+            <param name="Pending">Children not terminal yet.</param>
+            <param name="RetryOf">The group it retries, if any.</param>
+            <param name="CompletedAt">When every child became terminal.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandGroupLiveItem.#ctor(System.Guid,System.String,System.Guid,System.DateTimeOffset,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Int32,System.Nullable{System.Guid},System.Nullable{System.DateTimeOffset})">
+            <summary>Item of the <c>commandGroups</c> topic (spec CMD §11): a group's counters; the children are read with <c>GET /api/v1/command-groups/{id}</c>.</summary>
+            <param name="Id">The group id.</param>
+            <param name="Command">The command path.</param>
+            <param name="IssuerUser">The identity the group runs under.</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="Total">The targets.</param>
+            <param name="Succeeded">Children that succeeded.</param>
+            <param name="Failed">Children that failed, expired or were cancelled.</param>
+            <param name="TimedOut">Children that timed out.</param>
+            <param name="Verified">Children whose effect was verified.</param>
+            <param name="Unverified">Children whose effect was not seen in time.</param>
+            <param name="Rejected">Children refused by validation or approval.</param>
+            <param name="Pending">Children not terminal yet.</param>
+            <param name="RetryOf">The group it retries, if any.</param>
+            <param name="CompletedAt">When every child became terminal.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Id">
+            <summary>The group id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Command">
+            <summary>The command path.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.IssuerUser">
+            <summary>The identity the group runs under.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.RequestedAt">
+            <summary>When it was requested.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Total">
+            <summary>The targets.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Succeeded">
+            <summary>Children that succeeded.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Failed">
+            <summary>Children that failed, expired or were cancelled.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.TimedOut">
+            <summary>Children that timed out.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Verified">
+            <summary>Children whose effect was verified.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Unverified">
+            <summary>Children whose effect was not seen in time.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Rejected">
+            <summary>Children refused by validation or approval.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Pending">
+            <summary>Children not terminal yet.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.RetryOf">
+            <summary>The group it retries, if any.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandGroupLiveItem.CompletedAt">
+            <summary>When every child became terminal.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandGroupLiveItem.Of(Watchpoint.Commands.Contracts.CommandGroup)">
+            <summary>The item of <paramref name="group"/>.</summary>
+            <param name="group">The group.</param>
+            <returns>The item.</returns>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandPriority">
+            <summary>Dispatch priority of a command (spec CMD §4); a lower value is dispatched first.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandPriority.Critical">
+            <summary>Life safety and commands of critical risk.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandPriority.High">
+            <summary>Interactive user commands (the default for users).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandPriority.Normal">
+            <summary>Automations, scripts and alarm actions.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandPriority.Background">
+            <summary>Housekeeping.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandRecordKinds">
+            <summary>
+            The kinds of the command lifecycle records (spec CMD §6), appended to the target device's partition of <c>WP_LOG</c>
+            with <c>dev</c> = the target and <c>corr.command</c> = the command id. Schema version 1.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Requested">
+            <summary>Body: the full <see cref="T:Watchpoint.Commands.Contracts.Command"/> at request time.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Rejected">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandRejectedBody"/>.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.AwaitingApproval">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandAwaitingApprovalBody"/>.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Approved">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandApprovalBody"/>; the command is queued.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.ApprovalRejected">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandApprovalBody"/>; the command is rejected.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Queued">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandQueuedBody"/>.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Dispatched">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandDispatchedBody"/> (T2.02).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Succeeded">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandSucceededBody"/> (T2.02).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Failed">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandFailedBody"/> (T2.02).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.TimedOut">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandIdBody"/> (T2.02).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Expired">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandByBody"/> (T2.02).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Cancelled">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandByBody"/>.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Verified">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandVerificationBody"/> (T2.03).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandRecordKinds.Unverified">
+            <summary>Body: <see cref="T:Watchpoint.Commands.Contracts.CommandVerificationBody"/> (T2.03).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRecordKinds.All">
+            <summary>Every kind, in the order above.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandRecordError">
+            <summary>An error in a record body: code, invariant-culture arguments and field problems.</summary>
+            <param name="Code">The error code.</param>
+            <param name="Args">The arguments as text.</param>
+            <param name="Fields">The field problems (argument validation), if any.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandRecordError.#ctor(System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String},System.Collections.Generic.IReadOnlyList{Watchpoint.Commands.Contracts.CommandRecordFieldError})">
+            <summary>An error in a record body: code, invariant-culture arguments and field problems.</summary>
+            <param name="Code">The error code.</param>
+            <param name="Args">The arguments as text.</param>
+            <param name="Fields">The field problems (argument validation), if any.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRecordError.Code">
+            <summary>The error code.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRecordError.Args">
+            <summary>The arguments as text.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRecordError.Fields">
+            <summary>The field problems (argument validation), if any.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandRecordFieldError">
+            <summary>A field problem in a record body.</summary>
+            <param name="Path">The JSON pointer, e.g. <c>/arguments/duration</c>.</param>
+            <param name="Code">The error code.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandRecordFieldError.#ctor(System.String,System.String)">
+            <summary>A field problem in a record body.</summary>
+            <param name="Path">The JSON pointer, e.g. <c>/arguments/duration</c>.</param>
+            <param name="Code">The error code.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRecordFieldError.Path">
+            <summary>The JSON pointer, e.g. <c>/arguments/duration</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRecordFieldError.Code">
+            <summary>The error code.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandRejectedBody">
+            <summary>
+            <c>command.rejected</c>. A request refused by validation has no <c>command.requested</c> record, so the body names
+            what was requested (<paramref name="Path"/>, <paramref name="Issuer"/>, <paramref name="Reason"/>); a rejection of a
+            recorded command (approval expired) carries only the id and the error.
+            </summary>
+            <param name="Id">The command id.</param>
+            <param name="Error">Why.</param>
+            <param name="Path">The requested command, for a refused request.</param>
+            <param name="Issuer">The issuer, for a refused request.</param>
+            <param name="Reason">The reason given, for a refused request.</param>
+            <param name="GroupId">The group of a refused child (T2.03).</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandRejectedBody.#ctor(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Commands.Contracts.CommandRecordError,System.Nullable{Watchpoint.Model.Contracts.CommandPath},Watchpoint.Commands.Contracts.CommandIssuer,System.String,System.Nullable{Watchpoint.Kernel.Ids.CommandId})">
+            <summary>
+            <c>command.rejected</c>. A request refused by validation has no <c>command.requested</c> record, so the body names
+            what was requested (<paramref name="Path"/>, <paramref name="Issuer"/>, <paramref name="Reason"/>); a rejection of a
+            recorded command (approval expired) carries only the id and the error.
+            </summary>
+            <param name="Id">The command id.</param>
+            <param name="Error">Why.</param>
+            <param name="Path">The requested command, for a refused request.</param>
+            <param name="Issuer">The issuer, for a refused request.</param>
+            <param name="Reason">The reason given, for a refused request.</param>
+            <param name="GroupId">The group of a refused child (T2.03).</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRejectedBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRejectedBody.Error">
+            <summary>Why.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRejectedBody.Path">
+            <summary>The requested command, for a refused request.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRejectedBody.Issuer">
+            <summary>The issuer, for a refused request.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRejectedBody.Reason">
+            <summary>The reason given, for a refused request.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRejectedBody.GroupId">
+            <summary>The group of a refused child (T2.03).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandAwaitingApprovalBody">
+            <summary><c>command.awaitingApproval</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="RequestExpiresAt">The end of the approval window.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandAwaitingApprovalBody.#ctor(Watchpoint.Kernel.Ids.CommandId,System.DateTimeOffset)">
+            <summary><c>command.awaitingApproval</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="RequestExpiresAt">The end of the approval window.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandAwaitingApprovalBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandAwaitingApprovalBody.RequestExpiresAt">
+            <summary>The end of the approval window.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandApprovalBody">
+            <summary><c>command.approved</c> / <c>command.approvalRejected</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="By">The approver.</param>
+            <param name="Reason">The approver's reason.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandApprovalBody.#ctor(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Kernel.Ids.UserId,System.String)">
+            <summary><c>command.approved</c> / <c>command.approvalRejected</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="By">The approver.</param>
+            <param name="Reason">The approver's reason.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandApprovalBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandApprovalBody.By">
+            <summary>The approver.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandApprovalBody.Reason">
+            <summary>The approver's reason.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandQueuedBody">
+            <summary><c>command.queued</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="Priority">The priority.</param>
+            <param name="Attempt">The attempt (2 for a recovery requeue, CMD §8).</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandQueuedBody.#ctor(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Commands.Contracts.CommandPriority,System.Int32)">
+            <summary><c>command.queued</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="Priority">The priority.</param>
+            <param name="Attempt">The attempt (2 for a recovery requeue, CMD §8).</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandQueuedBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandQueuedBody.Priority">
+            <summary>The priority.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandQueuedBody.Attempt">
+            <summary>The attempt (2 for a recovery requeue, CMD §8).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandDispatchedBody">
+            <summary><c>command.dispatched</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="Attempt">The attempt.</param>
+            <param name="NodeId">The dispatching node.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandDispatchedBody.#ctor(Watchpoint.Kernel.Ids.CommandId,System.Int32,System.Nullable{Watchpoint.Kernel.Ids.NodeId})">
+            <summary><c>command.dispatched</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="Attempt">The attempt.</param>
+            <param name="NodeId">The dispatching node.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandDispatchedBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandDispatchedBody.Attempt">
+            <summary>The attempt.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandDispatchedBody.NodeId">
+            <summary>The dispatching node.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandSucceededBody">
+            <summary><c>command.succeeded</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="DurationMs">The execution time.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandSucceededBody.#ctor(Watchpoint.Kernel.Ids.CommandId,System.Int64)">
+            <summary><c>command.succeeded</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="DurationMs">The execution time.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandSucceededBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandSucceededBody.DurationMs">
+            <summary>The execution time.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandFailedBody">
+            <summary><c>command.failed</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="Failure">Why.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandFailedBody.#ctor(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Commands.Contracts.CommandFailure)">
+            <summary><c>command.failed</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="Failure">Why.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandFailedBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandFailedBody.Failure">
+            <summary>Why.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandIdBody">
+            <summary><c>command.timedOut</c>.</summary>
+            <param name="Id">The command id.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandIdBody.#ctor(Watchpoint.Kernel.Ids.CommandId)">
+            <summary><c>command.timedOut</c>.</summary>
+            <param name="Id">The command id.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandIdBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandByBody">
+            <summary><c>command.expired</c> / <c>command.cancelled</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="By">Who cancelled (the identity), if a person or an identity did.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandByBody.#ctor(Watchpoint.Kernel.Ids.CommandId,System.Nullable{Watchpoint.Kernel.Ids.UserId})">
+            <summary><c>command.expired</c> / <c>command.cancelled</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="By">Who cancelled (the identity), if a person or an identity did.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandByBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandByBody.By">
+            <summary>Who cancelled (the identity), if a person or an identity did.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandVerificationBody">
+            <summary><c>command.verified</c> / <c>command.unverified</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="Observed">The observed value, if any.</param>
+            <param name="AfterMs">The time from success to the decision.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandVerificationBody.#ctor(Watchpoint.Kernel.Ids.CommandId,System.Nullable{Watchpoint.Kernel.Values.WpValue},System.Int64)">
+            <summary><c>command.verified</c> / <c>command.unverified</c>.</summary>
+            <param name="Id">The command id.</param>
+            <param name="Observed">The observed value, if any.</param>
+            <param name="AfterMs">The time from success to the decision.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandVerificationBody.Id">
+            <summary>The command id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandVerificationBody.Observed">
+            <summary>The observed value, if any.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandVerificationBody.AfterMs">
+            <summary>The time from success to the decision.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandRequest">
+            <summary>A command request (spec CMD §5).</summary>
+            <param name="Target">One device, several devices or a selector (several targets make a group).</param>
+            <param name="Path">The command path.</param>
+            <param name="Arguments">The arguments as JSON (an object, or undefined for none).</param>
+            <param name="Issuer">The issuer.</param>
+            <param name="Reason">The reason (at most 500 characters; required for critical risk or when the authorizer says so).</param>
+            <param name="StepUpToken">The step-up proof (IDN), when required.</param>
+            <param name="ClientCommandId">The idempotency key (at most 64 characters).</param>
+            <param name="Priority">A requested priority; lowering is always allowed, raising to critical needs a permission (CMD §4).</param>
+            <param name="NotBefore">Not dispatched before this instant (at most 24 h ahead).</param>
+            <param name="Timeout">The execution timeout; the definition's when absent.</param>
+            <param name="Correlation">The correlation of the cause (alarm, automation run).</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandRequest.#ctor(Watchpoint.Commands.Contracts.CommandTargetSpec,Watchpoint.Model.Contracts.CommandPath,System.Text.Json.JsonElement,Watchpoint.Commands.Contracts.CommandIssuer,System.String,System.String,System.String,System.Nullable{Watchpoint.Commands.Contracts.CommandPriority},System.Nullable{System.DateTimeOffset},System.Nullable{System.TimeSpan},Watchpoint.Pipeline.Contracts.RecordCorrelation)">
+            <summary>A command request (spec CMD §5).</summary>
+            <param name="Target">One device, several devices or a selector (several targets make a group).</param>
+            <param name="Path">The command path.</param>
+            <param name="Arguments">The arguments as JSON (an object, or undefined for none).</param>
+            <param name="Issuer">The issuer.</param>
+            <param name="Reason">The reason (at most 500 characters; required for critical risk or when the authorizer says so).</param>
+            <param name="StepUpToken">The step-up proof (IDN), when required.</param>
+            <param name="ClientCommandId">The idempotency key (at most 64 characters).</param>
+            <param name="Priority">A requested priority; lowering is always allowed, raising to critical needs a permission (CMD §4).</param>
+            <param name="NotBefore">Not dispatched before this instant (at most 24 h ahead).</param>
+            <param name="Timeout">The execution timeout; the definition's when absent.</param>
+            <param name="Correlation">The correlation of the cause (alarm, automation run).</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.Target">
+            <summary>One device, several devices or a selector (several targets make a group).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.Path">
+            <summary>The command path.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.Arguments">
+            <summary>The arguments as JSON (an object, or undefined for none).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.Issuer">
+            <summary>The issuer.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.Reason">
+            <summary>The reason (at most 500 characters; required for critical risk or when the authorizer says so).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.StepUpToken">
+            <summary>The step-up proof (IDN), when required.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.ClientCommandId">
+            <summary>The idempotency key (at most 64 characters).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.Priority">
+            <summary>A requested priority; lowering is always allowed, raising to critical needs a permission (CMD §4).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.NotBefore">
+            <summary>Not dispatched before this instant (at most 24 h ahead).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.Timeout">
+            <summary>The execution timeout; the definition's when absent.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandRequest.Correlation">
+            <summary>The correlation of the cause (alarm, automation run).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandTargetSpec">
+            <summary>The target of a request (spec CMD §5).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandTargetSpec.Device">
+            <summary>One device.</summary>
+            <param name="Id">The device.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandTargetSpec.Device.#ctor(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>One device.</summary>
+            <param name="Id">The device.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandTargetSpec.Device.Id">
+            <summary>The device.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandTargetSpec.Devices">
+            <summary>Several devices (at most 5,000): a group.</summary>
+            <param name="Ids">The devices.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandTargetSpec.Devices.#ctor(System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.DeviceId})">
+            <summary>Several devices (at most 5,000): a group.</summary>
+            <param name="Ids">The devices.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandTargetSpec.Devices.Ids">
+            <summary>The devices.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandTargetSpec.Selector">
+            <summary>The devices a registry query selects, resolved once at request time: a group.</summary>
+            <param name="Query">The query.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandTargetSpec.Selector.#ctor(Watchpoint.Registry.Contracts.DeviceQuery)">
+            <summary>The devices a registry query selects, resolved once at request time: a group.</summary>
+            <param name="Query">The query.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandTargetSpec.Selector.Query">
+            <summary>The query.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandAccepted">
+            <summary>The answer to an accepted request (spec CMD §5).</summary>
+            <param name="Id">The command id, or the group id.</param>
+            <param name="IsGroup">Whether a group was created.</param>
+            <param name="State">The state after validation (<see cref="F:Watchpoint.Commands.Contracts.CommandState.Queued"/> or <see cref="F:Watchpoint.Commands.Contracts.CommandState.AwaitingApproval"/>; for a group, queued when any child is).</param>
+            <param name="TargetCount">The number of target devices.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandAccepted.#ctor(Watchpoint.Kernel.Ids.CommandId,System.Boolean,Watchpoint.Commands.Contracts.CommandState,System.Int32)">
+            <summary>The answer to an accepted request (spec CMD §5).</summary>
+            <param name="Id">The command id, or the group id.</param>
+            <param name="IsGroup">Whether a group was created.</param>
+            <param name="State">The state after validation (<see cref="F:Watchpoint.Commands.Contracts.CommandState.Queued"/> or <see cref="F:Watchpoint.Commands.Contracts.CommandState.AwaitingApproval"/>; for a group, queued when any child is).</param>
+            <param name="TargetCount">The number of target devices.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandAccepted.Id">
+            <summary>The command id, or the group id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandAccepted.IsGroup">
+            <summary>Whether a group was created.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandAccepted.State">
+            <summary>The state after validation (<see cref="F:Watchpoint.Commands.Contracts.CommandState.Queued"/> or <see cref="F:Watchpoint.Commands.Contracts.CommandState.AwaitingApproval"/>; for a group, queued when any child is).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandAccepted.TargetCount">
+            <summary>The number of target devices.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.AvailableCommand">
+            <summary>A command a user may run on a device, with what running it requires (spec CMD §5).</summary>
+            <param name="Path">The command path.</param>
+            <param name="Parameters">The parameter schema.</param>
+            <param name="EffectiveRisk">The risk of the definition (arguments may raise it).</param>
+            <param name="RequiresReason">Whether a reason is required.</param>
+            <param name="RequiresStepUp">Whether a step-up proof is required.</param>
+            <param name="RequiresApproval">Whether a second person must approve.</param>
+            <param name="Batchable">Whether the command can be batched in a group.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.AvailableCommand.#ctor(Watchpoint.Model.Contracts.CommandPath,Watchpoint.Model.Documents.ParameterSchema,Watchpoint.Model.Contracts.Risk,System.Boolean,System.Boolean,System.Boolean,System.Boolean)">
+            <summary>A command a user may run on a device, with what running it requires (spec CMD §5).</summary>
+            <param name="Path">The command path.</param>
+            <param name="Parameters">The parameter schema.</param>
+            <param name="EffectiveRisk">The risk of the definition (arguments may raise it).</param>
+            <param name="RequiresReason">Whether a reason is required.</param>
+            <param name="RequiresStepUp">Whether a step-up proof is required.</param>
+            <param name="RequiresApproval">Whether a second person must approve.</param>
+            <param name="Batchable">Whether the command can be batched in a group.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.AvailableCommand.Path">
+            <summary>The command path.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.AvailableCommand.Parameters">
+            <summary>The parameter schema.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.AvailableCommand.EffectiveRisk">
+            <summary>The risk of the definition (arguments may raise it).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.AvailableCommand.RequiresReason">
+            <summary>Whether a reason is required.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.AvailableCommand.RequiresStepUp">
+            <summary>Whether a step-up proof is required.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.AvailableCommand.RequiresApproval">
+            <summary>Whether a second person must approve.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.AvailableCommand.Batchable">
+            <summary>Whether the command can be batched in a group.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints">
+            <summary>The HTTP endpoints of the commands (spec CMD §11).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandsEndpoints.ViewAllPermission">
+            <summary>See every command (scope: devices), not only one's own.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandsEndpoints.CancelAnyPermission">
+            <summary>Cancel commands issued by others (scope: devices).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandsEndpoints.MaxStates">
+            <summary>The most states a list filter may name.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandsEndpoints._noArguments">
+            <summary>The arguments of a request without any: an empty object (recorded as such in group records).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.MapCommandsEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)">
+            <summary>Maps the endpoints.</summary>
+            <param name="endpoints">The route builder.</param>
+            <returns>The same builder.</returns>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.RequestBody">
+            <summary>The body of <c>POST /api/v1/commands</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.RequestBody.#ctor(Watchpoint.Commands.Contracts.CommandsEndpoints.TargetBody,System.String,System.Nullable{System.Text.Json.JsonElement},System.String,System.String,System.String,System.Nullable{Watchpoint.Commands.Contracts.CommandPriority},System.Nullable{System.DateTimeOffset},System.Nullable{System.TimeSpan})">
+            <summary>The body of <c>POST /api/v1/commands</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.TargetBody">
+            <summary>One of <c>deviceId</c>, <c>deviceIds</c> or <c>selector</c> (the filters of <c>GET /api/v1/devices</c>).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.TargetBody.#ctor(System.Nullable{System.Guid},System.Collections.Generic.IReadOnlyList{System.Guid},System.Nullable{System.Text.Json.JsonElement})">
+            <summary>One of <c>deviceId</c>, <c>deviceIds</c> or <c>selector</c> (the filters of <c>GET /api/v1/devices</c>).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.ReasonBody">
+            <summary>The body of <c>reject</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.ReasonBody.#ctor(System.String)">
+            <summary>The body of <c>reject</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.RetryBody">
+            <summary>The body of <c>retry</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.RetryBody.#ctor(System.String,System.String)">
+            <summary>The body of <c>retry</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.AcceptedDto">
+            <summary>The answer of an accepted request.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.AcceptedDto.#ctor(System.Guid,System.Boolean,Watchpoint.Commands.Contracts.CommandState,System.Int32)">
+            <summary>The answer of an accepted request.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.CommandDto">
+            <summary>A command with its lifecycle (the API and live form of <see cref="P:Watchpoint.Commands.Contracts.CommandsEndpoints.CommandDto.Command"/>).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.CommandDto.#ctor(System.Guid,System.String,System.Nullable{System.Guid},System.Guid,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},Watchpoint.Commands.Contracts.CommandIssuer,System.String,Watchpoint.Model.Contracts.Risk,Watchpoint.Commands.Contracts.CommandPriority,System.TimeSpan,System.Nullable{System.DateTimeOffset},System.DateTimeOffset,Watchpoint.Commands.Contracts.CommandsEndpoints.ApprovalDto,Watchpoint.Commands.Contracts.CommandState,System.DateTimeOffset,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Int32,Watchpoint.Commands.Contracts.CommandsEndpoints.FailureDto)">
+            <summary>A command with its lifecycle (the API and live form of <see cref="P:Watchpoint.Commands.Contracts.CommandsEndpoints.CommandDto.Command"/>).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.ApprovalDto">
+            <summary>The approval of a four-eyes command.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.ApprovalDto.#ctor(System.Nullable{System.Guid},System.Nullable{System.DateTimeOffset},System.DateTimeOffset)">
+            <summary>The approval of a four-eyes command.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.FailureDto">
+            <summary>Why a command did not succeed.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.FailureDto.#ctor(Watchpoint.Integration.Abstractions.Model.FailureCategory,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String},System.String)">
+            <summary>Why a command did not succeed.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.AvailableDto">
+            <summary>A command a caller may run on a device.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.AvailableDto.#ctor(System.String,System.Text.Json.JsonElement,Watchpoint.Model.Contracts.Risk,System.Boolean,System.Boolean,System.Boolean,System.Boolean)">
+            <summary>A command a caller may run on a device.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.GroupDto">
+            <summary>A group with its counters and children.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.GroupDto.#ctor(System.Guid,System.String,Watchpoint.Commands.Contracts.CommandIssuer,System.DateTimeOffset,Watchpoint.Commands.Contracts.CommandGroupCounters,System.Collections.Generic.IReadOnlyList{Watchpoint.Commands.Contracts.CommandsEndpoints.GroupChildDto},System.Nullable{System.Guid},System.Nullable{System.DateTimeOffset})">
+            <summary>A group with its counters and children.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandsEndpoints.GroupChildDto">
+            <summary>A child of a group.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.GroupChildDto.#ctor(System.Guid,System.Nullable{System.Guid},Watchpoint.Commands.Contracts.CommandState)">
+            <summary>A child of a group.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.IssuerOf(Watchpoint.Api.Contracts.ICurrentUser)">
+            <summary>The issuer of a request made through the API: the current user and session.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.CanViewAsync(Watchpoint.Api.Contracts.ICurrentUser,Watchpoint.Commands.Contracts.Command,Watchpoint.Commands.Contracts.ICommandAuthorizer,System.TimeProvider,System.Threading.CancellationToken)">
+            <summary>
+            Whether <paramref name="user"/> may read <paramref name="command"/>: its issuer, a user holding
+            <c>commands.viewAll</c> on its device, or a user who may approve it.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.SeesAsync(Watchpoint.Api.Contracts.ICurrentUser,Watchpoint.Kernel.Ids.DeviceId,System.String,System.Threading.CancellationToken)">
+            <summary>Whether <paramref name="user"/> holds <paramref name="permission"/> on <paramref name="device"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandsEndpoints.BindList(Microsoft.AspNetCore.Http.IQueryCollection,System.Boolean@)">
+            <summary>Binds <c>device</c>, <c>state</c> (repeated or comma-separated), <c>from</c>, <c>to</c>, <c>group</c>; <c>mine</c> is returned apart (the endpoint sets the issuer).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandState">
+            <summary>Lifecycle state of a command (spec CMD §4, §6).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Requested">
+            <summary>Accepted for validation; the first state of every command.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Rejected">
+            <summary>Refused by validation, by an approver, or because the approval window passed (terminal).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.AwaitingApproval">
+            <summary>Waiting for a second person's approval (four-eyes).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Queued">
+            <summary>Waiting in the connection's queue for dispatch.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Dispatched">
+            <summary>Handed to the connector; the outcome is pending.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Succeeded">
+            <summary>The connector reported success; terminal unless the command has an expected effect.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Failed">
+            <summary>The connector reported a failure (terminal).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.TimedOut">
+            <summary>No outcome before the deadline (terminal).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Expired">
+            <summary>Not dispatched before <see cref="P:Watchpoint.Commands.Contracts.Command.ExpiresAt"/> (terminal).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Cancelled">
+            <summary>Cancelled before dispatch (terminal).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Verified">
+            <summary>The expected effect was observed (terminal).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Contracts.CommandState.Unverified">
+            <summary>The expected effect was not observed in time (terminal).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.ICommandAuthorizer">
+            <summary>
+            The rights hook of commands (spec CMD §5 step 6), implemented by RGT (RGT §6.1). Until RGT is registered the module
+            uses its fallback (administrators may run everything, other users normal and sensitive commands). Called on the
+            request path: in memory, no I/O.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandAuthorizer.Authorize(Watchpoint.Commands.Contracts.CommandIssuer,Watchpoint.Registry.Contracts.Device,Watchpoint.Model.Contracts.CommandDefinition,Watchpoint.Model.Contracts.Risk,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.DateTimeOffset)">
+            <summary>Decides whether <paramref name="issuer"/> may run a command on a device, and under which constraints.</summary>
+            <param name="issuer">The issuer (its <see cref="P:Watchpoint.Commands.Contracts.CommandIssuer.Identity"/> is evaluated).</param>
+            <param name="device">The target device.</param>
+            <param name="command">The command definition.</param>
+            <param name="effectiveRisk">The effective risk of this invocation.</param>
+            <param name="arguments">The validated arguments.</param>
+            <param name="now">The request time (grant schedules).</param>
+            <returns>The decision.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandAuthorizer.CanApprove(Watchpoint.Kernel.Ids.UserId,Watchpoint.Commands.Contracts.Command,System.DateTimeOffset)">
+            <summary>Whether <paramref name="approver"/> may approve or reject <paramref name="command"/> (<c>commands.approve</c> on its scope).</summary>
+            <param name="approver">The approver.</param>
+            <param name="command">The command awaiting approval.</param>
+            <param name="now">The decision time.</param>
+            <returns><see langword="true"/> when allowed.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandAuthorizer.VisibleDevices(Watchpoint.Commands.Contracts.CommandIssuer)">
+            <summary>
+            The devices <paramref name="issuer"/> may see: a group selector is resolved within them (spec CMD §10).
+            <see langword="null"/> = every device (the M2 fallback; RGT narrows it in M3).
+            </summary>
+            <param name="issuer">The issuer.</param>
+            <returns>The visible devices, or <see langword="null"/> for all.</returns>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandAuthorization">
+            <summary>An authorisation decision (spec CMD §5 step 6).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandAuthorization.Allowed">
+            <summary>Whether the command may run.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandAuthorization.Denial">
+            <summary>Why not: <c>common.forbidden</c>, <c>commands.outside_schedule</c>…</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandAuthorization.Constraints">
+            <summary>The constraints that apply when allowed.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandAuthorization.Allow(Watchpoint.Commands.Contracts.CommandConstraints)">
+            <summary>Allows the command under <paramref name="constraints"/>.</summary>
+            <param name="constraints">The constraints.</param>
+            <returns>The decision.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandAuthorization.Deny(Watchpoint.Kernel.Results.Error)">
+            <summary>Denies the command.</summary>
+            <param name="denial">The error.</param>
+            <returns>The decision.</returns>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.CommandConstraints">
+            <summary>Constraints on an allowed command (spec CMD §5 step 6).</summary>
+            <param name="ReasonRequired">A reason is required.</param>
+            <param name="StepUpRequired">A step-up proof is required.</param>
+            <param name="ApprovalRequired">A second person must approve (four-eyes).</param>
+            <param name="AllowedClientKinds">The clients a user may run it from; <see langword="null"/> for any.</param>
+            <param name="MayRaiseToCritical">The issuer holds <c>commands.priority.critical</c>.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.CommandConstraints.#ctor(System.Boolean,System.Boolean,System.Boolean,System.Collections.Generic.IReadOnlySet{Watchpoint.Identity.Contracts.ClientKind},System.Boolean)">
+            <summary>Constraints on an allowed command (spec CMD §5 step 6).</summary>
+            <param name="ReasonRequired">A reason is required.</param>
+            <param name="StepUpRequired">A step-up proof is required.</param>
+            <param name="ApprovalRequired">A second person must approve (four-eyes).</param>
+            <param name="AllowedClientKinds">The clients a user may run it from; <see langword="null"/> for any.</param>
+            <param name="MayRaiseToCritical">The issuer holds <c>commands.priority.critical</c>.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandConstraints.ReasonRequired">
+            <summary>A reason is required.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandConstraints.StepUpRequired">
+            <summary>A step-up proof is required.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandConstraints.ApprovalRequired">
+            <summary>A second person must approve (four-eyes).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandConstraints.AllowedClientKinds">
+            <summary>The clients a user may run it from; <see langword="null"/> for any.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandConstraints.MayRaiseToCritical">
+            <summary>The issuer holds <c>commands.priority.critical</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Contracts.CommandConstraints.None">
+            <summary>No constraint.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Contracts.ICommandService">
+            <summary>Requests, cancels, approves and reads commands (spec CMD §5).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandService.RequestAsync(Watchpoint.Commands.Contracts.CommandRequest,System.Threading.CancellationToken)">
+            <summary>
+            Validates a request (CMD §5, in order) and records it in the target device's partition: <c>command.requested</c> and
+            <c>command.queued</c> or <c>command.awaitingApproval</c> in one batch, or <c>command.rejected</c> when a check fails.
+            Completes once the records are in the log and applied. A repeated <see cref="P:Watchpoint.Commands.Contracts.CommandRequest.ClientCommandId"/> of
+            the same identity within the idempotency window returns the existing command and writes nothing.
+            </summary>
+            <param name="request">The request.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The accepted command or group, or the rejection error.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandService.CancelAsync(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Commands.Contracts.CommandIssuer,System.Threading.CancellationToken)">
+            <summary>Cancels a queued or awaiting command (<c>command.cancelled</c>); a dispatched or finished one is too late.</summary>
+            <param name="id">The command.</param>
+            <param name="actor">Who cancels.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>Success, <c>commands.command.not_found</c> or <c>commands.cancel.too_late</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandService.ApproveAsync(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Kernel.Ids.UserId,Watchpoint.Kernel.Ids.SessionId,System.Threading.CancellationToken)">
+            <summary>Approves a command awaiting approval (<c>command.approved</c>): it is queued.</summary>
+            <param name="id">The command.</param>
+            <param name="approver">The approver (not the requester).</param>
+            <param name="session">The approver's session.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>Success, or <c>commands.command.not_found</c>, <c>commands.approval.not_pending</c>, <c>commands.approval.expired</c>, <c>commands.approval.self_forbidden</c>, <c>common.forbidden</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandService.RejectAsync(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Kernel.Ids.UserId,System.String,System.Threading.CancellationToken)">
+            <summary>Refuses a command awaiting approval (<c>command.approvalRejected</c>): it is rejected with the reason.</summary>
+            <param name="id">The command.</param>
+            <param name="approver">The approver (not the requester).</param>
+            <param name="reason">Why (at most 500 characters).</param>
+            <param name="ct">Cancellation.</param>
+            <returns>Success, or the errors of <see cref="M:Watchpoint.Commands.Contracts.ICommandService.ApproveAsync(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Kernel.Ids.UserId,Watchpoint.Kernel.Ids.SessionId,System.Threading.CancellationToken)"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandService.Get(Watchpoint.Kernel.Ids.CommandId)">
+            <summary>Gets an active command, or a finished one for 24 h.</summary>
+            <param name="id">The command.</param>
+            <returns>The command, or <c>commands.command.not_found</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandService.List(Watchpoint.Commands.Contracts.CommandListQuery,Watchpoint.Kernel.Paging.PageRequest)">
+            <summary>
+            The commands readable now (active, or finished in the last 24 h; older ones are in history, HIS
+            <c>/history/commands</c>), newest first (spec CMD §11).
+            </summary>
+            <param name="query">The filters.</param>
+            <param name="page">The page size and the cursor of the previous page.</param>
+            <returns>The page, or <c>common.validation_failed</c> for a bad cursor.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandService.GetAvailable(Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Commands.Contracts.CommandIssuer)">
+            <summary>The commands of a device the issuer may run, with what running them requires.</summary>
+            <param name="device">The device.</param>
+            <param name="who">The issuer.</param>
+            <returns>The commands, in path order; empty for an unknown device.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandService.GetGroup(Watchpoint.Kernel.Ids.CommandId)">
+            <summary>A group with its counters and children (spec CMD §10), while it is in memory (24 h after completion).</summary>
+            <param name="id">The group id.</param>
+            <returns>The group, or <c>commands.command.not_found</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.Commands.Contracts.ICommandService.RetryFailedAsync(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Commands.Contracts.CommandIssuer,System.String,System.String,System.Threading.CancellationToken)">
+            <summary>
+            "Retry failed" (spec CMD §10): a new group of the same command for the children that failed, timed out or expired.
+            The new group is validated again as a whole (reason, step-up).
+            </summary>
+            <param name="id">The group to retry.</param>
+            <param name="issuer">Who retries.</param>
+            <param name="reason">The reason (the original group's when null).</param>
+            <param name="stepUpToken">A fresh step-up proof when the group needs one.</param>
+            <param name="ct">Cancels the wait (not the request).</param>
+            <returns>The new group, <c>commands.command.not_found</c> or <c>commands.group.nothing_to_retry</c>.</returns>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandDirectory">
+            <summary>
+            The node-wide view of commands, readable from any thread (spec CMD §5 <c>Get</c>, step 1): the current value of every
+            active command (written only by the partition that owns it), finished commands for 24 h, and the idempotency keys.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandDirectory.#ctor(Watchpoint.Commands.Internal.CommandsOptions)">
+            <summary>
+            The node-wide view of commands, readable from any thread (spec CMD §5 <c>Get</c>, step 1): the current value of every
+            active command (written only by the partition that owns it), finished commands for 24 h, and the idempotency keys.
+            </summary>
+        </member>
+        <member name="E:Watchpoint.Commands.Internal.CommandDirectory.Changed">
+            <summary>Raised on every new value of a command (request and each transition), on the thread of its partition (live topics, CMD §11).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandDirectory.All(System.DateTimeOffset)">
+            <summary>Every command readable now: the active ones and the finished ones of the last 24 h.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandDirectory.Retire(Watchpoint.Commands.Contracts.Command,System.DateTimeOffset)">
+            <summary>The command left its pending store: it stays readable for 24 h.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandDirectory.Reserve(Watchpoint.Kernel.Ids.UserId,System.String,Watchpoint.Kernel.Ids.CommandId,System.DateTimeOffset)">
+            <summary>Reserves a key for <paramref name="id"/>; returns the command that holds it already, if any.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandDirectory.Prune(System.DateTimeOffset)">
+            <summary>Drops finished commands older than 24 h and keys older than the idempotency window (at most once a minute).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandMetrics">
+            <summary>Metrics of the commands module (meter <c>Watchpoint.Commands</c>, spec CMD §14).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandMetrics.ObserveQueue(System.Func{System.Collections.Generic.IEnumerable{System.Diagnostics.Metrics.Measurement{System.Int32}}})">
+            <summary>The queued commands per connection and priority (<c>watchpoint.commands.queue</c>, T2.02).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandProcessor">
+            <summary>
+            Applies the command records of each partition to its <see cref="T:Watchpoint.Commands.Internal.PendingCommandStore"/> (spec CMD §6): the state machine,
+            approval expiry and the 60 s retention of finished commands. Every method runs on the worker of its partition.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandProcessor.Sink">
+            <summary>Receives the commands that become <c>Queued</c> outside a recovery replay (the dispatch, CMD §7).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandProcessor.GroupSink">
+            <summary>Receives every change of a group's child and refused children (the group coordinator, CMD §10).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandProcessor.Verifier">
+            <summary>The verification watchers (CMD §9).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandProcessor.Find(System.Int32,Watchpoint.Kernel.Ids.CommandId)">
+            <summary>The command in its partition's store (call on that partition's worker).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandProcessor.OnRecords(System.Int32,System.Collections.Generic.IReadOnlyList{Watchpoint.Pipeline.Contracts.LogRecord},System.Boolean,Watchpoint.Commands.Internal.ICommandEmitter)">
+            <summary>
+            Applies the records of a batch. <paramref name="emitter"/> takes the verification records (CMD §9); without one
+            (or while recovering) watchers are registered but nothing is emitted: the deadline tick and the end of the recovery
+            settle them.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandProcessor.OnTick(Watchpoint.Commands.Internal.ICommandEmitter)">
+            <summary>Approval expiry, retention of finished commands, pruning of the node-wide view.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandProcessor.Restore(System.Int32,System.Collections.Generic.IEnumerable{Watchpoint.Commands.Contracts.Command},System.DateTimeOffset)">
+            <summary>Loads the commands of a snapshot (recovery, before the replay).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandProcessor.CheckWatchers(Watchpoint.Commands.Internal.ICommandEmitter)">
+            <summary>
+            After a recovery (CMD §8–§9): the effect of a watched command may have become visible while the node was down or
+            during the replay, when no verification record is emitted; checks every watcher against the current state.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandProcessor.Track(System.Int32,Watchpoint.Commands.Contracts.Command,System.DateTimeOffset,Watchpoint.Commands.Internal.ICommandEmitter)">
+            <summary>Verification watchers and group progress after a command changed (CMD §9–§10).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandProcessor.Apply(Watchpoint.Commands.Internal.PendingCommandStore,Watchpoint.Pipeline.Contracts.LogRecord)">
+            <summary>Applies one record; returns the command it changed, if any.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.IssuerText">
+            <summary>An issuer in log messages: <c>user:&lt;id&gt;</c>, <c>automation:&lt;id&gt;</c>… (formatted only when logged).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.IssuerText.#ctor(Watchpoint.Commands.Contracts.CommandIssuer)">
+            <summary>An issuer in log messages: <c>user:&lt;id&gt;</c>, <c>automation:&lt;id&gt;</c>… (formatted only when logged).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandRecordCodec">
+            <summary>Builds and reads the command lifecycle records (spec CMD §6, PIP §5.2–§5.3).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandRecordCodec.Register(Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry)">
+            <summary>Registers every command kind (schema 1); registering again is harmless.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandRecordCodec.RegisterGroups(Watchpoint.Pipeline.Contracts.ILogRecordTypeRegistry)">
+            <summary>Registers the group kinds of <c>WP_SYS</c> (schema 1, CMD §10); registering again is harmless.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandRecordCodec.Envelope``1(System.String,Watchpoint.Commands.Contracts.Command,``0,System.DateTimeOffset)">
+            <summary>A record of <paramref name="command"/>: in the target's partition, origin from the issuer, correlation of the command.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandRecordCodec.Rejection(Watchpoint.Commands.Contracts.CommandRejectedBody,Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Pipeline.Contracts.RecordCorrelation,System.DateTimeOffset)">
+            <summary>The rejection of a request that has no <c>command.requested</c> record.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandRecordCodec.ToRecord(Watchpoint.Kernel.Results.Error)">
+            <summary>An error as a record body member: invariant-culture text arguments and the field problems.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandRecordCodec.ToFailure(Watchpoint.Commands.Contracts.CommandRecordError)">
+            <summary>A failure from an error: refused by the system, key <c>errors.&lt;code&gt;</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandService">
+            <summary>
+            The command service (spec CMD §5–§6). Requests are validated in the order of CMD §5, then recorded in the target's
+            partition by posted work, so every update of one command (request, cancel, approval, expiry, dispatch outcomes) is
+            serialised by the partition worker. Queues, dispatch and timeouts (T2.02), verification and group coordination
+            (T2.03) build on the records and the pending store.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandService.#ctor(Watchpoint.Commands.Internal.CommandValidator,Watchpoint.Commands.Internal.CommandProcessor,Watchpoint.Commands.Internal.CommandDirectory,Watchpoint.Commands.Internal.ICommandPartitions,Watchpoint.Commands.Internal.CommandRecordCodec,Watchpoint.Registry.Contracts.IRegistryReader,Watchpoint.Model.Contracts.ITypeCatalog,Watchpoint.Model.Contracts.IValueValidator,Watchpoint.Commands.Contracts.ICommandAuthorizer,Watchpoint.Commands.Internal.StepUpGuard,System.TimeProvider,Watchpoint.Commands.Internal.CommandMetrics,Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator)">
+            <summary>
+            The command service (spec CMD §5–§6). Requests are validated in the order of CMD §5, then recorded in the target's
+            partition by posted work, so every update of one command (request, cancel, approval, expiry, dispatch outcomes) is
+            serialised by the partition worker. Queues, dispatch and timeouts (T2.02), verification and group coordination
+            (T2.03) build on the records and the pending store.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandService.RequestGroupAsync(Watchpoint.Commands.Contracts.CommandRequest,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.DeviceId},System.DateTimeOffset,System.Nullable{Watchpoint.Kernel.Ids.CommandId},System.Threading.CancellationToken)">
+            <summary>
+            A group (CMD §10): the group's risk is one level above the highest child risk, and the reason and step-up are
+            decided once for the group — a failure rejects the whole request and creates no child. Each child is then
+            validated and recorded on its own (a refused child is rejected, the others continue). The group is recorded first
+            (<c>commandGroup.requested</c> in <c>WP_SYS</c>); the coordinator then follows its children.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandService.InitGroups(Watchpoint.Commands.Internal.CommandProcessor,Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator)">
+            <summary>The group coordinator follows the children the processor applies (CMD §10).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandService.Select(Watchpoint.Registry.Contracts.DeviceQuery,Watchpoint.Commands.Contracts.CommandIssuer)">
+            <summary>The devices a selector selects now (all pages), within the issuer's visible devices (CMD §10).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandsJsonContext">
+            <summary>Source-generated serialisation of the command record bodies and snapshot items (JSON profile <c>Log</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.Boolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.IReadOnlyDictionaryStringWpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.IReadOnlyDictionaryStringString">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.IReadOnlyListCommandRecordFieldError">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.IReadOnlyListDeviceId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.IReadOnlyListWpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.DateTimeOffset">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NullableDateTimeOffset">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.JsonElement">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.TimeSpan">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NullableTimeSpan">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.Command">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandApproval">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandApprovalBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandAwaitingApprovalBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandByBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandDispatchedBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandFailedBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandFailure">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandGroupCounters">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandGroupProgressBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandGroupRequestedBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandIdBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandIssuer">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.AlarmAction">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.Automation">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.Federation">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.Script">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.User">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandPriority">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandQueuedBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandRecordError">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandRecordFieldError">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandRejectedBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandState">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandSucceededBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandVerificationBody">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.ExpectedEffectJson">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.ClientKind">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.FailureCategory">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.AlarmId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NullableAlarmId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.AlarmRuleId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.AutomationId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.AutomationRunId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NullableAutomationRunId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NullableCommandId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.DeviceId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.FederationLinkId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NodeId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NullableNodeId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.ScriptId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.SessionId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.UserId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NullableUserId">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.WpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NullableWpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.CommandPath">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.NullableCommandPath">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.Risk">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.RecordCorrelation">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.Int32">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.Int64">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandsJsonContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandsJsonContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandsJsonContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandsJsonContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.ExpectedEffectJson">
+            <summary>The serialised form of an expected effect (CMD §9): the property path as text.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.ExpectedEffectJson.#ctor(System.String,System.Nullable{Watchpoint.Kernel.Values.WpValue},System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Values.WpValue},System.Nullable{System.TimeSpan})">
+            <summary>The serialised form of an expected effect (CMD §9): the property path as text.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandsOptions">
+            <summary>Settings of the commands module (section <c>Commands</c>, spec CMD §12) and the fixed limits of CMD §5–§6.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.CommandsOptions.MaxReasonLength">
+            <summary>Longest reason, in characters (CMD §5 step 7).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.CommandsOptions.MaxClientCommandIdLength">
+            <summary>Longest idempotency key (CMD §4).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.CommandsOptions.MaxGroupSize">
+            <summary>Largest group (CMD §10).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.CommandsOptions.MaxNotBeforeAhead">
+            <summary>How far ahead <c>NotBefore</c> may be (CMD §5 step 10).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.CommandsOptions.TerminalRetention">
+            <summary>A finished command stays in the pending store this long (CMD §6).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.CommandsOptions.ReadCacheRetention">
+            <summary>A finished command stays readable through <c>Get</c> this long (CMD §5).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandsOptions.FromConfiguration(Microsoft.Extensions.Configuration.IConfiguration)">
+            <summary>Reads the <c>Commands</c> section.</summary>
+            <exception cref="T:System.InvalidOperationException">A setting is invalid.</exception>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandStateMachine">
+            <summary>
+            The lifecycle state machine (spec CMD §6): which record kind moves a command from which state to which. Anything
+            else is an invalid (late) transition: ignored, logged 2420 and counted; the first terminal outcome wins.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.CommandStateMachine.All">
+            <summary>Every allowed transition.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandStateMachine.Next(Watchpoint.Commands.Contracts.Command,System.String)">
+            <summary>The state a record moves a command to, or <see langword="null"/> when the transition is not allowed.</summary>
+            <param name="command">The command.</param>
+            <param name="kind">The record kind.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandStateMachine.IsTerminal(Watchpoint.Commands.Contracts.Command)">
+            <summary>Whether no record can change the command any more.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandStateMachine.IsTerminal(Watchpoint.Commands.Contracts.CommandState,System.Boolean)">
+            <summary>Whether <paramref name="state"/> is terminal; <see cref="F:Watchpoint.Commands.Contracts.CommandState.Succeeded"/> is terminal without an expected effect.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandSubscriber">
+            <summary>
+            The partition subscriber of the commands module (spec CMD §6, PIP §7.3: order 200). The dispatch (CMD §7) posts work
+            through the pipeline, which owns its subscribers: it is resolved on the first call, not injected, to keep the
+            service graph acyclic; it registers itself as the processor's sink before any record is applied. Without a dispatch
+            (a composition that only keeps the pending store), records are applied and nothing is dispatched.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandSubscriber.#ctor(Watchpoint.Commands.Internal.CommandProcessor,System.IServiceProvider)">
+            <summary>
+            The partition subscriber of the commands module (spec CMD §6, PIP §7.3: order 200). The dispatch (CMD §7) posts work
+            through the pipeline, which owns its subscribers: it is resolved on the first call, not injected, to keep the
+            service graph acyclic; it registers itself as the processor's sink before any record is applied. Without a dispatch
+            (a composition that only keeps the pending store), records are applied and nothing is dispatched.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandSubscriber.GetRecoveryCheckpoint(System.Int32)">
+            <summary>The sequence of the restored snapshot (STA §8.2): records after it are replayed.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandSubscriber.OnRecoveryCompleted(System.Int32,System.Int64)">
+            <summary>CMD §8: requeue or settle what the recovered pending store holds.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandValidation">
+            <summary>The result of validating one target: the command to record, or why it is rejected.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandValidation.#ctor(Watchpoint.Commands.Contracts.Command,System.Boolean,Watchpoint.Kernel.Results.Error)">
+            <summary>The result of validating one target: the command to record, or why it is rejected.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.GroupDecision">
+            <summary>What a group decided once for all its children (CMD §10): the children skip the reason and step-up checks.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.GroupDecision.#ctor(Watchpoint.Kernel.Ids.CommandId)">
+            <summary>What a group decided once for all its children (CMD §10): the children skip the reason and step-up checks.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandValidator">
+            <summary>
+            The checks of a request for one target device, in the order of spec CMD §5 (steps 2–10; step 1, idempotency, is the
+            service's). The first failure rejects. Culture-invariant: arguments are JSON and validated by MOD.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandValidator.#ctor(Watchpoint.Registry.Contracts.IRegistryReader,Watchpoint.Model.Contracts.ITypeCatalog,Watchpoint.Model.Contracts.IValueValidator,Watchpoint.Commands.Contracts.ICommandAuthorizer,Watchpoint.Commands.Internal.StepUpGuard,Watchpoint.Commands.Internal.ICommandConnections,Watchpoint.Commands.Internal.CommandsOptions)">
+            <summary>
+            The checks of a request for one target device, in the order of spec CMD §5 (steps 2–10; step 1, idempotency, is the
+            service's). The first failure rejects. Culture-invariant: arguments are JSON and validated by MOD.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandValidator.Resolve(Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Model.Contracts.CommandPath)">
+            <summary>The definition of a command on a device (steps 2–3).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandValidator.CheckReason(System.String,System.Boolean)">
+            <summary>The reason rule (step 7): required when asked, at most 500 characters.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.CommandValidator.Priority(Watchpoint.Commands.Contracts.CommandRequest,Watchpoint.Model.Contracts.Risk,Watchpoint.Commands.Contracts.CommandConstraints)">
+            <summary>
+            The priority (CMD §4): critical risk or a life-safety automation → critical; users → high; automations, scripts
+            and alarm actions → normal. A requested priority may always lower it; raising to critical needs
+            <c>commands.priority.critical</c> (<see cref="P:Watchpoint.Commands.Contracts.CommandConstraints.MayRaiseToCritical"/>) or a life-safety
+            automation; any other raise is ignored (the default applies).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Dispatch.ICommandQueueSink">
+            <summary>Receives the commands the processor moved to <c>Queued</c> and the end of a partition's recovery.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ICommandQueueSink.Queued(Watchpoint.Commands.Contracts.Command)">
+            <summary>A command became <c>Queued</c> (on the worker of its partition: must not block).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ICommandQueueSink.Recovered(System.Int32)">
+            <summary>The partition is recovered (on its worker: must not block).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Dispatch.CommandDispatch">
+            <summary>
+            Routes queued commands to the <see cref="T:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher"/> of their device's connection, one per connection,
+            created on first use (spec CMD §7), and applies the recovery rules of CMD §8 when a partition is recovered.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.CommandDispatch.Of(Watchpoint.Kernel.Ids.ConnectionId)">
+            <summary>The dispatcher of a connection, if it has one yet.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.CommandDispatch.Recovered(System.Int32)">
+            <summary>
+            CMD §8 on a recovered partition: <c>Queued</c> commands are queued again in priority order; a <c>Dispatched</c>
+            command without outcome is queued again as attempt 2 when its definition is idempotent and it was the first attempt,
+            otherwise it fails with <c>commands.outcome_unknown</c>; <c>AwaitingApproval</c> commands keep waiting (expiry applies).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.CommandDispatch.Run(System.Int32,System.Action{Watchpoint.Commands.Internal.ICommandEmitter})">
+            <summary>Posted work started from a partition worker: never awaited there, tracked until it ends.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher">
+            <summary>
+            Dispatches the queued commands of one connection (spec CMD §7): highest priority first, one in-flight command per
+            device, at most <c>Commands:MaxInFlightPerConnection</c> in flight, <c>NotBefore</c> and expiry respected, fail fast
+            while the connection is down. Every lifecycle record is appended by posted work on the target's partition, which
+            re-reads the command there, so a command cancelled or expired meanwhile is never dispatched.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.Queued(Watchpoint.Commands.Contracts.CommandPriority)">
+            <summary>The number of queued commands of a priority (metric <c>watchpoint.commands.queue</c>).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.Enqueue(Watchpoint.Commands.Contracts.Command)">
+            <summary>Queues a command (a <c>command.queued</c> or <c>command.approved</c> record was applied, or recovery).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.Signal">
+            <summary>Wakes the loop: the queue, a lock or the connection state changed.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.WaitSignalAsync(System.TimeProvider,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Waits for a signal or for <paramref name="delay"/> on <paramref name="time"/>, whichever comes first.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.Pump(System.Threading.CancellationToken)">
+            <summary>Starts what can start now; returns when to look again if nothing signals before (a <c>NotBefore</c> or an expiry).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.FinishQueuedAsync(Watchpoint.Commands.Contracts.Command,System.String,Watchpoint.Commands.Contracts.CommandFailure,System.Threading.CancellationToken)">
+            <summary>Expires or fails a command that never left the queue (still <c>Queued</c> in its partition).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.DispatchAsync(Watchpoint.Commands.Contracts.Command,System.Threading.CancellationToken)">
+            <summary>CMD §7 steps 2 and 4–6 for one command whose device is locked for it.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.DispatchBatchAsync(System.Collections.Generic.List{Watchpoint.Commands.Contracts.Command},System.Threading.CancellationToken)">
+            <summary>A batch of children of one group (CMD §10): each is begun on its partition, then executed in one call.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.RecordAsync(Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.Dispatched,System.ValueTuple{System.String,System.Object},System.Threading.CancellationToken)">
+            <summary>Appends the outcome of a dispatched command on its partition.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.ExecuteBatchAsync(System.Collections.Generic.List{Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.Dispatched},System.Threading.CancellationToken)">
+            <summary>One connector call for a batch; the deadline is the earliest of the children's.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.Begin(System.Int32,Watchpoint.Kernel.Ids.CommandId,Watchpoint.Commands.Internal.ICommandEmitter)">
+            <summary>On the partition: re-reads the command, then expires it, fails it (target gone) or appends <c>command.dispatched</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.ExecuteAsync(Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.Dispatched,System.Threading.CancellationToken)">
+            <summary>Calls the connector with the command's deadline and maps the result to the outcome record (CMD §7 step 5).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.Map(Watchpoint.Commands.Contracts.Command,Watchpoint.Integration.Abstractions.Model.ConnectorCommandResult,System.Int64)">
+            <summary>CMD §7 step 5: a connector result as the outcome record.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher.ObserveLate(System.Threading.Tasks.Task)">
+            <summary>A connector call abandoned at its deadline may still fail later: observe it.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Dispatch.DispatchServices">
+            <summary>What the dispatchers share: the partitions, the pending stores, the connector channel and the settings.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.DispatchServices.#ctor(Watchpoint.Commands.Internal.CommandProcessor,Watchpoint.Commands.Internal.ICommandPartitions,Watchpoint.Commands.Internal.CommandRecordCodec,Watchpoint.Integrations.Contracts.IConnectionCommandChannel,Watchpoint.Commands.Internal.ICommandConnections,Watchpoint.Registry.Contracts.IRegistryReader,Watchpoint.Model.Contracts.ITypeCatalog,Watchpoint.Commands.Internal.CommandsOptions,System.TimeProvider,Microsoft.Extensions.Logging.ILogger{Watchpoint.Commands.Internal.Dispatch.CommandDispatch},Watchpoint.Kernel.Cluster.IWorkOwnership)">
+            <summary>What the dispatchers share: the partitions, the pending stores, the connector channel and the settings.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Dispatch.DispatchServices.Ownership">
+            <summary>Gets the ownership: dispatch carries the connection's lease token (spec CLU §5; none on a single node).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Dispatch.DispatchServices.Node">
+            <summary>The node in <c>command.dispatched</c> records (M1–M8: one node, not recorded).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.DispatchServices.FailsFast(Watchpoint.Commands.Contracts.Command,Watchpoint.Integrations.Contracts.ConnectionState)">
+            <summary>
+            Whether a command fails at once while its connection is down (CMD §7 step 3): <c>Commands:FailFastWhenDisconnected</c>
+            applies to commands of people (users, federation users); automations, scripts and alarm actions wait until expiry.
+            </summary>
+            <remarks>
+            A connection that is about to run (<see cref="F:Watchpoint.Integrations.Contracts.ConnectionState.Configured"/> before the <c>Connections</c> start-up
+            phase, <see cref="F:Watchpoint.Integrations.Contracts.ConnectionState.Starting"/>) is not down: its commands wait, so commands requeued by the recovery
+            (which runs before the connections start) are dispatched once the connection is up.
+            </remarks>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.DispatchServices.Batchable(Watchpoint.Commands.Contracts.Command)">
+            <summary>Whether the command's definition is batchable (CMD §10).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.DispatchServices.ConnectionOf(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>The connection of a device's server, or <see langword="null"/> when the device or its server is gone.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.DispatchServices.Handle(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>The connector's view of a device, or <see langword="null"/> when the device or its server is gone.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.DispatchServices.Failure(Watchpoint.Integration.Abstractions.Model.FailureCategory,Watchpoint.Kernel.Results.Error)">
+            <summary>A failure from a commands error: key <c>errors.&lt;code&gt;</c>, arguments as invariant-culture text.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Dispatch.DeviceLocks">
+            <summary>
+            The devices of a connection with a command in flight (spec CMD §7: one in-flight command per device). Not
+            thread-safe: the owning <see cref="T:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher"/> uses it under its lock.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.DeviceLocks.TryLock(Watchpoint.Kernel.Ids.DeviceId)">
+            <summary>Locks a device; <see langword="false"/> when it is already locked.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Dispatch.PriorityCommandQueue">
+            <summary>
+            The queued commands of one connection (spec CMD §7): four FIFO lanes by priority. Not thread-safe: the owning
+            <see cref="T:Watchpoint.Commands.Internal.Dispatch.ConnectionDispatcher"/> uses it under its lock. A command is in the queue at most once.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.PriorityCommandQueue.CountOf(Watchpoint.Commands.Contracts.CommandPriority)">
+            <summary>The number of queued commands of a priority.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.PriorityCommandQueue.Enqueue(Watchpoint.Commands.Contracts.Command)">
+            <summary>Adds a command at the end of its lane; <see langword="false"/> when it is already queued.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.PriorityCommandQueue.TakeFirst(System.Func{Watchpoint.Commands.Contracts.Command,System.Boolean})">
+            <summary>
+            Removes and returns the first command, highest priority first and in arrival order within a priority, that
+            <paramref name="eligible"/> accepts; commands it refuses stay where they are (CMD §7 step 1).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.PriorityCommandQueue.Remove(Watchpoint.Kernel.Ids.CommandId)">
+            <summary>Removes a command; <see langword="false"/> when it is not queued.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Dispatch.PriorityCommandQueue.ToList">
+            <summary>Every queued command, highest priority first, in arrival order within a priority.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.FallbackCommandAuthorizer">
+            <summary>
+            The M2 authorizer used until RGT registers its own (spec CMD §5): administrators may run every command and raise to
+            critical priority; other users (and identities of automations, scripts…) may run normal and sensitive commands;
+            nobody needs approval; unknown or disabled identities may run nothing. The reason for critical commands is required
+            by the validation itself.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.FallbackCommandAuthorizer.#ctor(Watchpoint.Identity.Contracts.IUserDirectory)">
+            <summary>
+            The M2 authorizer used until RGT registers its own (spec CMD §5): administrators may run every command and raise to
+            critical priority; other users (and identities of automations, scripts…) may run normal and sensitive commands;
+            nobody needs approval; unknown or disabled identities may run nothing. The reason for critical commands is required
+            by the validation itself.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.FallbackCommandAuthorizer.Permission(Watchpoint.Model.Contracts.CommandDefinition)">
+            <summary>The permission of a command (RGT §6.1): <c>commands.&lt;capability&gt;.&lt;command&gt;</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Groups.ICommandGroupSink">
+            <summary>Receives the changes of group children from the partition workers (must not block).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.ICommandGroupSink.Changed(Watchpoint.Commands.Contracts.Command)">
+            <summary>A child changed state.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.ICommandGroupSink.ChildRefused(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Kernel.Ids.CommandId,System.Nullable{Watchpoint.Kernel.Ids.DeviceId})">
+            <summary>A child was refused by validation (no <c>command.requested</c>).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.ICommandGroupSink.Prune(System.DateTimeOffset)">
+            <summary>Forgets the groups completed before <paramref name="before"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Groups.ICommandSysRecords">
+            <summary>Appends records to <c>WP_SYS</c> (group records, CMD §10).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Groups.LogSysRecords">
+            <summary>The production <see cref="T:Watchpoint.Commands.Internal.Groups.ICommandSysRecords"/>: the event log writer.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.LogSysRecords.#ctor(Watchpoint.Pipeline.Contracts.IEventLogWriter)">
+            <summary>The production <see cref="T:Watchpoint.Commands.Internal.Groups.ICommandSysRecords"/>: the event log writer.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Groups.GroupRequest">
+            <summary>What a group needs to be shown and retried: the request as given, without the step-up proof.</summary>
+            <param name="Id">The group id.</param>
+            <param name="Request">The request (step-up proof and idempotency key removed).</param>
+            <param name="Targets">The resolved targets, in order.</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="RetryOf">The group it retries.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.GroupRequest.#ctor(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Commands.Contracts.CommandRequest,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.DeviceId},System.DateTimeOffset,System.Nullable{Watchpoint.Kernel.Ids.CommandId})">
+            <summary>What a group needs to be shown and retried: the request as given, without the step-up proof.</summary>
+            <param name="Id">The group id.</param>
+            <param name="Request">The request (step-up proof and idempotency key removed).</param>
+            <param name="Targets">The resolved targets, in order.</param>
+            <param name="RequestedAt">When it was requested.</param>
+            <param name="RetryOf">The group it retries.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Groups.GroupRequest.Id">
+            <summary>The group id.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Groups.GroupRequest.Request">
+            <summary>The request (step-up proof and idempotency key removed).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Groups.GroupRequest.Targets">
+            <summary>The resolved targets, in order.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Groups.GroupRequest.RequestedAt">
+            <summary>When it was requested.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Groups.GroupRequest.RetryOf">
+            <summary>The group it retries.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator">
+            <summary>
+            The counters of the groups (spec CMD §10): fed by the processor with every change of a child, publishes
+            <c>commandGroup.progress</c> at most every 500 ms per group and <c>commandGroup.completed</c> once every child is
+            terminal (log 2430). Groups are kept in memory for the read cache's 24 h after completion.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator.ProgressInterval">
+            <summary>The shortest interval between two progress records of a group.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator.BeginAsync(Watchpoint.Commands.Internal.Groups.GroupRequest,System.Threading.CancellationToken)">
+            <summary>Records the group (<c>commandGroup.requested</c>, awaited) before its children are requested.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator.Find(Watchpoint.Kernel.Ids.CommandId)">
+            <summary>A group, if it is known (in memory since its request).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator.View(Watchpoint.Kernel.Ids.CommandId)">
+            <summary>The group with its counters and children.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator.FailedTargets(Watchpoint.Kernel.Ids.CommandId)">
+            <summary>The targets whose child failed, timed out or expired (what "retry failed" sends again).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator.Prune(System.DateTimeOffset)">
+            <summary>Forgets the groups completed before <paramref name="before"/>.</summary>
+        </member>
+        <member name="E:Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator.Progressed">
+            <summary>Raised with the group id when a progress or completion record is published (under the group's lock; live <c>commandGroups</c>, CMD §11).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator.Publish(Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator.GroupState,System.String,System.DateTimeOffset)">
+            <summary>Appends a progress or completion record (in the background; called under the group's lock).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.ICommandEmitter">
+            <summary>What command code sees of a partition worker: the batch time and follow-up records.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.ICommandEmitter.Partition">
+            <summary>The partition.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.ICommandEmitter.Now">
+            <summary>The time of the batch, posted work or tick (node clock).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.ICommandEmitter.Emit(Watchpoint.Pipeline.Contracts.LogEnvelope)">
+            <summary>Emits a record of the partition: appended after the current work, then given to the subscribers.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.ICommandPartitions">
+            <summary>
+            Runs command work on the partition of the target device (spec PIP §7.3 posted work), so every update of one command
+            is serialised with the others and with the partition's records. The records the work emits are appended to the log
+            and applied by the command subscriber before the returned task completes.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.CommandWaiters">
+            <summary>Callers waiting for their records to be applied by the subscriber (by record id).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.PipelineCommandPartitions">
+            <summary>The production <see cref="T:Watchpoint.Commands.Internal.ICommandPartitions"/>: posted work of the pipeline (<see cref="T:Watchpoint.Pipeline.Contracts.IPartitionDispatcher"/>).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.PipelineCommandPartitions.#ctor(Watchpoint.Pipeline.Contracts.IPartitionDispatcher,Watchpoint.Commands.Internal.CommandWaiters)">
+            <summary>The production <see cref="T:Watchpoint.Commands.Internal.ICommandPartitions"/>: posted work of the pipeline (<see cref="T:Watchpoint.Pipeline.Contracts.IPartitionDispatcher"/>).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.PartitionEmitter">
+            <summary>A <see cref="T:Watchpoint.Pipeline.Contracts.PartitionContext"/> seen as an <see cref="T:Watchpoint.Commands.Internal.ICommandEmitter"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.PartitionEmitter.#ctor(Watchpoint.Pipeline.Contracts.PartitionContext)">
+            <summary>A <see cref="T:Watchpoint.Pipeline.Contracts.PartitionContext"/> seen as an <see cref="T:Watchpoint.Commands.Internal.ICommandEmitter"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Live.ApprovalsTopic">
+            <summary>
+            The <c>approvals</c> topic (spec CMD §11): filter <c>{}</c>. The snapshot holds the commands awaiting approval that the
+            subscriber may approve (not their own, <see cref="M:Watchpoint.Commands.Contracts.ICommandAuthorizer.CanApprove(Watchpoint.Kernel.Ids.UserId,Watchpoint.Commands.Contracts.Command,System.DateTimeOffset)"/>); a delta is the command DTO when one
+            starts waiting, and once more when it leaves <see cref="F:Watchpoint.Commands.Contracts.CommandState.AwaitingApproval"/> (approved, refused, expired,
+            cancelled), so that the client drops it. Per-node sequence: no resume.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Live.ApprovalsTopic.#ctor(Watchpoint.Commands.Internal.CommandDirectory,Watchpoint.Commands.Contracts.ICommandAuthorizer,System.TimeProvider)">
+            <summary>
+            The <c>approvals</c> topic (spec CMD §11): filter <c>{}</c>. The snapshot holds the commands awaiting approval that the
+            subscriber may approve (not their own, <see cref="M:Watchpoint.Commands.Contracts.ICommandAuthorizer.CanApprove(Watchpoint.Kernel.Ids.UserId,Watchpoint.Commands.Contracts.Command,System.DateTimeOffset)"/>); a delta is the command DTO when one
+            starts waiting, and once more when it leaves <see cref="F:Watchpoint.Commands.Contracts.CommandState.AwaitingApproval"/> (approved, refused, expired,
+            cancelled), so that the client drops it. Per-node sequence: no resume.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Live.CommandGroupsTopic">
+            <summary>
+            The <c>commandGroups</c> topic (spec CMD §11): filter <c>{ "ids": [...] }</c>. The snapshot holds the listed groups the
+            subscriber may read (their own, or every group with <c>commands.viewAll</c>); then the group with its counters each
+            time the coordinator publishes progress (at most every 500 ms per group) and on completion, coalesced by group.
+            Per-node sequence: no resume.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Live.CommandGroupsTopic.#ctor(Watchpoint.Commands.Internal.Groups.GroupCommandCoordinator)">
+            <summary>
+            The <c>commandGroups</c> topic (spec CMD §11): filter <c>{ "ids": [...] }</c>. The snapshot holds the listed groups the
+            subscriber may read (their own, or every group with <c>commands.viewAll</c>); then the group with its counters each
+            time the coordinator publishes progress (at most every 500 ms per group) and on completion, coalesced by group.
+            Per-node sequence: no resume.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Live.CommandsTopic">
+            <summary>
+            The <c>commands</c> topic (spec CMD §11): filter <c>{ "mine": true }</c>, <c>{ "deviceIds": [...] }</c> or
+            <c>{ "all": true }</c> (permission <c>commands.viewAll</c>). The snapshot holds the newest matching commands readable
+            now (active, or finished in the last 24 h); then the command DTO on every transition, not coalesced. A subscriber sees
+            its own commands, and the others' on the devices <c>commands.viewAll</c> covers. Per-node sequence: no resume.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Live.CommandsTopic.#ctor(Watchpoint.Commands.Internal.CommandDirectory,System.TimeProvider)">
+            <summary>
+            The <c>commands</c> topic (spec CMD §11): filter <c>{ "mine": true }</c>, <c>{ "deviceIds": [...] }</c> or
+            <c>{ "all": true }</c> (permission <c>commands.viewAll</c>). The snapshot holds the newest matching commands readable
+            now (active, or finished in the last 24 h); then the command DTO on every transition, not coalesced. A subscriber sees
+            its own commands, and the others' on the devices <c>commands.viewAll</c> covers. Per-node sequence: no resume.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Live.CommandsTopic.ParseAsync(Watchpoint.Api.Contracts.ICurrentUser,System.Text.Json.JsonElement,System.Threading.CancellationToken)">
+            <summary>The filter as a predicate over commands, the caller's rights applied.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Live.LiveFilters">
+            <summary>Filter parsing and the per-topic sequence shared by the command topics (spec CMD §11).</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.Live.LiveFilters.MaxIds">
+            <summary>The most ids a <c>deviceIds</c> or <c>ids</c> filter may hold.</summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.Live.LiveFilters.MaxSnapshot">
+            <summary>The most items a snapshot holds (the newest).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Live.LiveFilters.Ids(System.Text.Json.JsonElement,System.String,Watchpoint.Kernel.Results.Error@)">
+            <summary>Reads an array of ids at <paramref name="name"/>; <see langword="null"/> when absent.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Live.LiveFilters.Flag(System.Text.Json.JsonElement,System.String)">
+            <summary>Whether <paramref name="filter"/> has <c>"<paramref name="name"/>": true</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Live.LiveSequence">
+            <summary>A per-node sequence whose deltas reach every sink in sequence order (no resume: the topics resend a snapshot).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Live.LiveSequence.Next(System.Action{System.Int64})">
+            <summary>Takes the next sequence and runs <paramref name="send"/> with it, so that concurrent deltas stay ordered.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.PendingCommandSnapshot">
+            <summary>
+            The pending store as snapshot items (spec CMD §6, STA §8.1 <c>ISnapshotParticipant</c>: consumer <c>commands</c>, kind
+            <c>command</c>, one item per command with the full <see cref="T:Watchpoint.Commands.Contracts.Command"/> as JSON). STA's snapshotter calls
+            <see cref="M:Watchpoint.Commands.Internal.PendingCommandSnapshot.Collect(System.Int32)"/> on the partition worker and, at recovery, <see cref="M:Watchpoint.Commands.Internal.PendingCommandSnapshot.Restore(System.Int32,System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.StateItem})"/> then the checkpoint before the
+            replay; the subscriber reports the restored sequence as its recovery checkpoint (STA §8).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.PendingCommandSnapshot.#ctor(Watchpoint.Commands.Internal.CommandProcessor,System.TimeProvider)">
+            <summary>
+            The pending store as snapshot items (spec CMD §6, STA §8.1 <c>ISnapshotParticipant</c>: consumer <c>commands</c>, kind
+            <c>command</c>, one item per command with the full <see cref="T:Watchpoint.Commands.Contracts.Command"/> as JSON). STA's snapshotter calls
+            <see cref="M:Watchpoint.Commands.Internal.PendingCommandSnapshot.Collect(System.Int32)"/> on the partition worker and, at recovery, <see cref="M:Watchpoint.Commands.Internal.PendingCommandSnapshot.Restore(System.Int32,System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.StateItem})"/> then the checkpoint before the
+            replay; the subscriber reports the restored sequence as its recovery checkpoint (STA §8).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.PendingCommandSnapshot.Collect(System.Int32)">
+            <summary>The commands changed since the previous call, and the ones that left the store.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.PendingCommandSnapshot.Watchpoint#State#Contracts#ISnapshotParticipant#RestoreCheckpoint(System.Int32,System.Int64)">
+            <summary>The persisted checkpoint: the replay starts after it (<see cref="M:Watchpoint.Commands.Internal.CommandSubscriber.GetRecoveryCheckpoint(System.Int32)"/>).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.PendingCommandStore">
+            <summary>
+            The commands of one partition that are not finished, or finished less than 60 s ago (spec CMD §6). Used only on the
+            partition's worker. Tracks what changed since the last snapshot collection (snapshot kind <c>command</c>).
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.PendingCommandStore.Sequence">
+            <summary>The last sequence applied to the store.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.PendingCommandStore.Expiring">
+            <summary>Commands whose approval-expiry rejection was emitted but not applied yet.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.PendingCommandStore.FinishedBefore(System.DateTimeOffset)">
+            <summary>The finished commands older than <paramref name="before"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.PendingCommandStore.TakeChanges">
+            <summary>The changes since the previous call: upserts and removals.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.IStepUpValidator">
+            <summary>Checks a step-up proof against IDN (bound to the session, unexpired).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.IdentityStepUpValidator">
+            <summary>IDN's check (<see cref="M:Watchpoint.Identity.Contracts.IAuthenticationService.ValidateStepUp(System.String,Watchpoint.Kernel.Ids.SessionId)"/>).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.IdentityStepUpValidator.#ctor(Watchpoint.Identity.Contracts.IAuthenticationService)">
+            <summary>IDN's check (<see cref="M:Watchpoint.Identity.Contracts.IAuthenticationService.ValidateStepUp(System.String,Watchpoint.Kernel.Ids.SessionId)"/>).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.ICommandConnections">
+            <summary>The connections as commands see them: existence (CMD §5 step 9), state and package (CMD §7).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.ICommandConnections.State(Watchpoint.Kernel.Ids.ConnectionId)">
+            <summary>The live state (an unknown connection reads as <see cref="F:Watchpoint.Integrations.Contracts.ConnectionState.Disabled"/>).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.ICommandConnections.PackageOf(Watchpoint.Kernel.Ids.ConnectionId)">
+            <summary>The package of the connection's connector, which qualifies its messages (<c>packages.&lt;id&gt;.&lt;key&gt;</c>).</summary>
+        </member>
+        <member name="E:Watchpoint.Commands.Internal.ICommandConnections.StateChanged">
+            <summary>Raised after a state change of a connection.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.RuntimeCommandConnections">
+            <summary>The connections of the integration runtime.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.StepUpGuard">
+            <summary>
+            Step-up proofs for commands (CMD §5 step 8): valid for IDN and used once. A proof that already authorised a command
+            is refused (<c>identity.stepup.invalid</c>); used proofs are remembered for a day, longer than any proof lives.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.StepUpGuard.#ctor(Watchpoint.Commands.Internal.IStepUpValidator)">
+            <summary>
+            Step-up proofs for commands (CMD §5 step 8): valid for IDN and used once. A proof that already authorised a command
+            is refused (<c>identity.stepup.invalid</c>); used proofs are remembered for a day, longer than any proof lives.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Verification.ICommandStateView">
+            <summary>The current value of a device property, as the state module has it (CMD §9: checked at success time).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Verification.StateReaderView">
+            <summary>The state module's live store (STA applies a batch before the commands subscriber, order 100 &lt; 200).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Verification.StateReaderView.#ctor(Watchpoint.State.Contracts.IStateReader)">
+            <summary>The state module's live store (STA applies a batch before the commands subscriber, order 100 &lt; 200).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Verification.NoStateView">
+            <summary>Without a state module, no current value is known: effects are seen only through property records.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Verification.Verifier">
+            <summary>
+            The verification watchers of the succeeded commands with an expected effect (spec CMD §9), per partition. Used only
+            on the worker of each partition. A watcher ends when its command is verified, unverified or leaves the store.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.Commands.Internal.Verification.Verifier.DefaultWithin">
+            <summary>The window when the expected effect has no <c>within</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Verification.Verifier.Count(System.Int32)">
+            <summary>The watchers of a partition.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Verification.Verifier.Register(System.Int32,Watchpoint.Commands.Contracts.Command,System.DateTimeOffset)">
+            <summary>Starts watching a succeeded command (deadline = success + <c>within</c>).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Verification.Verifier.TakeMatching(System.Int32,Watchpoint.Kernel.Ids.DeviceId,System.String,System.Nullable{Watchpoint.Kernel.Values.WpValue})">
+            <summary>The watchers of <paramref name="device"/> that <paramref name="value"/> of <paramref name="property"/> satisfies; they are removed.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Verification.Verifier.TakeExpired(System.Int32,System.DateTimeOffset)">
+            <summary>The watchers past their deadline; they are removed.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Verification.Verifier.All(System.Int32)">
+            <summary>Every watcher of a partition (a copy).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Verification.Verifier.Matches(Watchpoint.Model.Contracts.ExpectedEffect,System.Nullable{Watchpoint.Kernel.Values.WpValue})">
+            <summary>Whether a value satisfies an expected effect: <c>equals</c> and/or <c>in</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Internal.Verification.Verifier.Watch">
+            <param name="Id">The command.</param>
+            <param name="Device">The target.</param>
+            <param name="Effect">The expected effect.</param>
+            <param name="SucceededAt">When the command succeeded.</param>
+            <param name="Deadline">When it is unverified.</param>
+        </member>
+        <member name="M:Watchpoint.Commands.Internal.Verification.Verifier.Watch.#ctor(Watchpoint.Kernel.Ids.CommandId,Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Model.Contracts.ExpectedEffect,System.DateTimeOffset,System.DateTimeOffset)">
+            <param name="Id">The command.</param>
+            <param name="Device">The target.</param>
+            <param name="Effect">The expected effect.</param>
+            <param name="SucceededAt">When the command succeeded.</param>
+            <param name="Deadline">When it is unverified.</param>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Verification.Verifier.Watch.Id">
+            <summary>The command.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Verification.Verifier.Watch.Device">
+            <summary>The target.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Verification.Verifier.Watch.Effect">
+            <summary>The expected effect.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Verification.Verifier.Watch.SucceededAt">
+            <summary>When the command succeeded.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Internal.Verification.Verifier.Watch.Deadline">
+            <summary>When it is unverified.</summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

@@ -1,0 +1,220 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Commands.Tests</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Commands.Tests.ClusterFencingTests">
+            <summary>Command dispatch in a cluster: every call carries the connection's current lease token (spec CLU §5, CLU-U-023).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.CommandsHarness">
+            <summary>
+            The command service and its subscriber on fakes: registry, type catalogue (a hand-built door type), a deny-by-default
+            authorizer, step-up and connections, and a partition runner that serialises work per partition, appends emitted
+            records to an in-memory log and hands them to the processor — the order the pipeline guarantees (PIP §7.3).
+            The value validator and the record kind registry are the real ones of the Model and Pipeline modules.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.CommandsHarness.State">
+            <summary>The current property values the verification reads (the state module's, CMD §9).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.CommandsHarness.Sys">
+            <summary>The group records appended to <c>WP_SYS</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.CommandsHarness.PropertyAsync(Watchpoint.Kernel.Ids.DeviceId,Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.Kernel.Values.WpValue)">
+            <summary>
+            Appends a <c>property</c> record of <paramref name="device"/> (as the ingest would) and updates <see cref="P:Watchpoint.Commands.Tests.CommandsHarness.State"/>
+            first, as STA (order 100) does before the commands subscriber.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.CommandsHarness.Channel">
+            <summary>The connector channel seen by the dispatch (calls wait until the test completes them, unless a handler is set).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.CommandsHarness.Dispatch">
+            <summary>The dispatch, when the harness was built with <c>dispatch: true</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.CommandsHarness.Operator">
+            <summary>An operator allowed every command under no constraint.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.CommandsHarness.Supervisor">
+            <summary>A supervisor allowed everything, holding <c>commands.priority.critical</c>, and an approver.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.CommandsHarness.DoorType">
+            <summary>
+            A door: <c>openable.open</c> (normal, expected effect position = open within 5 s), <c>openable.unlockFor</c>
+            (duration 1…3600 s default 5, level 0…100 decimal, mode normal|emergency — emergency is critical),
+            <c>maintenance.reset</c> (sensitive), <c>lockdown.engage</c> (critical), <c>tamper.test</c> (optional capability).
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.CommandsHarness.Log">
+            <summary>Records of the in-memory log, in append order.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.CommandsHarness.DeliverAsync``1(Watchpoint.Kernel.Ids.CommandId,System.String,``0)">
+            <summary>A lifecycle record of a later task (dispatch, outcome, verification) for <paramref name="id"/>, applied in its partition.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.CommandsHarness.DisposeAsync">
+            <summary>Stops the dispatch (if any), then disposes the rest.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.TestAuthorizer">
+            <summary>
+            The rights hook as the tests see it: <b>deny by default</b> — an identity not in <see cref="P:Watchpoint.Commands.Tests.TestAuthorizer.Allowed"/> is refused
+            with <c>common.forbidden</c>. <see cref="P:Watchpoint.Commands.Tests.TestAuthorizer.Denial"/> overrides every decision (outside schedule…).
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.TestAuthorizer.Visible">
+            <summary>The devices the issuers may see (<see langword="null"/>: all).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.FakeSys">
+            <summary>The records the group coordinator appends to <c>WP_SYS</c>, in order.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.FakeConnections.Set(Watchpoint.Kernel.Ids.ConnectionId,Watchpoint.Integrations.Contracts.ConnectionState)">
+            <summary>Changes the state of a connection and raises <see cref="E:Watchpoint.Commands.Tests.FakeConnections.StateChanged"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.FakePartitions">
+            <summary>
+            Runs command work like the pipeline's posted work (PIP §7.3): one call at a time per partition; the records the work
+            (or a tick) emits are validated as log envelopes, appended in one batch with consecutive sequences and given to the
+            processor before the next work of the partition runs.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.FakePartitions.#ctor(Watchpoint.Commands.Internal.CommandProcessor,System.TimeProvider)">
+            <summary>
+            Runs command work like the pipeline's posted work (PIP §7.3): one call at a time per partition; the records the work
+            (or a tick) emits are validated as log envelopes, appended in one batch with consecutive sequences and given to the
+            processor before the next work of the partition runs.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakePartitions.MaxConcurrent">
+            <summary>The most works that ever ran at the same time in one partition (must stay 1).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakePartitions.BetweenWorkAndAppend">
+            <summary>Awaited between the work and the append: widens the window in which a racing update could interleave.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.TestMeterFactory">
+            <summary>Meters of one harness (tests run in parallel).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.TestMeterFactory.Observe">
+            <summary>Records the current values of the observable instruments (gauges).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.TestMeterFactory.Values(System.String,System.ValueTuple{System.String,System.String}[])">
+            <summary>The measurements of an instrument carrying every given tag, oldest first.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.DispatchTests">
+            <summary>Dispatch to the connections: queues, per-device serialisation, limits, results and recovery (spec CMD §7–§8; T2.02).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.DispatchTests.Use(System.Action{Watchpoint.Commands.Internal.CommandsOptions})">
+            <summary>Changes settings; the dispatchers read them live.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.DispatchTests.DispatchedBeforeCrashAsync(System.Int32,System.Nullable{Watchpoint.Kernel.Ids.DeviceId})">
+            <summary>A command recorded as dispatched (attempt <paramref name="attempt"/>) by a node that then stopped.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.DispatchTests.CompleteInTurnAsync(Watchpoint.Kernel.Ids.CommandId[])">
+            <summary>Waits for each command's call in turn and completes it with success.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.FakeChannel">
+            <summary>
+            The connector channel of the dispatch tests: every call is recorded and waits until the test completes it
+            (<see cref="M:Watchpoint.Commands.Tests.FakeChannel.Complete(System.Guid,Watchpoint.Integration.Abstractions.Model.ConnectorCommandResult)"/>), unless <see cref="P:Watchpoint.Commands.Tests.FakeChannel.Handler"/> answers it. Cancellation at the deadline is honoured unless
+            <see cref="P:Watchpoint.Commands.Tests.FakeChannel.IgnoreCancellation"/> is set (a connector that never returns).
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakeChannel.Handler">
+            <summary>Answers calls directly instead of waiting for <see cref="M:Watchpoint.Commands.Tests.FakeChannel.Complete(System.Guid,Watchpoint.Integration.Abstractions.Model.ConnectorCommandResult)"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakeChannel.IgnoreCancellation">
+            <summary>Whether a waiting call ignores its cancellation token.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakeChannel.MaxInFlight">
+            <summary>The most calls in flight at the same time.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakeChannel.Fences">
+            <summary>The fencing tokens the dispatch passed, one per call or batch, in order (spec CLU §5).</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakeChannel.Waiting">
+            <summary>The calls waiting for <see cref="M:Watchpoint.Commands.Tests.FakeChannel.Complete(System.Guid,Watchpoint.Integration.Abstractions.Model.ConnectorCommandResult)"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakeChannel.Batches">
+            <summary>Whether the connector executes batches.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakeChannel.BatchCalls">
+            <summary>The batches executed, in order.</summary>
+        </member>
+        <member name="P:Watchpoint.Commands.Tests.FakeChannel.BatchHandler">
+            <summary>Answers each command of a batch (default: success).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.FakeChannel.Complete(System.Guid,Watchpoint.Integration.Abstractions.Model.ConnectorCommandResult)">
+            <summary>Completes the waiting call of a command.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.FakeChannel.ReleaseAll">
+            <summary>Completes every waiting call (end of a test).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.FallbackAuthorizerTests">
+            <summary>The M2 fallback authorizer (spec CMD §5; T2.01).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.LifecycleTests">
+            <summary>The lifecycle state machine, pending store, records and snapshot (spec CMD §6; T2.01).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.LifecycleTests.InStateAsync(Watchpoint.Commands.Contracts.CommandState,System.Nullable{Watchpoint.Model.Contracts.CommandPath})">
+            <summary>A new command driven into <paramref name="state"/> by records, as the later tasks will write them.</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.RequestTests">
+            <summary>Request validation (spec CMD §4–§5; T2.01).</summary>
+        </member>
+        <member name="T:Watchpoint.Commands.Tests.VerificationAndGroupTests">
+            <summary>Verification of the expected effect and group commands (spec CMD §9–§10; T2.03).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.VerificationAndGroupTests.SucceedAsync(Watchpoint.Kernel.Ids.DeviceId,System.Nullable{Watchpoint.Model.Contracts.CommandPath})">
+            <summary>A single command dispatched then succeeded (the records the dispatch would append).</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.VerificationAndGroupTests.SettleAsync(Watchpoint.Kernel.Ids.CommandId,System.String)">
+            <summary>Dispatches a queued command and records its outcome.</summary>
+        </member>
+        <member name="M:Watchpoint.Commands.Tests.VerificationAndGroupTests.DoorWithEffect(Watchpoint.Model.Contracts.ExpectedEffect)">
+            <summary>A door whose <c>openable.open</c> has another expected effect (its own type).</summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

@@ -1,0 +1,416 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Integration.Ping</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Integration.Ping.Checks.CheckResult">
+            <summary>The raw result of one check round of a target (spec C-PING §6.3).</summary>
+            <param name="Success">Whether the check succeeded (≥ 1 echo reply, connected, or expected HTTP status).</param>
+            <param name="TimeMs">The measured time in ms: median RTT (icmp), connect time (tcp) or response time (http).</param>
+            <param name="LossPercent">The packet loss in % (icmp only).</param>
+            <param name="StatusCode">The HTTP status code (http only).</param>
+            <param name="ContentMatched">Whether the body matched <c>contentMatch</c> (http with a match only).</param>
+            <param name="CertificateDays">Whole days until the server certificate expires (https only, when known).</param>
+            <param name="Error">A short, non-secret error code (<c>dns</c>, <c>timeout</c>, <c>refused</c>, <c>status</c>, <c>tls</c>, …).</param>
+            <param name="ElapsedMs">How long the round took in ms.</param>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.CheckResult.#ctor(System.Boolean,System.Nullable{System.Double},System.Nullable{System.Double},System.Nullable{System.Int32},System.Nullable{System.Boolean},System.Nullable{System.Int32},System.String,System.Double)">
+            <summary>The raw result of one check round of a target (spec C-PING §6.3).</summary>
+            <param name="Success">Whether the check succeeded (≥ 1 echo reply, connected, or expected HTTP status).</param>
+            <param name="TimeMs">The measured time in ms: median RTT (icmp), connect time (tcp) or response time (http).</param>
+            <param name="LossPercent">The packet loss in % (icmp only).</param>
+            <param name="StatusCode">The HTTP status code (http only).</param>
+            <param name="ContentMatched">Whether the body matched <c>contentMatch</c> (http with a match only).</param>
+            <param name="CertificateDays">Whole days until the server certificate expires (https only, when known).</param>
+            <param name="Error">A short, non-secret error code (<c>dns</c>, <c>timeout</c>, <c>refused</c>, <c>status</c>, <c>tls</c>, …).</param>
+            <param name="ElapsedMs">How long the round took in ms.</param>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.CheckResult.Success">
+            <summary>Whether the check succeeded (≥ 1 echo reply, connected, or expected HTTP status).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.CheckResult.TimeMs">
+            <summary>The measured time in ms: median RTT (icmp), connect time (tcp) or response time (http).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.CheckResult.LossPercent">
+            <summary>The packet loss in % (icmp only).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.CheckResult.StatusCode">
+            <summary>The HTTP status code (http only).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.CheckResult.ContentMatched">
+            <summary>Whether the body matched <c>contentMatch</c> (http with a match only).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.CheckResult.CertificateDays">
+            <summary>Whole days until the server certificate expires (https only, when known).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.CheckResult.Error">
+            <summary>A short, non-secret error code (<c>dns</c>, <c>timeout</c>, <c>refused</c>, <c>status</c>, <c>tls</c>, …).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.CheckResult.ElapsedMs">
+            <summary>How long the round took in ms.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.Checks.CheckResult.InternalError">
+            <summary>The error of a check that failed unexpectedly (an exception, e.g. an invalid TLS pin).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.CheckResult.Failed(System.String,System.Double,System.Nullable{System.Double})">
+            <summary>Creates a failed result.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.ITargetCheck">
+            <summary>Runs one check round of a target.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.ITargetCheck.RunAsync(Watchpoint.Integration.Ping.PingTarget,System.Threading.CancellationToken)">
+            <summary>Runs one round.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.ICertificateProbe">
+            <summary>Reads the expiry of a server's TLS certificate.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.ICertificateProbe.GetNotAfterAsync(System.String,System.Int32,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Returns the certificate's NotAfter, or null when no certificate could be read.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.TlsCertificateProbe">
+            <summary>
+            Reads the certificate in a separate TLS handshake that is always refused after the certificate is seen: no application data is
+            sent. Trust is decided by the real request through <see cref="T:Watchpoint.Integration.Abstractions.Context.ISecureHttp"/>; this probe only reads <c>NotAfter</c>, because
+            <see cref="T:Watchpoint.Integration.Abstractions.Context.ISecureHttp"/> does not expose the server certificate.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.HttpCheck">
+            <summary>HTTP(S) check through <see cref="T:Watchpoint.Integration.Abstractions.Context.ISecureHttp"/>: one client per target, expected status, body match on the first 64 KB,
+            certificate expiry (spec C-PING §6.3, PING-U-009…012).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.HttpCheck.#ctor(Watchpoint.Integration.Abstractions.Context.ISecureHttp,Watchpoint.Integration.Abstractions.Context.ISecretAccessor,Watchpoint.Integration.Ping.Checks.ICertificateProbe,System.TimeProvider)">
+            <summary>HTTP(S) check through <see cref="T:Watchpoint.Integration.Abstractions.Context.ISecureHttp"/>: one client per target, expected status, body match on the first 64 KB,
+            certificate expiry (spec C-PING §6.3, PING-U-009…012).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.HttpCheck.ClientOptions(Watchpoint.Integration.Ping.PingTarget,System.Uri,Watchpoint.Integration.Ping.HttpOptions)">
+            <summary>The <see cref="T:Watchpoint.Integration.Abstractions.Context.ISecureHttp"/> options of a target: TLS mode, pin or custom CA, timeout, http allowed.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.HttpCheck.Matches(System.Text.RegularExpressions.Regex,System.String)">
+            <summary>Whether the regex matches; a regex timeout counts as not matched.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.HttpCheck.ReadBodyAsync(System.Net.Http.HttpContent,System.Threading.CancellationToken)">
+            <summary>Reads at most the first 64 KB of a body as UTF-8.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.EchoReply">
+            <summary>The reply of one ICMP echo.</summary>
+            <param name="Success">Whether a reply came back.</param>
+            <param name="RoundTripMs">The round-trip time in ms when it did.</param>
+            <param name="NotPermitted">Whether the platform refused to send ICMP at all.</param>
+            <param name="TtlExpired">Whether a router answered that the TTL expired (traceroute).</param>
+            <param name="From">The address that answered, when known.</param>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.EchoReply.#ctor(System.Boolean,System.Double,System.Boolean,System.Boolean,System.Net.IPAddress)">
+            <summary>The reply of one ICMP echo.</summary>
+            <param name="Success">Whether a reply came back.</param>
+            <param name="RoundTripMs">The round-trip time in ms when it did.</param>
+            <param name="NotPermitted">Whether the platform refused to send ICMP at all.</param>
+            <param name="TtlExpired">Whether a router answered that the TTL expired (traceroute).</param>
+            <param name="From">The address that answered, when known.</param>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.EchoReply.Success">
+            <summary>Whether a reply came back.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.EchoReply.RoundTripMs">
+            <summary>The round-trip time in ms when it did.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.EchoReply.NotPermitted">
+            <summary>Whether the platform refused to send ICMP at all.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.EchoReply.TtlExpired">
+            <summary>Whether a router answered that the TTL expired (traceroute).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Checks.EchoReply.From">
+            <summary>The address that answered, when known.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.IEchoSender">
+            <summary>Sends one ICMP echo.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.IEchoSender.SendAsync(System.Net.IPAddress,System.TimeSpan,System.Nullable{System.Int32},System.Threading.CancellationToken)">
+            <summary>Sends one echo (32-byte payload), optionally TTL-limited.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.IHostResolver">
+            <summary>Resolves host names.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.IHostResolver.ResolveAsync(System.String,System.Threading.CancellationToken)">
+            <summary>Resolves a host name to its addresses; throws <see cref="T:System.Net.Sockets.SocketException"/> when it does not resolve.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.DnsResolver">
+            <summary>The BCL resolver.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.SystemEchoSender">
+            <summary>The BCL <see cref="T:System.Net.NetworkInformation.Ping"/> sender (unprivileged ICMP socket or the ping utility).</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.IcmpCheck">
+            <summary>ICMP echo check: <c>samples</c> echos 200 ms apart, DNS resolved once per round (spec C-PING §6.3, PING-U-007).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.IcmpCheck.#ctor(Watchpoint.Integration.Ping.Checks.IEchoSender,Watchpoint.Integration.Ping.Checks.IHostResolver,System.TimeProvider,System.TimeSpan)">
+            <summary>ICMP echo check: <c>samples</c> echos 200 ms apart, DNS resolved once per round (spec C-PING §6.3, PING-U-007).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.IcmpCheck.Aggregate(System.Int32,System.Collections.Generic.IReadOnlyList{System.Double},System.Double)">
+            <summary>Aggregates the replies of a round: RTT is the median of the replies, loss is lost / samples × 100.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.IcmpCheck.PermittedAsync(System.Threading.CancellationToken)">
+            <summary>Whether this host may send ICMP at all (an echo to the loopback address).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.IcmpCheck.ResolveAllAsync(System.String,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Resolves an address to all its addresses; empty when it does not resolve in time.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.IcmpCheck.ResolveAsync(System.String,System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Resolves an address once (an IP literal is returned as is); null when it does not resolve in time.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Checks.TcpCheck">
+            <summary>TCP connect check: connected within the timeout, then closed gracefully (spec C-PING §6.3, PING-U-008).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.TcpCheck.#ctor(System.Func{System.String,System.Int32,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask})">
+            <summary>TCP connect check: connected within the timeout, then closed gracefully (spec C-PING §6.3, PING-U-008).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Checks.TcpCheck.Classify(System.Net.Sockets.SocketError)">
+            <summary>Maps a socket error to the error code reported in <c>lastError</c> and logs.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Evaluation.TargetStatus">
+            <summary>The state of a target (the <c>status</c> enum of the check capabilities).</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.Evaluation.TargetStatus.Unknown">
+            <summary>Not known yet, or masked by a down parent.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.Evaluation.TargetStatus.Up">
+            <summary>Reachable within thresholds.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.Evaluation.TargetStatus.Degraded">
+            <summary>Reachable but slow, lossy or with unexpected content.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.Evaluation.TargetStatus.Down">
+            <summary>Unreachable for <c>downAfter</c> consecutive rounds.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Evaluation.RoundOutcome">
+            <summary>The classification of one round (spec C-PING §6.4).</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.Evaluation.RoundOutcome.Good">
+            <summary>Success within thresholds.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.Evaluation.RoundOutcome.Degraded">
+            <summary>Success above a threshold, or HTTP content not matched.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.Evaluation.RoundOutcome.Bad">
+            <summary>Failure.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Evaluation.EffectiveState">
+            <summary>The reported (effective) state of a target: its own state, or unknown when masked by a down parent.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Evaluation.EffectiveState.#ctor(Watchpoint.Integration.Ping.Evaluation.TargetStatus,System.Boolean)">
+            <summary>The reported (effective) state of a target: its own state, or unknown when masked by a down parent.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Evaluation.EffectiveState.Code">
+            <summary>Gets the wire code of the status.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator">
+            <summary>Window, thresholds and hysteresis of one target. Pure: no I/O, no clock of its own (PING-U-013…016).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.#ctor(Watchpoint.Integration.Ping.PingTarget)">
+            <summary>Window, thresholds and hysteresis of one target. Pure: no I/O, no clock of its own (PING-U-013…016).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.Own">
+            <summary>Gets the target's own state, without the parent dependency.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.Reported">
+            <summary>Gets or sets the last reported effective state.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.Target">
+            <summary>Gets the target.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.Classify(Watchpoint.Integration.Ping.PingTarget,Watchpoint.Integration.Ping.Checks.CheckResult)">
+            <summary>Classifies a round result against the target's thresholds.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.Apply(Watchpoint.Integration.Ping.Evaluation.RoundOutcome)">
+            <summary>Applies a round and returns the new own state.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.Effective(System.Boolean)">
+            <summary>Gets the effective state given whether an ancestor is down.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.CertificateWarningDue(System.Int32,System.DateTimeOffset)">
+            <summary>Whether a certificate-expiring event is due now: at most once per day while within the warning days.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.TransitionEvents(Watchpoint.Integration.Ping.Evaluation.EffectiveState,Watchpoint.Integration.Ping.Evaluation.EffectiveState)">
+            <summary>The events of a transition between effective states (none to or from a parent-masked state).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.Health(Watchpoint.Integration.Ping.Evaluation.TargetStatus)">
+            <summary>The device health connectivity of a status.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.Evaluation.TargetEvaluator.Code(Watchpoint.Integration.Ping.Evaluation.TargetStatus)">
+            <summary>The wire code of a status.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.PingCheckSet">
+            <summary>The checks a connector instance runs; replaced by fakes in unit tests.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.TargetRuntime">
+            <summary>The runtime state of one target.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.TargetRuntime.#ctor(Watchpoint.Integration.Ping.PingTarget,System.Int32)">
+            <summary>The runtime state of one target.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.TargetRuntime.ParentDown">
+            <summary>Whether this target or an ancestor is down (the target is then masked as unknown, reason parentDown).</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.PingConnector">
+            <summary>
+            Ping / TCP / HTTP check connector (spec C-PING): every configured target becomes a device whose reachability is checked on a
+            schedule and evaluated with thresholds and hysteresis.
+            </summary>
+            <summary>Diagnostics of the ping connector (spec C-PING §8): checkNow, traceroute, resolve, summary.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.PingConnector.ServerNativeId">
+            <summary>The native id of the connection's single server ("Network checks").</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.PingConnector.RefreshCommand">
+            <summary>The command that runs an immediate check of a target.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.#ctor">
+            <summary>Creates a connector with the real ICMP, TCP and HTTP checks.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.InitializeAsync(Watchpoint.Integration.Abstractions.Context.IConnectorContext,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.DescribeAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.Describe(Watchpoint.Integration.Ping.PingSettings)">
+            <summary>The complete inventory of a settings: the server and one device per target (PING-U-002).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.InventoryHash(Watchpoint.Integration.Ping.PingSettings)">
+            <summary>A stable hash of what the inventory depends on; a change since the last run means the settings changed.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.ConnectOnceAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.RunConnectedAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.DisconnectAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.JobName(System.TimeSpan)">
+            <summary>The polling job name of an interval, e.g. <c>interval-PT30S</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.Offset(System.Int32,System.Int32,System.TimeSpan)">
+            <summary>The start offset of target <paramref name="index"/> of <paramref name="count"/> within a round (spread evenly).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.SafeRunAsync(Watchpoint.Integration.Ping.Checks.ITargetCheck,Watchpoint.Integration.Ping.PingTarget,System.Threading.CancellationToken)">
+            <summary>Runs a check; an unexpected exception (e.g. an invalid TLS pin) is a failed round, never a broken schedule.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.UpdateEffective(Watchpoint.Integration.Ping.TargetRuntime)">
+            <summary>Recomputes the effective state of a target and its dependants; reports only transitions.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.RefreshAsync(Watchpoint.Integration.Abstractions.Model.RefreshScope,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.ExecuteAsync(Watchpoint.Integration.Abstractions.Model.ConnectorCommand,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.CheckNowAsync(Watchpoint.Integration.Ping.TargetRuntime,Watchpoint.Integration.Abstractions.Model.CommandPriority,System.Threading.CancellationToken)">
+            <summary>Runs an immediate check of a target; a check already running for it counts as the immediate check.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.TestAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.PingConnector.CheckNowAction">
+            <summary>The <c>checkNow</c> action.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.PingConnector.TracerouteAction">
+            <summary>The <c>traceroute</c> action.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.PingConnector.ResolveAction">
+            <summary>The <c>resolve</c> action.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.PingConnector.SummaryAction">
+            <summary>The <c>summary</c> action.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.GetDiagnosticsAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.RunActionAsync(System.String,System.Text.Json.JsonElement,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingConnector.TracerouteAsync(Watchpoint.Integration.Ping.PingTarget,System.Int32,System.Threading.CancellationToken)">
+            <summary>TTL-limited echos, hop by hop, until the target answers, <paramref name="maxHops"/> or 60 s.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.PingSummary">
+            <summary>Counts by status, skipped rounds and average check duration (diagnostics <c>summary</c>).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingSummary.#ctor(System.Int32,System.Int32,System.Int32,System.Int32,System.Int64,System.Double)">
+            <summary>Counts by status, skipped rounds and average check duration (diagnostics <c>summary</c>).</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.PingLog">
+            <summary>Log events of the ping connector (spec C-PING §10, ids 5100–5199).</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.PingMessages">
+            <summary>The message keys the connector emits, resolved as <c>packages.watchpoint.integration.ping.&lt;key&gt;</c> (PING-U-020).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.PingMessages.All">
+            <summary>Every key above, for the translation coverage test.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.CheckKind">
+            <summary>The kind of check a target runs (spec C-PING §6.3).</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.CheckKind.Icmp">
+            <summary>ICMP echo.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.CheckKind.Tcp">
+            <summary>TCP connect.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.CheckKind.Http">
+            <summary>HTTP(S) request.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.TlsMode">
+            <summary>How an HTTPS target's certificate is trusted (passed to <c>ISecureHttp</c>; never "ignore errors").</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.TlsMode.System">
+            <summary>The system trust store.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.TlsMode.CustomCa">
+            <summary>A custom CA in PEM.</summary>
+        </member>
+        <member name="F:Watchpoint.Integration.Ping.TlsMode.Pin">
+            <summary>A SHA-256 public key pin.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.StatusRange">
+            <summary>An inclusive range of expected HTTP status codes.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.StatusRange.#ctor(System.Int32,System.Int32)">
+            <summary>An inclusive range of expected HTTP status codes.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.HttpOptions">
+            <summary>The HTTP part of a target.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.HttpOptions.#ctor(System.String,System.Collections.Generic.IReadOnlyList{Watchpoint.Integration.Ping.StatusRange},System.String,System.Text.RegularExpressions.Regex,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String},Watchpoint.Integration.Ping.TlsMode,System.String,System.String,System.Boolean,System.Int32)">
+            <summary>The HTTP part of a target.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.PingTarget">
+            <summary>One check target with its effective settings (per-target overrides applied to the defaults).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingTarget.#ctor(System.String,System.String,Watchpoint.Integration.Ping.CheckKind,System.String,System.Nullable{System.Int32},System.TimeSpan,System.TimeSpan,System.Int32,System.Int32,System.Int32,System.TimeSpan,System.Double,System.String,Watchpoint.Integration.Ping.HttpOptions)">
+            <summary>One check target with its effective settings (per-target overrides applied to the defaults).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.PingTarget.TypeId">
+            <summary>Gets the device type of the target.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Ping.PingTarget.Capability">
+            <summary>Gets the capability holding the target's status and measures.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.PingSettings">
+            <summary>The parsed connection settings (spec C-PING §5).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingSettings.#ctor(System.Int32,System.Collections.Generic.IReadOnlyList{Watchpoint.Integration.Ping.PingTarget})">
+            <summary>The parsed connection settings (spec C-PING §5).</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Ping.PingSettingsParser">
+            <summary>Parses and validates the settings; every problem is a field error with its JSON pointer (PING-U-001).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingSettingsParser.ParseExpectedStatus(System.String)">
+            <summary>Parses <c>200-399</c>, <c>200,204</c> or a mix (<c>200-299,304</c>); <see langword="null"/> when invalid (PING-U-009).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Ping.PingSettingsParser.Iso(System.TimeSpan)">
+            <summary>The ISO 8601 text of a duration.</summary>
+        </member>
+    </members>
+</doc>

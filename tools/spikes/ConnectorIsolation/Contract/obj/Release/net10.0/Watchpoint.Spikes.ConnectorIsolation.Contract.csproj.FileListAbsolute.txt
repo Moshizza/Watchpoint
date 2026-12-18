@@ -1,0 +1,12 @@
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/bin/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.deps.json
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/bin/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.dll
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/bin/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.xml
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/obj/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.GeneratedMSBuildEditorConfig.editorconfig
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/obj/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.AssemblyInfoInputs.cache
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/obj/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.AssemblyInfo.cs
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/obj/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.csproj.CoreCompileInputs.cache
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/obj/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.sourcelink.json
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/obj/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.dll
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/obj/Release/net10.0/refint/Watchpoint.Spikes.ConnectorIsolation.Contract.dll
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/obj/Release/net10.0/Watchpoint.Spikes.ConnectorIsolation.Contract.xml
+/tmp/wp_fix/repo/tools/spikes/ConnectorIsolation/Contract/obj/Release/net10.0/ref/Watchpoint.Spikes.ConnectorIsolation.Contract.dll

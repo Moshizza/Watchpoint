@@ -1,0 +1,100 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.History.Tests</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.History.Tests.Fakes.FakeEnrichment">
+            <summary>Enrichment from dictionaries.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Tests.Fakes.FakeHistoryStore">
+            <summary>An in-memory history store: records every write, can fail or stall writes, and serves scripted query results.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Tests.Fakes.FakeHistoryStore.FailNext(System.Int32)">
+            <summary>The next writes fail this many times with an exception.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Tests.Fakes.FakeHistoryStore.OnAttempt">
+            <summary>Raised on every write attempt, successful or not.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Tests.Fakes.FakeHistoryStore.Gate">
+            <summary>When set, writes wait for it (a slow database).</summary>
+        </member>
+        <member name="T:Watchpoint.History.Tests.Fakes.FakeTagKeys">
+            <summary>Tag keys from a dictionary.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Tests.Fakes.FakeTypeCatalog">
+            <summary>A catalogue of the types a test registers; only <see cref="M:Watchpoint.History.Tests.Fakes.FakeTypeCatalog.Get(Watchpoint.Model.Contracts.TypeRef)"/> works.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Tests.Fakes.RecordingEventLog">
+            <summary>An event log writer that keeps what is appended.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Tests.Fakes.ScriptedLogConsumers">
+            <summary>
+            A consumer factory whose consumers hand out scripted batches like the real consumer: a batch that was not acknowledged comes
+            again (counted as a new delivery), and nothing newer is delivered before it is acknowledged.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.History.Tests.Fakes.ScriptedLogConsumers.Deliveries">
+            <summary>Every delivery of a batch: the number of the batch and its delivery count.</summary>
+        </member>
+        <member name="P:Watchpoint.History.Tests.Fakes.ScriptedLogConsumers.AckFailures">
+            <summary>The acknowledgement fails this many times with a <see cref="T:Watchpoint.Pipeline.Contracts.PipelineException"/> before it works.</summary>
+        </member>
+        <member name="T:Watchpoint.History.Tests.HistoryHarness">
+            <summary>The history writers on fakes: a registry of record kinds, a type catalogue, enrichment, a store, a consumer factory and fake time.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Tests.HistoryHarness.Raw(System.Int64,System.String,System.String,System.Nullable{Watchpoint.Kernel.Ids.DeviceId},System.Nullable{System.DateTimeOffset},Watchpoint.Pipeline.Contracts.RecordCorrelation)">
+            <summary>A record whose body is given as JSON (as CMD writes <c>command.*</c>, which history reads without a registered type).</summary>
+        </member>
+        <member name="M:Watchpoint.History.Tests.HistoryQueryTests.Seek(System.Collections.Generic.List{Watchpoint.Storage.Contracts.HistoryEventRow},Watchpoint.Storage.Contracts.HistoryEventFilter,System.Int32)">
+            <summary>The keyset seek of the SQL, on a list: ordered by (time, id), strictly after the cursor position.</summary>
+        </member>
+        <member name="M:Watchpoint.History.Tests.HistoryRunnerTests.RunUntilAsync(Watchpoint.History.Tests.HistoryHarness,Watchpoint.History.Internal.Writers.HistoryConsumerDefinition,System.Func{System.Boolean},System.Nullable{System.TimeSpan},System.Int32)">
+            <summary>Runs a consumer on fake time until <paramref name="done"/> holds: time moves in small steps, with no real waiting.</summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

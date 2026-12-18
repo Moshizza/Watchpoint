@@ -1,0 +1,674 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "Watchpoint.Integration.Simulator.Tests/1.0.0": {
+        "dependencies": {
+          "Microsoft.Extensions.TimeProvider.Testing": "10.11.0",
+          "Shouldly": "4.3.0",
+          "Watchpoint.Integration.Simulator": "1.0.0",
+          "Watchpoint.Integration.Simulator.Engine": "1.0.0",
+          "Watchpoint.Integration.Testing": "1.0.0",
+          "Watchpoint.Kernel.Testing": "1.0.0",
+          "Watchpoint.Model.Documents": "1.0.0",
+          "Watchpoint.Wpsim": "1.0.0",
+          "wptypes": "1.0.0",
+          "xunit.v3": "4.0.2",
+          "wptypes.Reference": "1.0.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Integration.Simulator.Tests.dll": {}
+        }
+      },
+      "DiffEngine/11.3.0": {
+        "dependencies": {
+          "EmptyFiles": "4.4.0",
+          "System.Management": "6.0.1"
+        },
+        "runtime": {
+          "lib/net7.0/DiffEngine.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "EmptyFiles/4.4.0": {
+        "runtime": {
+          "lib/net7.0/EmptyFiles.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Humanizer.Core/3.0.1": {
+        "runtime": {
+          "lib/net10.0/Humanizer.dll": {
+            "assemblyVersion": "3.0.0.0",
+            "fileVersion": "3.0.1.28244"
+          }
+        }
+      },
+      "Json.More.Net/2.2.0": {
+        "runtime": {
+          "lib/net10.0/Json.More.dll": {
+            "assemblyVersion": "2.0.0.0",
+            "fileVersion": "2.2.0.0"
+          }
+        }
+      },
+      "JsonPointer.Net/6.0.1": {
+        "dependencies": {
+          "Humanizer.Core": "3.0.1",
+          "Json.More.Net": "2.2.0"
+        },
+        "runtime": {
+          "lib/net10.0/JsonPointer.Net.dll": {
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.1.0"
+          }
+        }
+      },
+      "JsonSchema.Net/8.0.5": {
+        "dependencies": {
+          "JsonPointer.Net": "6.0.1"
+        },
+        "runtime": {
+          "lib/net9.0/JsonSchema.Net.dll": {
+            "assemblyVersion": "8.0.0.0",
+            "fileVersion": "8.0.5.0"
+          }
+        }
+      },
+      "Microsoft.ApplicationInsights/2.23.0": {
+        "runtime": {
+          "lib/netstandard2.0/Microsoft.ApplicationInsights.dll": {
+            "assemblyVersion": "2.23.0.29",
+            "fileVersion": "2.23.0.29"
+          }
+        }
+      },
+      "Microsoft.Bcl.AsyncInterfaces/6.0.0": {
+        "runtime": {
+          "lib/netstandard2.1/Microsoft.Bcl.AsyncInterfaces.dll": {
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.21.52210"
+          }
+        }
+      },
+      "Microsoft.Extensions.TimeProvider.Testing/10.11.0": {
+        "runtime": {
+          "lib/net10.0/Microsoft.Extensions.TimeProvider.Testing.dll": {
+            "assemblyVersion": "10.11.0.0",
+            "fileVersion": "10.1100.26.51307"
+          }
+        }
+      },
+      "Microsoft.Testing.Extensions.Telemetry/2.5.1": {
+        "dependencies": {
+          "Microsoft.ApplicationInsights": "2.23.0",
+          "Microsoft.Testing.Platform": "2.5.1"
+        },
+        "runtime": {
+          "lib/net9.0/Microsoft.Testing.Extensions.Telemetry.dll": {
+            "assemblyVersion": "2.5.1.0",
+            "fileVersion": "2.500.126.50708"
+          }
+        },
+        "resources": {
+          "lib/net9.0/fr/Microsoft.Testing.Extensions.Telemetry.resources.dll": {
+            "locale": "fr"
+          }
+        }
+      },
+      "Microsoft.Testing.Extensions.TrxReport.Abstractions/2.5.1": {
+        "dependencies": {
+          "Microsoft.Testing.Platform": "2.5.1"
+        },
+        "runtime": {
+          "lib/net9.0/Microsoft.Testing.Extensions.TrxReport.Abstractions.dll": {
+            "assemblyVersion": "2.5.1.0",
+            "fileVersion": "2.500.126.50708"
+          }
+        }
+      },
+      "Microsoft.Testing.Platform/2.5.1": {
+        "runtime": {
+          "lib/net9.0/Microsoft.Testing.Platform.dll": {
+            "assemblyVersion": "2.5.1.0",
+            "fileVersion": "2.500.126.50708"
+          }
+        },
+        "resources": {
+          "lib/net9.0/fr/Microsoft.Testing.Platform.resources.dll": {
+            "locale": "fr"
+          }
+        }
+      },
+      "Microsoft.Testing.Platform.MSBuild/2.5.1": {
+        "dependencies": {
+          "Microsoft.Testing.Platform": "2.5.1"
+        },
+        "runtime": {
+          "lib/net9.0/Microsoft.Testing.Extensions.MSBuild.dll": {
+            "assemblyVersion": "2.5.1.0",
+            "fileVersion": "2.500.126.50708"
+          }
+        },
+        "resources": {
+          "lib/net9.0/fr/Microsoft.Testing.Extensions.MSBuild.resources.dll": {
+            "locale": "fr"
+          }
+        }
+      },
+      "NodaTime/3.3.7": {
+        "runtime": {
+          "lib/net8.0/NodaTime.dll": {
+            "assemblyVersion": "3.3.7.0",
+            "fileVersion": "3.3.7.0"
+          }
+        }
+      },
+      "Polly.Core/8.9.1": {
+        "runtime": {
+          "lib/net10.0/Polly.Core.dll": {
+            "assemblyVersion": "8.0.0.0",
+            "fileVersion": "8.9.1.6313"
+          }
+        }
+      },
+      "Shouldly/4.3.0": {
+        "dependencies": {
+          "DiffEngine": "11.3.0",
+          "EmptyFiles": "4.4.0"
+        },
+        "runtime": {
+          "lib/net9.0/Shouldly.dll": {
+            "assemblyVersion": "4.3.0.0",
+            "fileVersion": "4.3.0.0"
+          }
+        }
+      },
+      "System.CodeDom/6.0.0": {
+        "runtime": {
+          "lib/net6.0/System.CodeDom.dll": {
+            "assemblyVersion": "6.0.0.0",
+            "fileVersion": "6.0.21.52210"
+          }
+        }
+      },
+      "System.Management/6.0.1": {
+        "dependencies": {
+          "System.CodeDom": "6.0.0"
+        },
+        "runtime": {
+          "lib/net6.0/System.Management.dll": {
+            "assemblyVersion": "6.0.0.1",
+            "fileVersion": "6.0.1623.17311"
+          }
+        },
+        "runtimeTargets": {
+          "runtimes/win/lib/net6.0/System.Management.dll": {
+            "rid": "win",
+            "assetType": "runtime",
+            "assemblyVersion": "6.0.0.1",
+            "fileVersion": "6.0.1623.17311"
+          }
+        }
+      },
+      "xunit.v3/4.0.2": {
+        "dependencies": {
+          "xunit.v3.mtp-v2": "4.0.2"
+        }
+      },
+      "xunit.v3.assert/4.0.2": {
+        "runtime": {
+          "lib/net8.0/xunit.v3.assert.dll": {
+            "assemblyVersion": "4.0.2.0",
+            "fileVersion": "4.0.2.0"
+          }
+        }
+      },
+      "xunit.v3.common/4.0.2": {
+        "dependencies": {
+          "Microsoft.Bcl.AsyncInterfaces": "6.0.0"
+        },
+        "runtime": {
+          "lib/netstandard2.0/xunit.v3.common.dll": {
+            "assemblyVersion": "4.0.2.0",
+            "fileVersion": "4.0.2.0"
+          }
+        }
+      },
+      "xunit.v3.core.mtp-v2/4.0.2": {
+        "dependencies": {
+          "Microsoft.Testing.Extensions.Telemetry": "2.5.1",
+          "Microsoft.Testing.Extensions.TrxReport.Abstractions": "2.5.1",
+          "Microsoft.Testing.Platform": "2.5.1",
+          "Microsoft.Testing.Platform.MSBuild": "2.5.1",
+          "xunit.v3.extensibility.core": "4.0.2",
+          "xunit.v3.runner.inproc.console": "4.0.2"
+        },
+        "runtime": {
+          "lib/net8.0/xunit.v3.mtp-v2.dll": {
+            "assemblyVersion": "4.0.2.0",
+            "fileVersion": "4.0.2.0"
+          }
+        }
+      },
+      "xunit.v3.extensibility.core/4.0.2": {
+        "dependencies": {
+          "xunit.v3.common": "4.0.2"
+        },
+        "runtime": {
+          "lib/netstandard2.0/xunit.v3.core.dll": {
+            "assemblyVersion": "4.0.2.0",
+            "fileVersion": "4.0.2.0"
+          }
+        }
+      },
+      "xunit.v3.mtp-v2/4.0.2": {
+        "dependencies": {
+          "xunit.v3.assert": "4.0.2",
+          "xunit.v3.core.mtp-v2": "4.0.2"
+        }
+      },
+      "xunit.v3.runner.common/4.0.2": {
+        "dependencies": {
+          "xunit.v3.common": "4.0.2"
+        },
+        "runtime": {
+          "lib/netstandard2.0/xunit.v3.runner.common.dll": {
+            "assemblyVersion": "4.0.2.0",
+            "fileVersion": "4.0.2.0"
+          }
+        }
+      },
+      "xunit.v3.runner.inproc.console/4.0.2": {
+        "dependencies": {
+          "xunit.v3.extensibility.core": "4.0.2",
+          "xunit.v3.runner.common": "4.0.2"
+        },
+        "runtime": {
+          "lib/net8.0/xunit.v3.runner.inproc.console.dll": {
+            "assemblyVersion": "4.0.2.0",
+            "fileVersion": "4.0.2.0"
+          }
+        }
+      },
+      "Watchpoint.Integration.Abstractions/1.0.0": {
+        "dependencies": {
+          "Watchpoint.Kernel": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Integration.Abstractions.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Integration.Sdk/1.0.0": {
+        "dependencies": {
+          "Polly.Core": "8.9.1",
+          "Watchpoint.Integration.Abstractions": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Integration.Sdk.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Integration.Simulator/1.0.0": {
+        "dependencies": {
+          "Watchpoint.Integration.Abstractions": "1.0.0",
+          "Watchpoint.Integration.Sdk": "1.0.0",
+          "Watchpoint.Integration.Simulator.Engine": "1.0.0",
+          "Watchpoint.Kernel": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Integration.Simulator.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Integration.Simulator.Engine/1.0.0": {
+        "runtime": {
+          "Watchpoint.Integration.Simulator.Engine.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Integration.Testing/1.0.0": {
+        "dependencies": {
+          "Microsoft.Extensions.TimeProvider.Testing": "10.11.0",
+          "Shouldly": "4.3.0",
+          "Watchpoint.Integration.Abstractions": "1.0.0",
+          "Watchpoint.Integration.Sdk": "1.0.0",
+          "Watchpoint.Kernel.Testing": "1.0.0",
+          "xunit.v3.assert": "4.0.2",
+          "xunit.v3.extensibility.core": "4.0.2"
+        },
+        "runtime": {
+          "Watchpoint.Integration.Testing.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Kernel/1.0.0": {
+        "dependencies": {
+          "NodaTime": "3.3.7"
+        },
+        "runtime": {
+          "Watchpoint.Kernel.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Kernel.Testing/1.0.0": {
+        "dependencies": {
+          "Microsoft.Extensions.TimeProvider.Testing": "10.11.0",
+          "Watchpoint.Kernel": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Kernel.Testing.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Model.Documents/1.0.0": {
+        "dependencies": {
+          "JsonSchema.Net": "8.0.5",
+          "Watchpoint.Kernel": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Model.Documents.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "Watchpoint.Wpsim/1.0.0": {
+        "dependencies": {
+          "Watchpoint.Integration.Simulator.Engine": "1.0.0"
+        },
+        "runtime": {
+          "Watchpoint.Wpsim.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      },
+      "wptypes/1.0.0": {
+        "dependencies": {
+          "Watchpoint.Model.Documents": "1.0.0"
+        },
+        "runtime": {
+          "wptypes.dll": {
+            "fileVersion": "0.0.0.0"
+          }
+        }
+      },
+      "wptypes.Reference/1.0.0.0": {
+        "runtime": {
+          "wptypes.dll": {
+            "assemblyVersion": "1.0.0.0",
+            "fileVersion": "1.0.0.0"
+          }
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Watchpoint.Integration.Simulator.Tests/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "DiffEngine/11.3.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-k0ZgZqd09jLZQjR8FyQbSQE86Q7QZnjEzq1LPHtj1R2AoWO8sjV5x+jlSisL7NZAbUOI4y+7Bog8gkr9WIRBGw==",
+      "path": "diffengine/11.3.0",
+      "hashPath": "diffengine.11.3.0.nupkg.sha512"
+    },
+    "EmptyFiles/4.4.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-gwJEfIGS7FhykvtZoscwXj/XwW+mJY6UbAZk+qtLKFUGWC95kfKXnj8VkxsZQnWBxJemM/q664rGLN5nf+OHZw==",
+      "path": "emptyfiles/4.4.0",
+      "hashPath": "emptyfiles.4.4.0.nupkg.sha512"
+    },
+    "Humanizer.Core/3.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-scB3+KcxNmEjZK5V8rKCW2gIiL8m8KH91w14FuuExyhi9xTyAJ+jr+DDxGdy12mHmioe2uvjxTfMgM7WmSUFlw==",
+      "path": "humanizer.core/3.0.1",
+      "hashPath": "humanizer.core.3.0.1.nupkg.sha512"
+    },
+    "Json.More.Net/2.2.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-fiyEZJNgiCzDa7/N9bZ+CnM5qnawyJ54+CkHNZ2svwxWBWNNFzydJ7RlroqMdOjokGBiLcKIxdajNvOklzlYqQ==",
+      "path": "json.more.net/2.2.0",
+      "hashPath": "json.more.net.2.2.0.nupkg.sha512"
+    },
+    "JsonPointer.Net/6.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-EbSJkd/1y9r0WBIptjUctA6BzjgKh1aNU/g6QGgdMZVZ8wc0S/ysQhfiQerP9/VFTeENFHFdCQaoOk9fZqwnFQ==",
+      "path": "jsonpointer.net/6.0.1",
+      "hashPath": "jsonpointer.net.6.0.1.nupkg.sha512"
+    },
+    "JsonSchema.Net/8.0.5": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-QoEqdoAUgAkbzuFAiHySjGuh8lJs8L8DxkEDGJLEebtlZ6+EbEr0wmYlidErSS2ASNFOModueb83DLNIRLqshg==",
+      "path": "jsonschema.net/8.0.5",
+      "hashPath": "jsonschema.net.8.0.5.nupkg.sha512"
+    },
+    "Microsoft.ApplicationInsights/2.23.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-nWArUZTdU7iqZLycLKWe0TDms48KKGE6pONH2terYNa8REXiqixrMOkf1sk5DHGMaUTqONU2YkS4SAXBhLStgw==",
+      "path": "microsoft.applicationinsights/2.23.0",
+      "hashPath": "microsoft.applicationinsights.2.23.0.nupkg.sha512"
+    },
+    "Microsoft.Bcl.AsyncInterfaces/6.0.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-UcSjPsst+DfAdJGVDsu346FX0ci0ah+lw3WRtn18NUwEqRt70HaOQ7lI72vy3+1LxtqI3T5GWwV39rQSrCzAeg==",
+      "path": "microsoft.bcl.asyncinterfaces/6.0.0",
+      "hashPath": "microsoft.bcl.asyncinterfaces.6.0.0.nupkg.sha512"
+    },
+    "Microsoft.Extensions.TimeProvider.Testing/10.11.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-DTivKZ2Du0dJideTTa6vPj/eXKNRu+RxtjBX7NOOUXHBtHx1ehbE+lM+j3/5M3wU6BqzcZqEEyR4+FnPKs2rTA==",
+      "path": "microsoft.extensions.timeprovider.testing/10.11.0",
+      "hashPath": "microsoft.extensions.timeprovider.testing.10.11.0.nupkg.sha512"
+    },
+    "Microsoft.Testing.Extensions.Telemetry/2.5.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-mu2iyoHovwl0q1mGeeRU0h8+LALXC7HqbxniLa1shTKYdJGl+KPoCEgjWIQ8MLzk1tlTGPOfg1JsxdH3RxhMCA==",
+      "path": "microsoft.testing.extensions.telemetry/2.5.1",
+      "hashPath": "microsoft.testing.extensions.telemetry.2.5.1.nupkg.sha512"
+    },
+    "Microsoft.Testing.Extensions.TrxReport.Abstractions/2.5.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-DYTZAguaHz0wNJdHDTTGYOXtnlDoLoIbTMDKSApNNcytm55DJcnwpwELfQGLk5DB5QlgaEjNhnGo1Pu5QvL5VA==",
+      "path": "microsoft.testing.extensions.trxreport.abstractions/2.5.1",
+      "hashPath": "microsoft.testing.extensions.trxreport.abstractions.2.5.1.nupkg.sha512"
+    },
+    "Microsoft.Testing.Platform/2.5.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-FAMaFFWnULW+hDHMb40Qzhcgz9cAU2/EtgRCBNX/DdQoKo0sPG2EiY+w7bQdl/BgHnf/DbpXLbf5Xy0o15M8NA==",
+      "path": "microsoft.testing.platform/2.5.1",
+      "hashPath": "microsoft.testing.platform.2.5.1.nupkg.sha512"
+    },
+    "Microsoft.Testing.Platform.MSBuild/2.5.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-lYawcAwY+h76rQmpma2n0HaL8zkOFbbKapso0Eb+uOAUQn7333pIByLftEuiO67csAoZufHNMwi6PqhNemWQXA==",
+      "path": "microsoft.testing.platform.msbuild/2.5.1",
+      "hashPath": "microsoft.testing.platform.msbuild.2.5.1.nupkg.sha512"
+    },
+    "NodaTime/3.3.7": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-4Rc3zup1sZqtlcgkWZOsjoVbhm+RkDvxrFDJfIxi7nr32ZgzVW+zCTBr827+KG/4r5owpchUjqx8tO4K2ZtpOw==",
+      "path": "nodatime/3.3.7",
+      "hashPath": "nodatime.3.3.7.nupkg.sha512"
+    },
+    "Polly.Core/8.9.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-L0vfggkkI2nDAW9lCFYSqX9g/+3TkVXhAq+sh6owBq656X9XW0kE2NG+dPYGNQGeK66HS1rKHRPWMm1bMv91kw==",
+      "path": "polly.core/8.9.1",
+      "hashPath": "polly.core.8.9.1.nupkg.sha512"
+    },
+    "Shouldly/4.3.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-sDetrWXrl6YXZ4HeLsdBoNk3uIa7K+V4uvIJ+cqdRa5DrFxeTED7VkjoxCuU1kJWpUuBDZz2QXFzSxBtVXLwRQ==",
+      "path": "shouldly/4.3.0",
+      "hashPath": "shouldly.4.3.0.nupkg.sha512"
+    },
+    "System.CodeDom/6.0.0": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-CPc6tWO1LAer3IzfZufDBRL+UZQcj5uS207NHALQzP84Vp/z6wF0Aa0YZImOQY8iStY0A2zI/e3ihKNPfUm8XA==",
+      "path": "system.codedom/6.0.0",
+      "hashPath": "system.codedom.6.0.0.nupkg.sha512"
+    },
+    "System.Management/6.0.1": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-10J1D0h/lioojphfJ4Fuh5ZUThT/xOVHdV9roGBittKKNP2PMjrvibEdbVTGZcPra1399Ja3tqIJLyQrc5Wmhg==",
+      "path": "system.management/6.0.1",
+      "hashPath": "system.management.6.0.1.nupkg.sha512"
+    },
+    "xunit.v3/4.0.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-TdjM2OAx7w/0E88E6PgaigLoTbQaxbSR3HF/8p92plchTjf29jPHW27ylvEOz+Nx8CvPwWKGQlOR1fDv6/Qh5A==",
+      "path": "xunit.v3/4.0.2",
+      "hashPath": "xunit.v3.4.0.2.nupkg.sha512"
+    },
+    "xunit.v3.assert/4.0.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-5PKRexYlvufWFdXenRcRGKqvaJBBZFJZpqUGlUs9p13eKEgVdOrLpkPknjzUvLY5kEUicK9871DIUDcCPA6AXA==",
+      "path": "xunit.v3.assert/4.0.2",
+      "hashPath": "xunit.v3.assert.4.0.2.nupkg.sha512"
+    },
+    "xunit.v3.common/4.0.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-++CtT8daIf6qfieQev/8V88U3zViIDWou5cj+oWps1/Hf73UoaY/L0hKyi3v7Zlt3BmbU0pUc73zCB1GiB4nYA==",
+      "path": "xunit.v3.common/4.0.2",
+      "hashPath": "xunit.v3.common.4.0.2.nupkg.sha512"
+    },
+    "xunit.v3.core.mtp-v2/4.0.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-XyPMcQRsnUQLhmBBRRgYWsuPc8TyiANzcXtqfzyWfDpPuyh3Q0K4oWozZYQKZRNGnqJ97ifD6qUDWhsEEe32uw==",
+      "path": "xunit.v3.core.mtp-v2/4.0.2",
+      "hashPath": "xunit.v3.core.mtp-v2.4.0.2.nupkg.sha512"
+    },
+    "xunit.v3.extensibility.core/4.0.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-ARTt+pGyd86mdtiFBkKpyBQvRC3u0rr8oidBlII2GsAg7D6TfOsDFCsoQtFij83V5pE57m3whUIqT4xjiARXbQ==",
+      "path": "xunit.v3.extensibility.core/4.0.2",
+      "hashPath": "xunit.v3.extensibility.core.4.0.2.nupkg.sha512"
+    },
+    "xunit.v3.mtp-v2/4.0.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-XLV32FhkuvheBStvX0DvjfPEtI+4SOVcIhnlTS+549r8VfVwsjpWdkJtQmQ7D23PA+Zoaqo+sTjBkRSkidC6Tw==",
+      "path": "xunit.v3.mtp-v2/4.0.2",
+      "hashPath": "xunit.v3.mtp-v2.4.0.2.nupkg.sha512"
+    },
+    "xunit.v3.runner.common/4.0.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-YlYKVhTJVcwEgJ6rm59Pjf71lQqKwKxEHqVRxWUuwrwm/nxB/mNFP/lP4vlntDO3GclNnLT9BjYOpJH9gViGQg==",
+      "path": "xunit.v3.runner.common/4.0.2",
+      "hashPath": "xunit.v3.runner.common.4.0.2.nupkg.sha512"
+    },
+    "xunit.v3.runner.inproc.console/4.0.2": {
+      "type": "package",
+      "serviceable": true,
+      "sha512": "sha512-cg4XNpCN4Ry9nswutknpreN3ckSUBwtjMRmEQSNK/sIKPo6KN5tDGGGCaHDm5HGA4yFVVtTJX65tLCsZArUNfQ==",
+      "path": "xunit.v3.runner.inproc.console/4.0.2",
+      "hashPath": "xunit.v3.runner.inproc.console.4.0.2.nupkg.sha512"
+    },
+    "Watchpoint.Integration.Abstractions/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Integration.Sdk/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Integration.Simulator/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Integration.Simulator.Engine/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Integration.Testing/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Kernel/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Kernel.Testing/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Model.Documents/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "Watchpoint.Wpsim/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "wptypes/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    },
+    "wptypes.Reference/1.0.0.0": {
+      "type": "reference",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

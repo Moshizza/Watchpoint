@@ -1,0 +1,835 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Audit</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Audit.AuditModule">
+            <summary>Service registration of the audit module (spec AUD §3).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.AuditModule.AddWatchpointAudit(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfiguration,System.String,System.String)">
+            <summary>
+            Adds the audit trail: the writer (which replaces the log-only <see cref="T:Watchpoint.Audit.Contracts.IAuditSink"/>, <see cref="T:Watchpoint.Identity.Contracts.IIdentityAuditSink"/> and
+            <see cref="T:Watchpoint.Secrets.Contracts.ISecretsAuditSink"/> without any caller change), checkpoints, continuous verification, retention, query, export and
+            the health check. Settings come from the <c>Audit</c> section.
+            </summary>
+            <param name="services">The service collection.</param>
+            <param name="configuration">The configuration root.</param>
+            <param name="chainId">The chain of this node (its node id).</param>
+            <param name="dataDirectory">The node data directory; the fallback files go to its <c>audit</c> folder.</param>
+            <returns><paramref name="services"/>.</returns>
+            <exception cref="T:System.InvalidOperationException">A setting is out of range.</exception>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.AuditEndpoints">
+            <summary>The audit endpoints (spec AUD §9) on the API framework; all need <see cref="F:Watchpoint.Audit.Contracts.AuditEndpoints.ViewPermission"/>.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.AuditEndpoints.ViewPermission">
+            <summary>The permission of every audit endpoint.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.AuditEndpoints.MapAuditEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)">
+            <summary>Maps the audit endpoints.</summary>
+            <param name="endpoints">The route builder.</param>
+            <returns><paramref name="endpoints"/>.</returns>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.AuditEntry">
+            <summary>One stored audit record as returned by a query.</summary>
+            <param name="Id">Store id.</param>
+            <param name="ChainId">The chain.</param>
+            <param name="Sequence">Position in the chain.</param>
+            <param name="OccurredAt">When the action happened.</param>
+            <param name="RecordedAt">When it was stored.</param>
+            <param name="Action">The action.</param>
+            <param name="ActionLabel">The localised action label.</param>
+            <param name="Outcome">The outcome.</param>
+            <param name="Severity">The severity.</param>
+            <param name="Actor">The actor.</param>
+            <param name="Objects">The affected objects, with labels resolved at query time.</param>
+            <param name="Reason">The reason.</param>
+            <param name="Details">The details.</param>
+            <param name="CorrelationId">The correlation id.</param>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.AuditEntry.#ctor(System.Int64,System.String,System.Int64,System.DateTimeOffset,System.DateTimeOffset,Watchpoint.Audit.Contracts.AuditAction,System.String,Watchpoint.Audit.Contracts.AuditOutcome,Watchpoint.Audit.Contracts.AuditSeverity,Watchpoint.Audit.Contracts.AuditActor,System.Collections.Generic.IReadOnlyList{Watchpoint.Audit.Contracts.AuditObjectRef},System.String,System.Nullable{System.Text.Json.JsonElement},System.Nullable{System.Guid})">
+            <summary>One stored audit record as returned by a query.</summary>
+            <param name="Id">Store id.</param>
+            <param name="ChainId">The chain.</param>
+            <param name="Sequence">Position in the chain.</param>
+            <param name="OccurredAt">When the action happened.</param>
+            <param name="RecordedAt">When it was stored.</param>
+            <param name="Action">The action.</param>
+            <param name="ActionLabel">The localised action label.</param>
+            <param name="Outcome">The outcome.</param>
+            <param name="Severity">The severity.</param>
+            <param name="Actor">The actor.</param>
+            <param name="Objects">The affected objects, with labels resolved at query time.</param>
+            <param name="Reason">The reason.</param>
+            <param name="Details">The details.</param>
+            <param name="CorrelationId">The correlation id.</param>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.Id">
+            <summary>Store id.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.ChainId">
+            <summary>The chain.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.Sequence">
+            <summary>Position in the chain.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.OccurredAt">
+            <summary>When the action happened.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.RecordedAt">
+            <summary>When it was stored.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.Action">
+            <summary>The action.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.ActionLabel">
+            <summary>The localised action label.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.Outcome">
+            <summary>The outcome.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.Severity">
+            <summary>The severity.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.Actor">
+            <summary>The actor.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.Objects">
+            <summary>The affected objects, with labels resolved at query time.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.Reason">
+            <summary>The reason.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.Details">
+            <summary>The details.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditEntry.CorrelationId">
+            <summary>The correlation id.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.AuditErrors">
+            <summary>Error codes and factories of the audit module (spec AUD §11).</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.AuditErrors.RangeTooLargeCode">
+            <summary><c>audit.query.range_too_large</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.AuditErrors.EntryNotFoundCode">
+            <summary><c>audit.entry.not_found</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.AuditErrors.ChainNotFoundCode">
+            <summary><c>audit.verification.chain_not_found</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.AuditErrors.RangeTooLarge(System.Int32)">
+            <summary>The query range is longer than 366 days (or empty or inverted).</summary>
+            <param name="maxDays">The most days.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.AuditErrors.EntryNotFound(System.Int64)">
+            <summary>The entry does not exist.</summary>
+            <param name="id">The id.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.AuditErrors.ChainNotFound(System.String)">
+            <summary>The chain does not exist.</summary>
+            <param name="chainId">The chain.</param>
+            <returns>The error.</returns>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.AuditQuery">
+            <summary>Filter of an audit query (spec AUD §7).</summary>
+            <param name="From">Inclusive start of the time range.</param>
+            <param name="To">Exclusive end of the time range; at most 366 days after <paramref name="From"/>.</param>
+            <param name="Actors">Actor ids.</param>
+            <param name="ActionPrefixes">Action prefixes, e.g. <c>rights.</c> or <c>identity.signedIn</c>.</param>
+            <param name="ObjectType">Type of an affected object.</param>
+            <param name="ObjectId">Id of an affected object.</param>
+            <param name="Outcome">Outcome.</param>
+            <param name="MinSeverity">Minimum severity.</param>
+            <param name="CorrelationId">Correlation id.</param>
+            <param name="Text">Text in the reason.</param>
+            <param name="Sort">Sort order by time.</param>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.AuditQuery.#ctor(System.DateTimeOffset,System.DateTimeOffset,System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Nullable{System.Guid},System.Nullable{Watchpoint.Audit.Contracts.AuditOutcome},System.Nullable{Watchpoint.Audit.Contracts.AuditSeverity},System.Nullable{System.Guid},System.String,Watchpoint.Audit.Contracts.SortDirection)">
+            <summary>Filter of an audit query (spec AUD §7).</summary>
+            <param name="From">Inclusive start of the time range.</param>
+            <param name="To">Exclusive end of the time range; at most 366 days after <paramref name="From"/>.</param>
+            <param name="Actors">Actor ids.</param>
+            <param name="ActionPrefixes">Action prefixes, e.g. <c>rights.</c> or <c>identity.signedIn</c>.</param>
+            <param name="ObjectType">Type of an affected object.</param>
+            <param name="ObjectId">Id of an affected object.</param>
+            <param name="Outcome">Outcome.</param>
+            <param name="MinSeverity">Minimum severity.</param>
+            <param name="CorrelationId">Correlation id.</param>
+            <param name="Text">Text in the reason.</param>
+            <param name="Sort">Sort order by time.</param>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.From">
+            <summary>Inclusive start of the time range.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.To">
+            <summary>Exclusive end of the time range; at most 366 days after <paramref name="From"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.Actors">
+            <summary>Actor ids.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.ActionPrefixes">
+            <summary>Action prefixes, e.g. <c>rights.</c> or <c>identity.signedIn</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.ObjectType">
+            <summary>Type of an affected object.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.ObjectId">
+            <summary>Id of an affected object.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.Outcome">
+            <summary>Outcome.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.MinSeverity">
+            <summary>Minimum severity.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.CorrelationId">
+            <summary>Correlation id.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.Text">
+            <summary>Text in the reason.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditQuery.Sort">
+            <summary>Sort order by time.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.AuditSettings">
+            <summary>Settings of the audit module (<c>Audit</c> section, spec AUD §10).</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.AuditSettings.SectionName">
+            <summary>Name of the configuration section.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.RetentionDays">
+            <summary>Days after which whole segments up to a checkpoint are purged (at least 365).</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.ChannelCapacity">
+            <summary>Capacity of the writer channel.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.BatchSize">
+            <summary>Most records per batch.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.BatchDelay">
+            <summary>Longest wait for more records before a batch is written.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.ChannelFullWait">
+            <summary>How long a caller waits on a full channel before its record goes to the fallback file.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.CheckpointInterval">
+            <summary>Time between checkpoints.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.VerifyInterval">
+            <summary>Time between verifications of new segments.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.FullVerifyInterval">
+            <summary>Time between verifications of the whole chain.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.ShutdownTimeout">
+            <summary>Time allowed to drain the channel on shutdown.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.VerifyBatchSize">
+            <summary>Records per batch of the verifier.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.MaxDetailsBytes">
+            <summary>Largest details payload in bytes; larger payloads are replaced by their hash.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.ChainId">
+            <summary>The chain this node writes (its node id).</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.AuditSettings.FallbackDirectory">
+            <summary>Directory of the fallback files (<c>&lt;data&gt;/audit</c>).</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.IAuditExporter">
+            <summary>Exports audit entries (spec AUD §9); the export is itself audited as <c>audit.exported</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.IAuditExporter.ExportCsvAsync(Watchpoint.Audit.Contracts.AuditQuery,System.IO.Stream,System.String,Watchpoint.Audit.Contracts.AuditActor,System.Threading.CancellationToken)">
+            <summary>Streams the entries of a query as CSV with localised action labels.</summary>
+            <param name="query">The filter.</param>
+            <param name="output">The stream to write to.</param>
+            <param name="language">The language of labels.</param>
+            <param name="actor">Who exports.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The number of rows written, or <c>audit.query.range_too_large</c>.</returns>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.IAuditIntegrityPublisher">
+            <summary>Publishes the integrity state: the <c>audit.integrityFailed</c> system event and the <c>auditIntegrity</c> live message (spec AUD §6.1, §9).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.IAuditIntegrityPublisher.PublishAsync(System.Boolean,System.DateTimeOffset,System.Nullable{System.ValueTuple{System.String,System.Int64,Watchpoint.Audit.Contracts.VerificationIssueKind}},System.Threading.CancellationToken)">
+            <summary>Publishes the result of a verification.</summary>
+            <param name="ok"><see langword="true"/> when the chain is intact.</param>
+            <param name="lastCheckedAt">When the check ran.</param>
+            <param name="issue">The first issue when not intact: chain, sequence and kind.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>A task.</returns>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.IAuditLabelResolver">
+            <summary>Resolves labels when audit entries are read: audit rows keep ids only, so a privacy erase never touches them (spec AUD §13).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.IAuditLabelResolver.ResolveAsync(System.Collections.Generic.IReadOnlyCollection{System.ValueTuple{System.String,System.Guid}},System.Threading.CancellationToken)">
+            <summary>Resolves the labels of objects.</summary>
+            <param name="objects">Objects with an id.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>Labels by <c>(type, id)</c>; unknown objects are absent.</returns>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.IAuditLabelResolver.ActionLabel(Watchpoint.Audit.Contracts.AuditAction,System.String)">
+            <summary>The localised label of an action (translation key <c>audit.action.&lt;module&gt;.&lt;verb&gt;</c>).</summary>
+            <param name="action">The action.</param>
+            <param name="language">The language tag, e.g. <c>fr</c>.</param>
+            <returns>The label.</returns>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.IAuditQuery">
+            <summary>Reads the audit trail (spec AUD §7). Query results are not filtered by device scope: access is <c>admin.audit.view</c> only.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.IAuditQuery.QueryAsync(Watchpoint.Audit.Contracts.AuditQuery,Watchpoint.Kernel.Paging.PageRequest,System.Threading.CancellationToken)">
+            <summary>Queries entries with keyset paging on <c>(occurred_at, id)</c>.</summary>
+            <param name="query">The filter.</param>
+            <param name="page">The page request.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The page, or <c>audit.query.range_too_large</c> / <c>common.value.invalid_format</c> for a bad cursor.</returns>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.IAuditQuery.GetAsync(System.Int64,System.Threading.CancellationToken)">
+            <summary>Gets one entry.</summary>
+            <param name="id">The store id.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The entry, or <see langword="null"/>.</returns>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.IAuditVerifier">
+            <summary>Verifies the hash chain and its checkpoints (spec AUD §6.1).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.IAuditVerifier.VerifyAsync(System.String,System.Int64,System.Nullable{System.Int64},System.Threading.CancellationToken)">
+            <summary>Verifies a segment of a chain.</summary>
+            <param name="chainId">The chain.</param>
+            <param name="fromSequence">First sequence to verify.</param>
+            <param name="toSequence">Last sequence, or <see langword="null"/> for the end of the chain.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The report.</returns>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.IAuditVerifier.ListChainsAsync(System.Threading.CancellationToken)">
+            <summary>Gets the chains that exist.</summary>
+            <param name="ct">Cancellation.</param>
+            <returns>The chain ids.</returns>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.IAuditVerifier.LatestReportsAsync(System.Threading.CancellationToken)">
+            <summary>Gets the latest stored reports, one per chain.</summary>
+            <param name="ct">Cancellation.</param>
+            <returns>The reports.</returns>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.SortDirection">
+            <summary>Sort order of an audit query.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.SortDirection.Ascending">
+            <summary>Oldest first.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.SortDirection.Descending">
+            <summary>Newest first.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.VerificationReport">
+            <summary>Result of verifying a segment of a chain.</summary>
+            <param name="ChainId">The chain.</param>
+            <param name="From">First sequence verified.</param>
+            <param name="To">Last sequence verified.</param>
+            <param name="RecordsChecked">Number of records checked.</param>
+            <param name="Valid"><see langword="true"/> when there is no issue.</param>
+            <param name="Issues">The issues found.</param>
+            <param name="At">When the verification ran.</param>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.VerificationReport.#ctor(System.String,System.Int64,System.Int64,System.Int64,System.Boolean,System.Collections.Generic.IReadOnlyList{Watchpoint.Audit.Contracts.VerificationIssue},System.DateTimeOffset)">
+            <summary>Result of verifying a segment of a chain.</summary>
+            <param name="ChainId">The chain.</param>
+            <param name="From">First sequence verified.</param>
+            <param name="To">Last sequence verified.</param>
+            <param name="RecordsChecked">Number of records checked.</param>
+            <param name="Valid"><see langword="true"/> when there is no issue.</param>
+            <param name="Issues">The issues found.</param>
+            <param name="At">When the verification ran.</param>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationReport.ChainId">
+            <summary>The chain.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationReport.From">
+            <summary>First sequence verified.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationReport.To">
+            <summary>Last sequence verified.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationReport.RecordsChecked">
+            <summary>Number of records checked.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationReport.Valid">
+            <summary><see langword="true"/> when there is no issue.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationReport.Issues">
+            <summary>The issues found.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationReport.At">
+            <summary>When the verification ran.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.VerificationIssue">
+            <summary>One integrity problem.</summary>
+            <param name="Kind">The kind of problem.</param>
+            <param name="Sequence">The sequence it was found at.</param>
+            <param name="Message">A developer-readable description.</param>
+        </member>
+        <member name="M:Watchpoint.Audit.Contracts.VerificationIssue.#ctor(Watchpoint.Audit.Contracts.VerificationIssueKind,System.Int64,System.String)">
+            <summary>One integrity problem.</summary>
+            <param name="Kind">The kind of problem.</param>
+            <param name="Sequence">The sequence it was found at.</param>
+            <param name="Message">A developer-readable description.</param>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationIssue.Kind">
+            <summary>The kind of problem.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationIssue.Sequence">
+            <summary>The sequence it was found at.</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Contracts.VerificationIssue.Message">
+            <summary>A developer-readable description.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Contracts.VerificationIssueKind">
+            <summary>Kinds of integrity problems.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.VerificationIssueKind.HashMismatch">
+            <summary>A stored hash or previous hash does not match the record.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.VerificationIssueKind.SequenceGap">
+            <summary>A sequence number is missing.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.VerificationIssueKind.CheckpointMismatch">
+            <summary>A checkpoint does not match the record it covers, or nothing anchors the start of the chain.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.VerificationIssueKind.CheckpointSignatureInvalid">
+            <summary>A checkpoint signature is not valid.</summary>
+        </member>
+        <member name="F:Watchpoint.Audit.Contracts.VerificationIssueKind.MissingAfterCheckpoint">
+            <summary>Records covered by a checkpoint are missing at the end of the chain (truncation).</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.IdentityAuditAdapter">
+            <summary>Replaces the identity module's log-only sink: its records go to the audit trail (callers do not change).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.IdentityAuditAdapter.#ctor(Watchpoint.Audit.Contracts.IAuditSink)">
+            <summary>Replaces the identity module's log-only sink: its records go to the audit trail (callers do not change).</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.SecretsAuditAdapter">
+            <summary>Replaces the secrets module's log-only sink.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.SecretsAuditAdapter.#ctor(Watchpoint.Audit.Contracts.IAuditSink)">
+            <summary>Replaces the secrets module's log-only sink.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditExporter">
+            <summary>Streams audit entries as CSV with localised action labels; the export is itself audited as <c>audit.exported</c> (spec AUD §9).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditExporter.#ctor(Watchpoint.Audit.Internal.AuditQueryService,Watchpoint.Audit.Contracts.IAuditSink)">
+            <summary>Streams audit entries as CSV with localised action labels; the export is itself audited as <c>audit.exported</c> (spec AUD §9).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditExporter.Field(System.String)">
+            <summary>Quotes a field; text that a spreadsheet would read as a formula is prefixed with an apostrophe.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditIntegrityState">
+            <summary>The integrity state shown by the AUD health check and the <c>auditIntegrity</c> live message.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditHealthCheck">
+            <summary>Health check AUD: degraded while a verification has found an integrity issue.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditHealthCheck.#ctor(Watchpoint.Audit.Internal.AuditIntegrityState)">
+            <summary>Health check AUD: degraded while a verification has found an integrity issue.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.NullAuditIntegrityPublisher">
+            <summary>Default integrity publisher: nothing beyond the log and the health state (the live and system-event bridges come with the API live channel).</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.DefaultAuditLabelResolver">
+            <summary>Default label resolver: no object labels, the action value as label.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditLog">
+            <summary>Log events of the audit module (spec AUD §12, event ids 2850–2899).</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditMetrics">
+            <summary>Metrics of the audit module (spec AUD §12): meter <c>Watchpoint.Audit</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditQueryService">
+            <summary>Audit queries (spec AUD §7): range limit 366 days, keyset paging on <c>(occurred_at, id)</c>, labels resolved at query time.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditQueryService.#ctor(Watchpoint.Storage.Contracts.IAuditStore,Watchpoint.Audit.Contracts.IAuditLabelResolver)">
+            <summary>Audit queries (spec AUD §7): range limit 366 days, keyset paging on <c>(occurred_at, id)</c>, labels resolved at query time.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditRecordPreparer">
+            <summary>Validates, redacts and canonicalises a record before it is queued (spec AUD §5, §13).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditRecordPreparer.SensitiveName">
+            <remarks>
+            Pattern:<br/>
+            <code>^(.*(password|secret|token|apikey|authorization|cookie).*|pin)$</code><br/>
+            Options:<br/>
+            <code>RegexOptions.IgnoreCase | RegexOptions.CultureInvariant</code><br/>
+            Explanation:<br/>
+            <code>
+            ○ Match if at the beginning of the string.<br/>
+            ○ 1st capture group.<br/>
+                ○ Match with 2 alternative expressions.<br/>
+                    ○ Match a sequence of expressions.<br/>
+                        ○ Match a character other than '\n' greedily any number of times.<br/>
+                        ○ 2nd capture group.<br/>
+                            ○ Match with 5 alternative expressions.<br/>
+                                ○ Match a sequence of expressions.<br/>
+                                    ○ Match a character in the set [Pp].<br/>
+                                    ○ Match a character in the set [Aa].<br/>
+                                    ○ Match a character in the set [Ss] exactly 2 times.<br/>
+                                    ○ Match a character in the set [Ww].<br/>
+                                    ○ Match a character in the set [Oo].<br/>
+                                    ○ Match a character in the set [Rr].<br/>
+                                    ○ Match a character in the set [Dd].<br/>
+                                ○ Match a sequence of expressions.<br/>
+                                    ○ Match a character in the set [Ss].<br/>
+                                    ○ Match a character in the set [Ee].<br/>
+                                    ○ Match a character in the set [Cc].<br/>
+                                    ○ Match a character in the set [Rr].<br/>
+                                    ○ Match a character in the set [Ee].<br/>
+                                    ○ Match a character in the set [Tt].<br/>
+                                ○ Match a sequence of expressions.<br/>
+                                    ○ Match a character in the set [Tt].<br/>
+                                    ○ Match a character in the set [Oo].<br/>
+                                    ○ Match a character in the set [Kk\u212A].<br/>
+                                    ○ Match a character in the set [Ee].<br/>
+                                    ○ Match a character in the set [Nn].<br/>
+                                ○ Match a sequence of expressions.<br/>
+                                    ○ Match a character in the set [Aa].<br/>
+                                    ○ Match with 2 alternative expressions.<br/>
+                                        ○ Match a sequence of expressions.<br/>
+                                            ○ Match a character in the set [Pp].<br/>
+                                            ○ Match a character in the set [Ii].<br/>
+                                            ○ Match a character in the set [Kk\u212A].<br/>
+                                            ○ Match a character in the set [Ee].<br/>
+                                            ○ Match a character in the set [Yy].<br/>
+                                        ○ Match a sequence of expressions.<br/>
+                                            ○ Match a character in the set [Uu].<br/>
+                                            ○ Match a character in the set [Tt].<br/>
+                                            ○ Match a character in the set [Hh].<br/>
+                                            ○ Match a character in the set [Oo].<br/>
+                                            ○ Match a character in the set [Rr].<br/>
+                                            ○ Match a character in the set [Ii].<br/>
+                                            ○ Match a character in the set [Zz].<br/>
+                                            ○ Match a character in the set [Aa].<br/>
+                                            ○ Match a character in the set [Tt].<br/>
+                                            ○ Match a character in the set [Ii].<br/>
+                                            ○ Match a character in the set [Oo].<br/>
+                                            ○ Match a character in the set [Nn].<br/>
+                                ○ Match a sequence of expressions.<br/>
+                                    ○ Match a character in the set [Cc].<br/>
+                                    ○ Match a character in the set [Oo] exactly 2 times.<br/>
+                                    ○ Match a character in the set [Kk\u212A].<br/>
+                                    ○ Match a character in the set [Ii].<br/>
+                                    ○ Match a character in the set [Ee].<br/>
+                        ○ Match a character other than '\n' greedily any number of times.<br/>
+                    ○ Match a sequence of expressions.<br/>
+                        ○ Match a character in the set [Pp].<br/>
+                        ○ Match a character in the set [Ii].<br/>
+                        ○ Match a character in the set [Nn].<br/>
+            ○ Match if at the end of the string or if before an ending newline.<br/>
+            </code>
+            </remarks>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditRetention">
+            <summary>
+            Purges whole segments up to a checkpoint (spec AUD §6.1, §8): the checkpoint becomes the new genesis, the purge is audited
+            as <c>audit.retentionPurged</c>, and verification continues from the purge checkpoint.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditRetention.#ctor(Watchpoint.Storage.Contracts.IAuditStore,Watchpoint.Audit.Contracts.IAuditSink,Watchpoint.Audit.Contracts.AuditSettings,System.TimeProvider,Microsoft.Extensions.Logging.ILogger{Watchpoint.Audit.Internal.AuditRetention})">
+            <summary>
+            Purges whole segments up to a checkpoint (spec AUD §6.1, §8): the checkpoint becomes the new genesis, the purge is audited
+            as <c>audit.retentionPurged</c>, and verification continues from the purge checkpoint.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditRetention.PurgeAsync(System.Threading.CancellationToken)">
+            <summary>Purges every chain up to its newest checkpoint older than the retention period.</summary>
+            <param name="ct">Cancellation.</param>
+            <returns>The number of records purged.</returns>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditVerifier">
+            <summary>Verifies hash chains and checkpoints (spec AUD §6.1) and keeps the verification state.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditVerifier.#ctor(Watchpoint.Storage.Contracts.IAuditStore,Watchpoint.Audit.Internal.IAuditSigner,Watchpoint.Audit.Contracts.AuditSettings,System.TimeProvider,Watchpoint.Audit.Internal.AuditMetrics)">
+            <summary>Verifies hash chains and checkpoints (spec AUD §6.1) and keeps the verification state.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.AuditWriter">
+            <summary>
+            The audit writer (spec AUD §5): a bounded channel drained by one task that assigns sequences, chains hashes and stores
+            batches in one transaction. A record is never dropped: when the channel stays full, or on shutdown, it goes to the fallback file.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditWriter.Started">
+            <summary>Completes when the schema exists, the head is loaded and the fallback files are ingested.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditWriter.CommittedAsync(System.Collections.Generic.List{Watchpoint.Storage.Contracts.AuditRow},System.Threading.CancellationToken)">
+            <summary>
+            After a failed append, reloads the head: whether the attempt had committed after all. A store that still fails
+            here leaves the head as it was and the batch is tried again; it must not end the writer loop.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.CanonicalJson">
+            <summary>JSON canonicalisation after RFC 8785 (JCS): sorted member names (UTF-16 order), no whitespace, minimal string escapes, ECMAScript numbers.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.CanonicalJson.FormatNumber(System.Double)">
+            <summary>Formats a number like ECMAScript <c>Number.prototype.toString</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.CheckpointService">
+            <summary>Writes signed checkpoints <c>(chainId, sequence, hash, at, signature)</c> every hour and at shutdown (spec AUD §6).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.CheckpointService.#ctor(Watchpoint.Storage.Contracts.IAuditStore,Watchpoint.Audit.Internal.IAuditSigner,Watchpoint.Audit.Contracts.IAuditSink,Watchpoint.Audit.Contracts.AuditSettings,System.TimeProvider,Microsoft.Extensions.Logging.ILogger{Watchpoint.Audit.Internal.CheckpointService})">
+            <summary>Writes signed checkpoints <c>(chainId, sequence, hash, at, signature)</c> every hour and at shutdown (spec AUD §6).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.CheckpointService.CreateAsync(System.Threading.CancellationToken)">
+            <summary>Creates a checkpoint at the head of the chain, unless the head is already checkpointed.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.ContinuousVerifier">
+            <summary>Verifies new segments every 5 minutes and the whole chain weekly (spec AUD §6.1); any issue raises a Critical audit record, a system event and a degraded health check.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.ContinuousVerifier.#ctor(Watchpoint.Storage.Contracts.IAuditStore,Watchpoint.Audit.Internal.AuditVerifier,Watchpoint.Audit.Contracts.IAuditSink,Watchpoint.Audit.Contracts.IAuditIntegrityPublisher,Watchpoint.Audit.Internal.AuditIntegrityState,Watchpoint.Audit.Contracts.AuditSettings,System.TimeProvider,Microsoft.Extensions.Logging.ILogger{Watchpoint.Audit.Internal.ContinuousVerifier})">
+            <summary>Verifies new segments every 5 minutes and the whole chain weekly (spec AUD §6.1); any issue raises a Critical audit record, a system event and a degraded health check.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.ContinuousVerifier.RunOnceAsync(System.Threading.CancellationToken)">
+            <summary>Verifies every chain once: the new segment, or the whole chain when the weekly verification is due.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.FallbackFile">
+            <summary>The fallback files <c>fallback-&lt;date&gt;.jsonl</c> that receive records that could not be queued or written (spec AUD §5): one line per record, flushed to disk each time.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.FallbackFile.#ctor(System.String,System.TimeProvider,Microsoft.Extensions.Logging.ILogger)">
+            <summary>The fallback files <c>fallback-&lt;date&gt;.jsonl</c> that receive records that could not be queued or written (spec AUD §5): one line per record, flushed to disk each time.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.FallbackFile.ReadAll">
+            <summary>Reads the fallback files in order.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.HashChain">
+            <summary>Canonical serialisation and SHA-256 chaining of audit rows (spec AUD §6).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.HashChain.Genesis(System.String)">
+            <summary><c>PrevHash</c> of the first record of a chain: SHA-256 of <c>"watchpoint-audit:" + chainId</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.HashChain.Truncate(System.DateTimeOffset)">
+            <summary>Timestamps are stored with microsecond precision, so they are truncated before they are hashed.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.HashChain.Canonical(Watchpoint.Storage.Contracts.AuditRow)">
+            <summary><c>C(r)</c>: UTF-8 JSON with fixed property order and canonical nested values.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.HashChain.ComputeHash(System.Byte[],Watchpoint.Storage.Contracts.AuditRow)">
+            <summary><c>SHA-256(prevHash || C(r))</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.HashChain.Seal(Watchpoint.Storage.Contracts.AuditRow,System.Byte[])">
+            <summary>Returns <paramref name="row"/> chained after <paramref name="prevHash"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.HashChain.CheckpointPayload(System.String,System.Int64,System.Byte[],System.DateTimeOffset)">
+            <summary>The bytes a checkpoint signature covers: <c>chainId|sequence|hash|at</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.IAuditSigner">
+            <summary>Signs and verifies checkpoints with the site audit signing key (SEC key purpose <c>audit</c>).</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.PreparedRecord">
+            <summary>An audit record after validation, redaction and canonicalisation: what the writer queues and the fallback file stores.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.PreparedRecord.#ctor(System.DateTimeOffset,System.String,System.Int16,System.Int16,System.String,System.Nullable{System.Guid},System.String,System.Guid[],System.String,System.String,System.Nullable{System.Guid})">
+            <summary>An audit record after validation, redaction and canonicalisation: what the writer queues and the fallback file stores.</summary>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.StoredObject">
+            <summary>An object as stored: ids only, never labels (spec AUD §13).</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.StoredObject.#ctor(System.String,System.Nullable{System.Guid})">
+            <summary>An object as stored: ids only, never labels (spec AUD §13).</summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.Boolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.IReadOnlyListVerificationIssue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.DateTimeOffset">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.Guid">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.NullableGuid">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.GuidArray">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.ActorKind">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.AuditActor">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.AuditClientKind">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.NullableAuditClientKind">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.VerificationIssue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.VerificationIssueKind">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.VerificationReport">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.PreparedRecord">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.StoredObject">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.StoredObjectArray">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.Int64">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.Int16">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Audit.Internal.AuditJsonContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditJsonContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditJsonContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.AuditJsonContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Watchpoint.Audit.Internal.VaultAuditSigner">
+            <summary>Ed25519 signer whose private key lives in the secret vault (owner module <c>audit</c>); the key is created on first use.</summary>
+        </member>
+        <member name="M:Watchpoint.Audit.Internal.VaultAuditSigner.#ctor(Watchpoint.Secrets.Contracts.ISecretVault)">
+            <summary>Ed25519 signer whose private key lives in the secret vault (owner module <c>audit</c>); the key is created on first use.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.SensitiveName_0">
+            <summary>Custom <see cref="T:System.Text.RegularExpressions.Regex"/>-derived type for the SensitiveName method.</summary>
+        </member>
+        <member name="F:System.Text.RegularExpressions.Generated.SensitiveName_0.Instance">
+            <summary>Cached, thread-safe singleton instance.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.SensitiveName_0.#ctor">
+            <summary>Initializes the instance.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.SensitiveName_0.RunnerFactory">
+            <summary>Provides a factory for creating <see cref="T:System.Text.RegularExpressions.RegexRunner"/> instances to be used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.SensitiveName_0.RunnerFactory.CreateInstance">
+            <summary>Creates an instance of a <see cref="T:System.Text.RegularExpressions.RegexRunner"/> used by methods on <see cref="T:System.Text.RegularExpressions.Regex"/>.</summary>
+        </member>
+        <member name="T:System.Text.RegularExpressions.Generated.SensitiveName_0.RunnerFactory.Runner">
+            <summary>Provides the runner that contains the custom logic implementing the specified regular expression.</summary>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.SensitiveName_0.RunnerFactory.Runner.Scan(System.ReadOnlySpan{System.Char})">
+            <summary>Scan the <paramref name="inputSpan"/> starting from base.runtextstart for the next match.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.SensitiveName_0.RunnerFactory.Runner.TryFindNextPossibleStartingPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Search <paramref name="inputSpan"/> starting from base.runtextpos for the next location a match could possibly start.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if a possible match was found; false if no more matches are possible.</returns>
+        </member>
+        <member name="M:System.Text.RegularExpressions.Generated.SensitiveName_0.RunnerFactory.Runner.TryMatchAtCurrentPosition(System.ReadOnlySpan{System.Char})">
+            <summary>Determine whether <paramref name="inputSpan"/> at base.runtextpos is a match for the regular expression.</summary>
+            <param name="inputSpan">The text being scanned by the regular expression.</param>
+            <returns>true if the regular expression matches at the current position; otherwise, false.</returns>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

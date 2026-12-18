@@ -1,0 +1,743 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Integration.Testing</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Integration.Testing.ConformanceOptions">
+            <summary>
+            Conformance suite execution options indicating supported features, limits and timing expectations.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.SupportsCredentials">
+            <summary>Whether the connector authenticates with credentials/secrets.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.SupportsTls">
+            <summary>Whether the connector uses TLS connections.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.SupportsEventCatchUp">
+            <summary>Whether the connector supports event catch-up after reconnection.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.SupportsCommands">
+            <summary>Whether the connector supports executing commands.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.SupportsBatchCommands">
+            <summary>Whether the connector supports batch command execution.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.SupportsPaging">
+            <summary>Whether the connector uses paged APIs.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.SupportsPerDevicePolling">
+            <summary>Whether the connector supports per-device polling loops.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.DeclaredLatency">
+            <summary>Expected polling or push reporting latency.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.CommandDeadline">
+            <summary>Expected command execution deadline timeout.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.TestTimeout">
+            <summary>Expected timeout for connectivity test.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.StartTimeout">
+            <summary>Expected timeout for StartAsync completion.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConformanceOptions.StopTimeout">
+            <summary>Expected timeout for StopAsync completion.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.ConnectorConformanceTests`1">
+            <summary>
+            Connector conformance test suite executing rules INT-C-001 through INT-C-040 (spec INT §12).
+            Derived connector test classes supply a vendor simulator and connector configuration.
+            </summary>
+            <typeparam name="TConnector">The connector type under test.</typeparam>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.CreateSimulator">
+            <summary>Creates a new vendor simulator instance.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.CreateSettings(Watchpoint.Integration.Testing.IVendorSimulator)">
+            <summary>Creates valid connector settings configured against the given simulator.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.CreateSecrets(Watchpoint.Integration.Testing.IVendorSimulator)">
+            <summary>Creates secret credentials matching the simulator.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.Options">
+            <summary>Gets the conformance test options declaring supported features and timings.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.CreateConnector">
+            <summary>Creates a connector instance using default constructor or activator.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.CreateInvalidSettings(Watchpoint.Integration.Testing.IVendorSimulator)">
+            <summary>Creates a semantically invalid settings JSON element for INT-C-001 testing.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.CreateWrongSecrets(Watchpoint.Integration.Testing.IVendorSimulator)">
+            <summary>Creates wrong secret credentials for INT-C-004 testing.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_001_InitializeAsync_validates_settings">
+            <summary>INT-C-001: InitializeAsync with valid settings succeeds; with semantically invalid settings returns validation errors (no exception).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_002_TestAsync_succeeds_and_returns_identity">
+            <summary>INT-C-002: TestAsync succeeds against the simulator and returns identity.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_003_TestAsync_unreachable_when_simulator_stopped">
+            <summary>INT-C-003: TestAsync with simulator stopped -> Unreachable within 30 s.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_004_TestAsync_authentication_failed_with_wrong_credentials">
+            <summary>INT-C-004: TestAsync with wrong credentials -> AuthenticationFailed (if the vendor has credentials).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_005_StartAsync_returns_within_five_seconds_when_unreachable">
+            <summary>INT-C-005: StartAsync returns within 5 s even if the simulator is unreachable.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_006_Health_goes_connecting_to_connected_when_simulator_up">
+            <summary>INT-C-006: Health goes Connecting -> Connected when the simulator is up.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_007_Simulator_dropped_reports_disconnected_and_unknown_server_health">
+            <summary>INT-C-007: Simulator dropped -> Health Disconnected; root server health Unknown reported.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_008_Reconnects_with_backoff_and_resyncs">
+            <summary>INT-C-008: Reconnects automatically with back-off after the simulator comes back; resync performed (refresh observed).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_009_Disconnected_events_reported_on_reconnect_exactly_once">
+            <summary>INT-C-009: After reconnect, events that happened while disconnected are reported (if eventCatchUp) exactly once.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_010_DescribeAsync_returns_matching_inventory_with_stable_ids">
+            <summary>INT-C-010: DescribeAsync returns complete inventory matching the simulator; native ids stable across two calls and restarts.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_011_Renaming_device_keeps_native_id_unchanged">
+            <summary>INT-C-011: No native id is a display name (simulator renames a device -> native id unchanged).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_012_Injected_state_change_reported_within_latency">
+            <summary>INT-C-012: State change injected -> property reported within the declared latency.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_013_Reported_values_match_property_types">
+            <summary>INT-C-013: Values reported match property types (all accepted by a strict sink using the type catalogue).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_014_Injected_event_reported_once_with_valid_payload">
+            <summary>INT-C-014: Event injected -> event reported once with payload valid.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_015_Declared_commands_succeed_and_register_at_simulator">
+            <summary>INT-C-015: Each declared command -> Succeeded against the simulator, and the simulator registered the request.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_016_Refused_command_returns_failed_with_bundle_key">
+            <summary>INT-C-016: Simulator refuses a command -> Failed with the right category and a message key that exists in package bundles.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_017_Slow_command_beyond_deadline_fails_timeout_without_exception">
+            <summary>INT-C-017: Simulator slow beyond deadline -> command returns Failed(Timeout) near the deadline, no exception.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_018_Command_for_unsupported_model_returns_not_supported">
+            <summary>INT-C-018: Command for an unsupported model -> NotSupported.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_019_Commands_prioritised_over_polls_at_saturated_gate">
+            <summary>INT-C-019: Commands are prioritised over polls: with gate saturated by polls, a Critical command starts before queued polls.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_020_Batch_commands_return_ordered_results">
+            <summary>INT-C-020: Batch commands (if IBatchCommandExecutor) return one result per command in order.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_021_StopAsync_completes_within_timeout_while_busy">
+            <summary>INT-C-021: StopAsync completes within 15 s while busy (polls and commands in flight).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_022_No_sink_calls_after_StopAsync_returned">
+            <summary>INT-C-022: No sink call after StopAsync returned.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_023_Two_instances_work_independently_without_static_state">
+            <summary>INT-C-023: Two instances (two connections) against two simulators work independently (no shared static state).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_024_Cursor_persisted_only_after_flush_completed">
+            <summary>INT-C-024: Cursor persisted only after FlushAsync (spy store and sink: no SetAsync of a cursor key before flush completion).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_025_Delayed_sink_flush_does_not_grow_memory_unboundedly_nor_lose_events">
+            <summary>INT-C-025: Back-pressure: sink flush delayed 5 s -> connector does not grow memory unboundedly and does not lose events.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_026_Unknown_native_ids_from_simulator_do_not_cause_errors">
+            <summary>INT-C-026: Unknown native ids from the simulator (devices not imported) do not cause errors.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_027_Secrets_never_appear_in_logs_across_lifecycle">
+            <summary>INT-C-027: Secrets never appear in logs (SecretLeakDetector) during a full test/start/command/stop cycle.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_028_Protocol_trace_off_by_default_no_payloads_at_info_level">
+            <summary>INT-C-028: Protocol trace off by default: no protocol payloads in logs at Information level.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_029_Untrusted_tls_certificate_fails_with_tls_error">
+            <summary>INT-C-029: TLS: with a simulator presenting an untrusted certificate and no pin -> connection fails with TlsError (if the vendor uses TLS).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_030_Correct_tls_pin_connects">
+            <summary>INT-C-030: TLS: with the correct pin -> connects.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_031_Repeated_paging_cursor_detects_loop_and_degrades">
+            <summary>INT-C-031: Paging loops bounded: simulator returns the same cursor forever -> loop detected, connection degraded, no CPU spin.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_032_Empty_pages_handled_with_delay">
+            <summary>INT-C-032: Empty pages handled: simulator returns empty pages -> delay applied.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_033_Malformed_vendor_responses_counted_and_logged">
+            <summary>INT-C-033: Malformed vendor responses -> counted and logged, connector keeps running.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_034_Vendor_input_special_characters_round_trip_safely">
+            <summary>INT-C-034: Vendor input escaped: device names with special characters and Unicode round-trip without injection.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_035_RefreshAsync_all_reports_state_of_all_imported_devices">
+            <summary>INT-C-035: RefreshAsync(all) reports every imported device's state.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_036_Disabled_device_in_map_stops_reporting">
+            <summary>INT-C-036: Device disabled in the map -> connector stops reporting it.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_037_Device_map_change_reports_without_restart">
+            <summary>INT-C-037: Device map change (import) -> new device starts being reported without restart.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_038_Exceptions_in_polling_callbacks_do_not_break_polling_loop">
+            <summary>INT-C-038: Exceptions inside polling callbacks do not stop the polling loop.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_039_Idle_connected_cpu_usage_within_threshold">
+            <summary>INT-C-039: CPU idle: connected and idle for 60 s -> &lt; 2 % of one core average.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.INT_C_040_Memory_steady_under_normal_activity">
+            <summary>INT-C-040: Memory steady: 10 minutes of normal simulated activity -> no growth trend above 10 %.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.ConnectorType">
+            <summary>
+            Gets the type whose interfaces decide which optional features are tested: <typeparamref name="TConnector"/>, or the
+            connector behind a proxy (a connector run in an isolated host is tested through its node-side proxy).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.ConnectorConformanceTests`1.WaitForHealthAsync(Watchpoint.Integration.Testing.Fakes.TestConnectorContext,System.Func{Watchpoint.Integration.Testing.Fakes.TestConnectionHealth,System.Boolean},System.String)">
+            <summary>
+            Waits (real clock, 20 ms polls, 5 s at most) until <paramref name="condition"/> holds for the context's health:
+            connectors connect in the background after <c>StartAsync</c>, so a single yield is not enough to observe it.
+            </summary>
+            <param name="context">Context whose health is observed.</param>
+            <param name="condition">Condition on the recorded health.</param>
+            <param name="because">Failure message when the condition does not hold in time.</param>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.HealthReport">
+            <summary>
+            Recorded health transition.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.HealthReport.#ctor(Watchpoint.Integration.Abstractions.Context.ConnectionStatus,Watchpoint.Integration.Abstractions.Model.ConnectorMessage)">
+            <summary>
+            Recorded health transition.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestConnectionHealth">
+            <summary>
+            Fake implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.IConnectionHealth"/> tracking state transitions.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectionHealth.Status">
+            <summary>Current connection status.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectionHealth.Reason">
+            <summary>Current failure/status reason.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectionHealth.History">
+            <summary>Chronological list of all reported statuses.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectionHealth.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus,Watchpoint.Integration.Abstractions.Model.ConnectorMessage)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestConnectionStore">
+            <summary>
+            In-memory fake implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.IConnectionStore"/> that tracks flush ordering relative to an observation sink.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectionStore.FlushCountAtSave">
+            <summary>Records the sink flush count at the time of each key write.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectionStore.#ctor(Watchpoint.Integration.Testing.Fakes.TestObservationSink)">
+            <summary>Initializes a new instance of <see cref="T:Watchpoint.Integration.Testing.Fakes.TestConnectionStore"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectionStore.GetAsync(System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectionStore.SetAsync(System.String,System.ReadOnlyMemory{System.Byte},System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectionStore.DeleteAsync(System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestConnectorContext">
+            <summary>
+            Comprehensive fake test implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.IConnectorContext"/> for conformance testing.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Connection">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Settings">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Secrets">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Sink">
+            <summary>Test observation sink.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Devices">
+            <summary>Test device map.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Store">
+            <summary>Test connection store.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Scheduler">
+            <summary>Test scheduler.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Gate">
+            <summary>Test request gate.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Health">
+            <summary>Test connection health tracker.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Http">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Inbound">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Metrics">
+            <summary>Test metrics sink.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Logging">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Time">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.FakeTime">
+            <summary>Fake time provider driving time in tests.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Stopping">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.StoppingCts">
+            <summary>Cancellation token source for Stopping.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.#ctor(System.Text.Json.JsonElement,Microsoft.Extensions.Time.Testing.FakeTimeProvider,System.Collections.Generic.IReadOnlyDictionary{System.String,System.String},Microsoft.Extensions.Logging.ILoggerFactory)">
+            <summary>Initializes a new instance of <see cref="T:Watchpoint.Integration.Testing.Fakes.TestConnectorContext"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.GetSettings``1(System.Text.Json.Serialization.Metadata.JsonTypeInfo{``0})">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectorContext.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.RecordedRequestMetric">
+            <summary>
+            Recorded metrics entry.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.RecordedRequestMetric.#ctor(System.String,System.Boolean,System.TimeSpan)">
+            <summary>
+            Recorded metrics entry.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestConnectorMetrics">
+            <summary>
+            Fake implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.IConnectorMetrics"/>.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorMetrics.Requests">
+            <summary>All recorded request counts.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorMetrics.Gauges">
+            <summary>All recorded gauges.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectorMetrics.CountRequest(System.String,System.Boolean,System.TimeSpan)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectorMetrics.SetGauge(System.String,System.Double)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestConnectorScheduler">
+            <summary>
+            Fake implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.IConnectorScheduler"/> driven by <see cref="T:Microsoft.Extensions.Time.Testing.FakeTimeProvider"/>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectorScheduler.#ctor(Microsoft.Extensions.Time.Testing.FakeTimeProvider)">
+            <summary>Initializes a new instance of <see cref="T:Watchpoint.Integration.Testing.Fakes.TestConnectorScheduler"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectorScheduler.SchedulePolling(System.String,System.TimeSpan,System.Func{System.Threading.CancellationToken,System.Threading.Tasks.ValueTask},Watchpoint.Integration.Abstractions.Context.PollingOptions)">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestConnectorScheduler.Jobs">
+            <summary>Gets the name and interval of every job that is not disposed.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestConnectorScheduler.TriggerAsync(System.TimeSpan,System.Threading.CancellationToken)">
+            <summary>Advances virtual time and triggers all registered polling jobs.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestDeviceMap">
+            <summary>
+            In-memory implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.IDeviceMap"/> for test environments.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestDeviceMap.All">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestDeviceMap.TryGet(Watchpoint.Integration.Abstractions.Model.DeviceKey,Watchpoint.Integration.Abstractions.Model.DeviceHandle@)">
+            <inheritdoc />
+        </member>
+        <member name="E:Watchpoint.Integration.Testing.Fakes.TestDeviceMap.Changed">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestDeviceMap.Add(Watchpoint.Integration.Abstractions.Model.DeviceHandle)">
+            <summary>Adds or updates a device handle in the map.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestDeviceMap.Remove(Watchpoint.Integration.Abstractions.Model.DeviceKey)">
+            <summary>Removes a device key from the map.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestDeviceMap.Clear">
+            <summary>Clears all devices from the map.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestSecureHttp">
+            <summary>
+            Fake implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.ISecureHttp"/>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestSecureHttp.CreateClient(Watchpoint.Integration.Abstractions.Context.HttpClientOptions)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints">
+            <summary>
+            Fake implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.IInboundEndpoints"/>.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints.Http">
+            <summary>Gets the active HTTP registrations, by path (without leading or trailing slash).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints.RegisterHttpAsync(System.String,Watchpoint.Integration.Abstractions.Context.InboundAuth,System.Func{Watchpoint.Integration.Abstractions.Context.InboundRequest,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask{Watchpoint.Integration.Abstractions.Context.InboundResponse}},System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints.DeliverHttpAsync(Watchpoint.Integration.Abstractions.Context.InboundRequest,System.Threading.CancellationToken)">
+            <summary>
+            Delivers a request to the HTTP registration of its path, as the runtime does once the caller is authenticated (the
+            registration's <see cref="T:Watchpoint.Integration.Abstractions.Context.InboundAuth"/> is not checked here): 404 when no handler is registered there.
+            </summary>
+            <param name="request">The request (its path without leading or trailing slash).</param>
+            <param name="ct">Cancellation.</param>
+            <returns>The handler's response.</returns>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints.RegisterTcpAsync(System.Int32,System.Net.IPAddress,System.Func{System.IO.Stream,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask},System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints.Udp">
+            <summary>Gets the active UDP registrations.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints.UdpFailure">
+            <summary>Gets or sets an exception <see cref="M:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints.RegisterUdpAsync(System.Int32,System.Net.IPAddress,System.String,System.Func{Watchpoint.Integration.Abstractions.Context.UdpDatagram,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask},System.Threading.CancellationToken)"/> throws (e.g. a port in use).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints.RegisterUdpAsync(System.Int32,System.Net.IPAddress,System.String,System.Func{Watchpoint.Integration.Abstractions.Context.UdpDatagram,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask},System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints.DeliverUdpAsync(System.ReadOnlyMemory{System.Byte},System.Net.IPEndPoint,System.Func{System.ReadOnlyMemory{System.Byte},System.Threading.CancellationToken,System.Threading.Tasks.ValueTask},System.Threading.CancellationToken)">
+            <summary>Delivers a datagram to every UDP registration, as the runtime's dispatcher does.</summary>
+            <param name="data">The payload.</param>
+            <param name="remote">The sender.</param>
+            <param name="reply">The reply function the handlers get, if any.</param>
+            <param name="ct">Cancellation.</param>
+            <returns>A task completing when every handler returned.</returns>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestUdpRegistration">
+            <summary>A UDP registration recorded by <see cref="T:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints"/>.</summary>
+            <param name="Port">The port.</param>
+            <param name="BindAddress">The bind address.</param>
+            <param name="ShareKey">The share key, if any.</param>
+            <param name="Handler">The datagram handler.</param>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestUdpRegistration.#ctor(System.Int32,System.Net.IPAddress,System.String,System.Func{Watchpoint.Integration.Abstractions.Context.UdpDatagram,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask})">
+            <summary>A UDP registration recorded by <see cref="T:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints"/>.</summary>
+            <param name="Port">The port.</param>
+            <param name="BindAddress">The bind address.</param>
+            <param name="ShareKey">The share key, if any.</param>
+            <param name="Handler">The datagram handler.</param>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestUdpRegistration.Port">
+            <summary>The port.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestUdpRegistration.BindAddress">
+            <summary>The bind address.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestUdpRegistration.ShareKey">
+            <summary>The share key, if any.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestUdpRegistration.Handler">
+            <summary>The datagram handler.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestHttpRegistration">
+            <summary>An HTTP registration recorded by <see cref="T:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints"/>.</summary>
+            <param name="Path">The path (without leading or trailing slash).</param>
+            <param name="Auth">How callers are to be authenticated.</param>
+            <param name="Handler">The request handler.</param>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestHttpRegistration.#ctor(System.String,Watchpoint.Integration.Abstractions.Context.InboundAuth,System.Func{Watchpoint.Integration.Abstractions.Context.InboundRequest,System.Threading.CancellationToken,System.Threading.Tasks.ValueTask{Watchpoint.Integration.Abstractions.Context.InboundResponse}})">
+            <summary>An HTTP registration recorded by <see cref="T:Watchpoint.Integration.Testing.Fakes.TestInboundEndpoints"/>.</summary>
+            <param name="Path">The path (without leading or trailing slash).</param>
+            <param name="Auth">How callers are to be authenticated.</param>
+            <param name="Handler">The request handler.</param>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestHttpRegistration.Path">
+            <summary>The path (without leading or trailing slash).</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestHttpRegistration.Auth">
+            <summary>How callers are to be authenticated.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestHttpRegistration.Handler">
+            <summary>The request handler.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.RecordedProperty">
+            <summary>
+            Recorded property observation in <see cref="T:Watchpoint.Integration.Testing.Fakes.TestObservationSink"/>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.RecordedProperty.#ctor(Watchpoint.Integration.Abstractions.Model.DeviceKey,System.String,Watchpoint.Kernel.Values.WpValue,Watchpoint.Kernel.Values.Quality,System.Nullable{System.DateTimeOffset},System.String,System.Nullable{System.Guid})">
+            <summary>
+            Recorded property observation in <see cref="T:Watchpoint.Integration.Testing.Fakes.TestObservationSink"/>.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.RecordedEvent">
+            <summary>
+            Recorded event observation in <see cref="T:Watchpoint.Integration.Testing.Fakes.TestObservationSink"/>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.RecordedEvent.#ctor(Watchpoint.Integration.Abstractions.Model.DeviceKey,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.Nullable{System.DateTimeOffset})">
+            <summary>
+            Recorded event observation in <see cref="T:Watchpoint.Integration.Testing.Fakes.TestObservationSink"/>.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.RecordedDeviceHealth">
+            <summary>
+            Recorded device health observation.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.RecordedDeviceHealth.#ctor(Watchpoint.Integration.Abstractions.Model.DeviceKey,Watchpoint.Kernel.Values.Connectivity,System.Collections.Generic.IReadOnlyList{System.String},System.String)">
+            <summary>
+            Recorded device health observation.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.RecordedServerHealth">
+            <summary>
+            Recorded server health observation.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.RecordedServerHealth.#ctor(System.String,Watchpoint.Kernel.Values.Connectivity,System.Collections.Generic.IReadOnlyList{System.String},System.String)">
+            <summary>
+            Recorded server health observation.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestObservationSink">
+            <summary>
+            In-memory fake implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.IObservationSink"/>.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestObservationSink.Properties">
+            <summary>List of recorded property updates.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestObservationSink.Events">
+            <summary>List of recorded events.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestObservationSink.DeviceHealths">
+            <summary>List of recorded device health updates.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestObservationSink.ServerHealths">
+            <summary>List of recorded server health updates.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestObservationSink.InventoryChanges">
+            <summary>List of recorded inventory changes.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestObservationSink.FlushCount">
+            <summary>Total flush count.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestObservationSink.FlushDelay">
+            <summary>Optional simulated delay for FlushAsync to test backpressure.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestObservationSink.TrackCallsAfterStop">
+            <summary>Whether calls after stop should be recorded or tracked.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestObservationSink.CallsAfterStopCount">
+            <summary>Number of sink calls recorded after stop.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestObservationSink.ReportProperty(Watchpoint.Integration.Abstractions.Model.DeviceKey,System.String,Watchpoint.Kernel.Values.WpValue,Watchpoint.Kernel.Values.Quality,System.Nullable{System.DateTimeOffset},System.String,System.Nullable{System.Guid})">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestObservationSink.ReportEvent(Watchpoint.Integration.Abstractions.Model.DeviceKey,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue},System.Nullable{System.DateTimeOffset})">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestObservationSink.ReportDeviceHealth(Watchpoint.Integration.Abstractions.Model.DeviceKey,Watchpoint.Kernel.Values.Connectivity,System.Collections.Generic.IReadOnlyList{System.String},System.String)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestObservationSink.ReportServerHealth(System.String,Watchpoint.Kernel.Values.Connectivity,System.Collections.Generic.IReadOnlyList{System.String},System.String)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestObservationSink.ReportServerProperty(System.String,System.String,Watchpoint.Kernel.Values.WpValue,Watchpoint.Kernel.Values.Quality,System.Nullable{System.DateTimeOffset})">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestObservationSink.ReportInventoryChanged(Watchpoint.Integration.Abstractions.Model.InventorySnapshot)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestObservationSink.FlushAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestObservationSink.Clear">
+            <summary>Clears recorded observations.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestRequestGate">
+            <summary>
+            Fake implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.IRequestGate"/> supporting priority order inspection.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestRequestGate.ExecutedPriorities">
+            <summary>Order of command priorities as they entered execution.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Fakes.TestRequestGate.MaxConcurrency">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestRequestGate.#ctor(System.Int32)">
+            <summary>Initializes a new instance of <see cref="T:Watchpoint.Integration.Testing.Fakes.TestRequestGate"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestRequestGate.RunAsync``1(Watchpoint.Integration.Abstractions.Model.CommandPriority,System.Func{System.Threading.CancellationToken,System.Threading.Tasks.ValueTask{``0}},System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestRequestGate.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Fakes.TestSecretAccessor">
+            <summary>
+            Fake implementation of <see cref="T:Watchpoint.Integration.Abstractions.Context.ISecretAccessor"/>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestSecretAccessor.#ctor(System.Collections.Generic.IReadOnlyDictionary{System.String,System.String})">
+            <summary>Initializes a new instance of <see cref="T:Watchpoint.Integration.Testing.Fakes.TestSecretAccessor"/> with given secrets.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Fakes.TestSecretAccessor.GetAsync(System.String,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.IVendorSimulator">
+            <summary>
+            Hook interface for vendor system simulators used by connector conformance testing.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.StartAsync(System.Threading.CancellationToken)">
+            <summary>Starts or initializes the simulator.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.StopAsync(System.Threading.CancellationToken)">
+            <summary>Stops the simulator.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.DropConnectionAsync(System.Threading.CancellationToken)">
+            <summary>Simulates a dropped connection (e.g. socket close, network partition).</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.RestoreConnectionAsync(System.Threading.CancellationToken)">
+            <summary>Restores connection after a drop.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.InjectStateChangeAsync(System.String,System.String,System.Object,System.Threading.CancellationToken)">
+            <summary>Injects a state/property change into the simulator.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.InjectEventAsync(System.String,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object},System.Threading.CancellationToken)">
+            <summary>Injects an event into the simulator.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.FailNextCommand(System.String,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object})">
+            <summary>Configures the simulator to fail or refuse the next command.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.DelayNextCommand(System.TimeSpan)">
+            <summary>Configures the simulator to delay the next command beyond the deadline.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.RenameDeviceAsync(System.String,System.String,System.Threading.CancellationToken)">
+            <summary>Renames a device in the simulator to verify native ID stability vs display name.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.GetRequestCount">
+            <summary>Gets the number of requests received by the simulator.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.IVendorSimulator.ResetRequestCount">
+            <summary>Resets the request counter.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Logging.TestLoggerFactory">
+            <summary>
+            Simple <see cref="T:Microsoft.Extensions.Logging.ILoggerFactory"/> implementation wrapping providers for conformance tests.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestLoggerFactory.#ctor(Microsoft.Extensions.Logging.ILoggerProvider)">
+            <summary>Creates a new instance of <see cref="T:Watchpoint.Integration.Testing.Logging.TestLoggerFactory"/> with the given provider.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestLoggerFactory.AddProvider(Microsoft.Extensions.Logging.ILoggerProvider)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestLoggerFactory.CreateLogger(System.String)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestLoggerFactory.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Logging.TestCapturedLog">
+            <summary>A log entry captured by <see cref="T:Watchpoint.Integration.Testing.Logging.TestLogCollector"/>.</summary>
+            <param name="Category">The logger category.</param>
+            <param name="Level">The level.</param>
+            <param name="EventId">The event id.</param>
+            <param name="MessageTemplate">The message template (<c>{OriginalFormat}</c>), or the rendered message when absent.</param>
+            <param name="Properties">The structured properties, without <c>{OriginalFormat}</c>.</param>
+            <param name="RenderedMessage">The formatted message.</param>
+            <param name="Exception">The exception, if any.</param>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestCapturedLog.#ctor(System.String,Microsoft.Extensions.Logging.LogLevel,System.Int32,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Object},System.String,System.Exception)">
+            <summary>A log entry captured by <see cref="T:Watchpoint.Integration.Testing.Logging.TestLogCollector"/>.</summary>
+            <param name="Category">The logger category.</param>
+            <param name="Level">The level.</param>
+            <param name="EventId">The event id.</param>
+            <param name="MessageTemplate">The message template (<c>{OriginalFormat}</c>), or the rendered message when absent.</param>
+            <param name="Properties">The structured properties, without <c>{OriginalFormat}</c>.</param>
+            <param name="RenderedMessage">The formatted message.</param>
+            <param name="Exception">The exception, if any.</param>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Logging.TestCapturedLog.Category">
+            <summary>The logger category.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Logging.TestCapturedLog.Level">
+            <summary>The level.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Logging.TestCapturedLog.EventId">
+            <summary>The event id.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Logging.TestCapturedLog.MessageTemplate">
+            <summary>The message template (<c>{OriginalFormat}</c>), or the rendered message when absent.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Logging.TestCapturedLog.Properties">
+            <summary>The structured properties, without <c>{OriginalFormat}</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Logging.TestCapturedLog.RenderedMessage">
+            <summary>The formatted message.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Logging.TestCapturedLog.Exception">
+            <summary>The exception, if any.</summary>
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Logging.TestLogCollector">
+            <summary><see cref="T:Microsoft.Extensions.Logging.ILoggerProvider"/> capturing structured log entries for assertions. Thread-safe.</summary>
+        </member>
+        <member name="P:Watchpoint.Integration.Testing.Logging.TestLogCollector.Entries">
+            <summary>Gets a snapshot of the captured entries, in logging order.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestLogCollector.WithEventId(System.Int32)">
+            <summary>Returns the captured entries with the given event id.</summary>
+            <param name="id">The event id.</param>
+            <returns>The matching entries.</returns>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestLogCollector.Clear">
+            <summary>Removes all captured entries.</summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestLogCollector.CreateLogger(System.String)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestLogCollector.Dispose">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.Integration.Testing.Logging.TestSecretLeakDetector">
+            <summary>
+            Fails a test when a registered secret appears in captured logs: in the rendered message, the template,
+            a property value or the exception text; plain, base64 or URL-encoded; compared case-insensitively.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestSecretLeakDetector.Register(System.String)">
+            <summary>Registers a secret value used by the test (for example a password).</summary>
+            <param name="secretValue">The secret; must not be empty.</param>
+        </member>
+        <member name="M:Watchpoint.Integration.Testing.Logging.TestSecretLeakDetector.AssertNoLeak(Watchpoint.Integration.Testing.Logging.TestLogCollector)">
+            <summary>Asserts that no registered secret appears in <paramref name="logs"/>.</summary>
+            <param name="logs">The captured logs.</param>
+        </member>
+    </members>
+</doc>

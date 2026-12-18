@@ -1,0 +1,17 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.Model.Documents.Tests</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Model.Documents.Tests.Library.TempLibrary">
+            <summary>A library folder written to a temporary directory for one test.</summary>
+        </member>
+        <member name="P:Watchpoint.Model.Documents.Tests.Library.TempLibrary.Standard">
+            <summary>The repository's standard library (types/).</summary>
+        </member>
+        <member name="M:Watchpoint.Model.Documents.Tests.Library.TempLibrary.Validate(System.Boolean,System.Boolean)">
+            <summary>Validates this folder with the standard library as dependency.</summary>
+        </member>
+    </members>
+</doc>

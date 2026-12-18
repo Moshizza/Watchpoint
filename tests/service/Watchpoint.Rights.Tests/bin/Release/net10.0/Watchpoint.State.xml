@@ -1,0 +1,1931 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>Watchpoint.State</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.State.Contracts.AggregateCounts">
+            <summary>The entity counts of one <see cref="T:Watchpoint.State.Contracts.AggregateScope"/> (spec STA §5).</summary>
+            <param name="Total">The total number of entities in the scope.</param>
+            <param name="ByState">The count per overall state; states with zero entities are omitted.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.AggregateCounts.#ctor(System.Int32,System.Collections.Generic.IReadOnlyDictionary{Watchpoint.Model.Contracts.OverallState,System.Int32})">
+            <summary>The entity counts of one <see cref="T:Watchpoint.State.Contracts.AggregateScope"/> (spec STA §5).</summary>
+            <param name="Total">The total number of entities in the scope.</param>
+            <param name="ByState">The count per overall state; states with zero entities are omitted.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.AggregateCounts.Total">
+            <summary>The total number of entities in the scope.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.AggregateCounts.ByState">
+            <summary>The count per overall state; states with zero entities are omitted.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.AggregateScopeKind">
+            <summary>What an <see cref="T:Watchpoint.State.Contracts.AggregateScope"/> counts over (spec STA §5).</summary>
+        </member>
+        <member name="F:Watchpoint.State.Contracts.AggregateScopeKind.Location">
+            <summary>A location and its subtree.</summary>
+        </member>
+        <member name="F:Watchpoint.State.Contracts.AggregateScopeKind.Server">
+            <summary>A server and its child servers.</summary>
+        </member>
+        <member name="F:Watchpoint.State.Contracts.AggregateScopeKind.Tag">
+            <summary>A tag.</summary>
+        </member>
+        <member name="F:Watchpoint.State.Contracts.AggregateScopeKind.Site">
+            <summary>The whole site.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.AggregateScope">
+            <summary>Identifies one scope counted by <see cref="T:Watchpoint.State.Contracts.IAggregateReader"/> (spec STA §5).</summary>
+            <param name="Kind">What the scope counts over.</param>
+            <param name="Id">The location, server or tag id, or the site id for <see cref="F:Watchpoint.State.Contracts.AggregateScopeKind.Site"/>.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.AggregateScope.#ctor(Watchpoint.State.Contracts.AggregateScopeKind,System.Guid)">
+            <summary>Identifies one scope counted by <see cref="T:Watchpoint.State.Contracts.IAggregateReader"/> (spec STA §5).</summary>
+            <param name="Kind">What the scope counts over.</param>
+            <param name="Id">The location, server or tag id, or the site id for <see cref="F:Watchpoint.State.Contracts.AggregateScopeKind.Site"/>.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.AggregateScope.Kind">
+            <summary>What the scope counts over.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.AggregateScope.Id">
+            <summary>The location, server or tag id, or the site id for <see cref="F:Watchpoint.State.Contracts.AggregateScopeKind.Site"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.DeviceState">
+            <summary>
+            The current state of one device or server (spec STA §4): its properties, health, overall state summary and last
+            events. Immutable; a change replaces the instance held for the entity.
+            </summary>
+            <param name="EntityId">The device or server id.</param>
+            <param name="Kind">Whether this is a device or a server.</param>
+            <param name="Type">The type of the entity.</param>
+            <param name="Properties">The current value of every property declared by the type.</param>
+            <param name="Health">The connectivity and faults of the entity.</param>
+            <param name="Summary">The computed overall state summary.</param>
+            <param name="ServerUnavailable">Whether the hosting server (or an ancestor server) is offline or unknown.</param>
+            <param name="LastEvents">The last occurrence of every event path that has occurred, keyed by path.</param>
+            <param name="Sequence">The last event log sequence applied to this entity.</param>
+            <param name="UpdatedAt">When this instance was produced.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.DeviceState.#ctor(System.Guid,Watchpoint.State.Contracts.EntityKind,Watchpoint.Model.Contracts.TypeRef,System.Collections.Generic.IReadOnlyDictionary{Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.State.Contracts.PropertyState},Watchpoint.State.Contracts.HealthState,Watchpoint.Model.Contracts.StateSummary,System.Boolean,System.Collections.Generic.IReadOnlyDictionary{Watchpoint.Model.Contracts.EventPath,Watchpoint.State.Contracts.LastEvent},System.Int64,System.DateTimeOffset)">
+            <summary>
+            The current state of one device or server (spec STA §4): its properties, health, overall state summary and last
+            events. Immutable; a change replaces the instance held for the entity.
+            </summary>
+            <param name="EntityId">The device or server id.</param>
+            <param name="Kind">Whether this is a device or a server.</param>
+            <param name="Type">The type of the entity.</param>
+            <param name="Properties">The current value of every property declared by the type.</param>
+            <param name="Health">The connectivity and faults of the entity.</param>
+            <param name="Summary">The computed overall state summary.</param>
+            <param name="ServerUnavailable">Whether the hosting server (or an ancestor server) is offline or unknown.</param>
+            <param name="LastEvents">The last occurrence of every event path that has occurred, keyed by path.</param>
+            <param name="Sequence">The last event log sequence applied to this entity.</param>
+            <param name="UpdatedAt">When this instance was produced.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.EntityId">
+            <summary>The device or server id.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.Kind">
+            <summary>Whether this is a device or a server.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.Type">
+            <summary>The type of the entity.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.Properties">
+            <summary>The current value of every property declared by the type.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.Health">
+            <summary>The connectivity and faults of the entity.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.Summary">
+            <summary>The computed overall state summary.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.ServerUnavailable">
+            <summary>Whether the hosting server (or an ancestor server) is offline or unknown.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.LastEvents">
+            <summary>The last occurrence of every event path that has occurred, keyed by path.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.Sequence">
+            <summary>The last event log sequence applied to this entity.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceState.UpdatedAt">
+            <summary>When this instance was produced.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.EntityKind">
+            <summary>Whether a <see cref="T:Watchpoint.State.Contracts.DeviceState"/> is about a device or a server (spec STA §4).</summary>
+        </member>
+        <member name="F:Watchpoint.State.Contracts.EntityKind.Device">
+            <summary>The entity is a device.</summary>
+        </member>
+        <member name="F:Watchpoint.State.Contracts.EntityKind.Server">
+            <summary>The entity is a server.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.HealthState">
+            <summary>The connectivity and faults of a device or server (spec STA §4).</summary>
+            <param name="Connectivity">The connectivity.</param>
+            <param name="Faults">The active fault codes.</param>
+            <param name="Reason">An optional reason text.</param>
+            <param name="LastContact">The last time the entity was heard from.</param>
+            <param name="Since">When <paramref name="Connectivity"/> last changed.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.HealthState.#ctor(Watchpoint.Kernel.Values.Connectivity,System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset})">
+            <summary>The connectivity and faults of a device or server (spec STA §4).</summary>
+            <param name="Connectivity">The connectivity.</param>
+            <param name="Faults">The active fault codes.</param>
+            <param name="Reason">An optional reason text.</param>
+            <param name="LastContact">The last time the entity was heard from.</param>
+            <param name="Since">When <paramref name="Connectivity"/> last changed.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.HealthState.Connectivity">
+            <summary>The connectivity.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.HealthState.Faults">
+            <summary>The active fault codes.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.HealthState.Reason">
+            <summary>An optional reason text.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.HealthState.LastContact">
+            <summary>The last time the entity was heard from.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.HealthState.Since">
+            <summary>When <paramref name="Connectivity"/> last changed.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.HealthState.Unknown">
+            <summary>The initial health of a newly created entity: unknown connectivity, no faults.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.IAggregateReader">
+            <summary>Reads the overall-state counters maintained per location, server, tag and site (spec STA §5, §6.4).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IAggregateReader.Get(Watchpoint.State.Contracts.AggregateScope)">
+            <summary>Gets the counts of one scope (zero counts when the scope is empty or unknown).</summary>
+            <param name="scope">The scope.</param>
+            <returns>The counts.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IAggregateReader.GetMany(System.Collections.Generic.IReadOnlyCollection{Watchpoint.State.Contracts.AggregateScope})">
+            <summary>Gets the counts of several scopes.</summary>
+            <param name="scopes">The scopes.</param>
+            <returns>The counts, keyed by scope.</returns>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.ISnapshotParticipant">
+            <summary>
+            A module with per-partition in-memory state (CMD pending commands, ALM active alarms and rule windows) that is
+            snapshotted on the cadence of the state module (spec STA §8.1) and restored inside its start-up task
+            <c>StateRestore</c> (spec STA §8.2). Registered in the service collection as <see cref="T:Watchpoint.State.Contracts.ISnapshotParticipant"/>.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.ISnapshotParticipant.Consumer">
+            <summary>Gets the checkpoint consumer of the participant, e.g. <c>commands</c>, <c>alarms</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.ISnapshotParticipant.Kind">
+            <summary>Gets the state item kind of the participant, e.g. <c>command</c>, <c>alarm</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.ISnapshotParticipant.Collect(System.Int32)">
+            <summary>
+            Called on the partition worker: returns the items changed since the previous call (serialised) and the ones
+            deleted. Must not do I/O.
+            </summary>
+            <param name="partition">The partition, 0…63.</param>
+            <returns>The changes since the previous call.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.ISnapshotParticipant.Restore(System.Int32,System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.StateItem})">
+            <summary>Called during recovery, before the replay, with every persisted item of the partition.</summary>
+            <param name="partition">The partition, 0…63.</param>
+            <param name="items">The persisted items of <see cref="P:Watchpoint.State.Contracts.ISnapshotParticipant.Kind"/> in the partition.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.ISnapshotParticipant.RestoreCheckpoint(System.Int32,System.Int64)">
+            <summary>
+            Called during recovery after <see cref="M:Watchpoint.State.Contracts.ISnapshotParticipant.Restore(System.Int32,System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.StateItem})"/> with the persisted checkpoint of <see cref="P:Watchpoint.State.Contracts.ISnapshotParticipant.Consumer"/> for
+            the partition (0 when none), so the participant's own partition subscriber can report it to the pipeline
+            (<c>IPartitionSubscriber.GetRecoveryCheckpoint</c>).
+            </summary>
+            <param name="partition">The partition, 0…63.</param>
+            <param name="checkpoint">The persisted checkpoint.</param>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.SnapshotContribution">
+            <summary>The changes of one partition of a snapshot participant (spec STA §8.1).</summary>
+            <param name="Upserts">The items to insert or replace.</param>
+            <param name="Deletes">The items to delete.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.SnapshotContribution.#ctor(System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.StateItem},System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.StateItemKey})">
+            <summary>The changes of one partition of a snapshot participant (spec STA §8.1).</summary>
+            <param name="Upserts">The items to insert or replace.</param>
+            <param name="Deletes">The items to delete.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.SnapshotContribution.Upserts">
+            <summary>The items to insert or replace.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.SnapshotContribution.Deletes">
+            <summary>The items to delete.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.IStateChangeFeed">
+            <summary>
+            Publishes state changes for the live API (spec STA §5, §6.5). Fan-out is non-blocking: a listener that cannot keep
+            up overflows instead of slowing down the writer.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IStateChangeFeed.Subscribe(System.String,System.Int32)">
+            <summary>Registers a listener with a bounded queue.</summary>
+            <param name="name">A name for logs and metrics.</param>
+            <param name="capacity">The queue capacity.</param>
+            <returns>The listener; dispose it to unregister.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IStateChangeFeed.GetChangesSince(System.Int64,System.Int32)">
+            <summary>Gets the changes after a sequence, for a listener to resynchronise.</summary>
+            <param name="sequence">The last sequence the caller already has.</param>
+            <param name="max">The maximum number of changes to return.</param>
+            <returns>The changes with sequence greater than <paramref name="sequence"/>, or <see langword="null"/> when the ring no longer holds that sequence.</returns>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.IStateChangeFeed.LastSequence">
+            <summary>
+            Gets the last change-feed sequence (spec STA §6.5): the stamp of a snapshot whose states are read after it, so
+            every later change has a greater sequence. The live topics' only sequence domain (API §8.4).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.IStateChangeListener">
+            <summary>A registered listener of an <see cref="T:Watchpoint.State.Contracts.IStateChangeFeed"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.IStateChangeListener.Changes">
+            <summary>Gets the channel of changes delivered to this listener.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.IStateChangeListener.Overflowed">
+            <summary>
+            Gets a value indicating whether the listener's queue overflowed: changes were discarded because the listener did
+            not drain fast enough. Reset the next time this is read after an overflow; the listener must resynchronise
+            (<see cref="M:Watchpoint.State.Contracts.IStateChangeFeed.GetChangesSince(System.Int64,System.Int32)"/> or a fresh query) after observing <see langword="true"/>.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.IStateLifecycle">
+            <summary>
+            Snapshots and recovery of the state module (spec STA §8). The host calls <see cref="M:Watchpoint.State.Contracts.IStateLifecycle.RestoreAsync(System.Threading.CancellationToken)"/> in start-up
+            phase <c>Recovery</c> (order 50, before the pipeline recovery at order 100), <see cref="M:Watchpoint.State.Contracts.IStateLifecycle.StartSnapshots"/> in
+            phase <c>Runtime</c> after the partition workers started, and <see cref="M:Watchpoint.State.Contracts.IStateLifecycle.StopAsync(System.Threading.CancellationToken)"/> at shutdown after the
+            workers drained.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.IStateLifecycle.Recovered">
+            <summary>Gets a value indicating whether the recovery completed for every partition (health check <c>ready</c>).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IStateLifecycle.RestoreAsync(System.Threading.CancellationToken)">
+            <summary>
+            Reads the snapshot of every owned partition and rebuilds the state from it and the registry (spec STA §8.2
+            step 1); snapshot participants restore inside it. The pipeline then replays the log after the checkpoints.
+            </summary>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when the state is restored.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IStateLifecycle.StartSnapshots">
+            <summary>Starts writing a snapshot every <c>State:SnapshotInterval</c> (spec STA §8.1).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IStateLifecycle.StopAsync(System.Threading.CancellationToken)">
+            <summary>Stops the periodic snapshots and writes a final one (spec STA §8.1, shutdown).</summary>
+            <param name="ct">Cancels the final snapshot.</param>
+            <returns>A task completing when the final snapshot is written.</returns>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.IStateReader">
+            <summary>Reads the live state of devices and servers (spec STA §5).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IStateReader.Get(System.Guid)">
+            <summary>Gets the state of one entity.</summary>
+            <param name="entityId">The device or server id.</param>
+            <returns>The state, or <c>state.entity.not_found</c>.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IStateReader.GetMany(System.Collections.Generic.IReadOnlyCollection{System.Guid})">
+            <summary>Gets the state of several entities; ids with no state are omitted.</summary>
+            <param name="entityIds">The device or server ids.</param>
+            <returns>The states found, in no particular order.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.IStateReader.Query(Watchpoint.State.Contracts.StateQuery,Watchpoint.Kernel.Paging.PageRequest)">
+            <summary>Queries devices by registry filters, overall state and a property condition.</summary>
+            <param name="query">The query.</param>
+            <param name="page">The page request.</param>
+            <returns>A page of matching states, or <c>state.query.invalid_condition</c>.</returns>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.IStateReader.CurrentSequence">
+            <summary>Gets the highest event log sequence applied across all owned partitions.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.LastEvent">
+            <summary>The last occurrence of one event path of a device (spec STA §4).</summary>
+            <param name="Path">The event path.</param>
+            <param name="Time">When the event occurred (received time).</param>
+            <param name="Severity">The severity of the event.</param>
+            <param name="Sequence">The event log sequence of the record.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.LastEvent.#ctor(Watchpoint.Model.Contracts.EventPath,System.DateTimeOffset,Watchpoint.Model.Contracts.Severity,System.Int64)">
+            <summary>The last occurrence of one event path of a device (spec STA §4).</summary>
+            <param name="Path">The event path.</param>
+            <param name="Time">When the event occurred (received time).</param>
+            <param name="Severity">The severity of the event.</param>
+            <param name="Sequence">The event log sequence of the record.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LastEvent.Path">
+            <summary>The event path.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LastEvent.Time">
+            <summary>When the event occurred (received time).</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LastEvent.Severity">
+            <summary>The severity of the event.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LastEvent.Sequence">
+            <summary>The event log sequence of the record.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.LivePropertyItem">
+            <summary>A property value on the live wire (spec API §8.5): the value is its compact JSON form (<c>null</c> when never received).</summary>
+            <param name="ValueJson">The value as JSON text.</param>
+            <param name="Quality">The effective quality (<c>stale</c> when the server is unavailable).</param>
+            <param name="SourceTime">The time of the value in the integrated system.</param>
+            <param name="ReceivedTime">When this node received the value.</param>
+            <param name="LastSeen">The last time the value was observed.</param>
+            <param name="Sequence">The event log sequence of the record that produced the value.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.LivePropertyItem.#ctor(System.String,System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Int64)">
+            <summary>A property value on the live wire (spec API §8.5): the value is its compact JSON form (<c>null</c> when never received).</summary>
+            <param name="ValueJson">The value as JSON text.</param>
+            <param name="Quality">The effective quality (<c>stale</c> when the server is unavailable).</param>
+            <param name="SourceTime">The time of the value in the integrated system.</param>
+            <param name="ReceivedTime">When this node received the value.</param>
+            <param name="LastSeen">The last time the value was observed.</param>
+            <param name="Sequence">The event log sequence of the record that produced the value.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LivePropertyItem.ValueJson">
+            <summary>The value as JSON text.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LivePropertyItem.Quality">
+            <summary>The effective quality (<c>stale</c> when the server is unavailable).</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LivePropertyItem.SourceTime">
+            <summary>The time of the value in the integrated system.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LivePropertyItem.ReceivedTime">
+            <summary>When this node received the value.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LivePropertyItem.LastSeen">
+            <summary>The last time the value was observed.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LivePropertyItem.Sequence">
+            <summary>The event log sequence of the record that produced the value.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.LiveHealthItem">
+            <summary>The health of a device on the live wire (STA §7.1).</summary>
+            <param name="Connectivity">The connectivity.</param>
+            <param name="Faults">The active faults.</param>
+            <param name="Reason">The reason of the state.</param>
+            <param name="LastContact">The last contact.</param>
+            <param name="Since">Since when the state holds.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.LiveHealthItem.#ctor(System.String,System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset})">
+            <summary>The health of a device on the live wire (STA §7.1).</summary>
+            <param name="Connectivity">The connectivity.</param>
+            <param name="Faults">The active faults.</param>
+            <param name="Reason">The reason of the state.</param>
+            <param name="LastContact">The last contact.</param>
+            <param name="Since">Since when the state holds.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LiveHealthItem.Connectivity">
+            <summary>The connectivity.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LiveHealthItem.Faults">
+            <summary>The active faults.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LiveHealthItem.Reason">
+            <summary>The reason of the state.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LiveHealthItem.LastContact">
+            <summary>The last contact.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.LiveHealthItem.Since">
+            <summary>Since when the state holds.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.DeviceStateItem">
+            <summary>Snapshot item of the <c>devices</c> topic: the STA §7.1 state plus the display name.</summary>
+            <param name="Id">The device or server id.</param>
+            <param name="DisplayName">The display name in the default culture.</param>
+            <param name="Kind"><c>device</c> or <c>server</c>.</param>
+            <param name="TypeId">The type id.</param>
+            <param name="TypeVersion">The type version.</param>
+            <param name="Overall">The overall state.</param>
+            <param name="Underlying">The state before overrides.</param>
+            <param name="Cause">The property that decides the overall state.</param>
+            <param name="ServerUnavailable">Whether the hosting server is unavailable.</param>
+            <param name="Health">The health.</param>
+            <param name="Properties">The properties by path.</param>
+            <param name="Sequence">The last sequence applied to the entity.</param>
+            <param name="UpdatedAt">When the state was produced.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.DeviceStateItem.#ctor(System.Guid,System.String,System.String,System.String,System.String,System.String,System.String,System.String,System.Boolean,Watchpoint.State.Contracts.LiveHealthItem,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.State.Contracts.LivePropertyItem},System.Int64,System.DateTimeOffset)">
+            <summary>Snapshot item of the <c>devices</c> topic: the STA §7.1 state plus the display name.</summary>
+            <param name="Id">The device or server id.</param>
+            <param name="DisplayName">The display name in the default culture.</param>
+            <param name="Kind"><c>device</c> or <c>server</c>.</param>
+            <param name="TypeId">The type id.</param>
+            <param name="TypeVersion">The type version.</param>
+            <param name="Overall">The overall state.</param>
+            <param name="Underlying">The state before overrides.</param>
+            <param name="Cause">The property that decides the overall state.</param>
+            <param name="ServerUnavailable">Whether the hosting server is unavailable.</param>
+            <param name="Health">The health.</param>
+            <param name="Properties">The properties by path.</param>
+            <param name="Sequence">The last sequence applied to the entity.</param>
+            <param name="UpdatedAt">When the state was produced.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.Id">
+            <summary>The device or server id.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.DisplayName">
+            <summary>The display name in the default culture.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.Kind">
+            <summary><c>device</c> or <c>server</c>.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.TypeId">
+            <summary>The type id.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.TypeVersion">
+            <summary>The type version.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.Overall">
+            <summary>The overall state.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.Underlying">
+            <summary>The state before overrides.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.Cause">
+            <summary>The property that decides the overall state.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.ServerUnavailable">
+            <summary>Whether the hosting server is unavailable.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.Health">
+            <summary>The health.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.Properties">
+            <summary>The properties by path.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.Sequence">
+            <summary>The last sequence applied to the entity.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateItem.UpdatedAt">
+            <summary>When the state was produced.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.DeviceStateDeltaItem">
+            <summary>Delta item of the <c>devices</c> topic; later deltas of the same device merge into it (union of paths, latest wins).</summary>
+            <param name="Id">The device id.</param>
+            <param name="Seq">The sequence of the change.</param>
+            <param name="Changed">The changed properties by path.</param>
+            <param name="Health">The new health, when it changed.</param>
+            <param name="Overall">The new overall state, when it changed.</param>
+            <param name="ServerUnavailable">Whether the hosting server is unavailable, sent with an overall state change.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.DeviceStateDeltaItem.#ctor(System.Guid,System.Int64,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.State.Contracts.LivePropertyItem},Watchpoint.State.Contracts.LiveHealthItem,System.String,System.Nullable{System.Boolean})">
+            <summary>Delta item of the <c>devices</c> topic; later deltas of the same device merge into it (union of paths, latest wins).</summary>
+            <param name="Id">The device id.</param>
+            <param name="Seq">The sequence of the change.</param>
+            <param name="Changed">The changed properties by path.</param>
+            <param name="Health">The new health, when it changed.</param>
+            <param name="Overall">The new overall state, when it changed.</param>
+            <param name="ServerUnavailable">Whether the hosting server is unavailable, sent with an overall state change.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateDeltaItem.Id">
+            <summary>The device id.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateDeltaItem.Seq">
+            <summary>The sequence of the change.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateDeltaItem.Changed">
+            <summary>The changed properties by path.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateDeltaItem.Health">
+            <summary>The new health, when it changed.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateDeltaItem.Overall">
+            <summary>The new overall state, when it changed.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.DeviceStateDeltaItem.ServerUnavailable">
+            <summary>Whether the hosting server is unavailable, sent with an overall state change.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.DeviceStateDeltaItem.Merge(System.Object)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.State.Contracts.AggregateItem">
+            <summary>Item of the <c>aggregates</c> topic: the counts of one scope (snapshot and delta).</summary>
+            <param name="Kind">The scope kind (<c>location</c>, <c>server</c>, <c>tag</c>, <c>site</c>).</param>
+            <param name="ScopeId">The scope id.</param>
+            <param name="Total">The total number of entities.</param>
+            <param name="ByState">The count per overall state; zero counts omitted.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.AggregateItem.#ctor(System.String,System.Guid,System.Int32,System.Collections.Generic.IReadOnlyDictionary{System.String,System.Int32})">
+            <summary>Item of the <c>aggregates</c> topic: the counts of one scope (snapshot and delta).</summary>
+            <param name="Kind">The scope kind (<c>location</c>, <c>server</c>, <c>tag</c>, <c>site</c>).</param>
+            <param name="ScopeId">The scope id.</param>
+            <param name="Total">The total number of entities.</param>
+            <param name="ByState">The count per overall state; zero counts omitted.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.AggregateItem.Kind">
+            <summary>The scope kind (<c>location</c>, <c>server</c>, <c>tag</c>, <c>site</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.AggregateItem.ScopeId">
+            <summary>The scope id.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.AggregateItem.Total">
+            <summary>The total number of entities.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.AggregateItem.ByState">
+            <summary>The count per overall state; zero counts omitted.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.AggregateItem.Merge(System.Object)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.State.Contracts.PropertyState">
+            <summary>The current value of one property of a device or server (spec STA §4).</summary>
+            <param name="Path">The property path.</param>
+            <param name="Value">The value, or <see langword="null"/> when the property has never been received.</param>
+            <param name="Quality">The quality of <paramref name="Value"/>.</param>
+            <param name="SourceTime">The time of the value in the integrated system, if known.</param>
+            <param name="ReceivedTime">When this node received the value.</param>
+            <param name="LastSeen">The last time the value was observed (refreshed by a touch even when unchanged).</param>
+            <param name="Sequence">The event log sequence of the record that produced this value.</param>
+            <param name="CausedBy">The command this value is a result of, if any.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.PropertyState.#ctor(Watchpoint.Kernel.Ids.PropertyPath,System.Nullable{Watchpoint.Kernel.Values.WpValue},Watchpoint.Kernel.Values.Quality,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Int64,System.Nullable{Watchpoint.Kernel.Ids.CommandId})">
+            <summary>The current value of one property of a device or server (spec STA §4).</summary>
+            <param name="Path">The property path.</param>
+            <param name="Value">The value, or <see langword="null"/> when the property has never been received.</param>
+            <param name="Quality">The quality of <paramref name="Value"/>.</param>
+            <param name="SourceTime">The time of the value in the integrated system, if known.</param>
+            <param name="ReceivedTime">When this node received the value.</param>
+            <param name="LastSeen">The last time the value was observed (refreshed by a touch even when unchanged).</param>
+            <param name="Sequence">The event log sequence of the record that produced this value.</param>
+            <param name="CausedBy">The command this value is a result of, if any.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyState.Path">
+            <summary>The property path.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyState.Value">
+            <summary>The value, or <see langword="null"/> when the property has never been received.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyState.Quality">
+            <summary>The quality of <paramref name="Value"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyState.SourceTime">
+            <summary>The time of the value in the integrated system, if known.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyState.ReceivedTime">
+            <summary>When this node received the value.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyState.LastSeen">
+            <summary>The last time the value was observed (refreshed by a touch even when unchanged).</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyState.Sequence">
+            <summary>The event log sequence of the record that produced this value.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyState.CausedBy">
+            <summary>The command this value is a result of, if any.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.StateChange">
+            <summary>One change published by <see cref="T:Watchpoint.State.Contracts.IStateChangeFeed"/> (spec STA §5, §6.5).</summary>
+            <param name="EntityId">The device or server id.</param>
+            <param name="Sequence">The event log sequence that produced the change.</param>
+            <param name="ChangedProperties">The properties whose value or quality changed.</param>
+            <param name="HealthChanged">Whether the health state changed.</param>
+            <param name="NewOverallState">The new overall state, when it changed; otherwise <see langword="null"/>.</param>
+            <param name="At">When the change was applied.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.StateChange.#ctor(System.Guid,System.Int64,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.PropertyPath},System.Boolean,System.Nullable{Watchpoint.Model.Contracts.OverallState},System.DateTimeOffset)">
+            <summary>One change published by <see cref="T:Watchpoint.State.Contracts.IStateChangeFeed"/> (spec STA §5, §6.5).</summary>
+            <param name="EntityId">The device or server id.</param>
+            <param name="Sequence">The event log sequence that produced the change.</param>
+            <param name="ChangedProperties">The properties whose value or quality changed.</param>
+            <param name="HealthChanged">Whether the health state changed.</param>
+            <param name="NewOverallState">The new overall state, when it changed; otherwise <see langword="null"/>.</param>
+            <param name="At">When the change was applied.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.StateChange.EntityId">
+            <summary>The device or server id.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.StateChange.Sequence">
+            <summary>The event log sequence that produced the change.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.StateChange.ChangedProperties">
+            <summary>The properties whose value or quality changed.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.StateChange.HealthChanged">
+            <summary>Whether the health state changed.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.StateChange.NewOverallState">
+            <summary>The new overall state, when it changed; otherwise <see langword="null"/>.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.StateChange.At">
+            <summary>When the change was applied.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.StateEndpoints">
+            <summary>The state endpoints (STA §7) on the API framework; JSON of a state is STA §7.1.</summary>
+        </member>
+        <member name="F:Watchpoint.State.Contracts.StateEndpoints.MaxBatchIds">
+            <summary>The maximum ids of <c>POST /api/v1/states/batch</c>.</summary>
+        </member>
+        <member name="F:Watchpoint.State.Contracts.StateEndpoints.MaxScopes">
+            <summary>The maximum scopes of <c>POST /api/v1/aggregates</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.StateEndpoints.MapStateEndpoints(Microsoft.AspNetCore.Routing.IEndpointRouteBuilder)">
+            <summary>Maps the state endpoints.</summary>
+            <param name="endpoints">The route builder.</param>
+            <returns><paramref name="endpoints"/>.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.StateEndpoints.Condition(System.String)">
+            <summary><c>path:value</c>: <c>true</c>/<c>false</c> → bool, an integer → int, anything else → enum code.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.StateErrors">
+            <summary>Domain errors generated by the State module (STA §10).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.StateErrors.EntityNotFound(System.Guid)">
+            <summary><c>state.entity.not_found</c>: no state for the given id (unknown or deleted).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.StateErrors.QueryTooManyIds(System.Int32)">
+            <summary><c>state.query.too_many_ids</c>: a batch query exceeded its id limit.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.StateErrors.QueryInvalidCondition(System.String)">
+            <summary><c>state.query.invalid_condition</c>: the <c>where</c> path is unknown or its value is invalid.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.StateQuery">
+            <summary>A query over the live state of devices (spec STA §5, §6.6).</summary>
+            <param name="Devices">The registry filters (server, location, type, tags, text…).</param>
+            <param name="States">Restricts the result to these overall states, or <see langword="null"/> for any state.</param>
+            <param name="Where">A property value condition, or <see langword="null"/>.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.StateQuery.#ctor(Watchpoint.Registry.Contracts.DeviceQuery,System.Collections.Generic.IReadOnlyList{Watchpoint.Model.Contracts.OverallState},Watchpoint.State.Contracts.PropertyCondition)">
+            <summary>A query over the live state of devices (spec STA §5, §6.6).</summary>
+            <param name="Devices">The registry filters (server, location, type, tags, text…).</param>
+            <param name="States">Restricts the result to these overall states, or <see langword="null"/> for any state.</param>
+            <param name="Where">A property value condition, or <see langword="null"/>.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.StateQuery.Devices">
+            <summary>The registry filters (server, location, type, tags, text…).</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.StateQuery.States">
+            <summary>Restricts the result to these overall states, or <see langword="null"/> for any state.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.StateQuery.Where">
+            <summary>A property value condition, or <see langword="null"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Contracts.PropertyCondition">
+            <summary>A property equality condition of a <see cref="T:Watchpoint.State.Contracts.StateQuery"/>, e.g. <c>doorPosition.position == forced</c>.</summary>
+            <param name="Path">The property path.</param>
+            <param name="EqualsValue">The value the property must equal.</param>
+        </member>
+        <member name="M:Watchpoint.State.Contracts.PropertyCondition.#ctor(Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.Kernel.Values.WpValue)">
+            <summary>A property equality condition of a <see cref="T:Watchpoint.State.Contracts.StateQuery"/>, e.g. <c>doorPosition.position == forced</c>.</summary>
+            <param name="Path">The property path.</param>
+            <param name="EqualsValue">The value the property must equal.</param>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyCondition.Path">
+            <summary>The property path.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Contracts.PropertyCondition.EqualsValue">
+            <summary>The value the property must equal.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.AggregateConsistencyService">
+            <summary>
+            Runs the aggregate consistency check every <see cref="P:Watchpoint.State.Internal.StateOptions.ConsistencyCheckInterval"/> (spec STA §6.4): a
+            safety net that must never find a drift, so a found-and-corrected one is logged at <see cref="F:Microsoft.Extensions.Logging.LogLevel.Error"/>.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.AggregateConsistencyService.#ctor(Watchpoint.State.Internal.StateStore,Watchpoint.State.Internal.StateOptions,System.TimeProvider,Microsoft.Extensions.Logging.ILogger{Watchpoint.State.Internal.AggregateConsistencyService})">
+            <summary>
+            Runs the aggregate consistency check every <see cref="P:Watchpoint.State.Internal.StateOptions.ConsistencyCheckInterval"/> (spec STA §6.4): a
+            safety net that must never find a drift, so a found-and-corrected one is logged at <see cref="F:Microsoft.Extensions.Logging.LogLevel.Error"/>.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.AggregateCounters">
+            <summary>
+            The overall-state counters per scope (spec STA §6.4): one <c>int[]</c> indexed by <see cref="T:Watchpoint.Model.Contracts.OverallState"/> per
+            scope, mutated with <see cref="T:System.Threading.Interlocked"/> so no lock is needed even though many partitions update different
+            scopes concurrently. A background job recomputes the counters from scratch and corrects drift (STA-U-022, 023).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.AggregateCounters.Increment(Watchpoint.State.Contracts.AggregateScope,Watchpoint.Model.Contracts.OverallState)">
+            <summary>Increments the counter of a scope and state by one.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.AggregateCounters.Decrement(Watchpoint.State.Contracts.AggregateScope,Watchpoint.Model.Contracts.OverallState)">
+            <summary>Decrements the counter of a scope and state by one.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.AggregateCounters.Get(Watchpoint.State.Contracts.AggregateScope)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.AggregateCounters.GetMany(System.Collections.Generic.IReadOnlyCollection{Watchpoint.State.Contracts.AggregateScope})">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.AggregateCounters.RunConsistencyCheck(System.Collections.Generic.IEnumerable{System.ValueTuple{System.Collections.Generic.IReadOnlyList{Watchpoint.State.Contracts.AggregateScope},Watchpoint.Model.Contracts.OverallState}},Microsoft.Extensions.Logging.ILogger)">
+            <summary>
+            Recomputes every counter from <paramref name="entities"/> (the current state of every owned partition), compares
+            it with the live counters and replaces them if they drifted (spec STA §6.4). Never expected to find a
+            difference; a difference is a safety-net correction, logged at <see cref="F:Microsoft.Extensions.Logging.LogLevel.Error"/> (event 1730).
+            </summary>
+            <param name="entities">Every currently tracked entity with its membership scopes and overall state.</param>
+            <param name="logger">The logger for a drift correction.</param>
+            <returns><see langword="true"/> when a drift was found and corrected.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Internal.AggregateCounters.Differs(System.Collections.Concurrent.ConcurrentDictionary{Watchpoint.State.Contracts.AggregateScope,System.Int32[]},System.Collections.Concurrent.ConcurrentDictionary{Watchpoint.State.Contracts.AggregateScope,System.Int32[]})">
+            <summary>
+            Compares two counter maps treating a missing scope as all-zero: <see cref="M:Watchpoint.State.Internal.AggregateCounters.Mutate(Watchpoint.State.Contracts.AggregateScope,Watchpoint.Model.Contracts.OverallState,System.Int32)"/> never removes a scope
+            once it reaches zero (decrementing stays lock-free), but a scope with nothing left in it (e.g. an emptied
+            location) is not a drift just because the live map still carries its now-all-zero entry.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.ChangeFanout">
+            <summary>
+            Non-blocking fan-out of state changes to registered listeners (spec STA §6.5). A listener's queue is bounded;
+            when full the change is discarded for that listener and it is marked <see cref="P:Watchpoint.State.Contracts.IStateChangeListener.Overflowed"/>
+            instead of slowing down or dropping older changes for everyone else — the writer (a partition worker) never
+            waits on a listener.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.ChangeFanout.#ctor(Watchpoint.State.Internal.RecentChangesRing,Microsoft.Extensions.Logging.ILogger{Watchpoint.State.Internal.ChangeFanout})">
+            <summary>
+            Non-blocking fan-out of state changes to registered listeners (spec STA §6.5). A listener's queue is bounded;
+            when full the change is discarded for that listener and it is marked <see cref="P:Watchpoint.State.Contracts.IStateChangeListener.Overflowed"/>
+            instead of slowing down or dropping older changes for everyone else — the writer (a partition worker) never
+            waits on a listener.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.ChangeFanout.Subscribe(System.String,System.Int32)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.ChangeFanout.GetChangesSince(System.Int64,System.Int32)">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.State.Internal.ChangeFanout.LastSequence">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.ChangeFanout.Publish(Watchpoint.State.Contracts.StateChange)">
+            <summary>Delivers a change to every registered listener; never blocks.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.ChangeFanout.Listener.Offer(Watchpoint.State.Contracts.StateChange)">
+            <summary>Tries to deliver a change; returns <see langword="true"/> the first time the queue was found full.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.DeviceStateJson">
+            <summary>Maps a <see cref="T:Watchpoint.State.Contracts.DeviceState"/> to its JSON form (spec STA §7.1).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.DeviceStateJson.ToJson(Watchpoint.State.Contracts.DeviceState)">
+            <summary>Serialises a state to the §7.1 JSON form, applying the effective-quality rule (spec STA §4).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.DeviceStateJson.ToDto(Watchpoint.State.Contracts.DeviceState)">
+            <summary>Builds the DTO of a state, applying the effective-quality rule (spec STA §4).</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.DeviceStateDto">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.State.Contracts.DeviceState"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.DeviceStateDto.#ctor(System.Guid,Watchpoint.State.Contracts.EntityKind,Watchpoint.State.Internal.TypeRefDto,Watchpoint.Model.Contracts.OverallState,Watchpoint.Model.Contracts.OverallState,System.String,System.Boolean,Watchpoint.State.Internal.HealthStateDto,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.State.Internal.PropertyStateDto},System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.State.Internal.LastEventDto},System.Int64,System.DateTimeOffset)">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.State.Contracts.DeviceState"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.TypeRefDto">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.Model.Contracts.TypeRef"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.TypeRefDto.#ctor(System.String,System.String)">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.Model.Contracts.TypeRef"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.HealthStateDto">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.State.Contracts.HealthState"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.HealthStateDto.#ctor(Watchpoint.Kernel.Values.Connectivity,System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset})">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.State.Contracts.HealthState"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.PropertyStateDto">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.State.Contracts.PropertyState"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PropertyStateDto.#ctor(System.Nullable{Watchpoint.Kernel.Values.WpValue},Watchpoint.Kernel.Values.Quality,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Int64)">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.State.Contracts.PropertyState"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.LastEventDto">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.State.Contracts.LastEvent"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.LastEventDto.#ctor(System.DateTimeOffset,Watchpoint.Model.Contracts.Severity)">
+            <summary>The §7.1 JSON form of a <see cref="T:Watchpoint.State.Contracts.LastEvent"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StateJsonContext">
+            <summary>Source-generated JSON metadata of the §7.1 DTOs, used with the <c>Api</c> JSON profile.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.Boolean">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.IReadOnlyDictionaryStringLastEventDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.IReadOnlyDictionaryStringPropertyStateDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.IReadOnlyListString">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.DateTimeOffset">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.NullableDateTimeOffset">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.Guid">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.Connectivity">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.Quality">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.WpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.NullableWpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.OverallState">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.Severity">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.EntityKind">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.DeviceStateDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.HealthStateDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.LastEventDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.PropertyStateDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.TypeRefDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.Int64">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateJsonContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateJsonContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateJsonContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateJsonContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Watchpoint.State.Internal.EntityInfo">
+            <summary>
+            The registry fields of a device or server that the state module needs (spec STA §6.1, §6.3), read from
+            <see cref="T:Watchpoint.Registry.Contracts.IRegistryReader"/> so the rest of the module does not depend on which
+            entity kind it is.
+            </summary>
+            <param name="Id">The device or server id.</param>
+            <param name="Kind">Whether this is a device or a server.</param>
+            <param name="Type">The type.</param>
+            <param name="LocationId">The location.</param>
+            <param name="ServerId">
+            The hosting server: a device's own server, or the server itself (for a <see cref="F:Watchpoint.State.Contracts.EntityKind.Server"/> entity, so
+            its own server chain starts at itself).
+            </param>
+            <param name="Tags">The tags.</param>
+            <param name="Enabled">Whether the entity is administratively enabled.</param>
+            <param name="Maintenance">Whether the entity is in maintenance.</param>
+            <param name="Attributes">The device attributes used by state overrides, or empty for a server.</param>
+        </member>
+        <member name="M:Watchpoint.State.Internal.EntityInfo.#ctor(System.Guid,Watchpoint.State.Contracts.EntityKind,Watchpoint.Model.Contracts.TypeRef,Watchpoint.Kernel.Ids.LocationId,Watchpoint.Kernel.Ids.ServerId,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.TagId},System.Boolean,System.Boolean,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue})">
+            <summary>
+            The registry fields of a device or server that the state module needs (spec STA §6.1, §6.3), read from
+            <see cref="T:Watchpoint.Registry.Contracts.IRegistryReader"/> so the rest of the module does not depend on which
+            entity kind it is.
+            </summary>
+            <param name="Id">The device or server id.</param>
+            <param name="Kind">Whether this is a device or a server.</param>
+            <param name="Type">The type.</param>
+            <param name="LocationId">The location.</param>
+            <param name="ServerId">
+            The hosting server: a device's own server, or the server itself (for a <see cref="F:Watchpoint.State.Contracts.EntityKind.Server"/> entity, so
+            its own server chain starts at itself).
+            </param>
+            <param name="Tags">The tags.</param>
+            <param name="Enabled">Whether the entity is administratively enabled.</param>
+            <param name="Maintenance">Whether the entity is in maintenance.</param>
+            <param name="Attributes">The device attributes used by state overrides, or empty for a server.</param>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityInfo.Id">
+            <summary>The device or server id.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityInfo.Kind">
+            <summary>Whether this is a device or a server.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityInfo.Type">
+            <summary>The type.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityInfo.LocationId">
+            <summary>The location.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityInfo.ServerId">
+            <summary>
+            The hosting server: a device's own server, or the server itself (for a <see cref="F:Watchpoint.State.Contracts.EntityKind.Server"/> entity, so
+            its own server chain starts at itself).
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityInfo.Tags">
+            <summary>The tags.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityInfo.Enabled">
+            <summary>Whether the entity is administratively enabled.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityInfo.Maintenance">
+            <summary>Whether the entity is in maintenance.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityInfo.Attributes">
+            <summary>The device attributes used by state overrides, or empty for a server.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.EntityInfo.Of(Watchpoint.Registry.Contracts.Device)">
+            <summary>Builds an <see cref="T:Watchpoint.State.Internal.EntityInfo"/> from a registered device.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.EntityInfo.Of(Watchpoint.Registry.Contracts.Server)">
+            <summary>Builds an <see cref="T:Watchpoint.State.Internal.EntityInfo"/> from a registered server.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.MembershipScopes">
+            <summary>
+            Computes the aggregate scopes an entity belongs to (spec STA §6.4): its location and ancestors, its hosting
+            server and ancestor servers, its tags, and the site. Entities remember this set to move or decrement/increment
+            counters without recomputation on every overall-state change.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.MembershipScopes.Compute(Watchpoint.Registry.Contracts.IRegistryReader,Watchpoint.State.Internal.EntityInfo)">
+            <summary>Computes the scopes of an entity from the current registry snapshot.</summary>
+            <param name="reader">The registry reader.</param>
+            <param name="info">The entity.</param>
+            <returns>The scopes (location chain, server chain, tags, site).</returns>
+        </member>
+        <member name="M:Watchpoint.State.Internal.MembershipScopes.ServerChain(Watchpoint.Registry.Contracts.IRegistryReader,Watchpoint.Kernel.Ids.ServerId)">
+            <summary>Returns a server and its ancestors, closest first; guards against a cycle in the data.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.MembershipTracker">
+            <summary>
+            Reacts to <see cref="E:Watchpoint.Registry.Contracts.IRegistryReader.Changed"/> (spec STA §6.3): initialises newly created devices and servers,
+            refreshes membership, flags and type on an update, and removes entities no longer in the registry. The in-process
+            event carries the request batch, not a resolved created/updated/deleted list (REG §6), so entities named by an
+            upsert or patch are looked up in the (already swapped) registry snapshot and classified as created when the state
+            module does not track them yet, updated otherwise. A batch that can delete entities without naming every one of
+            them (a cascading device, server or location delete) is followed by a sweep that removes every tracked entity no
+            longer in the registry, so nothing is leaked (spec STA §6.3: "STA discards entities no longer in REG only from
+            its own state"). A location delete (devices and servers reassigned to another location) or a location upsert (a
+            re-parent changes the ancestors of a whole subtree) is followed by a walk that recomputes the membership of every
+            tracked entity (T1.11b).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.MembershipTracker.Subscribe">
+            <summary>Subscribes to <see cref="E:Watchpoint.Registry.Contracts.IRegistryReader.Changed"/>; <see langword="internal"/> so tests can call it without an async wrapper.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.MembershipTracker.Unsubscribe">
+            <summary>Unsubscribes from <see cref="E:Watchpoint.Registry.Contracts.IRegistryReader.Changed"/>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.MembershipTracker.Handle(Watchpoint.Registry.Contracts.RegistryChangeBatch,System.Threading.CancellationToken)">
+            <summary>Handles one applied batch; <see langword="internal"/> so unit tests can drive it without a real event.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.MembershipTracker.Rewalk(System.Collections.Generic.HashSet{Watchpoint.Kernel.Ids.DeviceId},System.Collections.Generic.HashSet{Watchpoint.Kernel.Ids.ServerId},System.DateTimeOffset,System.Threading.CancellationToken)">
+            <summary>
+            Walks the membership of every tracked entity again (spec STA §6.3, §6.4): an entity still in the registry is
+            updated (<see cref="M:Watchpoint.State.Internal.StateStore.UpdateEntity(Watchpoint.State.Internal.EntityInfo,System.DateTimeOffset)"/> recomputes its scopes and moves its aggregate counts only when they
+            changed), one no longer in it is removed. Entities already handled by this batch are skipped.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.PartitionSnapshot">
+            <summary>The dirty set of one partition, collected on its worker (spec STA §8.1).</summary>
+            <param name="Partition">The partition.</param>
+            <param name="Sequence">The partition sequence at collection: the checkpoint of the snapshot.</param>
+            <param name="Upserts">The persisted form of every changed entity.</param>
+            <param name="Deletes">The ids removed since the previous collection.</param>
+            <param name="Changed">The changed ids, to merge back when the write fails.</param>
+            <param name="Deleted">The removed ids, to merge back when the write fails.</param>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionSnapshot.#ctor(System.Int32,System.Int64,System.Collections.Generic.IReadOnlyList{Watchpoint.Storage.Contracts.StateItem},System.Collections.Generic.IReadOnlyList{System.Guid},System.Collections.Generic.IReadOnlyCollection{System.Guid},System.Collections.Generic.IReadOnlyCollection{System.Guid})">
+            <summary>The dirty set of one partition, collected on its worker (spec STA §8.1).</summary>
+            <param name="Partition">The partition.</param>
+            <param name="Sequence">The partition sequence at collection: the checkpoint of the snapshot.</param>
+            <param name="Upserts">The persisted form of every changed entity.</param>
+            <param name="Deletes">The ids removed since the previous collection.</param>
+            <param name="Changed">The changed ids, to merge back when the write fails.</param>
+            <param name="Deleted">The removed ids, to merge back when the write fails.</param>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionSnapshot.Partition">
+            <summary>The partition.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionSnapshot.Sequence">
+            <summary>The partition sequence at collection: the checkpoint of the snapshot.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionSnapshot.Upserts">
+            <summary>The persisted form of every changed entity.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionSnapshot.Deletes">
+            <summary>The ids removed since the previous collection.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionSnapshot.Changed">
+            <summary>The changed ids, to merge back when the write fails.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionSnapshot.Deleted">
+            <summary>The removed ids, to merge back when the write fails.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.EntityMeta">
+            <summary>
+            Writer-thread-only bookkeeping kept alongside an entity's published <see cref="T:Watchpoint.State.Contracts.DeviceState"/> (spec STA §6.1,
+            §6.4): the aggregate scopes it currently belongs to, and the flags and attributes the state summary evaluator
+            needs on every recompute (neither is part of the published, spec-fixed <see cref="T:Watchpoint.State.Contracts.DeviceState"/> shape).
+            </summary>
+            <param name="Scopes">The aggregate scopes the entity currently belongs to.</param>
+            <param name="Flags">The administrative flags (disabled, maintenance).</param>
+            <param name="Attributes">The device attributes used by state overrides (empty for a server).</param>
+        </member>
+        <member name="M:Watchpoint.State.Internal.EntityMeta.#ctor(System.Collections.Generic.IReadOnlyList{Watchpoint.State.Contracts.AggregateScope},Watchpoint.Model.Contracts.DeviceFlags,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.Kernel.Values.WpValue})">
+            <summary>
+            Writer-thread-only bookkeeping kept alongside an entity's published <see cref="T:Watchpoint.State.Contracts.DeviceState"/> (spec STA §6.1,
+            §6.4): the aggregate scopes it currently belongs to, and the flags and attributes the state summary evaluator
+            needs on every recompute (neither is part of the published, spec-fixed <see cref="T:Watchpoint.State.Contracts.DeviceState"/> shape).
+            </summary>
+            <param name="Scopes">The aggregate scopes the entity currently belongs to.</param>
+            <param name="Flags">The administrative flags (disabled, maintenance).</param>
+            <param name="Attributes">The device attributes used by state overrides (empty for a server).</param>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityMeta.Scopes">
+            <summary>The aggregate scopes the entity currently belongs to.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityMeta.Flags">
+            <summary>The administrative flags (disabled, maintenance).</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.EntityMeta.Attributes">
+            <summary>The device attributes used by state overrides (empty for a server).</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.PartitionStateStore">
+            <summary>
+            The state of one partition (spec STA §6.1): a map of entity id to <see cref="T:Watchpoint.State.Contracts.DeviceState"/>, mutated only by the
+            partition's own worker thread (ingest records, and registry-driven work posted through the pipeline's
+            dispatcher) so no lock is needed; readers on any thread see a complete, immutable <see cref="T:Watchpoint.State.Contracts.DeviceState"/> per
+            entity.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.#ctor(System.Int32)">
+            <summary>
+            The state of one partition (spec STA §6.1): a map of entity id to <see cref="T:Watchpoint.State.Contracts.DeviceState"/>, mutated only by the
+            partition's own worker thread (ingest records, and registry-driven work posted through the pipeline's
+            dispatcher) so no lock is needed; readers on any thread see a complete, immutable <see cref="T:Watchpoint.State.Contracts.DeviceState"/> per
+            entity.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionStateStore.Partition">
+            <summary>Gets the partition number.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionStateStore.StaleTracker">
+            <summary>Gets the stale-property scheduler of this partition.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionStateStore.Sequence">
+            <summary>Gets or sets the last event log sequence applied to this partition.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.PartitionStateStore.Count">
+            <summary>Gets the number of entities currently held.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.TryGet(System.Guid,Watchpoint.State.Contracts.DeviceState@)">
+            <summary>Attempts to get the state of an entity.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.Set(System.Guid,Watchpoint.State.Contracts.DeviceState)">
+            <summary>Replaces the state of an entity (the only mutation readers can observe).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.Remove(System.Guid,Watchpoint.State.Contracts.DeviceState@)">
+            <summary>Removes an entity and its bookkeeping; returns its last state, if any.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.TakeDirty">
+            <summary>
+            Takes the ids changed and removed since the previous call (spec STA §8.1, the dirty set), leaving both sets
+            empty. Called on the partition worker by the snapshotter.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.MergeBackDirty(System.Collections.Generic.IEnumerable{System.Guid},System.Collections.Generic.IEnumerable{System.Guid})">
+            <summary>
+            Puts back ids whose snapshot write failed (spec STA §8.1, log 1720): a removed id is put back only if the entity
+            was not recreated meanwhile, a changed id only if it was not removed meanwhile.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.MarkDeleted(System.Collections.Generic.IEnumerable{System.Guid})">
+            <summary>Marks ids to delete from the snapshot without having held them (recovery: items of entities no longer in the registry).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.ClearDirty">
+            <summary>Forgets the changes recorded so far (recovery: the restored entities equal what is persisted).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.GetMeta(System.Guid)">
+            <summary>Gets the bookkeeping of an entity, or <see langword="null"/> when it has none (not tracked).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.SetMeta(System.Guid,Watchpoint.State.Internal.EntityMeta)">
+            <summary>Replaces the bookkeeping of an entity.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.MarkStale(System.Guid,Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.Kernel.Values.Quality)">
+            <summary>
+            Remembers the quality a property had just before <see cref="P:Watchpoint.State.Internal.PartitionStateStore.StaleTracker"/> replaced it with
+            <see cref="F:Watchpoint.Kernel.Values.Quality.Stale"/>, so a later touch can restore it (spec STA §6.1, touch row).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.TryTakePreStaleQuality(System.Guid,Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.Kernel.Values.Quality@)">
+            <summary>Takes back the quality remembered by <see cref="M:Watchpoint.State.Internal.PartitionStateStore.MarkStale(System.Guid,Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.Kernel.Values.Quality)"/>, if any.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.TryPeekPreStaleQuality(System.Guid,Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.Kernel.Values.Quality@)">
+            <summary>Reads the quality remembered by <see cref="M:Watchpoint.State.Internal.PartitionStateStore.MarkStale(System.Guid,Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.Kernel.Values.Quality)"/> without taking it (the snapshot persists the stored quality, spec STA §8.1).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PartitionStateStore.Snapshot">
+            <summary>Returns a weakly-consistent snapshot of every entity currently held, for queries and sweeps.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.IPartitionWork">
+            <summary>
+            Runs work serialised with a partition's own worker thread (spec STA §6.1, §6.3): registry-driven mutations
+            (new/deleted/changed entities, §6.3) and the server-unavailable cascade (§6.1) must never run concurrently with
+            the ingest records of the same partition, so they are posted the same way a subscriber's own records are
+            applied. The abstraction keeps <see cref="T:Watchpoint.State.Internal.MembershipTracker"/> and <see cref="T:Watchpoint.State.Internal.ServerAvailabilityCascade"/>
+            testable without a running pipeline: tests supply a synchronous implementation.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.IPartitionWork.RunAsync(System.Int32,System.Action,System.Threading.CancellationToken)">
+            <summary>Runs <paramref name="work"/> serialised with the partition's worker.</summary>
+            <param name="partition">The partition, 0 to 63.</param>
+            <param name="work">The work; must not do I/O.</param>
+            <param name="ct">The cancellation token.</param>
+            <returns>A task completing when the work ran (callers typically do not await it: the caller is a synchronous registry-change or record-processing handler).</returns>
+        </member>
+        <member name="T:Watchpoint.State.Internal.DispatcherPartitionWork">
+            <summary>
+            Posts work to the pipeline's real partition dispatcher (spec PIP §7.3). Resolves <see cref="T:Watchpoint.Pipeline.Contracts.IPartitionDispatcher"/>
+            lazily, on first use, rather than taking it as a constructor dependency: the dispatcher's own implementation
+            (<c>PartitionRouter</c>) takes every registered <see cref="T:Watchpoint.Pipeline.Contracts.IPartitionSubscriber"/> as a constructor dependency,
+            and <see cref="T:Watchpoint.State.Internal.StateSubscriber"/> (one of them) depends, through <see cref="T:Watchpoint.State.Internal.ServerAvailabilityCascade"/>, on
+            this class — a constructor-time dependency on <see cref="T:Watchpoint.Pipeline.Contracts.IPartitionDispatcher"/> here would complete the cycle
+            and deadlock the container while building the singleton.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.DispatcherPartitionWork.#ctor(System.IServiceProvider)">
+            <summary>
+            Posts work to the pipeline's real partition dispatcher (spec PIP §7.3). Resolves <see cref="T:Watchpoint.Pipeline.Contracts.IPartitionDispatcher"/>
+            lazily, on first use, rather than taking it as a constructor dependency: the dispatcher's own implementation
+            (<c>PartitionRouter</c>) takes every registered <see cref="T:Watchpoint.Pipeline.Contracts.IPartitionSubscriber"/> as a constructor dependency,
+            and <see cref="T:Watchpoint.State.Internal.StateSubscriber"/> (one of them) depends, through <see cref="T:Watchpoint.State.Internal.ServerAvailabilityCascade"/>, on
+            this class — a constructor-time dependency on <see cref="T:Watchpoint.Pipeline.Contracts.IPartitionDispatcher"/> here would complete the cycle
+            and deadlock the container while building the singleton.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.PropertyMapView">
+            <summary>Adapts a property map to the view MOD's state summary evaluator reads (spec STA §6.1).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PropertyMapView.#ctor(System.Collections.Generic.IReadOnlyDictionary{Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.State.Contracts.PropertyState})">
+            <summary>Adapts a property map to the view MOD's state summary evaluator reads (spec STA §6.1).</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.EffectiveQualityView">
+            <summary>
+            The same view, but every property reports quality <see cref="F:Watchpoint.Kernel.Values.Quality.Stale"/> regardless of its stored quality
+            (spec STA §4: "if <c>ServerUnavailable</c> is true, every property is reported with quality <c>Stale</c> (stored
+            quality unchanged)"). Used to recompute a device's summary while its hosting server is unavailable, so the
+            evaluator reaches the same <c>Unknown</c>/stale-driven result a reader sees (<c>DeviceStateJson</c> applies the
+            identical override for API responses).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.EffectiveQualityView.#ctor(System.Collections.Generic.IReadOnlyDictionary{Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.State.Contracts.PropertyState})">
+            <summary>
+            The same view, but every property reports quality <see cref="F:Watchpoint.Kernel.Values.Quality.Stale"/> regardless of its stored quality
+            (spec STA §4: "if <c>ServerUnavailable</c> is true, every property is reported with quality <c>Stale</c> (stored
+            quality unchanged)"). Used to recompute a device's summary while its hosting server is unavailable, so the
+            evaluator reaches the same <c>Unknown</c>/stale-driven result a reader sees (<c>DeviceStateJson</c> applies the
+            identical override for API responses).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.RecentChangesRing">
+            <summary>
+            A lock-free ring of the last <c>State:RecentChanges</c> <see cref="T:Watchpoint.State.Contracts.StateChange"/>s (spec STA §6.5), shared by all
+            partitions. Assigns the change-feed sequence, the one sequence domain of the live topics (snapshot stamps, deltas
+            and resume, API §8.4): a single strictly increasing counter, so listeners can resynchronise regardless of which
+            partition produced a change. The ring is in memory, so each process starts a new epoch above every sequence an
+            earlier process can have handed out: <see cref="M:Watchpoint.State.Internal.RecentChangesRing.StartAbove(System.Int64)"/> raises the counter to the event log position the
+            state restarts from, and a change produced by a log record is never numbered below that record's sequence
+            (<see cref="M:Watchpoint.State.Internal.RecentChangesRing.Append(System.Guid,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.PropertyPath},System.Boolean,System.Nullable{Watchpoint.Model.Contracts.OverallState},System.DateTimeOffset,System.Int64)"/>'s floor), so the counter follows the log across restarts without persisted state.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.RecentChangesRing.#ctor(System.Int32)">
+            <summary>
+            A lock-free ring of the last <c>State:RecentChanges</c> <see cref="T:Watchpoint.State.Contracts.StateChange"/>s (spec STA §6.5), shared by all
+            partitions. Assigns the change-feed sequence, the one sequence domain of the live topics (snapshot stamps, deltas
+            and resume, API §8.4): a single strictly increasing counter, so listeners can resynchronise regardless of which
+            partition produced a change. The ring is in memory, so each process starts a new epoch above every sequence an
+            earlier process can have handed out: <see cref="M:Watchpoint.State.Internal.RecentChangesRing.StartAbove(System.Int64)"/> raises the counter to the event log position the
+            state restarts from, and a change produced by a log record is never numbered below that record's sequence
+            (<see cref="M:Watchpoint.State.Internal.RecentChangesRing.Append(System.Guid,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.PropertyPath},System.Boolean,System.Nullable{Watchpoint.Model.Contracts.OverallState},System.DateTimeOffset,System.Int64)"/>'s floor), so the counter follows the log across restarts without persisted state.
+            </summary>
+        </member>
+        <member name="F:Watchpoint.State.Internal.RecentChangesRing._last">
+            <summary>The last sequence assigned or the epoch base (0 before either).</summary>
+        </member>
+        <member name="F:Watchpoint.State.Internal.RecentChangesRing._first">
+            <summary>The first sequence assigned in this process (0 before any).</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.RecentChangesRing.Capacity">
+            <summary>Gets the capacity of the ring.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.RecentChangesRing.LastSequence">
+            <summary>Gets the last sequence of the change feed: the stamp of a snapshot read after it.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.RecentChangesRing.StartAbove(System.Int64)">
+            <summary>
+            Starts this process's epoch above <paramref name="floor"/> (the event log sequence the state restarts from,
+            STA §8.2): the next change is numbered above it. Never lowers the counter.
+            </summary>
+            <param name="floor">The highest sequence that must not be reused.</param>
+        </member>
+        <member name="M:Watchpoint.State.Internal.RecentChangesRing.Append(System.Guid,System.Collections.Generic.IReadOnlyList{Watchpoint.Kernel.Ids.PropertyPath},System.Boolean,System.Nullable{Watchpoint.Model.Contracts.OverallState},System.DateTimeOffset,System.Int64)">
+            <summary>Appends a change, assigning it the next sequence: above the last one, and at least <paramref name="floor"/>.</summary>
+            <param name="entityId">The entity that changed.</param>
+            <param name="changedProperties">The properties that changed.</param>
+            <param name="healthChanged">Whether the health changed.</param>
+            <param name="newOverallState">The new overall state when it changed.</param>
+            <param name="at">When the change was applied.</param>
+            <param name="floor">The event log sequence of the record that produced the change, or 0.</param>
+            <returns>The change with its sequence.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Internal.RecentChangesRing.GetSince(System.Int64,System.Int32)">
+            <summary>Gets the changes after a sequence (spec STA §6.5).</summary>
+            <param name="sequence">The last sequence the caller already has.</param>
+            <param name="max">The maximum number of changes to return.</param>
+            <returns>The changes, oldest first, or <see langword="null"/> when the ring no longer holds that sequence.</returns>
+        </member>
+        <member name="T:Watchpoint.State.Internal.ServerAvailabilityCascade">
+            <summary>
+            When a server's connectivity crosses the online/unavailable boundary, marks every device hosted on it or on a
+            child server unavailable or available again (spec STA §6.1). Devices may live in any partition, so each one is
+            updated through <see cref="T:Watchpoint.State.Internal.IPartitionWork"/> (the pipeline's dispatcher in production), never directly.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.ServerAvailabilityCascade.#ctor(Watchpoint.Registry.Contracts.IRegistryReader,Watchpoint.State.Internal.IPartitionWork,Watchpoint.State.Internal.StateStore,System.TimeProvider)">
+            <summary>
+            When a server's connectivity crosses the online/unavailable boundary, marks every device hosted on it or on a
+            child server unavailable or available again (spec STA §6.1). Devices may live in any partition, so each one is
+            updated through <see cref="T:Watchpoint.State.Internal.IPartitionWork"/> (the pipeline's dispatcher in production), never directly.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.ServerAvailabilityCascade.OnServerHealthChanged(Watchpoint.Kernel.Ids.ServerId,System.Boolean,System.Threading.CancellationToken)">
+            <summary>Marks the devices of a server and its child servers unavailable or available again.</summary>
+            <param name="server">The server whose connectivity changed.</param>
+            <param name="unavailable">The new unavailable classification.</param>
+            <param name="ct">The cancellation token.</param>
+        </member>
+        <member name="T:Watchpoint.State.Internal.Snapshotter">
+            <summary>
+            Writes the snapshots of the state module and of the snapshot participants (spec STA §8.1). For each partition, a
+            job posted to the partition worker collects the dirty set and the participants' changes together with the
+            partition sequence; the writes then run here, off the worker, in batches of at most
+            <see cref="F:Watchpoint.Storage.Contracts.IStateStore.MaxBatchItems"/> items where only the last batch advances the checkpoint (the others carry
+            the checkpoint already persisted). A failed write puts the unwritten part back (log 1720) and is retried on the
+            next interval.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.Snapshotter.Participants">
+            <summary>Gets the snapshot participants, in registration order.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.Snapshotter.Lag">
+            <summary>Gets the sequences between applied and snapshotted, summed over the partitions (<c>watchpoint.state.snapshot.lag</c>).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.Snapshotter.Checkpoint(System.Int32)">
+            <summary>Gets the last checkpoint written (or restored) for a partition.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.Snapshotter.SetCheckpoint(System.Int32,System.Int64)">
+            <summary>Sets the checkpoint restored for a partition (recovery).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.Snapshotter.SetParticipantCheckpoint(System.Int32,System.Int32,System.Int64)">
+            <summary>Sets the checkpoint restored for a participant and partition (recovery).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.Snapshotter.Start">
+            <summary>Starts the periodic snapshots every <c>State:SnapshotInterval</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.Snapshotter.StopAsync(System.Threading.CancellationToken)">
+            <summary>Stops the periodic snapshots, then writes a final snapshot collected directly (the workers have stopped).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.Snapshotter.SnapshotAsync(System.Boolean,System.Threading.CancellationToken)">
+            <summary>Writes one snapshot of every partition.</summary>
+            <param name="onWorkers">
+            <see langword="true"/> to collect on the partition workers (while the pipeline runs);
+            <see langword="false"/> to collect directly, only while no worker runs (shutdown, tests).
+            </param>
+            <param name="ct">The cancellation token.</param>
+            <returns><see langword="true"/> when every write succeeded.</returns>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StaleTracker">
+            <summary>
+            Schedules when a property becomes stale (spec STA §6.2): a min-heap of deadlines per partition, touched only by
+            the partition's worker thread. A property may be rescheduled many times (every refresh pushes a new deadline);
+            an expired entry is checked against the property's current deadline before it is acted on, so a stale entry left
+            over from an earlier, superseded schedule is a harmless no-op.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StaleTracker.Schedule(System.Guid,Watchpoint.Kernel.Ids.PropertyPath,System.DateTimeOffset)">
+            <summary>Schedules a property to go stale at a deadline.</summary>
+            <param name="entity">The entity.</param>
+            <param name="path">The property.</param>
+            <param name="deadline">When the property becomes stale unless refreshed.</param>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StaleTracker.PopExpired(System.DateTimeOffset)">
+            <summary>Pops every entry whose deadline is at or before <paramref name="now"/>.</summary>
+            <param name="now">The current time.</param>
+            <returns>The expired entries, each with the deadline it was scheduled for.</returns>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StateMetrics">
+            <summary>Metrics of the snapshotter (spec STA §11): meter <c>Watchpoint.State</c>.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StateOptions">
+            <summary>Settings of the state module (spec STA §9, section <c>State</c>).</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateOptions.SnapshotInterval">
+            <summary><c>State:SnapshotInterval</c>: reserved for the snapshotter (T1.12); PT1S–PT5M.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateOptions.RecentChanges">
+            <summary><c>State:RecentChanges</c>: the capacity of the resync ring; 10,000–5,000,000.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateOptions.ListenerDefaultCapacity">
+            <summary><c>State:ListenerDefaultCapacity</c>: the default bounded queue capacity of a change feed listener.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateOptions.ConsistencyCheckInterval">
+            <summary>How often the aggregate consistency check runs (spec STA §6.4); not a configuration setting.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateOptions.FromConfiguration(Microsoft.Extensions.Configuration.IConfiguration)">
+            <summary>Reads and validates the <c>State</c> section.</summary>
+            <exception cref="T:System.InvalidOperationException">A setting is out of range.</exception>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateOptions.Validate">
+            <summary>Checks the configurable settings against their ranges (spec STA §9).</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StateRecovery">
+            <summary>
+            The recovery of the state module (spec STA §8.2) and its snapshot lifecycle (<see cref="T:Watchpoint.State.Contracts.IStateLifecycle"/>).
+            <see cref="M:Watchpoint.State.Internal.StateRecovery.RestoreAsync(System.Threading.CancellationToken)"/> (start-up task <c>StateRestore</c>, before the pipeline recovery) rebuilds the
+            partition stores from the snapshot and the registry and restores the snapshot participants; the pipeline then
+            replays the log after the checkpoints (<see cref="M:Watchpoint.State.Internal.StateSubscriber.GetRecoveryCheckpoint(System.Int32)"/>); when every partition
+            completed (<see cref="M:Watchpoint.State.Internal.StateRecovery.OnPartitionRecovered(System.Int32)"/>) the derived fields are recomputed and the module is ready.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateRecovery.Recovered">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateRecovery.Restored">
+            <summary>Gets a value indicating whether <see cref="M:Watchpoint.State.Internal.StateRecovery.RestoreAsync(System.Threading.CancellationToken)"/> ran.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateRecovery.RestoreAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateRecovery.StartSnapshots">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateRecovery.StopAsync(System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateRecovery.GetCheckpoint(System.Int32)">
+            <summary>The checkpoint the state module reports to the pipeline for a partition (spec STA §8.2 step 2).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateRecovery.CountReplayed(System.Int32)">
+            <summary>Counts records replayed during the recovery (log 1701).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateRecovery.OnPartitionRecovered(System.Int32)">
+            <summary>
+            A partition completed its replay (spec STA §8.2 step 3): <see cref="P:Watchpoint.State.Contracts.DeviceState.ServerUnavailable"/> is
+            recomputed for its devices (the pipeline completes partitions only after every replay, so the server states of
+            the other partitions are final); after the last partition the aggregates are checked from scratch and the
+            module is ready (step 5, log 1701).
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StateRecoveryHealthCheck">
+            <summary>Health check <c>ready</c> of the state module (spec STA §11): healthy once the recovery completed.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateRecoveryHealthCheck.#ctor(Watchpoint.State.Internal.StateRecovery)">
+            <summary>Health check <c>ready</c> of the state module (spec STA §11): healthy once the recovery completed.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StateSerializer">
+            <summary>
+            The persisted form of a <see cref="T:Watchpoint.State.Contracts.DeviceState"/> (spec STA §8.1): compact JSON, kind <c>device</c>. Derived
+            fields are left out and recomputed at recovery: the summary, <see cref="P:Watchpoint.State.Contracts.DeviceState.ServerUnavailable"/> and a
+            quality that is <see cref="F:Watchpoint.Kernel.Values.Quality.Stale"/> only because of <c>staleAfter</c> (the quality stored before it went
+            stale is written instead).
+            </summary>
+        </member>
+        <member name="F:Watchpoint.State.Internal.StateSerializer.Kind">
+            <summary>The state item kind of an entity (spec STA §8.1).</summary>
+        </member>
+        <member name="F:Watchpoint.State.Internal.StateSerializer.Consumer">
+            <summary>The checkpoint consumer of the state module (spec STA §8.1).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateSerializer.Serialize(Watchpoint.State.Contracts.DeviceState,System.Func{Watchpoint.Kernel.Ids.PropertyPath,System.Nullable{Watchpoint.Kernel.Values.Quality}})">
+            <summary>Serialises the persisted form of a state.</summary>
+            <param name="state">The state.</param>
+            <param name="storedQuality">Returns the stored quality of a property whose quality is stale-derived, if any.</param>
+            <returns>UTF-8 JSON.</returns>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateSerializer.Deserialize(System.ReadOnlySpan{System.Byte})">
+            <summary>Reads the persisted form of a state.</summary>
+            <param name="payload">UTF-8 JSON written by <see cref="M:Watchpoint.State.Internal.StateSerializer.Serialize(Watchpoint.State.Contracts.DeviceState,System.Func{Watchpoint.Kernel.Ids.PropertyPath,System.Nullable{Watchpoint.Kernel.Values.Quality}})"/>.</param>
+            <returns>The persisted entity.</returns>
+            <exception cref="T:System.Text.Json.JsonException">The payload is not a persisted state.</exception>
+        </member>
+        <member name="T:Watchpoint.State.Internal.PersistedEntity">
+            <summary>A state read back from a snapshot: <see cref="T:Watchpoint.State.Contracts.DeviceState"/> without its derived fields (spec STA §8.1).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.PersistedEntity.#ctor(System.Guid,Watchpoint.State.Contracts.EntityKind,Watchpoint.Model.Contracts.TypeRef,System.Collections.Generic.IReadOnlyDictionary{Watchpoint.Kernel.Ids.PropertyPath,Watchpoint.State.Contracts.PropertyState},Watchpoint.State.Contracts.HealthState,System.Collections.Generic.IReadOnlyDictionary{Watchpoint.Model.Contracts.EventPath,Watchpoint.State.Contracts.LastEvent},System.Int64,System.DateTimeOffset)">
+            <summary>A state read back from a snapshot: <see cref="T:Watchpoint.State.Contracts.DeviceState"/> without its derived fields (spec STA §8.1).</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.SnapshotEntityDto">
+            <summary>The persisted JSON form of an entity.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.SnapshotEntityDto.#ctor(System.Guid,Watchpoint.State.Contracts.EntityKind,System.String,System.String,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.State.Internal.SnapshotPropertyDto},Watchpoint.State.Internal.SnapshotHealthDto,System.Collections.Generic.IReadOnlyDictionary{System.String,Watchpoint.State.Internal.SnapshotEventDto},System.Int64,System.DateTimeOffset)">
+            <summary>The persisted JSON form of an entity.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.SnapshotPropertyDto">
+            <summary>The persisted JSON form of a property.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.SnapshotPropertyDto.#ctor(System.Nullable{Watchpoint.Kernel.Values.WpValue},Watchpoint.Kernel.Values.Quality,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset},System.Int64,System.Nullable{System.Guid})">
+            <summary>The persisted JSON form of a property.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.SnapshotHealthDto">
+            <summary>The persisted JSON form of the health.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.SnapshotHealthDto.#ctor(Watchpoint.Kernel.Values.Connectivity,System.Collections.Generic.IReadOnlyList{System.String},System.String,System.Nullable{System.DateTimeOffset},System.Nullable{System.DateTimeOffset})">
+            <summary>The persisted JSON form of the health.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.SnapshotEventDto">
+            <summary>The persisted JSON form of a last event.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.SnapshotEventDto.#ctor(System.DateTimeOffset,Watchpoint.Model.Contracts.Severity,System.Int64)">
+            <summary>The persisted JSON form of a last event.</summary>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StateSnapshotJsonContext">
+            <summary>Source-generated JSON metadata of the snapshot DTOs, used with the <c>Log</c> JSON profile.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.IReadOnlyDictionaryStringSnapshotEventDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.IReadOnlyDictionaryStringSnapshotPropertyDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.IReadOnlyListString">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.DateTimeOffset">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.NullableDateTimeOffset">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.Guid">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.NullableGuid">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.Connectivity">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.Quality">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.WpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.NullableWpValue">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.Severity">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.EntityKind">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.SnapshotEntityDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.SnapshotEventDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.SnapshotHealthDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.SnapshotPropertyDto">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.Int64">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.String">
+            <summary>
+            Defines the source generated JSON serialization contract metadata for a given type.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.Default">
+            <summary>
+            The default <see cref="T:System.Text.Json.Serialization.JsonSerializerContext"/> associated with a default <see cref="T:System.Text.Json.JsonSerializerOptions"/> instance.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateSnapshotJsonContext.GeneratedSerializerOptions">
+            <summary>
+            The source-generated options associated with this context.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateSnapshotJsonContext.#ctor">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateSnapshotJsonContext.#ctor(System.Text.Json.JsonSerializerOptions)">
+            <inheritdoc/>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateSnapshotJsonContext.GetTypeInfo(System.Type)">
+            <inheritdoc/>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StateStore">
+            <summary>
+            The live state engine (spec STA §6): the 64 partition stores, the overall-state aggregates, the change feed and
+            the queries. Every mutation method (<see cref="M:Watchpoint.State.Internal.StateStore.ApplyRecords(System.Int32,System.DateTimeOffset,System.Boolean,System.Collections.Generic.IReadOnlyList{Watchpoint.Pipeline.Contracts.LogRecord})"/>, <see cref="M:Watchpoint.State.Internal.StateStore.ApplyTouch(System.Int32,System.DateTimeOffset,Watchpoint.Pipeline.Contracts.TouchInfo)"/>, <see cref="M:Watchpoint.State.Internal.StateStore.Tick(System.Int32,System.DateTimeOffset)"/>,
+            <see cref="M:Watchpoint.State.Internal.StateStore.InitializeEntity(Watchpoint.State.Internal.EntityInfo,System.DateTimeOffset)"/>, <see cref="M:Watchpoint.State.Internal.StateStore.RemoveEntity(System.Guid,System.DateTimeOffset)"/>, <see cref="M:Watchpoint.State.Internal.StateStore.UpdateEntity(Watchpoint.State.Internal.EntityInfo,System.DateTimeOffset)"/>,
+            <see cref="M:Watchpoint.State.Internal.StateStore.SetServerUnavailable(System.Int32,System.Guid,System.Boolean,System.DateTimeOffset)"/>) must be called only on the worker thread of the partition it names — the
+            single writer per partition (spec STA §6.1) — so none of them takes a lock.
+            </summary>
+        </member>
+        <member name="P:Watchpoint.State.Internal.StateStore.CurrentSequence">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.Get(System.Guid)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.GetMany(System.Collections.Generic.IReadOnlyCollection{System.Guid})">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.Get(Watchpoint.State.Contracts.AggregateScope)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.GetMany(System.Collections.Generic.IReadOnlyCollection{Watchpoint.State.Contracts.AggregateScope})">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.Query(Watchpoint.State.Contracts.StateQuery,Watchpoint.Kernel.Paging.PageRequest)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.IsKnownPropertyPath(Watchpoint.Kernel.Ids.PropertyPath)">
+            <summary>Returns whether any known device or server type declares a property path (spec STA §6.6).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.HasEntity(System.Guid)">
+            <summary>Returns whether an entity is currently tracked.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.AllEntityIds">
+            <summary>Returns the ids of every currently tracked entity, for the registry-change orphan sweep (spec STA §6.3).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.InitializeEntity(Watchpoint.State.Internal.EntityInfo,System.DateTimeOffset)">
+            <summary>Initialises the state of a newly created device or server (spec STA §6.3).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.IsInitiallyServerUnavailable(Watchpoint.State.Internal.EntityInfo)">
+            <summary>
+            The <c>ServerUnavailable</c> a newly created device starts with (spec STA §4, §6.3): the current classification
+            of its hosting server's chain, exactly as <see cref="M:Watchpoint.State.Internal.StateStore.IsServerChainUnavailable(Watchpoint.Kernel.Ids.ServerId)"/> computes it at recovery (§8.2) —
+            offline, or unknown <em>after it was heard from</em>. A server never heard from at all (no health record ever
+            applied — the common case right after import, before its first health check) is not unavailable: the plain
+            "offline or unknown" of §4 only becomes true once a health record is actually processed, which is also true of
+            the runtime cascade (§6.1): the record that would make a server's own classification "unknown" is the same
+            record that sets its <c>LastContact</c>. A server entity itself has no "hosting server" in this sense and
+            always starts available.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.RemoveEntity(System.Guid,System.DateTimeOffset)">
+            <summary>Removes the state of a deleted device or server and its aggregate contribution (spec STA §6.3).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.UpdateEntity(Watchpoint.State.Internal.EntityInfo,System.DateTimeOffset)">
+            <summary>Refreshes the membership, flags and type of an updated device or server (spec STA §6.3).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.ApplyRecords(System.Int32,System.DateTimeOffset,System.Boolean,System.Collections.Generic.IReadOnlyList{Watchpoint.Pipeline.Contracts.LogRecord})">
+            <summary>
+            Applies ingested log records to this partition in order (spec STA §6.1).
+            </summary>
+            <returns>
+            The server-unavailable cascades a health record of a server caused (spec STA §6.1): the caller
+            (<see cref="T:Watchpoint.State.Internal.StateSubscriber"/>) runs them through <see cref="T:Watchpoint.State.Internal.ServerAvailabilityCascade"/>, which needs this
+            partition's work to have completed first, so it is never done here.
+            </returns>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.ApplyTouch(System.Int32,System.DateTimeOffset,Watchpoint.Pipeline.Contracts.TouchInfo)">
+            <summary>Applies an observation that changed nothing: refreshes <c>LastSeen</c> and restores quality after staleness (spec STA §6.1, §6.2).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.Tick(System.Int32,System.DateTimeOffset)">
+            <summary>Marks expired properties stale (spec STA §6.2); called every <c>Ingest:TickInterval</c>.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.SetServerUnavailable(System.Int32,System.Guid,System.Boolean,System.DateTimeOffset)">
+            <summary>Sets whether a device's hosting server is unavailable (spec STA §6.1); the cascade's unit of work.
+            Recomputes the summary under the new effective quality (spec STA §4) so a server going offline/unknown moves
+            a device's overall state (typically to <see cref="F:Watchpoint.Model.Contracts.OverallState.Unknown"/>) the same way staleness does
+            elsewhere in this store, and the aggregates/fan-out follow it.</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.RunAggregateConsistencyCheck(Microsoft.Extensions.Logging.ILogger)">
+            <summary>Runs the aggregate consistency check across every partition (spec STA §6.4).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.PartitionStore(System.Int32)">
+            <summary>Gets the store of a partition (snapshotter and recovery).</summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.CollectSnapshot(System.Int32)">
+            <summary>
+            Collects the dirty set of a partition (spec STA §8.1): the persisted form of every entity changed since the
+            previous call, the ids removed since then, and the partition sequence they reflect. Must run on the partition
+            worker (or while no worker runs).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.RestoreEntity(Watchpoint.State.Internal.EntityInfo,Watchpoint.State.Internal.PersistedEntity,System.DateTimeOffset)">
+            <summary>
+            Restores one registered entity at recovery (spec STA §8.2 step 1): from its persisted form when there is one
+            (properties adapted when the type changed meanwhile), as a new entity otherwise. The summary is recomputed;
+            <see cref="P:Watchpoint.State.Contracts.DeviceState.ServerUnavailable"/> is recomputed after the replay (<see cref="M:Watchpoint.State.Internal.StateStore.RecomputeServerUnavailable(System.Int32,System.DateTimeOffset)"/>).
+            Runs while no partition worker runs.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.RecomputeServerUnavailable(System.Int32,System.DateTimeOffset)">
+            <summary>
+            Recomputes <see cref="P:Watchpoint.State.Contracts.DeviceState.ServerUnavailable"/> of every device of a partition from the health of its
+            server chain (spec STA §8.2 step 3), after the replay of every partition. A server is unavailable when it is
+            offline, or unknown after it was heard from (the classification the runtime cascade reaches, STA §6.1).
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.ProvideLastValues(System.Int32,Watchpoint.Pipeline.Contracts.ILastValueSink)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateStore.StartChangeEpoch(System.Int64)">
+            <summary>
+            Starts the change feed's epoch above the event log sequence the state restarts from (spec STA §6.5, §8.2 step 1),
+            before anything is restored or replayed.
+            </summary>
+            <param name="logSequence">The highest checkpoint of the state's partitions.</param>
+        </member>
+        <member name="T:Watchpoint.State.Internal.StateSubscriber">
+            <summary>
+            The partition subscriber of the state module (spec STA §3, PIP §7.3): applies every record kind of M1 at
+            <see cref="P:Watchpoint.State.Internal.StateSubscriber.Order"/> 100, refreshes staleness on <see cref="P:Watchpoint.Pipeline.Contracts.PartitionContext.IsRecovering"/>-free ticks, and
+            restores quality after a touch. At recovery it reports the snapshot checkpoint of each partition and, when the
+            partition completed its replay, recomputes the derived fields (spec STA §8.2). Thin by design: all behaviour
+            lives in <see cref="T:Watchpoint.State.Internal.StateStore"/> and <see cref="T:Watchpoint.State.Internal.StateRecovery"/>, which unit tests call directly without a
+            running pipeline.
+            </summary>
+        </member>
+        <member name="M:Watchpoint.State.Internal.StateSubscriber.#ctor(Watchpoint.State.Internal.StateStore,Watchpoint.State.Internal.ServerAvailabilityCascade,Watchpoint.State.Internal.StateRecovery)">
+            <summary>
+            The partition subscriber of the state module (spec STA §3, PIP §7.3): applies every record kind of M1 at
+            <see cref="P:Watchpoint.State.Internal.StateSubscriber.Order"/> 100, refreshes staleness on <see cref="P:Watchpoint.Pipeline.Contracts.PartitionContext.IsRecovering"/>-free ticks, and
+            restores quality after a touch. At recovery it reports the snapshot checkpoint of each partition and, when the
+            partition completed its replay, recomputes the derived fields (spec STA §8.2). Thin by design: all behaviour
+            lives in <see cref="T:Watchpoint.State.Internal.StateStore"/> and <see cref="T:Watchpoint.State.Internal.StateRecovery"/>, which unit tests call directly without a
+            running pipeline.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.Live.AggregatesTopic">
+            <summary>
+            The <c>aggregates</c> topic (spec API §8.5): filter <c>{ "scopes": [{ "kind", "id" }] }</c> (at most 500); snapshot of the
+            counts of every scope, then a delta for each scope whose counts changed after a batch of state changes that moved
+            an overall state. Sequence: the STA change sequence.
+            </summary>
+            <param name="aggregates">The aggregate counters.</param>
+            <param name="states">The state reader (current sequence).</param>
+            <param name="feed">The change feed.</param>
+        </member>
+        <member name="M:Watchpoint.State.Live.AggregatesTopic.#ctor(Watchpoint.State.Contracts.IAggregateReader,Watchpoint.State.Contracts.IStateReader,Watchpoint.State.Contracts.IStateChangeFeed)">
+            <summary>
+            The <c>aggregates</c> topic (spec API §8.5): filter <c>{ "scopes": [{ "kind", "id" }] }</c> (at most 500); snapshot of the
+            counts of every scope, then a delta for each scope whose counts changed after a batch of state changes that moved
+            an overall state. Sequence: the STA change sequence.
+            </summary>
+            <param name="aggregates">The aggregate counters.</param>
+            <param name="states">The state reader (current sequence).</param>
+            <param name="feed">The change feed.</param>
+        </member>
+        <member name="F:Watchpoint.State.Live.AggregatesTopic.MaxScopes">
+            <summary>The scopes one subscription may watch.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Live.AggregatesTopic.Name">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.State.Live.AggregatesTopic.Permission">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.State.Live.AggregatesTopic.Coalescable">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.State.Live.AggregatesTopic.MaxPerConnection">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Live.AggregatesTopic.CreateAsync(Watchpoint.Api.Contracts.ICurrentUser,System.Text.Json.JsonElement,System.Nullable{System.Int64},Watchpoint.Api.Contracts.Live.ILiveSink,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="T:Watchpoint.State.Live.DevicesTopic">
+            <summary>
+            The <c>devices</c> topic (spec API §8.5): filter <c>{ "ids": [...] }</c> (at most 2,000) or
+            <c>{ "query": { … } }</c> with the REG device filters keyed as the REST query parameters (at most 5,000 devices),
+            both restricted to the subscriber's visible scope. Snapshot items are <see cref="T:Watchpoint.State.Contracts.DeviceStateItem"/>, deltas
+            <see cref="T:Watchpoint.State.Contracts.DeviceStateDeltaItem"/>; the sequence is the STA change sequence, so subscriptions can resume from the
+            change ring.
+            </summary>
+            <param name="registry">The registry (display names, queries).</param>
+            <param name="states">The state reader.</param>
+            <param name="feed">The change feed.</param>
+        </member>
+        <member name="M:Watchpoint.State.Live.DevicesTopic.#ctor(Watchpoint.Registry.Contracts.IRegistryReader,Watchpoint.State.Contracts.IStateReader,Watchpoint.State.Contracts.IStateChangeFeed)">
+            <summary>
+            The <c>devices</c> topic (spec API §8.5): filter <c>{ "ids": [...] }</c> (at most 2,000) or
+            <c>{ "query": { … } }</c> with the REG device filters keyed as the REST query parameters (at most 5,000 devices),
+            both restricted to the subscriber's visible scope. Snapshot items are <see cref="T:Watchpoint.State.Contracts.DeviceStateItem"/>, deltas
+            <see cref="T:Watchpoint.State.Contracts.DeviceStateDeltaItem"/>; the sequence is the STA change sequence, so subscriptions can resume from the
+            change ring.
+            </summary>
+            <param name="registry">The registry (display names, queries).</param>
+            <param name="states">The state reader.</param>
+            <param name="feed">The change feed.</param>
+        </member>
+        <member name="F:Watchpoint.State.Live.DevicesTopic.ViewPermission">
+            <summary>The permission required to subscribe.</summary>
+        </member>
+        <member name="F:Watchpoint.State.Live.DevicesTopic.MaxIds">
+            <summary>The devices an <c>ids</c> filter may name.</summary>
+        </member>
+        <member name="F:Watchpoint.State.Live.DevicesTopic.MaxQueryResult">
+            <summary>The devices a <c>query</c> filter may select.</summary>
+        </member>
+        <member name="F:Watchpoint.State.Live.DevicesTopic.MaxSubscriptions">
+            <summary>The <c>devices</c> subscriptions one connection may hold.</summary>
+        </member>
+        <member name="P:Watchpoint.State.Live.DevicesTopic.Name">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.State.Live.DevicesTopic.Permission">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.State.Live.DevicesTopic.Coalescable">
+            <inheritdoc />
+        </member>
+        <member name="P:Watchpoint.State.Live.DevicesTopic.MaxPerConnection">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Live.DevicesTopic.CreateAsync(Watchpoint.Api.Contracts.ICurrentUser,System.Text.Json.JsonElement,System.Nullable{System.Int64},Watchpoint.Api.Contracts.Live.ILiveSink,System.Threading.CancellationToken)">
+            <inheritdoc />
+        </member>
+        <member name="M:Watchpoint.State.Live.DevicesTopic.Subscription.SendSnapshot(System.Func{System.Collections.Generic.List{System.Object}})">
+            <summary>
+            Sends the states read by <paramref name="read"/>, stamped with the change-feed sequence taken before they are
+            read (STA §6.5): a change after the stamp arrives as a delta with a greater sequence.
+            </summary>
+        </member>
+        <member name="T:Watchpoint.State.StateLog">
+            <summary>Log events of the state module (spec STA §11, event ids 1700–1799).</summary>
+        </member>
+        <member name="T:Watchpoint.State.StateModule">
+            <summary>Service registration of the state module (spec STA §3).</summary>
+        </member>
+        <member name="M:Watchpoint.State.StateModule.AddWatchpointState(Microsoft.Extensions.DependencyInjection.IServiceCollection,Microsoft.Extensions.Configuration.IConfiguration)">
+            <summary>
+            Adds the live state store: the per-partition maps (<see cref="T:Watchpoint.State.Contracts.IStateReader"/>), the overall-state aggregates
+            (<see cref="T:Watchpoint.State.Contracts.IAggregateReader"/>), the change feed (<see cref="T:Watchpoint.State.Contracts.IStateChangeFeed"/>), the partition subscriber
+            (registered as <see cref="T:Watchpoint.Pipeline.Contracts.IPartitionSubscriber"/>, applying event log records at order 100) and the registry
+            change listener that creates, updates and removes entities (spec STA §6.3), the snapshotter and the recovery
+            (<see cref="T:Watchpoint.State.Contracts.IStateLifecycle"/>, spec STA §8; needs an <c>IStateStore</c>), the last value source of the
+            pipeline (<see cref="T:Watchpoint.Pipeline.Contracts.ILastValueSource"/>) and the health check <c>ready</c> of the recovery. Settings come from
+            the <c>State</c> section.
+            </summary>
+            <param name="services">The service collection.</param>
+            <param name="configuration">The configuration root.</param>
+            <returns><paramref name="services"/>.</returns>
+            <exception cref="T:System.InvalidOperationException">A <c>State</c> setting is out of range.</exception>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type)">
+            <summary>
+            Generates a documentation comment ID for a type.
+            Example: T:Namespace.Outer+Inner`1 becomes T:Namespace.Outer.Inner`1
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.PropertyInfo)">
+            <summary>
+            Generates a documentation comment ID for a property.
+            Example: P:Namespace.ContainingType.PropertyName or for an indexer P:Namespace.ContainingType.Item(System.Int32)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Type,System.String)">
+            <summary>
+            Generates a documentation comment ID for a property given its container type and property name.
+            Example: P:Namespace.ContainingType.PropertyName
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.CreateDocumentationId(System.Reflection.MethodInfo)">
+            <summary>
+            Generates a documentation comment ID for a method (or constructor).
+            For example:
+              M:Namespace.ContainingType.MethodName(ParamType1,ParamType2)~ReturnType
+              M:Namespace.ContainingType.#ctor(ParamType)
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.GetTypeDocId(System.Type,System.Boolean,System.Boolean)">
+            <summary>
+            Generates a documentation ID string for a type.
+            This method handles nested types (replacing '+' with '.'),
+            generic types, arrays, pointers, by-ref types, and generic parameters.
+            The <paramref name="includeGenericArguments"/> flag controls whether
+            constructed generic type arguments are emitted, while <paramref name="omitGenericArity"/>
+            controls whether the generic arity marker (e.g. "`1") is appended.
+            </summary>
+        </member>
+        <member name="M:Microsoft.AspNetCore.OpenApi.Generated.DocumentationCommentIdHelper.NormalizeDocId(System.String)">
+            <summary>
+            Normalizes a documentation comment ID to match the compiler-style format.
+            Strips the return type suffix for ordinary methods but retains it for conversion operators.
+            </summary>
+            <param name="docId">The documentation comment ID to normalize.</param>
+            <returns>The normalized documentation comment ID.</returns>
+        </member>
+    </members>
+</doc>

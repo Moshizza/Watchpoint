@@ -1,0 +1,29 @@
+{
+  "version": 2,
+  "dgSpecHash": "P5dOsR5nSsI=",
+  "success": true,
+  "projectFilePath": "/tmp/wp_fix/repo/tests/service/Watchpoint.Testing.Containers/Watchpoint.Testing.Containers.csproj",
+  "expectedPackageFiles": [
+    "/root/.nuget/packages/bouncycastle.cryptography/2.7.0/bouncycastle.cryptography.2.7.0.nupkg.sha512",
+    "/root/.nuget/packages/docker.dotnet.enhanced/4.3.3/docker.dotnet.enhanced.4.3.3.nupkg.sha512",
+    "/root/.nuget/packages/docker.dotnet.enhanced.handler.abstractions/4.3.3/docker.dotnet.enhanced.handler.abstractions.4.3.3.nupkg.sha512",
+    "/root/.nuget/packages/docker.dotnet.enhanced.legacyhttp/4.3.3/docker.dotnet.enhanced.legacyhttp.4.3.3.nupkg.sha512",
+    "/root/.nuget/packages/docker.dotnet.enhanced.nativehttp/4.3.3/docker.dotnet.enhanced.nativehttp.4.3.3.nupkg.sha512",
+    "/root/.nuget/packages/docker.dotnet.enhanced.npipe/4.3.3/docker.dotnet.enhanced.npipe.4.3.3.nupkg.sha512",
+    "/root/.nuget/packages/docker.dotnet.enhanced.unix/4.3.3/docker.dotnet.enhanced.unix.4.3.3.nupkg.sha512",
+    "/root/.nuget/packages/docker.dotnet.enhanced.x509/4.3.3/docker.dotnet.enhanced.x509.4.3.3.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.bcl.asyncinterfaces/6.0.0/microsoft.bcl.asyncinterfaces.6.0.0.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.dependencyinjection.abstractions/10.0.14/microsoft.extensions.dependencyinjection.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/microsoft.extensions.logging.abstractions/10.0.14/microsoft.extensions.logging.abstractions.10.0.14.nupkg.sha512",
+    "/root/.nuget/packages/npgsql/10.0.3/npgsql.10.0.3.nupkg.sha512",
+    "/root/.nuget/packages/sharpziplib/1.4.2/sharpziplib.1.4.2.nupkg.sha512",
+    "/root/.nuget/packages/ssh.net/2026.0.0/ssh.net.2026.0.0.nupkg.sha512",
+    "/root/.nuget/packages/testcontainers/4.16.0/testcontainers.4.16.0.nupkg.sha512",
+    "/root/.nuget/packages/testcontainers.nats/4.16.0/testcontainers.nats.4.16.0.nupkg.sha512",
+    "/root/.nuget/packages/testcontainers.postgresql/4.16.0/testcontainers.postgresql.4.16.0.nupkg.sha512",
+    "/root/.nuget/packages/xunit.v3.assert/4.0.2/xunit.v3.assert.4.0.2.nupkg.sha512",
+    "/root/.nuget/packages/xunit.v3.common/4.0.2/xunit.v3.common.4.0.2.nupkg.sha512",
+    "/root/.nuget/packages/xunit.v3.extensibility.core/4.0.2/xunit.v3.extensibility.core.4.0.2.nupkg.sha512"
+  ],
+  "logs": []
+}

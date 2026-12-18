@@ -1,0 +1,62 @@
+{
+  "$schema": "https://schemas.watchpoint.dev/manifest/1.json",
+  "id": "watchpoint.integration.ping",
+  "version": "1.0.0",
+  "vendor": "Watchpoint",
+  "category": "itInfrastructure",
+  "contract": "^1.0",
+  "minWatchpointVersion": "1.0.0",
+  "platforms": [
+    "win-x64",
+    "linux-x64"
+  ],
+  "nativeCode": false,
+  "isolation": "inProcessAllowed",
+  "licence": {
+    "class": "included"
+  },
+  "connectors": [
+    {
+      "class": "Watchpoint.Integration.Ping::Watchpoint.Integration.Ping.PingConnector",
+      "serverType": "ping.server",
+      "supportedVendorVersions": "*",
+      "features": [
+        "stateRefresh",
+        "commandExecution",
+        "diagnostics"
+      ],
+      "settingsSchema": "settings/ping.settings.json",
+      "secretsSchema": {
+        "fields": [
+          {
+            "id": "httpHeaderSecret",
+            "kind": "token",
+            "required": false
+          }
+        ]
+      },
+      "limits": {
+        "maxConcurrency": 64
+      }
+    }
+  ],
+  "types": [
+    "types/ping.server.json",
+    "types/net.host.json",
+    "types/net.tcp-service.json",
+    "types/net.http-endpoint.json"
+  ],
+  "capabilities": [
+    "capabilities/net.reachability.json",
+    "capabilities/net.tcpCheck.json",
+    "capabilities/net.httpCheck.json"
+  ],
+  "ruleTemplates": [
+    "rules/std.net.unreachable.json",
+    "rules/std.net.degraded.json",
+    "rules/std.net.certificateExpiring.json"
+  ],
+  "i18n": "i18n/",
+  "docs": "docs/",
+  "files": []
+}

@@ -1,0 +1,23 @@
+{
+  "runtimeTarget": {
+    "name": ".NETCoreApp,Version=v10.0",
+    "signature": ""
+  },
+  "compilationOptions": {},
+  "targets": {
+    ".NETCoreApp,Version=v10.0": {
+      "Watchpoint.Spikes.ConnectorIsolation.Contract/1.0.0": {
+        "runtime": {
+          "Watchpoint.Spikes.ConnectorIsolation.Contract.dll": {}
+        }
+      }
+    }
+  },
+  "libraries": {
+    "Watchpoint.Spikes.ConnectorIsolation.Contract/1.0.0": {
+      "type": "project",
+      "serviceable": false,
+      "sha512": ""
+    }
+  }
+}

@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<doc>
+    <assembly>
+        <name>wptypes</name>
+    </assembly>
+    <members>
+        <member name="T:Watchpoint.Wptypes.Catalogue">
+            <summary>Shared helpers of the generators: ordered documents, English texts, parameter fields.</summary>
+        </member>
+        <member name="M:Watchpoint.Wptypes.Catalogue.English(Watchpoint.Model.Documents.Library.LibrarySet,System.String)">
+            <summary>The English text of a derived key, or <see langword="null"/>.</summary>
+        </member>
+        <member name="T:Watchpoint.Wptypes.MarkdownCatalogue">
+            <summary><c>wptypes doc</c>: a Markdown catalogue of capabilities and types, in a stable order.</summary>
+        </member>
+        <member name="T:Watchpoint.Wptypes.TypeScriptGenerator">
+            <summary><c>wptypes gen-ts</c>: TypeScript types of a library's capabilities and types (used by the UI packages).</summary>
+        </member>
+        <member name="T:Watchpoint.Wptypes.WptypesCli">
+            <summary>Command line of <c>wptypes</c> (spec SCM §8). Exit codes: 0 no errors, 1 errors, 2 usage or I/O error.</summary>
+        </member>
+    </members>
+</doc>

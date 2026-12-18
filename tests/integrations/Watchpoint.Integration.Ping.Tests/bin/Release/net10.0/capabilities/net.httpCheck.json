@@ -1,0 +1,116 @@
+{
+  "$schema": "https://schemas.watchpoint.dev/capability/1.json",
+  "id": "net.httpCheck",
+  "version": "1.0.0",
+  "properties": [
+    {
+      "id": "status",
+      "valueType": "enum",
+      "enumValues": [
+        {
+          "code": "up",
+          "severity": "normal"
+        },
+        {
+          "code": "degraded",
+          "severity": "warning"
+        },
+        {
+          "code": "down",
+          "severity": "fault"
+        },
+        {
+          "code": "unknown",
+          "severity": "unknown"
+        }
+      ],
+      "history": {
+        "mode": "everyChange"
+      }
+    },
+    {
+      "id": "statusCode",
+      "valueType": "integer",
+      "history": {
+        "mode": "everyChange"
+      }
+    },
+    {
+      "id": "responseTime",
+      "valueType": "decimal",
+      "unit": "ms",
+      "decimals": 1,
+      "history": {
+        "mode": "deadband",
+        "type": "percent",
+        "threshold": 20
+      }
+    },
+    {
+      "id": "contentMatched",
+      "valueType": "boolean",
+      "booleanSeverity": {
+        "true": "normal",
+        "false": "warning"
+      },
+      "history": {
+        "mode": "everyChange"
+      }
+    },
+    {
+      "id": "certificateExpiresInDays",
+      "valueType": "integer",
+      "unit": "d",
+      "history": {
+        "mode": "everyChange"
+      }
+    },
+    {
+      "id": "lastError",
+      "valueType": "string",
+      "maxLength": 200,
+      "history": {
+        "mode": "everyChange"
+      }
+    }
+  ],
+  "commands": [],
+  "events": [
+    {
+      "id": "wentDown",
+      "severity": "fault",
+      "payload": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "cameUp",
+      "severity": "info",
+      "payload": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "degraded",
+      "severity": "warning",
+      "payload": {
+        "type": "object",
+        "properties": {}
+      }
+    },
+    {
+      "id": "certificateExpiring",
+      "severity": "warning",
+      "payload": {
+        "type": "object",
+        "properties": {
+          "days": {
+            "type": "integer"
+          }
+        }
+      }
+    }
+  ]
+}
