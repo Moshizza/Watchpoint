@@ -148,7 +148,8 @@ public interface ILeaseManager
 - TTL 15 s, renewal every 2 s (`LeaseRenewer` batches renewals); renewal failure for the TTL →
   the owner **must** stop the work before `expiresAt` (local deadline = last successful renewal +
   TTL − 2 s), guaranteeing no overlap with a new owner when clocks are within 2 s (NTP required;
-  HLT checks skew).
+  HLT checks skew). "Renewal" counts from when the stored renewal was **sent** (its stored `expiresAt` − TTL), not
+  from when its answer arrived, and "held" is checked against the clock, not only by a timer (T9.02, CLU-U-050).
 - Every side effect that must not be duplicated carries the token. PIP, IRT and CMD see ownership only through the
   Kernel contract `IWorkOwnership` (K §6.1; CLU's `OwnershipService` implements it). CMD dispatch
   (`IConnectionCommandChannel.ExecuteAsync(…, fencingToken)` — IRT runs the command only when the connection is
