@@ -220,6 +220,30 @@ public sealed class SplitBrainTests
         handle.Deadline.ShouldBeLessThan(handle.Lease.ExpiresAt + settings.MaxClockSkew);
     }
 
+    [Fact]
+    public async Task CLU_U_046_A_heartbeat_that_never_answers_still_counts_as_failed_and_the_quorum_is_lost_in_time()
+    {
+        var cluster = new TestCluster();
+        var clock = new TestClock();
+        var a = new TestNode(cluster, clock);
+        (await a.Membership.HeartbeatAsync(Ct)).ShouldBeTrue();
+
+        // The server stops answering (isolated): each heartbeat gives up after one interval instead of blocking the loop.
+        a.HeartbeatsHang = true;
+        var elapsed = TimeSpan.Zero;
+        while (a.Quorum.HasQuorum)
+        {
+            var beat = a.Membership.HeartbeatAsync(Ct);
+            beat.IsCompleted.ShouldBeFalse();
+            clock.Advance(a.Settings.HeartbeatInterval);
+            elapsed += a.Settings.HeartbeatInterval;
+            (await beat.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeFalse();
+            elapsed.ShouldBeLessThanOrEqualTo(a.Settings.QuorumLossTimeout + a.Settings.HeartbeatInterval, "quorum lost on time");
+        }
+
+        elapsed.ShouldBeLessThan(a.Settings.LocalValidity, "before the local deadline (CLU §5)");
+    }
+
     /// <summary>A clock set by hand whose timers never fire (a starved thread pool, at the extreme).</summary>
     private sealed class StalledTimers(DateTimeOffset start) : TimeProvider
     {

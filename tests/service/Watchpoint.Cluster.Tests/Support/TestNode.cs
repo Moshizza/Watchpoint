@@ -76,6 +76,13 @@ internal sealed class TestNode
         }
     }
 
+    /// <summary>Gets or sets a value indicating whether membership writes hang instead of failing (an isolated server that does not answer).</summary>
+    public bool HeartbeatsHang
+    {
+        get => _members.Hang;
+        set => _members.Hang = value;
+    }
+
     public FailoverMonitor Failover { get; }
 
     public TestClock Clock { get; }

@@ -121,11 +121,15 @@ internal sealed class MembershipService : IClusterMembership
         }
 
         var info = Describe(state, now);
+
+        // Bounded like a renewal round: an isolated node's write can hang, and the quorum check of the loop must still run.
+        using var attempt = new CancellationTokenSource(_settings.HeartbeatInterval, _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, attempt.Token);
         try
         {
-            await _kv.PutAsync(Key(_self.Id), Encode(info), ct).ConfigureAwait(false);
+            await _kv.PutAsync(Key(_self.Id), Encode(info), linked.Token).ConfigureAwait(false);
         }
-        catch (KvUnavailableException ex)
+        catch (Exception ex) when (ex is KvUnavailableException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             if (_time.GetElapsedTime(Interlocked.Read(ref _lastFailureLog)) >= _settings.QuorumLossTimeout)
             {
