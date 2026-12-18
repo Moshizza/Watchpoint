@@ -1201,6 +1201,178 @@
       "enum": "اختر إحدى القيم المسموح بها.",
       "pattern": "صيغة القيمة غير صحيحة.",
       "invalid": "القيمة غير صالحة."
+    },
+    "registry": {
+      "types": {
+        "device": "جهاز",
+        "location": "موقع",
+        "tag": "وسم",
+        "link": "رابط"
+      },
+      "columns": {
+        "name": "الاسم",
+        "type": "النوع",
+        "location": "الموقع",
+        "server": "الخادم",
+        "tags": "الوسوم",
+        "enabled": "مفعّل",
+        "maintenance": "الصيانة",
+        "orphaned": "يتيم",
+        "draft": "المسودة"
+      },
+      "filters": {
+        "title": "عوامل تصفية الأجهزة",
+        "text": "البحث في الأجهزة",
+        "any": "الكل",
+        "yes": "نعم",
+        "no": "لا"
+      },
+      "devices": {
+        "selectAll": "تحديد كل الأجهزة المحمّلة",
+        "select": "تحديد {name}",
+        "selected": "{count, plural, =0 {لا شيء محدد} one {# محدد} other {# محددة}}",
+        "more": "تحميل المزيد"
+      },
+      "readOnlyScope": "للقراءة فقط: هذا الجهاز خارج المواقع التي يمكنك إعدادها.",
+      "device": {
+        "tabs": "أقسام الجهاز",
+        "tab": {
+          "details": "التفاصيل",
+          "links": "الروابط"
+        },
+        "native": "من التكامل",
+        "nativeId": "المعرّف الأصلي",
+        "vendorName": "اسم المورد",
+        "attributes": "السمات",
+        "customFields": "الحقول المخصصة",
+        "geometry": "الهندسة",
+        "noValues": "لا شيء",
+        "orphaned": "أزيل من المصدر: لم يعد التكامل يبلّغ عن هذا الجهاز.",
+        "orphanedDelete": "حذف الجهاز",
+        "orphanedKeep": "الإبقاء",
+        "orphanedDeleted": "أزيل من المصدر: أضيف الحذف إلى المسودة."
+      },
+      "links": {
+        "title": "الروابط",
+        "none": "لا روابط",
+        "outgoing": "→ {kind}",
+        "incoming": "← {kind}",
+        "kind": "النوع",
+        "target": "البحث عن الجهاز الهدف",
+        "targetChoice": "الجهاز الهدف",
+        "pick": "اختر…",
+        "add": "إضافة رابط",
+        "remove": "إزالة",
+        "kinds": {
+          "cameraViews": "يعرض",
+          "memberOf": "عضو في",
+          "controls": "يتحكم في",
+          "powers": "يغذي",
+          "partOf": "جزء من"
+        }
+      },
+      "bulk": {
+        "open": "تعديل جماعي",
+        "title": "{count, plural, one {تعديل جهاز واحد} other {تعديل # أجهزة}}",
+        "keep": "دون تغيير",
+        "on": "تشغيل",
+        "off": "إيقاف",
+        "tagsAdd": "إضافة وسوم",
+        "tagsRemove": "إزالة وسوم",
+        "attribute": "السمة",
+        "attributeValue": "قيمة السمة",
+        "preview": "{count, plural, =0 {لا يتغير أي جهاز} one {يتغير جهاز واحد} other {تتغير # أجهزة}}",
+        "applyDraft": "إضافة إلى المسودة",
+        "applyNow": "تطبيق الآن",
+        "cancel": "إلغاء",
+        "close": "إغلاق",
+        "progress": "التقدّم",
+        "progressText": "{done} من {total}",
+        "outcome": "تم {done}، فشل {failed}، بانتظار الموافقة {approval}",
+        "tooMany": "{limit} جهاز كحد أقصى لكل تعديل جماعي (محدد {count})."
+      },
+      "locations": {
+        "new": "موقع جديد",
+        "delete": "حذف",
+        "open": "فتح {name}",
+        "parent": "الموقع الأصل",
+        "root": "(المستوى الأعلى)",
+        "kind": "النوع",
+        "kindNone": "(لا شيء)",
+        "kinds": {
+          "site": "موقع",
+          "building": "مبنى",
+          "floor": "طابق",
+          "zone": "منطقة",
+          "room": "غرفة"
+        },
+        "timeZone": "المنطقة الزمنية",
+        "timeZoneInherit": "موروثة",
+        "moveTitle": "نقل الموقع",
+        "moveText": "نقل {name} تحت {target}؟ يحتوي على {sublocations, plural, =0 {لا مواقع فرعية} one {موقع فرعي واحد} other {# مواقع فرعية}} و{more, select, more {أكثر من {devices, number} جهاز} other {{devices, plural, one {جهاز واحد} other {# أجهزة}}}}.",
+        "moveConfirm": "نقل",
+        "notEmpty": "{name} ليس فارغًا ({children, plural, one {موقع فرعي واحد} other {# مواقع فرعية}}، {devices, plural, one {جهاز واحد} other {# أجهزة}}): لا يمكن حذفه.",
+        "moveContents": "نقل المحتوى إلى الأصل"
+      },
+      "tags": {
+        "new": "وسم جديد",
+        "merge": "دمج الوسوم",
+        "mergeTitle": "دمج وسمين",
+        "mergeSource": "دمج هذا الوسم",
+        "mergeTarget": "في هذا الوسم",
+        "colour": "اللون",
+        "colourValue": "اللون {colour}",
+        "key": "المفتاح",
+        "family": "العائلة",
+        "usageTitle": "مستخدم في",
+        "usage": "{more, select, more {أكثر من {count, number} جهاز} other {{count, plural, =0 {لا أجهزة} one {جهاز واحد} other {# أجهزة}}}}"
+      },
+      "importExport": {
+        "open": "استيراد / تصدير",
+        "title": "الاستيراد والتصدير",
+        "mode": "الإجراء",
+        "modes": {
+          "export": "تصدير جدول",
+          "import": "استيراد جدول",
+          "bundle": "حزمة JSON"
+        },
+        "format": "الصيغة",
+        "formats": {
+          "csv": "CSV",
+          "xlsx": "Excel (XLSX)"
+        },
+        "columns": "الأعمدة",
+        "allColumns": "تحتوي ملفات Excel على كل الأعمدة.",
+        "export": "تصدير",
+        "file": "ملف CSV أو XLSX",
+        "summary": "{rows, plural, one {صف واحد} other {# صفوف}}: {creates} للإنشاء، {updates} للتعديل، {problems, plural, =0 {لا مشاكل} one {مشكلة واحدة} other {# مشاكل}}",
+        "row": "الصف",
+        "values": "القيم",
+        "problems": "المشاكل",
+        "apply": "التطبيق في مسودة جديدة",
+        "applied": "كُتب الاستيراد في مسودة جديدة أصبحت المسودة النشطة.",
+        "dependencies": "تضمين ما يعتمد عليه التحديد",
+        "exportBundle": "{count, plural, =0 {حدد أجهزة لتصدير حزمة} one {تصدير كائن واحد بصيغة JSON} other {تصدير # كائنات بصيغة JSON}}",
+        "bundleFile": "حزمة JSON",
+        "bundleSummary": "{creates} للإنشاء، {updates} للتعديل، {unchanged} دون تغيير، {conflicts} تعارضات"
+      },
+      "tableColumns": {
+        "name": {
+          "default": "الاسم"
+        },
+        "type": "نوع الجهاز",
+        "serverId": "الخادم",
+        "locationId": "الموقع",
+        "parentId": "الأصل",
+        "tags": "الوسوم",
+        "enabled": "مفعّل",
+        "maintenance": "الصيانة",
+        "kind": "النوع",
+        "timeZone": "المنطقة الزمنية",
+        "key": "المفتاح",
+        "familyId": "العائلة",
+        "color": "اللون"
+      }
     }
   }
 }

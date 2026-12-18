@@ -77,6 +77,10 @@ export function ObjectEditor(props: {
   title: string;
   /** A new object: no lock, saved as a `create` entry. */
   isNew?: boolean;
+  /** The caller may view but not edit this object (scope-dependent permission, UIF-U-069). */
+  readOnly?: boolean;
+  /** Extra toolbar actions (e.g. the orphaned device's keep/delete, UIF-U-056). */
+  actions?: ReactNode;
   children?: (parts: EditorParts) => ReactNode;
 }) {
   const t = useT('app');
@@ -183,7 +187,8 @@ export function ObjectEditor(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [focusNonce, data]);
 
-  const readOnly = lock.state.kind === 'other';
+  // Read-only while someone else holds the lock, or outside the caller's scope (UIF-U-069: the server stays the authority).
+  const readOnly = lock.state.kind === 'other' || props.readOnly === true;
   const canSave = draft !== undefined || objectType.quickEdit !== undefined;
 
   const store = async (operation: 'create' | 'update' | 'delete') => {
@@ -222,17 +227,19 @@ export function ObjectEditor(props: {
   };
 
   const groups = schema?.['x-wp-ui']?.groups ?? [];
+  // Fields marked `x-wp-ui.custom` are validated with the schema but drawn by the editor's own parts.
+  const drawn = (key: string) => schema?.properties[key]?.['x-wp-ui']?.custom !== true;
   const sectionOf = (key: string) => {
     const group = schema?.properties[key]?.['x-wp-ui']?.group;
     return group !== undefined && groups.some((candidate) => candidate.id === group) ? group : '';
   };
   const sections = [{ id: '', title: '' }, ...groups].filter((group) =>
-    Object.keys(schema?.properties ?? {}).some((key) => sectionOf(key) === group.id),
+    Object.keys(schema?.properties ?? {}).some((key) => drawn(key) && sectionOf(key) === group.id),
   );
   const subSchema = (group: string): ObjectSchema => ({
     type: 'object',
     properties: Object.fromEntries(
-      Object.entries(schema?.properties ?? {}).filter(([key]) => sectionOf(key) === group),
+      Object.entries(schema?.properties ?? {}).filter(([key]) => drawn(key) && sectionOf(key) === group),
     ),
     ...(schema?.required === undefined ? {} : { required: schema.required }),
   });
@@ -268,6 +275,7 @@ export function ObjectEditor(props: {
           >
             {t('config.editor.revert')}
           </button>
+          {props.actions}
           {draft !== undefined && operation === 'update' ? (
             <button type="button" className={buttonClass} disabled={readOnly} onClick={() => void store('delete')}>
               {t('config.editor.delete')}
