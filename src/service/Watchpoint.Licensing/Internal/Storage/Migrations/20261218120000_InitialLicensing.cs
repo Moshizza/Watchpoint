@@ -64,6 +64,19 @@ internal sealed partial class InitialLicensing : Migration
                 table.PrimaryKey("pk_status_history", x => x.id);
             });
 
+        migrationBuilder.CreateTable(
+            name: "mobile_sightings",
+            schema: "wp_licensing",
+            columns: table => new
+            {
+                user_id = table.Column<Guid>(type: "uuid", nullable: false),
+                last_seen_at = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false)
+            },
+            constraints: table =>
+            {
+                table.PrimaryKey("pk_mobile_sightings", x => x.user_id);
+            });
+
         migrationBuilder.CreateIndex(
             name: "ix_licences_current",
             schema: "wp_licensing",
@@ -81,6 +94,7 @@ internal sealed partial class InitialLicensing : Migration
     /// <inheritdoc />
     protected override void Down(MigrationBuilder migrationBuilder)
     {
+        migrationBuilder.DropTable(name: "mobile_sightings", schema: "wp_licensing");
         migrationBuilder.DropTable(name: "status_history", schema: "wp_licensing");
         migrationBuilder.DropTable(name: "clock_guard", schema: "wp_licensing");
         migrationBuilder.DropTable(name: "licences", schema: "wp_licensing");

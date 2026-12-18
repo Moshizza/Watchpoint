@@ -25,10 +25,10 @@ public sealed record ClockGuardResult(DateTimeOffset MaxSeenUtc, bool RolledBack
 /// file. A mismatch between the two (or a signature that does not verify) means one of them was reset or edited
 /// without the other, which is flagged as tampering rather than silently trusted.
 /// </summary>
-/// <param name="db">The licensing database context.</param>
+/// <param name="dbFactory">Factory for the licensing database context.</param>
 /// <param name="filePath">The local file path (see <see cref="LicensingOptions.ClockGuardFilePath"/>).</param>
 /// <param name="time">Time provider.</param>
-internal sealed class ClockGuard(LicensingDbContext db, string filePath, TimeProvider time)
+internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory, string filePath, TimeProvider time)
 {
     /// <summary>The rollback tolerance (spec LIC §7.6).</summary>
     public static readonly TimeSpan RollbackTolerance = TimeSpan.FromHours(24);
@@ -40,6 +40,7 @@ internal sealed class ClockGuard(LicensingDbContext db, string filePath, TimePro
     /// <returns>The check result.</returns>
     public async Task<ClockGuardResult> CheckAsync(CancellationToken ct)
     {
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var now = time.GetUtcNow();
         var dbRecord = await db.ClockGuard.FirstOrDefaultAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
         var fileRecord = ReadFile();
@@ -82,11 +83,11 @@ internal sealed class ClockGuard(LicensingDbContext db, string filePath, TimePro
 
         var rolledBack = now < maxSeen - RollbackTolerance;
         var newMax = now > maxSeen ? now : maxSeen;
-        await PersistAsync(dbRecord, key, newMax, ct).ConfigureAwait(false);
+        await PersistAsync(db, dbRecord, key, newMax, ct).ConfigureAwait(false);
         return new ClockGuardResult(newMax, rolledBack, tampered);
     }
 
-    private async Task PersistAsync(ClockGuardRecord? existing, byte[] key, DateTimeOffset maxSeen, CancellationToken ct)
+    private async Task PersistAsync(LicensingDbContext db, ClockGuardRecord? existing, byte[] key, DateTimeOffset maxSeen, CancellationToken ct)
     {
         var signature = Sign(key, maxSeen);
         var keyBase64 = Convert.ToBase64String(key);

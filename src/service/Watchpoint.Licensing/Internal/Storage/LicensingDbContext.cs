@@ -14,6 +14,8 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
 
     public DbSet<StatusHistoryRecord> StatusHistory => Set<StatusHistoryRecord>();
 
+    public DbSet<MobileSightingRecord> MobileSightings => Set<MobileSightingRecord>();
+
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("wp_licensing");
@@ -62,6 +64,14 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             }
 
             b.HasIndex(e => e.At);
+        });
+
+        modelBuilder.Entity<MobileSightingRecord>(b =>
+        {
+            b.ToTable("mobile_sightings");
+            b.HasKey(e => e.UserId);
+            b.Property(e => e.UserId).HasColumnName("user_id");
+            b.Property(e => e.LastSeenAt).HasColumnName("last_seen_at");
         });
     }
 }
@@ -112,4 +122,12 @@ internal sealed class StatusHistoryRecord
     public string State { get; set; } = string.Empty;
 
     public string Issues { get; set; } = "[]";
+}
+
+/// <summary>The last time a user was seen on a mobile session, for the 30-day named-user window (spec LIC §6).</summary>
+internal sealed class MobileSightingRecord
+{
+    public Guid UserId { get; set; }
+
+    public DateTimeOffset LastSeenAt { get; set; }
 }

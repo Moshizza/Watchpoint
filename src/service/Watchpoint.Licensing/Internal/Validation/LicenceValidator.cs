@@ -31,7 +31,7 @@ internal sealed class LicenceValidator
         [LicenceIssueKind.ClockRollback] = TimeSpan.FromDays(3),
     };
 
-    private readonly LicensingDbContext _db;
+    private readonly IDbContextFactory<LicensingDbContext> _dbFactory;
     private readonly IFootprintCollector _footprintCollector;
     private readonly ClockGuard _clockGuard;
     private readonly UsageCalculator _usageCalculator;
@@ -44,7 +44,7 @@ internal sealed class LicenceValidator
 
     /// <summary>Creates the validator.</summary>
     public LicenceValidator(
-        LicensingDbContext db,
+        IDbContextFactory<LicensingDbContext> dbFactory,
         IFootprintCollector footprintCollector,
         ClockGuard clockGuard,
         UsageCalculator usageCalculator,
@@ -53,7 +53,7 @@ internal sealed class LicenceValidator
         TimeProvider time,
         ILogger<LicenceValidator> logger)
     {
-        _db = db;
+        _dbFactory = dbFactory;
         _footprintCollector = footprintCollector;
         _clockGuard = clockGuard;
         _usageCalculator = usageCalculator;
@@ -89,11 +89,12 @@ internal sealed class LicenceValidator
     /// <returns>The new status.</returns>
     public async Task<LicenceStatus> ValidateAsync(CancellationToken ct)
     {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var now = _time.GetUtcNow();
-        var previous = await LoadPreviousIssuesAsync(ct).ConfigureAwait(false);
+        var previous = await LoadPreviousIssuesAsync(db, ct).ConfigureAwait(false);
         var issues = new List<LicenceIssue>();
 
-        var licenceRow = await _db.Licences.FirstOrDefaultAsync(l => l.Current, ct).ConfigureAwait(false);
+        var licenceRow = await db.Licences.FirstOrDefaultAsync(l => l.Current, ct).ConfigureAwait(false);
         LicenceDocument? document = null;
         if (licenceRow is not null)
         {
@@ -147,7 +148,7 @@ internal sealed class LicenceValidator
 
         var state = ComputeState(licenceRow, document, issues, now);
         var status = new LicenceStatus(state, issues, summary, usage, now);
-        await PersistAsync(status, ct).ConfigureAwait(false);
+        await PersistAsync(db, status, ct).ConfigureAwait(false);
 
         if (summary is not null && issues.Count == 0)
         {
@@ -273,9 +274,9 @@ internal sealed class LicenceValidator
         return issues.Any(i => i.GraceUntil is not null) ? LicenceState.Grace : LicenceState.Licensed;
     }
 
-    private async Task<IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset>> LoadPreviousIssuesAsync(CancellationToken ct)
+    private static async Task<IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset>> LoadPreviousIssuesAsync(LicensingDbContext db, CancellationToken ct)
     {
-        var last = await _db.StatusHistory.OrderByDescending(h => h.At).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        var last = await db.StatusHistory.OrderByDescending(h => h.At).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (last is null)
         {
             return new Dictionary<LicenceIssueKind, DateTimeOffset>();
@@ -292,17 +293,17 @@ internal sealed class LicenceValidator
         }
     }
 
-    private async Task PersistAsync(LicenceStatus status, CancellationToken ct)
+    private static async Task PersistAsync(LicensingDbContext db, LicenceStatus status, CancellationToken ct)
     {
         var persisted = status.Issues.Select(i => new PersistedIssue(i.Kind, i.Since)).ToList();
-        _db.StatusHistory.Add(new StatusHistoryRecord
+        db.StatusHistory.Add(new StatusHistoryRecord
         {
             Id = Guid.CreateVersion7(),
             At = status.EvaluatedAt,
             State = status.State.ToString(),
             Issues = JsonSerializer.Serialize(persisted, LicensingJsonContext.Default.ListPersistedIssue),
         });
-        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     private static bool SameIssueKinds(IReadOnlyList<LicenceIssue> a, IReadOnlyList<LicenceIssue> b) =>
