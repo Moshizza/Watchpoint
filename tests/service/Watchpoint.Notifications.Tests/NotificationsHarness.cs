@@ -192,11 +192,11 @@ internal sealed class NotificationsHarness : IDisposable
         return await db.Requests.AsNoTracking().ToListAsync(Ct);
     }
 
-    public static JsonElement Json(string json) => JsonDocument.Parse(json).RootElement.Clone();
+    public static JsonElement JsonOf(string json) => JsonDocument.Parse(json).RootElement.Clone();
 
     public static NotificationRequest Request(NotificationKind kind, IReadOnlyList<RecipientRef> recipients, NotificationPriority priority = NotificationPriority.Normal,
         string model = "{}", IReadOnlyList<ChannelKind>? channels = null, NotificationContext? context = null, string? dedup = null) =>
-        new(kind, recipients, channels, null, Json(model), priority, context ?? new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Tests")), DeduplicationKey: dedup);
+        new(kind, recipients, channels, null, JsonOf(model), priority, context ?? new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Tests")), DeduplicationKey: dedup);
 
     public static string AlarmModelJson(string title = "Door forced", int priority = 50) =>
         "{\"alarm\":{\"id\":\"a1\",\"title\":\"" + title + "\",\"priority\":" + priority.ToString(System.Globalization.CultureInfo.InvariantCulture)

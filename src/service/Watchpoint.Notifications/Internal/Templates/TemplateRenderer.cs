@@ -177,11 +177,14 @@ internal sealed class TemplateRenderer(TemplateValidator validator, Notification
         "truncate" => int.TryParse(filter.Argument, NumberStyles.None, CultureInfo.InvariantCulture, out var n) && value.Length > n
             ? value[..Math.Max(0, n - 1)].TrimEnd() + "…"
             : value,
-        "time" => Instant(value) is { } t ? t.InZone(zone).ToDateTimeUnspecified().ToString("g", culture) : value,
-        "date" => Instant(value) is { } d ? d.InZone(zone).ToDateTimeUnspecified().ToString("d", culture) : value,
+        "time" => Instant(value) is { } t ? Spaces(t.InZone(zone).ToDateTimeUnspecified().ToString("g", culture)) : value,
+        "date" => Instant(value) is { } d ? Spaces(d.InZone(zone).ToDateTimeUnspecified().ToString("d", culture)) : value,
         "duration" => Duration(value),
         _ => value,
     };
+
+    /// <summary>ICU puts (narrow) no-break spaces in dates and times: plain spaces keep SMS in GSM-7 and texts readable everywhere.</summary>
+    private static string Spaces(string value) => value.Replace('\u202F', ' ').Replace('\u00A0', ' ');
 
     private static Instant? Instant(string value)
     {
