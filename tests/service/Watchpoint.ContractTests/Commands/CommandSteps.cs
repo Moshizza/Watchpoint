@@ -56,4 +56,10 @@ internal static class CommandSteps
     /// <summary>Whether the command reached a state it does not leave.</summary>
     public static bool IsFinal(Command c) => c.State is CommandState.Rejected or CommandState.Failed or CommandState.TimedOut or CommandState.Expired
         or CommandState.Cancelled or CommandState.Verified or CommandState.Unverified || (c.State == CommandState.Succeeded && c.Verification is null);
+
+    /// <summary>An embedded simulator with three doors, nothing else; <paramref name="failure"/> applies to every <c>lockable.unlock</c>.</summary>
+    public static string Embedded(string? failure) => $$"""
+        { "mode": "embedded", "profile": "custom", "doors": 3, "readersPerDoor": 0, "areas": 0, "zonesPerArea": 0, "inputs": 0, "outputs": 0, "analogs": 0,
+          "seed": 7, "activity": "calm", "commandLatency": "PT0S"{{(failure is null ? string.Empty : $$""", "failures": [ { "command": "lockable.unlock", "mode": "{{failure}}", "probability": 1.0 } ]""")}} }
+        """;
 }

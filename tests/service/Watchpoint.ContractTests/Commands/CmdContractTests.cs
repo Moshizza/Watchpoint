@@ -33,7 +33,7 @@ public sealed class CmdContractTests(PostgresContainerFixture postgres)
         var doors = new Dictionary<string, DeviceId>();
         foreach (var mode in modes)
         {
-            var connection = await Simulators.ConnectAsync(node, Embedded(mode));
+            var connection = await Simulators.ConnectAsync(node, CommandSteps.Embedded(mode));
             doors[mode ?? "none"] = Simulators.DoorId(node, connection);
         }
 
@@ -77,8 +77,8 @@ public sealed class CmdContractTests(PostgresContainerFixture postgres)
         using var admin = await node.AdminAsync(Ct);
         var states = node.Get<IStateReader>();
         var types = node.Get<ILogRecordTypeRegistry>();
-        var working = Simulators.DoorId(node, await Simulators.ConnectAsync(node, Embedded(null)));
-        var noEffect = Simulators.DoorId(node, await Simulators.ConnectAsync(node, Embedded("noEffect")));
+        var working = Simulators.DoorId(node, await Simulators.ConnectAsync(node, CommandSteps.Embedded(null)));
+        var noEffect = Simulators.DoorId(node, await Simulators.ConnectAsync(node, CommandSteps.Embedded("noEffect")));
         await UntilAsync(() => LockState(states, working) == "locked" && LockState(states, noEffect) == "locked", "both doors locked in STA");
 
         // The simulator unlocks the door and reports it: STA holds the new value, and the verification observed it there.
@@ -102,7 +102,7 @@ public sealed class CmdContractTests(PostgresContainerFixture postgres)
         await using var node = await ContractNode.StartAsync(postgres, nameof(X_CMD_PIP_C_001_Command_records_are_ordered_with_the_device_observations_in_its_partition), Ct);
         using var admin = await node.AdminAsync(Ct);
         var types = node.Get<ILogRecordTypeRegistry>();
-        var door = Simulators.DoorId(node, await Simulators.ConnectAsync(node, Embedded(null)));
+        var door = Simulators.DoorId(node, await Simulators.ConnectAsync(node, CommandSteps.Embedded(null)));
         await UntilAsync(() => LockState(node.Get<IStateReader>(), door) == "locked", "the door locked in STA");
 
         var id = await CommandSteps.RequestAsync(admin, door, Unlock);
@@ -128,12 +128,6 @@ public sealed class CmdContractTests(PostgresContainerFixture postgres)
         before.ShouldBeGreaterThanOrEqualTo(0, "the door's lock state was observed before the command");
         log[before].BodyAs<PropertyRecordBody>(types).Value.ShouldBe(WpValue.Enum("locked"));
     }
-
-    /// <summary>An embedded simulator with three doors, nothing else; <paramref name="failure"/> applies to every <c>lockable.unlock</c>.</summary>
-    private static string Embedded(string? failure) => $$"""
-        { "mode": "embedded", "profile": "custom", "doors": 3, "readersPerDoor": 0, "areas": 0, "zonesPerArea": 0, "inputs": 0, "outputs": 0, "analogs": 0,
-          "seed": 7, "activity": "calm", "commandLatency": "PT0S"{{(failure is null ? string.Empty : $$""", "failures": [ { "command": "{{Unlock}}", "mode": "{{failure}}", "probability": 1.0 } ]""")}} }
-        """;
 
     private static string? LockState(IStateReader states, DeviceId door) =>
         states.Get(door.Value) is { IsSuccess: true } s && s.Value.Properties.TryGetValue(_lockState, out var p) && p.Value is { } v ? v.AsEnum() : null;

@@ -5,6 +5,8 @@ using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.Testing.Async;
 using Xunit;
 
@@ -46,5 +48,16 @@ internal static class AlarmSteps
     {
         using var document = JsonDocument.Parse(json);
         return document.RootElement.Clone();
+    }
+
+    /// <summary>A server on a fake connection with one device of each type, in the registry.</summary>
+    public static async Task<(ConnectionId Connection, List<DeviceId> Devices)> DevicesAsync(ContractNode node, params (string Type, IReadOnlyDictionary<string, WpValue>? Attributes)[] types)
+    {
+        var connection = ConnectionId.New();
+        var root = node.Get<IRegistryReader>().Root();
+        var server = Builders.Server(root, connection);
+        var devices = types.Select((t, i) => Builders.Device(server.Id, root, t.Type, nativeId: $"dev-{i}", attributes: t.Attributes)).ToList();
+        await node.ApplyAsync([new RegistryChange.UpsertServer(server), .. devices.Select(d => new RegistryChange.UpsertDevice(d))]);
+        return (connection, [.. devices.Select(d => d.Id)]);
     }
 }

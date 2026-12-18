@@ -9,7 +9,6 @@ using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
-using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
@@ -32,7 +31,7 @@ public sealed class AlmContractTests(PostgresContainerFixture postgres)
     {
         await using var node = await ContractNode.StartAsync(postgres, nameof(X_ALM_PIP_C_001_Alarm_follow_up_records_are_appended_before_the_next_input_record_of_the_partition), Ct,
             new ContractNodeOptions { Seed = false });
-        var (connection, devices) = await DevicesAsync(node, ("generic.binary-input", null));
+        var (connection, devices) = await AlarmSteps.DevicesAsync(node, ("generic.binary-input", null));
         var input = devices[0];
         // Scoped by type, as the templates are: the expression is checked against the type's properties (the only device of the type is this one).
         await AlarmSteps.SaveAsync(node, AlarmSteps.Rule("contract.input.on", new RuleScope(Types: [TypeId.FromTrusted("generic.binary-input")]),
@@ -73,7 +72,7 @@ public sealed class AlmContractTests(PostgresContainerFixture postgres)
             new ContractNodeOptions { Seed = false });
 
         // One device of each type a state template is for: MOD's defaultAlarmRules install the templates as site rules (ALM §4.4).
-        var (connection, devices) = await DevicesAsync(node,
+        var (connection, devices) = await AlarmSteps.DevicesAsync(node,
             ("ac.door", null),
             ("generic.analog-input", new Dictionary<string, WpValue> { ["alarmAbove"] = WpValue.Decimal(80m) }),
             ("intrusion.zone", null));
@@ -159,16 +158,5 @@ public sealed class AlmContractTests(PostgresContainerFixture postgres)
         var records = (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Corr.Command == command.Id).ToList();
         records.Select(r => r.Envelope.Kind).ShouldContain(CommandRecordKinds.Requested);
         records.ShouldAllBe(r => r.Envelope.Corr.Alarm == alarm.Id);
-    }
-
-    /// <summary>A server on an unknown connection (observations are ingested in its name) with one device per type.</summary>
-    private static async Task<(ConnectionId Connection, List<DeviceId> Devices)> DevicesAsync(ContractNode node, params (string Type, IReadOnlyDictionary<string, WpValue>? Attributes)[] types)
-    {
-        var connection = ConnectionId.New();
-        var root = node.Get<IRegistryReader>().Root();
-        var server = Builders.Server(root, connection);
-        var devices = types.Select((t, i) => Builders.Device(server.Id, root, t.Type, nativeId: $"dev-{i}", attributes: t.Attributes)).ToList();
-        await node.ApplyAsync([new RegistryChange.UpsertServer(server), .. devices.Select(d => new RegistryChange.UpsertDevice(d))]);
-        return (connection, [.. devices.Select(d => d.Id)]);
     }
 }
