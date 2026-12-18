@@ -1,0 +1,137 @@
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Paging;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Registry.Contracts;
+
+namespace Watchpoint.Licensing.Internal.UsageCalculation;
+
+/// <summary>
+/// Computes current usage against the licence's quotas (spec LIC §6), recomputed on REG/IDN/IRT change events,
+/// debounced 5 seconds (<see cref="ScheduleRecompute"/>).
+/// </summary>
+internal sealed class UsageCalculator : IDisposable
+{
+    /// <summary>The 30-day named-user window (spec LIC §6).</summary>
+    public static readonly TimeSpan MobileUserWindow = TimeSpan.FromDays(30);
+
+    /// <summary>The debounce delay after a REG/IDN/IRT change event (spec LIC §6).</summary>
+    public static readonly TimeSpan RecomputeDebounce = TimeSpan.FromSeconds(5);
+
+    private readonly IRegistryReader _registry;
+    private readonly ITypeCatalog _typeCatalog;
+    private readonly ISessionRegistry _sessions;
+    private readonly IMobileUserSightings _mobileSightings;
+    private readonly IRemoteHostsSource _remoteHosts;
+    private readonly IFeatureUsageSource _featureUsage;
+    private readonly TimeProvider _time;
+    private readonly Lock _gate = new();
+    private readonly ITimer _debounceTimer;
+    private bool _disposed;
+
+    /// <summary>Creates the calculator.</summary>
+    /// <param name="registry">Read-only registry query interface, for device units.</param>
+    /// <param name="typeCatalog">Type catalogue, to resolve a device's licence class weight.</param>
+    /// <param name="sessions">Active session registry, for desktop/web seats and mobile sightings.</param>
+    /// <param name="mobileSightings">The 30-day mobile named-user tracker.</param>
+    /// <param name="remoteHosts">Enabled remote host count.</param>
+    /// <param name="featureUsage">Feature/option keys currently in use.</param>
+    /// <param name="time">Time provider (UTC "now" and the debounce timer).</param>
+    public UsageCalculator(
+        IRegistryReader registry,
+        ITypeCatalog typeCatalog,
+        ISessionRegistry sessions,
+        IMobileUserSightings mobileSightings,
+        IRemoteHostsSource remoteHosts,
+        IFeatureUsageSource featureUsage,
+        TimeProvider time)
+    {
+        _registry = registry;
+        _typeCatalog = typeCatalog;
+        _sessions = sessions;
+        _mobileSightings = mobileSightings;
+        _remoteHosts = remoteHosts;
+        _featureUsage = featureUsage;
+        _time = time;
+        _debounceTimer = time.CreateTimer(_ => OnDebounceElapsed(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>Raised once, after <see cref="RecomputeDebounce"/> of quiet following one or more <see cref="ScheduleRecompute"/> calls.</summary>
+    public event Action<Usage>? Recomputed;
+
+    /// <summary>Computes the current usage snapshot synchronously (spec LIC §6's counting rules).</summary>
+    /// <returns>The usage snapshot.</returns>
+    public Usage Compute()
+    {
+        var now = _time.GetUtcNow();
+        var deviceUnits = ComputeDeviceUnits();
+        var active = _sessions.ListActive(new SessionQuery());
+        var desktopSeats = active.Where(s => s.ClientKind == ClientKind.Desktop).Select(s => s.ClientInstanceId).Distinct(StringComparer.Ordinal).Count();
+        var webSeats = active.Where(s => s.ClientKind == ClientKind.Web).Select(s => s.ClientInstanceId).Distinct(StringComparer.Ordinal).Count();
+        foreach (var session in active.Where(s => s.ClientKind == ClientKind.Mobile))
+        {
+            _mobileSightings.RecordSeen(session.UserId, now);
+        }
+
+        var mobileUsers = _mobileSightings.CountSince(now - MobileUserWindow);
+        return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: 1, _remoteHosts.CountEnabled(), _featureUsage.InUse(), now);
+    }
+
+    /// <summary>
+    /// Schedules a recompute after <see cref="RecomputeDebounce"/> of quiet; repeated calls within the window
+    /// restart the timer, so <see cref="Recomputed"/> fires once per burst of changes.
+    /// </summary>
+    public void ScheduleRecompute()
+    {
+        lock (_gate)
+        {
+            if (_disposed)
+            {
+                return;
+            }
+
+            _debounceTimer.Change(RecomputeDebounce, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        lock (_gate)
+        {
+            _disposed = true;
+        }
+
+        _debounceTimer.Dispose();
+    }
+
+    private decimal ComputeDeviceUnits()
+    {
+        decimal total = 0;
+        string? cursor = null;
+        do
+        {
+            var page = _registry.QueryDevices(new DeviceQuery(Enabled: true, Orphaned: false), new PageRequest(PageRequest.MaxLimit, cursor));
+            foreach (var device in page.Items)
+            {
+                if (_typeCatalog.Get(device.Type) is { IsSuccess: true } result)
+                {
+                    total += result.Value.LicenceClass switch
+                    {
+                        Model.Documents.LicenceClass.Full => 1m,
+                        Model.Documents.LicenceClass.Light => 0.1m,
+                        _ => 0m,
+                    };
+                }
+            }
+
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
+
+        return total;
+    }
+
+    // ScheduleRecompute's timer callback recomputes and raises Recomputed; wired here so Compute() (above) stays pure and testable on its own.
+    private void OnDebounceElapsed() => Recomputed?.Invoke(Compute());
+}
