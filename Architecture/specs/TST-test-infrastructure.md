@@ -249,6 +249,7 @@ every `src/service/Watchpoint.*` and `src/integrations/Watchpoint.*` project by 
 | ARCH-9 | Every error code literal passed to `Error.*`/`Errors.*` in a module appears in that module spec's errors section (`Architecture/specs/<ID>-*.md`, codes in backticks; slash forms `a.b.c` / `d` expanded) (T0.17) |
 | ARCH-10 | Every `LoggerMessage` event id of a module lies in its README §8 range and appears in its spec's observability table (T0.17) |
 | ARCH-11 | Every `Permission("…")` literal is a code of RGT §4.1 or registered by its module (RGT §4) (T0.17) |
+| ARCH-12 | Every statement under `src/` or `tests/` that calls `UseSqlite(…)` also sets `UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)`, as production contexts do (STO §5): a test harness that tracks hides edit-in-place saves that write nothing on PostgreSQL (T0.21) |
 
 The module list is discovered by assembly name pattern so new modules are covered
 automatically.
@@ -315,7 +316,7 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | TST-I-005 | I | NATS container has JetStream | Create stream with scope prefix → succeeds |
 | TST-I-006 | I | NATS scopes isolate subjects | Publish on scope A not received by consumer of scope B |
 | TST-I-007 | I | Missing Docker locally → skip; with `WATCHPOINT_REQUIRE_CONTAINERS=1` → fail | Simulated by fixture option |
-| TST-I-008 | I | ARCH-1…ARCH-8 pass on the solution (ARCH-9…ARCH-11 from T0.17) | Architecture tests green |
+| TST-I-008 | I | ARCH-1…ARCH-8 pass on the solution (ARCH-9…ARCH-11 from T0.17, ARCH-12 from T0.21) | Architecture tests green |
 | TST-I-009 | I | ARCH-3 detects a violation | A test-only fixture assembly referencing another module's `Internal` type → rule fails |
 | TST-I-010 | I | Parallel test classes do not interfere | 8 classes in parallel each create/drop DB and NATS scope → all pass |
 
@@ -326,3 +327,4 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | T0.05 | §3–§8 | TST-U-001…TST-U-013, TST-I-001…TST-I-010 |
 | T0.13 | §4.7 | TST-U-014 |
 | T0.17 | §6 (ARCH-9, ARCH-10, ARCH-11) | ARCH-9…ARCH-11 |
+| T0.21 | §6 (ARCH-12) | ARCH-12 (TST-I-008, and its violation test with TST-I-009) |
