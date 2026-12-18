@@ -1,5 +1,5 @@
-using Watchpoint.Expressions.Contracts;
 using Watchpoint.Alarms.Internal.Rules;
+using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
@@ -26,11 +26,20 @@ internal sealed class RegistryDeviceFactsSource(IRegistryReader registry, ITypeC
     }
 }
 
-/// <summary>The current state of a device as expression variable <c>device</c>: <c>&lt;cap&gt;.&lt;prop&gt;</c> members and <c>health.*</c>.</summary>
+/// <summary>
+/// The current state of a device as expression variable <c>device</c>: <c>&lt;cap&gt;.&lt;prop&gt;</c> members, <c>health.*</c> and
+/// <c>overall</c>, the state summary STA computed (EXP §4: <c>"alarm"</c>, <c>"normalActive"</c>…, the names of the standard library).
+/// </summary>
 internal sealed class DeviceStateObject(DeviceState state) : IExprObject
 {
     public bool TryGetMember(string name, out WpValue value)
     {
+        if (name == "overall")
+        {
+            value = WpValue.String(System.Text.Json.JsonNamingPolicy.CamelCase.ConvertName(state.Summary.State.ToString()));
+            return true;
+        }
+
         if (name == "health.connectivity")
         {
             value = WpValue.String(state.Health.Connectivity.ToString().ToLowerInvariant());
