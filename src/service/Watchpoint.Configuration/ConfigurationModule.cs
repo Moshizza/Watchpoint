@@ -4,7 +4,9 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Adapters;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Configuration.Internal;
+using Watchpoint.Configuration.Internal.Api;
 using Watchpoint.Configuration.Internal.Drafts;
 using Watchpoint.Configuration.Internal.ImportExport;
 using Watchpoint.Configuration.Internal.Locks;
@@ -95,6 +97,33 @@ public static class ConfigurationModule
         services.TryAddSingleton<IDraftPublisher>(sp => sp.GetRequiredService<DraftPublisher>());
         services.TryAddSingleton<IVersionService, VersionService>();
         return services;
+    }
+
+    /// <summary>
+    /// Adds what the configuration REST API needs besides the services (T3.02d): the <c>drafts</c> live topic and the feed of
+    /// draft changes behind it (a decorator of the registered <see cref="IDraftRepository"/>). Call after
+    /// <see cref="AddConfigurationPublishing"/> (or <see cref="AddWatchpointConfiguration"/>) and with the API's live hub; map the
+    /// endpoints with <see cref="ConfigurationEndpoints.MapConfigurationEndpoints"/>.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns><paramref name="services"/>.</returns>
+    public static IServiceCollection AddConfigurationApi(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var inner = services.LastOrDefault(d => d.ServiceType == typeof(IDraftRepository))
+            ?? throw new InvalidOperationException("AddWatchpointConfiguration must be called before AddConfigurationApi.");
+        services.AddSingleton<DraftChangeFeed>();
+        services.Replace(ServiceDescriptor.Singleton<IDraftRepository>(sp => new NotifyingDraftRepository(Create(sp, inner), sp.GetRequiredService<DraftChangeFeed>())));
+        services.AddLiveTopic<DraftsTopic>();
+        return services;
+
+        static IDraftRepository Create(IServiceProvider sp, ServiceDescriptor descriptor) => descriptor switch
+        {
+            { ImplementationInstance: IDraftRepository instance } => instance,
+            { ImplementationFactory: { } factory } => (IDraftRepository)factory(sp),
+            { ImplementationType: { } type } => (IDraftRepository)ActivatorUtilities.CreateInstance(sp, type),
+            _ => throw new InvalidOperationException("Unsupported IDraftRepository registration."),
+        };
     }
 
     /// <summary>Registers the object types whose module can publish today (REG and IRT, CFG §4; SCH, IDN and HIS follow with T3.02b2).</summary>

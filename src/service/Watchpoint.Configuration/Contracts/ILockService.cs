@@ -68,6 +68,12 @@ public interface ILockService
     /// <returns>The lock, or <see langword="null"/>.</returns>
     Task<SoftLock?> GetAsync(ConfigObjectRef obj, CancellationToken ct);
 
+    /// <summary>Gets a lock by id (to check who holds the lock a client renews or releases).</summary>
+    /// <param name="lockId">The lock.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The lock; <see langword="null"/> when expired, released or broken.</returns>
+    Task<SoftLock?> FindAsync(Guid lockId, CancellationToken ct);
+
     /// <summary>Takes a lock away from its holder (permission <c>config.locks.break</c>, with a reason).</summary>
     /// <param name="obj">The object.</param>
     /// <param name="admin">The administrator.</param>
