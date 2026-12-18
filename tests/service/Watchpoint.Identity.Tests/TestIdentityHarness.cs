@@ -65,7 +65,9 @@ internal sealed class TestIdentityHarness : IDisposable
         _keepAlive = new SqliteConnection(connectionString);
         _keepAlive.Open();
 
-        var builder = new DbContextOptionsBuilder<IdentityDbContext>().UseSqlite(connectionString);
+        // No tracking by default, as in production (PostgresProvider, ModuleContextActivator): a test harness that tracks
+        // hides edit-in-place saves that persist nothing on PostgreSQL (T0.21).
+        var builder = new DbContextOptionsBuilder<IdentityDbContext>().UseSqlite(connectionString).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
         if (interceptor is not null)
         {
             builder.AddInterceptors(interceptor);

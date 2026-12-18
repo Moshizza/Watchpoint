@@ -882,7 +882,8 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-I-010 | I | OIDC with groups claim and mapping |
 | IDN-I-011 | I | Directory change of display name synced at next sign-in |
 | IDN-I-012 | I | Directory down while break-glass works |
-| IDN-I-013 | I | Workstations on PostgreSQL (migration `Workstations`): code, enrolment, list, certificate check, revoke |
+| IDN-I-013 | I | Edits in place are stored on PostgreSQL (contexts do not track by default): fifth failure locks, a rotated refresh token is detected on reuse, session revocation, password reset and soft delete are in the tables (T0.21) |
+| IDN-I-014 | I | Workstations on PostgreSQL (migration `Workstations`): code, enrolment, list, certificate check, revoke |
 | IDN-U-051 | U | MFA policy resolution (user overrides, site policy, configuration users) |
 | IDN-U-052 | U | TOTP enrolment URI format and confirm |
 | IDN-U-053 | U | TOTP window ±1 step; replay of same step rejected |
@@ -937,4 +938,5 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T3.07 | §8, §9 | IDN-U-031…IDN-U-050, IDN-I-007…IDN-I-012 |
 | T3.08 | §10–§12 (+ §6.1 step 8, §6.4 manager, §7.2 part 2 endpoints) | IDN-U-051…IDN-U-080, IDN-U-130…IDN-U-134 |
 | T1.18t | §4 user cache, §6.3 session registry load, §14 (#272) | IDN-U-135, IDN-U-136 |
-| T3.16b | §12.1 (node side of DSK §11.1) | IDN-U-137…IDN-U-142, IDN-I-013 |
+| T0.21 | §4–§7 (persistence of edits; contexts do not track, STO §5) | IDN-I-013, IDN-U-009 and IDN-U-017 (stored rehash, failure reset); Identity unit harness does not track (ARCH-12) |
+| T3.16b | §12.1 (node side of DSK §11.1) | IDN-U-137…IDN-U-142, IDN-I-014 |

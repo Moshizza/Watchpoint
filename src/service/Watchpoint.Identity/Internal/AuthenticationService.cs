@@ -229,7 +229,7 @@ internal sealed class AuthenticationService : IAuthenticationService
 
         // Load stored hash
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var userEntity = await db.Users.FindAsync([user.Id], ct).ConfigureAwait(false);
+        var userEntity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == user.Id, ct).ConfigureAwait(false);
         if (userEntity is null || string.IsNullOrEmpty(userEntity.PasswordHash))
         {
             await _hasher.VerifyDummyAsync(request.Password, ct).ConfigureAwait(false);
@@ -767,7 +767,7 @@ internal sealed class AuthenticationService : IAuthenticationService
 
         await using (var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
-            var entity = await db.Users.FindAsync([user.Id], ct).ConfigureAwait(false);
+            var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == user.Id, ct).ConfigureAwait(false);
             if (entity is not null)
             {
                 entity.LastSignInAt = now;
