@@ -8,16 +8,6 @@ internal sealed partial class PostgresHistoryStore
 {
     private static readonly string[] _aggregateTables = [HistoryAggregates.EventsHourly, HistoryAggregates.AlarmsDaily, HistoryAggregates.PropertyHourly];
 
-    // Table, column to compress by, days after which a chunk is compressed (spec HIS §9).
-    private static readonly (string Table, string SegmentBy, int AfterDays)[] _compression =
-    [
-        ("events", "entity_id", 7),
-        ("alarms", "source_id", 30),
-        ("alarm_timeline", "alarm_id", 30),
-        ("commands", "device_id", 30),
-        ("property_changes", "device_id", 7),
-    ];
-
     public async Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct)
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -99,16 +89,16 @@ internal sealed partial class PostgresHistoryStore
             return;
         }
 
-        foreach (var (table, segmentBy, afterDays) in _compression)
+        foreach (var plan in HistoryCompression.Tables)
         {
             await using (var alter = new NpgsqlCommand(
-                $"ALTER TABLE wp_history.{table} SET (timescaledb.compress, timescaledb.compress_segmentby = '{segmentBy}', timescaledb.compress_orderby = 'time DESC')",
+                $"ALTER TABLE wp_history.{plan.Table} SET (timescaledb.compress, timescaledb.compress_segmentby = '{plan.SegmentBy}', timescaledb.compress_orderby = 'time DESC')",
                 connection))
             {
                 await alter.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
             }
 
-            await using var policy = new NpgsqlCommand($"SELECT add_compression_policy('wp_history.{table}', INTERVAL '{afterDays} days', if_not_exists => true)", connection);
+            await using var policy = new NpgsqlCommand($"SELECT add_compression_policy('wp_history.{plan.Table}', INTERVAL '{plan.AfterDays} days', if_not_exists => true)", connection);
             await policy.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
     }
@@ -301,9 +291,7 @@ internal sealed partial class PostgresHistoryStore
             }
         }
 
-        var to = now - lag;
-        var from = watermark is { } w ? w - margin : to - margin;
-        return (from, to);
+        return HistoryAggregateWindow.Compute(watermark, now, lag, margin);
     }
 
     private static async Task AdvanceWatermarkAsync(NpgsqlConnection connection, string name, DateTimeOffset watermark, CancellationToken ct)
