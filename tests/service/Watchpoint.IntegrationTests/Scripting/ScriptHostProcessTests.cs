@@ -12,8 +12,10 @@ namespace Watchpoint.IntegrationTests.Scripting;
 
 /// <summary>
 /// SCR-I-001…SCR-I-006: the real script host process (ClearScript V8, deployed to <c>script-host/</c>) started by the node's
-/// manager under the machine's resource limiter, over the real local socket/pipe link.
+/// manager under the machine's resource limiter, over the real local socket/pipe link. Not run in parallel with other
+/// tests: they measure latency and CPU time.
 /// </summary>
+[Collection(SerialScriptHost.Name)]
 public sealed class ScriptHostProcessTests
 {
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(60);
@@ -60,7 +62,7 @@ public sealed class ScriptHostProcessTests
         {
             var quick = Stopwatch.GetTimestamp();
             (await node.InvokeAsync(other, "export:add", "{\"a\":1,\"b\":1}")).Result.ShouldBe("2");
-            Stopwatch.GetElapsedTime(quick).ShouldBeLessThan(TimeSpan.FromMilliseconds(500));
+            Stopwatch.GetElapsedTime(quick).ShouldBeLessThan(TimeSpan.FromSeconds(1), "not blocked by the 2 s loop of the other isolate");
         }
 
         var result = await spin;
@@ -286,4 +288,11 @@ public sealed class ScriptHostProcessTests
             return Last = inner.Launch(start);
         }
     }
+}
+
+/// <summary>The script host process tests run alone (no other test competes for the CPU).</summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class SerialScriptHost
+{
+    public const string Name = "Script host process";
 }

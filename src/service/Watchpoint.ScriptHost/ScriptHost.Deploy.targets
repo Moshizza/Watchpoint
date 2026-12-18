@@ -10,7 +10,7 @@
     <_WpScriptHostProject>$(MSBuildThisFileDirectory)Watchpoint.ScriptHost.csproj</_WpScriptHostProject>
   </PropertyGroup>
 
-  <Target Name="_WpResolveIntegrationHostFiles">
+  <Target Name="_WpResolveScriptHostFiles">
     <MSBuild Projects="$(_WpScriptHostProject)" Targets="GetTargetPath" RemoveProperties="TargetFramework;RuntimeIdentifier;SelfContained;PublishDir">
       <Output TaskParameter="TargetOutputs" ItemName="_WpScriptHostTarget" />
     </MSBuild>
@@ -19,12 +19,12 @@
     </ItemGroup>
   </Target>
 
-  <Target Name="WpCopyScriptHost" AfterTargets="Build" DependsOnTargets="_WpResolveIntegrationHostFiles">
+  <Target Name="WpCopyScriptHost" AfterTargets="Build" DependsOnTargets="_WpResolveScriptHostFiles">
     <Copy SourceFiles="@(_WpScriptHostFile)" DestinationFiles="@(_WpScriptHostFile->'$(OutDir)script-host/%(RecursiveDir)%(Filename)%(Extension)')"
       SkipUnchangedFiles="true" />
   </Target>
 
-  <Target Name="WpPublishScriptHost" AfterTargets="Publish" DependsOnTargets="_WpResolveIntegrationHostFiles">
+  <Target Name="WpPublishScriptHost" AfterTargets="Publish" DependsOnTargets="_WpResolveScriptHostFiles">
     <Copy SourceFiles="@(_WpScriptHostFile)" DestinationFiles="@(_WpScriptHostFile->'$(PublishDir)script-host/%(RecursiveDir)%(Filename)%(Extension)')"
       SkipUnchangedFiles="true" />
   </Target>
