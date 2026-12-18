@@ -3,16 +3,25 @@ import { displayName } from '@watchpoint/model';
 import { ArrowLeft, ArrowRight, Plus, X } from 'lucide-react';
 import { deviceTitle } from '../shared/names.ts';
 import { useDevice, useLocations } from '../shared/queries.ts';
+import { useOperation } from '../app/context.tsx';
 import { useTabs } from './tabs.tsx';
 
 /** Human title of a tab: the device or location name, else the section. */
 function TabTitle(props: { path: string }) {
   const t = useT('app');
   const { culture } = useCulture();
+  const { extensions } = useOperation();
+  const sideTitle = extensions
+    .map((extension) => extension.side)
+    .find((side) => side !== undefined && (props.path === side.root || props.path.startsWith(`${side.root}/`)))
+    ?.tabTitle?.(props.path, t);
   const device = /^\/devices\/([^/?]+)/.exec(props.path)?.[1];
   const location = /^\/explore\/locations\/([^/?]+)/.exec(props.path)?.[1];
   const deviceQuery = useDevice(device ?? '');
   const locations = useLocations();
+  if (sideTitle !== undefined) {
+    return <>{sideTitle}</>;
+  }
   if (device !== undefined) {
     return <>{deviceQuery.data === undefined ? t('tabs.device') : deviceTitle(deviceQuery.data, culture)}</>;
   }

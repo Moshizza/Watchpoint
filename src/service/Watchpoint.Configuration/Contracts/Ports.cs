@@ -18,6 +18,9 @@ public sealed record ConfigurationSettings
     /// <summary>Gets <c>Configuration:ApprovalRequiredFor</c>: the object types whose changes need approval before they are published.</summary>
     public IReadOnlyList<string> ApprovalRequiredFor { get; init; } = [];
 
+    /// <summary>Gets <c>Configuration:PublishCommentRequired</c>: whether publishing a draft needs a comment (UIF §5.4).</summary>
+    public bool PublishCommentRequired { get; init; }
+
     /// <summary>Gets <c>Configuration:SoftLockDuration</c>: how long a soft lock lasts without being renewed (CFG §9).</summary>
     public TimeSpan SoftLockDuration { get; init; } = TimeSpan.FromMinutes(30);
 }

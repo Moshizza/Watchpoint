@@ -425,6 +425,10 @@ public sealed class PublishTests : IDisposable
         conflict.Conflicts.ShouldBe(["/name/default"]);
         conflict.LiveVersion.ShouldBeNull();
         conflict.Draft.Entries[0].BaseVersion.ShouldBe(4);
+        // The three documents the conflict resolver shows (UIF §5.6).
+        conflict.Base!.Value.GetProperty("name").GetProperty("default").GetString().ShouldBe("Lobby A");
+        conflict.Live!.Value.GetProperty("name").GetProperty("default").GetString().ShouldBe("Theirs");
+        conflict.Mine!.Value.GetProperty("name").GetProperty("default").GetString().ShouldBe("Mine");
         var resolved = (await _h.Publisher.RebaseEntryAsync(second.Id, Alice, second.Version, second.Entries[0].EntryId,
             Doc("""{"name":{"default":"Theirs"},"kind":"room"}"""), Ct)).ShouldBeSuccess();
         resolved.Draft.Entries[0].BaseVersion.ShouldBe(5);

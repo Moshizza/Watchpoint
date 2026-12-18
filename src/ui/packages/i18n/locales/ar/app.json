@@ -1016,5 +1016,191 @@
       "remote": "بعيد"
     },
     "bufferDropped": "{count, plural, zero {لم تُفقد أي ملاحظة} one {فُقدت ملاحظة واحدة} two {فُقدت ملاحظتان} few {فُقدت # ملاحظات} many {فُقدت # ملاحظة} other {فُقدت # ملاحظة}} من المخزن المؤقت أثناء انقطاع المضيف"
+  },
+  "config": {
+    "side": {
+      "switch": "الجانب",
+      "operation": "التشغيل",
+      "configuration": "الإعداد",
+      "shortcut": "Ctrl+Shift+C"
+    },
+    "navigator": "أقسام الإعداد",
+    "sections": {
+      "integrations": "التكاملات",
+      "devices": "الأجهزة",
+      "locations": "المواقع",
+      "tags": "الوسوم",
+      "alarmRules": "قواعد الإنذار",
+      "procedures": "الإجراءات",
+      "calendars": "التقويمات",
+      "users": "المستخدمون",
+      "groups": "مجموعات المستخدمين",
+      "rightsCopy": "نسخ الصلاحيات",
+      "sessions": "الجلسات",
+      "audit": "التدقيق",
+      "drafts": "المسودات",
+      "versions": "الإصدارات"
+    },
+    "groups": {
+      "integrations": "التكاملات",
+      "devices": "الأجهزة",
+      "locationsTags": "المواقع والوسوم",
+      "alarms": "الإنذارات",
+      "calendars": "التقويمات",
+      "usersRights": "المستخدمون والصلاحيات",
+      "sessions": "الجلسات",
+      "audit": "التدقيق",
+      "history": "المسودات والسجل"
+    },
+    "home": {
+      "title": "الإعداد",
+      "choose": "اختر قسمًا من المتصفح.",
+      "none": "ليس لديك أي صلاحية إعداد."
+    },
+    "notYet": "هذا المحرر غير متاح بعد.",
+    "forbidden": "غير مسموح لك بفتح هذه الصفحة.",
+    "drafts": {
+      "active": "المسودة النشطة",
+      "none": "بدون مسودة (تعديل سريع)",
+      "new": "مسودة جديدة…",
+      "name": "اسم المسودة",
+      "create": "إنشاء",
+      "bar": "المسودة النشطة",
+      "entries": "{count, plural, zero {لا تغييرات} one {تغيير واحد} two {تغييران} few {# تغييرات} many {# تغييرًا} other {# تغيير}}",
+      "errors": "{count, plural, zero {لا أخطاء} one {خطأ واحد} two {خطآن} few {# أخطاء} many {# خطأً} other {# خطأ}}",
+      "warnings": "{count, plural, zero {لا تحذيرات} one {تحذير واحد} two {تحذيران} few {# تحذيرات} many {# تحذيرًا} other {# تحذير}}",
+      "diff": "الفروق",
+      "validate": "تحقق",
+      "publish": "نشر…",
+      "discard": "تجاهل",
+      "discardTitle": "تجاهل المسودة؟",
+      "discardText": "ستفقد كل تغييرات «{name}».",
+      "makeActive": "تفعيل",
+      "validating": "بدأ التحقق؛ تُحدَّث المشكلات عند انتهائه.",
+      "mark": {
+        "create": "أُنشئ في المسودة",
+        "update": "عُدّل في المسودة",
+        "delete": "حُذف في المسودة"
+      },
+      "status": {
+        "open": "مفتوحة",
+        "awaitingApproval": "بانتظار الموافقة",
+        "scheduled": "مجدولة",
+        "publishing": "قيد النشر",
+        "published": "منشورة",
+        "discarded": "متجاهلة",
+        "failed": "فشلت"
+      }
+    },
+    "publish": {
+      "title": "نشر المسودة",
+      "comment": "تعليق",
+      "when": "متى",
+      "nowOption": "النشر الآن",
+      "atOption": "جدولة في",
+      "now": "نشر",
+      "schedule": "جدولة",
+      "approvalRequired": "الموافقة مطلوبة لـ: {types}",
+      "blocked": "{count, plural, one {خطأ واحد يمنع النشر} two {خطآن يمنعان النشر} other {# أخطاء تمنع النشر}}",
+      "acknowledge": "{count, plural, one {قرأت التحذير} other {قرأت التحذيرات (#)}}",
+      "published": "نُشرت بالإصدار {version}",
+      "awaitingApproval": "أُرسلت للموافقة.",
+      "scheduled": "جُدول النشر.",
+      "failed": "فشل النشر."
+    },
+    "approval": {
+      "title": "بانتظار الموافقة",
+      "none": "لا توجد مسودة بانتظار الموافقة.",
+      "approve": "موافقة",
+      "reject": "رفض",
+      "rejectTitle": "رفض المسودة؟",
+      "rejectText": "تُفتح المسودة مجددًا لمالكها مع سببك.",
+      "reason": "السبب",
+      "own": "أنت طلبت هذه الموافقة: يجب أن يوافق عليها شخص آخر."
+    },
+    "diff": {
+      "field": "الحقل",
+      "before": "الحالي",
+      "after": "المسودة",
+      "empty": "لا تحتوي المسودة على تغييرات.",
+      "versions": "الأساس v{base} · الحالي v{live}",
+      "changedMeanwhile": "تغيّر في الأثناء: حلّ",
+      "revert": "تراجع",
+      "operation": {
+        "create": "إنشاء",
+        "update": "تعديل",
+        "delete": "حذف"
+      }
+    },
+    "conflicts": {
+      "title": "حلّ التعارضات",
+      "field": "الحقل",
+      "base": "الأساس",
+      "live": "الحالي",
+      "mine": "الخاص بي",
+      "keepLive": "الإبقاء على الحالي لـ {field}",
+      "keepMine": "الإبقاء على قيمتي لـ {field}",
+      "edit": "تعديل {field}",
+      "editShort": "تعديل",
+      "value": "قيمة {field}",
+      "apply": "تطبيق"
+    },
+    "versions": {
+      "title": "الإصدار {version}",
+      "version": "الإصدار",
+      "when": "نُشر",
+      "author": "المؤلف",
+      "comment": "التعليق",
+      "entries": "التغييرات",
+      "rollback": "التراجع"
+    },
+    "locks": {
+      "heldBy": "يحرّره {user} منذ {since}: للقراءة فقط.",
+      "takeOver": "تولّي التحرير",
+      "takeOverTitle": "تولّي القفل؟",
+      "takeOverText": "يُكسر قفل المستخدم الآخر ويُبلَّغ بالسبب.",
+      "reason": "السبب"
+    },
+    "editor": {
+      "toolbar": "إجراءات المحرر",
+      "unsavedMark": "تغييرات غير محفوظة",
+      "revert": "تراجع",
+      "delete": "حذف",
+      "history": "السجل",
+      "saved": "حُفظ ونُشر.",
+      "savedInDraft": "حُفظ في المسودة.",
+      "needsDraft": "اختر مسودة لتعديل هذا الكائن.",
+      "conflict": "غيّر شخص ما هذا الكائن في الأثناء.",
+      "merge": "إعادة التحميل مع الإبقاء على تغييراتي",
+      "reload": "إعادة التحميل",
+      "awaitingApproval": "تغييرك بانتظار الموافقة.",
+      "leaveTitle": "المغادرة دون حفظ؟",
+      "leaveText": "ستفقد تغييراتك غير المحفوظة.",
+      "leave": "مغادرة"
+    },
+    "problems": {
+      "title": "المشكلات",
+      "filter": "عرض",
+      "all": "الكل",
+      "error": "الأخطاء",
+      "warning": "التحذيرات",
+      "none": "لا مشكلات.",
+      "draft": "المسودة",
+      "severity": {
+        "error": "خطأ",
+        "warning": "تحذير"
+      }
+    },
+    "validation": {
+      "required": "هذا الحقل مطلوب.",
+      "type": "يُتوقع قيمة من النوع {type}.",
+      "minimum": "يجب ألا تقل عن {limit}.",
+      "maximum": "يجب ألا تزيد على {limit}.",
+      "minLength": "{limit} أحرف على الأقل.",
+      "maxLength": "{limit} أحرف على الأكثر.",
+      "enum": "اختر إحدى القيم المسموح بها.",
+      "pattern": "صيغة القيمة غير صحيحة.",
+      "invalid": "القيمة غير صالحة."
+    }
   }
 }

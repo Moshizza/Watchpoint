@@ -35,17 +35,17 @@ SheetJS CE (`xlsx`, Apache-2.0) for import preview.
 
 ```
 packages/configuration/src/
-├── app/ConfigurationApp.tsx          route tree under /config, permission gating
+├── app/ConfigurationApp.tsx          route tree under /config, permission gating; createConfigurationExtension({ objectTypes, routes })
 ├── shell/                            ConfigNavigator (sections by permission), SideSwitch, ConfigBanner (maintenance, licence)
-├── drafts/                           DraftProvider, DraftBar, DraftPicker, DiffView, PublishDialog, ApprovalPanel, ConflictResolver
-├── forms/                            ObjectEditor, SchemaForm wrappers, useDraftObject, useQuickEdit, FieldProblems
+├── drafts/                           DraftProvider, DraftBar (+ ConfigFooter, ConfigNotices), DraftPicker, DraftMark, DiffView, PublishDialog, ApprovalPanel, ConflictResolver, pages (drafts, versions)
+├── forms/                            ObjectEditor (+ FieldProblems), useDraftObject + useObjectSave (draft entry or quick edit), useSoftLock, validation (Ajv)
 ├── validation/                       ValidationPanel, ProblemItem, FixButton
 ├── integrations/  (T3.11)            PackagesCatalogue, PackageDetails, InstallPackageDialog, ConnectionWizard, ConnectionDetails, DiscoveryReview
 ├── registry/      (T3.12)            DevicesGrid, DeviceEditor, LocationsEditor, TagsEditor, LinksEditor, BulkEditDialog, ImportExportDialog
 ├── alarms/        (T3.13)            AlarmRulesList, AlarmRuleEditor, ScopeBuilder, TriggerEditor, CelEditor, OverridesEditor, ProceduresList, ProcedureEditor
 ├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge
 ├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer
-└── shared/                           ConfigPage, Toolbar, EmptyState, usePermission, routes.ts
+└── shared/                           ConfigPage, Dialog, usePermission, routes.ts, configApi.ts (REST calls, DTOs), objectTypes.ts (ConfigObjectType), problems.ts (pointers, JSON Patch)
 ```
 
 ## 4. Shell, side switch and gating (T3.10)
@@ -78,12 +78,16 @@ packages/configuration/src/
 ### 5.1 Draft context
 
 - `DraftProvider` holds the **active draft** (or none = quick-edit mode). The user picks/creates
-  a draft in `DraftPicker`; the choice persists per user (platform storage).
+  a draft in `DraftPicker` (above the navigator, for callers holding a `config.*.edit`); the choice persists per user
+  (platform storage key `config.activeDraft.<userId>`).
+- Editors reach their objects through a `ConfigObjectType` (type, label key, editor route, module `read` and
+  `quickEdit` calls, schema, lockable) passed to `createConfigurationExtension({ objectTypes })`; T3.11–T3.14 add theirs.
 - Editors read objects through `useDraftObject(type, id)`: with an active draft →
   `GET /drafts/{id}/objects/{type}/{objectId}`; without → module read endpoint.
 - Saving in an editor: with a draft → `PUT /drafts/{id}/entries` (returns problems shown inline);
   without a draft → quick edit through the module endpoint (`If-Match` with the row version),
-  `202` (approval required) shows "awaiting approval" toast with link.
+  `202` (approval required) shows "awaiting approval" notice with link. A stale version (`409` per CFG §6.4, or `412`)
+  shows a prompt: **reload**, or **reload and keep my changes** (the fields the user changed go back on top of live).
 - Objects changed in the active draft show a **draft dot** in grids and trees; deleted ones are
   struck through.
 
@@ -91,19 +95,23 @@ packages/configuration/src/
 
 Bottom bar while a draft is active: name, entry count, problem counts (errors/warnings), buttons
 **Diff**, **Validate**, **Publish…**, **Discard**. Live updates through topic `drafts` (CFG §6.1)
-(changes by collaborators, validation finished, publish result).
+(changes by collaborators, validation finished, publish result); a draft published or discarded elsewhere leaves
+quick-edit mode. The bar is the configuration side's `footer` (a slot of `ShellSideExtension`), under the tab content,
+with the notices and the Problems panel above it.
 
 ### 5.3 Diff view
 
 `DiffView` lists entries grouped by object type: operation icon, object label, base version vs
 live version (if live changed since base → "changed meanwhile" marker linking to
-`ConflictResolver`). Per entry: side-by-side field diff (`jsondiffpatch` HTML formatter
-restyled with design tokens, RTL-aware), revert button.
+`ConflictResolver`). Per entry: side-by-side field diff (live vs draft value per JSON pointer, from the server's
+`GET /drafts/{id}/diff` changes — no client diff library; design tokens, logical properties, values kept LTR), revert
+button.
 
 ### 5.4 Publish dialog
 
-Comment (required if site setting says so), "publish now" / "schedule at" (date-time input),
-shows approval requirement (types needing approval), blocking errors list (publish disabled
+Comment (required if site setting says so: `GET /api/v1/config/settings` → `publishCommentRequired`, CFG §6.1),
+"publish now" / "schedule at" (date-time input in the user's time zone, sent as UTC `publishAt`),
+shows approval requirement (types needing approval: `approvalRequiredFor` of the same endpoint), blocking errors list (publish disabled
 while errors exist), warnings (acknowledge checkbox). Result: version number with link to
 version page, or "awaiting approval", or failure with problems.
 
@@ -115,8 +123,8 @@ user cannot approve their own draft (button hidden; server enforces).
 ### 5.6 Conflicts
 
 `ConflictResolver` shows three columns (base, live, mine) per conflicting field from CFG's merge
-result; per field choose live/mine or edit; resolution updates the entry with the new base
-version.
+result (`POST …/rebase` answers `base`, `live` and `mine` with `merged` and `conflicts`); per field choose live/mine
+or edit; resolution (`POST …/rebase {resolved}`) updates the entry with the new base version.
 
 ### 5.7 Versions page
 
@@ -133,12 +141,13 @@ every 60 s; if another user holds it, the editor opens read-only with "being edi
 
 - `ObjectEditor<T>`: page layout (title, toolbar: save, revert, delete, history), sections from
   schema `x-wp-ui.groups`, `SchemaForm` (UIC) for schema-driven parts, custom components for
-  typed parts (pickers, CEL editor). Unsaved changes guard on navigation.
+  typed parts (pickers, CEL editor). Unsaved changes guard on navigation: the shell's `TabsApi.setLeaveGuard` holds
+  navigate, back/forward, another tab or side and closing the active tab until the user confirms leaving.
 - Client-side validation with Ajv against the same JSON Schemas (from SCM `schemas/` build
   output or package settings schema endpoints) — immediate feedback; server problems are the
   authority and merged by JSON pointer path.
 - `FieldProblems` shows problems for a field (translated with `translateError`, args formatted).
-- `ValidationPanel` (bottom panel tab "Problems"): all problems of the active draft grouped by
+- `ValidationPanel` ("Problems", opened from the draft bar's counts, above the bar): all problems of the active draft grouped by
   object, filter errors/warnings, click → navigates to the object editor and focuses the field
   (by JSON pointer → field id mapping in `SchemaForm`), **Fix** buttons apply `FixSuggestion`
   JSON patches to the entry.
