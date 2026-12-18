@@ -1,0 +1,230 @@
+using System.Collections.Concurrent;
+using System.Globalization;
+using System.Text.Json.Nodes;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
+using Watchpoint.Events.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Maintenance.Contracts;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Notifications.Contracts;
+using Watchpoint.Pipeline.Contracts;
+
+namespace Watchpoint.Notifications.Internal.Adapters;
+
+/// <summary>A rule that turns system events into notifications (setting <c>Notifications:SystemEvents</c>).</summary>
+internal sealed class SystemEventRule
+{
+    /// <summary>Gets or sets the kinds; a trailing <c>*</c> matches a prefix (<c>health.*</c>).</summary>
+    public IList<string> Kinds { get; set; } = [];
+
+    /// <summary>Gets or sets the least severe severity notified.</summary>
+    public Severity MinSeverity { get; set; } = Severity.Warning;
+
+    /// <summary>Gets or sets the user groups notified.</summary>
+    public IList<Guid> Groups { get; set; } = [];
+
+    /// <summary>Gets or sets the external contacts notified.</summary>
+    public IList<Guid> Contacts { get; set; } = [];
+
+    /// <summary>Gets or sets the channels (none: each recipient's preferred channels).</summary>
+    public IList<ChannelKind>? Channels { get; set; }
+
+    public bool Matches(string kind, Severity severity) =>
+        severity >= MinSeverity && Kinds.Any(k => k.EndsWith('*') ? kind.StartsWith(k[..^1], StringComparison.Ordinal) : k == kind);
+}
+
+/// <summary>The system event rules.</summary>
+internal sealed class SystemEventOptions
+{
+    public const string Section = "Notifications:SystemEvents";
+
+    public IList<SystemEventRule> Rules { get; set; } = [];
+}
+
+/// <summary>
+/// Notifications from system events (spec NOT §1): maintenance events go to the period's notify group (reminders also to the initiator,
+/// MNT §5); other events (health, quota, modem…) follow the configured rules, at most once per kind and entity in the deduplication window.
+/// </summary>
+internal sealed class SystemEventNotifier(
+    INotificationService notifications,
+    IOptions<SystemEventOptions> rules,
+    TimeProvider time,
+    ILogger<SystemEventNotifier> logger,
+    ISystemEventCatalogue? catalogue = null,
+    IMaintenanceStatus? maintenance = null)
+{
+    private readonly ConcurrentDictionary<Guid, MaintenancePeriod> _periods = new();
+    private bool _subscribed;
+
+    /// <summary>Starts remembering maintenance periods (an ended period is no longer active when its event arrives).</summary>
+    public void Start()
+    {
+        if (maintenance is null || _subscribed)
+        {
+            return;
+        }
+
+        _subscribed = true;
+        foreach (var period in maintenance.Active)
+        {
+            _periods[period.Id] = period;
+        }
+
+        maintenance.Changed += change => _periods[change.Period.Id] = change.Period;
+    }
+
+    /// <summary>Handles a published system event; never throws.</summary>
+    public async Task HandleAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? related, CancellationToken ct)
+    {
+        try
+        {
+            foreach (var request in Requests(kind, payload, related))
+            {
+                await notifications.SendAsync(request, ct).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
+        {
+            NotificationsLog.HookFailed(logger, ex, "system-events");
+        }
+    }
+
+    /// <summary>The requests of a system event.</summary>
+    public IEnumerable<NotificationRequest> Requests(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? related)
+    {
+        ArgumentNullException.ThrowIfNull(kind);
+        ArgumentNullException.ThrowIfNull(payload);
+        if (kind.StartsWith("maintenance.", StringComparison.Ordinal))
+        {
+            if (Maintenance(kind, payload) is { } request)
+            {
+                yield return request;
+            }
+
+            yield break;
+        }
+
+        var severity = catalogue?.Find(kind)?.Severity ?? Severity.Normal;
+        foreach (var rule in rules.Value.Rules.Where(r => r.Matches(kind, severity)))
+        {
+            var recipients = rule.Groups.Select(g => (RecipientRef)new RecipientRef.Group(UserGroupId.From(g)))
+                .Concat(rule.Contacts.Select(c => new RecipientRef.Contact(new ContactId(c)))).ToList();
+            if (recipients.Count == 0)
+            {
+                continue;
+            }
+
+            var text = string.Join(", ", payload.Select(p => p.Key + ": " + Text(p.Value)));
+            var model = new JsonObject
+            {
+                ["event"] = new JsonObject
+                {
+                    ["kind"] = kind,
+                    ["title"] = kind,
+                    ["severity"] = severity.ToString().ToLowerInvariant(),
+                    ["text"] = text,
+                    ["at"] = time.GetUtcNow().ToString("O", CultureInfo.InvariantCulture),
+                },
+            };
+            yield return new NotificationRequest(NotificationKind.SystemEvent, recipients, rule.Channels?.ToList(), null, NotificationsJson.Element(model),
+                severity >= Severity.Fault ? NotificationPriority.High : NotificationPriority.Normal,
+                new NotificationContext(Guid.CreateVersion7(), new NotificationIssuer("Events"), Category: kind),
+                DeduplicationKey: $"sys:{kind}:{related}:{rules.Value.Rules.IndexOf(rule)}");
+        }
+    }
+
+    private NotificationRequest? Maintenance(string kind, IReadOnlyDictionary<string, WpValue> payload)
+    {
+        var id = payload.TryGetValue("id", out var v) && Guid.TryParse(Text(v), out var g) ? g : (Guid?)null;
+        var period = id is { } pid ? _periods.GetValueOrDefault(pid) ?? maintenance?.Active.FirstOrDefault(p => p.Id == pid)
+            : kind == "maintenance.started" ? maintenance?.Active.OrderByDescending(p => p.StartedAt).FirstOrDefault() : null;
+        if (period is null)
+        {
+            return null;
+        }
+
+        var notificationKind = kind switch
+        {
+            "maintenance.started" => NotificationKind.MaintenanceStarted,
+            "maintenance.reminder" => NotificationKind.MaintenanceReminder,
+            "maintenance.ended" => NotificationKind.MaintenanceEnded,
+            _ => (NotificationKind?)null,
+        };
+        if (notificationKind is not { } nk)
+        {
+            return null;
+        }
+
+        var recipients = new List<RecipientRef>();
+        if (period.NotifyGroup is { } group)
+        {
+            recipients.Add(new RecipientRef.Group(group));
+        }
+
+        if (nk == NotificationKind.MaintenanceReminder)
+        {
+            recipients.Add(new RecipientRef.User(period.StartedBy));
+        }
+
+        if (recipients.Count == 0)
+        {
+            return null;
+        }
+
+        var data = new JsonObject
+        {
+            ["id"] = period.Id.ToString(),
+            ["reason"] = period.Reason,
+            ["scope"] = period.Scope.WholeSite ? "site" : string.Join(", ", (period.Scope.Locations ?? []).Select(l => l.Value)),
+            ["startedBy"] = period.StartedBy.Value.ToString(),
+            ["startedAt"] = period.StartedAt.ToString("O", CultureInfo.InvariantCulture),
+            ["expectedEnd"] = period.ExpectedEnd.ToString("O", CultureInfo.InvariantCulture),
+        };
+        if (payload.TryGetValue("minutesLeft", out var minutes))
+        {
+            data["minutesLeft"] = int.TryParse(Text(minutes), NumberStyles.Integer, CultureInfo.InvariantCulture, out var m) ? m : 0;
+        }
+
+        if (period.EndedAt is { } ended)
+        {
+            data["endedAt"] = ended.ToString("O", CultureInfo.InvariantCulture);
+            data["endReason"] = period.EndReason?.ToString();
+        }
+
+        var minutesKey = data["minutesLeft"]?.ToJsonString() ?? string.Empty;
+        return new NotificationRequest(nk, recipients, null, null, NotificationsJson.Element(new JsonObject { ["maintenance"] = data }), NotificationPriority.High,
+            new NotificationContext(Guid.CreateVersion7(), new NotificationIssuer("Maintenance", period.StartedBy)),
+            DeduplicationKey: $"{kind}:{period.Id}:{minutesKey}");
+    }
+
+    private static string Text(WpValue value) => value.Kind switch
+    {
+        WpValueKind.String => value.AsString(),
+        WpValueKind.Int => value.AsInt().ToString(CultureInfo.InvariantCulture),
+        WpValueKind.Bool => value.AsBool() ? "true" : "false",
+        _ => value.ToString() ?? string.Empty,
+    };
+}
+
+/// <summary>
+/// Publishes system events as before, then hands them to the <see cref="SystemEventNotifier"/> (decorator of EVT's publisher). The notifier
+/// is resolved at the first event, not when the publisher is built: the notifier needs the router, which needs the user directory, which
+/// itself needs this publisher (a construction cycle that deadlocks the container).
+/// </summary>
+internal sealed class NotifyingSystemEventPublisher(ISystemEventPublisher inner, Func<SystemEventNotifier> notifier) : ISystemEventPublisher
+{
+    private readonly Lazy<SystemEventNotifier> _notifier = new(notifier);
+
+    public NotifyingSystemEventPublisher(ISystemEventPublisher inner, SystemEventNotifier notifier)
+        : this(inner, () => notifier)
+    {
+    }
+
+    public async ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
+    {
+        await inner.PublishAsync(kind, payload, relatedEntity, origin, ct).ConfigureAwait(false);
+        await _notifier.Value.HandleAsync(kind, payload, relatedEntity, ct).ConfigureAwait(false);
+    }
+}
