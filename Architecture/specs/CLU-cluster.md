@@ -245,6 +245,12 @@ As built (T9.02):
   token, otherwise `commands.outcome_unknown`).
 - **Connections**: the connection store (cursors) is in the shared database, so the new owner's `IEventCatchUp` resumes from
   the previous owner's cursor (CLU-U-045).
+- **Clients**: sign-in/refresh/OIDC exchange answers carry `nodes` (active `Front` nodes' https endpoints, also anonymous at
+  `GET /api/v1/cluster/nodes/public`; drain exclusion: T9.03); access/refresh tokens are valid on every node (shared signing
+  keys, sessions in the shared database). Live streams resume only within the serving process's feed epoch (API §8.4): a
+  client reconnecting to another node gets a snapshot (CLU-U-058…060).
+- **Forwarding** of observations, command dispatch and partition invocations to the owner on another node is **T9.02b**
+  (with CLU-I-007, 010…013, 015); the Object Store replicator and CLU-I-014 are T9.03.
 
 Targets (verified by CLU-I tests): failover < 30 s p95 for 2,000 devices and 20 connections; zero
 lost events from catch-up-capable connectors; zero duplicate command dispatch.
@@ -393,7 +399,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-I-005 | Clock skew > 2 s detected by HLT warning |
 | CLU-I-006 | Lease store throughput: 5,000 leases renewed every 2 s |
 | CLU-I-007 | Kill node A under load (simulator 2,000 devices, 200 events/s) → failover < 30 s, no lost events (counts), no duplicate commands |
-| CLU-I-008 | Network partition A ↔ {B, W} (Toxiproxy): A isolates, B takes over; heal: A rejoins without conflicts |
+| CLU-I-008 | Network partition A ↔ {B, W} (cut route links; Toxiproxy not needed): A isolates, B takes over; heal: A rejoins without conflicts |
 | CLU-I-009 | Partition between A and B only, witness reachable by both: single owner per lease |
 | CLU-I-010 | Remote host follows its connection to the new owner |
 | CLU-I-011 | Alarm timers and escalations continue after failover (FakeTime in test host) |
@@ -409,6 +415,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 |---|---|---|
 | T9.01 | §4–§6, §12 (`ILeaseGate` implementation, NATS cluster keys) | CLU-U-001…CLU-U-035 (028 deferred, §3; 007 without the certificate), CLU-U-081, CLU-U-082, CLU-I-001, 002, 004, 006 |
 | T9.01b | §4 join: endpoint `POST /api/v1/cluster/join-tokens`, `wpctl cluster join`, node certificate issuance (SEC), secrets bundle delivery, licence `Standby`, route TLS and authorization | CLU-U-007 (certificate), CLU-I-003, CLU-I-005 |
-| T9.02 | §7–§8 | CLU-U-036…CLU-U-060, CLU-I-007…CLU-I-015 |
+| T9.02 | §7–§8; API §8.4 feed epoch; client node list (§10 endpoint, without drain exclusion) | CLU-U-036…CLU-U-060, CLU-I-008, 009 |
+| T9.02b | §7 cross-node forwarding (ingest, command channel, partition invocations) | CLU-I-007, 010, 011, 012, 013, 015 |
 | T9.03 | §9–§10 | CLU-U-061…CLU-U-080 |
 | T9.04 | §11 | Spike report, CLU-I-016…CLU-I-020 |

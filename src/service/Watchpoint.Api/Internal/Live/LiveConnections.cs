@@ -10,6 +10,12 @@ internal sealed class LiveConnections(LiveOptions options, LiveMetrics metrics) 
 {
     private readonly ConcurrentDictionary<string, LiveConnection> _connections = new(StringComparer.Ordinal);
 
+    /// <summary>
+    /// The sequence domain of this process (spec API §8.4): live sequences (e.g. the STA change feed) are per process, so a
+    /// resume is honoured only for the epoch the client got its sequences from; another node or a restart gives a snapshot.
+    /// </summary>
+    public string FeedEpoch { get; } = Guid.NewGuid().ToString("N");
+
     public int Count => _connections.Count;
 
     public int CountForSession(SessionId session) => _connections.Values.Count(c => c.User.SessionId == session);
