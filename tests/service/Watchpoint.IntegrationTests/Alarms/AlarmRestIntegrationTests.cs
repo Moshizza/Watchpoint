@@ -64,7 +64,8 @@ public sealed class AlarmRestIntegrationTests(AlarmNodeFixture node) : IClassFix
         using var comment = await admin.PostAsJsonAsync($"api/v1/alarms/{alarm.Id}/comment", new { text = "checked on site" }, Ct);
 
         ((int)comment.StatusCode).ShouldBeLessThan(300);
-        (await admin.GetStringAsync($"api/v1/alarms/{alarm.Id}", Ct)).ShouldContain("checked on site");
+        // The timeline is read from the history, which consumes the alarm records asynchronously.
+        await ApiNodeFixture.PollAsync(async () => (await admin.GetStringAsync($"api/v1/alarms/{alarm.Id}", Ct)).Contains("checked on site", StringComparison.Ordinal), _wait, "the comment is in the timeline", Ct);
     }
 
     [Fact]
