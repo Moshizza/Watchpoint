@@ -205,10 +205,15 @@ public static class Program
             // problem rather than a failed handshake.
             if (settings.Http.EffectiveDesktopSignInPort() is { } desktopPort)
             {
-                foreach (var host in settings.Http.DesktopSignInHosts())
+                // Hosts are distinct as written; two names for one address (127.0.0.1 and localhost) bind it once, and any address covers the rest.
+                var addresses = settings.Http.DesktopSignInHosts()
+                    .Select(host => host is "0.0.0.0" or "*" or "+" ? IPAddress.Any : (IPAddress.TryParse(host.Trim('[', ']'), out var ip) ? ip : IPAddress.Loopback))
+                    .Distinct()
+                    .ToList();
+                foreach (var address in addresses.Contains(IPAddress.Any) ? [IPAddress.Any] : addresses)
                 {
                     options.Listen(
-                        host == "0.0.0.0" ? IPAddress.Any : (IPAddress.TryParse(host.Trim('[', ']'), out var ip) ? ip : IPAddress.Loopback),
+                        address,
                         desktopPort,
                         listenOptions =>
                         {
