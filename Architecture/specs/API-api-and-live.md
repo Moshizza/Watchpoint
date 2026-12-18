@@ -503,7 +503,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-I-023 | I | Live: token renewal over 30 minutes with 10-minute tokens |
 | API-I-024 | I | Live: aggregates topic reflects simulator door forced in location counts |
 | API-I-025 | I | Live: connections topic shows simulator stop/start transitions |
-| API-I-026 | I | Host process: enrolment code → enrol with a CSR → sign in on the mTLS port with the certificate → `wkv=true`; the main port never asks for a client certificate; after revoke the certificate is refused |
+| API-I-026 | I | Host process: enrolment code → enrol with a CSR → sign in on the mTLS port with the certificate → `wkv=true`; the main port works without a client certificate and has no desktop sign-in path; the mTLS port refuses a handshake without one and serves nothing else; after revoke the certificate is refused |
 
 ## 12. Tasks
 
