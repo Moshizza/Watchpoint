@@ -3,7 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { DevicesTable } from './registry/DevicesGrid.tsx';
-import { device, devicesData, renderRegistry } from './test-support/registry.tsx';
+import { dataTransfer, device, devicesData, renderRegistry } from './test-support/registry.tsx';
 import { draftOf } from './test-support/fixtures.tsx';
 
 type Harness = Awaited<ReturnType<typeof renderRegistry>>;
@@ -237,5 +237,214 @@ describe('scope', () => {
       fireEvent.click(within(editor).getByLabelText('Maintenance'));
     });
     expect((within(editor).getByRole('button', { name: 'Save' }) as HTMLButtonElement).disabled).toBe(false);
+  });
+});
+
+describe('device editor', () => {
+  it('UIF-U-056 orphaned device actions', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/devices/d2'], draft: draftOf() });
+    const banner = await screen.findByTestId('orphaned-banner');
+    expect(plain(banner.textContent)).toContain('Removed from source');
+    const user = userEvent.setup();
+    await user.click(within(banner).getByRole('button', { name: 'Delete device' }));
+    await waitFor(() => {
+      expect(h.stored).toEqual([{ ref: { type: 'registry.device', id: 'd2' }, operation: 'delete', baseVersion: 5 }]);
+    });
+    expect(plain(screen.getByTestId('orphaned-banner').textContent)).toContain('deletion added to the draft');
+  });
+
+  it('UIF-U-056 keep hides the banner; without a draft delete waits for one', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/devices/d2'] });
+    const banner = await screen.findByTestId('orphaned-banner');
+    expect((within(banner).getByRole('button', { name: 'Delete device' }) as HTMLButtonElement).disabled).toBe(true);
+    await userEvent.setup().click(within(banner).getByRole('button', { name: 'Keep' }));
+    expect(screen.queryByTestId('orphaned-banner')).toBeNull();
+    expect(h.stored).toEqual([]);
+  });
+});
+
+describe('locations', () => {
+  const drag = (source: HTMLElement, target: HTMLElement) => {
+    const transfer = dataTransfer();
+    fireEvent.dragStart(source, { dataTransfer: transfer });
+    fireEvent.dragOver(target, { dataTransfer: transfer });
+    fireEvent.drop(target, { dataTransfer: transfer });
+  };
+
+  it('UIF-U-057 locations tree drag-and-drop move with confirmation count', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/locations'], draft: draftOf() });
+    const store = await screen.findByTestId('location-store');
+    const bldg = screen.getByTestId('location-bldg');
+
+    // A subtree holding devices asks first, with the counts.
+    drag(store, bldg);
+    const dialog = await screen.findByTestId('move-confirm');
+    expect(plain(within(dialog).getByTestId('move-count').textContent)).toBe(
+      'Move Store under Building A? It holds no sub-locations and 1 device.',
+    );
+    expect(h.stored).toEqual([]);
+    await userEvent.setup().click(within(dialog).getByRole('button', { name: 'Move' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]).toMatchObject({ ref: { type: 'registry.location', id: 'store' }, operation: 'update', baseVersion: 2 });
+    expect(h.stored[0]?.content).toMatchObject({ name: { default: 'Store' }, parentId: 'bldg' });
+
+    // Never under itself.
+    drag(screen.getByTestId('location-bldg'), screen.getByTestId('location-lobby'));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(screen.queryByTestId('move-confirm')).toBeNull();
+    expect(h.stored).toHaveLength(1);
+  });
+
+  it('UIF-U-057 a subtree without devices moves at once', async () => {
+    const h = await renderRegistry({
+      initialEntries: ['/config/locations'],
+      draft: draftOf(),
+      devices: devicesData.filter((d) => d.locationId !== 'store'),
+    });
+    drag(await screen.findByTestId('location-store'), screen.getByTestId('location-bldg'));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(screen.queryByTestId('move-confirm')).toBeNull();
+  });
+
+  it('UIF-U-058 location delete blocked with fix "move contents to parent"', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/locations'], draft: draftOf() });
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('location-bldg'));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const blocked = await screen.findByTestId('delete-blocked');
+    expect(plain(blocked.textContent)).toContain('Building A is not empty (1 sub-location, 1 device)');
+    expect(h.stored).toEqual([]);
+
+    await user.click(within(blocked).getByRole('button', { name: 'Move contents to parent' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(3);
+    });
+    expect(h.stored.map((e) => [e.ref.type, e.ref.id, e.operation])).toEqual([
+      ['registry.location', 'lobby', 'update'],
+      ['registry.device', 'd3', 'update'],
+      ['registry.location', 'bldg', 'delete'],
+    ]);
+    expect(h.stored[0]?.content).toMatchObject({ parentId: 'campus' });
+    expect(h.stored[1]?.content).toMatchObject({ locationId: 'campus' });
+  });
+
+  it('UIF-U-058 an empty location is deleted; a root location has no fix', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/locations'], draft: draftOf() });
+    const user = userEvent.setup();
+    await user.click(await screen.findByTestId('location-campus'));
+    await user.click(screen.getByRole('button', { name: 'Delete' }));
+    const blocked = await screen.findByTestId('delete-blocked');
+    expect(within(blocked).queryByRole('button', { name: 'Move contents to parent' })).toBeNull();
+    expect(h.stored).toEqual([]);
+  });
+
+  it('UIF-U-059 location time zone and kind', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/locations/lobby'], draft: draftOf() });
+    const editor = await screen.findByTestId('object-editor');
+    const user = userEvent.setup();
+    const kind = await within(editor).findByLabelText('Kind');
+    await waitFor(() => {
+      expect((kind as HTMLSelectElement).value).toBe('room');
+    });
+    expect(within(kind).getAllByRole('option').map((o) => o.textContent)).toEqual([
+      '(none)',
+      'Site',
+      'Building',
+      'Floor',
+      'Zone',
+      'Room',
+    ]);
+    await user.selectOptions(kind, 'zone');
+    const zone = within(editor).getByLabelText('Time zone');
+    expect(within(zone).getAllByRole('option').some((o) => o.getAttribute('value') === 'Europe/Paris')).toBe(true);
+    await user.selectOptions(zone, 'Europe/Paris');
+    // The parent picker never offers the location itself (or below it).
+    const parent = within(editor).getByLabelText('Parent location');
+    expect(within(parent).queryByRole('option', { name: /Lobby$/ })).toBeNull();
+
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]?.content).toEqual({
+      name: { default: 'Lobby', translations: {} },
+      kind: 'zone',
+      parentId: 'bldg',
+      timeZone: 'Europe/Paris',
+    });
+    expectNoUntranslatedText(editor);
+  });
+});
+
+describe('tags', () => {
+  it('UIF-U-060 tags editor colour/usage; merge tags creates bulk entries', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/tags'], draft: draftOf() });
+    const table = await screen.findByTestId('tags-table');
+    expect(await within(table).findByRole('img', { name: named('Colour #ff0000') })).toBeTruthy();
+    await waitFor(() => {
+      expect(plain(within(table).getByTestId('usage-t-cam').textContent)).toBe('2 devices');
+    });
+    expect(plain(within(table).getByTestId('usage-t-out').textContent)).toBe('2 devices');
+
+    const user = userEvent.setup();
+    await user.click(screen.getByRole('button', { name: 'Merge tags' }));
+    const dialog = await screen.findByTestId('merge-tags');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'Merge this tag' }), 't-out');
+    await user.selectOptions(within(dialog).getByRole('combobox', { name: 'into this tag' }), 't-cam');
+    await user.click(within(dialog).getByRole('button', { name: 'Merge tags' }));
+    await within(dialog).findByTestId('merge-outcome');
+    expect(h.stored.map((e) => [e.ref.type, e.ref.id, e.operation])).toEqual([
+      ['registry.device', 'd2', 'update'],
+      ['registry.device', 'd3', 'update'],
+      ['registry.tag', 't-out', 'delete'],
+    ]);
+    expect(h.stored[0]?.content).toMatchObject({ tags: ['t-cam'] });
+    expect(h.stored[1]?.content).toMatchObject({ tags: ['t-cam'] });
+    expect(h.stored[2]?.baseVersion).toBe(4);
+  });
+});
+
+describe('links', () => {
+  it('UIF-U-061 links editor add/remove, bidirectional display', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/devices/d1'], draft: draftOf() });
+    const user = userEvent.setup();
+    await user.click(await screen.findByRole('tab', { name: 'Links' }));
+    const links = await screen.findByTestId('links-editor');
+    const outgoing = await within(links).findByTestId('link-k1');
+    await waitFor(() => {
+      expect(plain(outgoing.textContent)).toContain('→ views');
+      expect(plain(outgoing.textContent)).toContain('Camera 3');
+    });
+    await waitFor(() => {
+      expect(plain(within(links).getByTestId('link-k2').textContent)).toContain('← controls');
+    });
+    expect(plain(within(links).getByTestId('link-k2').textContent)).toContain('Door 2');
+
+    await user.selectOptions(within(links).getByRole('combobox', { name: 'Kind' }), 'powers');
+    await user.type(within(links).getByRole('searchbox', { name: 'Search target device' }), 'door');
+    const choice = within(links).getByRole('combobox', { name: 'Target device' });
+    await within(choice).findByRole('option', { name: 'Door 2' });
+    await user.selectOptions(choice, 'd2');
+    await user.click(within(links).getByRole('button', { name: 'Add link' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]).toMatchObject({
+      ref: { type: 'registry.link' },
+      operation: 'create',
+      content: { from: 'd1', to: 'd2', kind: 'powers' },
+    });
+
+    await user.click(within(within(links).getByTestId('link-k1')).getByRole('button', { name: 'Remove' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(2);
+    });
+    expect(h.stored[1]).toEqual({ ref: { type: 'registry.link', id: 'k1' }, operation: 'delete', baseVersion: 1 });
   });
 });
