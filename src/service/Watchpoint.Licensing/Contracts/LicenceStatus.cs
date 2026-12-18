@@ -1,0 +1,94 @@
+using Watchpoint.Licensing.Format;
+
+namespace Watchpoint.Licensing.Contracts;
+
+/// <summary>The node's licensing state (spec LIC §10).</summary>
+public enum LicenceState
+{
+    /// <summary>Running on the automatic trial (no licence imported yet).</summary>
+    Trial,
+
+    /// <summary>A valid licence is active and within all quotas.</summary>
+    Licensed,
+
+    /// <summary>One or more issues are within their grace period; supervision and most features still work.</summary>
+    Grace,
+
+    /// <summary>At least one issue's grace period has elapsed (spec LIC §10: CFG publish, old history, new connections blocked).</summary>
+    Restricted,
+
+    /// <summary>No licence and no (or expired) trial.</summary>
+    Unlicensed,
+}
+
+/// <summary>The kind of a <see cref="LicenceIssue"/> (spec LIC §10).</summary>
+public enum LicenceIssueKind
+{
+    /// <summary>A quota would be exceeded by a pending configuration change; the change itself is refused.</summary>
+    QuotaExceeded,
+
+    /// <summary>Usage exceeds a quota without a configuration change (e.g. failover, re-enabled devices on import).</summary>
+    TemporaryOveruse,
+
+    /// <summary>The running version was released after the licence's <c>supportUntil</c> date.</summary>
+    SupportExpired,
+
+    /// <summary>A subscription's term, or a trial/demo period, has ended.</summary>
+    TermExpired,
+
+    /// <summary>An online-validated licence has not checked in for too long.</summary>
+    OnlineValidationOverdue,
+
+    /// <summary>The local node's footprint does not match any licensed node closely enough.</summary>
+    FootprintMismatch,
+
+    /// <summary>A cluster member node has no licensed slot (spec LIC §10, M9).</summary>
+    NodeNotLicensed,
+
+    /// <summary>No licence and no valid trial.</summary>
+    Missing,
+
+    /// <summary>The licence document or the clock guard failed integrity checks.</summary>
+    Tampered,
+
+    /// <summary>The system clock moved back past the clock guard's tolerance.</summary>
+    ClockRollback,
+
+    /// <summary>A package or option feature key used is not included in the licence.</summary>
+    FeatureMissing,
+}
+
+/// <summary>One active issue of the current <see cref="LicenceStatus"/> (spec LIC §10).</summary>
+/// <param name="Kind">The issue kind.</param>
+/// <param name="Since">When the issue first appeared.</param>
+/// <param name="GraceUntil">When the grace period ends, or <see langword="null"/> when the kind has no grace.</param>
+/// <param name="Details">Extra details for the banner/UI (e.g. node id, matched count, quota numbers).</param>
+public sealed record LicenceIssue(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, IReadOnlyDictionary<string, object?> Details);
+
+/// <summary>Summary of the currently active licence, for display and status (spec LIC §10, §11).</summary>
+/// <param name="LicenceId">The licence id.</param>
+/// <param name="Version">The licence version.</param>
+/// <param name="Edition">The edition name.</param>
+/// <param name="ModelKind">The commercial model kind.</param>
+/// <param name="ValidUntil">The model's relevant end date (term end / expiry), or <see langword="null"/> for perpetual.</param>
+/// <param name="NodeMatches">Each licensed node's id and how many footprint components matched (out of 5).</param>
+public sealed record LicenceSummary(
+    string LicenceId,
+    int Version,
+    string Edition,
+    LicenceModelKind ModelKind,
+    DateTimeOffset? ValidUntil,
+    IReadOnlyList<NodeFootprintMatch> NodeMatches);
+
+/// <summary>One node's footprint match result, for the nodes table of the UI panel (spec LIC §11).</summary>
+/// <param name="NodeId">The node id.</param>
+/// <param name="MatchedCount">The number of matched components (0-5).</param>
+public sealed record NodeFootprintMatch(string NodeId, int MatchedCount);
+
+/// <summary>The node's full licensing status (spec LIC §10), cached by <see cref="ILicenceGate"/>.</summary>
+/// <param name="State">The overall state.</param>
+/// <param name="Issues">The currently active issues.</param>
+/// <param name="Licence">The active licence's summary, or <see langword="null"/> when none (trial or unlicensed).</param>
+/// <param name="Usage">The current usage snapshot.</param>
+/// <param name="EvaluatedAt">When this status was computed.</param>
+public sealed record LicenceStatus(LicenceState State, IReadOnlyList<LicenceIssue> Issues, LicenceSummary? Licence, Usage Usage, DateTimeOffset EvaluatedAt);
