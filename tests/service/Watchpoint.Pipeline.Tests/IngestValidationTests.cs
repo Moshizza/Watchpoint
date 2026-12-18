@@ -157,6 +157,37 @@ public sealed class IngestValidationTests : IAsyncDisposable
     }
 
     [Fact]
+    public async Task PIP_U_062_Number_without_unit_in_its_type_converted_to_the_device_unit_attribute()
+    {
+        await _harness.StartAsync();
+
+        // measurement.value has no unit in its type: the device's `unit` attribute gives it (SCM §5, measurement).
+        var value = PropertyPath.FromTrusted("measurement.value");
+        var analog = IngestHarness.DoorType with
+        {
+            Properties = new Dictionary<PropertyPath, PropertyDefinition>(IngestHarness.DoorType.Properties)
+            {
+                [value] = new(value, "decimal", [], null, null, 2, null, null, null, false, new HistoryPolicy("everyChange"), null, null, null),
+            },
+        };
+        var celsius = TestIds.Device(100);
+        var unitless = TestIds.Device(101);
+        _harness.Directory.Devices[celsius] = new IngestTarget(_harness.Connection, true, analog, new HashSet<CapabilityId>(), "Cel");
+        _harness.Directory.Devices[unitless] = new IngestTarget(_harness.Connection, true, analog, new HashSet<CapabilityId>());
+
+        var result = await _harness.IngestAsync(
+            _harness.Property(celsius, value, WpValue.Decimal(212m)) with { ReportedUnit = "[degF]" },
+            _harness.Property(celsius, value, WpValue.Decimal(1m)) with { ReportedUnit = "m" },
+            _harness.Property(unitless, value, WpValue.Decimal(212m)) with { ReportedUnit = "[degF]" });
+
+        result.Rejected.Select(r => r.Error.Code.Value).ShouldBe(["model.value.unit_incompatible"]);
+        var records = _harness.Records();
+        records.Count.ShouldBe(2);
+        _harness.PropertyBody(records.Single(r => r.Envelope.Dev == celsius)).Value.AsDecimal().ShouldBe(100m);
+        _harness.PropertyBody(records.Single(r => r.Envelope.Dev == unitless)).Value.AsDecimal().ShouldBe(212m, "no unit to convert to: kept as reported");
+    }
+
+    [Fact]
     public async Task PIP_U_028_Future_source_time_replaced()
     {
         await _harness.StartAsync();

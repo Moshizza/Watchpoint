@@ -328,11 +328,22 @@
       "exists": "An emergency account already exists.",
       "invalid": "The emergency access code is not valid."
     },
+    "directory": {
+      "unavailable": "The directory cannot be reached. Try again later, or use the emergency account."
+    },
+    "external": {
+      "account_conflict": "An account with this login already exists and is not linked to this sign-in provider. Contact your administrator."
+    },
     "mfa": {
       "already_enrolled": "Two-step verification is already set up for this account.",
       "code_invalid": "The verification code is not valid.",
       "not_enrolled": "Two-step verification is not set up for this account.",
       "vault_unavailable": "Two-step verification is unavailable right now; try again later."
+    },
+    "oidc": {
+      "provider_error": "The sign-in provider reported an error. Try again.",
+      "state_invalid": "This sign-in has expired or was already used. Start again.",
+      "token_invalid": "The sign-in provider’s answer could not be verified."
     },
     "password": {
       "breached": "This password appears in a list of leaked passwords; choose another one.",
@@ -343,6 +354,10 @@
       "too_long": "The password is too long (at most {max} characters).",
       "too_short": "The password is too short (at least {min} characters).",
       "too_simple": "The password is too easy to guess."
+    },
+    "provider": {
+      "not_found": "This sign-in provider does not exist or is disabled.",
+      "secret_unavailable": "The secret of the sign-in provider cannot be read (secret vault unavailable)."
     },
     "refresh": {
       "invalid": "Your session has ended; please sign in again.",
@@ -378,7 +393,8 @@
       "last_administrator": "At least one active administrator must remain.",
       "login_taken": "The login name {login} is already used.",
       "not_found": "User {userId} was not found.",
-      "self_change_forbidden": "You cannot change your own administrator, enabled or kind settings."
+      "self_change_forbidden": "You cannot change your own administrator, enabled or kind settings.",
+      "external_account": "This account signs in through a directory or provider: it has no Watchpoint password."
     },
     "webauthn": {
       "not_configured": "Security keys are not configured on this site."

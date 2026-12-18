@@ -564,6 +564,33 @@ importers:
         specifier: 6.0.3
         version: 6.0.3
 
+  tests/ui/contract:
+    devDependencies:
+      '@msgpack/msgpack':
+        specifier: 2.8.0
+        version: 2.8.0
+      '@playwright/test':
+        specifier: 1.65.2
+        version: 1.65.2
+      '@types/node':
+        specifier: 24.19.2
+        version: 24.19.2
+      '@watchpoint/api-client':
+        specifier: workspace:*
+        version: link:../../../src/ui/packages/api-client
+      '@watchpoint/live':
+        specifier: workspace:*
+        version: link:../../../src/ui/packages/live
+      '@watchpoint/model':
+        specifier: workspace:*
+        version: link:../../../src/ui/packages/model
+      prettier:
+        specifier: 3.9.10
+        version: 3.9.10
+      typescript:
+        specifier: 6.0.3
+        version: 6.0.3
+
 packages:
 
   '@babel/code-frame@7.29.7':

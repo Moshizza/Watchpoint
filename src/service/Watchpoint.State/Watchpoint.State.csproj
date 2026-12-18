@@ -21,6 +21,7 @@
   <ItemGroup>
     <InternalsVisibleTo Include="Watchpoint.State.Tests" />
     <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
+    <InternalsVisibleTo Include="Watchpoint.ContractTests" />
   </ItemGroup>
 
 </Project>

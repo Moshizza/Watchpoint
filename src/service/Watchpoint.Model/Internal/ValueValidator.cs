@@ -30,12 +30,26 @@ internal sealed class ValueValidator : IValueValidator
     {
         ArgumentNullException.ThrowIfNull(evt);
         ArgumentNullException.ThrowIfNull(payload);
+        using var doc = ToDocument(payload);
+        return ValidateSchema(evt.Payload, doc.RootElement, evt.Path.Value);
+    }
 
+    public Result<IReadOnlyDictionary<string, WpValue>> ValidateAttributes(DeviceTypeDefinition type, IReadOnlyDictionary<string, WpValue> attributes)
+    {
+        ArgumentNullException.ThrowIfNull(type);
+        ArgumentNullException.ThrowIfNull(attributes);
+        using var doc = ToDocument(attributes);
+        return ValidateSchema(type.Attributes, doc.RootElement, type.Ref.Id.Value);
+    }
+
+    /// <summary>The values as the JSON object a schema validates (the same form a client sends).</summary>
+    private static JsonDocument ToDocument(IReadOnlyDictionary<string, WpValue> values)
+    {
         using var stream = new MemoryStream();
         using (var writer = new Utf8JsonWriter(stream))
         {
             writer.WriteStartObject();
-            foreach (var (k, v) in payload)
+            foreach (var (k, v) in values)
             {
                 writer.WritePropertyName(k);
                 WriteWpValue(writer, v);
@@ -44,8 +58,7 @@ internal sealed class ValueValidator : IValueValidator
             writer.WriteEndObject();
         }
 
-        using var doc = JsonDocument.Parse(stream.ToArray());
-        return ValidateSchema(evt.Payload, doc.RootElement, evt.Path.Value);
+        return JsonDocument.Parse(stream.ToArray());
     }
 
     public Result<IReadOnlyDictionary<string, WpValue>> ValidateAttributes(DeviceTypeDefinition type, JsonElement attributes)

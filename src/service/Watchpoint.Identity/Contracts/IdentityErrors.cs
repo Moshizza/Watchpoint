@@ -169,4 +169,35 @@ public static class IdentityErrors
     /// <summary>PreconditionFailed: Concurrency version conflict.</summary>
     public static Error VersionConflict() =>
         Error.Create(ErrorKind.PreconditionFailed, "common.version.conflict");
+
+    /// <summary>Unavailable: no server of the directory answered (spec IDN §8). Break-glass still works.</summary>
+    public static Error DirectoryUnavailable() =>
+        Error.Create(ErrorKind.Unavailable, "identity.directory.unavailable");
+
+    /// <summary>
+    /// Conflict: the external account matches a Watchpoint account of another source or provider (spec IDN §8, §9); an
+    /// external sign-in never takes over a local account.
+    /// </summary>
+    public static Error AccountConflict() =>
+        Error.Create(ErrorKind.Conflict, "identity.external.account_conflict");
+
+    /// <summary>Unprocessable: the account is authenticated by a directory or OIDC provider and has no local password (spec IDN §8).</summary>
+    public static Error ExternalAccount() =>
+        Error.Create(ErrorKind.Unprocessable, "identity.user.external_account");
+
+    /// <summary>NotFound: unknown identity provider.</summary>
+    public static Error ProviderNotFound(Guid id) =>
+        Error.Create(ErrorKind.NotFound, "identity.provider.not_found", ("id", id.ToString()));
+
+    /// <summary>Unauthenticated: unknown, used or expired OIDC state or exchange code (spec IDN §9). No detail.</summary>
+    public static Error OidcStateInvalid() =>
+        Error.Create(ErrorKind.Unauthenticated, "identity.oidc.state_invalid");
+
+    /// <summary>Unauthenticated: the ID token was refused (signature, issuer, audience, nonce, lifetime, claims). No detail.</summary>
+    public static Error OidcTokenInvalid() =>
+        Error.Create(ErrorKind.Unauthenticated, "identity.oidc.token_invalid");
+
+    /// <summary>Unauthenticated: the IdP returned an error, or discovery, JWKS or the token endpoint failed.</summary>
+    public static Error OidcProviderError() =>
+        Error.Create(ErrorKind.Unauthenticated, "identity.oidc.provider_error");
 }

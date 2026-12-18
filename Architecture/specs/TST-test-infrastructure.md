@@ -175,6 +175,11 @@ Unit tests never measure wall-clock time: they use `TestClock`. Timeouts that on
 
 Digests are updated by the dependency-upgrade task, never ad hoc.
 
+The supported PostgreSQL majors 16 and 18 are pinned the same way (`TimescaleDbPg16`,
+`TimescaleDbPg18`). `WATCHPOINT_TEST_POSTGRES_MAJOR=16|17|18` makes the fixture use that major
+(default 17); the nightly `storage-matrix` workflow runs the storage contract tests
+(X-ALL-STO-C-001…) on each.
+
 ### 5.2 PostgreSQL fixture
 
 ```csharp
@@ -274,6 +279,9 @@ purpose suppresses WP0001 with `#pragma warning disable WP0001` and a reason (K-
 - xUnit v3 with `[assembly: Xunit.v3.Parallelization(MaxThreads = -1)]` (replaces the obsolete
   `CollectionBehavior(MaxParallelThreads)`); tests must be
   safe in parallel (no shared static state, separate databases/prefixes).
+  Exception: `Watchpoint.ContractTests` uses `MaxThreads = 4`: each of its tests runs a whole
+  node (all modules, its own NATS container), and unbounded it starves the other suites that CI
+  runs at the same time.
 - Traits: `[Trait("layer", "U|I|C|E|P|S")]`, `[Trait("spec", "REG")]` — CI filters by layer.
 - Builders for a module's types live in that module's test project (`Builders/`); builders
   used across modules live in `Watchpoint.IntegrationTests/Builders`.

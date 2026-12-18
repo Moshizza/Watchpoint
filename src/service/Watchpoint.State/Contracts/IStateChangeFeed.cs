@@ -19,6 +19,12 @@ public interface IStateChangeFeed
     /// <param name="max">The maximum number of changes to return.</param>
     /// <returns>The changes with sequence greater than <paramref name="sequence"/>, or <see langword="null"/> when the ring no longer holds that sequence.</returns>
     IReadOnlyList<StateChange>? GetChangesSince(long sequence, int max);
+
+    /// <summary>
+    /// Gets the last change-feed sequence (spec STA §6.5): the stamp of a snapshot whose states are read after it, so
+    /// every later change has a greater sequence. The live topics' only sequence domain (API §8.4).
+    /// </summary>
+    long LastSequence { get; }
 }
 
 /// <summary>A registered listener of an <see cref="IStateChangeFeed"/>.</summary>

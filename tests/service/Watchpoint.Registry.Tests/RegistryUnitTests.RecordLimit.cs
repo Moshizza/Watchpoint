@@ -80,7 +80,7 @@ public sealed partial class RegistryUnitTests
     }
 
     private RegistryWriter WriterWith(IRegistryRecordLimit limit) =>
-        new(_factory, _types, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed, limit);
+        new(_factory, _types, _values, _outbox, _clock, NullLogger<RegistryWriter>.Instance, s => _snapshot = s, () => _snapshot, _enrichmentCache, _feed, limit);
 
     /// <summary>A deterministic stand-in for the pipeline's measure: the UTF-8 length of the record as JSON.</summary>
     private sealed class MeasuringLimit(int maxBytes) : IRegistryRecordLimit
