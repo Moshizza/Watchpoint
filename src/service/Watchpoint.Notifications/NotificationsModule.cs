@@ -54,6 +54,7 @@ public static class NotificationsModule
 
         services.TryAddSingleton(TimeProvider.System);
         services.TryAddSingleton<NotificationsMetrics>();
+        services.TryAddSingleton<NotificationsReady>();
         services.TryAddSingleton<ModelSchemas>();
         services.TryAddSingleton<TemplateValidator>();
         services.TryAddSingleton<DefaultTemplates>();
@@ -98,7 +99,8 @@ public static class NotificationsModule
         services.TryAddSingleton(sp => new AlarmModel(sp.GetService<IRegistryReader>()));
         services.TryAddSingleton(sp => new TemplateService(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<Contracts.Templates.ITemplateRenderer>(),
             sp.GetRequiredService<MessageFactory>(), sp.GetRequiredService<AlarmModel>(), sp.GetService<IAlarmQuery>()));
-        services.TryAddSingleton<RetentionPurger>();
+        services.TryAddSingleton(sp => new RetentionPurger(sp.GetRequiredService<OutboxStore>(), sp.GetRequiredService<IOptions<NotificationsOptions>>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<RetentionPurger>>(), sp.GetRequiredService<NotificationsReady>()));
         services.AddHostedService(sp => sp.GetRequiredService<RetentionPurger>());
         services.AddHostedService<DeliveryService>();
 
@@ -145,6 +147,7 @@ public static class NotificationsModule
 
         services.GetRequiredService<SystemEventNotifier>().Start();
         await services.GetRequiredService<NotificationConfigStore>().LoadAsync(cancellationToken).ConfigureAwait(false);
+        services.GetRequiredService<NotificationsReady>().Set();
     }
 
     /// <summary>Wraps the last registration of a service (when there is one) with a decorator.</summary>

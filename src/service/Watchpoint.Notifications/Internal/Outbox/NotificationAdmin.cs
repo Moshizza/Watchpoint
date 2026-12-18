@@ -176,7 +176,8 @@ internal sealed class NotificationAdmin(
 }
 
 /// <summary>Purges messages older than the retention (spec NOT §13, default 90 days), once a day.</summary>
-internal sealed class RetentionPurger(OutboxStore outbox, Microsoft.Extensions.Options.IOptions<NotificationsOptions> options, TimeProvider time, ILogger<RetentionPurger> logger)
+internal sealed class RetentionPurger(OutboxStore outbox, Microsoft.Extensions.Options.IOptions<NotificationsOptions> options, TimeProvider time, ILogger<RetentionPurger> logger,
+    NotificationsReady? ready = null)
     : Microsoft.Extensions.Hosting.BackgroundService
 {
     public async Task<int> PurgeAsync(CancellationToken ct)
@@ -196,6 +197,11 @@ internal sealed class RetentionPurger(OutboxStore outbox, Microsoft.Extensions.O
         using var timer = new PeriodicTimer(TimeSpan.FromHours(24), time);
         try
         {
+            if (ready is not null)
+            {
+                await ready.WaitAsync(stoppingToken).ConfigureAwait(false);
+            }
+
             do
             {
                 try

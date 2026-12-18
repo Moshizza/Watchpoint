@@ -19,13 +19,23 @@ internal sealed class DeliveryService(
     NotificationsMetrics metrics,
     IOptions<NotificationsOptions> options,
     TimeProvider time,
-    ILogger<DeliveryService> logger) : BackgroundService
+    ILogger<DeliveryService> logger,
+    NotificationsReady ready) : BackgroundService
 {
     private readonly Dictionary<string, Task> _loops = new(StringComparer.Ordinal);
     private readonly SemaphoreSlim _changed = new(0, 1);
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        try
+        {
+            await ready.WaitAsync(stoppingToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
         config.Changed += OnChanged;
         try
         {
