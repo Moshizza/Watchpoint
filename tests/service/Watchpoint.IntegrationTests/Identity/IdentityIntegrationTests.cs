@@ -190,6 +190,45 @@ public sealed class IdentityIntegrationTests(PostgresContainerFixture postgres) 
         registry.IsRevoked(s2!.Tokens.Session).ShouldBeTrue();
     }
 
+    [Fact]
+    public async Task IDN_I_013_Edits_in_place_are_stored_on_PostgreSQL()
+    {
+        // Production contexts do not track by default: each of these edits saved nothing before T0.21.
+        var db = await DatabaseAsync(nameof(IDN_I_013_Edits_in_place_are_stored_on_PostgreSQL));
+        await using var node = await NodeAsync(db);
+        var dir = node.Services.GetRequiredService<IUserDirectory>();
+        var auth = node.Services.GetRequiredService<IAuthenticationService>();
+        var registry = node.Services.GetRequiredService<ISessionRegistry>();
+        var client = new ClientContext(ClientKind.Desktop, "inst-1");
+
+        // Lockout: the fifth failure locks the account.
+        var locked = (await dir.CreateAsync(new NewUser("lock.me", "Lock Me"), "SecureUserSecret1!", _systemCtx, Ct)).Value;
+        for (var i = 0; i < 5; i++)
+        {
+            (await auth.SignInLocalAsync(new SignInRequest("lock.me", "WrongSecret1!", client), Ct)).IsSuccess.ShouldBeFalse();
+        }
+
+        (await ScalarAsync<long>(db.ConnectionString, $"SELECT count(*) FROM wp_identity.lockouts WHERE user_id = '{locked.Value}' AND locked_until IS NOT NULL")).ShouldBe(1);
+        (await auth.SignInLocalAsync(new SignInRequest("lock.me", "SecureUserSecret1!", client), Ct)).Error.Code.Value.ShouldBe("identity.signin.locked");
+
+        // Refresh: the rotated token is marked, so presenting it again is detected as reuse.
+        (await dir.CreateAsync(new NewUser("rotator", "Rotator"), "SecureUserSecret1!", _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
+        var signed = (SignInOutcome.Signed)(await auth.SignInLocalAsync(new SignInRequest("rotator", "SecureUserSecret1!", client), Ct)).Value;
+        (await auth.RefreshAsync(signed.Tokens.RefreshToken, client, Ct)).IsSuccess.ShouldBeTrue();
+        (await auth.RefreshAsync(signed.Tokens.RefreshToken, client, Ct)).IsSuccess.ShouldBeFalse();
+        registry.IsRevoked(signed.Tokens.Session).ShouldBeTrue("reuse revokes the whole session");
+
+        // Session revocation is stored, not only held in memory.
+        (await ScalarAsync<long>(db.ConnectionString, $"SELECT count(*) FROM wp_identity.sessions WHERE id = '{signed.Tokens.Session.Value}' AND revoked_at IS NOT NULL")).ShouldBe(1);
+
+        // Password reset and soft delete are stored.
+        var hashBefore = await ScalarAsync<string>(db.ConnectionString, $"SELECT password_hash FROM wp_identity.users WHERE id = '{locked.Value}'");
+        (await dir.SetPasswordAsync(locked, "AnotherSecret2!", mustChange: false, _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
+        (await ScalarAsync<string>(db.ConnectionString, $"SELECT password_hash FROM wp_identity.users WHERE id = '{locked.Value}'")).ShouldNotBe(hashBefore);
+        (await dir.DeleteAsync(locked, _systemCtx, Ct)).IsSuccess.ShouldBeTrue();
+        (await ScalarAsync<long>(db.ConnectionString, $"SELECT count(*) FROM wp_identity.users WHERE id = '{locked.Value}' AND deleted_at IS NOT NULL")).ShouldBe(1);
+    }
+
     private async Task<PostgresDatabase> DatabaseAsync(string name)
     {
         var db = await postgres.CreateDatabaseAsync(nameof(IdentityIntegrationTests) + "." + name, Ct);

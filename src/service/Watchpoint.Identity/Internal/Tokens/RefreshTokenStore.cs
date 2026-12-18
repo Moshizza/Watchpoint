@@ -112,7 +112,7 @@ internal sealed class RefreshTokenStore : IDisposable
         var now = _clock.GetUtcNow();
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var tokenEntity = await db.RefreshTokens.FirstOrDefaultAsync(r => r.TokenHash == presentedHash, ct).ConfigureAwait(false);
+        var tokenEntity = await db.RefreshTokens.AsTracking().FirstOrDefaultAsync(r => r.TokenHash == presentedHash, ct).ConfigureAwait(false);
 
         if (tokenEntity is null)
         {

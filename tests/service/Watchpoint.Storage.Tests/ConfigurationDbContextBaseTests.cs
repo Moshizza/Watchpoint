@@ -94,7 +94,7 @@ public sealed class ConfigurationDbContextBaseTests : IDisposable
 
     private async Task<TestModuleContext> CreateAsync(bool create = true)
     {
-        var options = new DbContextOptionsBuilder().UseSqlite(_connection).Options;
+        var options = new DbContextOptionsBuilder().UseSqlite(_connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options;
         var context = new TestModuleContext(options, new StorageContextInfo("TestMod", StorageNaming.TablePrefixes, _clock));
         if (create)
         {
