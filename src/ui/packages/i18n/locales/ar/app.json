@@ -93,7 +93,11 @@
         "userCreated": "إنشاء مستخدم",
         "userUpdated": "تحديث مستخدم",
         "userDisabled": "تعطيل مستخدم",
-        "userDeleted": "حذف مستخدم"
+        "userDeleted": "حذف مستخدم",
+        "workstationCodeCreated": "تم إنشاء رمز تسجيل محطة العمل",
+        "workstationEnrolled": "تم تسجيل محطة العمل",
+        "workstationRevoked": "تم إلغاء محطة العمل",
+        "kioskExitChecked": "تم التحقق من الخروج من وضع الكشك"
       },
       "config": {
         "published": "نشر الإعدادات",
@@ -277,6 +281,16 @@
           "manage": {
             "label": "إدارة الجلسات",
             "description": "تسجيل خروج المستخدمين."
+          }
+        },
+        "workstations": {
+          "view": {
+            "label": "عرض محطات العمل",
+            "description": "عرض محطات سطح المكتب المسجلة."
+          },
+          "manage": {
+            "label": "إدارة محطات العمل",
+            "description": "إنشاء رموز التسجيل وإلغاء محطات العمل."
           }
         },
         "health": {
