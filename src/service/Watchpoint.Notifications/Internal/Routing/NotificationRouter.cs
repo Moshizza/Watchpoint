@@ -127,7 +127,9 @@ internal sealed partial class NotificationRouter(
         foreach (var recipient in resolved)
         {
             var channels = request.Channels ?? recipient.Channels;
-            var usable = channels.Where(c => recipient.AddressFor(c, request.Kind == NotificationKind.ContactVerification) is not null).ToList();
+            // Critical fallback candidates (spec NOT §7): the recipient's other channels with an address, e-mail → SMS by default.
+            var usable = recipient.Channels.Concat([ChannelKind.Email, ChannelKind.Sms]).Distinct()
+                .Where(c => !channels.Contains(c) && request.Kind != NotificationKind.ContactVerification && recipient.AddressFor(c) is not null).ToList();
             foreach (var channel in channels)
             {
                 if (recipient.AddressFor(channel, request.Kind == NotificationKind.ContactVerification) is not { } address)
@@ -153,7 +155,7 @@ internal sealed partial class NotificationRouter(
                     continue;
                 }
 
-                var fallback = request.Priority == NotificationPriority.Critical ? usable.Where(c => c != channel).ToList() : [];
+                var fallback = request.Priority == NotificationPriority.Critical ? usable : [];
                 var status = !quiet.Deliver ? MessageStatus.Suppressed : instance is null ? MessageStatus.Failed : MessageStatus.Queued;
                 rows.Add(new MessageRecord
                 {
