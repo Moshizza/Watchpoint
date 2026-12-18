@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Watchpoint.Licensing.Format;
+using Watchpoint.Licensing.Internal.Storage;
 
 namespace Watchpoint.Licensing.Internal.Footprints;
 
@@ -38,7 +39,7 @@ internal static class ContainerHostId
 
         try
         {
-            var file = JsonSerializer.Deserialize<HostIdFile>(File.ReadAllText(path));
+            var file = JsonSerializer.Deserialize(File.ReadAllText(path), LicensingJsonContext.Default.HostIdFile);
             return file is { HostId.Length: > 0 } ? file : null;
         }
         catch (JsonException)
