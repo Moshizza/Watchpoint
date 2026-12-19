@@ -45,39 +45,6 @@ internal sealed record RegisteredPackage(
 /// </summary>
 internal sealed class TypeCatalog : ITypeCatalog, IDisposable
 {
-    private static readonly JsonSerializerOptions _jsonOptions = CreateJsonOptions();
-
-    private static JsonSerializerOptions CreateJsonOptions()
-    {
-        var options = new JsonSerializerOptions
-        {
-            PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-            DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull,
-            WriteIndented = false,
-        };
-        options.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(JsonNamingPolicy.CamelCase, allowIntegerValues: false));
-        options.Converters.Add(new SemVersionJsonConverter());
-        options.Converters.Add(new SemVersionRangeJsonConverter());
-        return options;
-    }
-
-    private sealed class SemVersionJsonConverter : System.Text.Json.Serialization.JsonConverter<SemVersion>
-    {
-        public override SemVersion? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            SemVersion.Parse(reader.GetString()).Value;
-
-        public override void Write(Utf8JsonWriter writer, SemVersion value, JsonSerializerOptions options) =>
-            writer.WriteStringValue(value.ToString());
-    }
-
-    private sealed class SemVersionRangeJsonConverter : System.Text.Json.Serialization.JsonConverter<SemVersionRange>
-    {
-        public override SemVersionRange? Read(ref Utf8JsonReader reader, Type typeToConvert, JsonSerializerOptions options) =>
-            SemVersionRange.Parse(reader.GetString()).Value;
-
-        public override void Write(Utf8JsonWriter writer, SemVersionRange value, JsonSerializerOptions options) =>
-            writer.WriteStringValue(value.ToString());
-    }
     private readonly IDbContextFactory<ModelDbContext>? _dbFactory;
     private readonly IDocumentReader _reader;
     private readonly ILogger<TypeCatalog> _logger;
@@ -847,38 +814,11 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
         };
     }
 
-    private static string SerializeDoc<T>(T doc)
-    {
-        var json = JsonSerializer.Serialize(doc, _jsonOptions);
-        using var jsonDoc = JsonDocument.Parse(json);
-        using var stream = new MemoryStream();
-        using (var writer = new Utf8JsonWriter(stream))
-        {
-            writer.WriteStartObject();
-            if (doc is DeviceTypeDocument)
-            {
-                writer.WriteString("$schema", "https://schemas.watchpoint.dev/device-type/1.json");
-                // Ensure extends is written as null if null
-                if (!jsonDoc.RootElement.TryGetProperty("extends", out _))
-                {
-                    writer.WriteNull("extends");
-                }
-            }
-            else if (doc is CapabilityDocument)
-            {
-                writer.WriteString("$schema", "https://schemas.watchpoint.dev/capability/1.json");
-            }
+    // The stored copy must read back with IDocumentReader (Get resolves removed types from it), so it is written
+    // with DocumentWriter, the reader's inverse, not with JsonSerializer (spec MOD §5.1, §6; T0.22).
+    private static string SerializeDoc(CapabilityDocument doc) => Encoding.UTF8.GetString(DocumentWriter.WriteCapability(doc));
 
-            foreach (var prop in jsonDoc.RootElement.EnumerateObject())
-            {
-                prop.WriteTo(writer);
-            }
-
-            writer.WriteEndObject();
-        }
-
-        return Encoding.UTF8.GetString(stream.ToArray());
-    }
+    private static string SerializeDoc(DeviceTypeDocument doc) => Encoding.UTF8.GetString(DocumentWriter.WriteDeviceType(doc));
 
     private static string HashSha256(string content) =>
         Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(content)));

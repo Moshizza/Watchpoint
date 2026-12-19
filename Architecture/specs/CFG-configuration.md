@@ -153,6 +153,12 @@ when it refactors its write path in T3.02. The ALM and RGT types are described i
 | HIS | `history.settings`, `history.policyOverride` |
 | later | `notifications.*` (M5), `synoptics.synoptic` (M6), `automations.automation` (M8), `scripts.script` (M8), `federation.link` (M9)… |
 
+The REG documents carry what configuration owns: a `registry.device` document has `name`, `type`, `serverId`, `parentId`, `locationId`,
+`tags`, `enabled`, `maintenance` and `attributes` (an object of full-form `WpValue`s, `{"k":…,"v":…}`; publishing merges it into the
+device, a live attribute the document no longer has is removed, and a document without `attributes` leaves them as they are; T3.12);
+a `registry.location` document has `name`, `kind`, `parentId`, `timeZone` and `address` (T3.12). Custom field values and geometry are not
+in the device document yet (read-only in the UI, UIF §8).
+
 Modules that previously applied changes directly (REG `ApplyAsync`, IRT `CreateAsync`, ALM rule
 CRUD) refactor their write path into `PrepareApply` + `CompleteApply`; their direct REST endpoints
 become **quick edits** (§6.4).

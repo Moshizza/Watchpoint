@@ -115,6 +115,8 @@ public static class IdentityServiceCollectionExtensions
         services.AddSingleton<MfaService>();
         services.AddSingleton<IMfaService>(sp => sp.GetRequiredService<MfaService>());
         services.AddSingleton<ISessionManagement, SessionManagement>();
+        services.AddSingleton<Watchpoint.Identity.Internal.Workstations.WorkstationService>();
+        services.AddSingleton<IWorkstationService>(sp => sp.GetRequiredService<Watchpoint.Identity.Internal.Workstations.WorkstationService>());
         services.AddSingleton<ICurrentUserService, CurrentUserService>();
 
         // Register module storage (schema wp_identity)

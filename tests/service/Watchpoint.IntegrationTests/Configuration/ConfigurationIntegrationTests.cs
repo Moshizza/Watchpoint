@@ -90,6 +90,39 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task CFG_I_001_Device_attributes_and_location_address_publish_through_their_documents()
+    {
+        await using var node = await StartAsync("i001attrs");
+        var (_, door) = await SeedAsync(node);
+        var lobby = Guid.CreateVersion7();
+
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, "registry.location", lobby, EntryOperation.Create,
+            $$"""{"name":{"default":"Lobby"},"kind":"zone","parentId":"{{node.Root.Value}}","address":"1 Main Street"}""");
+        var live = RegistryDocuments.Load(node.Registry, "registry.device", door.Value)!;
+        var edited = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(live.Content)!;
+        edited["attributes"] = JsonSerializer.Deserialize<JsonElement>("""{"fps":{"k":"int","v":25}}""");
+        draft = await SetAsync(node, draft, "registry.device", door.Value, EntryOperation.Update, JsonSerializer.Serialize(edited), live.Version);
+        draft.Problems.Where(p => p.Severity == ProblemSeverity.Error).ShouldBeEmpty(string.Join("; ", draft.Problems.Select(p => p.Code + " " + p.Path)));
+
+        (await PublishAsync(node, draft)).ShouldBe(new PublishOutcome(DraftStatus.Published, 1));
+        node.Registry.GetDevice(door).Value.Attributes["fps"].ShouldBe(WpValue.Int(25));
+        node.Registry.GetLocation(LocationId.From(lobby)).Value.Address.ShouldBe("1 Main Street");
+        var location = RegistryDocuments.Load(node.Registry, "registry.location", lobby)!;
+        location.Content.GetProperty("address").GetString().ShouldBe("1 Main Street");
+        live = RegistryDocuments.Load(node.Registry, "registry.device", door.Value)!;
+        live.Content.GetProperty("attributes").GetProperty("fps").GetProperty("v").GetInt64().ShouldBe(25);
+
+        // An attribute the document no longer has is removed.
+        edited = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(live.Content)!;
+        edited["attributes"] = JsonSerializer.Deserialize<JsonElement>("{}");
+        draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, "registry.device", door.Value, EntryOperation.Update, JsonSerializer.Serialize(edited), live.Version);
+        (await PublishAsync(node, draft)).ShouldBe(new PublishOutcome(DraftStatus.Published, 2));
+        node.Registry.GetDevice(door).Value.Attributes.ShouldNotContainKey("fps");
+    }
+
+    [Fact]
     public async Task CFG_I_001_Publish_across_registry_and_integration_types_in_one_transaction()
     {
         await using var node = await StartAsync("i001irt");
