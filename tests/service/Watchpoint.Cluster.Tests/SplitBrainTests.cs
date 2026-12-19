@@ -1,5 +1,6 @@
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
+using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Tests.Support;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
@@ -228,17 +229,19 @@ public sealed class SplitBrainTests
         var a = new TestNode(cluster, clock);
         (await a.Membership.HeartbeatAsync(Ct)).ShouldBeTrue();
 
-        // The server stops answering (isolated): each heartbeat gives up after one interval instead of blocking the loop.
+        // The server stops answering (isolated): each heartbeat gives up after its timeout instead of blocking the loop.
         a.HeartbeatsHang = true;
+        var timeout = MembershipService.HeartbeatTimeout(a.Settings);
+        timeout.ShouldBeGreaterThanOrEqualTo(a.Settings.HeartbeatInterval);
         var elapsed = TimeSpan.Zero;
         while (a.Quorum.HasQuorum)
         {
             var beat = a.Membership.HeartbeatAsync(Ct);
             beat.IsCompleted.ShouldBeFalse();
-            clock.Advance(a.Settings.HeartbeatInterval);
-            elapsed += a.Settings.HeartbeatInterval;
+            clock.Advance(timeout);
+            elapsed += timeout;
             (await beat.WaitAsync(TimeSpan.FromSeconds(5), Ct)).ShouldBeFalse();
-            elapsed.ShouldBeLessThanOrEqualTo(a.Settings.QuorumLossTimeout + a.Settings.HeartbeatInterval, "quorum lost on time");
+            elapsed.ShouldBeLessThanOrEqualTo(a.Settings.QuorumLossTimeout + timeout, "quorum lost on time");
         }
 
         elapsed.ShouldBeLessThan(a.Settings.LocalValidity, "before the local deadline (CLU §5)");
