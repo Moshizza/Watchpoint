@@ -1,4 +1,5 @@
 using System.Net.Http.Json;
+using NodaTime;
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Actions;
@@ -7,8 +8,10 @@ using Watchpoint.Commands.Contracts;
 using Watchpoint.ContractTests.Integrations;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Scheduling;
 using Watchpoint.State.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
@@ -17,7 +20,7 @@ using static Watchpoint.ContractTests.Ingest;
 
 namespace Watchpoint.ContractTests.Alarms;
 
-/// <summary>ALM ↔ PIP, STA and CMD (integration matrix §3).</summary>
+/// <summary>ALM ↔ PIP, STA, SCH and CMD (integration matrix §3).</summary>
 [Trait("layer", "C")]
 [Trait("spec", "ALM")]
 public sealed class AlmContractTests(PostgresContainerFixture postgres)
@@ -113,6 +116,62 @@ public sealed class AlmContractTests(PostgresContainerFixture postgres)
             var (template, device, _, _, _) = cases[i];
             await AlarmSteps.UntilAsync(node, a => a.RuleId == installed[i]!.Id && a.Source.Device == device && !a.ConditionActive && a.ResolvedAt is not null,
                 $"{template} resolved");
+        }
+    }
+
+    [Fact]
+    public async Task X_ALM_SCH_C_001_Rule_with_ActiveCalendar_switches_at_calendar_edges_with_real_SCH()
+    {
+        await using var node = await ContractNode.StartAsync(postgres, nameof(X_ALM_SCH_C_001_Rule_with_ActiveCalendar_switches_at_calendar_edges_with_real_SCH), Ct,
+            new ContractNodeOptions { Seed = false });
+        var (connection, devices) = await AlarmSteps.DevicesAsync(node, ("generic.binary-input", null));
+        var input = devices[0];
+
+        // A calendar open for a few seconds from now, in the real SCH service the host composes (ALM's ICalendarProbe is over it).
+        var (open, close) = await WindowAsync(TimeSpan.FromSeconds(6), TimeSpan.FromSeconds(8));
+        var calendars = node.Get<ICalendarService>().ShouldBeOfType<CalendarService>();
+        IReadOnlyList<TimeRange> range = [new TimeRange(LocalTime.FromTicksSinceMidnight(open.TimeOfDay.Ticks), LocalTime.FromTicksSinceMidnight(close.TimeOfDay.Ticks))];
+        var weekly = Enum.GetValues<IsoDayOfWeek>().Where(d => d != IsoDayOfWeek.None).ToDictionary(d => d, _ => range);
+        calendars.Upsert(new Calendar(CalendarId.New(), "contract-window", LocalizedName.Of("Contract window"), "Etc/UTC", weekly, [], [], null, null, 1))
+            .IsSuccess.ShouldBeTrue();
+        node.Get<ICalendarProbe>().Exists("contract-window").ShouldBeTrue("the host's ICalendarProbe is backed by SCH");
+
+        var gated = AlarmSteps.Rule("contract.input.window", new RuleScope(Types: [TypeId.FromTrusted("generic.binary-input")]),
+            new RuleTrigger.OnState("device.binaryValue.value"));
+        var rule = await AlarmSteps.SaveAsync(node, gated with { ActiveCalendar = "contract-window" });
+
+        // The condition holds before the calendar opens: nothing is raised until the opening edge.
+        await IngestAsync(node, [Observe(input, connection, _binary, WpValue.Bool(true))]);
+        TimeProvider.System.GetUtcNow().ShouldBeLessThan(open, "the input was ingested before the window opened");
+        AlarmSteps.Active(node).ShouldNotContain(a => a.RuleId == rule.Id, "the calendar is closed");
+
+        // ALM re-evaluates gated rules on ticks (ALM §10): raised at the opening edge, resolved at the closing edge.
+        var raised = await AlarmSteps.UntilAsync(node, a => a.RuleId == rule.Id, "raised when the calendar opens");
+        raised.RaisedAt.ShouldBeGreaterThanOrEqualTo(open);
+        raised.RaisedAt.ShouldBeLessThan(close);
+        var resolved = await AlarmSteps.UntilAsync(node, a => a.RuleId == rule.Id && a.State == AlarmState.ActiveResolved, "resolved when the calendar closes");
+        resolved.Id.ShouldBe(raised.Id);
+        resolved.ResolvedAt.ShouldNotBeNull().ShouldBeGreaterThanOrEqualTo(close);
+        resolved.ResolvedAt.Value.ShouldBeLessThan(close + TimeSpan.FromSeconds(5));
+    }
+
+    /// <summary>
+    /// A window [open, close) starting <paramref name="lead"/> from now, in UTC whole seconds, within one day (it waits past
+    /// midnight rather than split the window over two days).
+    /// </summary>
+    private static async Task<(DateTimeOffset Open, DateTimeOffset Close)> WindowAsync(TimeSpan lead, TimeSpan length)
+    {
+        while (true)
+        {
+            var now = TimeProvider.System.GetUtcNow();
+            var open = new DateTimeOffset(now.Ticks - (now.Ticks % TimeSpan.TicksPerSecond), TimeSpan.Zero) + lead;
+            var close = open + length;
+            if (close.Date == open.Date)
+            {
+                return (open, close);
+            }
+
+            await Task.Delay(lead + length, TimeProvider.System, Ct);
         }
     }
 
