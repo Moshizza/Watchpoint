@@ -15,6 +15,15 @@ import { registryObjectTypes } from '../registry/registryTypes.ts';
 import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
 import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
+import { AuditViewer } from '../system/AuditViewer.tsx';
+import { SessionsPage } from '../system/SessionsGrid.tsx';
+import { MaintenanceBanner, MaintenanceButton } from '../system/MaintenanceDialog.tsx';
+import { WorkstationsPage } from '../system/WorkstationsPage.tsx';
+import { GroupEditor, GroupsPage } from '../users/GroupsEditor.tsx';
+import { RightsCopyPage } from '../users/RightsCopyWizard.tsx';
+import { UserEditor } from '../users/UserEditor.tsx';
+import { UsersPage } from '../users/UsersGrid.tsx';
+import { grantsObjectType } from '../users/usersApi.ts';
 
 /** `/config`: the configuration side's home. */
 export function ConfigHome() {
@@ -37,7 +46,7 @@ export function PendingSection(props: { id: string; path: string }) {
 }
 
 /**
- * Pages of the navigator sections that are built (drafts and history, T3.10; registry editors, T3.12); the others are
+ * Pages of the navigator sections that are built (drafts and history, T3.10; registry editors, T3.12; users, rights and system pages, T3.14); the others are
  * placeholders.
  */
 const builtSections: RouteObject[] = [
@@ -51,8 +60,26 @@ const builtSections: RouteObject[] = [
   { path: 'config/locations/:id', element: <LocationEditor /> },
   { path: 'config/tags', element: <TagsPage /> },
   { path: 'config/tags/:id', element: <TagEditor /> },
+  { path: 'config/workstations', element: <WorkstationsPage /> },
+  { path: 'config/audit', element: <AuditViewer /> },
+  { path: 'config/users', element: <UsersPage /> },
+  { path: 'config/users/:id', element: <UserEditor /> },
+  { path: 'config/sessions', element: <SessionsPage /> },
+  { path: 'config/groups', element: <GroupsPage /> },
+  { path: 'config/groups/:id', element: <GroupEditor /> },
+  { path: 'config/rights-copy', element: <RightsCopyPage /> },
 ];
-const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags']);
+const built = new Set([
+  'drafts',
+  'versions',
+  'devices',
+  'locations',
+  'tags',
+  'workstations',
+  'audit',
+  'groups',
+  'rightsCopy',
+]);
 
 /** Route tree under `/config` (UIF §3): one route per navigator section, editors replace the placeholders. */
 export const configRoutes: RouteObject[] = [
@@ -91,22 +118,30 @@ export interface ConfigurationOptions {
  */
 export function createConfigurationExtension(options: ConfigurationOptions = {}): OperationExtension {
   const extra = options.objectTypes ?? [];
-  const objectTypes = [
-    ...registryObjectTypes.filter((registry) => !extra.some((other) => other.type === registry.type)),
-    ...extra,
-  ];
+  const builtIn = [...registryObjectTypes, grantsObjectType];
+  const objectTypes = [...builtIn.filter((own) => !extra.some((other) => other.type === own.type)), ...extra];
   return {
     id: 'configuration',
     // Editors' own routes first: they win over the section placeholders.
     routes: [...(options.routes ?? []), ...configRoutes],
-    topBar: <SideSwitch />,
+    topBar: (
+      <>
+        <SideSwitch />
+        <MaintenanceButton />
+      </>
+    ),
     provider: (children) => <DraftProvider objectTypes={objectTypes}>{children}</DraftProvider>,
     side: {
       id: configurationSide,
       root: configRoot,
       home: configRoot,
       navigator: <ConfigSideNavigator />,
-      footer: <ConfigFooter />,
+      footer: (
+        <>
+          <MaintenanceBanner />
+          <ConfigFooter />
+        </>
+      ),
       tabTitle: (path, t) => {
         const section = sectionOf(path);
         return section === undefined ? t('config.home.title') : t(`config.sections.${section.id}`);
