@@ -93,7 +93,13 @@ export const proceduresData: ProcedureRecord[] = [
         },
         branches: [{ answer: 'no', gotoStepId: 'close' }],
       },
-      { id: 'call', kind: 'call', label: n('Call the guard'), mandatory: true, parameters: { contactSource: 'location' } },
+      {
+        id: 'call',
+        kind: 'call',
+        label: n('Call the guard'),
+        mandatory: true,
+        parameters: { contactSource: 'location' },
+      },
       { id: 'close', kind: 'instruction', label: n('Close the alarm'), mandatory: false },
     ],
     version: 2,
@@ -153,7 +159,12 @@ export async function renderAlarms(options: AlarmOptions = {}) {
     }),
     'POST /api/v1/alarm-rules/scope-preview': ({ body }) => preview(body as RuleScope),
     'POST /api/v1/alarm-rules/test-condition': () => ({ value: { k: 'bool', v: true }, type: 'bool', diagnostics: [] }),
-    'GET /api/v1/user-groups': () => ({ items: [{ id: 'g1', name: 'Guards' }, { id: 'g2', name: 'Managers' }] }),
+    'GET /api/v1/user-groups': () => ({
+      items: [
+        { id: 'g1', name: 'Guards' },
+        { id: 'g2', name: 'Managers' },
+      ],
+    }),
     'GET /api/v1/types': () => page([{ ref: cameraType.ref, role: 'device', category: 'video' }]),
     'GET /api/v1/types/{id}/versions/{version}': () => cameraType,
     'GET /api/v1/drafts/{id}/objects/{type}/{objectId}': ({ params }) => {
@@ -214,7 +225,9 @@ class FakeEditor implements CelEditorInstance {
       getValue: text,
       getOffsetAt: (position: CelPosition) => {
         const lines = text().split('\n');
-        return lines.slice(0, position.lineNumber - 1).reduce((sum, line) => sum + line.length + 1, 0) + position.column - 1;
+        return (
+          lines.slice(0, position.lineNumber - 1).reduce((sum, line) => sum + line.length + 1, 0) + position.column - 1
+        );
       },
       getPositionAt: (offset: number) => {
         const before = text().slice(0, offset).split('\n');
@@ -258,7 +271,10 @@ export interface FakeMonaco {
   editors: FakeEditor[];
   languages: string[];
   tokens: Map<string, unknown>;
-  completion: Map<string, { provideCompletionItems(model: CelModel, position: CelPosition): { suggestions: unknown[] } }>;
+  completion: Map<
+    string,
+    { provideCompletionItems(model: CelModel, position: CelPosition): { suggestions: unknown[] } }
+  >;
   hover: Map<string, { provideHover(model: CelModel, position: CelPosition): unknown }>;
   markers: Map<CelModel, CelMarker[]>;
 }

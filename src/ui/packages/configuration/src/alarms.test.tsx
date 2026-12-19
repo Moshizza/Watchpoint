@@ -3,13 +3,19 @@ import userEvent from '@testing-library/user-event';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { proceduresData, renderAlarms, rule } from './test-support/alarms.tsx';
-import { draftOf } from './test-support/fixtures.tsx';
+import { draftOf, entry as entryOf, problemOf } from './test-support/fixtures.tsx';
 import { dataTransfer, type StoredEntry } from './test-support/registry.tsx';
 
 type Harness = Awaited<ReturnType<typeof renderAlarms>>;
 
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
 const named = (text: string) => (name: string) => plain(name) === text;
+function defined<T>(value: T | null | undefined): T {
+  if (value === null || value === undefined) {
+    throw new Error('expected a value');
+  }
+  return value;
+}
 const save = () =>
   within(within(screen.getByTestId('object-editor')).getByRole('toolbar', { name: 'Editor actions' })).getByRole(
     'button',
@@ -226,12 +232,12 @@ describe('alarm rule editor', () => {
     await waitFor(() => {
       const items = h.monaco.completion
         .get('wp-cel')
-        ?.provideCompletionItems(model!, { lineNumber: 1, column: 8 })
+        ?.provideCompletionItems(defined(model), { lineNumber: 1, column: 8 })
         .suggestions.map((item) => (item as { label: string }).label);
       expect(items).toEqual(expect.arrayContaining(['lock', 'doorPosition', 'occupancy']));
     });
     fireEvent.input(code, { target: { value: 'device.lock.locked' } });
-    const hover = h.monaco.hover.get('wp-cel')?.provideHover(model!, { lineNumber: 1, column: 15 }) as {
+    const hover = h.monaco.hover.get('wp-cel')?.provideHover(defined(model), { lineNumber: 1, column: 15 }) as {
       contents: { value: string }[];
     } | null;
     expect(hover?.contents[0]?.value).toBe('**locked** · true/false');
@@ -249,11 +255,11 @@ describe('alarm rule editor', () => {
     await waitFor(() => {
       expect(problems.children.length).toBeGreaterThan(0);
     });
-    const model = h.monaco.editors.find((editor) => editor.textarea === code)!.getModel();
+    const model = defined(h.monaco.editors.find((editor) => editor.textarea === code)).getModel();
     await waitFor(() => {
       expect(h.monaco.markers.get(model)?.length).toBeGreaterThan(0);
     });
-    const marker = h.monaco.markers.get(model)![0]!;
+    const marker = defined(h.monaco.markers.get(model)?.[0]);
     expect(marker.severity).toBe(8);
     expect(marker.startLineNumber).toBe(1);
     expect(marker.message).toBe(plain(problems.children[0]?.textContent));
@@ -291,14 +297,9 @@ describe('alarm rule editor', () => {
         'PUT /api/v1/drafts/{id}/entries': ({ body }) => {
           const sent = body as StoredEntry;
           puts.push(sent);
-          const problem = {
-            severity: 'error',
-            code: 'alarms.rule.delay_range',
-            args: {},
+          const problem = problemOf(undefined, '/lifecycle/maxShelve', 'error', 'alarms.rule.delay_range', {
             object: sent.ref,
-            path: '/lifecycle/maxShelve',
-            fixes: [],
-          };
+          });
           return { draft: draftOf({ version: 5, problems: [problem], errors: 1 }), entry: null, problems: [problem] };
         },
       },
@@ -592,7 +593,7 @@ describe('procedure editor', () => {
     ).toEqual(['Call the guard', 'Close the alarm']);
     const user = userEvent.setup();
     const preview = screen.getByTestId('procedure-preview');
-    await user.click(within(preview).getAllByTestId('step-done')[0]!);
+    await user.click(within(preview).getAllByTestId('step-done')[0] as HTMLElement);
     await user.click(within(preview).getByTestId('step-choice-no'));
     expect(previewSteps()).toEqual(['look', 'real', 'close']);
     await user.click(within(preview).getByTestId('step-choice-yes'));
@@ -671,7 +672,10 @@ describe('procedure editor', () => {
     h.unmount();
 
     const translated = structuredClone(proceduresData);
-    translated[0]!.steps[0]!.label = { default: 'Look at the camera', translations: { fr: 'Regarder la caméra' } };
+    defined(defined(translated[0]).steps[0]).label = {
+      default: 'Look at the camera',
+      translations: { fr: 'Regarder la caméra' },
+    };
     await renderAlarms({
       culture: 'fr',
       initialEntries: ['/config/procedures/p1'],
@@ -682,6 +686,97 @@ describe('procedure editor', () => {
     expect(await within(preview).findByText('Regarder la caméra')).toBeTruthy();
     expect(within(preview).getByText('Close the alarm')).toBeTruthy();
     expectNoUntranslatedText(screen.getByTestId('procedure-steps'));
+  });
+});
+
+describe('saving and layout', () => {
+  const physical = /\b(text-left|text-right|ml-\S+|mr-\S+|pl-\S+|pr-\S+|left-\S+|right-\S+|float-left|float-right)\b/;
+
+  it('UIF-U-089 the rule editor saves to the draft even with problems, shown on the fields', async () => {
+    const puts: StoredEntry[] = [];
+    const conditionProblem = problemOf(undefined, '/trigger/condition', 'error', 'alarms.rule.condition_not_bool', {
+      object: { type: 'alarms.rule', id: 'r1' },
+    });
+    await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      draft: draftOf(),
+      routes: {
+        'PUT /api/v1/drafts/{id}/entries': ({ body }) => {
+          puts.push(body as StoredEntry);
+          const entry = { ...entryOf('r1'), ref: { type: 'alarms.rule', id: 'r1' } };
+          return {
+            draft: draftOf({ version: 5, entries: [entry], problems: [conditionProblem] }),
+            entry,
+            problems: [conditionProblem],
+          };
+        },
+      },
+    });
+    const trigger = await screen.findByTestId('trigger-editor');
+    const user = userEvent.setup();
+    await user.click(within(trigger).getByRole('switch', { name: 'Advanced (CEL)' }));
+    const code = await within(trigger).findByRole('textbox', { name: 'Condition' });
+    fireEvent.input(code, { target: { value: 'device.occupancy.count + 1' } });
+    // The client type-check flags it but does not block the save: the draft holds work in progress (CFG §5).
+    await waitFor(() => {
+      expect(within(trigger).getByTestId('cel-problems').children.length).toBeGreaterThan(0);
+    });
+    expect((save() as HTMLButtonElement).disabled).toBe(false);
+    await user.click(save());
+    await waitFor(() => {
+      expect(puts).toHaveLength(1);
+    });
+    expect(puts[0]?.content).toMatchObject({ trigger: { type: 'state', condition: 'device.occupancy.count + 1' } });
+    expect(await screen.findByText('Saved in the draft.')).toBeTruthy();
+    await waitFor(() => {
+      expect(document.getElementById('trigger-problems')?.textContent).toBe(
+        'The condition must evaluate to true or false.',
+      );
+    });
+    expect(within(screen.getByTestId('draft-bar')).getByTestId('draft-entries').textContent).toBe('1 change');
+  });
+
+  it('UIF-U-090 RTL: CEL code stays left-to-right; rule and procedure editors use logical layout', async () => {
+    const h = await renderAlarms({ culture: 'ar', initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    expect((await screen.findByTestId('app-shell')).getAttribute('dir')).toBe('rtl');
+    const editor = await screen.findByTestId('object-editor');
+    const generated = await within(editor).findByTestId('generated-cel');
+    expect(generated.getAttribute('dir')).toBe('ltr');
+    const extra = within(editor).getByTestId('extra-condition');
+    const monaco = within(extra).getByTestId('cel-monaco');
+    expect(monaco.getAttribute('dir')).toBe('ltr');
+    await waitFor(() => {
+      expect(monaco.querySelector('textarea')).not.toBeNull();
+    });
+    expect(editor.innerHTML).not.toMatch(physical);
+    for (const section of [
+      'rule-general',
+      'rule-scope',
+      'rule-trigger',
+      'rule-lifecycle',
+      'rule-escalation',
+      'rule-actions',
+    ]) {
+      expectNoUntranslatedText(within(editor).getByTestId(section));
+    }
+    h.unmount();
+
+    await renderAlarms({ culture: 'ar', initialEntries: ['/config/procedures/p1'], draft: draftOf() });
+    const steps = await screen.findByTestId('procedure-steps');
+    await within(steps).findByTestId('step-look');
+    const procedure = screen.getByTestId('object-editor');
+    expect(procedure.closest('[dir]')?.getAttribute('dir')).toBe('rtl');
+    expect(procedure.innerHTML).not.toMatch(physical);
+    expectNoUntranslatedText(steps);
+    // Up and down stay up and down in RTL: the keyboard reorder does not depend on the direction.
+    within(steps).getByTestId('handle-close').focus();
+    await userEvent.setup().keyboard('{Alt>}{ArrowUp}{/Alt}');
+    expect(
+      within(steps)
+        .getAllByRole('listitem')
+        .filter((item) => item.dataset['testid']?.startsWith('step-') === true)
+        .map((item) => item.dataset['testid']),
+    ).toEqual(['step-look', 'step-real', 'step-close', 'step-call']);
   });
 });
 
