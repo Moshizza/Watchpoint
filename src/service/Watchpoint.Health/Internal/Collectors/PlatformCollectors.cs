@@ -1,0 +1,121 @@
+using Watchpoint.Health.Contracts;
+using static Watchpoint.Health.Internal.Thresholds.HealthMetrics;
+
+namespace Watchpoint.Health.Internal.Collectors;
+
+/// <summary>Database (HLT §5): reachability, latency, connections, replication lag, size, longest transaction.</summary>
+internal sealed class DatabaseCollector(IDatabaseHealthSource? source) : IHealthCollector
+{
+    public string Name => "Database";
+
+    public string Category => HealthCategories.Database;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return [];
+        }
+
+        var s = await source.SampleAsync(ct).ConfigureAwait(false);
+        if (!s.Reachable)
+        {
+            return [new("db.reachable", Category, Texts.Item("database"), [], HealthStatus.Error, Texts.Says("databaseUnreachable"), "health.database")];
+        }
+
+        var connections = s.ConnectionsMax > 0 ? Math.Round(100m * s.ConnectionsUsed / s.ConnectionsMax, 1) : 0m;
+        var readings = new List<HealthReading>
+        {
+            new("db.reachable", Category, Texts.Item("database"),
+                [new MetricReading(DbSize, s.SizeBytes, "B"), new MetricReading(DbLongestTransaction, Math.Round((decimal)s.LongestTransactionSeconds, 1), "s")],
+                HealthStatus.Ok),
+            new("db.latency", Category, Texts.Item("databaseLatency"), [new MetricReading(DbLatencyP95, Math.Round((decimal)s.LatencyP95Ms, 1), "ms")]),
+            new("db.connections", Category, Texts.Item("databaseConnections"), [new MetricReading(DbConnections, connections, "%")]),
+        };
+        if (s.ReplicationLagSeconds is { } lag)
+        {
+            readings.Add(new("db.replication.lag", Category, Texts.Item("databaseReplication"), [new MetricReading(DbReplicationLag, Math.Round((decimal)lag, 1), "s")]));
+        }
+
+        return readings;
+    }
+}
+
+/// <summary>
+/// Event log (HLT §5): NATS members, JetStream storage, consumer lag, and the effective retention (HLT-U-031) — the bytes
+/// the stream may hold divided by the ingest rate, warned below <c>Log:Retention</c> and an error below twice the state
+/// snapshot interval; at the 64 MB floor the item is degraded (readiness reason <c>logRetention</c>).
+/// </summary>
+internal sealed class EventLogCollector(IEventLogHealthSource? source) : IHealthCollector
+{
+    public string Name => "EventLog";
+
+    public string Category => HealthCategories.EventLog;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return [];
+        }
+
+        var s = await source.SampleAsync(ct).ConfigureAwait(false);
+        var storage = s.StorageMaxBytes > 0 ? Math.Round(100m * s.StorageUsedBytes / s.StorageMaxBytes, 1) : 0m;
+        var readings = new List<HealthReading>
+        {
+            new("log.cluster", Category, Texts.Item("eventLogCluster"), [new MetricReading(LogMembersUp, s.MembersUp, null)],
+                s.MembersUp == 0 ? HealthStatus.Error : s.MembersUp < s.MembersTotal ? HealthStatus.Warning : HealthStatus.Ok,
+                s.MembersUp < s.MembersTotal ? Texts.Says("eventLogMembersDown", ("up", s.MembersUp), ("total", s.MembersTotal)) : null),
+            new("log.storage", Category, Texts.Item("eventLogStorage"), [new MetricReading(LogStorage, storage, "%")]),
+            EffectiveRetention(s),
+        };
+        readings.AddRange(s.Consumers.Select(c => new HealthReading($"log.consumer.{c.Consumer}", Category, Texts.Item("eventLogConsumer", ("consumer", c.Consumer)),
+            [new MetricReading(LogConsumerLag, c.Lag, "records")])));
+        return readings;
+    }
+
+    /// <summary>HLT-U-031: <c>log.effectiveRetention</c> in seconds, with the configuration-dependent thresholds.</summary>
+    internal static HealthReading EffectiveRetention(EventLogSample s)
+    {
+        // No ingest: the stream never fills, the retention is the configured one.
+        var seconds = s.IngestBytesPerSecond > 0 ? Math.Round((decimal)(s.ReservedBytes / s.IngestBytesPerSecond), 0) : (decimal)s.Retention.TotalSeconds;
+        var metric = new MetricReading(LogEffectiveRetention, seconds, "s", Warning: (decimal)s.Retention.TotalSeconds, Error: (decimal)(2 * s.SnapshotInterval.TotalSeconds));
+        return new HealthReading("log.retention", HealthCategories.EventLog, Texts.Item("eventLogRetention"), [metric],
+            s.AtFloor ? HealthStatus.Warning : null,
+            s.AtFloor ? Texts.Says("eventLogAtFloor") : null,
+            "health.eventLog.retention");
+    }
+}
+
+/// <summary>Pipeline (HLT §5): ingest rate, latency, backlog, coalesced and dropped counts, side-effect queues.</summary>
+internal sealed class PipelineCollector(HealthNode node, IPipelineHealthSource? source) : IHealthCollector
+{
+    public string Name => "Pipeline";
+
+    public string Category => HealthCategories.Pipeline;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var s = source.Sample();
+        var prefix = $"pipeline.{node.Id:N}";
+        IReadOnlyList<HealthReading> readings =
+        [
+            new($"{prefix}.ingest", Category, Texts.Item("pipelineIngest", ("node", node.Name)),
+            [
+                new MetricReading(PipelineIngestRate, Math.Round((decimal)s.IngestPerSecond, 1), "/s"),
+                new MetricReading(PipelineCoalesced, s.Coalesced, null),
+                new MetricReading(PipelineQuotaDropped, s.QuotaDropped, null),
+            ]),
+            new($"{prefix}.latency", Category, Texts.Item("pipelineLatency", ("node", node.Name)), [new MetricReading(PipelineLatencyP95, Math.Round((decimal)s.LatencyP95Ms, 1), "ms")]),
+            new($"{prefix}.backlog", Category, Texts.Item("pipelineBacklog", ("node", node.Name)), [new MetricReading(PipelineBacklog, s.Backlog, "records")]),
+            new($"{prefix}.sideEffects", Category, Texts.Item("pipelineSideEffects", ("node", node.Name)),
+                [.. s.SideEffectQueues.OrderBy(q => q.Key, StringComparer.Ordinal).Select(q => new MetricReading($"{PipelineSideEffectQueue}.{q.Key}", q.Value, null))]),
+        ];
+        return ValueTask.FromResult(readings);
+    }
+}

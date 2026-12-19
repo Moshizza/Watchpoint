@@ -1,0 +1,212 @@
+using Watchpoint.Health.Contracts;
+using static Watchpoint.Health.Internal.Thresholds.HealthMetrics;
+
+namespace Watchpoint.Health.Internal.Collectors;
+
+/// <summary>Integrations (HLT §5): each connection and host; Faulted is an error, Degraded or Reconnecting for more than 5 min a warning.</summary>
+internal sealed class IntegrationsCollector(IIntegrationHealthSource? source) : IHealthCollector
+{
+    internal static readonly TimeSpan DegradedGrace = TimeSpan.FromMinutes(5);
+
+    public string Name => "Integrations";
+
+    public string Category => HealthCategories.Integrations;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var readings = new List<HealthReading>();
+        foreach (var c in source.Connections())
+        {
+            var status = Status(c.State, c.Since, at);
+            if (status == HealthStatus.Ok && (c.Flooding || c.Silent))
+            {
+                status = HealthStatus.Warning;
+            }
+
+            var message = c.Flooding ? Texts.Says("connectionFlooding")
+                : c.Silent ? Texts.Says("connectionSilent")
+                : status != HealthStatus.Ok ? Texts.Says("connectionState", ("state", Camel(c.State)), ("reason", c.Reason), ("since", c.Since))
+                : null;
+            readings.Add(new($"connection.{c.Id:N}", Category, Texts.Item("connection", ("name", c.Name)), [], status, message, "health.integrations.connection"));
+        }
+
+        foreach (var h in source.Hosts())
+        {
+            var status = Status(h.State, h.Since, at);
+            readings.Add(new($"host.{h.Id:N}", Category, Texts.Item("host", ("name", h.Name)), [new MetricReading(HostRestarts, h.Restarts, null)], status,
+                status != HealthStatus.Ok ? Texts.Says("hostState", ("state", Camel(h.State)), ("since", h.Since)) : null, "health.integrations.host"));
+        }
+
+        return ValueTask.FromResult<IReadOnlyList<HealthReading>>(readings);
+    }
+
+    private static HealthStatus Status(IntegrationState state, DateTimeOffset since, DateTimeOffset at) => state switch
+    {
+        IntegrationState.Faulted => HealthStatus.Error,
+        IntegrationState.Degraded or IntegrationState.Reconnecting when at - since > DegradedGrace => HealthStatus.Warning,
+        _ => HealthStatus.Ok,
+    };
+
+    private static string Camel(IntegrationState state) => string.Concat(char.ToLowerInvariant(state.ToString()[0]), state.ToString()[1..]);
+}
+
+/// <summary>Video (HLT §5): media gateways; a gateway down is an error.</summary>
+internal sealed class VideoCollector(IVideoHealthSource? source) : IHealthCollector
+{
+    public string Name => "Video";
+
+    public string Category => HealthCategories.Video;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        var gateways = source is null ? [] : await source.GatewaysAsync(ct).ConfigureAwait(false);
+        return [.. gateways.Select(g => new HealthReading($"gateway.{g.Id:N}", Category, Texts.Item("gateway", ("name", g.Name)),
+            [new MetricReading(VideoStreams, g.Streams, null), new MetricReading(VideoWebRtcFailures, Math.Round((decimal)g.WebRtcFailuresPerHour, 1), "/h")],
+            g.Up ? HealthStatus.Ok : HealthStatus.Error, g.Up ? null : Texts.Says("gatewayDown"), "health.video.gateway"))];
+    }
+}
+
+/// <summary>Scripts (HLT §5): the script host, suspended scripts (warning), limit breaches.</summary>
+internal sealed class ScriptsCollector(IScriptHostHealthSource? source) : IHealthCollector
+{
+    public string Name => "Scripts";
+
+    public string Category => HealthCategories.Scripts;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var s = source.Sample();
+        IReadOnlyList<HealthReading> readings =
+        [
+            new("scripts.host", Category, Texts.Item("scriptHost"),
+                [new MetricReading(ScriptsSuspended, s.Suspended, null), new MetricReading(ScriptsLimitBreaches, Math.Round((decimal)s.LimitBreachesPerHour, 1), "/h")],
+                s.Up ? HealthStatus.Ok : HealthStatus.Error, s.Up ? null : Texts.Says("scriptHostDown"), "health.scripts"),
+        ];
+        return ValueTask.FromResult(readings);
+    }
+}
+
+/// <summary>Files (HLT §5): usage and quota per category, integrity issues (error), replication backlog.</summary>
+internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollector
+{
+    public string Name => "Files";
+
+    public string Category => HealthCategories.Files;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return [];
+        }
+
+        var s = await source.SampleAsync(ct).ConfigureAwait(false);
+        var readings = s.Categories.Select(c => new HealthReading($"files.{c.Category}", Category, Texts.Item("fileCategory", ("category", c.Category)),
+        [
+            new MetricReading(FilesUsageBytes, c.UsedBytes, "B"),
+            .. c.QuotaBytes is > 0 and var quota ? [new MetricReading(FilesQuota, Math.Round(100m * c.UsedBytes / quota, 1), "%")] : Array.Empty<MetricReading>(),
+        ])).ToList();
+        readings.Add(new("files.integrity", Category, Texts.Item("fileIntegrity"),
+            [new MetricReading(FilesIntegrityIssues, s.IntegrityIssues, null), new MetricReading(FilesReplicationBacklog, s.ReplicationBacklog, null)], HelpKey: "health.files.integrity"));
+        return readings;
+    }
+}
+
+/// <summary>Security (HLT §5): certificate expiry, audit chain status (a failure is an error), failed sign-ins.</summary>
+internal sealed class SecurityCollector(ISecurityHealthSource? source) : IHealthCollector
+{
+    public string Name => "Security";
+
+    public string Category => HealthCategories.Security;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return [];
+        }
+
+        var s = await source.SampleAsync(ct).ConfigureAwait(false);
+        var readings = s.Certificates.Select(c => new HealthReading($"certificate.{c.Name}", Category, Texts.Item("certificate", ("name", c.Name), ("subject", c.Subject)),
+            [new MetricReading(CertificateDaysLeft, Math.Floor((decimal)(c.NotAfter - at).TotalDays), "days")], HelpKey: "health.security.certificate")).ToList();
+        readings.Add(new("security.audit", Category, Texts.Item("auditChain"), [],
+            s.AuditChainValid switch { false => HealthStatus.Error, true => HealthStatus.Ok, null => HealthStatus.Unknown },
+            s.AuditChainValid == false ? Texts.Says("auditChainBroken") : null, "health.security.audit"));
+        readings.Add(new("security.signIns", Category, Texts.Item("failedSignIns"), [new MetricReading(FailedSignIns, Math.Round((decimal)s.FailedSignInsPerHour, 1), "/h")]));
+        return readings;
+    }
+}
+
+/// <summary>Licence (HLT §5): grace is a warning, restricted an error; usage per quota.</summary>
+internal sealed class LicenceCollector(ILicenceHealthSource? source) : IHealthCollector
+{
+    public string Name => "Licence";
+
+    public string Category => HealthCategories.Licence;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return ValueTask.FromResult<IReadOnlyList<HealthReading>>([]);
+        }
+
+        var s = source.Sample();
+        var status = s.State switch { LicenceHealthState.Grace => HealthStatus.Warning, LicenceHealthState.Restricted => HealthStatus.Error, _ => HealthStatus.Ok };
+        IReadOnlyList<HealthReading> readings =
+        [
+            new("licence", Category, Texts.Item("licence"),
+                [.. s.Quotas.Select(q => new MetricReading($"{LicenceUsage}.{q.Quota}", q.Limit > 0 ? Math.Round(100m * q.Used / q.Limit, 1) : 0m, "%"))],
+                status,
+                s.State switch
+                {
+                    LicenceHealthState.Grace => Texts.Says("licenceGrace", ("until", s.GraceUntil)),
+                    LicenceHealthState.Restricted => Texts.Says("licenceRestricted"),
+                    _ => null,
+                },
+                "health.licence"),
+        ];
+        return ValueTask.FromResult(readings);
+    }
+}
+
+/// <summary>Backups (HLT §5): age of the last successful backup (26 h / 72 h), its size; never backed up is an error.</summary>
+internal sealed class BackupsCollector(IBackupHealthSource? source) : IHealthCollector
+{
+    public string Name => "Backups";
+
+    public string Category => HealthCategories.Backups;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return [];
+        }
+
+        var s = await source.SampleAsync(ct).ConfigureAwait(false);
+        if (s.LastSuccess is not { } last)
+        {
+            return [new("backups.last", Category, Texts.Item("backup"), [], HealthStatus.Error, Texts.Says("backupNever"), "health.backups")];
+        }
+
+        return
+        [
+            new("backups.last", Category, Texts.Item("backup"),
+            [
+                new MetricReading(BackupAge, Math.Round((decimal)(at - last).TotalHours, 1), "h"),
+                .. s.SizeBytes is { } size ? [new MetricReading(BackupSizeBytes, size, "B")] : Array.Empty<MetricReading>(),
+            ], HelpKey: "health.backups"),
+        ];
+    }
+}

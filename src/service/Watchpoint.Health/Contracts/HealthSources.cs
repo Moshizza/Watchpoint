@@ -1,0 +1,284 @@
+namespace Watchpoint.Health.Contracts;
+
+// The sources the collectors read (spec HLT §5). Each module that owns an area implements its source; when none is
+// registered the collector reports nothing and the category is absent from the snapshot.
+
+/// <summary>A data volume of the node.</summary>
+/// <param name="Path">The mount point or data directory.</param>
+/// <param name="FreeBytes">Free bytes.</param>
+/// <param name="TotalBytes">Total bytes.</param>
+public sealed record VolumeSample(string Path, long FreeBytes, long TotalBytes);
+
+/// <summary>The resources of this node's process.</summary>
+/// <param name="CpuPercent">CPU usage of the process, 0–100 over all cores.</param>
+/// <param name="WorkingSetBytes">Working set.</param>
+/// <param name="MemoryLimitBytes">The memory limit (container limit or physical memory).</param>
+/// <param name="GcPauseP99Ms">The 99th percentile GC pause over the last interval, in milliseconds.</param>
+/// <param name="ThreadPoolQueue">Work items queued on the thread pool.</param>
+/// <param name="Volumes">The data volumes.</param>
+/// <param name="Handles">Open handles, or null where the platform does not report them.</param>
+public sealed record NodeResourceSample(double CpuPercent, long WorkingSetBytes, long MemoryLimitBytes, double GcPauseP99Ms, long ThreadPoolQueue,
+    IReadOnlyList<VolumeSample> Volumes, int? Handles);
+
+/// <summary>Reads this node's resources.</summary>
+public interface INodeResourceSource
+{
+    /// <summary>Samples now.</summary>
+    /// <returns>The sample.</returns>
+    NodeResourceSample Sample();
+}
+
+/// <summary>The clock offset of this node against a peer.</summary>
+/// <param name="Peer">The peer name (cluster node or <c>GET /api/v1/time</c> peer).</param>
+/// <param name="OffsetSeconds">The offset in seconds, signed.</param>
+public sealed record ClockOffsetSample(string Peer, double OffsetSeconds);
+
+/// <summary>Measures this node's clock against its peers.</summary>
+public interface IClockOffsetSource
+{
+    /// <summary>Gets the offsets known now; empty on a single node without time peers.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The offsets.</returns>
+    ValueTask<IReadOnlyList<ClockOffsetSample>> OffsetsAsync(CancellationToken ct);
+}
+
+/// <summary>The database health.</summary>
+/// <param name="Reachable">Whether a query succeeded.</param>
+/// <param name="LatencyP95Ms">The 95th percentile query latency, in milliseconds.</param>
+/// <param name="ConnectionsUsed">Connections in use.</param>
+/// <param name="ConnectionsMax">The server connection limit.</param>
+/// <param name="ReplicationLagSeconds">The replication lag of the standby (HA), or null without replication.</param>
+/// <param name="SizeBytes">The database size.</param>
+/// <param name="LongestTransactionSeconds">The age of the oldest open transaction, in seconds.</param>
+public sealed record DatabaseSample(bool Reachable, double LatencyP95Ms, int ConnectionsUsed, int ConnectionsMax, double? ReplicationLagSeconds,
+    long SizeBytes, double LongestTransactionSeconds);
+
+/// <summary>Measures the database.</summary>
+public interface IDatabaseHealthSource
+{
+    /// <summary>Measures now.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<DatabaseSample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>The lag of one durable consumer of the event log.</summary>
+/// <param name="Consumer">The consumer name.</param>
+/// <param name="Lag">Records not yet acknowledged.</param>
+public sealed record ConsumerLagSample(string Consumer, long Lag);
+
+/// <summary>The event log health (spec HLT §5, PIP §5.1).</summary>
+/// <param name="MembersUp">NATS cluster members up.</param>
+/// <param name="MembersTotal">NATS cluster members configured.</param>
+/// <param name="StorageUsedBytes">JetStream storage used.</param>
+/// <param name="StorageMaxBytes">JetStream storage available.</param>
+/// <param name="Consumers">The durable consumers and their lag.</param>
+/// <param name="ReservedBytes">The bytes the stream may hold (<c>MaxBytes</c> actually reserved).</param>
+/// <param name="IngestBytesPerSecond">The ingest rate in bytes per second.</param>
+/// <param name="Retention">The configured <c>Log:Retention</c>.</param>
+/// <param name="SnapshotInterval">The configured <c>State:SnapshotInterval</c>.</param>
+/// <param name="AtFloor">Whether the stream is sized at its 64 MB floor.</param>
+public sealed record EventLogSample(int MembersUp, int MembersTotal, long StorageUsedBytes, long StorageMaxBytes, IReadOnlyList<ConsumerLagSample> Consumers,
+    long ReservedBytes, double IngestBytesPerSecond, TimeSpan Retention, TimeSpan SnapshotInterval, bool AtFloor);
+
+/// <summary>Measures the event log.</summary>
+public interface IEventLogHealthSource
+{
+    /// <summary>Measures now.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<EventLogSample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>The ingest pipeline health of this node.</summary>
+/// <param name="IngestPerSecond">Records ingested per second.</param>
+/// <param name="LatencyP95Ms">The 95th percentile latency from reception to subscribers done, in milliseconds.</param>
+/// <param name="Backlog">Records waiting in the most loaded partition.</param>
+/// <param name="Coalesced">Observations coalesced since the last sample.</param>
+/// <param name="QuotaDropped">Observations dropped by quotas since the last sample.</param>
+/// <param name="SideEffectQueues">The depth of each side-effect queue.</param>
+public sealed record PipelineSample(double IngestPerSecond, double LatencyP95Ms, long Backlog, long Coalesced, long QuotaDropped,
+    IReadOnlyDictionary<string, long> SideEffectQueues);
+
+/// <summary>Measures the pipeline.</summary>
+public interface IPipelineHealthSource
+{
+    /// <summary>Measures now.</summary>
+    /// <returns>The sample.</returns>
+    PipelineSample Sample();
+}
+
+/// <summary>The state of a connection or an integration host, as the health dashboard groups them.</summary>
+public enum IntegrationState
+{
+    /// <summary>Running normally.</summary>
+    Connected,
+
+    /// <summary>Running with problems.</summary>
+    Degraded,
+
+    /// <summary>Trying to connect again.</summary>
+    Reconnecting,
+
+    /// <summary>Failed; needs attention.</summary>
+    Faulted,
+
+    /// <summary>Stopped on purpose (disabled, maintenance).</summary>
+    Stopped,
+}
+
+/// <summary>A connection's health.</summary>
+/// <param name="Id">The connection id.</param>
+/// <param name="Name">The connection name.</param>
+/// <param name="State">The state.</param>
+/// <param name="Since">Since when it is in that state.</param>
+/// <param name="Reason">The reason code of a non-connected state, or null.</param>
+/// <param name="Flooding">Whether the connection is being throttled for flooding.</param>
+/// <param name="Silent">Whether the connector reported nothing for longer than expected.</param>
+public sealed record ConnectionSample(Guid Id, string Name, IntegrationState State, DateTimeOffset Since, string? Reason, bool Flooding, bool Silent);
+
+/// <summary>An integration host's health.</summary>
+/// <param name="Id">The host id.</param>
+/// <param name="Name">The host name.</param>
+/// <param name="State">The state.</param>
+/// <param name="Since">Since when it is in that state.</param>
+/// <param name="Restarts">Restarts over the last hour.</param>
+public sealed record HostSample(Guid Id, string Name, IntegrationState State, DateTimeOffset Since, int Restarts);
+
+/// <summary>Lists the connections and integration hosts.</summary>
+public interface IIntegrationHealthSource
+{
+    /// <summary>Gets the connections.</summary>
+    /// <returns>The connections.</returns>
+    IReadOnlyList<ConnectionSample> Connections();
+
+    /// <summary>Gets the integration hosts.</summary>
+    /// <returns>The hosts.</returns>
+    IReadOnlyList<HostSample> Hosts();
+}
+
+/// <summary>A media gateway's health.</summary>
+/// <param name="Id">The gateway id.</param>
+/// <param name="Name">The gateway name.</param>
+/// <param name="Up">Whether it answers.</param>
+/// <param name="Streams">Streams served.</param>
+/// <param name="WebRtcFailuresPerHour">WebRTC session failures over the last hour.</param>
+public sealed record GatewaySample(Guid Id, string Name, bool Up, int Streams, double WebRtcFailuresPerHour);
+
+/// <summary>Lists the media gateways (VID).</summary>
+public interface IVideoHealthSource
+{
+    /// <summary>Gets the gateways.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The gateways.</returns>
+    ValueTask<IReadOnlyList<GatewaySample>> GatewaysAsync(CancellationToken ct);
+}
+
+/// <summary>The script host health.</summary>
+/// <param name="Up">Whether the script host process runs.</param>
+/// <param name="Suspended">Scripts suspended by their limits.</param>
+/// <param name="LimitBreachesPerHour">Limit breaches over the last hour.</param>
+public sealed record ScriptHostSample(bool Up, int Suspended, double LimitBreachesPerHour);
+
+/// <summary>Measures the script host (SCR).</summary>
+public interface IScriptHostHealthSource
+{
+    /// <summary>Measures now.</summary>
+    /// <returns>The sample.</returns>
+    ScriptHostSample Sample();
+}
+
+/// <summary>The file storage of one category.</summary>
+/// <param name="Category">The file category.</param>
+/// <param name="UsedBytes">Bytes used.</param>
+/// <param name="QuotaBytes">The quota, or null without quota.</param>
+public sealed record FileCategorySample(string Category, long UsedBytes, long? QuotaBytes);
+
+/// <summary>The file storage health (FIL).</summary>
+/// <param name="Categories">Usage per category.</param>
+/// <param name="IntegrityIssues">Files whose content does not match their hash.</param>
+/// <param name="ReplicationBacklog">Files not yet replicated to the other nodes.</param>
+public sealed record FilesSample(IReadOnlyList<FileCategorySample> Categories, int IntegrityIssues, long ReplicationBacklog);
+
+/// <summary>Measures the file storage.</summary>
+public interface IFilesHealthSource
+{
+    /// <summary>Measures now.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<FilesSample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>A certificate the site depends on.</summary>
+/// <param name="Name">What it is: <c>node</c>, <c>ca</c>, <c>smtp</c>, <c>ldap</c>…</param>
+/// <param name="Subject">The certificate subject.</param>
+/// <param name="NotAfter">Its expiry.</param>
+public sealed record CertificateSample(string Name, string Subject, DateTimeOffset NotAfter);
+
+/// <summary>The security health.</summary>
+/// <param name="Certificates">The certificates to watch.</param>
+/// <param name="AuditChainValid">Whether the last audit chain verification succeeded, or null if none ran.</param>
+/// <param name="FailedSignInsPerHour">Failed sign-ins over the last hour.</param>
+public sealed record SecuritySample(IReadOnlyList<CertificateSample> Certificates, bool? AuditChainValid, double FailedSignInsPerHour);
+
+/// <summary>Measures security-related health.</summary>
+public interface ISecurityHealthSource
+{
+    /// <summary>Measures now.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<SecuritySample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>The licence state, as the dashboard shows it.</summary>
+public enum LicenceHealthState
+{
+    /// <summary>Licensed.</summary>
+    Valid,
+
+    /// <summary>In grace period.</summary>
+    Grace,
+
+    /// <summary>Restricted: features or capacity limited.</summary>
+    Restricted,
+}
+
+/// <summary>Usage of one licensed quota.</summary>
+/// <param name="Quota">The quota key (devices, workstations…).</param>
+/// <param name="Used">Units used.</param>
+/// <param name="Limit">Units licensed.</param>
+public sealed record QuotaUsageSample(string Quota, long Used, long Limit);
+
+/// <summary>The licence health (LIC).</summary>
+/// <param name="State">The state.</param>
+/// <param name="GraceUntil">The end of the grace period, or null.</param>
+/// <param name="Quotas">Usage per quota.</param>
+public sealed record LicenceSample(LicenceHealthState State, DateTimeOffset? GraceUntil, IReadOnlyList<QuotaUsageSample> Quotas);
+
+/// <summary>Reads the licence.</summary>
+public interface ILicenceHealthSource
+{
+    /// <summary>Reads now.</summary>
+    /// <returns>The sample.</returns>
+    LicenceSample Sample();
+}
+
+/// <summary>The last successful backup.</summary>
+/// <param name="LastSuccess">When the last backup succeeded, or null if none ever did.</param>
+/// <param name="SizeBytes">Its size, or null.</param>
+public sealed record BackupSample(DateTimeOffset? LastSuccess, long? SizeBytes);
+
+/// <summary>Reads the backup state.</summary>
+public interface IBackupHealthSource
+{
+    /// <summary>Reads now.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<BackupSample> SampleAsync(CancellationToken ct);
+}
+
+/// <summary>This node, as the health snapshots name it.</summary>
+/// <param name="Id">The node id.</param>
+/// <param name="Name">The node name.</param>
+/// <param name="Roles">The node roles (camelCase).</param>
+public sealed record HealthNode(Guid Id, string Name, IReadOnlyList<string> Roles);
