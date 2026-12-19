@@ -179,6 +179,8 @@ public static readonly IWatchpointModule[] All =
 Target list. Today (`src/service/Watchpoint.Host/ModuleCatalog.cs`) the catalogue holds `Secrets` (added by T1.16:
 connection credentials; its start-up task runs `ISecretsStartup` in phase `Infrastructure`, order 5), `Storage`, `Model`,
 `Registry`, `Pipeline`, `Identity` and `IntegrationRuntime`; each task adds its module in this order.
+`Scheduling` (T2.16b) sits before `Alarms` and `Rights`: without it their calendar adapters fall back to "no calendar",
+so calendar-gated alarm rules and calendar-limited grants never apply; it composes SCH in memory for now (SCH §10).
 
 ### 5.3 Startup orchestration
 
