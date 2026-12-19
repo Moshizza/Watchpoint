@@ -425,19 +425,19 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/auth/sign-out` | access token | Revokes the current session |
 | `POST /api/v1/auth/change-password` | access token or `changeToken` | `{ current?, new }` |
 | `GET /api/v1/auth/me` | access token | Current user, session, effective permissions summary (RGT, M3) |
-| `GET /api/v1/users`, `GET /api/v1/users/{id}` | `config.users.view` (M1: administrator) | |
-| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | |
-| `POST /api/v1/users/{id}/password` | `config.users.edit` | Admin reset `{ password, mustChange }` |
-| `POST /api/v1/users/{id}/unlock` | `config.users.edit` | |
-| `GET /api/v1/sessions?user=` | access token; other users' sessions `admin.sessions.view` | Active sessions (`ISessionManagement`) |
-| `DELETE /api/v1/sessions/{id}` | access token; other users' sessions `admin.sessions.manage` | Revoke (audited) |
+| `GET /api/v1/users`, `GET /api/v1/users/{id}` | `config.users.view` (M1: administrator) | User JSON (below); the detail adds `mfaEnrolled` and an `ETag` (T3.14) |
+| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | Create: user JSON fields plus `login` and `displayName` (required), `password?`, `mustChangePassword?` → `201` with `Location` and `ETag`. PATCH (If-Match): a field left out keeps its value, `null` clears `email`, `phone`, `timeZone`, `validFrom`, `validUntil` (`UserClearFields`); `login` and unknown fields → field error `/<name>`; `timeZone` must be a known zone; `validUntil` after `validFrom`; `sessionPolicy` minimums 0 / 1 / 1 (T3.14) |
+| `POST /api/v1/users/{id}/password` | `config.users.edit` | Admin reset `{ password, mustChange }` (`mustChange` defaults to `true`; empty password → field `/password`) → `204` |
+| `POST /api/v1/users/{id}/unlock` | `config.users.edit` | `204`; unknown user `404` |
+| `GET /api/v1/sessions?user=` or `?all=true` | access token; other users' sessions `admin.sessions.view` | Active sessions (`ISessionManagement`): neither → the caller's, `user` → that user's, `all=true` → every user's (both → field `/query/all`); each item has `side` (`operation` \| `configuration`, MNT §5) (T3.14) |
+| `DELETE /api/v1/sessions/{id}?reason=` | access token; other users' sessions `admin.sessions.manage` | Revoke (audited with `reason`, at most 500 characters → else field `/query/reason`; none → `api`) (T3.14) |
 | `POST /api/v1/auth/mfa/verify` | `mfaToken` | `{ mfaToken, method, clientKind, clientInstanceId, code? \| assertion? }` → tokens (§10) |
 | `POST /api/v1/auth/mfa/webauthn/options` | `mfaToken` | Assertion options for the pending sign-in |
 | `POST /api/v1/auth/mfa/enrol/totp`, `…/enrol/totp/confirm` | `enrolmentToken` | Enrolment when `next = "mfaEnrolment"` (§10); confirm → tokens + recovery codes |
 | `POST /api/v1/auth/mfa/totp/enroll`, `…/totp/confirm`, `…/recovery-codes`, `…/webauthn/register`, `…/webauthn/register/complete`, `DELETE …/webauthn/{id}` | access token | Self-service MFA (`IMfaService`) |
-| `POST /api/v1/users/{id}/mfa/reset` | `config.users.edit` (M1: administrator) | Administrator reset (audited) |
+| `POST /api/v1/users/{id}/mfa/reset` | `config.users.edit` (M1: administrator) | Administrator reset (audited) → `204`; unknown user `404` |
 | `POST /api/v1/auth/step-up`, `…/step-up/webauthn/options` | access token | Step-up proof for critical commands (§10) |
-| `GET /api/v1/users/{id}/lockout` | `config.users.view` | Lockout state (`ILockoutManager`) |
+| `GET /api/v1/users/{id}/lockout` | `config.users.view` | Lockout state (`ILockoutManager`): `{ lockedUntil, recentFailures, lockCount24h }`, zeros and `null` when never failed |
 | `GET /api/v1/auth/oidc/providers` | anonymous | Enabled OIDC providers `[{ id, name }]` (sign-in buttons) |
 | `GET /api/v1/auth/oidc/{providerId}/start?clientKind=&clientInstanceId=&redirect=&workstationId?&side?` | anonymous | `302` to the IdP (§9); bad `redirect` → field `/redirect`; API clients `identity.signin.client_not_allowed` |
 | `GET /api/v1/auth/oidc/callback?code=&state=` (or `error=`) | anonymous (state) | `302` to the client redirect with `exchangeCode`, or with `error=<code>`; no valid state → `401 identity.oidc.state_invalid` |
@@ -445,7 +445,7 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `GET /api/v1/identity-providers`, `GET …/{id}` | `config.users.view` | Providers (LDAP, OIDC); `hasSecret` only, never the secret |
 | `POST /api/v1/identity-providers`, `PUT …/{id}` (If-Match), `DELETE …/{id}` | `config.users.edit` and administrator | Body `{ name, kind, enabled, order, provisioning, mappings, ldap \| oidc, secret? }`; on PUT `secret` omitted keeps it, `""` removes it; delete also removes the account links |
 
-User JSON never contains password hashes, TOTP secrets or recovery codes.
+User JSON (T3.14): `{ id, login, displayName, email, phone, language, timeZone, kind (person | template), enabled, administrator, authSource (local | directory | oidc | none), externalProvider, validFrom, validUntil, allowedClients (sorted), allowedWorkstations, sessionPolicy { maxConcurrentSessions, idleLockMinutes, maxSessionLengthMinutes }, mfa (inherit | required | notRequired), mfaEnrolled (detail only, else null), mustChangePassword, passwordChangedAt, lastSignInAt, notes, version }`. The sign-in and `me` answers keep their shorter user object. User JSON never contains password hashes, TOTP secrets or recovery codes.
 
 ### 7.3 Data (`wp_identity` schema)
 
@@ -927,6 +927,7 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-140 | U | Certificate check: enrolled certificate accepted (last seen and shell version updated); another CA, expired, unknown workstation, other serial for the same id, revoked, no client usage → the same `workstation_certificate_invalid` |
 | IDN-U-141 | U | Revoke: listed with `revokedAt`, certificate refused from then on, sessions carrying the workstation revoked, audited (sensitive); unknown id → `workstation.not_found` |
 | IDN-U-142 | U | Kiosk exit check: valid local administrator → ok; wrong password, unknown login, non-administrator, disabled, directory account → the same `identity.kiosk.exit_refused`; a wrong password counts for the lockout and a locked account is refused; rate-limited; audited success and failure |
+| IDN-U-143 | U | User update clear flags: `UserClearFields` empties email, phone, time zone and validity bounds while `null` fields keep their value; clearing `validUntil` on the only administrator succeeds, a past `validUntil` gives `identity.user.last_administrator` |
 
 ## 16. Tasks
 
@@ -940,3 +941,4 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T1.18t | §4 user cache, §6.3 session registry load, §14 (#272) | IDN-U-135, IDN-U-136 |
 | T0.21 | §4–§7 (persistence of edits; contexts do not track, STO §5) | IDN-I-013, IDN-U-009 and IDN-U-017 (stored rehash, failure reset); Identity unit harness does not track (ARCH-12) |
 | T3.16b | §12.1 (node side of DSK §11.1) | IDN-U-137…IDN-U-142, IDN-I-014 |
+| T3.14 | §7.2 user administration and session endpoints used by the configuration UI | IDN-U-143 |

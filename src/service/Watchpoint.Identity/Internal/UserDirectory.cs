@@ -417,7 +417,10 @@ internal sealed partial class UserDirectory : IUserDirectory
         var willBeEnabled = update.Enabled ?? entity.Enabled;
         var willBeKind = update.Kind?.ToString() ?? entity.Kind;
         var now = _clock.GetUtcNow();
-        var willBeExpired = (update.ValidFrom ?? entity.ValidFrom) > now || (update.ValidUntil ?? entity.ValidUntil) < now;
+        var clear = update.Clear;
+        var willBeValidFrom = clear.HasFlag(UserClearFields.ValidFrom) ? null : update.ValidFrom ?? entity.ValidFrom;
+        var willBeValidUntil = clear.HasFlag(UserClearFields.ValidUntil) ? null : update.ValidUntil ?? entity.ValidUntil;
+        var willBeExpired = willBeValidFrom > now || willBeValidUntil < now;
 
         if (entity.Administrator && entity.Kind == UserKind.Person.ToString() && entity.Enabled)
         {
@@ -464,6 +467,11 @@ internal sealed partial class UserDirectory : IUserDirectory
         if (update.SessionPolicy is not null) entity.SessionPolicyJson = JsonSerializer.Serialize(update.SessionPolicy);
         if (update.Mfa is { } mfa) entity.MfaPolicy = mfa.ToString();
         if (update.Notes is not null) entity.Notes = update.Notes;
+        if (clear.HasFlag(UserClearFields.Email)) entity.Email = null;
+        if (clear.HasFlag(UserClearFields.Phone)) entity.Phone = null;
+        if (clear.HasFlag(UserClearFields.TimeZone)) entity.TimeZone = null;
+        if (clear.HasFlag(UserClearFields.ValidFrom)) entity.ValidFrom = null;
+        if (clear.HasFlag(UserClearFields.ValidUntil)) entity.ValidUntil = null;
 
         var breakGlassEnabled = isBreakGlass && update.Enabled is true && !wasEnabled;
         entity.RowVersion++;

@@ -11,8 +11,8 @@ namespace Watchpoint.Api.Internal.Accounts;
 
 /// <summary>
 /// IDN endpoints (spec IDN §7.2) on the framework. They live in the API project because the API depends on IDN (token
-/// validation): sign-in, refresh, sign-out, change password, me, MFA verification and enrolment (TOTP), step-up, sessions and
-/// user reads. User changes and the self-service MFA endpoints come with their IDN tasks.
+/// validation): sign-in, refresh, sign-out, change password, me, MFA verification and enrolment (TOTP), step-up and sessions;
+/// users in <see cref="UserEndpoints"/>. The self-service MFA endpoints come with their IDN task.
 /// </summary>
 internal static class AuthEndpoints
 {
@@ -45,9 +45,7 @@ internal static class AuthEndpoints
         sessions.MapDelete("/{id:guid}", RevokeSessionAsync).RequireAuthentication().WithName("Sessions_RevokeSession")
             .WithSummary("Revoke a session (own; others with admin.sessions.manage)");
 
-        var users = endpoints.MapGroup("/api/v1/users").WithTags("Users").RequirePermission(UsersView);
-        users.MapGet("/", ListUsers).WithPaging().WithName("Users_ListUsers").WithSummary("Users");
-        users.MapGet("/{id:guid}", GetUser).WithName("Users_GetUser").WithSummary("One user");
+        UserEndpoints.Map(endpoints);
         ExternalSignInEndpoints.Map(endpoints);
     }
 
@@ -192,25 +190,33 @@ internal static class AuthEndpoints
         return HttpResults.From(ceremony, c => ApiResults.Ok(new { options = System.Text.Json.JsonDocument.Parse(c.OptionsJson).RootElement.Clone(), expiresAt = c.ExpiresAt }));
     }
 
-    private static async Task<IResult> ListSessionsAsync(Guid? user, HttpContext http, [FromServices] ISessionManagement sessions)
+    /// <summary>Longest revocation reason kept (it goes to the audit trail).</summary>
+    internal const int MaxReasonLength = 500;
+
+    private static async Task<IResult> ListSessionsAsync(Guid? user, bool? all, HttpContext http, [FromServices] ISessionManagement sessions)
     {
+        if (all is true && user is not null)
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/query/all", CommonErrorCodes.ValueNotAllowed)]));
+        }
+
+        // `all=true`: every user's sessions (admin.sessions.view, checked by the service); `user`: that user's; neither: the caller's.
         var current = http.CurrentUser();
-        var list = await sessions.ListAsync(current.UserId, user is { } id ? UserId.From(id) : current.UserId, http.RequestAborted).ConfigureAwait(false);
+        var forUser = all is true ? (UserId?)null : user is { } id ? UserId.From(id) : current.UserId;
+        var list = await sessions.ListAsync(current.UserId, forUser, http.RequestAborted).ConfigureAwait(false);
         return HttpResults.From(list, l => ApiResults.Page(l.Select(SessionDto.Of).ToList(), null));
     }
 
-    private static async Task<IResult> RevokeSessionAsync(Guid id, HttpContext http, [FromServices] ISessionManagement sessions) =>
-        HttpResults.From(await sessions.RevokeAsync(http.CurrentUser().UserId, SessionId.From(id), "api", http.RequestAborted).ConfigureAwait(false));
-
-    private static IResult ListUsers(HttpContext http, string? text, [FromServices] IUserDirectory users) =>
-        HttpResults.From(http.Paging(), p =>
+    private static async Task<IResult> RevokeSessionAsync(Guid id, string? reason, HttpContext http, [FromServices] ISessionManagement sessions)
+    {
+        if (reason is { Length: > MaxReasonLength })
         {
-            var page = users.Query(new UserQuery(Text: text), p.Page);
-            return ApiResults.Page(page.Items.Select(UserDto.Of).ToList(), page.NextCursor);
-        });
+            return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/query/reason", CommonErrorCodes.ValueTooLong, ("max", MaxReasonLength))]));
+        }
 
-    private static IResult GetUser(Guid id, [FromServices] IUserDirectory users) =>
-        HttpResults.From(users.Get(UserId.From(id)), u => HttpResults.Versioned(UserDto.Of(u), u.Version));
+        var why = string.IsNullOrWhiteSpace(reason) ? "api" : reason.Trim();
+        return HttpResults.From(await sessions.RevokeAsync(http.CurrentUser().UserId, SessionId.From(id), why, http.RequestAborted).ConfigureAwait(false));
+    }
 
     internal static IResult Outcome(SignInOutcome outcome) => outcome switch
     {
@@ -269,10 +275,10 @@ internal static class AuthEndpoints
     }
 
     internal sealed record SessionDto(Guid Id, Guid UserId, string ClientKind, string ClientInstanceId, string? WorkstationId, string? RemoteIp,
-        DateTimeOffset CreatedAt, DateTimeOffset LastActivityAt, DateTimeOffset ExpiresAt)
+        DateTimeOffset CreatedAt, DateTimeOffset LastActivityAt, DateTimeOffset ExpiresAt, string Side)
     {
         public static SessionDto Of(Session s) => new(s.Id.Value, s.UserId.Value, s.ClientKind.ToString().ToLowerInvariant(), s.ClientInstanceId,
-            s.WorkstationId, s.RemoteIp, s.CreatedAt, s.LastActivityAt, s.ExpiresAt);
+            s.WorkstationId, s.RemoteIp, s.CreatedAt, s.LastActivityAt, s.ExpiresAt, s.Side.ToString().ToLowerInvariant());
     }
 
     internal sealed record MfaDto(bool TotpEnrolled, int WebAuthnCredentials, int RecoveryCodesRemaining);
