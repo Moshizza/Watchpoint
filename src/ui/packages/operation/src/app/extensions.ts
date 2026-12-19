@@ -19,6 +19,29 @@ export interface OperationExtension {
    * bottom panel, e.g. the one `alarms` subscription behind the console, the device tab and the alarm sounds.
    */
   provider?: (children: ReactNode) => ReactNode;
+  /** Items of the top bar, before the user menu (the configuration side switch, UIF §4). */
+  topBar?: ReactNode;
+  /** A second side of the shell with its own tab set and navigator (the configuration side, UIF §4). */
+  side?: ShellSideExtension;
+}
+
+/**
+ * A side of the shell besides operation: paths under `root` open on it, in a tab set of its own, next to its navigator.
+ * Switching sides keeps both sides' tabs; the extension's own top bar item offers the switch to the users allowed.
+ */
+export interface ShellSideExtension {
+  /** Side id, e.g. `configuration`. */
+  id: string;
+  /** Paths of the side start with it, e.g. `/config`. */
+  root: string;
+  /** Path of the first tab opened on the side. */
+  home: string;
+  /** The side's navigator. */
+  navigator: ReactNode;
+  /** Shown under the side's tab content while the side is shown (the configuration draft bar, UIF §5.2). */
+  footer?: ReactNode;
+  /** Title of a tab showing `path` (translated), or undefined for the path itself. */
+  tabTitle?(path: string, t: (key: string, args?: Record<string, unknown>) => string): string | undefined;
 }
 
 export interface DeviceTabExtension {

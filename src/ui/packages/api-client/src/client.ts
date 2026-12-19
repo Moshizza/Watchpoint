@@ -22,17 +22,30 @@ export interface ApiClientOptions {
 
 export interface RequestInitLite {
   body?: unknown;
+  /** Extra request headers, e.g. `If-Match` (spec API §5.4). */
+  headers?: Record<string, string>;
   /** Skip the `Authorization` header and the refresh-on-401 logic (sign-in and refresh themselves). */
   anonymous?: boolean;
+}
+
+/** The answer of {@link ApiClient.send}: a 2xx status with its body and headers (failures throw `ApiError`). */
+export interface ApiAnswer<T = unknown> {
+  status: number;
+  /** Parsed JSON body; undefined when empty (`204`). */
+  body: T;
+  headers: Headers;
 }
 
 export interface ApiClient {
   GET: Client<paths>['GET'];
   POST: Client<paths>['POST'];
+  PUT: Client<paths>['PUT'];
   PATCH: Client<paths>['PATCH'];
   DELETE: Client<paths>['DELETE'];
   /** Untyped call for endpoints whose answer the OpenAPI document does not describe (auth). */
   request(method: string, path: string, init?: RequestInitLite): Promise<unknown>;
+  /** Untyped call that also returns the status and headers (`200` vs `202`, `ETag`). */
+  send<T = unknown>(method: string, path: string, init?: RequestInitLite): Promise<ApiAnswer<T>>;
   /** Multipart upload with progress (XMLHttpRequest, since `fetch` has no upload progress). */
   upload(path: string, file: Blob, onProgress?: (progress: number) => void): Promise<unknown>;
 }
@@ -100,30 +113,40 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
   });
 
+  const sendRaw = async <T>(method: string, path: string, init: RequestInitLite = {}): Promise<ApiAnswer<T>> => {
+    const headers = new Headers({ Accept: 'application/json', ...init.headers });
+    if (init.anonymous === true) {
+      headers.set('X-Wp-Anonymous', '1');
+    }
+    const hasBody = init.body !== undefined;
+    if (hasBody) {
+      headers.set('Content-Type', 'application/json');
+    }
+    const response = await run(
+      new Request(`${baseUrl}${path}`, {
+        method,
+        headers,
+        ...(hasBody ? { body: JSON.stringify(init.body) } : {}),
+      }),
+    );
+    const text = await response.text();
+    return {
+      status: response.status,
+      body: (text.length > 0 ? JSON.parse(text) : undefined) as T,
+      headers: response.headers,
+    };
+  };
+
   return {
     GET: client.GET.bind(client),
     POST: client.POST.bind(client),
+    PUT: client.PUT.bind(client),
     PATCH: client.PATCH.bind(client),
     DELETE: client.DELETE.bind(client),
     async request(method, path, init = {}) {
-      const headers = new Headers({ Accept: 'application/json' });
-      if (init.anonymous === true) {
-        headers.set('X-Wp-Anonymous', '1');
-      }
-      const hasBody = init.body !== undefined;
-      if (hasBody) {
-        headers.set('Content-Type', 'application/json');
-      }
-      const response = await run(
-        new Request(`${baseUrl}${path}`, {
-          method,
-          headers,
-          ...(hasBody ? { body: JSON.stringify(init.body) } : {}),
-        }),
-      );
-      const text = await response.text();
-      return text.length > 0 ? (JSON.parse(text) as unknown) : undefined;
+      return (await sendRaw(method, path, init)).body;
     },
+    send: sendRaw,
     async upload(path, file, onProgress) {
       const send = async (token: string | undefined) =>
         new Promise<{ status: number; body: string }>((resolve, reject) => {
