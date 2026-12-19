@@ -24,6 +24,8 @@ export * from './shared/usePermission.ts';
 export * from './shell/ConfigNavigator.tsx';
 export * from './shell/SideSwitch.tsx';
 export * from './system/systemApi.ts';
+export * from './system/AuditViewer.tsx';
+export * from './system/MaintenanceDialog.tsx';
 export * from './system/WorkstationsPage.tsx';
 export * from './users/CompareUsers.tsx';
 export * from './users/GrantDialog.tsx';

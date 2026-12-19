@@ -1660,6 +1660,130 @@
           "Identical": "Identical ({count})"
         }
       }
+    },
+    "maintenance": {
+      "open": "Maintenance",
+      "title": "Start maintenance",
+      "scope": "Scope",
+      "wholeSite": "Whole site",
+      "someLocations": "Some locations",
+      "locations": "Locations",
+      "scopeRequired": "Choose at least one location.",
+      "reason": "Reason",
+      "reasonShort": "Give a reason of at least 5 characters.",
+      "expectedEnd": "Expected end",
+      "endBounds": "Between 5 minutes and 30 days from now.",
+      "endTooSoon": "The expected end must be more than 5 minutes from now.",
+      "endTooLate": "The expected end must be at most 30 days from now.",
+      "quick": {
+        "plus1h": "+1 h",
+        "plus4h": "+4 h",
+        "endOfDay": "End of day"
+      },
+      "autoEnd": "End automatically at the expected end",
+      "notifications": "Notifications",
+      "notification": {
+        "continue": "Continue as usual",
+        "suppress": "Suppress",
+        "criticalOnly": "Critical only"
+      },
+      "pauseAutomations": "Pause non-safety automations",
+      "notifyGroup": "Notify group",
+      "noGroup": "Nobody",
+      "next": "Show impact",
+      "back": "Back",
+      "start": "Start maintenance",
+      "impact": {
+        "sessions": "{count, plural, =0 {No operation session will be closed} one {# operation session will be closed} other {# operation sessions will be closed}}",
+        "devices": "{count, plural, =0 {No device affected} one {# device affected} other {# devices affected}}",
+        "alarms": "{count, plural, =0 {No open alarm affected} one {# open alarm affected} other {# open alarms affected}}",
+        "lockedOut": "Locked out",
+        "keepingAccess": "Keeping access",
+        "stillRunning": "Still running",
+        "confirm": "{count, plural, =0 {I understand that no operator will be signed out} one {I understand that # operator will be signed out} other {I understand that # operators will be signed out}}"
+      },
+      "banner": "Maintenance in progress ({scope}) until {end}: {reason}",
+      "extend": "Extend",
+      "extendTitle": "Extend maintenance",
+      "end": "End maintenance",
+      "endTitle": "End maintenance?",
+      "endConfirm": "Operators get access again and notifications resume."
+    },
+    "audit": {
+      "export": "Export CSV",
+      "filters": {
+        "from": "From",
+        "to": "To",
+        "actor": "Actor",
+        "actions": "Actions",
+        "objectType": "Object type",
+        "objectId": "Object id",
+        "outcome": "Outcome",
+        "minSeverity": "Minimum severity",
+        "text": "Text",
+        "correlationId": "Correlation id",
+        "any": "Any",
+        "apply": "Search"
+      },
+      "family": {
+        "identity": "Identity",
+        "config": "Configuration",
+        "rights": "Rights",
+        "commands": "Commands",
+        "alarms": "Alarms",
+        "secrets": "Secrets",
+        "maintenance": "Maintenance",
+        "integrations": "Integrations",
+        "privacy": "Privacy",
+        "audit": "Audit"
+      },
+      "columns": {
+        "occurredAt": "When",
+        "action": "Action",
+        "actor": "Actor",
+        "objects": "Objects",
+        "outcome": "Outcome",
+        "severity": "Severity"
+      },
+      "outcome": {
+        "success": "Success",
+        "failure": "Failure",
+        "denied": "Denied"
+      },
+      "severity": {
+        "normal": "Normal",
+        "sensitive": "Sensitive",
+        "critical": "Critical"
+      },
+      "detail": {
+        "title": "Audit entry",
+        "actor": "Actor",
+        "via": "via {via}",
+        "reason": "Reason",
+        "objects": "Objects",
+        "changes": "Changes",
+        "details": "Details"
+      },
+      "verification": {
+        "valid": "Chain verified",
+        "unknown": "Not verified yet",
+        "broken": "{count, plural, one {# chain broken} other {# chains broken}}",
+        "verifyNow": "Verify now",
+        "job": {
+          "running": "Verifying…",
+          "succeeded": "Verification finished",
+          "failed": "Verification failed",
+          "cancelled": "Verification cancelled"
+        }
+      }
+    }
+  },
+  "maintenance": {
+    "stillRunning": {
+      "alarms": "Alarm processing and safety alarms",
+      "connections": "Device connections and state collection",
+      "events": "Event recording",
+      "history": "History recording"
     }
   }
 }

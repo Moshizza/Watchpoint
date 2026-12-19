@@ -15,6 +15,8 @@ import { registryObjectTypes } from '../registry/registryTypes.ts';
 import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
 import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
+import { AuditViewer } from '../system/AuditViewer.tsx';
+import { MaintenanceBanner, MaintenanceButton } from '../system/MaintenanceDialog.tsx';
 import { WorkstationsPage } from '../system/WorkstationsPage.tsx';
 import { GroupEditor, GroupsPage } from '../users/GroupsEditor.tsx';
 import { RightsCopyPage } from '../users/RightsCopyWizard.tsx';
@@ -57,12 +59,23 @@ const builtSections: RouteObject[] = [
   { path: 'config/tags', element: <TagsPage /> },
   { path: 'config/tags/:id', element: <TagEditor /> },
   { path: 'config/workstations', element: <WorkstationsPage /> },
+  { path: 'config/audit', element: <AuditViewer /> },
   { path: 'config/users/:id', element: <UserEditor /> },
   { path: 'config/groups', element: <GroupsPage /> },
   { path: 'config/groups/:id', element: <GroupEditor /> },
   { path: 'config/rights-copy', element: <RightsCopyPage /> },
 ];
-const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags', 'workstations', 'groups', 'rightsCopy']);
+const built = new Set([
+  'drafts',
+  'versions',
+  'devices',
+  'locations',
+  'tags',
+  'workstations',
+  'audit',
+  'groups',
+  'rightsCopy',
+]);
 
 /** Route tree under `/config` (UIF §3): one route per navigator section, editors replace the placeholders. */
 export const configRoutes: RouteObject[] = [
@@ -107,14 +120,24 @@ export function createConfigurationExtension(options: ConfigurationOptions = {})
     id: 'configuration',
     // Editors' own routes first: they win over the section placeholders.
     routes: [...(options.routes ?? []), ...configRoutes],
-    topBar: <SideSwitch />,
+    topBar: (
+      <>
+        <SideSwitch />
+        <MaintenanceButton />
+      </>
+    ),
     provider: (children) => <DraftProvider objectTypes={objectTypes}>{children}</DraftProvider>,
     side: {
       id: configurationSide,
       root: configRoot,
       home: configRoot,
       navigator: <ConfigSideNavigator />,
-      footer: <ConfigFooter />,
+      footer: (
+        <>
+          <MaintenanceBanner />
+          <ConfigFooter />
+        </>
+      ),
       tabTitle: (path, t) => {
         const section = sectionOf(path);
         return section === undefined ? t('config.home.title') : t(`config.sections.${section.id}`);

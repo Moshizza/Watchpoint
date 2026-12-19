@@ -1660,6 +1660,130 @@
           "Identical": "Identiques ({count})"
         }
       }
+    },
+    "maintenance": {
+      "open": "Maintenance",
+      "title": "Démarrer la maintenance",
+      "scope": "Portée",
+      "wholeSite": "Tout le site",
+      "someLocations": "Certains emplacements",
+      "locations": "Emplacements",
+      "scopeRequired": "Choisissez au moins un emplacement.",
+      "reason": "Motif",
+      "reasonShort": "Indiquez un motif d’au moins 5 caractères.",
+      "expectedEnd": "Fin prévue",
+      "endBounds": "Entre 5 minutes et 30 jours à partir de maintenant.",
+      "endTooSoon": "La fin prévue doit être dans plus de 5 minutes.",
+      "endTooLate": "La fin prévue doit être dans 30 jours au plus.",
+      "quick": {
+        "plus1h": "+1 h",
+        "plus4h": "+4 h",
+        "endOfDay": "Fin de journée"
+      },
+      "autoEnd": "Terminer automatiquement à la fin prévue",
+      "notifications": "Notifications",
+      "notification": {
+        "continue": "Continuer normalement",
+        "suppress": "Supprimer",
+        "criticalOnly": "Critiques uniquement"
+      },
+      "pauseAutomations": "Suspendre les automatismes hors sécurité",
+      "notifyGroup": "Groupe à prévenir",
+      "noGroup": "Personne",
+      "next": "Voir l’impact",
+      "back": "Retour",
+      "start": "Démarrer la maintenance",
+      "impact": {
+        "sessions": "{count, plural, =0 {Aucune session d’exploitation ne sera fermée} one {# session d’exploitation sera fermée} other {# sessions d’exploitation seront fermées}}",
+        "devices": "{count, plural, =0 {Aucun appareil concerné} one {# appareil concerné} other {# appareils concernés}}",
+        "alarms": "{count, plural, =0 {Aucune alarme ouverte concernée} one {# alarme ouverte concernée} other {# alarmes ouvertes concernées}}",
+        "lockedOut": "Accès bloqué",
+        "keepingAccess": "Gardent l’accès",
+        "stillRunning": "Continue de fonctionner",
+        "confirm": "{count, plural, =0 {Je comprends qu’aucun opérateur ne sera déconnecté} one {Je comprends que # opérateur sera déconnecté} other {Je comprends que # opérateurs seront déconnectés}}"
+      },
+      "banner": "Maintenance en cours ({scope}) jusqu’à {end} : {reason}",
+      "extend": "Prolonger",
+      "extendTitle": "Prolonger la maintenance",
+      "end": "Terminer la maintenance",
+      "endTitle": "Terminer la maintenance ?",
+      "endConfirm": "Les opérateurs retrouvent l’accès et les notifications reprennent."
+    },
+    "audit": {
+      "export": "Exporter en CSV",
+      "filters": {
+        "from": "Du",
+        "to": "Au",
+        "actor": "Acteur",
+        "actions": "Actions",
+        "objectType": "Type d’objet",
+        "objectId": "Identifiant d’objet",
+        "outcome": "Résultat",
+        "minSeverity": "Gravité minimale",
+        "text": "Texte",
+        "correlationId": "Identifiant de corrélation",
+        "any": "Tous",
+        "apply": "Rechercher"
+      },
+      "family": {
+        "identity": "Identité",
+        "config": "Configuration",
+        "rights": "Droits",
+        "commands": "Commandes",
+        "alarms": "Alarmes",
+        "secrets": "Secrets",
+        "maintenance": "Maintenance",
+        "integrations": "Intégrations",
+        "privacy": "Confidentialité",
+        "audit": "Audit"
+      },
+      "columns": {
+        "occurredAt": "Date",
+        "action": "Action",
+        "actor": "Acteur",
+        "objects": "Objets",
+        "outcome": "Résultat",
+        "severity": "Gravité"
+      },
+      "outcome": {
+        "success": "Réussite",
+        "failure": "Échec",
+        "denied": "Refusé"
+      },
+      "severity": {
+        "normal": "Normale",
+        "sensitive": "Sensible",
+        "critical": "Critique"
+      },
+      "detail": {
+        "title": "Entrée d’audit",
+        "actor": "Acteur",
+        "via": "via {via}",
+        "reason": "Motif",
+        "objects": "Objets",
+        "changes": "Modifications",
+        "details": "Détails"
+      },
+      "verification": {
+        "valid": "Chaîne vérifiée",
+        "unknown": "Pas encore vérifiée",
+        "broken": "{count, plural, one {# chaîne rompue} other {# chaînes rompues}}",
+        "verifyNow": "Vérifier maintenant",
+        "job": {
+          "running": "Vérification…",
+          "succeeded": "Vérification terminée",
+          "failed": "Échec de la vérification",
+          "cancelled": "Vérification annulée"
+        }
+      }
+    }
+  },
+  "maintenance": {
+    "stillRunning": {
+      "alarms": "Traitement des alarmes et alarmes de sécurité",
+      "connections": "Connexions aux appareils et collecte des états",
+      "events": "Enregistrement des événements",
+      "history": "Enregistrement de l’historique"
     }
   }
 }
