@@ -1,0 +1,69 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.UsageCalculation;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Storage.Contracts;
+
+namespace Watchpoint.Licensing;
+
+/// <summary>Registration of the licensing module (spec LIC).</summary>
+public static class LicensingModule
+{
+    /// <summary>
+    /// Registers storage, footprint collection (OS-specific), usage calculation, validation and the
+    /// <see cref="ILicenceGate"/>. Needs Registry, Identity and Model (spec LIC §2).
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddWatchpointLicensing(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddModuleStorage<LicensingDbContext>(LicensingDbContext.ModuleName, providers => providers.Add<LicensingPostgresDbContext>("postgres"));
+        services.TryAddSingleton(TimeProvider.System);
+        services.TryAddSingleton<LicensingOptions>();
+
+        if (OperatingSystem.IsWindows())
+        {
+            services.TryAddSingleton<IWindowsHardwareInfo, WmiWindowsHardwareInfo>();
+            services.TryAddSingleton<IFootprintCollector, WindowsFootprintCollector>();
+        }
+        else
+        {
+            services.TryAddSingleton<IFootprintCollector>(_ => new LinuxFootprintCollector());
+        }
+
+        services.TryAddSingleton(sp => new ClockGuard(
+            sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(),
+            sp.GetRequiredService<LicensingOptions>().ClockGuardFilePath,
+            sp.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton(sp => new InstallationIdProvider(sp.GetRequiredService<LicensingOptions>().InstallationIdFilePath));
+        services.TryAddSingleton<IReleaseDateProvider, TodayReleaseDateProvider>();
+        services.TryAddSingleton<IDeviceLicenceClassResolver, TypeCatalogLicenceClassResolver>();
+        services.TryAddSingleton<IMobileUserSightings, EfMobileUserSightings>();
+        services.TryAddSingleton<IRemoteHostsSource, NotYetAvailableRemoteHostsSource>();
+        services.TryAddSingleton<IFeatureUsageSource, NotYetAvailableFeatureUsageSource>();
+        services.TryAddSingleton<UsageCalculator>();
+        services.TryAddSingleton<LicenceValidator>();
+        services.TryAddSingleton<ILicenceGate>(sp => new LicenceGate(sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton<ValidationScheduler>();
+        services.AddHostedService(sp => sp.GetRequiredService<ValidationScheduler>());
+        return services;
+    }
+
+    /// <summary>
+    /// Runs the first validation (spec LIC §7: at start, phase <c>Edge</c>, before <c>Connections</c>); the host
+    /// calls it after the schema migrations.
+    /// </summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        await services.GetRequiredService<ValidationScheduler>().RunNowAsync(cancellationToken).ConfigureAwait(false);
+    }
+}

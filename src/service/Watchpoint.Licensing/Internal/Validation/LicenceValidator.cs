@@ -1,0 +1,311 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Format;
+using Watchpoint.Licensing.Internal.Footprints;
+using Watchpoint.Licensing.Internal.Storage;
+using Watchpoint.Licensing.Internal.UsageCalculation;
+
+namespace Watchpoint.Licensing.Internal.Validation;
+
+/// <summary>A persisted issue (<see cref="LicenceStatus.Issues"/>), kept only to recover <see cref="LicenceIssue.Since"/> across runs.</summary>
+/// <param name="Kind">The issue kind.</param>
+/// <param name="Since">When it first appeared.</param>
+internal sealed record PersistedIssue(LicenceIssueKind Kind, DateTimeOffset Since);
+
+/// <summary>
+/// Runs the validation steps of spec LIC §7: loads the current licence, checks its signature (already verified by
+/// <see cref="LicenceDocument.Parse"/> at import), footprint, dates and quotas vs usage, and the clock guard; then
+/// computes and caches the resulting <see cref="LicenceStatus"/>.
+/// </summary>
+internal sealed class LicenceValidator
+{
+    private static readonly Dictionary<LicenceIssueKind, TimeSpan> _grace = new()
+    {
+        [LicenceIssueKind.TemporaryOveruse] = TimeSpan.FromDays(30),
+        [LicenceIssueKind.TermExpired] = TimeSpan.FromDays(30),
+        [LicenceIssueKind.OnlineValidationOverdue] = TimeSpan.FromDays(30),
+        [LicenceIssueKind.FootprintMismatch] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.NodeNotLicensed] = TimeSpan.FromDays(14),
+        [LicenceIssueKind.ClockRollback] = TimeSpan.FromDays(3),
+    };
+
+    private readonly IDbContextFactory<LicensingDbContext> _dbFactory;
+    private readonly IFootprintCollector _footprintCollector;
+    private readonly ClockGuard _clockGuard;
+    private readonly UsageCalculator _usageCalculator;
+    private readonly InstallationIdProvider _installationId;
+    private readonly IReleaseDateProvider _releaseDate;
+    private readonly TimeProvider _time;
+    private readonly ILogger<LicenceValidator> _logger;
+    private readonly Lock _gate = new();
+    private LicenceStatus? _cached;
+
+    /// <summary>Creates the validator.</summary>
+    public LicenceValidator(
+        IDbContextFactory<LicensingDbContext> dbFactory,
+        IFootprintCollector footprintCollector,
+        ClockGuard clockGuard,
+        UsageCalculator usageCalculator,
+        InstallationIdProvider installationId,
+        IReleaseDateProvider releaseDate,
+        TimeProvider time,
+        ILogger<LicenceValidator> logger)
+    {
+        _dbFactory = dbFactory;
+        _footprintCollector = footprintCollector;
+        _clockGuard = clockGuard;
+        _usageCalculator = usageCalculator;
+        _installationId = installationId;
+        _releaseDate = releaseDate;
+        _time = time;
+        _logger = logger;
+    }
+
+    /// <summary>Gets the most recently computed status, or <see langword="null"/> before the first <see cref="ValidateAsync"/>.</summary>
+    public LicenceStatus? Cached
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _cached;
+            }
+        }
+    }
+
+    /// <summary>Raised when the computed <see cref="LicenceStatus"/> differs from the previously cached one.</summary>
+    public event Action<LicenceStatus>? StatusChanged;
+
+    /// <summary>Gets the active licence's resolved quotas (edition defaults overridden by the payload), or <see langword="null"/> when none.</summary>
+    public UsageQuotas? CachedQuotas { get; private set; }
+
+    /// <summary>Gets the active licence's resolved feature/option keys (edition defaults plus the payload's).</summary>
+    public IReadOnlySet<string> CachedFeatures { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
+
+    /// <summary>Runs every validation step and updates <see cref="Cached"/> (spec LIC §7).</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The new status.</returns>
+    public async Task<LicenceStatus> ValidateAsync(CancellationToken ct)
+    {
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var now = _time.GetUtcNow();
+        var previous = await LoadPreviousIssuesAsync(db, ct).ConfigureAwait(false);
+        var issues = new List<LicenceIssue>();
+
+        var licenceRow = await db.Licences.FirstOrDefaultAsync(l => l.Current, ct).ConfigureAwait(false);
+        LicenceDocument? document = null;
+        if (licenceRow is not null)
+        {
+            var parsed = LicenceDocument.Parse(licenceRow.Document);
+            if (parsed.IsSuccess)
+            {
+                document = parsed.Value;
+            }
+            else
+            {
+                Add(issues, previous, now, LicenceIssueKind.Tampered, ("reason", parsed.Error.Code.Value));
+            }
+        }
+
+        LicenceSummary? summary = null;
+        if (document is not null)
+        {
+            summary = ValidateDocument(document, issues, previous, now);
+            var resolvedQuotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
+            CachedQuotas = new UsageQuotas(resolvedQuotas.DeviceUnits, resolvedQuotas.DesktopSeats, resolvedQuotas.WebSeats, resolvedQuotas.MobileUsers, resolvedQuotas.Nodes, resolvedQuotas.RemoteHosts);
+            CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(document.Payload.Edition, document.Payload.Features), StringComparer.Ordinal);
+        }
+        else
+        {
+            CachedQuotas = null;
+            CachedFeatures = new HashSet<string>(StringComparer.Ordinal);
+        }
+
+        if (document is null && licenceRow is null)
+        {
+            Add(issues, previous, now, LicenceIssueKind.Missing);
+        }
+
+        var usage = _usageCalculator.Compute();
+        if (document is not null)
+        {
+            ValidateQuotas(document, usage, issues, previous, now);
+        }
+
+        var clockResult = await _clockGuard.CheckAsync(ct).ConfigureAwait(false);
+        if (clockResult.Tampered)
+        {
+            Add(issues, previous, now, LicenceIssueKind.Tampered, ("source", "clock_guard"));
+        }
+
+        if (clockResult.RolledBack)
+        {
+            Add(issues, previous, now, LicenceIssueKind.ClockRollback, ("maxSeenUtc", clockResult.MaxSeenUtc));
+            LicensingLog.ClockRollback(_logger, now, clockResult.MaxSeenUtc);
+        }
+
+        var state = ComputeState(licenceRow, document, issues, now);
+        var status = new LicenceStatus(state, issues, summary, usage, now);
+        await PersistAsync(db, status, ct).ConfigureAwait(false);
+
+        if (summary is not null && issues.Count == 0)
+        {
+            LicensingLog.LicenceValid(_logger, summary.LicenceId, summary.Version, summary.Edition, usage.DeviceUnits, state);
+        }
+
+        foreach (var issue in issues)
+        {
+            LicensingLog.IssueGrace(_logger, issue.Kind, issue.GraceUntil);
+        }
+
+        LicenceStatus? old;
+        lock (_gate)
+        {
+            old = _cached;
+            _cached = status;
+        }
+
+        if (old is null || old.State != status.State || !SameIssueKinds(old.Issues, status.Issues))
+        {
+            StatusChanged?.Invoke(status);
+        }
+
+        return status;
+    }
+
+    private LicenceSummary ValidateDocument(LicenceDocument document, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    {
+        var payload = document.Payload;
+        var matches = new List<NodeFootprintMatch>();
+
+        if (payload.Type == LicenceType.OnlineValidated)
+        {
+            if (!string.Equals(payload.Site.InstallationId, _installationId.GetOrCreate(), StringComparison.Ordinal))
+            {
+                Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("reason", "installation_mismatch"));
+            }
+        }
+        else
+        {
+            var footprintResult = _footprintCollector.Collect();
+            if (!footprintResult.IsSuccess)
+            {
+                Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("reason", footprintResult.Error.Code.Value));
+            }
+            else
+            {
+                var current = footprintResult.Value;
+                var bestMatch = 0;
+                foreach (var node in payload.Nodes)
+                {
+                    var match = FootprintMatcher.Match(node.Footprint, current);
+                    matches.Add(new NodeFootprintMatch(node.NodeId, match.MatchedCount));
+                    bestMatch = Math.Max(bestMatch, match.MatchedCount);
+                }
+
+                if (payload.Nodes.Count == 0 || matches.All(m => m.MatchedCount < FootprintMatcher.RequiredMatches))
+                {
+                    Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("matched", bestMatch));
+                }
+            }
+        }
+
+        DateTimeOffset? validUntil = payload.Model.Kind switch
+        {
+            LicenceModelKind.Subscription => payload.Model.TermEnd,
+            LicenceModelKind.Trial or LicenceModelKind.Demo or LicenceModelKind.Developer => payload.Model.ExpiresAt,
+            _ => null,
+        };
+
+        if (validUntil is { } end && now > end)
+        {
+            Add(issues, previous, now, LicenceIssueKind.TermExpired, ("validUntil", end));
+        }
+
+        if (payload.Model is { Kind: LicenceModelKind.Perpetual, SupportUntil: { } supportUntil } && _releaseDate.GetReleaseDate() > supportUntil)
+        {
+            Add(issues, previous, now, LicenceIssueKind.SupportExpired, ("supportUntil", supportUntil.ToString("O", System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        return new LicenceSummary(payload.LicenceId, payload.Version, payload.Edition, payload.Model.Kind, validUntil, matches);
+    }
+
+    private static void ValidateQuotas(LicenceDocument document, Usage usage, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    {
+        var quotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
+        CheckQuota(quotas.DeviceUnits, usage.DeviceUnits, "deviceUnits", issues, previous, now);
+        CheckQuota(quotas.DesktopSeats, usage.DesktopSeats, "desktopSeats", issues, previous, now);
+        CheckQuota(quotas.WebSeats, usage.WebSeats, "webSeats", issues, previous, now);
+        CheckQuota(quotas.MobileUsers, usage.MobileUsers, "mobileUsers", issues, previous, now);
+        CheckQuota(quotas.RemoteHosts, usage.RemoteHosts, "remoteHosts", issues, previous, now);
+    }
+
+    private static void CheckQuota(decimal? limit, decimal used, string name, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    {
+        if (limit is { } max && used > max)
+        {
+            Add(issues, previous, now, LicenceIssueKind.TemporaryOveruse, ("quota", name), ("used", used), ("limit", max));
+        }
+    }
+
+    private static void Add(List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now, LicenceIssueKind kind, params (string Key, object? Value)[] details)
+    {
+        var since = previous.TryGetValue(kind, out var existing) ? existing : now;
+        var graceUntil = _grace.TryGetValue(kind, out var span) ? since + span : (DateTimeOffset?)null;
+        issues.Add(new LicenceIssue(kind, since, graceUntil, details.ToDictionary(d => d.Key, d => d.Value)));
+    }
+
+    private static LicenceState ComputeState(LicenceRecord? licenceRow, LicenceDocument? document, IReadOnlyList<LicenceIssue> issues, DateTimeOffset now)
+    {
+        if (licenceRow is null && document is null)
+        {
+            return LicenceState.Unlicensed;
+        }
+
+        var forcedRestricted = issues.Any(i => i.Kind == LicenceIssueKind.Tampered);
+        var graceElapsed = issues.Any(i => i.GraceUntil is { } g && now > g);
+        if (forcedRestricted || graceElapsed)
+        {
+            return LicenceState.Restricted;
+        }
+
+        return issues.Any(i => i.GraceUntil is not null) ? LicenceState.Grace : LicenceState.Licensed;
+    }
+
+    private static async Task<IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset>> LoadPreviousIssuesAsync(LicensingDbContext db, CancellationToken ct)
+    {
+        var last = await db.StatusHistory.OrderByDescending(h => h.At).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (last is null)
+        {
+            return new Dictionary<LicenceIssueKind, DateTimeOffset>();
+        }
+
+        try
+        {
+            var issues = JsonSerializer.Deserialize(last.Issues, LicensingJsonContext.Default.ListPersistedIssue) ?? [];
+            return issues.ToDictionary(i => i.Kind, i => i.Since);
+        }
+        catch (JsonException)
+        {
+            return new Dictionary<LicenceIssueKind, DateTimeOffset>();
+        }
+    }
+
+    private static async Task PersistAsync(LicensingDbContext db, LicenceStatus status, CancellationToken ct)
+    {
+        var persisted = status.Issues.Select(i => new PersistedIssue(i.Kind, i.Since)).ToList();
+        db.StatusHistory.Add(new StatusHistoryRecord
+        {
+            Id = Guid.CreateVersion7(),
+            At = status.EvaluatedAt,
+            State = status.State.ToString(),
+            Issues = JsonSerializer.Serialize(persisted, LicensingJsonContext.Default.ListPersistedIssue),
+        });
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+    }
+
+    private static bool SameIssueKinds(IReadOnlyList<LicenceIssue> a, IReadOnlyList<LicenceIssue> b) =>
+        a.Select(i => i.Kind).OrderBy(k => k).SequenceEqual(b.Select(i => i.Kind).OrderBy(k => k));
+}
