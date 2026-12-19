@@ -106,6 +106,7 @@ async function pathValues(api: ApiClient): Promise<Map<string, string>> {
     ['/api/v1/connections/{id}/events:id', connection.id],
     ['/api/v1/jobs/{id}:id', job.jobId],
     ['/api/v1/users/{id}:id', me.user.id],
+    ['/api/v1/users/{id}/lockout:id', me.user.id],
     ['/api/v1/packages/{id}/versions/{version}:id', 'watchpoint.integration.simulator'],
     ['version', '1.0.0'],
     ['serverType', 'sim.server'],
