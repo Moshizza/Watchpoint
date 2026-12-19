@@ -1684,7 +1684,6 @@
           "action": "Action",
           "wait": "Attente"
         },
-        "label": "Texte",
         "mandatory": "Obligatoire",
         "handle": "Étape {position} : {step}. Alt+Haut ou Alt+Bas pour déplacer.",
         "moved": "{step} déplacée en position {position} sur {count}.",
@@ -1707,7 +1706,10 @@
         "branchesHelp": "Sauter des étapes selon la réponse :",
         "branchAnswer": "Réponse de la branche {index}",
         "branchTarget": "Aller à l'étape (branche {index})",
-        "addBranch": "Ajouter une branche"
+        "addBranch": "Ajouter une branche",
+        "choiceLabel": "Texte du choix {index}",
+        "itemText": "Élément {index}",
+        "stepText": "Texte de l'étape {position}"
       }
     }
   }

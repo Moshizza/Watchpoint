@@ -1684,7 +1684,6 @@
           "action": "إجراء",
           "wait": "انتظار"
         },
-        "label": "النص",
         "mandatory": "إلزامية",
         "handle": "الخطوة {position}: {step}. ‏Alt+أعلى أو Alt+أسفل للتحريك.",
         "moved": "نُقلت {step} إلى الموضع {position} من {count}.",
@@ -1707,7 +1706,10 @@
         "branchesHelp": "تخطي خطوات حسب الإجابة:",
         "branchAnswer": "إجابة الفرع {index}",
         "branchTarget": "الانتقال إلى الخطوة (الفرع {index})",
-        "addBranch": "إضافة فرع"
+        "addBranch": "إضافة فرع",
+        "choiceLabel": "نص الخيار {index}",
+        "itemText": "العنصر {index}",
+        "stepText": "نص الخطوة {position}"
       }
     }
   }

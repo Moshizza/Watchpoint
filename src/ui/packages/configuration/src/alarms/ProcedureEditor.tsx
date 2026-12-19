@@ -75,6 +75,7 @@ function ChoicesEditor(props: {
             }}
           />
           <LocalizedNameInput
+            label={t('config.alarms.procedures.choiceLabel', { index: index + 1 })}
             value={typeof choice.label === 'string' ? { default: choice.label } : choice.label}
             onChange={(label) => {
               props.onChange(
@@ -127,6 +128,7 @@ function StepParameters(props: {
           {items.map((item, index) => (
             <div key={index} className="flex items-center gap-2">
               <LocalizedNameInput
+                label={t('config.alarms.procedures.itemText', { index: index + 1 })}
                 value={typeof item === 'string' ? { default: item } : item}
                 onChange={(label) => {
                   set(
@@ -492,8 +494,8 @@ function StepsEditor(props: { parts: EditorParts }) {
               </button>
             </div>
             <div className="flex flex-col gap-1 text-sm">
-              <span className="font-medium">{t('config.alarms.procedures.label')}</span>
               <LocalizedNameInput
+                label={t('config.alarms.procedures.stepText', { position: index + 1 })}
                 value={step.label}
                 onChange={(label) => {
                   setStep(index, { ...step, label: { translations: {}, ...label } });

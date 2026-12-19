@@ -1684,7 +1684,6 @@
           "action": "Action",
           "wait": "Wait"
         },
-        "label": "Text",
         "mandatory": "Mandatory",
         "handle": "Step {position}: {step}. Alt+Up or Alt+Down to move.",
         "moved": "{step} moved to position {position} of {count}.",
@@ -1707,7 +1706,10 @@
         "branchesHelp": "Skip ahead depending on the answer:",
         "branchAnswer": "Answer of branch {index}",
         "branchTarget": "Go to step (branch {index})",
-        "addBranch": "Add branch"
+        "addBranch": "Add branch",
+        "choiceLabel": "Text of choice {index}",
+        "itemText": "Item {index}",
+        "stepText": "Text of step {position}"
       }
     }
   }

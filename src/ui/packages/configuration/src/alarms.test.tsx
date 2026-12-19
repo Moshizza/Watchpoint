@@ -2,15 +2,19 @@ import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { renderAlarms, rule } from './test-support/alarms.tsx';
+import { proceduresData, renderAlarms, rule } from './test-support/alarms.tsx';
 import { draftOf } from './test-support/fixtures.tsx';
-import type { StoredEntry } from './test-support/registry.tsx';
+import { dataTransfer, type StoredEntry } from './test-support/registry.tsx';
 
 type Harness = Awaited<ReturnType<typeof renderAlarms>>;
 
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
 const named = (text: string) => (name: string) => plain(name) === text;
-const save = () => within(screen.getByTestId('object-editor')).getByRole('button', { name: 'Save' });
+const save = () =>
+  within(within(screen.getByTestId('object-editor')).getByRole('toolbar', { name: 'Editor actions' })).getByRole(
+    'button',
+    { name: 'Save' },
+  );
 const lastEntry = (h: Harness) => h.stored.at(-1) as StoredEntry & { content: Record<string, unknown> };
 const previews = (h: Harness) =>
   h.server.requests.filter((r) => r.method === 'POST' && r.url.pathname === '/api/v1/alarm-rules/scope-preview');
@@ -55,7 +59,10 @@ describe('alarm rules list', () => {
     const h = await renderAlarms({
       initialEntries: ['/config/alarm-rules'],
       draft: draftOf(),
-      rules: [rule('r1', 'Door unlocked', { templateKey: 'tpl.door' }), rule('r9', 'Copy taken', { key: 'rule.r1.copy' })],
+      rules: [
+        rule('r1', 'Door unlocked', { templateKey: 'tpl.door' }),
+        rule('r9', 'Copy taken', { key: 'rule.r1.copy' }),
+      ],
     });
     const row = await screen.findByTestId('rule-r1');
     await userEvent.setup().click(within(row).getByRole('button', { name: 'Duplicate' }));
@@ -149,7 +156,10 @@ describe('alarm rule editor', () => {
     await user.type(within(trigger).getByRole('textbox', { name: 'Value of row 2' }), '3');
     expect(generated.textContent).toBe('device.lock.locked == false && device.occupancy.count > 3');
     await user.selectOptions(within(trigger).getByRole('combobox', { name: 'Combine rows' }), '||');
-    await user.selectOptions(within(trigger).getByRole('combobox', { name: 'Property of row 1' }), 'doorPosition.position');
+    await user.selectOptions(
+      within(trigger).getByRole('combobox', { name: 'Property of row 1' }),
+      'doorPosition.position',
+    );
     await user.selectOptions(within(trigger).getByRole('combobox', { name: 'Value of row 1' }), 'open');
     expect(generated.textContent).toBe('device.doorPosition.position == "open" || device.occupancy.count > 3');
     await user.click(save());
@@ -189,7 +199,9 @@ describe('alarm rule editor', () => {
     expect((within(builder).getByRole('combobox', { name: 'Property of row 1' }) as HTMLSelectElement).value).toBe(
       'occupancy.count',
     );
-    expect((within(builder).getByRole('combobox', { name: 'Operator of row 1' }) as HTMLSelectElement).value).toBe('>=');
+    expect((within(builder).getByRole('combobox', { name: 'Operator of row 1' }) as HTMLSelectElement).value).toBe(
+      '>=',
+    );
     expect((within(builder).getByRole('textbox', { name: 'Value of row 1' }) as HTMLInputElement).value).toBe('2');
     expect(within(trigger).getByTestId('generated-cel').textContent).toBe('device.occupancy.count >= 2');
   });
@@ -306,7 +318,10 @@ describe('alarm rule editor', () => {
 
     const shelve = within(lifecycle).getByRole('spinbutton', { name: 'Maximum shelve time' });
     expect((shelve as HTMLInputElement).value).toBe('');
-    await user.selectOptions(within(lifecycle).getByRole('combobox', { name: named('Unit of Maximum shelve time') }), 'hours');
+    await user.selectOptions(
+      within(lifecycle).getByRole('combobox', { name: named('Unit of Maximum shelve time') }),
+      'hours',
+    );
     await user.type(shelve, '8');
     await user.click(within(lifecycle).getByRole('checkbox', { name: 'Report required' }));
     await user.selectOptions(within(lifecycle).getByRole('combobox', { name: 'When it happens again' }), 'newAlarm');
@@ -340,7 +355,9 @@ describe('alarm rule editor', () => {
     await within(escalation).findByTestId('escalation-step-1');
     expect(within(escalation).queryByTestId('escalation-order')).toBeNull();
     const user = userEvent.setup();
-    await user.click(within(within(escalation).getByTestId('escalation-step-1')).getByRole('button', { name: 'Move up' }));
+    await user.click(
+      within(within(escalation).getByTestId('escalation-step-1')).getByRole('button', { name: 'Move up' }),
+    );
     const alert = await within(escalation).findByRole('alert');
     expect(alert.textContent).toContain('Steps are not in increasing order of delay.');
     expect(within(escalation).getByTestId('escalation-step-1').dataset['outOfOrder']).toBe('true');
@@ -398,7 +415,11 @@ describe('alarm rule editor', () => {
     expect(lastEntry(h).content['actions']).toEqual([
       { on: 'raised', kind: 'popup', parameters: { userGroups: ['g1'] } },
       { on: 'acknowledged', kind: 'command', parameters: { target: { deviceId: 'd3' }, command: 'lock.lock' } },
-      { on: 'raised', kind: 'notify', parameters: { channels: ['email', 'sms'], recipients: [], template: 'door-open' } },
+      {
+        on: 'raised',
+        kind: 'notify',
+        parameters: { channels: ['email', 'sms'], recipients: [], template: 'door-open' },
+      },
     ]);
     expectNoUntranslatedText(actions);
   });
@@ -411,7 +432,10 @@ describe('alarm rule editor', () => {
     );
     const lobby = await within(overrides).findByTestId('override-o1');
     const device = await within(overrides).findByTestId('override-o2');
-    const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell) => plain(cell.textContent));
+    const cells = (row: HTMLElement) =>
+      within(row)
+        .getAllByRole('cell')
+        .map((cell) => plain(cell.textContent));
     expect(cells(lobby).slice(0, 4)).toEqual(['Campus › Building A › Lobby', 'Location', 'Inherit', '80']);
     expect(cells(device).slice(0, 4)).toEqual(['1 device', 'Device', 'Off', 'Inherit']);
 
@@ -431,3 +455,246 @@ describe('alarm rule editor', () => {
     expectNoUntranslatedText(overrides);
   });
 });
+
+describe('procedure editor', () => {
+  const stepIds = () =>
+    within(screen.getByTestId('procedure-steps'))
+      .getAllByRole('listitem')
+      .filter((item) => item.dataset['testid']?.startsWith('step-') === true)
+      .map((item) => item.dataset['testid']?.slice('step-'.length));
+  const previewSteps = () =>
+    within(screen.getByTestId('procedure-preview'))
+      .getAllByTestId('procedure-step')
+      .map((item) => item.dataset['step']);
+
+  it('UIF-U-084 step kinds with their parameters', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/procedures/p1'], draft: draftOf() });
+    const steps = await screen.findByTestId('procedure-steps');
+    await within(steps).findByTestId('step-look');
+    const user = userEvent.setup();
+    await user.click(within(steps).getByRole('button', { name: 'Add step' }));
+    const added = within(steps).getByTestId('step-step-5');
+    await user.type(within(added).getByRole('textbox', { name: named('Text of step 5') }), 'Check the doors');
+    await user.selectOptions(within(added).getByRole('combobox', { name: named('Kind of step 5') }), 'checklist');
+    await user.type(within(added).getByRole('textbox', { name: named('Item 1') }), 'North door');
+    await user.click(within(added).getByRole('button', { name: 'Add item' }));
+    await user.type(within(added).getByRole('textbox', { name: named('Item 2') }), 'South door');
+
+    await user.click(within(steps).getByRole('button', { name: 'Add step' }));
+    const input = within(steps).getByTestId('step-step-6');
+    await user.selectOptions(within(input).getByRole('combobox', { name: named('Kind of step 6') }), 'input');
+    await user.selectOptions(within(input).getByRole('combobox', { name: 'Input type' }), 'number');
+    await user.click(within(input).getByRole('checkbox', { name: 'Mandatory' }));
+
+    await user.click(within(steps).getByRole('button', { name: 'Add step' }));
+    const wait = within(steps).getByTestId('step-step-7');
+    await user.selectOptions(within(wait).getByRole('combobox', { name: named('Kind of step 7') }), 'wait');
+    const duration = within(wait).getByRole('spinbutton', { name: 'Wait' });
+    await user.clear(duration);
+    await user.type(duration, '5');
+    expect(Object.fromEntries(procedureKinds(steps))).toMatchObject({ 'step-5': 'checklist', 'step-6': 'input' });
+
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    const sent = lastEntry(h);
+    expect(sent.ref).toEqual({ type: 'alarms.procedure', id: 'p1' });
+    const saved = (sent.content['steps'] as { id: string }[]).slice(4);
+    expect(saved).toEqual([
+      {
+        id: 'step-5',
+        kind: 'checklist',
+        label: { default: 'Check the doors', translations: {} },
+        mandatory: true,
+        parameters: {
+          items: [
+            { default: 'North door', translations: {} },
+            { default: 'South door', translations: {} },
+          ],
+        },
+        branches: null,
+      },
+      {
+        id: 'step-6',
+        kind: 'input',
+        label: { default: '', translations: {} },
+        mandatory: false,
+        parameters: { type: 'number' },
+        branches: null,
+      },
+      {
+        id: 'step-7',
+        kind: 'wait',
+        label: { default: '', translations: {} },
+        mandatory: true,
+        parameters: { duration: 'PT5M' },
+        branches: null,
+      },
+    ]);
+    expectNoUntranslatedText(steps);
+  });
+
+  it('UIF-U-085 reorder steps by drag-and-drop and by keyboard', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/procedures/p1'], draft: draftOf() });
+    const steps = await screen.findByTestId('procedure-steps');
+    await within(steps).findByTestId('step-look');
+    expect(stepIds()).toEqual(['look', 'real', 'call', 'close']);
+
+    const transfer = dataTransfer();
+    fireEvent.dragStart(within(steps).getByTestId('handle-call'), { dataTransfer: transfer });
+    fireEvent.dragOver(within(steps).getByTestId('step-look'), { dataTransfer: transfer });
+    fireEvent.drop(within(steps).getByTestId('step-look'), { dataTransfer: transfer });
+    expect(stepIds()).toEqual(['call', 'look', 'real', 'close']);
+    expect(plain(screen.getByTestId('move-announcement').textContent)).toBe('Call the guard moved to position 1 of 4.');
+
+    const handle = within(steps).getByTestId('handle-close');
+    handle.focus();
+    const user = userEvent.setup();
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    expect(stepIds()).toEqual(['call', 'look', 'close', 'real']);
+    await user.keyboard('{Alt>}{ArrowUp}{/Alt}');
+    expect(stepIds()).toEqual(['call', 'close', 'look', 'real']);
+    expect(plain(screen.getByTestId('move-announcement').textContent)).toBe(
+      'Close the alarm moved to position 2 of 4.',
+    );
+    expect(plain(handle.getAttribute('aria-label'))).toBe('Step 2: Close the alarm. Alt+Up or Alt+Down to move.');
+    await user.click(within(within(steps).getByTestId('step-call')).getByRole('button', { name: 'Move down' }));
+    expect(stepIds()).toEqual(['close', 'call', 'look', 'real']);
+    expect(previewSteps()[0]).toBe('close');
+
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect((lastEntry(h).content['steps'] as { id: string }[]).map((step) => step.id)).toEqual([
+      'close',
+      'call',
+      'look',
+      'real',
+    ]);
+  });
+
+  it('UIF-U-086 conditional visibility: a branch skips the steps up to its target', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/procedures/p1'], draft: draftOf() });
+    const steps = await screen.findByTestId('procedure-steps');
+    const branches = await within(steps).findByTestId('branches-real');
+    expect(
+      (within(branches).getByRole('combobox', { name: named('Answer of branch 1') }) as HTMLSelectElement).value,
+    ).toBe('no');
+    const target = within(branches).getByRole('combobox', { name: named('Go to step (branch 1)') });
+    expect((target as HTMLSelectElement).value).toBe('close');
+    // Only later steps can be targets: branches jump forward (ALM §12).
+    expect(
+      within(target)
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Call the guard', 'Close the alarm']);
+    const user = userEvent.setup();
+    const preview = screen.getByTestId('procedure-preview');
+    await user.click(within(preview).getAllByTestId('step-done')[0]!);
+    await user.click(within(preview).getByTestId('step-choice-no'));
+    expect(previewSteps()).toEqual(['look', 'real', 'close']);
+    await user.click(within(preview).getByTestId('step-choice-yes'));
+    expect(previewSteps()).toEqual(['look', 'real', 'call', 'close']);
+
+    await user.click(within(branches).getByRole('button', { name: 'Add branch' }));
+    await user.selectOptions(within(branches).getByRole('combobox', { name: named('Go to step (branch 2)') }), 'call');
+    await user.selectOptions(within(branches).getByRole('combobox', { name: named('Answer of branch 2') }), 'yes');
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect((lastEntry(h).content['steps'] as { branches?: unknown }[])[1]?.branches).toEqual([
+      { answer: 'no', gotoStepId: 'close' },
+      { answer: 'yes', gotoStepId: 'call' },
+    ]);
+  });
+
+  it('UIF-U-087 preview runs the procedure with the operator runner in test mode', async () => {
+    const h = await renderAlarms({
+      initialEntries: ['/config/procedures/p1'],
+      draft: draftOf(),
+      procedures: [
+        {
+          id: 'p1',
+          name: { default: 'Lock down', translations: {} },
+          steps: [
+            {
+              id: 'lock',
+              kind: 'action',
+              label: { default: 'Lock the door', translations: {} },
+              mandatory: true,
+              parameters: { command: { path: 'lock.lock' } },
+            },
+            {
+              id: 'tick',
+              kind: 'checklist',
+              label: { default: 'Check', translations: {} },
+              mandatory: false,
+              parameters: { items: [{ default: 'Badge', translations: {} }] },
+            },
+          ],
+          version: 1,
+        },
+      ],
+    });
+    const preview = await screen.findByTestId('procedure-preview');
+    const runner = await within(preview).findByTestId('procedure');
+    expect(within(runner).getByTestId('procedure-progress').getAttribute('aria-valuenow')).toBe('0');
+    const user = userEvent.setup();
+    const run = await within(runner).findByTestId('step-run');
+    const before = h.server.requests.length;
+    await user.click(run);
+    expect(within(runner).getByTestId('procedure-progress').getAttribute('aria-valuenow')).toBe('1');
+    // Test mode: the action step answers locally, without asking for or sending the device command.
+    expect(h.server.requests.slice(before).filter((r) => r.url.pathname.startsWith('/api/v1/devices'))).toEqual([]);
+    await user.click(within(preview).getByRole('button', { name: 'Restart preview' }));
+    expect(within(runner).getByTestId('procedure-progress').getAttribute('aria-valuenow')).toBe('0');
+    expect(h.stored).toHaveLength(0);
+  });
+
+  it('UIF-U-088 instruction texts are localized: translations edited and shown in the user language', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/procedures/p1'], draft: draftOf() });
+    const step = await screen.findByTestId('step-look');
+    const user = userEvent.setup();
+    await user.click(within(step).getByRole('button', { name: 'fr' }));
+    await user.type(within(step).getByTestId('localized-trans-input-fr'), 'Regarder la caméra');
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect((lastEntry(h).content['steps'] as { label: unknown }[])[0]?.label).toEqual({
+      default: 'Look at the camera',
+      translations: { fr: 'Regarder la caméra' },
+    });
+    h.unmount();
+
+    const translated = structuredClone(proceduresData);
+    translated[0]!.steps[0]!.label = { default: 'Look at the camera', translations: { fr: 'Regarder la caméra' } };
+    await renderAlarms({
+      culture: 'fr',
+      initialEntries: ['/config/procedures/p1'],
+      draft: draftOf(),
+      procedures: translated,
+    });
+    const preview = await screen.findByTestId('procedure-preview');
+    expect(await within(preview).findByText('Regarder la caméra')).toBeTruthy();
+    expect(within(preview).getByText('Close the alarm')).toBeTruthy();
+    expectNoUntranslatedText(screen.getByTestId('procedure-steps'));
+  });
+});
+
+function procedureKinds(steps: HTMLElement): [string, string][] {
+  return within(steps)
+    .getAllByRole('combobox')
+    .filter(
+      (select) =>
+        (select.getAttribute('aria-label') ?? '').length > 0 && select.closest('li')?.dataset['testid'] !== undefined,
+    )
+    .filter((select) => /Kind of step/.test(plain(select.getAttribute('aria-label'))))
+    .map((select) => [
+      select.closest('li')?.dataset['testid']?.slice('step-'.length) ?? '',
+      (select as HTMLSelectElement).value,
+    ]);
+}
