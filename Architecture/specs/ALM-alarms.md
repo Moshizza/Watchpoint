@@ -145,6 +145,7 @@ Built per rule-set version (atomic swap):
 | Event | event kind → rules with `OnEvent`/`OnCount`/`OnSequence`/`EndMode.OnEvent` using it |
 | Property | property path → rules whose condition/end condition references it (`ReferencedProperties`) |
 | Health | → `OnHealth` rules and any rule referencing `health.*` |
+| Overall | rules referencing `device.overall` (computed from every property and health): candidates for any property change and any health change of the device |
 | Time | rules whose expressions use `now`/calendars or have `ActiveCalendar` (re-evaluated on ticks/calendar edges) |
 | Scope membership | rule → `HashSet<DeviceId>` resolved from REG (recomputed on registry or rule changes; for large scopes stored as predicate over enrichment to avoid huge sets: types/categories/locations/tags checks are O(1) per device using enrichment) |
 
@@ -707,8 +708,9 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-132 | TemplateInstaller creates one rule per wanted template, never modifies or duplicates existing ones (T2.10b) |
 | ALM-U-133 | Priority bands persist and restore (T2.10b) |
 | ALM-U-134 | System event raises a system alarm in the rule partition, record in WP_SYS (T2.10b) |
-| ALM-U-135 | Scope preview: count of matching devices, first 50 by name (id, name, type, location); empty and system-only scopes match none (T3.13) |
-| ALM-U-136 | Test condition: compiled against the device's type, evaluated with its current values → value + type; compile and evaluation errors as diagnostics; unknown device → `registry.device.not_found` (T3.13) |
+| ALM-U-135 | A rule reading `device.overall` (the STA state summary) is evaluated on any property or health change of the device; `device.overall` is the summary in the library names (`"alarm"`, `"normalActive"`…) (T2.16b, found by X-ALM-STA-C-001) |
+| ALM-U-136 | Scope preview: count of matching devices, first 50 by name (id, name, type, location); empty and system-only scopes match none (T3.13) |
+| ALM-U-137 | Test condition: compiled against the device's type, evaluated with its current values → value + type; compile and evaluation errors as diagnostics; unknown device → `registry.device.not_found` (T3.13) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Crash during alarm actions → no duplicate actions |

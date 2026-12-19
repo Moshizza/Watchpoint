@@ -19,7 +19,7 @@ public sealed class RuleToolsTests
     private RuleTools Tools() => new(_h.Facts, _h.Environment, _h.Compiler, _h.Devices, _h.Calendars, TimeProvider.System, SiteTimeZone.FromIana("UTC").Value);
 
     [Fact]
-    public void ALM_U_135_Scope_preview_counts_the_matching_devices_and_lists_the_first_50_by_name()
+    public void ALM_U_136_Scope_preview_counts_the_matching_devices_and_lists_the_first_50_by_name()
     {
         _h.Facts.Devices[Ids.D1] = _h.Facts.Devices[Ids.D1] with { Name = "Zulu door" };
         _h.Facts.Devices[Ids.D2] = _h.Facts.Devices[Ids.D2] with { Name = "Alpha door" };
@@ -49,7 +49,7 @@ public sealed class RuleToolsTests
     }
 
     [Fact]
-    public void ALM_U_136_Test_condition_evaluates_with_the_current_values_and_reports_diagnostics()
+    public void ALM_U_137_Test_condition_evaluates_with_the_current_values_and_reports_diagnostics()
     {
         _h.Devices.Position(Ids.D1, "heldOpen");
         var tools = Tools();
