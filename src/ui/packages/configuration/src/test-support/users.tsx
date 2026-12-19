@@ -1,5 +1,12 @@
 import { json, page, problem, type Handler } from '@watchpoint/operation/testing';
-import type { GrantRecord, GroupRecord, PermissionRecord, UserRecord } from '../users/usersApi.ts';
+import type {
+  DriftRecord,
+  GrantRecord,
+  GroupRecord,
+  PermissionRecord,
+  SessionRecord,
+  UserRecord,
+} from '../users/usersApi.ts';
 import { renderConfig, type ConfigOptions } from './fixtures.tsx';
 import { devicesData, locationsData, tagsData } from './registry.tsx';
 
@@ -81,17 +88,52 @@ export interface UsersOptions extends ConfigOptions {
   users?: UserRecord[];
   grants?: Record<string, GrantRecord[]>;
   groups?: GroupRecord[];
+  drift?: DriftRecord[];
+  sessions?: SessionRecord[];
 }
 
 /** Renders the real configuration side with a fake users, groups and rights API (plus the registry's references). */
 export async function renderUsers(options: UsersOptions = {}) {
-  const users = options.users ?? usersData;
+  const users = [...(options.users ?? usersData)];
+  let sessions = [...(options.sessions ?? [])];
+  /** `If-Match` of the `PATCH /users/{id}` requests, in order. */
+  const ifMatch: (string | null)[] = [];
   const grants: Record<string, GrantRecord[]> = { ...options.grants };
   const groups = [...(options.groups ?? groupsData)];
   const routes: Record<string, Handler> = {
     'GET /api/v1/users': ({ url }) => {
       const text = (url.searchParams.get('text') ?? '').toLowerCase();
       return page(users.filter((u) => text === '' || u.displayName.toLowerCase().includes(text)));
+    },
+    // Before `/users/{id}`: routes match in order.
+    'GET /api/v1/users/drift': ({ url }) => {
+      const ids = (url.searchParams.get('ids') ?? '').split(',');
+      return { items: (options.drift ?? []).filter((d) => ids.includes(d.user)) };
+    },
+    'PATCH /api/v1/users/{id}': ({ params, request, body }) => {
+      ifMatch.push(request.headers.get('If-Match'));
+      const index = users.findIndex((u) => u.id === params['id']);
+      const current = users[index];
+      if (current === undefined) {
+        return problem(404, 'common.not_found');
+      }
+      const next = { ...current, ...(body as Partial<UserRecord>), version: current.version + 1 };
+      users[index] = next;
+      return next;
+    },
+    'POST /api/v1/users/{id}/password': () => new Response(null, { status: 204 }),
+    'POST /api/v1/users/{id}/unlock': () => new Response(null, { status: 204 }),
+    'POST /api/v1/users/{id}/mfa/reset': () => new Response(null, { status: 204 }),
+    'GET /api/v1/users/{id}/lockout': () => ({ lockedUntil: null, recentFailures: 0, lockCount24h: 0 }),
+    'GET /api/v1/sessions': ({ url }) => {
+      const user = url.searchParams.get('user');
+      return page(
+        url.searchParams.get('all') === 'true' ? sessions : sessions.filter((x) => x.userId === (user ?? 'user-1')),
+      );
+    },
+    'DELETE /api/v1/sessions/{id}': ({ params }) => {
+      sessions = sessions.filter((x) => x.id !== params['id']);
+      return new Response(null, { status: 204 });
     },
     'GET /api/v1/users/{id}': ({ params }) => {
       const found = users.find((u) => u.id === params['id']);
@@ -147,5 +189,5 @@ export async function renderUsers(options: UsersOptions = {}) {
     ...options,
     routes,
   });
-  return Object.assign(harness, { grants, groups });
+  return Object.assign(harness, { grants, groups, users, ifMatch, sessions: () => sessions });
 }
