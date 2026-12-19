@@ -15,7 +15,7 @@ import {
   type CelModel,
   type MonacoApi,
 } from './celLanguage.ts';
-import { useAlarmApi } from './queries.ts';
+import { useAlarmApi, useExpressionText } from './queries.ts';
 
 /** One Monaco editor instance (the members the CEL editor uses). */
 export interface CelEditorInstance {
@@ -23,7 +23,7 @@ export interface CelEditorInstance {
   getValue(): string;
   setValue(value: string): void;
   onDidChangeModelContent(listener: () => void): { dispose(): void };
-  updateOptions(options: { readOnly?: boolean }): void;
+  updateOptions(options: { readOnly?: boolean | undefined }): void;
   dispose(): void;
 }
 
@@ -143,13 +143,12 @@ export function CelEditor(props: {
   onChange(value: string): void;
   env: ExpressionEnvironment;
   expected: 'bool' | 'any';
-  readOnly?: boolean;
+  readOnly?: boolean | undefined;
   /** Devices to test the expression against; no panel without them. */
   testDevices?: readonly { id: string; name: string }[];
   testId?: string;
 }) {
   const t = useT('app');
-  const tTypes = useT('types');
   const codeText = useCodeText();
   const load = useContext(MonacoContext);
   const container = useRef<HTMLDivElement>(null);
@@ -163,12 +162,7 @@ export function CelEditor(props: {
     latest.current = props;
   });
 
-  // Expression texts: editor services take keys with their namespace (`types:…`, `app:…`).
-  const translate = useMemo(
-    () => (key: string, args?: Record<string, unknown>) =>
-      key.startsWith('types:') ? tTypes(key.slice('types:'.length), args) : t(key.replace(/^app:/, ''), args),
-    [t, tTypes],
-  );
+  const translate = useExpressionText();
   const diagnostics = useMemo(
     () => celDiagnostics(props.value, props.env, props.expected),
     [props.value, props.env, props.expected],

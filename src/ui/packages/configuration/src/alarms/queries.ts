@@ -1,5 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
-import type { DeviceTypeInfo } from '@watchpoint/expressions';
+import type { DeviceTypeInfo, TFunction } from '@watchpoint/expressions';
+import { useT } from '@watchpoint/i18n';
 import { useOperation } from '@watchpoint/operation';
 import { useEffect, useMemo, useState } from 'react';
 import { alarmApi, defaultPriorityBands, typeInfoOf, type RuleScope, type TypeSummary } from './alarmApi.ts';
@@ -84,11 +85,19 @@ function inScope(summary: TypeSummary, scope: RuleScope, lineage?: readonly stri
   );
 }
 
+/** What the rule's expressions are checked against: the scope's device types and the event kinds they declare. */
+export interface ScopeModel {
+  types: DeviceTypeInfo[];
+  /** Event kinds (`capability.event`) of the types, sorted. */
+  events: string[];
+}
+
 /**
  * The types an expression of the rule is checked against (EXP §8 environment): the catalogue's device types the
- * scope's types and categories allow, as the checker sees them. Definitions are read once and cached.
+ * scope's types and categories allow, as the checker sees them, with their event kinds. Definitions are read once and
+ * cached.
  */
-export function useScopeTypes(scope: RuleScope): DeviceTypeInfo[] {
+export function useScopeModel(scope: RuleScope): ScopeModel {
   const alarms = useAlarmApi();
   const summaries = useTypeSummaries().data ?? [];
   const candidates = summaries.filter((summary) => scope.categories == null || scope.categories.includes(summary.category));
@@ -101,22 +110,23 @@ export function useScopeTypes(scope: RuleScope): DeviceTypeInfo[] {
   });
   const loaded = definitions.map((query) => query.data);
   const key = JSON.stringify([loaded.map((definition) => definition?.ref.id ?? ''), scope.types, scope.categories]);
-  return useMemo(
-    () =>
-      loaded
-        .filter((definition) => definition !== undefined)
-        .filter((definition) =>
-          inScope(
-            { ref: definition.ref, role: 'device', category: definition.category },
-            scope,
-            definition.lineage.map((ref) => ref.id),
-          ),
-        )
-        .map(typeInfoOf),
+  return useMemo(() => {
+    const inside = loaded
+      .filter((definition) => definition !== undefined)
+      .filter((definition) =>
+        inScope(
+          { ref: definition.ref, role: 'device', category: definition.category },
+          scope,
+          definition.lineage.map((ref) => ref.id),
+        ),
+      );
+    return {
+      types: inside.map(typeInfoOf),
+      events: [...new Set(inside.flatMap((definition) => Object.keys(definition.events)))].sort(),
+    };
     // `key` stands for the loaded definitions and the scope's filters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [key],
-  );
+  }, [key]);
 }
 
 /** A value that follows `value` once it stopped changing for `delayMs`. */
@@ -138,4 +148,15 @@ export function useScopePreview(scope: RuleScope, delayMs = 300) {
   const alarms = useAlarmApi();
   const settled = useDebounced(scope, delayMs);
   return useQuery({ queryKey: alarmKeys.preview(settled), queryFn: () => alarms.scopePreview(settled) });
+}
+
+/** The translation function of the expression services (EXP §8): keys carry their namespace (`types:…`, `app:…`). */
+export function useExpressionText(): TFunction {
+  const t = useT('app');
+  const tTypes = useT('types');
+  return useMemo(
+    () => (key: string, args?: Record<string, unknown>) =>
+      key.startsWith('types:') ? tTypes(key.slice('types:'.length), args) : t(key.replace(/^app:/, ''), args),
+    [t, tTypes],
+  );
 }
