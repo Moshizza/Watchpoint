@@ -20,6 +20,21 @@ public sealed record VolumeSample(string Path, long FreeBytes, long TotalBytes);
 public sealed record NodeResourceSample(double CpuPercent, long WorkingSetBytes, long MemoryLimitBytes, double GcPauseP99Ms, long ThreadPoolQueue,
     IReadOnlyList<VolumeSample> Volumes, int? Handles);
 
+/// <summary>The work this node carries (cluster ownership and sessions), for the capacity advisor.</summary>
+/// <param name="Devices">Devices of the connections it owns.</param>
+/// <param name="Connections">Connections it owns.</param>
+/// <param name="Partitions">Pipeline partitions it owns.</param>
+/// <param name="WebSessions">Client sessions it serves.</param>
+public sealed record NodeLoadSample(int Devices, int Connections, int Partitions, int WebSessions);
+
+/// <summary>Reads the work this node carries.</summary>
+public interface INodeLoadSource
+{
+    /// <summary>Samples now.</summary>
+    /// <returns>The sample.</returns>
+    NodeLoadSample Sample();
+}
+
 /// <summary>Reads this node's resources.</summary>
 public interface INodeResourceSource
 {
@@ -50,8 +65,10 @@ public interface IClockOffsetSource
 /// <param name="ReplicationLagSeconds">The replication lag of the standby (HA), or null without replication.</param>
 /// <param name="SizeBytes">The database size.</param>
 /// <param name="LongestTransactionSeconds">The age of the oldest open transaction, in seconds.</param>
+/// <param name="HistoryBytes">The size of the history tables, or null if unknown.</param>
+/// <param name="DiskBytes">The size of the database server's data disk, or null if unknown.</param>
 public sealed record DatabaseSample(bool Reachable, double LatencyP95Ms, int ConnectionsUsed, int ConnectionsMax, double? ReplicationLagSeconds,
-    long SizeBytes, double LongestTransactionSeconds);
+    long SizeBytes, double LongestTransactionSeconds, long? HistoryBytes = null, long? DiskBytes = null);
 
 /// <summary>Measures the database.</summary>
 public interface IDatabaseHealthSource
@@ -163,7 +180,8 @@ public interface IIntegrationHealthSource
 /// <param name="Up">Whether it answers.</param>
 /// <param name="Streams">Streams served.</param>
 /// <param name="WebRtcFailuresPerHour">WebRTC session failures over the last hour.</param>
-public sealed record GatewaySample(Guid Id, string Name, bool Up, int Streams, double WebRtcFailuresPerHour);
+/// <param name="CpuPercent">CPU usage of the gateway, 0–100.</param>
+public sealed record GatewaySample(Guid Id, string Name, bool Up, int Streams, double WebRtcFailuresPerHour, double CpuPercent = 0);
 
 /// <summary>Lists the media gateways (VID).</summary>
 public interface IVideoHealthSource

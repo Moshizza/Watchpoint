@@ -9,6 +9,8 @@ internal static class Texts
 
     public static Message Says(string key, params (string Name, object? Value)[] args) => Make($"health.messages.{key}", args);
 
+    public static Message Recommend(string rule, params (string Name, object? Value)[] args) => Make($"health.recommendations.{rule}", args);
+
     private static Message Make(string key, (string Name, object? Value)[] args) =>
         new(key, args.ToDictionary(a => a.Name, a => a.Value, StringComparer.Ordinal));
 }

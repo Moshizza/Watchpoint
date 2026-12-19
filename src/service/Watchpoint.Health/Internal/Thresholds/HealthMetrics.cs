@@ -11,12 +11,17 @@ internal static class HealthMetrics
     public const string NodeDiskFree = "node.diskFree";
     public const string NodeDiskFreeGb = "node.diskFreeGb";
     public const string NodeHandles = "node.handles";
+    public const string NodeDevices = "node.devices";
+    public const string NodeConnections = "node.connections";
+    public const string NodePartitions = "node.partitions";
+    public const string NodeWebSessions = "node.webSessions";
     public const string ClockOffset = "clock.offset";
     public const string DbLatencyP95 = "db.latencyP95";
     public const string DbConnections = "db.connections";
     public const string DbReplicationLag = "db.replicationLag";
     public const string DbSize = "db.sizeBytes";
     public const string DbLongestTransaction = "db.longestTransaction";
+    public const string DbHistoryShare = "db.historyShare";
     public const string LogStorage = "log.storage";
     public const string LogMembersUp = "log.membersUp";
     public const string LogConsumerLag = "log.consumerLag";
@@ -30,6 +35,7 @@ internal static class HealthMetrics
     public const string HostRestarts = "integrations.hostRestarts";
     public const string VideoStreams = "video.streams";
     public const string VideoWebRtcFailures = "video.webRtcFailuresPerHour";
+    public const string VideoCpu = "video.cpu";
     public const string ScriptsSuspended = "scripts.suspended";
     public const string ScriptsLimitBreaches = "scripts.limitBreachesPerHour";
     public const string FilesUsageBytes = "files.usageBytes";

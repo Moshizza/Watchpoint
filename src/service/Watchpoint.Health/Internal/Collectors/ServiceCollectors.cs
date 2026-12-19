@@ -66,7 +66,11 @@ internal sealed class VideoCollector(IVideoHealthSource? source) : IHealthCollec
     {
         var gateways = source is null ? [] : await source.GatewaysAsync(ct).ConfigureAwait(false);
         return [.. gateways.Select(g => new HealthReading($"gateway.{g.Id:N}", Category, Texts.Item("gateway", ("name", g.Name)),
-            [new MetricReading(VideoStreams, g.Streams, null), new MetricReading(VideoWebRtcFailures, Math.Round((decimal)g.WebRtcFailuresPerHour, 1), "/h")],
+            [
+                new MetricReading(VideoStreams, g.Streams, null),
+                new MetricReading(VideoWebRtcFailures, Math.Round((decimal)g.WebRtcFailuresPerHour, 1), "/h"),
+                new MetricReading(VideoCpu, Math.Round((decimal)g.CpuPercent, 1), "%"),
+            ],
             g.Up ? HealthStatus.Ok : HealthStatus.Error, g.Up ? null : Texts.Says("gatewayDown"), "health.video.gateway"))];
     }
 }

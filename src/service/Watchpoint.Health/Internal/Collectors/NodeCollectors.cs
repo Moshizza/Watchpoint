@@ -3,8 +3,11 @@ using static Watchpoint.Health.Internal.Thresholds.HealthMetrics;
 
 namespace Watchpoint.Health.Internal.Collectors;
 
-/// <summary>Node resources (HLT §5): CPU, memory, GC pauses, thread pool, disk free per data volume, handles.</summary>
-internal sealed class NodeResourcesCollector(HealthNode node, INodeResourceSource? source) : IHealthCollector
+/// <summary>
+/// Node resources (HLT §5): CPU, memory, GC pauses, thread pool, disk free per data volume, handles; and the work the node
+/// carries (devices, connections, partitions, sessions) for the capacity advisor.
+/// </summary>
+internal sealed class NodeResourcesCollector(HealthNode node, INodeResourceSource? source, INodeLoadSource? load = null) : IHealthCollector
 {
     private const decimal Gb = 1024m * 1024m * 1024m;
 
@@ -34,6 +37,17 @@ internal sealed class NodeResourcesCollector(HealthNode node, INodeResourceSourc
                 .. s.Handles is { } h ? [new MetricReading(NodeHandles, h, null)] : Array.Empty<MetricReading>(),
             ]),
         };
+        if (load?.Sample() is { } l)
+        {
+            readings.Add(new($"{prefix}.load", Category, Texts.Item("load", ("node", node.Name)),
+            [
+                new MetricReading(NodeDevices, l.Devices, null),
+                new MetricReading(NodeConnections, l.Connections, null),
+                new MetricReading(NodePartitions, l.Partitions, null),
+                new MetricReading(NodeWebSessions, l.WebSessions, null),
+            ]));
+        }
+
         foreach (var volume in s.Volumes)
         {
             var free = volume.TotalBytes > 0 ? Math.Round(100m * volume.FreeBytes / volume.TotalBytes, 1) : 0m;

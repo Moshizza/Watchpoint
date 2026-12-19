@@ -27,8 +27,11 @@ internal sealed class DatabaseCollector(IDatabaseHealthSource? source) : IHealth
         var readings = new List<HealthReading>
         {
             new("db.reachable", Category, Texts.Item("database"),
-                [new MetricReading(DbSize, s.SizeBytes, "B"), new MetricReading(DbLongestTransaction, Math.Round((decimal)s.LongestTransactionSeconds, 1), "s")],
-                HealthStatus.Ok),
+            [
+                new MetricReading(DbSize, s.SizeBytes, "B"),
+                new MetricReading(DbLongestTransaction, Math.Round((decimal)s.LongestTransactionSeconds, 1), "s"),
+                .. s is { HistoryBytes: { } history, DiskBytes: > 0 and var disk } ? [new MetricReading(DbHistoryShare, Math.Round(100m * history / disk, 1), "%")] : Array.Empty<MetricReading>(),
+            ], HealthStatus.Ok),
             new("db.latency", Category, Texts.Item("databaseLatency"), [new MetricReading(DbLatencyP95, Math.Round((decimal)s.LatencyP95Ms, 1), "ms")]),
             new("db.connections", Category, Texts.Item("databaseConnections"), [new MetricReading(DbConnections, connections, "%")]),
         };

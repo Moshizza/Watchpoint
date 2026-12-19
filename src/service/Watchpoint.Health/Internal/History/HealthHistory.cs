@@ -32,6 +32,14 @@ internal interface IHealthHistoryStore
     /// <returns>The rows ordered by bucket.</returns>
     Task<IReadOnlyList<MetricAggregate>> ReadAsync(string? itemId, DateTimeOffset from, DateTimeOffset to, CancellationToken ct);
 
+    /// <summary>Reads the aggregates of some metrics, every item, in a range (the capacity advisor).</summary>
+    /// <param name="metrics">The metric keys.</param>
+    /// <param name="from">The first bucket (inclusive).</param>
+    /// <param name="to">The end (exclusive).</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The rows ordered by bucket.</returns>
+    Task<IReadOnlyList<MetricAggregate>> ReadMetricsAsync(IReadOnlyCollection<string> metrics, DateTimeOffset from, DateTimeOffset to, CancellationToken ct);
+
     /// <summary>Deletes the buckets older than <paramref name="before"/>.</summary>
     /// <param name="before">The cut-off.</param>
     /// <param name="ct">The cancellation token.</param>
@@ -84,6 +92,13 @@ internal sealed class HealthHistoryStore(IDbContextFactory<HealthDbContext> fact
         var rows = await query.ToListAsync(ct).ConfigureAwait(false);
         return [.. rows.OrderBy(m => m.Bucket).ThenBy(m => m.Metric, StringComparer.Ordinal)
             .Select(m => new MetricAggregate(m.NodeId, m.ItemId, m.Metric, m.Bucket, m.Min, m.Avg, m.Max, m.Count))];
+    }
+
+    public async Task<IReadOnlyList<MetricAggregate>> ReadMetricsAsync(IReadOnlyCollection<string> metrics, DateTimeOffset from, DateTimeOffset to, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var rows = await db.Metrics.Where(m => m.Bucket >= from && m.Bucket < to && metrics.Contains(m.Metric)).ToListAsync(ct).ConfigureAwait(false);
+        return [.. rows.OrderBy(m => m.Bucket).Select(m => new MetricAggregate(m.NodeId, m.ItemId, m.Metric, m.Bucket, m.Min, m.Avg, m.Max, m.Count))];
     }
 
     public async Task<int> PurgeAsync(DateTimeOffset before, CancellationToken ct)
