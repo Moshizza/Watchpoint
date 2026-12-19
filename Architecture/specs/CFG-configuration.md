@@ -253,12 +253,13 @@ Changes to a draft name the draft version the editor read in `If-Match` (`Versio
 | `GET /api/v1/drafts?mine=` · `POST /api/v1/drafts {name}` | Summaries (newest first) · create (`201`, name as text or localized name) |
 | `GET` · `DELETE /api/v1/drafts/{id}` | Draft (entries summary, problems, `errors`/`warnings` counts) · discard (owner, `204`) |
 | `PUT /api/v1/drafts/{id}/entries` · `GET`/`DELETE …/entries/{entryId}` | Set entry → `{ draft, entry, problems }` · entry with document · revert |
-| `POST …/entries/{entryId}/rebase {resolved?}` | §8 → `{ merged, conflicts, liveVersion, draft }` |
+| `POST …/entries/{entryId}/rebase {resolved?}` | §8 → `{ merged, conflicts, liveVersion, draft, base, live, mine }` (the three documents feed the UI's conflict resolver, UIF §5.6; T3.10) |
 | `GET …/objects/{type}/{objectId}` | `{ source: draft|live|deleted|missing, document, liveVersion }` |
 | `GET …/diff` | `{ items: [{ entryId, ref, operation, baseVersion, liveVersion, changedMeanwhile, changes }] }` against live (§7.4) |
 | `POST …/validate` | Draft; above `ValidationChunkSize` entries `202` with an API job (progress; result = draft summary) |
 | `POST …/collaborators {user}` | Owner adds a collaborator |
-| `POST …/publish {comment, publishAt?}` · `…/approve` · `…/reject {reason}` | `200 {status: published, version}` or `202 {status: awaitingApproval|scheduled}` · same · `204` |
+| `POST …/publish {comment, publishAt?}` · `…/approve` · `…/reject {reason}` | `200 {status: published, version}` or `202 {status: awaitingApproval|scheduled}` · same · `204`; a blank comment is `400` (`/comment`, `common.value.required`) when `Configuration:PublishCommentRequired` |
+| `GET /api/v1/config/settings` | `{ publishCommentRequired, approvalRequiredFor }`: what the publish dialog shows (UIF §5.4; T3.10) |
 | `GET /api/v1/config/versions` (paged; `type`, `objectId`, `from`, `to`) · `GET …/{version}` | Versions (caller views at least one type) · entries and diff of the types the caller may view |
 | `POST …/{version}/rollback {restore?}` · `GET …/{version}/objects/{type}/{id}` | Rollback / restore draft (`201`) · document right after the version |
 | `GET`/`POST /api/v1/config/locks/{type}/{id}` · `POST …/locks/{lockId}/renew` · `DELETE …/locks/{lockId}` · `POST …/locks/{type}/{id}/break {reason}` | §9 (renew/release only by the holder; `204` when no lock) |
@@ -492,7 +493,8 @@ problems. CSV is written with `,`; XLSX cells are text.
 
 ## 12. Settings, errors, observability
 
-Settings: `Configuration:ApprovalRequiredFor` (list of object types; default empty),
+Settings: `Configuration:ApprovalRequiredFor` (list of object types; default empty), `Configuration:PublishCommentRequired`
+(publishing needs a comment; default false, T3.10),
 `Configuration:VersionRetention`, `Configuration:MaxDraftEntries` (20,000), `Configuration:SoftLockDuration` (30 min, T3.03).
 
 Errors: `config.draft.not_found`, `config.draft.not_open`, `config.draft.too_large`,
@@ -578,7 +580,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-044 | U | Diff format arrays by id |
 | CFG-U-045 | U | Three-way merge: non-conflicting auto-merge |
 | CFG-U-046 | U | Three-way merge: conflicting paths reported |
-| CFG-U-047 | U | Rebase endpoint updates BaseVersion |
+| CFG-U-047 | U | Rebase endpoint updates BaseVersion; a conflict answer carries the base, live and mine documents |
 | CFG-U-048 | U | Outdated entry warning |
 | CFG-U-049 | U | Audit record per publish |
 | CFG-U-050 | U | Reload on other node from `config.published` (M9 path, unit with fake) |
@@ -601,7 +603,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-071 | U | Draft API round trip over HTTP: create, set entry with `If-Match` (428 without, 412 stale), get with `ETag`, entry, object overlay, diff with `changedMeanwhile`, revert, list, discard |
 | CFG-U-072 | U | Every configuration endpoint is authenticated, desktop only (`api.client_kind.not_allowed` for web and mobile) and marked `x-wp-config` in the committed OpenAPI document |
 | CFG-U-073 | U | Permission per object type over HTTP (`403 common.forbidden` with the permission); version detail limited to viewable types |
-| CFG-U-074 | U | Publish, approval (self-approval refused), rejection with reason, re-request and approval over HTTP |
+| CFG-U-074 | U | Publish, approval (self-approval refused), rejection with reason, re-request and approval over HTTP; publish settings endpoint; comment required by setting |
 | CFG-U-075 | U | Versions list, detail, object at version, rollback and restore drafts over HTTP |
 | CFG-U-076 | U | Soft locks over HTTP: acquire, held by, refused draft edit, holder-only renew/release, break with permission and reason |
 | CFG-U-077 | U | Bundle export, dry run and import into a draft, invalid bundle, CSV export and table dry run over HTTP |

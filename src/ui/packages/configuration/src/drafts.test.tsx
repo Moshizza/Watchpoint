@@ -1,0 +1,456 @@
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { problem } from '@watchpoint/operation/testing';
+import { describe, expect, it } from 'vitest';
+import {
+  draftOf,
+  editPermissions,
+  entry,
+  locationType,
+  name,
+  problemOf,
+  renderConfig,
+  summaryOf,
+} from './test-support/fixtures.tsx';
+
+const bar = () => screen.findByTestId('draft-bar');
+const ok = (body: unknown = {}) => body as object;
+/** Text without the bidi isolation marks around interpolated arguments. */
+const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
+
+describe('drafts', () => {
+  it('UIF-U-005 DraftPicker creates and selects drafts, remembered per user', async () => {
+    const user = userEvent.setup();
+    const created = draftOf({ id: 'd7', name: name('Night shift') });
+    const h = await renderConfig({
+      initialEntries: ['/config'],
+      storage: { 'config.activeDraft.user-2': 'other' },
+      routes: {
+        'POST /api/v1/drafts': ({ body }) => {
+          expect(body).toEqual({ name: 'Night shift' });
+          h.setDraft(created);
+          return created;
+        },
+      },
+    });
+    const picker = await screen.findByTestId('draft-picker');
+    expect(within(picker).getByRole('combobox')).toHaveProperty('value', '');
+    await user.click(within(picker).getByRole('button', { name: 'New draft…' }));
+    await user.type(within(picker).getByRole('textbox', { name: 'Draft name' }), 'Night shift');
+    await user.click(within(picker).getByRole('button', { name: 'Create' }));
+
+    expect(within(await bar()).getByText('Night shift')).toBeTruthy();
+    expect(h.storage.data.get('config.activeDraft.user-1')).toBe('d7');
+    // Another user's choice is untouched.
+    expect(h.storage.data.get('config.activeDraft.user-2')).toBe('other');
+
+    // Back to quick edit: the choice is remembered too.
+    await user.selectOptions(within(picker).getByRole('combobox'), '');
+    await waitFor(() => expect(screen.queryByTestId('draft-bar')).toBeNull());
+    expect(h.storage.data.get('config.activeDraft.user-1')).toBe('');
+  });
+
+  it('UIF-U-005 the remembered draft is active again after a restart', async () => {
+    await renderConfig({ initialEntries: ['/config'], draft: draftOf() });
+    expect(within(await bar()).getByText('Lobby rework')).toBeTruthy();
+    expect((within(screen.getByTestId('draft-picker')).getByRole('combobox') as HTMLSelectElement).value).toBe('d1');
+  });
+
+  it('UIF-U-010 draft dots for changed objects, strike-through for deleted ones', async () => {
+    await renderConfig({
+      initialEntries: ['/config/marks'],
+      draft: draftOf({ entries: [entry('l1', 'update'), entry('l2', 'delete')] }),
+    });
+    await bar();
+    const changed = await screen.findByTestId('mark-l1');
+    await waitFor(() => expect(within(changed).getByTestId('draft-dot')).toBeTruthy());
+    expect(within(changed).getByRole('img', { name: 'Changed in the draft' })).toBeTruthy();
+    const deleted = screen.getByTestId('mark-l2');
+    expect(deleted.querySelector('s')?.textContent).toBe('Location l2');
+    const untouched = screen.getByTestId('mark-l3');
+    expect(within(untouched).queryByTestId('draft-dot')).toBeNull();
+    expect(untouched.querySelector('s')).toBeNull();
+  });
+
+  it('UIF-U-011 draft bar counts follow the drafts live topic', async () => {
+    const draft = draftOf({ entries: [entry('l1')], problems: [problemOf('l1', '/name')] });
+    const h = await renderConfig({ initialEntries: ['/config'], draft });
+    const shown = await bar();
+    expect(within(shown).getByTestId('draft-entries').textContent).toBe('1 change');
+    expect(within(shown).getByTestId('draft-errors').textContent).toBe('1 error');
+    await waitFor(() => expect(h.live.subscriptions.get('drafts')?.filter).toEqual({ ids: ['d1'] }));
+
+    // A collaborator added entries; validation found more problems.
+    act(() => {
+      h.live.emitDelta('drafts', { ...summaryOf(draft), version: 9, entryCount: 5, errors: 2, warnings: 1 }, 2);
+    });
+    await waitFor(() => expect(within(shown).getByTestId('draft-entries').textContent).toBe('5 changes'));
+    expect(within(shown).getByTestId('draft-errors').textContent).toBe('2 errors');
+    expect(within(shown).getByTestId('draft-warnings').textContent).toBe('1 warning');
+
+    // Published by a collaborator: back to quick edit.
+    act(() => {
+      h.live.emitDelta('drafts', { ...summaryOf(draft), version: 10, status: 'published' }, 3);
+    });
+    await waitFor(() => expect(screen.queryByTestId('draft-bar')).toBeNull());
+  });
+
+  it('UIF-U-012 diff view groups by type, shows field diffs and reverts an entry', async () => {
+    const user = userEvent.setup();
+    const draft = draftOf({
+      entries: [entry('l1'), { ...entry('t1', 'create'), ref: { type: 'registry.tag', id: 't1' } }],
+    });
+    const reverted: { ifMatch: string | null }[] = [];
+    const h = await renderConfig({
+      initialEntries: ['/config'],
+      draft,
+      routes: {
+        'GET /api/v1/drafts/{id}/diff': () => ({
+          items: [
+            {
+              entryId: 'e-l1',
+              ref: { type: locationType, id: 'l1' },
+              operation: 'update',
+              baseVersion: 3,
+              liveVersion: 3,
+              changedMeanwhile: false,
+              changes: [{ path: '/name', before: 'Lobby', after: 'Main lobby' }],
+            },
+            {
+              entryId: 'e-t1',
+              ref: { type: 'registry.tag', id: 't1' },
+              operation: 'create',
+              baseVersion: null,
+              liveVersion: null,
+              changedMeanwhile: false,
+              changes: [{ path: '/name', after: 'Fire' }],
+            },
+          ],
+        }),
+        'DELETE /api/v1/drafts/{id}/entries/{entryId}': ({ request, params }) => {
+          expect(params['entryId']).toBe('e-l1');
+          reverted.push({ ifMatch: request.headers.get('If-Match') });
+          return draftOf({ entries: draft.entries.slice(1), version: 5 });
+        },
+      },
+    });
+    await user.click(within(await bar()).getByRole('button', { name: 'Diff' }));
+    const view = await screen.findByTestId('diff-view');
+    const groups = await within(view).findAllByTestId('diff-group');
+    expect(groups.map((group) => group.getAttribute('aria-label'))).toEqual(['Locations', 'registry.tag']);
+    const first = within(groups[0] as HTMLElement);
+    expect(first.getByRole('img', { name: 'Update' })).toBeTruthy();
+    const diff = first.getByTestId('field-diff');
+    expect(within(diff).getByText('/name')).toBeTruthy();
+    expect(within(diff).getByText('"Lobby"')).toBeTruthy();
+    expect(within(diff).getByText('"Main lobby"')).toBeTruthy();
+    expect(within(groups[1] as HTMLElement).getByRole('img', { name: 'Create' })).toBeTruthy();
+
+    await user.click(first.getByRole('button', { name: 'Revert' }));
+    await waitFor(() => expect(reverted).toEqual([{ ifMatch: '"4"' }]));
+    await waitFor(() =>
+      expect(within(screen.getByTestId('draft-bar')).getByTestId('draft-entries').textContent).toBe('1 change'),
+    );
+    expect(h.server.requests.some((r) => r.method === 'DELETE')).toBe(true);
+  });
+
+  it('UIF-U-013 and UIF-U-018 "changed meanwhile" opens the conflict resolver; per-field choices rebase the entry', async () => {
+    const user = userEvent.setup();
+    const draft = draftOf({ entries: [entry('l1')] });
+    const rebased = draftOf({ entries: [{ ...entry('l1'), baseVersion: 5 }], version: 5 });
+    const posts: { body: unknown; ifMatch: string | null }[] = [];
+    await renderConfig({
+      initialEntries: [`/config/drafts/d1`],
+      draft,
+      routes: {
+        'GET /api/v1/drafts/{id}/diff': () => ({
+          items: [
+            {
+              entryId: 'e-l1',
+              ref: { type: locationType, id: 'l1' },
+              operation: 'update',
+              baseVersion: 3,
+              liveVersion: 5,
+              changedMeanwhile: true,
+              changes: [{ path: '/name', before: 'Theirs', after: 'Mine' }],
+            },
+          ],
+        }),
+        'POST /api/v1/drafts/{id}/entries/{entryId}/rebase': ({ body, request }) => {
+          posts.push({ body, ifMatch: request.headers.get('If-Match') });
+          const resolved = (body as { resolved?: unknown }).resolved;
+          return resolved === undefined
+            ? {
+                merged: { name: 'Mine', kind: 'zone', capacity: 4 },
+                conflicts: ['/name', '/capacity'],
+                liveVersion: null,
+                draft,
+                base: { name: 'Lobby', kind: 'room', capacity: 2 },
+                live: { name: 'Theirs', kind: 'zone', capacity: 3 },
+                mine: { name: 'Mine', kind: 'room', capacity: 4 },
+              }
+            : { merged: resolved, conflicts: ['/name', '/capacity'], liveVersion: 5, draft: rebased };
+        },
+      },
+    });
+    const marker = await screen.findByTestId('changed-meanwhile');
+    await user.click(marker);
+    const resolver = await screen.findByTestId('conflict-resolver');
+    const rows = await within(resolver).findAllByTestId('conflict-row');
+    expect(rows.map((row) => row.getAttribute('data-path'))).toEqual(['/name', '/capacity']);
+    // Base, live and mine side by side.
+    expect(within(rows[0] as HTMLElement).getByText('"Lobby"')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText('"Theirs"')).toBeTruthy();
+    expect(within(rows[0] as HTMLElement).getByText('"Mine"')).toBeTruthy();
+
+    await user.click(within(resolver).getByRole('radio', { name: /Keep live for .\/name/ }));
+    await user.click(within(resolver).getByRole('radio', { name: /Edit .\/capacity/ }));
+    const value = within(resolver).getByRole('textbox', { name: /Value of .\/capacity/ });
+    await user.clear(value);
+    await user.type(value, '7');
+    await user.click(within(resolver).getByRole('button', { name: 'Apply' }));
+
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts[0]).toEqual({ body: {}, ifMatch: '"4"' });
+    expect(posts[1]).toEqual({ body: { resolved: { name: 'Theirs', kind: 'zone', capacity: 7 } }, ifMatch: '"4"' });
+    await waitFor(() => expect(screen.queryByTestId('conflict-resolver')).toBeNull());
+  });
+
+  it('UIF-U-014 publish dialog: blocked by errors, warnings to acknowledge, comment required by the site', async () => {
+    const user = userEvent.setup();
+    const blocked = draftOf({ entries: [entry('l1')], problems: [problemOf('l1', '/name')] });
+    const h = await renderConfig({ initialEntries: ['/config'], draft: blocked });
+    await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+    let dialog = await screen.findByTestId('publish-dialog');
+    expect(within(dialog).getByTestId('publish-errors').textContent).toContain('This field is required.');
+    expect(within(dialog).getByRole('button', { name: 'Publish' })).toHaveProperty('disabled', true);
+    h.unmount();
+
+    const warned = draftOf({ entries: [entry('l1')], problems: [problemOf('l1', '/kind', 'warning')] });
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: warned,
+      routes: {
+        'GET /api/v1/config/settings': () => ({ publishCommentRequired: true, approvalRequiredFor: [locationType] }),
+      },
+    });
+    await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+    dialog = await screen.findByTestId('publish-dialog');
+    await waitFor(() =>
+      expect(plain(within(dialog).getByTestId('publish-approval').textContent)).toBe(
+        'Approval required for: Locations',
+      ),
+    );
+    const publish = within(dialog).getByRole('button', { name: 'Publish' });
+    expect(publish).toHaveProperty('disabled', true);
+    await user.click(within(dialog).getByRole('checkbox', { name: 'I have read the warning' }));
+    // The comment is still required.
+    expect(publish).toHaveProperty('disabled', true);
+    await user.type(within(dialog).getByRole('textbox', { name: /Comment/ }), 'Lobby kinds');
+    expect(publish).toHaveProperty('disabled', false);
+  });
+
+  it('UIF-U-015 scheduling publishes at the date-time entered in the user time zone', async () => {
+    const user = userEvent.setup();
+    const bodies: unknown[] = [];
+    await renderConfig({
+      initialEntries: ['/config'],
+      draft: draftOf({ entries: [entry('l1')] }),
+      timeZone: 'Asia/Tokyo',
+      routes: {
+        'POST /api/v1/drafts/{id}/publish': ({ body }) => {
+          bodies.push(body);
+          return new Response(JSON.stringify({ status: 'scheduled', version: null }), {
+            status: 202,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        },
+      },
+    });
+    await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+    const dialog = await screen.findByTestId('publish-dialog');
+    await user.click(within(dialog).getByRole('radio', { name: 'Schedule at' }));
+    expect(within(dialog).getByTestId('datetime-zone-label').textContent).toContain('Asia/Tokyo');
+    fireEvent.change(within(dialog).getByTestId('datetime-native-input'), { target: { value: '2027-03-01T09:30' } });
+    await user.click(within(dialog).getByRole('button', { name: 'Schedule' }));
+    await waitFor(() => expect(bodies).toEqual([{ publishAt: '2027-03-01T00:30:00.000Z' }]));
+    expect((await within(dialog).findByTestId('publish-result')).textContent).toBe('Publication scheduled.');
+  });
+
+  it('UIF-U-016 publish results: version link, awaiting approval, failure with problems', async () => {
+    const user = userEvent.setup();
+    const answers = [
+      () => ({ status: 'published', version: 7 }),
+      () =>
+        new Response(JSON.stringify({ status: 'awaitingApproval', version: null }), {
+          status: 202,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      () => problem(422, 'config.publish.invalid', { args: { errors: 1 } }),
+    ];
+    for (const [index, answer] of answers.entries()) {
+      const failing = draftOf({ entries: [entry('l1')] });
+      const h = await renderConfig({
+        initialEntries: ['/config'],
+        draft: failing,
+        routes: {
+          'POST /api/v1/drafts/{id}/publish': () => {
+            if (index === 2) {
+              // The failed publish put the draft back open with the problems.
+              h.setDraft(
+                draftOf({
+                  entries: [entry('l1')],
+                  problems: [
+                    problemOf('l1', undefined, 'error', 'config.reference.missing', {
+                      args: { type: 'tag', id: 't9' },
+                    }),
+                  ],
+                  version: 6,
+                }),
+              );
+            }
+            return ok(answer());
+          },
+        },
+      });
+      await user.click(within(await bar()).getByRole('button', { name: 'Publish…' }));
+      const dialog = await screen.findByTestId('publish-dialog');
+      await waitFor(() =>
+        expect(within(dialog).getByRole('button', { name: 'Publish' })).toHaveProperty('disabled', false),
+      );
+      await user.click(within(dialog).getByRole('button', { name: 'Publish' }));
+      const result = await within(dialog).findByTestId('publish-result');
+      if (index === 0) {
+        const link = within(result).getByRole('link', { name: 'Published as version 7' });
+        expect(link.getAttribute('href')).toBe('/config/versions/7');
+        // Published: no active draft any more.
+        await waitFor(() => expect(screen.queryByTestId('draft-bar')).toBeNull());
+      } else if (index === 1) {
+        expect(result.textContent).toBe('Sent for approval.');
+      } else {
+        expect(result.textContent).toContain('Publishing failed.');
+        expect(result.textContent).toContain('The draft has 1 errors and cannot be published.');
+        await waitFor(() => expect(plain(result.textContent)).toContain('This refers to tag t9'));
+      }
+      h.unmount();
+    }
+  });
+
+  it('UIF-U-017 approval panel approves and rejects; own requests cannot be approved', async () => {
+    const user = userEvent.setup();
+    const theirs = draftOf({
+      id: 'd2',
+      name: name('Bob changes'),
+      owner: 'user-2',
+      status: 'awaitingApproval',
+      entries: [entry('l1')],
+      approval: { requestedBy: 'user-2', requestedAt: '2026-12-17T10:00:00Z' },
+    });
+    const mine = draftOf({
+      id: 'd3',
+      name: name('My changes'),
+      status: 'awaitingApproval',
+      approval: { requestedBy: 'user-1', requestedAt: '2026-12-17T10:00:00Z' },
+    });
+    const calls: string[] = [];
+    await renderConfig({
+      permissions: [...editPermissions, 'config.approve'],
+      initialEntries: ['/config/drafts'],
+      routes: {
+        'GET /api/v1/drafts': ({ url }) => ({
+          items: url.searchParams.get('mine') === 'true' ? [] : [summaryOf(theirs), summaryOf(mine)],
+        }),
+        'GET /api/v1/drafts/{id}': ({ params }) => (params['id'] === 'd2' ? theirs : mine),
+        'POST /api/v1/drafts/{id}/approve': ({ params }) => {
+          calls.push(`approve ${params['id'] ?? ''}`);
+          return { status: 'published', version: 8 };
+        },
+        'POST /api/v1/drafts/{id}/reject': ({ params, body }) => {
+          calls.push(`reject ${params['id'] ?? ''} ${(body as { reason: string }).reason}`);
+          return new Response(null, { status: 204 });
+        },
+      },
+    });
+    const panel = await screen.findByTestId('approval-panel');
+    await user.click(await within(panel).findByRole('button', { name: 'My changes' }));
+    const own = await within(panel).findByTestId('approval-item');
+    await within(own).findByText('You requested this approval: someone else must approve it.');
+    expect(within(own).queryByRole('button', { name: 'Approve' })).toBeNull();
+
+    await user.click(within(panel).getByRole('button', { name: 'Bob changes' }));
+    const item = await within(panel).findByTestId('approval-item');
+    await user.click(await within(item).findByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(calls).toEqual(['approve d2']));
+
+    await user.click(within(panel).getByRole('button', { name: 'Bob changes' }));
+    await user.click(
+      await within(await within(panel).findByTestId('approval-item')).findByRole('button', { name: 'Reject' }),
+    );
+    const confirm = await screen.findByRole('dialog', { name: 'Reject the draft?' });
+    const reject = within(confirm).getByRole('button', { name: 'Reject' });
+    expect(reject).toHaveProperty('disabled', true);
+    await user.type(within(confirm).getByRole('textbox'), 'Wrong kind');
+    await user.click(reject);
+    await waitFor(() => expect(calls).toEqual(['approve d2', 'reject d2 Wrong kind']));
+  });
+
+  it('UIF-U-019 versions list, version detail and rollback opening the new draft', async () => {
+    const user = userEvent.setup();
+    const rollback = draftOf({ id: 'd9', name: name('Rollback of version 3'), entries: [entry('l1')] });
+    const h = await renderConfig({
+      initialEntries: ['/config/versions'],
+      routes: {
+        'GET /api/v1/config/versions': () => ({
+          items: [
+            {
+              version: 3,
+              publishedAt: '2026-12-16T08:00:00Z',
+              author: 'user-2',
+              comment: 'Kinds',
+              draft: 'd0',
+              summary: { 'registry.location:update': 2 },
+            },
+          ],
+          nextCursor: null,
+        }),
+        'GET /api/v1/config/versions/{version}': () => ({
+          version: {
+            version: 3,
+            publishedAt: '2026-12-16T08:00:00Z',
+            author: 'user-2',
+            comment: 'Kinds',
+            draft: 'd0',
+            summary: {},
+          },
+          entries: [],
+          diff: [
+            {
+              ref: { type: locationType, id: 'l1' },
+              operation: 'update',
+              changes: [{ path: '/kind', before: 'room', after: 'zone' }],
+            },
+          ],
+        }),
+        'POST /api/v1/config/versions/{version}/rollback': ({ params }) => {
+          expect(params['version']).toBe('3');
+          h.setDraft(rollback);
+          return rollback;
+        },
+      },
+    });
+    const list = await screen.findByTestId('versions-list');
+    const row = (await within(list).findByRole('link', { name: '3' })).closest('tr') as HTMLElement;
+    expect(row.textContent).toContain('Kinds');
+    expect(row.textContent).toContain('user-2');
+    expect(row.textContent).toContain('2');
+
+    await user.click(within(row).getByRole('link', { name: '3' }));
+    const detail = await screen.findByTestId('version-detail');
+    expect(within(detail).getByText('"zone"')).toBeTruthy();
+    await user.click(screen.getByRole('button', { name: 'Roll back' }));
+
+    expect(within(await bar()).getByText('Rollback of version 3')).toBeTruthy();
+    expect(h.storage.data.get('config.activeDraft.user-1')).toBe('d9');
+    expect(await screen.findByTestId('diff-view')).toBeTruthy();
+  });
+});
