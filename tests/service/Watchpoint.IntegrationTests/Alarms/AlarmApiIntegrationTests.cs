@@ -24,8 +24,17 @@ public sealed class AlarmApiIntegrationTests(AlarmNodeFixture node) : IClassFixt
 
     private async Task<HttpClient> AdminAsync() => node.Client(await node.SignInAsync("desktop", Ct));
 
-    private static async Task<List<AlarmDto>> ListAsync(HttpClient client) =>
-        (await client.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmNodeFixture.Json, Ct))!;
+    private static async Task<List<AlarmDto>> ListAsync(HttpClient client)
+    {
+        using var response = await client.GetAsync("api/v1/alarms", Ct);
+        if (!response.IsSuccessStatusCode)
+        {
+            // Keep the problem document (code, traceId) so a server error is diagnosable from the CI log.
+            throw new InvalidOperationException($"GET api/v1/alarms failed ({(int)response.StatusCode}): {await response.Content.ReadAsStringAsync(Ct)}");
+        }
+
+        return (await response.Content.ReadFromJsonAsync<List<AlarmDto>>(AlarmNodeFixture.Json, Ct))!;
+    }
 
     private static async Task<AlarmDto> UntilAsync(HttpClient client, Func<AlarmDto, bool> match, string because)
     {

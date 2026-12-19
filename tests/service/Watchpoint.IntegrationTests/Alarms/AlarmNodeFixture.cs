@@ -30,7 +30,8 @@ public class AlarmNodeFixture(PostgresContainerFixture postgres) : ApiNodeFixtur
           {"at":"PT9S","device":"door-0002","event":"accessEvents.denied","payload":{"credentialRef":"c-1","holderRef":"h-1","holderName":"Test Holder","reason":"noRights"}},
           {"at":"PT10S","device":"door-0003","set":{"doorPosition.position":"forced"}},
           {"at":"PT10S","device":"door-0003","event":"doorPosition.forced"},
-          {"at":"PT24S","device":"door-0003","set":{"doorPosition.position":"closed"}}]}
+          {"at":"PT24S","device":"door-0003","set":{"doorPosition.position":"closed"}},
+          {"at":"PT24S","device":"door-0003","event":"doorPosition.closedAgain"}]}
         """;
 
     internal static JsonSerializerOptions Json => ApiJson.Options;
