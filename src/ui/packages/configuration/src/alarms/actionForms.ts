@@ -40,7 +40,13 @@ export const actionForms: Record<Exclude<ActionKind, 'popup'>, ActionForm> = {
       type: 'object',
       required: ['command'],
       properties: {
-        target: { type: 'string', title: field(t, 'target'), enum: ['source', 'device'], default: 'source' },
+        target: {
+          type: 'string',
+          title: field(t, 'target'),
+          enum: ['source', 'device'],
+          default: 'source',
+          'x-wp-ui': { enumLabels: { source: field(t, 'targetSource'), device: field(t, 'targetDevice') } },
+        },
         deviceId: {
           type: 'string',
           title: field(t, 'deviceId'),

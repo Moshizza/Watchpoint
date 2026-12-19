@@ -269,4 +269,165 @@ describe('alarm rule editor', () => {
     const sent = h.server.requests.find((r) => r.url.pathname === '/api/v1/alarm-rules/test-condition');
     expect(sent?.body).toEqual({ expression: 'device.lock.locked == false', deviceId: 'd1' });
   });
+
+  it('UIF-U-080 lifecycle validation: delays at most 24 h, optional maximum shelve, server problems inline', async () => {
+    const puts: StoredEntry[] = [];
+    await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      draft: draftOf(),
+      routes: {
+        'PUT /api/v1/drafts/{id}/entries': ({ body }) => {
+          const sent = body as StoredEntry;
+          puts.push(sent);
+          const problem = {
+            severity: 'error',
+            code: 'alarms.rule.delay_range',
+            args: {},
+            object: sent.ref,
+            path: '/lifecycle/maxShelve',
+            fixes: [],
+          };
+          return { draft: draftOf({ version: 5, problems: [problem], errors: 1 }), entry: null, problems: [problem] };
+        },
+      },
+    });
+    const lifecycle = await screen.findByTestId('lifecycle');
+    await within(screen.getByTestId('rule-general')).findByDisplayValue('Door unlocked');
+    const user = userEvent.setup();
+    const start = within(lifecycle).getByRole('spinbutton', { name: 'Start delay' });
+    await user.selectOptions(within(lifecycle).getByRole('combobox', { name: named('Unit of Start delay') }), 'hours');
+    await user.clear(start);
+    await user.type(start, '25');
+    expect(await within(lifecycle).findByText((content) => plain(content) === 'At most 24 hours.')).toBeTruthy();
+    expect(start.getAttribute('aria-invalid')).toBe('true');
+    await user.clear(start);
+    await user.type(start, '2');
+    expect(within(lifecycle).queryByText((content) => plain(content) === 'At most 24 hours.')).toBeNull();
+
+    const shelve = within(lifecycle).getByRole('spinbutton', { name: 'Maximum shelve time' });
+    expect((shelve as HTMLInputElement).value).toBe('');
+    await user.selectOptions(within(lifecycle).getByRole('combobox', { name: named('Unit of Maximum shelve time') }), 'hours');
+    await user.type(shelve, '8');
+    await user.click(within(lifecycle).getByRole('checkbox', { name: 'Report required' }));
+    await user.selectOptions(within(lifecycle).getByRole('combobox', { name: 'When it happens again' }), 'newAlarm');
+    await user.click(save());
+    await waitFor(() => {
+      expect(puts).toHaveLength(1);
+    });
+    const sent = puts[0]?.content as Record<string, unknown>;
+    expect(sent['startDelay']).toBe('PT2H');
+    expect(sent['lifecycle']).toMatchObject({ maxShelve: 'PT8H', reportRequired: true, repeat: 'newAlarm' });
+    await waitFor(() => {
+      expect(within(lifecycle).getByText('The delay is out of range.')).toBeTruthy();
+    });
+    expectNoUntranslatedText(lifecycle);
+  });
+
+  it('UIF-U-081 escalation steps must grow in delay; out-of-order steps are flagged and can be sorted', async () => {
+    const h = await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      draft: draftOf(),
+      rules: [
+        rule('r1', 'Door unlocked', {
+          escalation: [
+            { after: 'PT5M', when: 'notAcknowledged', notifyGroups: [], louderSound: false },
+            { after: 'PT10M', when: 'notResolved', notifyGroups: ['g1'], louderSound: true, raisePriorityTo: 20 },
+          ],
+        }),
+      ],
+    });
+    const escalation = await screen.findByTestId('escalation');
+    await within(escalation).findByTestId('escalation-step-1');
+    expect(within(escalation).queryByTestId('escalation-order')).toBeNull();
+    const user = userEvent.setup();
+    await user.click(within(within(escalation).getByTestId('escalation-step-1')).getByRole('button', { name: 'Move up' }));
+    const alert = await within(escalation).findByRole('alert');
+    expect(alert.textContent).toContain('Steps are not in increasing order of delay.');
+    expect(within(escalation).getByTestId('escalation-step-1').dataset['outOfOrder']).toBe('true');
+    await user.click(within(alert).getByRole('button', { name: 'Sort by delay' }));
+    expect(within(escalation).queryByRole('alert')).toBeNull();
+
+    await user.click(within(escalation).getByRole('button', { name: 'Add step' }));
+    const third = within(escalation).getByTestId('escalation-step-2');
+    const after = within(third).getByRole('spinbutton', { name: 'Step 3 after' });
+    await user.selectOptions(within(third).getByRole('combobox', { name: named('Unit of Step 3 after') }), 'minutes');
+    await user.clear(after);
+    await user.type(after, '30');
+    await user.click(within(third).getByRole('checkbox', { name: 'Managers' }));
+    expect(within(escalation).queryByRole('alert')).toBeNull();
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    const steps = lastEntry(h).content['escalation'] as { after: string; notifyGroups: string[] }[];
+    expect(steps.map((step) => step.after)).toEqual(['PT5M', 'PT10M', 'PT30M']);
+    expect(steps[2]?.notifyGroups).toEqual(['g2']);
+    expectNoUntranslatedText(escalation);
+  });
+
+  it('UIF-U-082 action forms per kind build the ALM parameters', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const actions = await screen.findByTestId('actions');
+    await within(screen.getByTestId('rule-general')).findByDisplayValue('Door unlocked');
+    const user = userEvent.setup();
+    await user.click(within(actions).getByRole('button', { name: 'Add action' }));
+    const first = within(actions).getByTestId('action-0');
+    await user.click(within(within(first).getByTestId('action-0-groups')).getByRole('checkbox', { name: 'Guards' }));
+
+    await user.click(within(actions).getByRole('button', { name: 'Add action' }));
+    let second = within(actions).getByTestId('action-1');
+    await user.selectOptions(within(second).getByRole('combobox', { name: 'Kind' }), 'command');
+    second = within(actions).getByTestId('action-1');
+    const form = within(second).getByTestId('action-1-form');
+    expect(within(form).getByRole('option', { name: "The alarm's device" })).toBeTruthy();
+    await user.selectOptions(within(form).getByRole('combobox', { name: 'Target' }), 'device');
+    await user.type(within(form).getByRole('textbox', { name: 'Device' }), 'd3');
+    await user.type(within(form).getByRole('textbox', { name: /^Command/ }), 'lock.lock');
+    await user.selectOptions(within(second).getByRole('combobox', { name: 'On' }), 'acknowledged');
+
+    await user.click(within(actions).getByRole('button', { name: 'Add action' }));
+    const third = within(actions).getByTestId('action-2');
+    await user.selectOptions(within(third).getByRole('combobox', { name: 'Kind' }), 'notify');
+    const notify = within(within(actions).getByTestId('action-2')).getByTestId('action-2-form');
+    await user.type(within(notify).getByRole('textbox', { name: 'Channels' }), 'email, sms');
+    await user.type(within(notify).getByRole('textbox', { name: 'Template' }), 'door-open');
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(lastEntry(h).content['actions']).toEqual([
+      { on: 'raised', kind: 'popup', parameters: { userGroups: ['g1'] } },
+      { on: 'acknowledged', kind: 'command', parameters: { target: { deviceId: 'd3' }, command: 'lock.lock' } },
+      { on: 'raised', kind: 'notify', parameters: { channels: ['email', 'sms'], recipients: [], template: 'door-open' } },
+    ]);
+    expectNoUntranslatedText(actions);
+  });
+
+  it('UIF-U-083 overrides: levels, most-specific explanation, a new override is its own entry', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const overrides = await screen.findByTestId('overrides');
+    expect(within(overrides).getByTestId('overrides-explanation').textContent).toBe(
+      'The most specific override wins: device, then tag, then the deepest location.',
+    );
+    const lobby = await within(overrides).findByTestId('override-o1');
+    const device = await within(overrides).findByTestId('override-o2');
+    const cells = (row: HTMLElement) => within(row).getAllByRole('cell').map((cell) => plain(cell.textContent));
+    expect(cells(lobby).slice(0, 4)).toEqual(['Campus › Building A › Lobby', 'Location', 'Inherit', '80']);
+    expect(cells(device).slice(0, 4)).toEqual(['1 device', 'Device', 'Off', 'Inherit']);
+
+    const user = userEvent.setup();
+    await user.click(within(overrides).getByRole('button', { name: 'Add override' }));
+    const dialog = await screen.findByRole('dialog', { name: 'New override' });
+    await user.click(within(within(dialog).getByTestId('override-tags')).getByRole('checkbox', { name: 'Camera' }));
+    await user.type(within(dialog).getByRole('spinbutton', { name: 'Priority' }), '20');
+    await user.click(within(dialog).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    const sent = lastEntry(h);
+    expect(sent.ref.type).toBe('alarms.override');
+    expect(sent.operation).toBe('create');
+    expect(sent.content).toEqual({ rule: 'r1', appliesTo: { tagsAny: ['t-cam'] }, priority: 20 });
+    expectNoUntranslatedText(overrides);
+  });
 });

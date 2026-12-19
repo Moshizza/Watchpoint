@@ -1609,7 +1609,9 @@
           "cameras": "Cameras",
           "text": "Text",
           "scriptId": "Script",
-          "function": "Function"
+          "function": "Function",
+          "targetSource": "The alarm's device",
+          "targetDevice": "Another device"
         }
       },
       "audience": {

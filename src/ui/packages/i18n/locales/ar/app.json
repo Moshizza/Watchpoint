@@ -1609,7 +1609,9 @@
           "cameras": "الكاميرات",
           "text": "النص",
           "scriptId": "البرنامج النصي",
-          "function": "الدالة"
+          "function": "الدالة",
+          "targetSource": "جهاز الإنذار",
+          "targetDevice": "جهاز آخر"
         }
       },
       "audience": {
