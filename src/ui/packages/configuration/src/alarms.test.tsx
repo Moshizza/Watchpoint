@@ -152,6 +152,8 @@ describe('alarm rule editor', () => {
     const trigger = await screen.findByTestId('rule-trigger');
     const generated = await within(trigger).findByTestId('generated-cel');
     expect(generated.textContent).toBe('device.lock.locked == false');
+    // No client problem on a loaded valid trigger.
+    expect(document.getElementById('trigger-problems')?.textContent ?? '').toBe('');
     expect(generated.getAttribute('dir')).toBe('ltr');
     const user = userEvent.setup();
     await within(trigger).findByRole('option', { name: 'occupancy.count' });
