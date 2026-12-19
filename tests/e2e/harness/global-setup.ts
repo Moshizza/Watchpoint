@@ -33,6 +33,8 @@ function pnpm(args: string[]): [string, string[]] {
  */
 export default async function globalSetup(config: FullConfig): Promise<void> {
   const desktop = config.projects.some((project) => project.name === 'desktop');
+  // The UI contract tests (tests/ui/contract) open the desktop UI bundle in a browser: the bundle, not the shell.
+  const desktopUi = desktop || config.projects.some((project) => project.name === 'contract');
   await mkdir(workDir, { recursive: true });
   const stack = startStack();
 
@@ -40,8 +42,10 @@ export default async function globalSetup(config: FullConfig): Promise<void> {
     for (const project of ['src/service/Watchpoint.Host', 'tests/e2e/stage', 'tools/wpsim']) {
       await step(`dotnet build ${project}`, 'dotnet', ['build', project, '-c', 'Release', '-v', 'q', '-nologo']);
     }
-    if (desktop) {
+    if (desktopUi) {
       await step('build desktop UI', ...pnpm(['--filter', '@watchpoint/desktop-ui', 'run', 'build']));
+    }
+    if (desktop) {
       await step('build desktop shell', ...pnpm(['--filter', '@watchpoint/desktop', 'run', 'build']));
     }
   }
