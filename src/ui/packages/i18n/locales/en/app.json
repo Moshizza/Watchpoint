@@ -414,6 +414,16 @@
           "description": "Start and end maintenance mode."
         }
       }
+    },
+    "family": {
+      "operation": {
+        "alarms": "Alarms",
+        "commands": "Commands",
+        "devices": "Devices",
+        "workspace": "Workspace"
+      },
+      "configuration": "Configuration",
+      "administration": "Administration"
     }
   },
   "commands": {
@@ -1422,6 +1432,116 @@
       "revokeNamed": "Revoke {name}",
       "revokeTitle": "Revoke {name}?",
       "revokeText": "The workstation's certificate is refused from now on and its sessions are signed out."
+    },
+    "users": {
+      "template": "Template",
+      "clientKinds": {
+        "desktop": "Desktop",
+        "web": "Web",
+        "mobile": "Mobile",
+        "api": "API"
+      },
+      "editor": {
+        "tabs": "User sections",
+        "noGroup": "This user is in no group.",
+        "tab": {
+          "identity": "Identity",
+          "security": "Security",
+          "groups": "Groups",
+          "rights": "Rights",
+          "sessions": "Sessions",
+          "audit": "Audit"
+        }
+      },
+      "rights": {
+        "title": "Rights",
+        "add": "Add a permission",
+        "discard": "Discard changes",
+        "none": "No permission is granted.",
+        "otherFamily": "Other",
+        "edit": "Edit",
+        "remove": "Remove",
+        "editNamed": "Edit {permission}",
+        "removeNamed": "Remove {permission}",
+        "scheduled": "Calendar {calendar}",
+        "manual": "Manual",
+        "copiedFrom": "Copied from {user}",
+        "directoryMapping": "Directory group {group}",
+        "ownReadOnly": "You cannot change your own rights: another administrator must do it."
+      },
+      "grant": {
+        "addTitle": "Add a permission",
+        "editTitle": "Edit the permission",
+        "apply": "Apply",
+        "permission": "Permission",
+        "sensitive": "Sensitive",
+        "sensitiveWarning": "This permission is sensitive: it gives access to security or personal data. Grant it with care.",
+        "scope": "Scope",
+        "everything": "Everything",
+        "scopeEverythingOnly": "This permission applies to the whole system.",
+        "scopeKinds": {
+          "locations": "Locations",
+          "sites": "Sites",
+          "servers": "Servers",
+          "devices": "Devices",
+          "categories": "Categories",
+          "types": "Device types",
+          "tagsAny": "With any of these tags",
+          "tagsExclude": "Except with these tags"
+        },
+        "schedule": "Schedule calendar",
+        "always": "Always",
+        "constraintsTitle": "Constraints",
+        "constraints": {
+          "requireReason": "Reason required",
+          "requireFourEyes": "Second person required",
+          "requireStepUp": "Re-authentication required",
+          "maxDurationSeconds": "Maximum duration (seconds)",
+          "priorityMin": "Lowest priority",
+          "priorityMax": "Highest priority",
+          "clientKinds": "Only from",
+          "maxLookbackSeconds": "Maximum history (seconds)"
+        },
+        "chips": {
+          "maxDuration": "At most {seconds} s",
+          "priority": "Priority {min}–{max}",
+          "maxLookback": "History up to {seconds} s"
+        }
+      },
+      "inspector": {
+        "title": "Effective rights",
+        "permission": "Permission",
+        "pick": "Choose a permission",
+        "searchDevice": "Search devices",
+        "device": "Device",
+        "anyDevice": "No device (system)",
+        "allowed": "Allowed",
+        "denied": "Denied",
+        "noGrant": "No grant gives this permission.",
+        "reasons": {
+          "matched": "matches",
+          "permission": "is another permission",
+          "scope": "does not cover this device",
+          "schedule": "is outside its calendar"
+        }
+      },
+      "groups": {
+        "new": "New group",
+        "none": "There is no user group.",
+        "name": "Name",
+        "description": "Description",
+        "members": "Members",
+        "managers": "Managers",
+        "memberCount": "{count, plural, =0 {No members} one {# member} other {# members}}",
+        "remove": "Remove",
+        "removeNamed": "Remove {name}",
+        "pick": "Add to {list}",
+        "pickUser": "Choose a user",
+        "add": "Add",
+        "save": "Save",
+        "saved": "Group saved.",
+        "delete": "Delete"
+      }
     }
   }
 }

@@ -16,6 +16,9 @@ import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
 import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
 import { WorkstationsPage } from '../system/WorkstationsPage.tsx';
+import { GroupEditor, GroupsPage } from '../users/GroupsEditor.tsx';
+import { UserEditor } from '../users/UserEditor.tsx';
+import { grantsObjectType } from '../users/usersApi.ts';
 
 /** `/config`: the configuration side's home. */
 export function ConfigHome() {
@@ -53,8 +56,11 @@ const builtSections: RouteObject[] = [
   { path: 'config/tags', element: <TagsPage /> },
   { path: 'config/tags/:id', element: <TagEditor /> },
   { path: 'config/workstations', element: <WorkstationsPage /> },
+  { path: 'config/users/:id', element: <UserEditor /> },
+  { path: 'config/groups', element: <GroupsPage /> },
+  { path: 'config/groups/:id', element: <GroupEditor /> },
 ];
-const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags', 'workstations']);
+const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags', 'workstations', 'groups']);
 
 /** Route tree under `/config` (UIF §3): one route per navigator section, editors replace the placeholders. */
 export const configRoutes: RouteObject[] = [
@@ -93,10 +99,8 @@ export interface ConfigurationOptions {
  */
 export function createConfigurationExtension(options: ConfigurationOptions = {}): OperationExtension {
   const extra = options.objectTypes ?? [];
-  const objectTypes = [
-    ...registryObjectTypes.filter((registry) => !extra.some((other) => other.type === registry.type)),
-    ...extra,
-  ];
+  const builtIn = [...registryObjectTypes, grantsObjectType];
+  const objectTypes = [...builtIn.filter((own) => !extra.some((other) => other.type === own.type)), ...extra];
   return {
     id: 'configuration',
     // Editors' own routes first: they win over the section placeholders.

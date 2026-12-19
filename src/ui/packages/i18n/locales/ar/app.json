@@ -414,6 +414,16 @@
           "description": "بدء وضع الصيانة وإنهاؤه."
         }
       }
+    },
+    "family": {
+      "operation": {
+        "alarms": "الإنذارات",
+        "commands": "الأوامر",
+        "devices": "الأجهزة",
+        "workspace": "مساحة العمل"
+      },
+      "configuration": "الإعداد",
+      "administration": "الإدارة"
     }
   },
   "commands": {
@@ -1422,6 +1432,116 @@
       "revokeNamed": "إلغاء {name}",
       "revokeTitle": "إلغاء {name}؟",
       "revokeText": "تُرفض شهادة المحطة من الآن ويتم تسجيل خروج جلساتها."
+    },
+    "users": {
+      "template": "قالب",
+      "clientKinds": {
+        "desktop": "سطح المكتب",
+        "web": "الويب",
+        "mobile": "الجوال",
+        "api": "واجهة برمجية"
+      },
+      "editor": {
+        "tabs": "أقسام المستخدم",
+        "noGroup": "هذا المستخدم ليس في أي مجموعة.",
+        "tab": {
+          "identity": "الهوية",
+          "security": "الأمان",
+          "groups": "المجموعات",
+          "rights": "الصلاحيات",
+          "sessions": "الجلسات",
+          "audit": "التدقيق"
+        }
+      },
+      "rights": {
+        "title": "الصلاحيات",
+        "add": "إضافة صلاحية",
+        "discard": "تجاهل التغييرات",
+        "none": "لم تُمنح أي صلاحية.",
+        "otherFamily": "أخرى",
+        "edit": "تعديل",
+        "remove": "إزالة",
+        "editNamed": "تعديل {permission}",
+        "removeNamed": "إزالة {permission}",
+        "scheduled": "التقويم {calendar}",
+        "manual": "يدوي",
+        "copiedFrom": "منسوخة من {user}",
+        "directoryMapping": "مجموعة الدليل {group}",
+        "ownReadOnly": "لا يمكنك تغيير صلاحياتك: يجب أن يقوم بذلك مسؤول آخر."
+      },
+      "grant": {
+        "addTitle": "إضافة صلاحية",
+        "editTitle": "تعديل الصلاحية",
+        "apply": "تطبيق",
+        "permission": "الصلاحية",
+        "sensitive": "حساسة",
+        "sensitiveWarning": "هذه الصلاحية حساسة: تمنح الوصول إلى الأمان أو البيانات الشخصية. امنحها بحذر.",
+        "scope": "النطاق",
+        "everything": "الكل",
+        "scopeEverythingOnly": "تنطبق هذه الصلاحية على النظام بأكمله.",
+        "scopeKinds": {
+          "locations": "المواقع",
+          "sites": "المواقع الرئيسية",
+          "servers": "الخوادم",
+          "devices": "الأجهزة",
+          "categories": "الفئات",
+          "types": "أنواع الأجهزة",
+          "tagsAny": "بأي من هذه الوسوم",
+          "tagsExclude": "باستثناء هذه الوسوم"
+        },
+        "schedule": "تقويم الجدولة",
+        "always": "دائمًا",
+        "constraintsTitle": "القيود",
+        "constraints": {
+          "requireReason": "السبب مطلوب",
+          "requireFourEyes": "شخص ثانٍ مطلوب",
+          "requireStepUp": "إعادة المصادقة مطلوبة",
+          "maxDurationSeconds": "المدة القصوى (بالثواني)",
+          "priorityMin": "أدنى أولوية",
+          "priorityMax": "أعلى أولوية",
+          "clientKinds": "فقط من",
+          "maxLookbackSeconds": "أقصى سجل (بالثواني)"
+        },
+        "chips": {
+          "maxDuration": "{seconds} ث كحد أقصى",
+          "priority": "الأولوية {min}–{max}",
+          "maxLookback": "السجل حتى {seconds} ث"
+        }
+      },
+      "inspector": {
+        "title": "الصلاحيات الفعلية",
+        "permission": "الصلاحية",
+        "pick": "اختر صلاحية",
+        "searchDevice": "البحث عن الأجهزة",
+        "device": "الجهاز",
+        "anyDevice": "بدون جهاز (النظام)",
+        "allowed": "مسموح",
+        "denied": "مرفوض",
+        "noGrant": "لا يوجد منح يعطي هذه الصلاحية.",
+        "reasons": {
+          "matched": "مطابق",
+          "permission": "صلاحية أخرى",
+          "scope": "لا يشمل هذا الجهاز",
+          "schedule": "خارج تقويمه"
+        }
+      },
+      "groups": {
+        "new": "مجموعة جديدة",
+        "none": "لا توجد مجموعات مستخدمين.",
+        "name": "الاسم",
+        "description": "الوصف",
+        "members": "الأعضاء",
+        "managers": "المديرون",
+        "memberCount": "{count, plural, =0 {لا أعضاء} zero {لا أعضاء} one {عضو واحد} two {عضوان} few {# أعضاء} many {# عضوًا} other {# عضو}}",
+        "remove": "إزالة",
+        "removeNamed": "إزالة {name}",
+        "pick": "إضافة إلى {list}",
+        "pickUser": "اختر مستخدمًا",
+        "add": "إضافة",
+        "save": "حفظ",
+        "saved": "تم حفظ المجموعة.",
+        "delete": "حذف"
+      }
     }
   }
 }

@@ -414,6 +414,16 @@
           "description": "Démarrer et terminer le mode maintenance."
         }
       }
+    },
+    "family": {
+      "operation": {
+        "alarms": "Alarmes",
+        "commands": "Commandes",
+        "devices": "Équipements",
+        "workspace": "Espace de travail"
+      },
+      "configuration": "Configuration",
+      "administration": "Administration"
     }
   },
   "commands": {
@@ -1422,6 +1432,116 @@
       "revokeNamed": "Révoquer {name}",
       "revokeTitle": "Révoquer {name} ?",
       "revokeText": "Le certificat du poste est refusé dès maintenant et ses sessions sont déconnectées."
+    },
+    "users": {
+      "template": "Modèle",
+      "clientKinds": {
+        "desktop": "Bureau",
+        "web": "Web",
+        "mobile": "Mobile",
+        "api": "API"
+      },
+      "editor": {
+        "tabs": "Sections de l'utilisateur",
+        "noGroup": "Cet utilisateur n'appartient à aucun groupe.",
+        "tab": {
+          "identity": "Identité",
+          "security": "Sécurité",
+          "groups": "Groupes",
+          "rights": "Droits",
+          "sessions": "Sessions",
+          "audit": "Audit"
+        }
+      },
+      "rights": {
+        "title": "Droits",
+        "add": "Ajouter une permission",
+        "discard": "Annuler les modifications",
+        "none": "Aucune permission n'est accordée.",
+        "otherFamily": "Autres",
+        "edit": "Modifier",
+        "remove": "Retirer",
+        "editNamed": "Modifier {permission}",
+        "removeNamed": "Retirer {permission}",
+        "scheduled": "Calendrier {calendar}",
+        "manual": "Manuel",
+        "copiedFrom": "Copié depuis {user}",
+        "directoryMapping": "Groupe d'annuaire {group}",
+        "ownReadOnly": "Vous ne pouvez pas modifier vos propres droits : un autre administrateur doit le faire."
+      },
+      "grant": {
+        "addTitle": "Ajouter une permission",
+        "editTitle": "Modifier la permission",
+        "apply": "Appliquer",
+        "permission": "Permission",
+        "sensitive": "Sensible",
+        "sensitiveWarning": "Cette permission est sensible : elle donne accès à la sécurité ou à des données personnelles. Accordez-la avec prudence.",
+        "scope": "Portée",
+        "everything": "Tout",
+        "scopeEverythingOnly": "Cette permission s'applique à tout le système.",
+        "scopeKinds": {
+          "locations": "Emplacements",
+          "sites": "Sites",
+          "servers": "Serveurs",
+          "devices": "Équipements",
+          "categories": "Catégories",
+          "types": "Types d'équipement",
+          "tagsAny": "Avec l'une de ces étiquettes",
+          "tagsExclude": "Sauf avec ces étiquettes"
+        },
+        "schedule": "Calendrier",
+        "always": "Toujours",
+        "constraintsTitle": "Contraintes",
+        "constraints": {
+          "requireReason": "Motif obligatoire",
+          "requireFourEyes": "Seconde personne obligatoire",
+          "requireStepUp": "Réauthentification obligatoire",
+          "maxDurationSeconds": "Durée maximale (secondes)",
+          "priorityMin": "Priorité la plus basse",
+          "priorityMax": "Priorité la plus haute",
+          "clientKinds": "Uniquement depuis",
+          "maxLookbackSeconds": "Historique maximal (secondes)"
+        },
+        "chips": {
+          "maxDuration": "Au plus {seconds} s",
+          "priority": "Priorité {min}–{max}",
+          "maxLookback": "Historique jusqu'à {seconds} s"
+        }
+      },
+      "inspector": {
+        "title": "Droits effectifs",
+        "permission": "Permission",
+        "pick": "Choisir une permission",
+        "searchDevice": "Rechercher des équipements",
+        "device": "Équipement",
+        "anyDevice": "Aucun équipement (système)",
+        "allowed": "Autorisé",
+        "denied": "Refusé",
+        "noGrant": "Aucune attribution ne donne cette permission.",
+        "reasons": {
+          "matched": "correspond",
+          "permission": "concerne une autre permission",
+          "scope": "ne couvre pas cet équipement",
+          "schedule": "est hors de son calendrier"
+        }
+      },
+      "groups": {
+        "new": "Nouveau groupe",
+        "none": "Il n'y a aucun groupe d'utilisateurs.",
+        "name": "Nom",
+        "description": "Description",
+        "members": "Membres",
+        "managers": "Gestionnaires",
+        "memberCount": "{count, plural, =0 {Aucun membre} one {# membre} other {# membres}}",
+        "remove": "Retirer",
+        "removeNamed": "Retirer {name}",
+        "pick": "Ajouter à {list}",
+        "pickUser": "Choisir un utilisateur",
+        "add": "Ajouter",
+        "save": "Enregistrer",
+        "saved": "Groupe enregistré.",
+        "delete": "Supprimer"
+      }
     }
   }
 }
