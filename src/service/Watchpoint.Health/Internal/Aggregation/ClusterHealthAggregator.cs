@@ -6,6 +6,7 @@ namespace Watchpoint.Health.Internal.Aggregation;
 /// <summary>
 /// Merges the latest snapshot of every node (spec HLT §6): a node whose snapshot is older than <see cref="StaleAfter"/>, or
 /// a cluster member that never published, is <see cref="HealthStatus.Unknown"/>, and so are the items it last reported.
+/// Items with the same id from several nodes (site-wide items) appear once.
 /// </summary>
 internal sealed class ClusterHealthAggregator : IDisposable
 {
@@ -49,8 +50,12 @@ internal sealed class ClusterHealthAggregator : IDisposable
             nodes.Add(new NodeHealth(member.Id, member.Name, member.Roles, HealthStatus.Unknown, null));
         }
 
-        var overall = HealthStatuses.Worst(nodes.Select(n => n.Status).Concat(items.Select(i => i.Status)));
-        return new HealthSnapshot(at, overall, nodes, items, recommendations);
+        // Site-wide items (database, event log…) are measured by every node: keep one, fresh before stale, then the latest.
+        var merged = items.GroupBy(i => i.Id, StringComparer.Ordinal)
+            .Select(g => g.OrderBy(i => i.Status == HealthStatus.Unknown).ThenByDescending(i => i.At).ThenByDescending(i => i.Status.Rank()).First())
+            .ToList();
+        var overall = HealthStatuses.Worst(nodes.Select(n => n.Status).Concat(merged.Select(i => i.Status)));
+        return new HealthSnapshot(at, overall, nodes, merged, recommendations);
     }
 
     /// <summary>Forgets a node that left the cluster.</summary>

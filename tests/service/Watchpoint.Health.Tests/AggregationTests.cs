@@ -53,6 +53,12 @@ public sealed class AggregationTests
         await channel.PublishAsync(new NodeHealthSnapshot(_a, At(1), []), Ct);
         aggregator.Snapshot(At(32), []).Items.ShouldContain(i => i.Id == $"node.{_a.Id:N}.cpu");
 
+        // A site-wide item measured by two nodes appears once: the fresh measurement over the stale one.
+        await channel.PublishAsync(new NodeHealthSnapshot(_b, At(2), [Item("db.latency", HealthStatus.Ok, 2)]), Ct);
+        await channel.PublishAsync(new NodeHealthSnapshot(_a, At(40), [Item("db.latency", HealthStatus.Warning, 40)]), Ct);
+        aggregator.Snapshot(At(41), []).Items.Where(i => i.Id == "db.latency").ShouldHaveSingleItem().Status
+            .ShouldBe(HealthStatus.Warning, "node-a's fresh measurement wins over node-b's stale one");
+
         aggregator.Forget(_b.Id);
         aggregator.Snapshot(At(32), []).Nodes.Single(n => n.Name == "node-b").At.ShouldBeNull("still a member, but its snapshot was dropped");
     }
@@ -74,6 +80,9 @@ public sealed class AggregationTests
         snapshot.Items.Single(i => i.Id == $"node.{_a.Id:N}.cpu").Status.ShouldBe(HealthStatus.Ok, "the other collectors still run");
         monitor.Latest.ShouldBe(snapshot);
     }
+
+    private static HealthItem Item(string id, HealthStatus status, double at) =>
+        new(id, HealthCategories.Database, new("health.items.test", new Dictionary<string, object?>()), status, [], null, null, At(at));
 
     private sealed class Collector(string name, string category, Func<IReadOnlyList<HealthReading>> read) : IHealthCollector
     {
