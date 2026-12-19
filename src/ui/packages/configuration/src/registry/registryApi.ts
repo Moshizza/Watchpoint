@@ -1,0 +1,211 @@
+import type { ApiAnswer, ApiClient, DownloadedFile } from '@watchpoint/api-client';
+import { ifMatch, type LocalizedName, type Problem } from '../shared/configApi.ts';
+
+/** A typed value of the registry (`WpValue`, MDL §3): attributes and custom fields. */
+export type RegistryValue = string | number | boolean | null | Record<string, unknown> | unknown[];
+
+/** `GET /devices` and `GET /devices/{id}` (REG §11, `DeviceDto`). */
+export interface DeviceRecord {
+  id: string;
+  type: { id: string; version: number };
+  serverId: string;
+  parentId: string | null;
+  nativeId: string;
+  name: LocalizedName | null;
+  vendorName: string;
+  displayName: string;
+  locationId: string;
+  tags: string[];
+  attributes: Record<string, RegistryValue>;
+  customFields: Record<string, RegistryValue>;
+  geometry: { type: string; coordinates: number[] } | null;
+  enabled: boolean;
+  maintenance: boolean;
+  orphaned: boolean;
+  createdAt: string;
+  version: number;
+}
+
+/** `GET /locations` (REG `Location`). */
+export interface LocationRecord {
+  id: string;
+  parentId: string | null;
+  name: LocalizedName;
+  kind: string;
+  path: string;
+  depth: number;
+  tz: string | null;
+  address: string | null;
+  sortOrder: number;
+  version: number;
+}
+
+/** `GET /tags` (REG `Tag`). */
+export interface TagRecord {
+  id: string;
+  familyId: string;
+  key: string;
+  name: LocalizedName;
+  color: string | null;
+  version: number;
+}
+
+/** `GET /tag-families` (REG `TagFamily`). */
+export interface TagFamilyRecord {
+  id: string;
+  key: string;
+  name: LocalizedName;
+  color: string | null;
+  cardinality: string;
+  version: number;
+}
+
+/** `GET /devices/{id}/links` (REG `DeviceLink`). */
+export interface LinkRecord {
+  id: string;
+  kind: string;
+  from: string;
+  to: string;
+  version: number;
+}
+
+/** `GET /servers` (REG `ServerDto`). */
+export interface ServerRecord {
+  id: string;
+  displayName: string | LocalizedName | null;
+  vendorName: string;
+  nativeId: string;
+  locationId: string;
+}
+
+export interface RegistryPage<T> {
+  items: T[];
+  nextCursor: string | null;
+}
+
+/** Filters of the devices grid, sent as the REG query parameters (`BindDeviceQuery`, REG §11). */
+export interface DeviceFilters {
+  text?: string;
+  location?: string;
+  server?: string;
+  type?: string;
+  category?: string;
+  tag?: string;
+  enabled?: boolean;
+  maintenance?: boolean;
+  orphaned?: boolean;
+  /** `name`, `type`, `location`, `createdAt`; `-` first for descending. */
+  sort?: string;
+}
+
+/** Largest REG page (`PageRequest.MaxLimit`). */
+export const maxPageSize = 1000;
+
+/** The query string of the devices grid: only the filters that are set, then paging. */
+export function deviceSearch(filters: DeviceFilters, paging: { limit?: number; cursor?: string } = {}): string {
+  const params = new URLSearchParams();
+  for (const [key, value] of Object.entries({ ...filters, ...paging })) {
+    if (value !== undefined && value !== '') {
+      params.set(key, String(value));
+    }
+  }
+  return params.toString();
+}
+
+/** CFG tabular formats (`GET/POST /config/tables/{type}?format=`). */
+export type TableFormat = 'csv' | 'xlsx';
+
+/** `POST /config/tables/{type}` answer (`TableImportDto`). */
+export interface TableImport {
+  rows: number;
+  creates: number;
+  updates: number;
+  problems: { row: number; problem: Problem }[];
+  draft: string | null;
+}
+
+/** `POST /config/import` answer (`ImportReportDto`). */
+export interface BundleImport {
+  items: {
+    source: { type: string; id: string };
+    target: { type: string; id: string };
+    action: string;
+    conflict: boolean;
+  }[];
+  creates: number;
+  updates: number;
+  unchanged: number;
+  conflicts: number;
+  unmappedReferences: Problem[];
+  draft: string | null;
+}
+
+const enc = encodeURIComponent;
+
+/** The registry (REG §11) and the CFG import/export endpoints (CFG §10) the registry editors use. */
+export function registryApi(api: ApiClient) {
+  const get = async <T>(path: string): Promise<T> => (await api.send<T>('GET', path)).body;
+  return {
+    devices: (filters: DeviceFilters, paging: { limit?: number; cursor?: string } = {}) =>
+      get<RegistryPage<DeviceRecord>>(`/api/v1/devices?${deviceSearch(filters, paging)}`),
+    /**
+     * Counts the devices matching `filters` by paging `GET /devices` (REG pages carry no total): up to `maxPages`
+     * pages of 1,000; `more` when the count stopped there.
+     */
+    countDevices: async (filters: DeviceFilters, maxPages = 20): Promise<{ count: number; more: boolean }> => {
+      let count = 0;
+      let cursor: string | null = null;
+      for (let page = 0; page < maxPages; page += 1) {
+        const answer: RegistryPage<DeviceRecord> = await get<RegistryPage<DeviceRecord>>(
+          `/api/v1/devices?${deviceSearch(filters, { limit: maxPageSize, ...(cursor === null ? {} : { cursor }) })}`,
+        );
+        count += answer.items.length;
+        cursor = answer.nextCursor;
+        if (cursor === null) {
+          return { count, more: false };
+        }
+      }
+      return { count, more: true };
+    },
+    /** Every device matching `filters` (paging through `GET /devices`), at most `limit`. */
+    allDevices: async (filters: DeviceFilters, limit: number): Promise<DeviceRecord[]> => {
+      const found: DeviceRecord[] = [];
+      let cursor: string | null = null;
+      do {
+        const answer: RegistryPage<DeviceRecord> = await get<RegistryPage<DeviceRecord>>(
+          `/api/v1/devices?${deviceSearch(filters, { limit: maxPageSize, ...(cursor === null ? {} : { cursor }) })}`,
+        );
+        found.push(...answer.items);
+        cursor = answer.nextCursor;
+      } while (cursor !== null && found.length < limit);
+      return found.slice(0, limit);
+    },
+    device: (id: string) => get<DeviceRecord>(`/api/v1/devices/${enc(id)}`),
+    /** Quick edit (JSON merge patch, REG §11): `200`, or `202 { draftId }` when approval is required. */
+    /** The device type's definition (MDL `GET /types/{id}/versions/{version}`): its attribute schema. */
+    typeDefinition: (type: { id: string; version: string | number }) =>
+      get<{ attributes?: unknown }>(`/api/v1/types/${enc(type.id)}/versions/${enc(String(type.version))}`),
+    patchDevice: (id: string, patch: Record<string, unknown>, version: number): Promise<ApiAnswer> =>
+      api.send('PATCH', `/api/v1/devices/${enc(id)}`, { body: patch, headers: ifMatch(version) }),
+    links: (id: string) => get<RegistryPage<LinkRecord>>(`/api/v1/devices/${enc(id)}/links`),
+    locations: () => get<RegistryPage<LocationRecord>>(`/api/v1/locations?limit=${maxPageSize}`),
+    location: (id: string) => get<LocationRecord>(`/api/v1/locations/${enc(id)}`),
+    tags: () => get<RegistryPage<TagRecord>>(`/api/v1/tags?limit=${maxPageSize}`),
+    tagFamilies: () => get<RegistryPage<TagFamilyRecord>>(`/api/v1/tag-families?limit=${maxPageSize}`),
+    servers: () => get<RegistryPage<ServerRecord>>(`/api/v1/servers?limit=${maxPageSize}`),
+    exportTable: (type: string, format: TableFormat, culture: string): Promise<DownloadedFile> =>
+      api.download('GET', `/api/v1/config/tables/${enc(type)}?format=${format}&culture=${enc(culture)}`),
+    importTable: async (type: string, format: TableFormat, file: Blob, dryRun: boolean) =>
+      (
+        await api.send<TableImport>('POST', `/api/v1/config/tables/${enc(type)}?format=${format}&dryRun=${dryRun}`, {
+          body: file,
+        })
+      ).body,
+    exportBundle: (objects: { type: string; id: string }[], includeDependencies: boolean): Promise<DownloadedFile> =>
+      api.download('POST', '/api/v1/config/export', { body: { objects, includeDependencies } }),
+    importBundle: async (bundle: unknown, dryRun: boolean) =>
+      (await api.send<BundleImport>('POST', '/api/v1/config/import', { body: { bundle, dryRun } })).body,
+  };
+}
+
+export type RegistryApi = ReturnType<typeof registryApi>;

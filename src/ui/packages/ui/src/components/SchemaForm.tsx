@@ -13,6 +13,8 @@ export interface JSONSchemaProperty {
   maximum?: number;
   'x-wp-ui'?: {
     group?: string;
+    /** Validated with the schema but drawn by the editor's own parts (pickers, localized names). */
+    custom?: boolean;
     advanced?: boolean;
     secret?: boolean;
     visibleWhen?: {

@@ -193,25 +193,41 @@ settings edit (same form), devices of this connection (link to devices grid filt
 ## 8. Registry editors (T3.12)
 
 - **DevicesGrid** (`DataGrid` server-side): columns name, type, location, server, tags,
-  enabled, maintenance, orphaned, draft marker; filters as REG query parameters; selection for
-  bulk actions.
+  enabled, maintenance, orphaned, draft marker; filters as REG query parameters (`text`, `location` subtree,
+  `server`, `type`, `tag`, `enabled`, `maintenance`, `orphaned`; sort on name/type/location); cursor paging (200 per
+  page); selection (checkboxes) for bulk actions and bundle export. Editors are read-only outside the caller's
+  `config.registry.edit` scope (`GET /users/{me}/effective?permission=&device=`, UIF §4).
 - **DeviceEditor**: name (localized), location, tags, enabled, maintenance, attributes form
-  (type schema), custom fields (site-defined), geometry (lat/lon/azimuth/fov/range; map picker in
-  M6), links tab (`LinksEditor`), read-only native info (server, native id, vendor name,
-  capabilities). Orphaned devices show "removed from source" with delete/keep actions.
-- **LocationsEditor**: tree with drag-and-drop move (confirm when moving subtrees containing
-  devices: count shown), create/rename/delete (delete blocked if not empty → problem with fix
-  "move contents to parent"), kind, time zone, address.
-- **TagsEditor**: list with colour, description, usage count; merge two tags (bulk entries).
-- **LinksEditor**: links of a device: kind (camera-for, door-of, zone-of…), target picker,
-  bidirectional display.
+  (from the type's attribute schema, `GET /types/{id}/versions/{version}`; one typed input per simple property,
+  written as full-form `WpValue`s to the document's `attributes`, CFG §4; when the type cannot be read the form follows
+  the existing values' kinds; a value that does not parse keeps save disabled), custom fields (site-defined) and
+  geometry (latitude/longitude of the GeoJSON point, checked; REG has no azimuth/fov/range yet; map picker in M6) as
+  typed read-only inputs until the device document carries them (follow-up), links tab (`LinksEditor`), read-only
+  native info (server, native id, vendor name, type). Orphaned devices show "removed from source" with delete/keep
+  actions.
+- **LocationsEditor**: tree with drag-and-drop move (never under itself; confirm when moving subtrees containing
+  devices: sub-location and device counts shown), create/rename/delete (delete blocked if not empty → problem with fix
+  "move contents to parent": children and the location's own devices move to its parent, then the delete entry), kind,
+  time zone (IANA list), address. Moves and deletes are entries of the active draft (locations have no quick edit).
+- **TagsEditor**: list with colour, key, family, usage count; merge two tags (bulk entries: every device carrying
+  the merged tag gets the other one, then the merged tag's deletion). Tag documents carry no description (CFG §5).
+  Counts (tag usage here, devices of a subtree in LocationsEditor) page through `GET /devices?tag=|location=`
+  (REG pages carry no total; 1,000 per page, "more than N" past 20 pages).
+- **LinksEditor**: links of a device: kind (the REG link kinds: cameraViews, memberOf, controls, powers, partOf),
+  target picker (device search), bidirectional display (outgoing →, incoming ←) with the active draft's creations and
+  deletions; `registry.link` entries, so editing needs an active draft.
 - **BulkEditDialog**: for N selected devices (≤ 5,000 per operation): set location, add/remove
-  tags, enable/disable, maintenance on/off, set attribute value (only attributes common to all
-  selected types); preview count; creates N entries in the active draft (or a hidden draft
-  through quick edit with progress).
-- **ImportExportDialog**: export devices/locations/tags as CSV/XLSX (CFG tabular) with column
-  chooser; import: file pick → server-side parse → preview table with per-row problems → apply to
-  draft. JSON bundle export/import of selected objects (CFG §10.1).
+  tags, enable/disable, maintenance on/off, set attribute value (only attributes every selected device has, with the same kind; the
+  value keeps that kind); preview count (devices whose document changes); creates N entries in the active draft one by one
+  (each `PUT …/entries` carries the draft version the previous answer gave; there is no batch entry endpoint), or,
+  without a draft, N quick edits (`PATCH /devices/{id}`, a hidden draft each when approval is required), with progress
+  and cancel.
+- **ImportExportDialog**: export devices/locations/tags as CSV/XLSX (CFG tabular,
+  `GET /config/tables/{type}`) with column chooser (CSV: the chosen columns kept client-side, with the id column and
+  the key row so the file re-imports; XLSX holds every column); import: file pick → server-side parse
+  (`POST /config/tables/{type}?dryRun=true`) → preview table with per-row problems (an error blocks) → apply: the
+  server writes a new draft, which becomes the active one. JSON bundle export/import of selected objects (CFG §10.1,
+  `POST /config/export` / `POST /config/import`, dry run first). Files come through `ApiClient.download`.
 
 ## 9. Alarm rules and procedures (T3.13)
 
