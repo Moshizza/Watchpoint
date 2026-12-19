@@ -6,7 +6,9 @@ import { ConfigPage } from '../shared/ConfigPage.tsx';
 import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useGroupRecords, usersKeys } from './queries.ts';
+import { SessionsTable } from '../system/SessionsGrid.tsx';
 import { EffectiveRightsInspector, RightsEditor } from './RightsEditor.tsx';
+import { AuditTab, IdentityTab, SecurityTab } from './UserTabs.tsx';
 import { isTemplate, useUsersApi, type UserRecord } from './usersApi.ts';
 
 export const rightsEdit = 'config.rights.edit';
@@ -94,12 +96,18 @@ export function UserEditor() {
         ))}
       </div>
       <div role="tabpanel" aria-label={t(`config.users.editor.tab.${tab}`)} className="flex flex-col gap-3">
-        {user.data === undefined ? null : tab === 'groups' ? (
+        {user.data === undefined ? null : tab === 'identity' ? (
+          <IdentityTab key={user.data.version} user={user.data} />
+        ) : tab === 'security' ? (
+          <SecurityTab key={user.data.version} user={user.data} />
+        ) : tab === 'groups' ? (
           <GroupsTab userId={id} />
         ) : tab === 'rights' ? (
           <RightsTab userId={id} />
+        ) : tab === 'sessions' ? (
+          <SessionsTable user={id} />
         ) : (
-          <p className="text-sm text-wp-text-muted">{t('config.notYet')}</p>
+          <AuditTab user={user.data} />
         )}
       </div>
     </ConfigPage>

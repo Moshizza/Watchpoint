@@ -3,7 +3,10 @@ import { useOperation } from '@watchpoint/operation';
 import { useMemo } from 'react';
 import type { ConfigObjectType } from '../shared/objectTypes.ts';
 
-/** `GET /users` item (IDN §7.2 user JSON). Fields beyond the identity are optional: older servers omit them. */
+/**
+ * `GET /users` item (IDN §7.2 user JSON, the `User` record without secrets). Fields beyond the identity are optional:
+ * a server that does not send them yet leaves the grid cells empty.
+ */
 export interface UserRecord {
   id: string;
   login: string;
@@ -20,23 +23,83 @@ export interface UserRecord {
   lastSignInAt: string | null;
   validFrom?: string | null;
   validUntil?: string | null;
-  /** `local`, `ldap` or `oidc`. */
+  /** `local`, `directory`, `oidc` or `none`. */
   authSource?: string;
   externalProvider?: string | null;
+  /** Client kinds allowed (`desktop`, `web`, `mobile`, `api`); empty means all. */
   allowedClients?: string[];
+  /** Workstations allowed (ids or names); empty means all. */
   allowedWorkstations?: string[];
   sessionPolicy?: SessionPolicy | null;
-  /** MFA policy: `inherit`, `required`, `exempt`. */
+  /** MFA policy: `inherit`, `required` or `notRequired`. */
   mfa?: string;
   mfaEnrolled?: boolean;
   version: number;
 }
 
-/** IDN `SessionPolicy`. */
+/** IDN `SessionPolicy` (0 concurrent sessions means no limit). */
 export interface SessionPolicy {
-  idleTimeoutMinutes?: number | null;
-  maxSessions?: number | null;
-  [key: string]: unknown;
+  maxConcurrentSessions: number;
+  idleLockMinutes: number;
+  maxSessionLengthMinutes: number;
+}
+
+/** Fields a `PATCH /users/{id}` changes (IDN `UserUpdate`: absent fields keep their value). */
+export type UserPatch = Partial<
+  Pick<
+    UserRecord,
+    | 'displayName'
+    | 'email'
+    | 'phone'
+    | 'language'
+    | 'timeZone'
+    | 'enabled'
+    | 'validFrom'
+    | 'validUntil'
+    | 'allowedClients'
+    | 'allowedWorkstations'
+    | 'mfa'
+  > & { sessionPolicy: SessionPolicy }
+>;
+
+/** Directory and OIDC users: identity fields come from the directory and are read-only (UIF §10). */
+export const isExternal = (user: Pick<UserRecord, 'authSource'>): boolean =>
+  user.authSource === 'directory' || user.authSource === 'oidc';
+
+/** Validity state of a user at `now`: not yet valid, valid or expired (UIF §10 validity column). */
+export function validityState(
+  user: Pick<UserRecord, 'validFrom' | 'validUntil'>,
+  now: Date,
+): 'pending' | 'valid' | 'expired' {
+  if (user.validFrom !== undefined && user.validFrom !== null && new Date(user.validFrom) > now) {
+    return 'pending';
+  }
+  if (user.validUntil !== undefined && user.validUntil !== null && new Date(user.validUntil) <= now) {
+    return 'expired';
+  }
+  return 'valid';
+}
+
+/** `GET /sessions` item (`SessionDto`, IDN §7.2). */
+export interface SessionRecord {
+  id: string;
+  userId: string;
+  clientKind: string;
+  clientInstanceId: string;
+  workstationId: string | null;
+  remoteIp: string | null;
+  createdAt: string;
+  lastActivityAt: string;
+  expiresAt: string;
+  /** `operation` or `configuration` (MNT §5.1); absent from servers that do not send it. */
+  side?: string;
+}
+
+/** `GET /users/{id}/lockout` (`LockoutStatus`). */
+export interface LockoutRecord {
+  lockedUntil: string | null;
+  recentFailures: number;
+  lockCount24h: number;
 }
 
 export const isTemplate = (user: Pick<UserRecord, 'kind'>): boolean => user.kind === 'template';
@@ -158,7 +221,7 @@ export interface DriftRecord {
 }
 
 /** Group bulk actions (`GroupBulkAction`, RGT §8). */
-export type GroupBulkAction = 'disable' | 'extendValidity' | 'signOut' | 'forcePasswordChange';
+export type GroupBulkAction = 'disable' | 'extendValidity' | 'signOut' | 'forcePasswordChange' | 'resetMfa';
 
 export interface Page<T> {
   items: T[];
@@ -232,6 +295,31 @@ export function usersApi(api: ApiClient) {
       get<EffectiveRights>(
         `/api/v1/users/${enc(userId)}/effective?permission=${enc(permission)}${device === undefined || device === '' ? '' : `&device=${enc(device)}`}`,
       ),
+    updateUser: async (user: Pick<UserRecord, 'id' | 'version'>, patch: UserPatch) =>
+      (
+        await api.send<UserRecord>('PATCH', `/api/v1/users/${enc(user.id)}`, {
+          body: patch,
+          headers: { 'If-Match': `"${String(user.version)}"` },
+        })
+      ).body,
+    resetPassword: async (id: string, body: { password: string; mustChange: boolean }) => {
+      await api.send('POST', `/api/v1/users/${enc(id)}/password`, { body });
+    },
+    unlock: async (id: string) => {
+      await api.send('POST', `/api/v1/users/${enc(id)}/unlock`);
+    },
+    resetMfa: async (id: string) => {
+      await api.send('POST', `/api/v1/users/${enc(id)}/mfa/reset`);
+    },
+    lockout: (id: string) => get<LockoutRecord>(`/api/v1/users/${enc(id)}/lockout`),
+    /** A user's active sessions (`?user=`), or the caller's. */
+    sessions: async (user?: string) =>
+      (await get<Page<SessionRecord>>(`/api/v1/sessions${user === undefined ? '' : `?user=${enc(user)}`}`)).items,
+    /** Every user's active sessions (`GET /sessions?all=true`, `admin.sessions.view`). */
+    allSessions: async () => (await get<Page<SessionRecord>>('/api/v1/sessions?all=true')).items,
+    revokeSession: async (id: string, reason?: string) => {
+      await api.send('DELETE', `/api/v1/sessions/${enc(id)}${reason === undefined ? '' : `?reason=${enc(reason)}`}`);
+    },
     drift: async (ids: readonly string[]) =>
       ids.length === 0
         ? []

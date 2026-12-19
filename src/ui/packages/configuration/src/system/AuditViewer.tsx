@@ -5,6 +5,7 @@ import { TabLink } from '@watchpoint/operation';
 import { DataGrid, DateTimeInput } from '@watchpoint/ui';
 import { ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
 import { useId, useMemo, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
 import { FieldDiff } from '../drafts/DiffView.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { saveFile } from '../registry/ImportExportDialog.tsx';
@@ -184,9 +185,19 @@ function ActionTree(props: { selected: string[]; onChange(selected: string[]): v
   );
 }
 
-const defaultFilter = (): AuditFilter => {
+/** The last 24 hours, with the actor and object of the page's query (`?actor=&objectType=&objectId=`). */
+export const defaultFilter = (search: URLSearchParams = new URLSearchParams()): AuditFilter => {
   const now = Date.now();
-  return { from: new Date(now - day).toISOString(), to: new Date(now).toISOString() };
+  const actor = search.getAll('actor');
+  const objectType = search.get('objectType');
+  const objectId = search.get('objectId');
+  return {
+    from: new Date(now - day).toISOString(),
+    to: new Date(now).toISOString(),
+    ...(actor.length === 0 ? {} : { actor }),
+    ...(objectType === null ? {} : { objectType }),
+    ...(objectId === null ? {} : { objectId }),
+  };
 };
 
 function Filters(props: { initial: AuditFilter; onApply(filter: AuditFilter): void }) {
@@ -515,7 +526,8 @@ export function AuditViewer() {
   const timeZone = useUserTimeZone();
   const actionText = useActionText();
   const view = usePermission(configPermissions.auditView).allowed;
-  const [initial] = useState(defaultFilter);
+  const [search] = useSearchParams();
+  const [initial] = useState(() => defaultFilter(search));
   const [filter, setFilter] = useState(initial);
   const [selected, setSelected] = useState<AuditEntry | undefined>(undefined);
   const pages = useInfiniteQuery({

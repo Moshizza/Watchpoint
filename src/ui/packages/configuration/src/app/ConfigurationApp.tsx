@@ -16,11 +16,13 @@ import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
 import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
 import { AuditViewer } from '../system/AuditViewer.tsx';
+import { SessionsPage } from '../system/SessionsGrid.tsx';
 import { MaintenanceBanner, MaintenanceButton } from '../system/MaintenanceDialog.tsx';
 import { WorkstationsPage } from '../system/WorkstationsPage.tsx';
 import { GroupEditor, GroupsPage } from '../users/GroupsEditor.tsx';
 import { RightsCopyPage } from '../users/RightsCopyWizard.tsx';
 import { UserEditor } from '../users/UserEditor.tsx';
+import { UsersPage } from '../users/UsersGrid.tsx';
 import { grantsObjectType } from '../users/usersApi.ts';
 
 /** `/config`: the configuration side's home. */
@@ -60,7 +62,9 @@ const builtSections: RouteObject[] = [
   { path: 'config/tags/:id', element: <TagEditor /> },
   { path: 'config/workstations', element: <WorkstationsPage /> },
   { path: 'config/audit', element: <AuditViewer /> },
+  { path: 'config/users', element: <UsersPage /> },
   { path: 'config/users/:id', element: <UserEditor /> },
+  { path: 'config/sessions', element: <SessionsPage /> },
   { path: 'config/groups', element: <GroupsPage /> },
   { path: 'config/groups/:id', element: <GroupEditor /> },
   { path: 'config/rights-copy', element: <RightsCopyPage /> },

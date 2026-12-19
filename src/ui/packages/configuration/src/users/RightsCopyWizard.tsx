@@ -805,6 +805,20 @@ export function RightsCopyPage() {
   );
   const [result, setResult] = useState<{ operation: CopyOperation; awaitingApproval: boolean } | undefined>(undefined);
   const [wizardKey, setWizardKey] = useState(0);
+  const copy = useRightsCopyApi();
+  // `?reapply=<operation>` (drift badge's re-apply, UIF §10): step 5 with a new preview of that operation.
+  const reapplyId = search.get('reapply');
+  const reapplied = useQuery({
+    queryKey: ['rightsCopy', 'reapply', reapplyId],
+    queryFn: () => copy.reapplyPreview(reapplyId ?? ''),
+    enabled: reapplyId !== null && tab === 'copy',
+    staleTime: Infinity,
+  });
+  const resumed =
+    resume ??
+    (reapplyId !== null && reapplied.data !== undefined
+      ? { preview: reapplied.data, operationId: reapplyId, key: -1 }
+      : undefined);
   const go = (name: string, extra: Record<string, string> = {}) => {
     const query = new URLSearchParams({ ...(name === 'copy' ? {} : { tab: name }), ...extra }).toString();
     navigate(`/config/rights-copy${query === '' ? '' : `?${query}`}`, { replace: true });
@@ -860,15 +874,26 @@ export function RightsCopyPage() {
                 setResult(undefined);
                 setResume(undefined);
                 setWizardKey(wizardKey + 1);
+                if (reapplyId !== null) {
+                  go('copy');
+                }
               }}
             >
               {t('config.users.copy.newCopy')}
             </button>
           </div>
+        ) : reapplyId !== null && resume === undefined && reapplied.data === undefined ? (
+          reapplied.error === null ? (
+            <p className="text-wp-text-muted">{t('config.users.copy.loadingPreview')}</p>
+          ) : (
+            <PageError error={reapplied.error} />
+          )
         ) : (
           <RightsCopyWizard
-            key={resume?.key ?? `fresh-${String(wizardKey)}`}
-            {...(resume === undefined ? {} : { resume: { preview: resume.preview, operationId: resume.operationId } })}
+            key={resumed?.key ?? `fresh-${String(wizardKey)}`}
+            {...(resumed === undefined
+              ? {}
+              : { resume: { preview: resumed.preview, operationId: resumed.operationId } })}
             onApplied={(operation, awaitingApproval) => {
               setResult({ operation, awaitingApproval });
             }}
