@@ -23,4 +23,6 @@ export * from './shared/routes.ts';
 export * from './shared/usePermission.ts';
 export * from './shell/ConfigNavigator.tsx';
 export * from './shell/SideSwitch.tsx';
+export * from './system/systemApi.ts';
+export * from './system/WorkstationsPage.tsx';
 export * from './validation/ValidationPanel.tsx';

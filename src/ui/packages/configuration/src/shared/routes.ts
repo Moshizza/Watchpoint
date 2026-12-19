@@ -23,6 +23,9 @@ export const configPermissions = {
   rightsView: 'config.rights.view',
   maintenance: 'config.maintenance',
   sessionsView: 'admin.sessions.view',
+  sessionsManage: 'admin.sessions.manage',
+  workstationsView: 'admin.workstations.view',
+  workstationsManage: 'admin.workstations.manage',
   auditView: 'admin.audit.view',
 } as const;
 
@@ -61,6 +64,12 @@ export const configSections: readonly ConfigSection[] = [
   { id: 'groups', group: 'usersRights', path: '/config/groups', visible: holds(configPermissions.usersView) },
   { id: 'rightsCopy', group: 'usersRights', path: '/config/rights-copy', visible: holds(configPermissions.rightsView) },
   { id: 'sessions', group: 'sessions', path: '/config/sessions', visible: holds(configPermissions.sessionsView) },
+  {
+    id: 'workstations',
+    group: 'workstations',
+    path: '/config/workstations',
+    visible: holds(configPermissions.workstationsView),
+  },
   { id: 'audit', group: 'audit', path: '/config/audit', visible: holds(configPermissions.auditView) },
   { id: 'drafts', group: 'history', path: '/config/drafts', visible: editsAnything },
   { id: 'versions', group: 'history', path: '/config/versions', visible: editsAnything },

@@ -1053,7 +1053,8 @@
       "sessions": "Sessions",
       "audit": "Audit",
       "drafts": "Brouillons",
-      "versions": "Versions"
+      "versions": "Versions",
+      "workstations": "Postes de travail"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -1064,7 +1065,8 @@
       "usersRights": "Utilisateurs et droits",
       "sessions": "Sessions",
       "audit": "Audit",
-      "history": "Brouillons et historique"
+      "history": "Brouillons et historique",
+      "workstations": "Postes de travail"
     },
     "home": {
       "title": "Configuration",
@@ -1390,6 +1392,36 @@
         "familyId": "Famille",
         "color": "Couleur"
       }
+    },
+    "workstations": {
+      "name": "Nom",
+      "os": "Système d'exploitation",
+      "shell": "Version du shell",
+      "enrolled": "Enrôlé",
+      "enrolledBy": "{at} par {by}",
+      "lastSeen": "Dernière activité",
+      "never": "Jamais",
+      "certificate": "Expiration du certificat",
+      "state": "État",
+      "actions": "Actions",
+      "states": {
+        "active": "Actif",
+        "revoked": "Révoqué",
+        "expired": "Certificat expiré"
+      },
+      "none": "Aucun poste de travail n'est enrôlé.",
+      "newCode": "Nouveau code d'enrôlement",
+      "create": "Créer le code",
+      "codeName": "Nom du poste (facultatif)",
+      "codeValidity": "Valable pendant (minutes)",
+      "codeOnce": "Saisissez ce code sur le poste. Il n'est affiché qu'une fois.",
+      "codeExpires": "Expire {at}",
+      "copy": "Copier",
+      "copied": "Copié",
+      "revoke": "Révoquer",
+      "revokeNamed": "Révoquer {name}",
+      "revokeTitle": "Révoquer {name} ?",
+      "revokeText": "Le certificat du poste est refusé dès maintenant et ses sessions sont déconnectées."
     }
   }
 }

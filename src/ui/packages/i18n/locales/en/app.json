@@ -1053,7 +1053,8 @@
       "sessions": "Sessions",
       "audit": "Audit",
       "drafts": "Drafts",
-      "versions": "Versions"
+      "versions": "Versions",
+      "workstations": "Workstations"
     },
     "groups": {
       "integrations": "Integrations",
@@ -1064,7 +1065,8 @@
       "usersRights": "Users and rights",
       "sessions": "Sessions",
       "audit": "Audit",
-      "history": "Drafts and history"
+      "history": "Drafts and history",
+      "workstations": "Workstations"
     },
     "home": {
       "title": "Configuration",
@@ -1390,6 +1392,36 @@
         "familyId": "Family",
         "color": "Colour"
       }
+    },
+    "workstations": {
+      "name": "Name",
+      "os": "Operating system",
+      "shell": "Shell version",
+      "enrolled": "Enrolled",
+      "enrolledBy": "{at} by {by}",
+      "lastSeen": "Last seen",
+      "never": "Never",
+      "certificate": "Certificate expiry",
+      "state": "State",
+      "actions": "Actions",
+      "states": {
+        "active": "Active",
+        "revoked": "Revoked",
+        "expired": "Certificate expired"
+      },
+      "none": "No workstation is enrolled.",
+      "newCode": "New enrolment code",
+      "create": "Create code",
+      "codeName": "Workstation name (optional)",
+      "codeValidity": "Valid for (minutes)",
+      "codeOnce": "Enter this code on the workstation. It is shown only once.",
+      "codeExpires": "Expires {at}",
+      "copy": "Copy",
+      "copied": "Copied",
+      "revoke": "Revoke",
+      "revokeNamed": "Revoke {name}",
+      "revokeTitle": "Revoke {name}?",
+      "revokeText": "The workstation's certificate is refused from now on and its sessions are signed out."
     }
   }
 }

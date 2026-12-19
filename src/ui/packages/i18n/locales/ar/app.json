@@ -1053,7 +1053,8 @@
       "sessions": "الجلسات",
       "audit": "التدقيق",
       "drafts": "المسودات",
-      "versions": "الإصدارات"
+      "versions": "الإصدارات",
+      "workstations": "محطات العمل"
     },
     "groups": {
       "integrations": "التكاملات",
@@ -1064,7 +1065,8 @@
       "usersRights": "المستخدمون والصلاحيات",
       "sessions": "الجلسات",
       "audit": "التدقيق",
-      "history": "المسودات والسجل"
+      "history": "المسودات والسجل",
+      "workstations": "محطات العمل"
     },
     "home": {
       "title": "الإعداد",
@@ -1390,6 +1392,36 @@
         "familyId": "العائلة",
         "color": "اللون"
       }
+    },
+    "workstations": {
+      "name": "الاسم",
+      "os": "نظام التشغيل",
+      "shell": "إصدار الواجهة",
+      "enrolled": "تاريخ التسجيل",
+      "enrolledBy": "{at} بواسطة {by}",
+      "lastSeen": "آخر ظهور",
+      "never": "أبدًا",
+      "certificate": "انتهاء الشهادة",
+      "state": "الحالة",
+      "actions": "الإجراءات",
+      "states": {
+        "active": "نشطة",
+        "revoked": "ملغاة",
+        "expired": "الشهادة منتهية"
+      },
+      "none": "لا توجد محطة عمل مسجلة.",
+      "newCode": "رمز تسجيل جديد",
+      "create": "إنشاء الرمز",
+      "codeName": "اسم المحطة (اختياري)",
+      "codeValidity": "صالح لمدة (بالدقائق)",
+      "codeOnce": "أدخل هذا الرمز على المحطة. يُعرض مرة واحدة فقط.",
+      "codeExpires": "ينتهي {at}",
+      "copy": "نسخ",
+      "copied": "تم النسخ",
+      "revoke": "إلغاء",
+      "revokeNamed": "إلغاء {name}",
+      "revokeTitle": "إلغاء {name}؟",
+      "revokeText": "تُرفض شهادة المحطة من الآن ويتم تسجيل خروج جلساتها."
     }
   }
 }

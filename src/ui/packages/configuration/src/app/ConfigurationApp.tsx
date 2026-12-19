@@ -15,6 +15,7 @@ import { registryObjectTypes } from '../registry/registryTypes.ts';
 import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
 import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
+import { WorkstationsPage } from '../system/WorkstationsPage.tsx';
 
 /** `/config`: the configuration side's home. */
 export function ConfigHome() {
@@ -37,7 +38,7 @@ export function PendingSection(props: { id: string; path: string }) {
 }
 
 /**
- * Pages of the navigator sections that are built (drafts and history, T3.10; registry editors, T3.12); the others are
+ * Pages of the navigator sections that are built (drafts and history, T3.10; registry editors, T3.12; users, rights and system pages, T3.14); the others are
  * placeholders.
  */
 const builtSections: RouteObject[] = [
@@ -51,8 +52,9 @@ const builtSections: RouteObject[] = [
   { path: 'config/locations/:id', element: <LocationEditor /> },
   { path: 'config/tags', element: <TagsPage /> },
   { path: 'config/tags/:id', element: <TagEditor /> },
+  { path: 'config/workstations', element: <WorkstationsPage /> },
 ];
-const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags']);
+const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags', 'workstations']);
 
 /** Route tree under `/config` (UIF §3): one route per navigator section, editors replace the placeholders. */
 export const configRoutes: RouteObject[] = [
