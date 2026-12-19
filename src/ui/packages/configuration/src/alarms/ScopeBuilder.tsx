@@ -36,7 +36,7 @@ export function withMember(scope: RuleScope, member: ListMember, values: readonl
 }
 
 /** Checkboxes over a fixed set of options for one list member. */
-function MultiPick(props: {
+export function MultiPick(props: {
   legend: string;
   options: readonly { id: string; label: string }[];
   value: readonly string[];
@@ -74,7 +74,7 @@ function MultiPick(props: {
 }
 
 /** Devices picked by searching the registry by name. */
-function DevicePick(props: { value: readonly string[]; onChange(values: string[]): void; disabled?: boolean | undefined }) {
+export function DevicePick(props: { value: readonly string[]; onChange(values: string[]): void; disabled?: boolean | undefined }) {
   const t = useT('app');
   const registry = useRegistryApi();
   const [text, setText] = useState('');
@@ -146,7 +146,7 @@ function DevicePick(props: { value: readonly string[]; onChange(values: string[]
 }
 
 /** Locations whose subtree is in scope. */
-function LocationsPick(props: { value: readonly string[]; onChange(values: string[]): void; disabled?: boolean | undefined }) {
+export function LocationsPick(props: { value: readonly string[]; onChange(values: string[]): void; disabled?: boolean | undefined }) {
   const t = useT('app');
   const paths = useLocationPaths();
   const [adding, setAdding] = useState<string | undefined>(undefined);
