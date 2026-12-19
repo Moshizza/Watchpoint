@@ -1,7 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { renderOperation, tokens, type Handler, type HarnessOptions } from '@watchpoint/operation/testing';
 import { useParams } from 'react-router';
-import { createConfigurationExtension } from '../app/ConfigurationApp.tsx';
+import { configurationExtension, createConfigurationExtension } from '../app/ConfigurationApp.tsx';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { ObjectEditor } from '../forms/ObjectEditor.tsx';
 import { ifMatch, type Draft, type DraftSummary, type EntrySummary, type Problem } from '../shared/configApi.ts';
@@ -132,6 +132,8 @@ export interface ConfigOptions extends HarnessOptions {
   /** Live documents of locations by id. */
   live?: Record<string, { content: Record<string, unknown>; version: number }>;
   timeZone?: string;
+  /** The real configuration side (registry types and editors, T3.12) instead of the test location type. */
+  registry?: boolean;
 }
 
 /** Renders the shell with the configuration side, a fake drafts API and the test location type. */
@@ -176,7 +178,7 @@ export function renderConfig(options: ConfigOptions = {}) {
     signedIn: true,
     ...options,
     storage: { ...(draft === undefined ? {} : { 'config.activeDraft.user-1': draft.id }), ...options.storage },
-    extensions: [testExtension, ...(options.extensions ?? [])],
+    extensions: [options.registry === true ? configurationExtension : testExtension, ...(options.extensions ?? [])],
     routes,
   }).then((harness) =>
     Object.assign(harness, {

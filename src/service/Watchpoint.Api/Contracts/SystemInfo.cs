@@ -7,7 +7,12 @@ namespace Watchpoint.Api.Contracts;
 /// <param name="Version">The product version.</param>
 /// <param name="Features">The enabled modules.</param>
 /// <param name="Urls">The node's public URLs (client failover).</param>
-public sealed record SystemInfo(Guid NodeId, string NodeName, string Environment, string Version, IReadOnlyList<string> Features, IReadOnlyList<string> Urls);
+/// <param name="DesktopSignInPort">
+/// The port of the desktop mTLS sign-in listener (HST §4.1 <c>Http:DesktopSignIn:Port</c>), or <see langword="null"/> when the node has
+/// none; <c>POST /api/v1/auth/desktop/sign-in</c> is served on that port only (DSK §11.1).
+/// </param>
+public sealed record SystemInfo(Guid NodeId, string NodeName, string Environment, string Version, IReadOnlyList<string> Features, IReadOnlyList<string> Urls,
+    int? DesktopSignInPort = null);
 
 /// <summary>Supplies the site name of <c>/system/info</c> (registered by the registry module; absent → <see langword="null"/>).</summary>
 public interface ISiteNameProvider

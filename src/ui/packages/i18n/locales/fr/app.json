@@ -93,7 +93,11 @@
         "userCreated": "Utilisateur créé",
         "userUpdated": "Utilisateur modifié",
         "userDisabled": "Utilisateur désactivé",
-        "userDeleted": "Utilisateur supprimé"
+        "userDeleted": "Utilisateur supprimé",
+        "workstationCodeCreated": "Code d’enrôlement de poste créé",
+        "workstationEnrolled": "Poste enrôlé",
+        "workstationRevoked": "Poste révoqué",
+        "kioskExitChecked": "Sortie du mode kiosque vérifiée"
       },
       "config": {
         "published": "Configuration publiée",
@@ -277,6 +281,16 @@
           "manage": {
             "label": "Gérer les sessions",
             "description": "Déconnecter des utilisateurs."
+          }
+        },
+        "workstations": {
+          "view": {
+            "label": "Voir les postes de travail",
+            "description": "Voir les postes de bureau enrôlés."
+          },
+          "manage": {
+            "label": "Gérer les postes de travail",
+            "description": "Créer des codes d’enrôlement et révoquer des postes."
           }
         },
         "health": {
@@ -1201,6 +1215,181 @@
       "enum": "Choisissez une des valeurs autorisées.",
       "pattern": "Le format de la valeur est incorrect.",
       "invalid": "La valeur n’est pas valide."
+    },
+    "registry": {
+      "types": {
+        "device": "Équipement",
+        "location": "Emplacement",
+        "tag": "Étiquette",
+        "link": "Lien"
+      },
+      "columns": {
+        "name": "Nom",
+        "type": "Type",
+        "location": "Emplacement",
+        "server": "Serveur",
+        "tags": "Étiquettes",
+        "enabled": "Activé",
+        "maintenance": "Maintenance",
+        "orphaned": "Orphelin",
+        "draft": "Brouillon"
+      },
+      "filters": {
+        "title": "Filtres des équipements",
+        "text": "Rechercher des équipements",
+        "any": "Tous",
+        "yes": "Oui",
+        "no": "Non"
+      },
+      "devices": {
+        "selectAll": "Sélectionner tous les équipements chargés",
+        "select": "Sélectionner {name}",
+        "selected": "{count, plural, =0 {Aucune sélection} one {# sélectionné} other {# sélectionnés}}"
+      },
+      "readOnlyScope": "Lecture seule : cet équipement est hors des emplacements que vous pouvez configurer.",
+      "device": {
+        "tabs": "Sections de l'équipement",
+        "tab": {
+          "details": "Détails",
+          "links": "Liens"
+        },
+        "native": "Fourni par l'intégration",
+        "nativeId": "Identifiant natif",
+        "vendorName": "Nom constructeur",
+        "attributes": "Attributs",
+        "customFields": "Champs personnalisés",
+        "geometry": "Géométrie",
+        "noValues": "Aucun",
+        "orphaned": "Retiré de la source : l'intégration ne signale plus cet équipement.",
+        "orphanedDelete": "Supprimer l'équipement",
+        "orphanedKeep": "Conserver",
+        "orphanedDeleted": "Retiré de la source : suppression ajoutée au brouillon.",
+        "notInDocument": "Lecture seule : pas encore enregistré par la configuration.",
+        "latitude": "Latitude",
+        "longitude": "Longitude"
+      },
+      "links": {
+        "title": "Liens",
+        "none": "Aucun lien",
+        "outgoing": "→ {kind}",
+        "incoming": "← {kind}",
+        "kind": "Type",
+        "target": "Rechercher l'équipement cible",
+        "targetChoice": "Équipement cible",
+        "pick": "Choisir…",
+        "add": "Ajouter le lien",
+        "remove": "Retirer",
+        "kinds": {
+          "cameraViews": "filme",
+          "memberOf": "membre de",
+          "controls": "commande",
+          "powers": "alimente",
+          "partOf": "fait partie de"
+        }
+      },
+      "bulk": {
+        "open": "Modification groupée",
+        "title": "{count, plural, one {Modifier # équipement} other {Modifier # équipements}}",
+        "keep": "Inchangé",
+        "on": "Oui",
+        "off": "Non",
+        "tagsAdd": "Ajouter des étiquettes",
+        "tagsRemove": "Retirer des étiquettes",
+        "attribute": "Attribut",
+        "attributeValue": "Valeur de l'attribut",
+        "preview": "{count, plural, =0 {Aucun équipement modifié} one {# équipement modifié} other {# équipements modifiés}}",
+        "applyDraft": "Ajouter au brouillon",
+        "applyNow": "Appliquer maintenant",
+        "cancel": "Annuler",
+        "close": "Fermer",
+        "progress": "Progression",
+        "progressText": "{done} sur {total}",
+        "outcome": "{done} faits, {failed} en échec, {approval} en attente d’approbation",
+        "tooMany": "Au plus {limit} équipements par modification groupée ({count} sélectionnés)."
+      },
+      "locations": {
+        "new": "Nouvel emplacement",
+        "delete": "Supprimer",
+        "open": "Ouvrir {name}",
+        "parent": "Emplacement parent",
+        "root": "(premier niveau)",
+        "kind": "Type",
+        "kindNone": "(aucun)",
+        "kinds": {
+          "site": "Site",
+          "building": "Bâtiment",
+          "floor": "Étage",
+          "zone": "Zone",
+          "room": "Pièce"
+        },
+        "timeZone": "Fuseau horaire",
+        "timeZoneInherit": "Hérité",
+        "moveTitle": "Déplacer l'emplacement",
+        "moveText": "Déplacer {name} sous {target} ? Il contient {sublocations, plural, =0 {aucun sous-emplacement} one {# sous-emplacement} other {# sous-emplacements}} et {more, select, more {plus de {devices, number} équipements} other {{devices, plural, one {# équipement} other {# équipements}}}}.",
+        "moveConfirm": "Déplacer",
+        "notEmpty": "{name} n'est pas vide ({children, plural, one {# sous-emplacement} other {# sous-emplacements}}, {devices, plural, one {# équipement} other {# équipements}}) : impossible de le supprimer.",
+        "moveContents": "Déplacer le contenu vers le parent",
+        "address": "Adresse"
+      },
+      "tags": {
+        "new": "Nouvelle étiquette",
+        "merge": "Fusionner des étiquettes",
+        "mergeTitle": "Fusionner deux étiquettes",
+        "mergeSource": "Fusionner cette étiquette",
+        "mergeTarget": "dans cette étiquette",
+        "colour": "Couleur",
+        "colourValue": "Couleur {colour}",
+        "key": "Clé",
+        "family": "Famille",
+        "usageTitle": "Utilisée par",
+        "usage": "{more, select, more {plus de {count, number} équipements} other {{count, plural, =0 {aucun équipement} one {# équipement} other {# équipements}}}}"
+      },
+      "importExport": {
+        "open": "Importer / exporter",
+        "title": "Import et export",
+        "mode": "Action",
+        "modes": {
+          "export": "Exporter un tableau",
+          "import": "Importer un tableau",
+          "bundle": "Paquet JSON"
+        },
+        "format": "Format",
+        "formats": {
+          "csv": "CSV",
+          "xlsx": "Excel (XLSX)"
+        },
+        "columns": "Colonnes",
+        "allColumns": "Les fichiers Excel contiennent toutes les colonnes.",
+        "export": "Exporter",
+        "file": "Fichier CSV ou XLSX",
+        "summary": "{rows, plural, one {# ligne} other {# lignes}} : {creates} à créer, {updates} à modifier, {problems, plural, =0 {aucun problème} one {# problème} other {# problèmes}}",
+        "row": "Ligne",
+        "values": "Valeurs",
+        "problems": "Problèmes",
+        "apply": "Appliquer dans un nouveau brouillon",
+        "applied": "Import écrit dans un nouveau brouillon, désormais actif.",
+        "dependencies": "Inclure les dépendances de la sélection",
+        "exportBundle": "{count, plural, =0 {Sélectionnez des équipements pour exporter un paquet} one {Exporter # objet en JSON} other {Exporter # objets en JSON}}",
+        "bundleFile": "Fichier de paquet (JSON)",
+        "bundleSummary": "{creates} à créer, {updates} à modifier, {unchanged} inchangés, {conflicts} conflits"
+      },
+      "tableColumns": {
+        "name": {
+          "default": "Nom"
+        },
+        "type": "Type d'équipement",
+        "serverId": "Serveur",
+        "locationId": "Emplacement",
+        "parentId": "Parent",
+        "tags": "Étiquettes",
+        "enabled": "Activé",
+        "maintenance": "Maintenance",
+        "kind": "Type",
+        "timeZone": "Fuseau horaire",
+        "key": "Clé",
+        "familyId": "Famille",
+        "color": "Couleur"
+      }
     }
   }
 }

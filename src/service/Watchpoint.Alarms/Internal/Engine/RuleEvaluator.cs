@@ -307,14 +307,12 @@ internal sealed class RuleEvaluator
     private void OnState(AlarmInput.StateInput s, List<AlarmRequest> requests)
     {
         var seen = new HashSet<AlarmRuleId>();
-        foreach (var property in s.Changed)
+        var index = _index();
+        foreach (var compiled in s.Changed.SelectMany(index.ForProperty).Concat(index.OverallRules))
         {
-            foreach (var compiled in _index().ForProperty(property))
+            if (seen.Add(compiled.Rule.Id))
             {
-                if (seen.Add(compiled.Rule.Id))
-                {
-                    Evaluate(compiled, s.Device, s.At, s.Replay, requests);
-                }
+                Evaluate(compiled, s.Device, s.At, s.Replay, requests);
             }
         }
     }

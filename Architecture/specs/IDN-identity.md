@@ -461,6 +461,8 @@ User JSON never contains password hashes, TOTP secrets or recovery codes.
 | `webauthn_credentials` (T3.08) | id, user_id, credential_id (unique), public_key, sign_count (concurrency token), transports, name, aaguid, created_at, last_used_at |
 | `identity_providers` (T3.07) | id, name, kind, enabled, sort_order, provisioning, mappings jsonb, settings jsonb (the `ldap` or `oidc` object), secret_id null (vault), row_version, created_at, updated_at |
 | `external_identities` (T3.07) | id, provider_id, external_id (≤ 512; unique with provider_id), user_id, mapped_groups jsonb (user groups this provider's mappings put the user in), created_at, last_sign_in_at |
+| `workstations` (T3.16b) | id, name, os, os_version, shell_version, client_instance_id, enrolled_at, enrolled_by (user id), last_seen_at, certificate_serial (hex), certificate_not_after, revoked_at null, revoked_by null |
+| `workstation_enrolment_codes` (T3.16b) | code_hash (PK, SHA-256 of the canonical code), name, created_by, created_at, expires_at, used_at null, workstation_id null |
 
 ## 8. Directory sign-in — LDAP / Active Directory (part 2, T3.07)
 
@@ -652,6 +654,47 @@ public interface ISessionAdmission
 }
 ```
 
+### 12.1 Workstations (T3.16b)
+
+The node side of the desktop workstation identity ([DSK §11.1](DSK-desktop-shell.md#111-contract-t316-shell-side-node-side-t316b),
+which holds the HTTP contract). IDN owns the store and the checks; SEC signs the certificate
+(`ISiteCertificateService.IssueFromCsrAsync`); the API hosts the endpoints and the mTLS listener (HST §4.1
+`Http:DesktopSignIn:Port`).
+
+```csharp
+public interface IWorkstationService
+{
+    Task<Result<EnrolmentCode>> CreateEnrolmentCodeAsync(string? name, int validMinutes, UserId actor, CancellationToken ct);
+    Task<Result<EnrolledWorkstation>> EnrollAsync(WorkstationEnrolment request, CancellationToken ct);   // anonymous caller
+    Task<IReadOnlyList<Workstation>> ListAsync(CancellationToken ct);
+    Task<Result> RevokeAsync(Guid id, UserId actor, CancellationToken ct);
+    Task<Result<Guid>> AuthenticateAsync(X509Certificate2 certificate, string? shellVersion, CancellationToken ct); // mTLS sign-in
+}
+```
+
+- **Codes.** 12 characters of the Crockford base32 alphabet (60 random bits), shown `XXXX-XXXX-XXXX`; only the
+  SHA-256 of the canonical form is stored (like refresh tokens). A code is consumed atomically (`used_at` set where it is
+  still null), so two enrolments racing for one code give one workstation. The workstation's name is the code's `name`
+  when the administrator gave one, else the body's machine name.
+- **Enrolment.** The CSR goes to SEC (proof of possession, ECDSA P-256 only); the certificate is `CN=<workstation id>`
+  (a new uuid per enrolment: re-enrolling a machine makes a new workstation), client usage, 2 years. Its serial number
+  and validity are kept on the workstation. `enrolledBy` is the code's creator.
+- **Revocation list.** A workstation's certificate is accepted only while the workstation is not revoked
+  (`revoked_at` null) and the certificate's serial number is the one recorded at enrolment: revoking a workstation
+  puts its certificate on the list, and nothing else can present it. Revoking also revokes the sessions that carry the
+  workstation id (`ISessionRegistry.RevokeWhereAsync`, reason `workstation revoked`).
+- **Certificate check** (`AuthenticateAsync`): chain to the site CA alone (custom root trust, no online revocation),
+  within validity, client-authentication usage, subject `CN=<uuid>` of a known workstation, serial and revocation as
+  above. Every refusal is the same `identity.signin.workstation_certificate_invalid` (the reason is logged, 2771).
+  On success `last_seen_at` and `shell_version` are updated.
+- **Kiosk exit check** (`IAuthenticationService.CheckKioskExitAsync(login, password, client)`): the sign-in rate limit
+  and lockout apply (a wrong password counts as a failure); `Ok` only for an enabled, valid **local** administrator
+  account with the right password (directory and OIDC accounts are refused: a kiosk site keeps a local administrator).
+  Every refusal is `identity.kiosk.exit_refused` (Forbidden), whatever the reason. Audited `identity.kioskExitChecked`
+  (success and failure). No session, no MFA.
+- **Audit**: `identity.workstationCodeCreated`, `identity.workstationEnrolled` (actor = the code's creator),
+  `identity.workstationRevoked` (sensitive), `identity.kioskExitChecked`. Never a code, a key or a password.
+
 ## 13. Errors
 
 | Code | Kind | Notes |
@@ -686,6 +729,10 @@ public interface ISessionAdmission
 | `identity.provider.secret_unavailable` | Unavailable | Vault unavailable for the provider secret |
 | `identity.provider.mapping_empty` / `template_invalid` / `insecure_transport` / `certificate_invalid` | Validation | Field errors of the provider (with the common field codes) |
 | `identity.stepup.required` / `invalid` | Forbidden | CMD critical commands; `invalid` counts for the lockout |
+| `identity.signin.workstation_certificate_invalid` | Unauthenticated | Desktop mTLS sign-in refused (§12.1); no detail |
+| `identity.kiosk.exit_refused` | Forbidden | Kiosk exit check refused (§12.1); no detail |
+| `workstation.enrol.invalid_code` / `invalid_csr` | Validation | Enrolment (§12.1): unknown, used or expired code (one code for all three); unreadable CSR, bad self-signature or not ECDSA P-256 |
+| `workstation.not_found` | NotFound | Revoke of an unknown workstation |
 
 ## 14. Observability and security
 
@@ -712,6 +759,9 @@ public interface ISessionAdmission
 | 2763 | Error | Directory provider {ProviderId}: {Operation} refused with LDAP result {ResultCode} (e.g. the service bind) |
 | 2764 | Warning | External account of provider {ProviderId} conflicts with user {UserId}; sign-in refused |
 | 2765 | Warning | OIDC sign-in with provider {ProviderId} failed: {Code} ({Reason}) |
+| 2770 | Information | Workstation {WorkstationId} enrolled ({Name}) with a code of user {UserId} |
+| 2771 | Warning | Workstation certificate refused ({Subject}, serial {Serial}): {Reason} |
+| 2772 | Warning | Workstation {WorkstationId} revoked by {Actor} ({Sessions} sessions revoked) |
 | 2790 / 2791 / 2792 | Information / Warning / Critical | Audit {Action} {Outcome} actor {Actor} subject {Subject} (normal / sensitive / critical records, until AUD takes over) |
 
 Metrics: `watchpoint.identity.signins` (counter by `outcome`, `clientKind`, `source`),
@@ -833,6 +883,7 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-I-011 | I | Directory change of display name synced at next sign-in |
 | IDN-I-012 | I | Directory down while break-glass works |
 | IDN-I-013 | I | Edits in place are stored on PostgreSQL (contexts do not track by default): fifth failure locks, a rotated refresh token is detected on reuse, session revocation, password reset and soft delete are in the tables (T0.21) |
+| IDN-I-014 | I | Workstations on PostgreSQL (migration `Workstations`): code, enrolment, list, certificate check, revoke |
 | IDN-U-051 | U | MFA policy resolution (user overrides, site policy, configuration users) |
 | IDN-U-052 | U | TOTP enrolment URI format and confirm |
 | IDN-U-053 | U | TOTP window ±1 step; replay of same step rejected |
@@ -870,6 +921,12 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-134 | U | Break-glass account: reserved login and kind, local only, single, administrator forced, no silent change (kind, admin, source, MFA refused; enable and password reset audited Critical, log 2731) |
 | IDN-U-135 | U | Synchronous reads never open a connection synchronously (#272): with synchronous opens refused, `Get`, `FindByLogin` (trimmed, case-insensitive), `Query` (text, enabled, limit) and `IsRevoked` work once the user cache and the session registry are loaded asynchronously; create, update and delete keep the cache current at once |
 | IDN-U-136 | U | The user cache follows another node's writes: a missed read asks for one refresh; the refresh brings the created, disabled and deleted users and raises `Changed` (Created, Updated, Deleted) once each, nothing when unchanged; a local write is announced once |
+| IDN-U-137 | U | Workstation enrolment codes: 12 Crockford base32 characters shown `XXXX-XXXX-XXXX`, only the SHA-256 stored, validity 5…1440 min (default 60), name ≤ 100, audited (§12.1) |
+| IDN-U-138 | U | Enrolment: certificate `CN=<id>`, client usage, 2 years, chains to the site CA, serial kept; code consumed; sign-in rate limit per address; unknown, used and expired codes give the same `workstation.enrol.invalid_code`; unreadable CSR, bad self-signature or RSA key → `invalid_csr`; name from the code else the body; `enrolledBy` = code creator; audited |
+| IDN-U-139 | U | Two concurrent enrolments with one code → one workstation, the other `invalid_code` |
+| IDN-U-140 | U | Certificate check: enrolled certificate accepted (last seen and shell version updated); another CA, expired, unknown workstation, other serial for the same id, revoked, no client usage → the same `workstation_certificate_invalid` |
+| IDN-U-141 | U | Revoke: listed with `revokedAt`, certificate refused from then on, sessions carrying the workstation revoked, audited (sensitive); unknown id → `workstation.not_found` |
+| IDN-U-142 | U | Kiosk exit check: valid local administrator → ok; wrong password, unknown login, non-administrator, disabled, directory account → the same `identity.kiosk.exit_refused`; a wrong password counts for the lockout and a locked account is refused; rate-limited; audited success and failure |
 
 ## 16. Tasks
 
@@ -882,3 +939,4 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T3.08 | §10–§12 (+ §6.1 step 8, §6.4 manager, §7.2 part 2 endpoints) | IDN-U-051…IDN-U-080, IDN-U-130…IDN-U-134 |
 | T1.18t | §4 user cache, §6.3 session registry load, §14 (#272) | IDN-U-135, IDN-U-136 |
 | T0.21 | §4–§7 (persistence of edits; contexts do not track, STO §5) | IDN-I-013, IDN-U-009 and IDN-U-017 (stored rehash, failure reset); Identity unit harness does not track (ARCH-12) |
+| T3.16b | §12.1 (node side of DSK §11.1) | IDN-U-137…IDN-U-142, IDN-I-014 |

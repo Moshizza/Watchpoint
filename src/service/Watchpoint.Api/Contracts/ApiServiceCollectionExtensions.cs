@@ -117,6 +117,7 @@ public static class ApiServiceCollectionExtensions
         }
 
         app.UseMiddleware<ExceptionHandlerMiddleware>();
+        app.UseMiddleware<DesktopSignInListenerMiddleware>();
         app.UseRouting();
         app.UseMiddleware<RequestLoggingMiddleware>();
         app.UseResponseCompression();
@@ -138,6 +139,7 @@ public static class ApiServiceCollectionExtensions
         ArgumentNullException.ThrowIfNull(endpoints);
         SystemEndpoints.Map(endpoints);
         Internal.Accounts.AuthEndpoints.Map(endpoints);
+        Internal.Accounts.WorkstationEndpoints.Map(endpoints);
         endpoints.MapLiveHub();
         if (!endpoints.ServiceProvider.GetRequiredService<IOptions<ApiOptions>>().Value.IsProduction)
         {
