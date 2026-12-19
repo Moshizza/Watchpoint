@@ -182,6 +182,9 @@ export function registryApi(api: ApiClient) {
     },
     device: (id: string) => get<DeviceRecord>(`/api/v1/devices/${enc(id)}`),
     /** Quick edit (JSON merge patch, REG §11): `200`, or `202 { draftId }` when approval is required. */
+    /** The device type's definition (MDL `GET /types/{id}/versions/{version}`): its attribute schema. */
+    typeDefinition: (type: { id: string; version: string | number }) =>
+      get<{ attributes?: unknown }>(`/api/v1/types/${enc(type.id)}/versions/${enc(String(type.version))}`),
     patchDevice: (id: string, patch: Record<string, unknown>, version: number): Promise<ApiAnswer> =>
       api.send('PATCH', `/api/v1/devices/${enc(id)}`, { body: patch, headers: ifMatch(version) }),
     links: (id: string) => get<RegistryPage<LinkRecord>>(`/api/v1/devices/${enc(id)}/links`),

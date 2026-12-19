@@ -1,5 +1,5 @@
 import { useT } from '@watchpoint/i18n';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useParams } from 'react-router';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { ObjectEditor } from '../forms/ObjectEditor.tsx';
@@ -7,14 +7,13 @@ import { useObjectSave } from '../forms/useDraftObject.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
 import { useDevicePermission } from '../shared/usePermission.ts';
+import { AttributesForm, CustomFieldsView, GeometryView, type PendingTexts } from './DeviceValues.tsx';
 import { CheckField, LocationField, NameField, TagsField } from './fields.tsx';
 import { LinksEditor } from './LinksEditor.tsx';
-import { useDeviceRecord, useServerRecords, useNameText } from './queries.ts';
-import type { DeviceRecord, RegistryValue } from './registryApi.ts';
+import { useAttributeSchema, useDeviceRecord, useNameText, useServerRecords } from './queries.ts';
+import type { DeviceRecord } from './registryApi.ts';
 import { deviceObjectType, registryTypes } from './registryTypes.ts';
-
-const valueText = (value: RegistryValue): string =>
-  value === null ? '' : typeof value === 'object' ? JSON.stringify(value) : String(value);
+import { attributeFields } from './values.ts';
 
 /** Read-only facts owned by the integration (UIF §8): server, native id, vendor name, type. */
 function NativeInfo(props: { device: DeviceRecord }) {
@@ -41,29 +40,6 @@ function NativeInfo(props: { device: DeviceRecord }) {
           </div>
         ))}
       </dl>
-    </section>
-  );
-}
-
-/** Values the configuration documents do not carry yet (attributes, custom fields, geometry): shown read-only. */
-function Values(props: { title: string; testId: string; values: Record<string, RegistryValue> }) {
-  const t = useT('app');
-  const entries = Object.entries(props.values);
-  return (
-    <section aria-label={props.title} data-testid={props.testId}>
-      <h2 className="mb-1 font-medium">{props.title}</h2>
-      {entries.length === 0 ? (
-        <p className="text-sm text-wp-text-muted">{t('config.registry.device.noValues')}</p>
-      ) : (
-        <dl className="grid grid-cols-[auto_1fr] gap-x-3 text-sm">
-          {entries.map(([key, value]) => (
-            <div key={key} className="contents">
-              <dt className="text-wp-text-muted">{key}</dt>
-              <dd>{valueText(value)}</dd>
-            </div>
-          ))}
-        </dl>
-      )}
     </section>
   );
 }
@@ -117,8 +93,8 @@ function OrphanedBanner(props: { device: DeviceRecord; readOnly: boolean }) {
 }
 
 /**
- * `/config/devices/:id` (UIF §8): name, location, tags, enabled, maintenance (the `registry.device` document), the
- * integration's read-only facts, attributes, custom fields and geometry, the links tab; read-only outside the caller's
+ * `/config/devices/:id` (UIF §8): name, location, tags, enabled, maintenance and the attribute form (the
+ * `registry.device` document), custom fields and geometry (read-only), the integration's facts, the links tab; read-only outside the caller's
  * `config.registry.edit` scope (UIF-U-069).
  */
 export function DeviceEditor() {
@@ -129,12 +105,19 @@ export function DeviceEditor() {
   const [tab, setTab] = useState<'details' | 'links'>('details');
   const readOnly = permission.ready && !permission.allowed;
   const record = device.data;
+  const schema = useAttributeSchema(record?.type);
+  const fields = useMemo(
+    () => (record === undefined || schema.data === undefined ? [] : attributeFields(schema.data, record.attributes)),
+    [record, schema.data],
+  );
+  const [pending, setPending] = useState<PendingTexts>({});
   return (
     <ObjectEditor
       objectType={deviceObjectType}
       id={id}
       title={record?.displayName ?? t('config.registry.types.device')}
       readOnly={readOnly}
+      invalid={Object.keys(pending).length > 0}
       actions={
         <div role="tablist" aria-label={t('config.registry.device.tabs')} className="flex gap-2">
           {(['details', 'links'] as const).map((value) => (
@@ -176,21 +159,9 @@ export function DeviceEditor() {
               />
               {record === undefined ? null : (
                 <>
-                  <Values
-                    title={t('config.registry.device.attributes')}
-                    testId="attributes"
-                    values={record.attributes}
-                  />
-                  <Values
-                    title={t('config.registry.device.customFields')}
-                    testId="custom-fields"
-                    values={record.customFields}
-                  />
-                  <Values
-                    title={t('config.registry.device.geometry')}
-                    testId="geometry"
-                    values={record.geometry === null ? {} : { [record.geometry.type]: record.geometry.coordinates }}
-                  />
+                  <AttributesForm parts={parts} fields={fields} pending={pending} onPending={setPending} />
+                  <CustomFieldsView values={record.customFields} />
+                  <GeometryView geometry={record.geometry} />
                   <NativeInfo device={record} />
                 </>
               )}

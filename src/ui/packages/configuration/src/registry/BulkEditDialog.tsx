@@ -5,7 +5,8 @@ import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import { bulkLimit, useBulkEntries, type BulkChange, type BulkOutcome } from './bulk.ts';
 import { useLocationPaths, useNameText, useTagRecords } from './queries.ts';
 import { registryApi, type DeviceRecord } from './registryApi.ts';
-import { deviceDocument, devicePatch, registrySchemas, registryTypes } from './registryTypes.ts';
+import { deviceDocument, devicePatch, registryTypes } from './registryTypes.ts';
+import { inputOf, isWpValue, parseValue, type Parsed } from './values.ts';
 
 const inputClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 
@@ -20,18 +21,39 @@ export interface BulkEdit {
   attribute?: { key: string; value: string };
 }
 
-/** Whether the device documents carry attributes (CFG §5); until then the attribute row is hidden. */
-export const attributesWritable = 'attributes' in registrySchemas.device.properties;
-
-/** Attribute keys every selected device has (the only ones bulk edit offers, UIF-U-063). */
+/**
+ * Attribute keys every selected device has, with the same editable kind (the only ones bulk edit offers, UIF-U-063).
+ */
 export function commonAttributes(devices: readonly DeviceRecord[]): string[] {
   const [first, ...rest] = devices;
   if (first === undefined) {
     return [];
   }
+  const kindOf = (device: DeviceRecord, key: string) => {
+    const value = device.attributes[key];
+    return isWpValue(value) && inputOf(value) !== undefined ? value.k : undefined;
+  };
   return Object.keys(first.attributes)
-    .filter((key) => rest.every((device) => key in device.attributes))
+    .filter(
+      (key) => kindOf(first, key) !== undefined && rest.every((device) => kindOf(device, key) === kindOf(first, key)),
+    )
     .sort();
+}
+
+/** The typed value a bulk edit sets on a device's attribute (the device's kind kept), or its problem. */
+export function bulkAttribute(device: DeviceRecord, attribute: { key: string; value: string }): Parsed {
+  const current = device.attributes[attribute.key];
+  const input = inputOf(current);
+  if (input === undefined || !isWpValue(current)) {
+    return { ok: false, key: 'config.validation.invalid', args: {} };
+  }
+  if (input === 'boolean') {
+    const text = attribute.value.trim();
+    return text === 'true' || text === 'false'
+      ? parseValue({ input, kind: current.k, required: true }, text === 'true')
+      : { ok: false, key: 'config.validation.type', args: { type: 'boolean' } };
+  }
+  return parseValue({ input, kind: current.k, required: true }, attribute.value);
 }
 
 /** The new document of a device under a bulk edit, or undefined when nothing changes. */
@@ -47,8 +69,11 @@ export function editedDocument(device: DeviceRecord, edit: BulkEdit): Record<str
     ...(edit.enabled === undefined ? {} : { enabled: edit.enabled }),
     ...(edit.maintenance === undefined ? {} : { maintenance: edit.maintenance }),
   };
-  if (edit.attribute !== undefined && attributesWritable) {
-    after['attributes'] = { ...device.attributes, [edit.attribute.key]: edit.attribute.value };
+  if (edit.attribute !== undefined) {
+    const parsed = bulkAttribute(device, edit.attribute);
+    if (parsed.ok && parsed.value !== undefined) {
+      after['attributes'] = { ...device.attributes, [edit.attribute.key]: parsed.value };
+    }
   }
   return JSON.stringify(after) === JSON.stringify(before) ? undefined : after;
 }
@@ -126,6 +151,11 @@ export function BulkEditDialog(props: { devices: readonly DeviceRecord[]; onClos
   const abort = useRef<AbortController | undefined>(undefined);
   const tooMany = props.devices.length > bulkLimit;
   const common = useMemo(() => commonAttributes(props.devices), [props.devices]);
+  const firstDevice = props.devices[0];
+  const parsedAttribute =
+    edit.attribute === undefined || firstDevice === undefined ? undefined : bulkAttribute(firstDevice, edit.attribute);
+  const attributeProblem =
+    parsedAttribute === undefined || parsedAttribute.ok ? undefined : t(parsedAttribute.key, parsedAttribute.args);
   const changes = useMemo<BulkChange[]>(
     () =>
       tooMany
@@ -247,7 +277,7 @@ export function BulkEditDialog(props: { devices: readonly DeviceRecord[]; onClos
             setEdit(maintenance === undefined ? rest : { ...rest, maintenance });
           }}
         />
-        {attributesWritable ? (
+        {
           <div className="flex items-center justify-between gap-2 text-sm">
             <label className="flex items-center gap-1">
               {t('config.registry.bulk.attribute')}
@@ -271,17 +301,25 @@ export function BulkEditDialog(props: { devices: readonly DeviceRecord[]; onClos
               </select>
             </label>
             {edit.attribute === undefined ? null : (
-              <input
-                aria-label={t('config.registry.bulk.attributeValue')}
-                className={inputClass}
-                value={edit.attribute.value}
-                onChange={(event) => {
-                  setEdit({ ...edit, attribute: { key: edit.attribute?.key ?? '', value: event.target.value } });
-                }}
-              />
+              <span className="flex flex-col gap-1">
+                <input
+                  aria-label={t('config.registry.bulk.attributeValue')}
+                  aria-invalid={attributeProblem === undefined ? undefined : true}
+                  className={inputClass}
+                  value={edit.attribute.value}
+                  onChange={(event) => {
+                    setEdit({ ...edit, attribute: { key: edit.attribute?.key ?? '', value: event.target.value } });
+                  }}
+                />
+                {attributeProblem === undefined ? null : (
+                  <span data-testid="bulk-attribute-problem" className="text-xs text-wp-state-alarm-fg">
+                    {attributeProblem}
+                  </span>
+                )}
+              </span>
             )}
           </div>
-        ) : null}
+        }
       </fieldset>
       <p data-testid="bulk-preview" className="text-sm">
         {t('config.registry.bulk.preview', { count: changes.length })}

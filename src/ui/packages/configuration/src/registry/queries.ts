@@ -19,6 +19,7 @@ export const registryKeys = {
   tags: ['registry', 'tags'] as const,
   tagFamilies: ['registry', 'tagFamilies'] as const,
   servers: ['registry', 'servers'] as const,
+  type: (id: string, version: string | number) => ['registry', 'type', id, String(version)] as const,
 };
 
 /** Devices with server-side filters and cursor paging (UIF-U-051). */
@@ -36,6 +37,23 @@ export function useDevicePages(filters: DeviceFilters, pageSize = 200) {
 export function useDeviceRecord(id: string) {
   const registry = useRegistryApi();
   return useQuery({ queryKey: registryKeys.device(id), queryFn: () => registry.device(id), enabled: id !== '' });
+}
+
+/** The attribute schema of a device type; `null` when the type cannot be read (the form then follows the values). */
+export function useAttributeSchema(type: { id: string; version: string | number } | undefined) {
+  const registry = useRegistryApi();
+  return useQuery({
+    queryKey: registryKeys.type(type?.id ?? '', type?.version ?? ''),
+    queryFn: async () => {
+      try {
+        return (await registry.typeDefinition(type ?? { id: '', version: '' })).attributes ?? null;
+      } catch {
+        return null;
+      }
+    },
+    enabled: type !== undefined,
+    staleTime: Infinity,
+  });
 }
 
 export function useLocationRecords() {

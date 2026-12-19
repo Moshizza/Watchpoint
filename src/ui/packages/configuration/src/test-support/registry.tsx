@@ -64,8 +64,8 @@ export function device(id: string, name: string, extra: Partial<DeviceRecord> = 
 }
 
 export const devicesData: DeviceRecord[] = [
-  device('d1', 'Camera 1', { tags: ['t-cam'], attributes: { fps: 25, codec: 'h264' } }),
-  device('d2', 'Door 2', { locationId: 'store', tags: ['t-out'], attributes: { fps: 30 }, orphaned: true }),
+  device('d1', 'Camera 1', { tags: ['t-cam'], attributes: { fps: { k: 'int', v: 25 }, codec: { k: 'str', v: 'h264' } } }),
+  device('d2', 'Door 2', { locationId: 'store', tags: ['t-out'], attributes: { fps: { k: 'int', v: 30 } }, orphaned: true }),
   device('d3', 'Camera 3', { locationId: 'bldg', tags: ['t-cam', 't-out'] }),
 ];
 
@@ -191,6 +191,7 @@ function documentOf(type: string, record: DeviceRecord | LocationRecord): Record
       tags: record.tags,
       enabled: record.enabled,
       maintenance: record.maintenance,
+      attributes: record.attributes,
       ...(record.name === null ? {} : { name: record.name }),
     };
   }
@@ -200,6 +201,7 @@ function documentOf(type: string, record: DeviceRecord | LocationRecord): Record
     kind: l.kind.toLowerCase(),
     ...(l.parentId === null ? {} : { parentId: l.parentId }),
     ...(l.tz === null ? {} : { timeZone: l.tz }),
+    ...(l.address === null ? {} : { address: l.address }),
   };
 }
 

@@ -405,7 +405,7 @@ const timeZones = (): string[] =>
   typeof Intl.supportedValuesOf === 'function' ? Intl.supportedValuesOf('timeZone') : ['UTC'];
 
 /**
- * `/config/locations/:id` (UIF §8): name, parent (never itself or below), kind, time zone (IANA). A new location
+ * `/config/locations/:id` (UIF §8): name, parent (never itself or below), kind, time zone (IANA), address. A new location
  * (`?new=1&parent=`) is saved as a `create` entry.
  */
 export function LocationEditor() {
@@ -466,6 +466,19 @@ export function LocationEditor() {
                   </option>
                 ))}
               </select>
+            )}
+          </Field>
+          <Field label={t('config.registry.locations.address')} pointer="/address" parts={parts}>
+            {(fieldId) => (
+              <textarea
+                id={fieldId}
+                className={fieldClass}
+                rows={2}
+                value={(parts.value['address'] as string | undefined) ?? ''}
+                onChange={(event) => {
+                  setMember(parts, 'address', event.target.value);
+                }}
+              />
             )}
           </Field>
         </div>

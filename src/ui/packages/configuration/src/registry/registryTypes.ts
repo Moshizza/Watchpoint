@@ -37,6 +37,7 @@ export const registrySchemas: Record<'device' | 'location' | 'tag' | 'link', Obj
       tags,
       enabled: { type: 'boolean', default: true, 'x-wp-ui': { custom: true } },
       maintenance: { type: 'boolean', default: false, 'x-wp-ui': { custom: true } },
+      attributes: { type: 'object', 'x-wp-ui': { custom: true } },
     },
   },
   location: {
@@ -47,6 +48,7 @@ export const registrySchemas: Record<'device' | 'location' | 'tag' | 'link', Obj
       parentId: uuid,
       kind: { type: 'string', enum: [...locationKinds], 'x-wp-ui': { custom: true } },
       timeZone: { type: 'string', maxLength: 64, 'x-wp-ui': { custom: true } },
+      address: { type: 'string', maxLength: 500, 'x-wp-ui': { custom: true } },
     },
   },
   tag: {
@@ -84,6 +86,7 @@ export function deviceDocument(device: DeviceRecord): Record<string, unknown> {
       tags: device.tags,
       enabled: device.enabled,
       maintenance: device.maintenance,
+      attributes: device.attributes,
     },
     device.name,
   );
@@ -96,6 +99,7 @@ export function locationDocument(location: LocationRecord): Record<string, unkno
     kind: location.kind.charAt(0).toLowerCase() + location.kind.slice(1),
     ...(location.parentId === null ? {} : { parentId: location.parentId }),
     ...(location.tz === null ? {} : { timeZone: location.tz }),
+    ...(location.address === null ? {} : { address: location.address }),
   };
 }
 
@@ -114,14 +118,23 @@ export function linkDocument(link: LinkRecord): Record<string, unknown> {
   return { from: link.from, to: link.to, kind: link.kind.charAt(0).toLowerCase() + link.kind.slice(1) };
 }
 
-/** The JSON merge patch of a device quick edit (REG §11) from its edited document. */
-export function devicePatch(content: Record<string, unknown>): Record<string, unknown> {
+/**
+ * The JSON merge patch of a device quick edit (REG §11) from its edited document; `live` attributes the document no
+ * longer has are removed (`null`).
+ */
+export function devicePatch(
+  content: Record<string, unknown>,
+  live: Record<string, unknown> = {},
+): Record<string, unknown> {
+  const attributes = (content['attributes'] ?? {}) as Record<string, unknown>;
+  const removed = Object.keys(live).filter((key) => !(key in attributes));
   return {
     name: content['name'] ?? null,
     locationId: content['locationId'],
     tags: content['tags'] ?? [],
     enabled: content['enabled'] ?? true,
     maintenance: content['maintenance'] ?? false,
+    attributes: { ...attributes, ...Object.fromEntries(removed.map((key) => [key, null])) },
   };
 }
 
@@ -136,7 +149,11 @@ export const deviceObjectType: ConfigObjectType = {
     const device = await registryApi(api).device(id);
     return { content: deviceDocument(device), version: device.version };
   },
-  quickEdit: (api, id, content, version) => registryApi(api).patchDevice(id, devicePatch(content), version),
+  quickEdit: async (api, id, content, version) => {
+    const registry = registryApi(api);
+    const live = await registry.device(id);
+    return registry.patchDevice(id, devicePatch(content, live.attributes), version);
+  },
   schema: registrySchemas.device,
   lockable: true,
   label: nameLabel,

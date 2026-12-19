@@ -81,6 +81,8 @@ export function ObjectEditor(props: {
   readOnly?: boolean;
   /** Extra toolbar actions (e.g. the orphaned device's keep/delete, UIF-U-056). */
   actions?: ReactNode;
+  /** A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse). */
+  invalid?: boolean;
   children?: (parts: EditorParts) => ReactNode;
 }) {
   const t = useT('app');
@@ -260,7 +262,7 @@ export function ObjectEditor(props: {
           <button
             type="button"
             className={primaryButtonClass}
-            disabled={!dirty || readOnly || !canSave || saving}
+            disabled={!dirty || readOnly || !canSave || saving || props.invalid === true}
             onClick={() => void store(operation)}
           >
             {t('form.save')}

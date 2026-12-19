@@ -1249,7 +1249,10 @@
         "orphaned": "Removed from source: the integration no longer reports this device.",
         "orphanedDelete": "Delete device",
         "orphanedKeep": "Keep",
-        "orphanedDeleted": "Removed from source: deletion added to the draft."
+        "orphanedDeleted": "Removed from source: deletion added to the draft.",
+        "notInDocument": "Read-only: not saved through configuration yet.",
+        "latitude": "Latitude",
+        "longitude": "Longitude"
       },
       "links": {
         "title": "Links",
@@ -1311,7 +1314,8 @@
         "moveText": "Move {name} under {target}? It holds {sublocations, plural, =0 {no sub-locations} one {# sub-location} other {# sub-locations}} and {more, select, more {more than {devices, number} devices} other {{devices, plural, one {# device} other {# devices}}}}.",
         "moveConfirm": "Move",
         "notEmpty": "{name} is not empty ({children, plural, one {# sub-location} other {# sub-locations}}, {devices, plural, one {# device} other {# devices}}): it cannot be deleted.",
-        "moveContents": "Move contents to parent"
+        "moveContents": "Move contents to parent",
+        "address": "Address"
       },
       "tags": {
         "new": "New tag",

@@ -1249,7 +1249,10 @@
         "orphaned": "أزيل من المصدر: لم يعد التكامل يبلّغ عن هذا الجهاز.",
         "orphanedDelete": "حذف الجهاز",
         "orphanedKeep": "الإبقاء",
-        "orphanedDeleted": "أزيل من المصدر: أضيف الحذف إلى المسودة."
+        "orphanedDeleted": "أزيل من المصدر: أضيف الحذف إلى المسودة.",
+        "notInDocument": "للقراءة فقط: لا يُحفظ عبر الإعداد بعد.",
+        "latitude": "خط العرض",
+        "longitude": "خط الطول"
       },
       "links": {
         "title": "الروابط",
@@ -1311,7 +1314,8 @@
         "moveText": "نقل {name} تحت {target}؟ يحتوي على {sublocations, plural, =0 {لا مواقع فرعية} one {موقع فرعي واحد} other {# مواقع فرعية}} و{more, select, more {أكثر من {devices, number} جهاز} other {{devices, plural, one {جهاز واحد} other {# أجهزة}}}}.",
         "moveConfirm": "نقل",
         "notEmpty": "{name} ليس فارغًا ({children, plural, one {موقع فرعي واحد} other {# مواقع فرعية}}، {devices, plural, one {جهاز واحد} other {# أجهزة}}): لا يمكن حذفه.",
-        "moveContents": "نقل المحتوى إلى الأصل"
+        "moveContents": "نقل المحتوى إلى الأصل",
+        "address": "العنوان"
       },
       "tags": {
         "new": "وسم جديد",
