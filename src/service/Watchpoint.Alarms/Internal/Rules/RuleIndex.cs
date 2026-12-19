@@ -14,6 +14,7 @@ internal sealed partial class RuleIndex
     private readonly Dictionary<string, List<CompiledRule>> _byEvent = new(StringComparer.Ordinal);
     private readonly Dictionary<PropertyPath, List<CompiledRule>> _byProperty = [];
     private readonly List<CompiledRule> _health = [];
+    private readonly List<CompiledRule> _overall = [];
     private readonly List<CompiledRule> _time = [];
 
     private RuleIndex(IReadOnlyList<CompiledRule> rules)
@@ -29,6 +30,9 @@ internal sealed partial class RuleIndex
 
     /// <summary>Gets the rules that matter for health records: health triggers and rules that reference <c>health</c>.</summary>
     public IReadOnlyList<CompiledRule> HealthRules => _health;
+
+    /// <summary>Gets the rules that read <c>device.overall</c>: candidates for a change of any property (and of health, <see cref="HealthRules"/>).</summary>
+    public IReadOnlyList<CompiledRule> OverallRules => _overall;
 
     /// <summary>Gets the rules re-evaluated on ticks and calendar edges (<c>now</c>, calendars, <c>ActiveCalendar</c>).</summary>
     public IReadOnlyList<CompiledRule> TimeRules => _time;
@@ -52,7 +56,14 @@ internal sealed partial class RuleIndex
                 Add(index._byProperty, property, rule);
             }
 
-            if (rule.Rule.Trigger is RuleTrigger.OnHealth || rule.Expressions.Values.Any(e => HealthReference().IsMatch(e.Source)))
+            // The overall state is computed from every property and from health: a rule reading it is a candidate for any change of both.
+            var overall = rule.Expressions.Values.Any(e => OverallReference().IsMatch(e.Source));
+            if (overall)
+            {
+                index._overall.Add(rule);
+            }
+
+            if (overall || rule.Rule.Trigger is RuleTrigger.OnHealth || rule.Expressions.Values.Any(e => HealthReference().IsMatch(e.Source)))
             {
                 index._health.Add(rule);
             }
@@ -103,4 +114,7 @@ internal sealed partial class RuleIndex
 
     [GeneratedRegex(@"\bhealth\b")]
     private static partial Regex HealthReference();
+
+    [GeneratedRegex(@"\bdevice\.overall\b")]
+    private static partial Regex OverallReference();
 }
