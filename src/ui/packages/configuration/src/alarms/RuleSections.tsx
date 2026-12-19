@@ -81,7 +81,10 @@ export function PriorityField(props: {
           list={listId}
           disabled={props.disabled}
           value={value}
-          aria-valuetext={t('config.alarms.general.priorityValue', { value, band: bandText(bandOf(value, props.bands)) })}
+          aria-valuetext={t('config.alarms.general.priorityValue', {
+            value,
+            band: bandText(bandOf(value, props.bands)),
+          })}
           onChange={(event) => {
             props.onChange(Number(event.target.value));
           }}
@@ -293,7 +296,7 @@ export function EscalationEditor(props: { parts: EditorParts; groups: readonly U
             key={index}
             className="flex flex-col gap-2 rounded border border-wp-border p-2"
             data-testid={`escalation-step-${index}`}
-            aria-invalid={outOfOrder.includes(index)}
+            data-out-of-order={outOfOrder.includes(index) ? 'true' : undefined}
           >
             <div className="flex flex-wrap items-end gap-3">
               <DurationField
@@ -424,7 +427,13 @@ export function EscalationEditor(props: { parts: EditorParts; groups: readonly U
           const last = isoSeconds(steps[steps.length - 1]?.after) ?? 0;
           set([
             ...steps,
-            { after: `PT${last + 300}S`, when: 'notAcknowledged', notifyGroups: [], louderSound: false, raisePriorityTo: null },
+            {
+              after: `PT${last + 300}S`,
+              when: 'notAcknowledged',
+              notifyGroups: [],
+              louderSound: false,
+              raisePriorityTo: null,
+            },
           ]);
         }}
       >

@@ -164,7 +164,10 @@ export const defaultPriorityBands: readonly PriorityBand[] = [
 ];
 
 /** The band a priority falls in. */
-export function bandOf(priority: number, bands: readonly PriorityBand[] = defaultPriorityBands): PriorityBand | undefined {
+export function bandOf(
+  priority: number,
+  bands: readonly PriorityBand[] = defaultPriorityBands,
+): PriorityBand | undefined {
   return bands.find((band) => priority >= band.min && priority <= band.max);
 }
 
@@ -178,7 +181,13 @@ export interface ScopePreview {
 export interface ConditionTest {
   value: { k: string; v?: unknown } | null;
   type: string | null;
-  diagnostics: { severity: 'error' | 'warning'; code: string; start: number; length: number; args: Record<string, unknown> }[];
+  diagnostics: {
+    severity: 'error' | 'warning';
+    code: string;
+    start: number;
+    length: number;
+    args: Record<string, unknown>;
+  }[];
 }
 
 /** A user group (`GET /user-groups`, RGT). */
@@ -228,8 +237,10 @@ export function typeInfoOf(definition: TypeDefinition): DeviceTypeInfo {
 
 /** The document of a stored rule or procedure: the record without `id` and `version` (CFG §4). */
 export function documentOf<T extends { id: string; version: number }>(record: T): Omit<T, 'id' | 'version'> {
-  const { id: _id, version: _version, ...rest } = record;
-  return rest;
+  const rest: Partial<T> = { ...record };
+  delete rest.id;
+  delete rest.version;
+  return rest as Omit<T, 'id' | 'version'>;
 }
 
 const enc = encodeURIComponent;
@@ -250,7 +261,9 @@ export function alarmApi(api: ApiClient) {
       api.send('PATCH', `/api/v1/procedures/${enc(id)}`, { body: { ...document, id }, headers: ifMatch(version) }),
     settings: () => get<{ bands: PriorityBand[] }>('/api/v1/alarm-settings'),
     scopePreview: (scope: RuleScope) =>
-      api.send<ScopePreview>('POST', '/api/v1/alarm-rules/scope-preview', { body: scope }).then((answer) => answer.body),
+      api
+        .send<ScopePreview>('POST', '/api/v1/alarm-rules/scope-preview', { body: scope })
+        .then((answer) => answer.body),
     testCondition: (expression: string, deviceId: string) =>
       api
         .send<ConditionTest>('POST', '/api/v1/alarm-rules/test-condition', { body: { expression, deviceId } })

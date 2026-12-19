@@ -182,7 +182,13 @@ export function AlarmRuleEditor() {
   const isNew = new URLSearchParams(currentPath.split('?')[1] ?? '').get('new') === '1';
   const canEdit = usePermission('config.alarms.edit').allowed;
   return (
-    <ObjectEditor objectType={ruleObjectType} id={id} title={t('config.alarms.types.rule')} isNew={isNew} readOnly={!canEdit}>
+    <ObjectEditor
+      objectType={ruleObjectType}
+      id={id}
+      title={t('config.alarms.types.rule')}
+      isNew={isNew}
+      readOnly={!canEdit}
+    >
       {(parts) => <RuleForm parts={parts} id={id} isNew={isNew} />}
     </ObjectEditor>
   );

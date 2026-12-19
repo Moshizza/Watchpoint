@@ -72,7 +72,11 @@ export function useUserGroups() {
 /** The device type summaries of the catalogue. */
 export function useTypeSummaries() {
   const alarms = useAlarmApi();
-  return useQuery({ queryKey: alarmKeys.types, queryFn: async () => (await alarms.types()).items, staleTime: Infinity });
+  return useQuery({
+    queryKey: alarmKeys.types,
+    queryFn: async () => (await alarms.types()).items,
+    staleTime: Infinity,
+  });
 }
 
 /** Whether a type is in a scope's types and categories (the server's `TypesInScope`, ALM §4.3). */
@@ -100,7 +104,9 @@ export interface ScopeModel {
 export function useScopeModel(scope: RuleScope): ScopeModel {
   const alarms = useAlarmApi();
   const summaries = useTypeSummaries().data ?? [];
-  const candidates = summaries.filter((summary) => scope.categories == null || scope.categories.includes(summary.category));
+  const candidates = summaries.filter(
+    (summary) => scope.categories == null || scope.categories.includes(summary.category),
+  );
   const definitions = useQueries({
     queries: candidates.map((summary) => ({
       queryKey: alarmKeys.type(summary.ref.id, summary.ref.version),

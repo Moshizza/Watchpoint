@@ -104,17 +104,22 @@ export function newProcedureDocument(): ProcedureDocument {
 }
 
 /** A copy of a rule (UIF-U-072): a new key and a name marked as a copy; overrides stay with the original. */
-export function duplicateRule(rule: AlarmRuleDocument, copyName: (name: string) => string, keys: readonly string[]) {
+export function duplicateRule(
+  rule: AlarmRuleDocument,
+  copyName: (name: string) => string,
+  keys: readonly string[],
+): AlarmRuleDocument {
   let key = `${rule.key}.copy`;
   for (let index = 2; keys.includes(key); index += 1) {
     key = `${rule.key}.copy${index}`;
   }
-  const { templateKey: _templateKey, ...rest } = rule;
-  return {
-    ...rest,
+  const copy: AlarmRuleDocument = {
+    ...rule,
     key,
     name: { ...rule.name, default: copyName(rule.name.default), translations: {} },
-  } satisfies AlarmRuleDocument;
+  };
+  delete copy.templateKey;
+  return copy;
 }
 
 const nameLabel = (content: Record<string, unknown> | undefined) =>

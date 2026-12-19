@@ -40,12 +40,13 @@ let loading: Promise<MonacoRuntime> | undefined;
 
 /** Loads Monaco once, on first use (it is large): only the editor core and its base worker, no other language. */
 export const loadMonaco: MonacoLoader = () => {
-  loading ??= Promise.all([import('monaco-editor/editor/editor.api'), import('monaco-editor/editor/editor.worker?worker')]).then(
-    ([monaco, worker]) => {
-      (globalThis as { MonacoEnvironment?: unknown }).MonacoEnvironment = { getWorker: () => new worker.default() };
-      return monaco as unknown as MonacoRuntime;
-    },
-  );
+  loading ??= Promise.all([
+    import('monaco-editor/editor/editor.api'),
+    import('monaco-editor/editor/editor.worker?worker'),
+  ]).then(([monaco, worker]) => {
+    (globalThis as { MonacoEnvironment?: unknown }).MonacoEnvironment = { getWorker: () => new worker.default() };
+    return monaco as unknown as MonacoRuntime;
+  });
   return loading;
 };
 

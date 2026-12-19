@@ -59,7 +59,9 @@ export function DurationField(props: {
   const [text, setText] = useState<string | undefined>(undefined);
   const ownId = useId();
   const id = (props.pointer === undefined ? undefined : fieldIdOf(props.pointer)) ?? ownId;
-  const amountText = text ?? (shown === undefined ? '' : String(shown.unit === unit ? shown.amount : (seconds ?? 0) / unitSeconds[unit]));
+  const amountText =
+    text ??
+    (shown === undefined ? '' : String(shown.unit === unit ? shown.amount : (seconds ?? 0) / unitSeconds[unit]));
   const parsed = amountText.trim() === '' ? undefined : Number(amountText);
   const invalid = parsed !== undefined && (!Number.isInteger(parsed) || parsed < 0);
   const tooLong =
@@ -78,7 +80,14 @@ export function DurationField(props: {
   };
   const messages = [
     ...(invalid ? [t('config.alarms.duration.invalid')] : []),
-    ...(tooLong ? [t('config.alarms.duration.tooLong', { max: splitDuration(props.maxSeconds ?? 0).amount, unit: t(`config.alarms.duration.units.${splitDuration(props.maxSeconds ?? 0).unit}`) })] : []),
+    ...(tooLong
+      ? [
+          t('config.alarms.duration.tooLong', {
+            max: splitDuration(props.maxSeconds ?? 0).amount,
+            unit: t(`config.alarms.duration.units.${splitDuration(props.maxSeconds ?? 0).unit}`),
+          }),
+        ]
+      : []),
     ...(props.messages ?? []),
   ];
   return (
@@ -128,7 +137,12 @@ export function DurationField(props: {
 }
 
 /** A labelled control of an alarm editor with the problems of its JSON pointer under it. */
-export function AlarmField(props: { label: string; pointer: string; parts: EditorParts; children(id: string): ReactNode }) {
+export function AlarmField(props: {
+  label: string;
+  pointer: string;
+  parts: EditorParts;
+  children(id: string): ReactNode;
+}) {
   const id = fieldIdOf(props.pointer) ?? props.pointer;
   return (
     <div className="flex flex-col gap-1 text-sm">
@@ -145,7 +159,11 @@ export function AlarmField(props: { label: string; pointer: string; parts: Edito
 export function EditorSection(props: { title: string; children: ReactNode; testId?: string }) {
   const headingId = useId();
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3 rounded border border-wp-border p-3" data-testid={props.testId}>
+    <section
+      aria-labelledby={headingId}
+      className="flex flex-col gap-3 rounded border border-wp-border p-3"
+      data-testid={props.testId}
+    >
       <h3 id={headingId} className="text-sm font-semibold">
         {props.title}
       </h3>

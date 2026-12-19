@@ -1,3 +1,4 @@
+import { X } from 'lucide-react';
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
 import { useId, useState } from 'react';
@@ -74,7 +75,11 @@ export function MultiPick(props: {
 }
 
 /** Devices picked by searching the registry by name. */
-export function DevicePick(props: { value: readonly string[]; onChange(values: string[]): void; disabled?: boolean | undefined }) {
+export function DevicePick(props: {
+  value: readonly string[];
+  onChange(values: string[]): void;
+  disabled?: boolean | undefined;
+}) {
   const t = useT('app');
   const registry = useRegistryApi();
   const [text, setText] = useState('');
@@ -108,7 +113,7 @@ export function DevicePick(props: { value: readonly string[]; onChange(values: s
                 props.onChange(props.value.filter((value) => value !== id));
               }}
             >
-              ×
+              <X aria-hidden="true" className="size-3" />
             </button>
           </li>
         ))}
@@ -146,7 +151,11 @@ export function DevicePick(props: { value: readonly string[]; onChange(values: s
 }
 
 /** Locations whose subtree is in scope. */
-export function LocationsPick(props: { value: readonly string[]; onChange(values: string[]): void; disabled?: boolean | undefined }) {
+export function LocationsPick(props: {
+  value: readonly string[];
+  onChange(values: string[]): void;
+  disabled?: boolean | undefined;
+}) {
   const t = useT('app');
   const paths = useLocationPaths();
   const [adding, setAdding] = useState<string | undefined>(undefined);
@@ -166,7 +175,7 @@ export function LocationsPick(props: { value: readonly string[]; onChange(values
                 props.onChange(props.value.filter((value) => value !== id));
               }}
             >
-              ×
+              <X aria-hidden="true" className="size-3" />
             </button>
           </li>
         ))}
@@ -205,7 +214,9 @@ export function ScopeCounter(props: { scope: RuleScope }) {
   return (
     <div className="flex flex-col gap-1 rounded border border-wp-border p-2" data-testid="scope-counter">
       <p role="status" aria-live="polite" data-testid="scope-count">
-        {preview.data === undefined ? t('config.alarms.scope.counting') : t('config.alarms.scope.matches', { count: preview.data.count })}
+        {preview.data === undefined
+          ? t('config.alarms.scope.counting')
+          : t('config.alarms.scope.matches', { count: preview.data.count })}
       </p>
       {sample.length === 0 ? null : (
         <ul className="max-h-40 overflow-auto text-xs" data-testid="scope-sample">
@@ -223,14 +234,21 @@ export function ScopeCounter(props: { scope: RuleScope }) {
  * subtrees and tags (all / any / exclude); every member left empty does not narrow. A live counter shows how many
  * devices match.
  */
-export function ScopeBuilder(props: { value: RuleScope; onChange(scope: RuleScope): void; readOnly?: boolean | undefined }) {
+export function ScopeBuilder(props: {
+  value: RuleScope;
+  onChange(scope: RuleScope): void;
+  readOnly?: boolean | undefined;
+}) {
   const t = useT('app');
   const tTypes = useT('types');
   const text = useNameText();
   const tags = (useTagRecords().data ?? []).map((tag) => ({ id: tag.id, label: text(tag.name) }));
   const types = (useTypeSummaries().data ?? []).map((summary) => {
     const name = tTypes(`types.${summary.ref.id}.name`);
-    return { id: summary.ref.id, label: name.startsWith('⟦') || name.endsWith(`${summary.ref.id}.name`) ? summary.ref.id : name };
+    return {
+      id: summary.ref.id,
+      label: name.startsWith('⟦') || name.endsWith(`${summary.ref.id}.name`) ? summary.ref.id : name,
+    };
   });
   const scope = props.value;
   const set = (member: ListMember) => (values: string[]) => {
@@ -238,7 +256,11 @@ export function ScopeBuilder(props: { value: RuleScope; onChange(scope: RuleScop
   };
   const system = scope.system === true;
   return (
-    <section className="flex flex-col gap-3 text-sm" aria-label={t('config.alarms.scope.title')} data-testid="scope-builder">
+    <section
+      className="flex flex-col gap-3 text-sm"
+      aria-label={t('config.alarms.scope.title')}
+      data-testid="scope-builder"
+    >
       <label className="flex items-center gap-2">
         <input
           type="checkbox"
@@ -261,13 +283,20 @@ export function ScopeBuilder(props: { value: RuleScope; onChange(scope: RuleScop
       />
       <MultiPick
         legend={t('config.alarms.scope.categories')}
-        options={deviceCategories.map((category) => ({ id: category, label: t(`config.alarms.categories.${category}`) }))}
+        options={deviceCategories.map((category) => ({
+          id: category,
+          label: t(`config.alarms.categories.${category}`),
+        }))}
         value={scope.categories ?? []}
         onChange={set('categories')}
         disabled={props.readOnly}
         testId="scope-categories"
       />
-      <LocationsPick value={scope.locationsSubtree ?? []} onChange={set('locationsSubtree')} disabled={props.readOnly} />
+      <LocationsPick
+        value={scope.locationsSubtree ?? []}
+        onChange={set('locationsSubtree')}
+        disabled={props.readOnly}
+      />
       <MultiPick
         legend={t('config.alarms.scope.tagsAny')}
         options={tags}

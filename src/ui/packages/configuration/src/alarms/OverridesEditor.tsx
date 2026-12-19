@@ -194,7 +194,9 @@ function OverrideRow(props: {
   }
   const scope = document.appliesTo;
   const applies = [
-    ...(scope.devices ?? []).length > 0 ? [t('config.alarms.scope.devicesCount', { count: scope.devices?.length ?? 0 })] : [],
+    ...((scope.devices ?? []).length > 0
+      ? [t('config.alarms.scope.devicesCount', { count: scope.devices?.length ?? 0 })]
+      : []),
     ...(scope.tagsAny ?? []).map((id) => tagNames.get(id) ?? id),
     ...(scope.locationsSubtree ?? []).map((id) => paths.get(id) ?? id),
   ].join(', ');

@@ -1,4 +1,11 @@
-import { jsonString, parse, tokenize, type AstNode, type DeviceTypeInfo, type PropertyInfo } from '@watchpoint/expressions';
+import {
+  jsonString,
+  parse,
+  tokenize,
+  type AstNode,
+  type DeviceTypeInfo,
+  type PropertyInfo,
+} from '@watchpoint/expressions';
 
 /** Comparison operators the form-based builder offers (UIF §9 TriggerEditor). */
 export const builderOperators = ['==', '!=', '<', '<=', '>', '>='] as const;

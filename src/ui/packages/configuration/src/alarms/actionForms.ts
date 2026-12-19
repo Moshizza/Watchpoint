@@ -17,7 +17,8 @@ const list = (value: unknown): string[] =>
     .split(',')
     .map((item) => item.trim())
     .filter((item) => item !== '');
-const joined = (value: unknown): string => (Array.isArray(value) ? value.filter((v) => typeof v === 'string').join(', ') : '');
+const joined = (value: unknown): string =>
+  Array.isArray(value) ? value.filter((v) => typeof v === 'string').join(', ') : '';
 const json = (value: unknown): unknown => {
   const source = text(value).trim();
   if (source === '') {
@@ -56,7 +57,8 @@ export const actionForms: Record<Exclude<ActionKind, 'popup'>, ActionForm> = {
     }),
     fromParameters: (p) => {
       const target = p['target'];
-      const device = typeof target === 'object' && target !== null ? (target as Record<string, unknown>)['deviceId'] : undefined;
+      const device =
+        typeof target === 'object' && target !== null ? (target as Record<string, unknown>)['deviceId'] : undefined;
       return {
         target: device === undefined ? 'source' : 'device',
         deviceId: text(device),
@@ -91,14 +93,20 @@ export const actionForms: Record<Exclude<ActionKind, 'popup'>, ActionForm> = {
       recipients: list(flat['recipients']),
       template: text(flat['template']),
     }),
-    fromParameters: (p) => ({ channels: joined(p['channels']), recipients: joined(p['recipients']), template: text(p['template']) }),
+    fromParameters: (p) => ({
+      channels: joined(p['channels']),
+      recipients: joined(p['recipients']),
+      template: text(p['template']),
+    }),
   },
   snapshot: {
     schema: (t) => ({
       type: 'object',
       properties: { cameras: { type: 'string', title: field(t, 'cameras'), default: 'linked' } },
     }),
-    toParameters: (flat) => ({ cameras: text(flat['cameras']) === 'linked' || text(flat['cameras']) === '' ? 'linked' : list(flat['cameras']) }),
+    toParameters: (flat) => ({
+      cameras: text(flat['cameras']) === 'linked' || text(flat['cameras']) === '' ? 'linked' : list(flat['cameras']),
+    }),
     fromParameters: (p) => ({ cameras: p['cameras'] === 'linked' ? 'linked' : joined(p['cameras']) }),
   },
   bookmark: {
@@ -113,7 +121,10 @@ export const actionForms: Record<Exclude<ActionKind, 'popup'>, ActionForm> = {
       cameras: text(flat['cameras']) === 'linked' || text(flat['cameras']) === '' ? 'linked' : list(flat['cameras']),
       text: text(flat['text']),
     }),
-    fromParameters: (p) => ({ cameras: p['cameras'] === 'linked' ? 'linked' : joined(p['cameras']), text: text(p['text']) }),
+    fromParameters: (p) => ({
+      cameras: p['cameras'] === 'linked' ? 'linked' : joined(p['cameras']),
+      text: text(p['text']),
+    }),
   },
   script: {
     schema: (t) => ({

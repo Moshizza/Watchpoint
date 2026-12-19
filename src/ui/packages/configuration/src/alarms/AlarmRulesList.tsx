@@ -115,7 +115,9 @@ export function AlarmRulesPage() {
         ) : null
       }
     >
-      {canEdit && draft === undefined ? <p className="text-sm text-wp-text-muted">{t('config.editor.needsDraft')}</p> : null}
+      {canEdit && draft === undefined ? (
+        <p className="text-sm text-wp-text-muted">{t('config.editor.needsDraft')}</p>
+      ) : null}
       <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="rule-filters">
         <input
           aria-label={t('config.alarms.list.search')}

@@ -131,7 +131,12 @@ export function attachCelModel(model: CelModel, env: () => ExpressionEnvironment
 function rangeOf(model: CelModel, start: number, length: number): CelRange {
   const from = model.getPositionAt(start);
   const to = model.getPositionAt(start + length);
-  return { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column };
+  return {
+    startLineNumber: from.lineNumber,
+    startColumn: from.column,
+    endLineNumber: to.lineNumber,
+    endColumn: to.column,
+  };
 }
 
 /** Completion proposals at a position, as Monaco `CompletionItem`s (UIF-U-077). */
@@ -188,7 +193,9 @@ export function registerCelLanguage(monaco: MonacoApi): void {
     triggerCharacters: ['.', '"', '('],
     provideCompletionItems: (model, position) => celCompletions(monaco, model, position),
   });
-  monaco.languages.registerHoverProvider(celLanguageId, { provideHover: (model, position) => celHover(model, position) });
+  monaco.languages.registerHoverProvider(celLanguageId, {
+    provideHover: (model, position) => celHover(model, position),
+  });
 }
 
 /** The type-check diagnostics of an expression (the TS implementation of EXP, same codes as the server). */

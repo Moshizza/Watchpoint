@@ -119,7 +119,9 @@ function ValueInput(props: {
       aria-label={props.label}
       className={fieldClass}
       disabled={props.disabled}
-      inputMode={props.property?.valueType === 'integer' || props.property?.valueType === 'decimal' ? 'decimal' : 'text'}
+      inputMode={
+        props.property?.valueType === 'integer' || props.property?.valueType === 'decimal' ? 'decimal' : 'text'
+      }
       value={props.value}
       onChange={(event) => {
         props.onChange(event.target.value);
@@ -260,8 +262,10 @@ export function ConditionField(props: {
   const parsed = props.value.trim() === '' ? undefined : parseCondition(props.value);
   const [advanced, setAdvanced] = useState(props.value.trim() !== '' && parsed === undefined);
   const first = [...properties.keys()][0];
-  const built: BuiltCondition =
-    parsed ?? { join: '&&', rows: first === undefined ? [] : [{ property: first, operator: '==', value: '' }] };
+  const built: BuiltCondition = parsed ?? {
+    join: '&&',
+    rows: first === undefined ? [] : [{ property: first, operator: '==', value: '' }],
+  };
   const representable = props.value.trim() === '' || parsed !== undefined;
   return (
     <div className="flex flex-col gap-2" data-testid={props.testId ?? 'condition-field'}>
@@ -398,11 +402,7 @@ function EndField(props: {
         onChange={(event) => {
           const type = event.target.value as EndMode['type'];
           props.onChange(
-            type === 'event'
-              ? { type, kinds: [] }
-              : type === 'condition'
-                ? { type, condition: '' }
-                : { type },
+            type === 'event' ? { type, kinds: [] } : type === 'condition' ? { type, condition: '' } : { type },
           );
         }}
       >

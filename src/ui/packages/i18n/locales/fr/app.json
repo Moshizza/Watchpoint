@@ -1390,6 +1390,323 @@
         "familyId": "Famille",
         "color": "Couleur"
       }
+    },
+    "alarms": {
+      "types": {
+        "rule": "Règle d'alarme",
+        "override": "Surcharge de règle",
+        "procedure": "Procédure"
+      },
+      "procedure": "Procédure",
+      "noProcedure": "Aucune procédure",
+      "sections": {
+        "general": "Général",
+        "scope": "Périmètre",
+        "trigger": "Déclencheur",
+        "lifecycle": "Cycle de vie",
+        "escalation": "Escalade",
+        "actions": "Actions",
+        "audience": "Destinataires",
+        "overrides": "Surcharges"
+      },
+      "general": {
+        "key": "Clé",
+        "name": "Nom",
+        "description": "Description",
+        "enabled": "Activée",
+        "priority": "Priorité",
+        "priorityNumber": "Valeur de priorité",
+        "priorityValue": "{value} ({band})",
+        "activeCalendar": "Calendrier actif",
+        "activeCalendarInverted": "Active hors du calendrier",
+        "evaluateInMaintenance": "Évaluer les équipements en maintenance"
+      },
+      "bands": {
+        "critical": "Critique",
+        "high": "Haute",
+        "medium": "Moyenne",
+        "low": "Basse",
+        "info": "Information"
+      },
+      "scope": {
+        "title": "Périmètre",
+        "systemEvents": "Événements système",
+        "types": "Types d'équipement",
+        "categories": "Catégories",
+        "devices": "Équipements",
+        "locations": "Emplacements (avec sous-emplacements)",
+        "tagsAny": "Avec l'une des étiquettes",
+        "tagsAll": "Avec toutes les étiquettes",
+        "tagsExclude": "Sans les étiquettes",
+        "add": "Ajouter",
+        "addLocation": "Ajouter un emplacement",
+        "searchDevices": "Rechercher des équipements",
+        "removeDevice": "Retirer {name}",
+        "removeLocation": "Retirer {name}",
+        "counting": "Décompte des équipements concernés…",
+        "matches": "{count, plural, =0 {Aucun équipement concerné} one {# équipement concerné} other {# équipements concernés}}",
+        "empty": "Tous les équipements",
+        "devicesCount": "{count, plural, one {# équipement} other {# équipements}}",
+        "typesList": "types {list}",
+        "categoriesList": "catégories {list}",
+        "locationsList": "dans {list}",
+        "tagsAllList": "étiquetés {list}",
+        "tagsAnyList": "étiquetés l'un de {list}",
+        "tagsExcludeList": "non étiquetés {list}"
+      },
+      "categories": {
+        "accessControl": "Contrôle d'accès",
+        "video": "Vidéo",
+        "intrusion": "Intrusion",
+        "fire": "Incendie",
+        "intercomAudio": "Interphonie et audio",
+        "perimeter": "Périmétrie",
+        "buildingManagement": "Gestion technique du bâtiment",
+        "smartCity": "Ville intelligente",
+        "itInfrastructure": "Infrastructure informatique",
+        "generic": "Générique",
+        "system": "Système"
+      },
+      "connectivity": {
+        "online": "en ligne",
+        "degraded": "dégradé",
+        "offline": "hors ligne",
+        "unknown": "inconnu"
+      },
+      "trigger": {
+        "kind": "Type de déclencheur",
+        "kinds": {
+          "state": "État",
+          "event": "Événement",
+          "health": "Santé",
+          "count": "Comptage",
+          "sequence": "Séquence"
+        },
+        "condition": "Condition",
+        "advanced": "Avancé (CEL)",
+        "notRepresentable": "Cette expression ne peut pas être affichée dans l'assistant ; modifiez-la en CEL.",
+        "join": "Combiner les lignes",
+        "all": "Toutes les lignes (et)",
+        "any": "Une des lignes (ou)",
+        "property": "Propriété de la ligne {index}",
+        "operator": "Opérateur de la ligne {index}",
+        "value": "Valeur de la ligne {index}",
+        "operators": {
+          "eq": "égal à",
+          "ne": "différent de",
+          "lt": "inférieur à",
+          "le": "au plus",
+          "gt": "supérieur à",
+          "ge": "au moins"
+        },
+        "yes": "Oui",
+        "no": "Non",
+        "addRow": "Ajouter une condition",
+        "removeRow": "Retirer la condition",
+        "kindsLabel": "Événements",
+        "otherKind": "Autre type d'événement",
+        "payloadCondition": "Condition sur le contenu",
+        "connectivity": "Connectivité",
+        "faults": "Tout défaut",
+        "count": "Nombre",
+        "within": "En",
+        "perDevice": "Compter par équipement",
+        "sameDevice": "Sur le même équipement",
+        "stepKinds": "Événements de l'étape {index}",
+        "addStep": "Ajouter une étape",
+        "removeStep": "Retirer l'étape",
+        "absent": "Absent (ne doit pas se produire)",
+        "end": "Fin",
+        "ends": {
+          "immediate": "Immédiatement",
+          "event": "Sur un événement",
+          "condition": "Quand une condition est vraie",
+          "manual": "Manuellement"
+        },
+        "endKinds": "Événements de fin",
+        "endCondition": "Condition de fin",
+        "extraCondition": "Condition supplémentaire"
+      },
+      "summary": {
+        "state": "Quand {condition}",
+        "event": "Sur {kinds}",
+        "health": "Quand {states} ou {faults, plural, =0 {aucun défaut} one {# défaut} other {l'un de # défauts}}",
+        "count": "{count} × {kinds} en {within}",
+        "sequence": "{steps, plural, one {# étape} other {# étapes}} en {within}"
+      },
+      "lifecycle": {
+        "acknowledgeRequired": "Acquittement requis",
+        "reportRequired": "Rapport requis",
+        "autoCloseWhenResolvedAndAcknowledged": "Clôturer automatiquement une fois résolue et acquittée",
+        "allowCloseWhileActive": "Autoriser la clôture tant qu'elle est active",
+        "repeat": "Quand elle se reproduit",
+        "repeats": {
+          "counter": "Compter sur l'alarme ouverte",
+          "newAlarm": "Lever une nouvelle alarme"
+        },
+        "startDelay": "Délai de levée",
+        "endDelay": "Délai de fin",
+        "maxShelve": "Durée maximale de mise en attente"
+      },
+      "duration": {
+        "unit": "Unité de {field}",
+        "units": {
+          "seconds": "secondes",
+          "minutes": "minutes",
+          "hours": "heures"
+        },
+        "invalid": "Saisissez un nombre positif.",
+        "tooLong": "Au plus {max} {unit}."
+      },
+      "escalation": {
+        "after": "Étape {index} après",
+        "when": "Quand",
+        "whens": {
+          "notAcknowledged": "Non acquittée",
+          "notResolved": "Non résolue",
+          "notClosed": "Non clôturée",
+          "repeatedCount": "Répétée"
+        },
+        "repeatCount": "Nombre de répétitions",
+        "raisePriorityTo": "Monter la priorité à",
+        "notifyGroups": "Notifier les groupes",
+        "louderSound": "Son plus fort",
+        "add": "Ajouter une étape",
+        "outOfOrder": "Les étapes ne sont pas dans l'ordre croissant des délais.",
+        "sort": "Trier par délai"
+      },
+      "actions": {
+        "add": "Ajouter une action",
+        "on": "Sur",
+        "ons": {
+          "raised": "Levée",
+          "acknowledged": "Acquittement",
+          "resolved": "Résolution",
+          "closed": "Clôture",
+          "escalated": "Escalade"
+        },
+        "kind": "Type",
+        "kinds": {
+          "command": "Commande d'équipement",
+          "automation": "Automatisme",
+          "notify": "Notification",
+          "snapshot": "Capture caméra",
+          "popup": "Fenêtre surgissante",
+          "bookmark": "Signet vidéo",
+          "script": "Script"
+        },
+        "popupGroups": "Afficher pour les groupes",
+        "fields": {
+          "target": "Cible",
+          "deviceId": "Équipement",
+          "command": "Commande",
+          "arguments": "Arguments (JSON)",
+          "automationId": "Automatisme",
+          "parameters": "Paramètres (JSON)",
+          "channels": "Canaux",
+          "recipients": "Destinataires",
+          "template": "Modèle",
+          "cameras": "Caméras",
+          "text": "Texte",
+          "scriptId": "Script",
+          "function": "Fonction"
+        }
+      },
+      "audience": {
+        "everyone": "Tous ceux qui voient les équipements",
+        "groups": "Seulement ces groupes"
+      },
+      "overrides": {
+        "explanation": "La surcharge la plus spécifique l'emporte : équipement, puis étiquette, puis l'emplacement le plus profond.",
+        "appliesTo": "S'applique à",
+        "level": "Niveau",
+        "levels": {
+          "device": "Équipement",
+          "tag": "Étiquette",
+          "location": "Emplacement",
+          "none": "Partout"
+        },
+        "enabled": "Activée",
+        "priority": "Priorité",
+        "actions": "Actions",
+        "inherit": "Hériter",
+        "on": "Oui",
+        "off": "Non",
+        "tags": "Étiquettes",
+        "add": "Ajouter une surcharge",
+        "edit": "Modifier",
+        "newTitle": "Nouvelle surcharge",
+        "editTitle": "Modifier la surcharge",
+        "save": "Enregistrer"
+      },
+      "list": {
+        "search": "Rechercher des règles",
+        "enabledFilter": "Activée",
+        "all": "Toutes",
+        "enabledOnly": "Activées seulement",
+        "disabledOnly": "Désactivées seulement",
+        "kindFilter": "Type de déclencheur",
+        "allKinds": "Tous les types",
+        "trigger": "Déclencheur",
+        "scope": "Périmètre",
+        "overrides": "Surcharges",
+        "yes": "Oui",
+        "no": "Non",
+        "new": "Nouvelle règle",
+        "duplicate": "Dupliquer",
+        "copyName": "{name} (copie)",
+        "moveUp": "Monter",
+        "moveDown": "Descendre",
+        "remove": "Retirer"
+      },
+      "cel": {
+        "loading": "Chargement de l'éditeur…",
+        "testDevice": "Tester sur un équipement",
+        "pickDevice": "Choisissez un équipement",
+        "test": "Tester",
+        "testValue": "Résultat : {value} ({type})"
+      },
+      "procedures": {
+        "new": "Nouvelle procédure",
+        "steps": "Étapes",
+        "preview": "Aperçu",
+        "resetPreview": "Recommencer l'aperçu",
+        "addStep": "Ajouter une étape",
+        "kind": "Type de l'étape {position}",
+        "kinds": {
+          "instruction": "Consigne",
+          "checklist": "Liste de contrôle",
+          "question": "Question",
+          "input": "Saisie",
+          "call": "Appel",
+          "action": "Action",
+          "wait": "Attente"
+        },
+        "label": "Texte",
+        "mandatory": "Obligatoire",
+        "handle": "Étape {position} : {step}. Alt+Haut ou Alt+Bas pour déplacer.",
+        "moved": "{step} déplacée en position {position} sur {count}.",
+        "addItem": "Ajouter un élément",
+        "addChoice": "Ajouter un choix",
+        "choiceValue": "Valeur du choix {index}",
+        "inputType": "Type de saisie",
+        "inputTypes": {
+          "text": "Texte",
+          "number": "Nombre",
+          "choice": "Choix",
+          "photo": "Photo"
+        },
+        "contactSource": "Contact",
+        "contactLocation": "Contact de l'emplacement",
+        "contactFixed": "Numéro fixe",
+        "phone": "Numéro de téléphone",
+        "command": "Chemin de la commande",
+        "wait": "Attente",
+        "branchesHelp": "Sauter des étapes selon la réponse :",
+        "branchAnswer": "Réponse de la branche {index}",
+        "branchTarget": "Aller à l'étape (branche {index})",
+        "addBranch": "Ajouter une branche"
+      }
     }
   }
 }
