@@ -207,6 +207,32 @@ describe('bulk edit', () => {
     expect(patched.map((p) => p.id)).toEqual(['d1', 'd3']);
     expect(patched[0]?.body).toMatchObject({ maintenance: true, locationId: 'lobby', tags: ['t-cam'], enabled: true });
   });
+  it('UIF-U-063 bulk edit sets a common attribute with its kind kept; a value that does not parse changes nothing', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/devices'], draft: draftOf() });
+    await screen.findByText('Door 2');
+    const user = userEvent.setup();
+    await selectRows(user, ['Camera 1', 'Door 2']);
+    await user.click(screen.getByRole('button', { name: 'Bulk edit' }));
+    const dialog = await screen.findByTestId('bulk-edit');
+    const attribute = within(dialog).getByTestId('bulk-attribute');
+    expect([...attribute.querySelectorAll('option')].map((o) => o.value)).toEqual(['', 'fps']);
+    await user.selectOptions(attribute, 'fps');
+    const value = within(dialog).getByRole('textbox', { name: 'Attribute value' });
+    await user.type(value, 'fast');
+    expect(plain(within(dialog).getByTestId('bulk-attribute-problem').textContent)).toBe('Expected a integer value.');
+    expect(plain(within(dialog).getByTestId('bulk-preview').textContent)).toBe('No device changes');
+    await user.clear(value);
+    await user.type(value, '15');
+    expect(within(dialog).queryByTestId('bulk-attribute-problem')).toBeNull();
+    expect(plain(within(dialog).getByTestId('bulk-preview').textContent)).toBe('2 devices change');
+    await user.click(within(dialog).getByRole('button', { name: 'Add to draft' }));
+    await within(dialog).findByTestId('bulk-outcome');
+    expect(h.stored.map((entry) => entry.ref.id)).toEqual(['d1', 'd2']);
+    expect(h.stored[0]?.content).toMatchObject({
+      attributes: { fps: { k: 'int', v: 15 }, codec: { k: 'str', v: 'h264' } },
+    });
+    expect(h.stored[1]?.content).toMatchObject({ attributes: { fps: { k: 'int', v: 15 } } });
+  });
 });
 
 describe('scope', () => {
@@ -241,6 +267,144 @@ describe('scope', () => {
 });
 
 describe('device editor', () => {
+  const typeRoute = {
+    'GET /api/v1/types/{id}/versions/{version}': () => ({
+      id: 'acme.camera',
+      attributes: {
+        type: 'object',
+        required: ['fps'],
+        properties: {
+          fps: { type: 'integer', minimum: 1, maximum: 120 },
+          codec: { type: 'string', enum: ['h264', 'h265'] },
+          infrared: { type: 'boolean' },
+          zones: { type: 'array', items: { type: 'string' } },
+        },
+      },
+    }),
+  };
+
+  it('UIF-U-053 device editor fields and attribute form from type schema', async () => {
+    const h = await renderRegistry({ initialEntries: ['/config/devices/d1'], draft: draftOf(), routes: typeRoute });
+    const editor = await screen.findByTestId('object-editor');
+    const attributes = await within(editor).findByTestId('attribute-fps');
+    for (const label of ['Location', 'Enabled', 'Maintenance']) {
+      expect(within(editor).getByLabelText(label)).toBeTruthy();
+    }
+    expect(within(editor).getByTestId('native-info').textContent).toContain('native-d1');
+    expect(h.server.requests.some((r) => r.url.pathname === '/api/v1/types/acme.camera/versions/1')).toBe(true);
+    const fps = within(attributes).getByLabelText('fps') as HTMLInputElement;
+    expect(fps.value).toBe('25');
+    expect((within(editor).getByLabelText('codec') as HTMLSelectElement).value).toBe('h264');
+    expect((within(editor).getByLabelText('infrared') as HTMLInputElement).checked).toBe(false);
+    // Kinds the form has no input for (lists) are not offered.
+    expect(within(editor).queryByLabelText('zones')).toBeNull();
+
+    const user = userEvent.setup();
+    const save = within(editor).getByRole('button', { name: 'Save' }) as HTMLButtonElement;
+    await user.clear(fps);
+    expect(plain(within(attributes).getByTestId('field-problems').textContent)).toBe('This field is required.');
+    await user.type(fps, '200');
+    expect(plain(within(attributes).getByTestId('field-problems').textContent)).toBe('Must be at most 120.');
+    expect(save.disabled).toBe(true);
+    await user.clear(fps);
+    await user.type(fps, '30');
+    expect(within(attributes).queryByTestId('field-problems')).toBeNull();
+    await user.selectOptions(within(editor).getByLabelText('codec'), 'h265');
+    await user.click(within(editor).getByLabelText('infrared'));
+    expect(save.disabled).toBe(false);
+    await user.click(save);
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(h.stored[0]).toMatchObject({
+      ref: { type: 'registry.device', id: 'd1' },
+      operation: 'update',
+      baseVersion: 5,
+    });
+    expect((h.stored[0]?.content as Record<string, unknown>)['attributes']).toEqual({
+      fps: { k: 'int', v: 30 },
+      codec: { k: 'str', v: 'h265' },
+      infrared: { k: 'bool', v: true },
+    });
+    expectNoUntranslatedText(editor);
+  });
+
+  it('UIF-U-053 without the type schema the form follows the values; a quick edit removes a cleared attribute', async () => {
+    const patched: unknown[] = [];
+    await renderRegistry({
+      initialEntries: ['/config/devices/d1'],
+      routes: {
+        'PATCH /api/v1/devices/{id}': ({ body }) => {
+          patched.push(body);
+          return device('d1', 'Camera 1');
+        },
+      },
+    });
+    const editor = await screen.findByTestId('object-editor');
+    const codec = (await within(editor).findByLabelText('codec')) as HTMLInputElement;
+    expect(codec.tagName).toBe('INPUT');
+    const user = userEvent.setup();
+    await user.clear(codec);
+    const fps = within(editor).getByLabelText('fps');
+    await user.clear(fps);
+    await user.type(fps, '12.5');
+    expect(plain(within(editor).getByTestId('attribute-fps').textContent)).toContain('Expected a integer value.');
+    await user.clear(fps);
+    await user.type(fps, '12');
+    await user.click(within(editor).getByRole('button', { name: 'Save' }));
+    await waitFor(() => {
+      expect(patched).toHaveLength(1);
+    });
+    expect(patched[0]).toMatchObject({ attributes: { fps: { k: 'int', v: 12 }, codec: null } });
+  });
+
+  it('UIF-U-054 custom fields typed inputs', async () => {
+    const custom = device('d9', 'Camera 9', {
+      customFields: {
+        'cf-floor': { k: 'int', v: 3 },
+        'cf-public': { k: 'bool', v: true },
+        'cf-owner': { k: 'str', v: 'Security' },
+      },
+    });
+    await renderRegistry({ initialEntries: ['/config/devices/d9'], devices: [custom] });
+    const section = await screen.findByTestId('custom-fields');
+    const floor = within(section).getByLabelText('cf-floor') as HTMLInputElement;
+    expect(floor.value).toBe('3');
+    expect(floor.inputMode).toBe('decimal');
+    const isPublic = within(section).getByLabelText('cf-public') as HTMLInputElement;
+    expect(isPublic.type).toBe('checkbox');
+    expect(isPublic.checked).toBe(true);
+    expect((within(section).getByLabelText('cf-owner') as HTMLInputElement).value).toBe('Security');
+    // The device document does not carry custom fields yet (CFG §4): shown, not editable.
+    for (const input of within(section).getAllByRole('textbox').concat(within(section).getAllByRole('checkbox'))) {
+      expect((input as HTMLInputElement).disabled).toBe(true);
+    }
+    expect(plain(section.textContent)).toContain('Read-only: not saved through configuration yet.');
+  });
+
+  it('UIF-U-055 geometry fields validation', async () => {
+    const { geometryProblems } = await import('./registry/values.ts');
+    expect(geometryProblems({ latitude: '', longitude: '' })).toEqual({});
+    expect(geometryProblems({ latitude: '48.85', longitude: '2.35' })).toEqual({});
+    expect(geometryProblems({ latitude: '91', longitude: '2' })).toEqual({
+      latitude: { key: 'config.validation.maximum', args: { limit: 90 } },
+    });
+    expect(geometryProblems({ latitude: '10', longitude: 'east' })).toEqual({
+      longitude: { key: 'config.validation.type', args: { type: 'number' } },
+    });
+    expect(geometryProblems({ latitude: '10', longitude: '' })).toEqual({
+      longitude: { key: 'config.validation.required', args: {} },
+    });
+
+    const placed = device('d8', 'Camera 8', { geometry: { type: 'Point', coordinates: [200, 45] } });
+    await renderRegistry({ initialEntries: ['/config/devices/d8'], devices: [placed] });
+    const section = await screen.findByTestId('geometry');
+    expect((within(section).getByLabelText('Latitude') as HTMLInputElement).value).toBe('45');
+    expect((within(section).getByLabelText('Longitude') as HTMLInputElement).value).toBe('200');
+    expect(plain(within(section).getByTestId('geometry-longitude').textContent)).toContain('Must be at most 180.');
+    expect(within(section).getByTestId('geometry-latitude').querySelector('[data-testid="field-problems"]')).toBeNull();
+  });
+
   it('UIF-U-056 orphaned device actions', async () => {
     const h = await renderRegistry({ initialEntries: ['/config/devices/d2'], draft: draftOf() });
     const banner = await screen.findByTestId('orphaned-banner');
@@ -369,6 +533,7 @@ describe('locations', () => {
         .some((o) => o.getAttribute('value') === 'Europe/Paris'),
     ).toBe(true);
     await user.selectOptions(zone, 'Europe/Paris');
+    await user.type(within(editor).getByLabelText('Address'), '1 Main Street');
     // The parent picker never offers the location itself (or below it).
     const parent = within(editor).getByLabelText('Parent location');
     expect(within(parent).queryByRole('option', { name: /Lobby$/ })).toBeNull();
@@ -382,6 +547,7 @@ describe('locations', () => {
       kind: 'zone',
       parentId: 'bldg',
       timeZone: 'Europe/Paris',
+      address: '1 Main Street',
     });
     expectNoUntranslatedText(editor);
   });

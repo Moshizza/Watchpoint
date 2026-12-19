@@ -64,8 +64,16 @@ export function device(id: string, name: string, extra: Partial<DeviceRecord> = 
 }
 
 export const devicesData: DeviceRecord[] = [
-  device('d1', 'Camera 1', { tags: ['t-cam'], attributes: { fps: { k: 'int', v: 25 }, codec: { k: 'str', v: 'h264' } } }),
-  device('d2', 'Door 2', { locationId: 'store', tags: ['t-out'], attributes: { fps: { k: 'int', v: 30 } }, orphaned: true }),
+  device('d1', 'Camera 1', {
+    tags: ['t-cam'],
+    attributes: { fps: { k: 'int', v: 25 }, codec: { k: 'str', v: 'h264' } },
+  }),
+  device('d2', 'Door 2', {
+    locationId: 'store',
+    tags: ['t-out'],
+    attributes: { fps: { k: 'int', v: 30 } },
+    orphaned: true,
+  }),
   device('d3', 'Camera 3', { locationId: 'bldg', tags: ['t-cam', 't-out'] }),
 ];
 
