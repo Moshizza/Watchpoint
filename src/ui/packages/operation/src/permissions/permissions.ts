@@ -15,6 +15,8 @@ export interface Permissions {
   readonly ready: boolean;
   /** Whether the caller holds the permission somewhere; false until loaded. */
   has(code: string): boolean;
+  /** The codes held (empty until loaded). */
+  readonly codes: readonly string[];
 }
 
 /** Reads `GET /api/v1/me/permissions` once per session (cached five minutes). */
@@ -23,6 +25,6 @@ export function usePermissions(): Permissions {
   const list = query.data?.permissions;
   return useMemo(() => {
     const held = new Set(list ?? []);
-    return { ready: list !== undefined, has: (code: string) => held.has(code) };
+    return { ready: list !== undefined, has: (code: string) => held.has(code), codes: list ?? [] };
   }, [list]);
 }
