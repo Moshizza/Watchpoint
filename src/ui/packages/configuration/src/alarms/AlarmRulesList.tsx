@@ -84,7 +84,8 @@ export function AlarmRulesPage() {
     try {
       const copy = duplicateRule(
         documentOf(rule),
-        (name) => t('config.alarms.list.copyName', { name }),
+        // A stored name, not shown text: without the bidi isolation marks the translation puts around arguments.
+        (name) => t('config.alarms.list.copyName', { name }).replace(/[\u2068\u2069]/g, ''),
         (rules.data ?? []).map((candidate) => candidate.key),
       );
       await saveCopy(copy as unknown as Record<string, unknown>, 'create', undefined);
