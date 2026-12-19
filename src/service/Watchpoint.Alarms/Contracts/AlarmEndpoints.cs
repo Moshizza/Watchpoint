@@ -93,6 +93,14 @@ public static class AlarmEndpoints
         rules.MapPost("/validate", (AlarmRule? body, AlarmRuleService s) =>
             body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")])) : Results.Json(s.Validate(body), ApiJson.Options))
             .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_Validate").WithSummary("Compile a rule without saving it");
+        rules.MapPost("/scope-preview", (RuleScope? body, RuleTools t) =>
+            body is null ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt("/")])) : Results.Json(t.Preview(body), ApiJson.Options))
+            .RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_ScopePreview").WithSummary("Count the devices a scope matches, with the first 50 by name");
+        rules.MapPost("/test-condition", (TestConditionBody? body, RuleTools t) =>
+            body is not { Expression: { } expression, DeviceId: { } device }
+                ? HttpResults.Problem(CommonErrors.ValidationFailed([CommonErrors.RequiredAt(body?.Expression is null ? "/expression" : "/deviceId")]))
+                : HttpResults.From(t.Test(expression, DeviceId.From(device)), r => Results.Json(r, ApiJson.Options)))
+            .RequirePermission(AlarmPermissions.ConfigEdit).WithName("AlarmRules_TestCondition").WithSummary("Evaluate an expression with the current values of a device");
 
         var overrides = endpoints.MapGroup("/api/v1/alarm-rule-overrides").WithTags("Alarm rules");
         overrides.MapGet("/", (AlarmRuleService s) => Results.Json(s.Overrides(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmOverrides_List").WithSummary("List overrides");
@@ -167,6 +175,8 @@ public static class AlarmEndpoints
     internal sealed record AnswerBody(string? Value, bool? FalseAlarm);
 
     internal sealed record AcknowledgeBody(IReadOnlyList<Guid>? Ids);
+
+    internal sealed record TestConditionBody(string? Expression, Guid? DeviceId);
 
     internal sealed record SettingsDto(IReadOnlyList<PriorityBand> Bands);
 
