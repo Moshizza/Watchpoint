@@ -10,6 +10,7 @@ namespace Watchpoint.Storage.Postgres.History;
 internal sealed partial class PostgresHistoryStore
 {
     private const string QueryTimedOut = "57014";
+    private const string UndefinedTable = "42P01";
 
     public async Task<IReadOnlyList<HistoryEventRow>> QueryEventsAsync(HistoryEventFilter f, int limit, TimeSpan timeout, CancellationToken ct)
     {
@@ -206,7 +207,14 @@ internal sealed partial class PostgresHistoryStore
 
         if (HistoryAggregates.CanRouteSeries(bucket))
         {
-            return await QuerySeriesFromHourlyAsync(request, bucket, timeout, ct).ConfigureAwait(false);
+            try
+            {
+                return await QuerySeriesFromHourlyAsync(request, bucket, timeout, ct).ConfigureAwait(false);
+            }
+            catch (PostgresException ex) when (string.Equals(ex.SqlState, UndefinedTable, StringComparison.Ordinal))
+            {
+                // The aggregate has not been created yet (EnsureAggregatesSchemaAsync has not run on this database): read the raw table instead.
+            }
         }
 
         q.Param("bucket", bucket, NpgsqlDbType.Interval);
@@ -273,7 +281,14 @@ internal sealed partial class PostgresHistoryStore
         if (request.Scope.LocationIds is null && request.Scope.EntityIds is null
             && HistoryAggregates.TryRouteCount(request.Table, request.Bucket, request.GroupBy, [.. request.Filters.Select(f => f.Column)], out var aggregate))
         {
-            return await CountFromAggregateAsync(aggregate, request, timeout, ct).ConfigureAwait(false);
+            try
+            {
+                return await CountFromAggregateAsync(aggregate, request, timeout, ct).ConfigureAwait(false);
+            }
+            catch (PostgresException ex) when (string.Equals(ex.SqlState, UndefinedTable, StringComparison.Ordinal))
+            {
+                // The aggregate has not been created yet (EnsureAggregatesSchemaAsync has not run on this database): read the raw table instead.
+            }
         }
 
         var q = new QueryBuilder();

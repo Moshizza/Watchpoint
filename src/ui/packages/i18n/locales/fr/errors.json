@@ -311,6 +311,9 @@
       "range_too_large": "La période est trop longue ({maxDays} jours au plus).",
       "timeout": "La requête d'historique a pris trop de temps ; réduisez la période ou la sélection.",
       "too_many_points": "La requête renvoie trop de points ({max} au plus) ; réduisez-la ou utilisez un intervalle plus grand."
+    },
+    "retention": {
+      "invalid": "Le paramètre de rétention pour {category} n'est pas valide ({reason})."
     }
   },
   "host": {
