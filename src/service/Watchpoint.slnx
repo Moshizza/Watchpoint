@@ -14,6 +14,7 @@
     <Project Path="Watchpoint.Cluster/Watchpoint.Cluster.csproj" />
     <Project Path="Watchpoint.Events/Watchpoint.Events.csproj" />
     <Project Path="Watchpoint.Expressions/Watchpoint.Expressions.csproj" />
+    <Project Path="Watchpoint.Health/Watchpoint.Health.csproj" />
     <Project Path="Watchpoint.History/Watchpoint.History.csproj" />
     <Project Path="Watchpoint.Host/Watchpoint.Host.csproj" />
     <Project Path="Watchpoint.Hosting/Watchpoint.Hosting.csproj" />
@@ -62,6 +63,7 @@
     <Project Path="../../tests/integrations/Watchpoint.Integration.Simulator.Tests/Watchpoint.Integration.Simulator.Tests.csproj" />
     <Project Path="../../tests/integrations/Watchpoint.Integration.Modbus.Tests/Watchpoint.Integration.Modbus.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Audit.Tests/Watchpoint.Audit.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Health.Tests/Watchpoint.Health.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.History.Tests/Watchpoint.History.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Alarms.Tests/Watchpoint.Alarms.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Cluster.Tests/Watchpoint.Cluster.Tests.csproj" />
