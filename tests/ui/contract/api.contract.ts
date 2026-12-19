@@ -30,6 +30,16 @@ const m1Tags: ReadonlySet<string> = new Set([
   'Users',
 ]);
 
+/**
+ * GET operations of the M1 tags that are browser redirects, not JSON reads (T3.07, IDN OIDC sign-in): `start` needs a
+ * configured OIDC provider and `callback` a state issued by `start`, so without a real identity provider they answer
+ * 404 and 401 as designed. They are left out of the sweep (T1.25c); IDN's own tests cover the OIDC flow.
+ */
+const redirectOnly: ReadonlySet<string> = new Set([
+  '/api/v1/auth/oidc/{providerId}/start',
+  '/api/v1/auth/oidc/callback',
+]);
+
 interface Operation {
   readonly tags?: readonly string[];
   readonly parameters?: readonly { readonly name: string; readonly in: string }[];
@@ -160,7 +170,7 @@ test('X-UIC-API-C-001 generated client calls every M1 GET endpoint with seed dat
   const failures: string[] = [];
   for (const [path, operations] of Object.entries(document.paths)) {
     const operation = operations['get'];
-    if (operation === undefined || !(operation.tags ?? []).some((tag) => m1Tags.has(tag))) {
+    if (operation === undefined || redirectOnly.has(path) || !(operation.tags ?? []).some((tag) => m1Tags.has(tag))) {
       continue;
     }
     const params: Record<string, string> = {};
