@@ -102,7 +102,7 @@ public static class ConfigurationEndpoints
             }
 
             var result = await p.RebaseEntryAsync(DraftId.From(id), http.CurrentUser().UserId, expected, entryId, body?.Resolved, http.RequestAborted).ConfigureAwait(false);
-            return HttpResults.From(result, r => HttpResults.Versioned(new RebaseDto(r.Merged, r.Conflicts, r.LiveVersion, DraftDto.Of(r.Draft)), r.Draft.Version));
+            return HttpResults.From(result, r => HttpResults.Versioned(new RebaseDto(r.Merged, r.Conflicts, r.LiveVersion, DraftDto.Of(r.Draft), r.Base, r.Live, r.Mine), r.Draft.Version));
         }).Config("Drafts_Rebase", "Three-way merge an entry with live; with resolved, take the resolution (If-Match: draft version)").Versioned();
 
         drafts.MapGet("/{id:guid}/objects/{type}/{objectId:guid}", async (Guid id, string type, Guid objectId, HttpContext http, [FromServices] IDraftService s) =>
@@ -174,11 +174,16 @@ public static class ConfigurationEndpoints
                 .ConfigureAwait(false), DraftResult);
         }).Config("Drafts_AddCollaborator", "Add a collaborator (owner; If-Match: draft version)").Versioned();
 
-        drafts.MapPost("/{id:guid}/publish", async (Guid id, PublishBody? body, HttpContext http, [FromServices] IDraftPublisher p) =>
+        drafts.MapPost("/{id:guid}/publish", async (Guid id, PublishBody? body, HttpContext http, [FromServices] IDraftPublisher p, [FromServices] ConfigurationSettings settings) =>
         {
             if (http.ExpectedVersion() is not { } expected)
             {
                 return HttpResults.Problem(ApiErrors.VersionRequired());
+            }
+
+            if (settings.PublishCommentRequired && string.IsNullOrWhiteSpace(body?.Comment))
+            {
+                return HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/comment", CommonErrorCodes.ValueRequired)]));
             }
 
             var result = await p.PublishDraftAsync(DraftId.From(id), http.CurrentUser().UserId, expected, body?.Comment, body?.PublishAt, http.RequestAborted).ConfigureAwait(false);
@@ -321,6 +326,10 @@ public static class ConfigurationEndpoints
 
     private static void MapImportExport(RouteGroupBuilder config)
     {
+        config.MapGet("/settings", ([FromServices] ConfigurationSettings settings) =>
+            ApiResults.Ok(new ConfigSettingsDto(settings.PublishCommentRequired, settings.ApprovalRequiredFor)))
+            .Config("Config_Settings", "Publish settings the configuration UI shows: comment required, types needing approval");
+
         config.MapPost("/export", async (ExportBody? body, [FromServices] IImportExportService s, HttpContext http) =>
         {
             var request = new ExportRequest(body?.Types, body?.Objects?.Select(o => o.ToRef()).ToList(), body?.UnderLocation, body?.IncludeDependencies ?? true);

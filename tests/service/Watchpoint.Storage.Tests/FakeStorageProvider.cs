@@ -36,7 +36,7 @@ internal sealed class FakeStorageProvider(string id = "postgres", bool schemas =
     public string SqliteConnectionString { get; } = $"DataSource=file:fake{Guid.NewGuid():N}?mode=memory&cache=shared";
 
     public void ConfigureDbContext(DbContextOptionsBuilder builder, DatabaseDefinition db, string migrationsHistorySchema) =>
-        builder.UseSqlite(SqliteConnectionString);
+        builder.UseSqlite(SqliteConnectionString).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking);
 
     public async ValueTask<DbConnection> OpenConnectionAsync(DatabaseDefinition db, CancellationToken ct)
     {

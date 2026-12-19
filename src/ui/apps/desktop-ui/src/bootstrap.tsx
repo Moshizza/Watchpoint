@@ -1,4 +1,5 @@
 import { createApiClient, createAuthProvider, type AuthProvider } from '@watchpoint/api-client';
+import { configurationExtension } from '@watchpoint/configuration';
 import type { WatchpointDesktopBridge } from '@watchpoint/desktop/bridge';
 import { initI18n } from '@watchpoint/i18n';
 import { createLiveClient } from '@watchpoint/live';
@@ -27,8 +28,11 @@ export function initialRoute(hash: string): string {
   return /^\/(?:[^/\s#\\][^\s#\\]{0,510})?$/.test(route) ? route : '/explore';
 }
 
-/** The operation UI's extensions in the desktop shell (alarms: UIO §7–§9; journals: UIO §10–§11). */
-export const desktopExtensions = [alarmsExtension, journalsExtension];
+/**
+ * The operation UI's extensions in the desktop shell (alarms: UIO §7–§9; journals: UIO §10–§11) and the
+ * configuration side, which only the desktop app bundles (UIF §1, §4).
+ */
+export const desktopExtensions = [alarmsExtension, journalsExtension, configurationExtension];
 
 /**
  * Starts the operation UI inside the shell (spec DSK §3, §4.2 step 5): the page is served by the node,

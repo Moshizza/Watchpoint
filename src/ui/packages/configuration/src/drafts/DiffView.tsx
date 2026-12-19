@@ -1,0 +1,155 @@
+import { useQuery } from '@tanstack/react-query';
+import { useT } from '@watchpoint/i18n';
+import { Pencil, Plus, Trash2 } from 'lucide-react';
+import { useState } from 'react';
+import type { DiffChange, Draft, DraftDiffEntry, EntryOperation } from '../shared/configApi.ts';
+import { PageError } from '../shared/ConfigPage.tsx';
+import { buttonClass } from '../shared/Dialog.tsx';
+import { ConflictResolver } from './ConflictResolver.tsx';
+import { useDrafts } from './DraftProvider.tsx';
+
+const icons: Record<EntryOperation, typeof Plus> = { create: Plus, update: Pencil, delete: Trash2 };
+
+const show = (value: unknown) => (value === undefined || value === null ? '—' : JSON.stringify(value));
+
+/** Side-by-side field diff of one entry: live value, draft value (design tokens, logical properties for RTL). */
+export function FieldDiff(props: { changes: readonly DiffChange[] }) {
+  const t = useT('app');
+  return (
+    <table data-testid="field-diff" className="w-full table-fixed text-sm">
+      <thead>
+        <tr>
+          <th scope="col" className="text-start">
+            {t('config.diff.field')}
+          </th>
+          <th scope="col" className="text-start">
+            {t('config.diff.before')}
+          </th>
+          <th scope="col" className="text-start">
+            {t('config.diff.after')}
+          </th>
+        </tr>
+      </thead>
+      <tbody>
+        {props.changes.map((change) => (
+          <tr key={change.path} className="align-top">
+            <th scope="row" className="text-start font-mono font-normal">
+              <bdi>{change.path}</bdi>
+            </th>
+            <td className="bg-wp-state-alarm-bg/30">
+              <code dir="ltr" className="break-all">
+                {show(change.before)}
+              </code>
+            </td>
+            <td className="bg-wp-state-normal-bg/30">
+              <code dir="ltr" className="break-all">
+                {show(change.after)}
+              </code>
+            </td>
+          </tr>
+        ))}
+      </tbody>
+    </table>
+  );
+}
+
+/**
+ * The changes of a draft grouped by object type (UIF §5.3): operation, object, base vs live version, the "changed
+ * meanwhile" marker opening the conflict resolver, the field diff, and a revert button per entry.
+ */
+export function DiffView(props: { draft: Draft; readOnly?: boolean }) {
+  const t = useT('app');
+  const { api, typeOf, update } = useDrafts();
+  const { draft } = props;
+  const diff = useQuery({ queryKey: ['config', 'diff', draft.id, draft.version], queryFn: () => api.diff(draft.id) });
+  const [resolving, setResolving] = useState<string | undefined>(undefined);
+  const [error, setError] = useState<unknown>(undefined);
+
+  if (diff.error !== null) {
+    return <PageError error={diff.error} />;
+  }
+  const items = diff.data?.items ?? [];
+  const groups = new Map<string, DraftDiffEntry[]>();
+  for (const item of items) {
+    groups.set(item.ref.type, [...(groups.get(item.ref.type) ?? []), item]);
+  }
+  const typeName = (type: string) => {
+    const known = typeOf(type);
+    return known === undefined ? type : t(known.labelKey);
+  };
+  const revert = async (entryId: string) => {
+    try {
+      setError(undefined);
+      update(await api.removeEntry(draft, entryId));
+    } catch (failure) {
+      setError(failure);
+    }
+  };
+
+  return (
+    <div data-testid="diff-view" className="flex flex-col gap-4">
+      {error === undefined ? null : <PageError error={error} />}
+      {diff.isSuccess && items.length === 0 ? <p className="text-wp-text-muted">{t('config.diff.empty')}</p> : null}
+      {[...groups.entries()].map(([type, entries]) => (
+        <section key={type} data-testid="diff-group" aria-label={typeName(type)}>
+          <h2 className="mb-2 font-semibold">{typeName(type)}</h2>
+          <ul className="flex flex-col gap-3">
+            {entries.map((entry) => {
+              const Icon = icons[entry.operation];
+              const label = typeOf(entry.ref.type)?.label?.(undefined) ?? entry.ref.id;
+              return (
+                <li key={entry.entryId} data-testid="diff-entry" className="rounded border border-wp-border p-2">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Icon size={14} role="img" aria-label={t(`config.diff.operation.${entry.operation}`)} />
+                    <span className="font-medium">
+                      <bdi>{label}</bdi>
+                    </span>
+                    <span className="text-xs text-wp-text-muted">
+                      {t('config.diff.versions', {
+                        base: entry.baseVersion ?? '—',
+                        live: entry.liveVersion ?? '—',
+                      })}
+                    </span>
+                    {entry.changedMeanwhile && props.readOnly !== true ? (
+                      <button
+                        type="button"
+                        data-testid="changed-meanwhile"
+                        className="text-wp-state-warning-fg underline"
+                        onClick={() => {
+                          setResolving(entry.entryId);
+                        }}
+                      >
+                        {t('config.diff.changedMeanwhile')}
+                      </button>
+                    ) : null}
+                    {props.readOnly === true ? null : (
+                      <span className="flex flex-1 justify-end">
+                        <button type="button" className={buttonClass} onClick={() => void revert(entry.entryId)}>
+                          {t('config.diff.revert')}
+                        </button>
+                      </span>
+                    )}
+                  </div>
+                  {entry.changes.length > 0 ? <FieldDiff changes={entry.changes} /> : null}
+                </li>
+              );
+            })}
+          </ul>
+        </section>
+      ))}
+      {resolving === undefined ? null : (
+        <ConflictResolver
+          draft={draft}
+          entryId={resolving}
+          onClose={() => {
+            setResolving(undefined);
+          }}
+          onResolved={() => {
+            setResolving(undefined);
+            void diff.refetch();
+          }}
+        />
+      )}
+    </div>
+  );
+}

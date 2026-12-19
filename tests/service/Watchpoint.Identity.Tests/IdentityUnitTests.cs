@@ -1,4 +1,5 @@
 using System.Net;
+using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal.Lockout;
@@ -214,6 +215,23 @@ public sealed class IdentityUnitTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_009_Sign_in_stores_the_rehashed_password()
+    {
+        var id = (await _harness.UserDirectory.CreateAsync(new NewUser("rehash.user", "Rehash User"), "ValidPassword123!", _systemCtx, Ct)).Value;
+        var stronger = new Argon2PasswordHasher(new Argon2Parameters(MemorySizeKiB: 2048, Iterations: 2, Parallelism: 1));
+        var before = await StoredHashAsync(id);
+
+        var signed = await _harness.CreateAuthService(hasher: stronger).SignInLocalAsync(new SignInRequest("rehash.user", "ValidPassword123!", new ClientContext(ClientKind.Desktop, "inst1")), Ct);
+
+        signed.Value.ShouldBeOfType<SignInOutcome.Signed>();
+        var after = await StoredHashAsync(id);
+        after.ShouldNotBe(before, "the upgraded hash is stored (T0.21: it was lost with untracked contexts)");
+        var (verified, needsRehash) = await stronger.VerifyPasswordAsync("ValidPassword123!", after, Ct);
+        verified.ShouldBeTrue();
+        needsRehash.ShouldBeFalse();
+    }
+
+    [Fact]
     public async Task IDN_U_010_Hash_pool_bound_excess_waits_beyond_5s_rate_limited()
     {
         var hasher = new Argon2PasswordHasher(new Argon2Parameters(MemorySizeKiB: 1024, Iterations: 1, Parallelism: 1));
@@ -350,6 +368,26 @@ public sealed class IdentityUnitTests : IDisposable
         var (isLocked, until) = await _harness.LockoutService.CheckLockoutAsync(id, Ct);
         isLocked.ShouldBeTrue();
         until.ShouldNotBeNull();
+    }
+
+    [Fact]
+    public async Task IDN_U_017_A_successful_sign_in_resets_the_failure_count()
+    {
+        var id = (await _harness.UserDirectory.CreateAsync(new NewUser("reset.user", "Reset User"), "ValidPassword123!", _systemCtx, Ct)).Value;
+        var auth = _harness.CreateAuthService();
+        var client = new ClientContext(ClientKind.Desktop, "inst1");
+        for (var i = 0; i < 4; i++)
+        {
+            (await auth.SignInLocalAsync(new SignInRequest("reset.user", "WrongPassword!", client), Ct)).IsSuccess.ShouldBeFalse();
+        }
+
+        (await auth.SignInLocalAsync(new SignInRequest("reset.user", "ValidPassword123!", client), Ct)).Value.ShouldBeOfType<SignInOutcome.Signed>();
+        for (var i = 0; i < 4; i++)
+        {
+            (await auth.SignInLocalAsync(new SignInRequest("reset.user", "WrongPassword!", client), Ct)).Error.Code.Value.ShouldBe("identity.signin.invalid_credentials");
+        }
+
+        (await _harness.LockoutService.CheckLockoutAsync(id, Ct)).IsLocked.ShouldBeFalse("the success reset the count: 4 failures since then, not 8");
     }
 
     [Fact]
@@ -675,6 +713,12 @@ public sealed class IdentityUnitTests : IDisposable
         var ref2 = await auth.RefreshAsync(currentToken, client, Ct);
         ref2.IsSuccess.ShouldBeFalse();
         ref2.Error.Code.Value.ShouldBe("identity.refresh.invalid");
+    }
+
+    private async Task<string> StoredHashAsync(UserId id)
+    {
+        await using var db = await _harness.DbFactory.CreateDbContextAsync(Ct);
+        return (await db.Users.SingleAsync(u => u.Id == id, Ct)).PasswordHash!;
     }
 
     private sealed class TestAdmissionHook(int order, Watchpoint.Kernel.Results.Error? rejectWithError = null) : ISessionAdmission

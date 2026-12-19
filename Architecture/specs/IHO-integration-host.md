@@ -255,6 +255,9 @@ instance is disposed.
 One state machine per group key (`Stopped`, `Starting`, `Ready`, `Backoff`, `Faulted`, `Stopping`). It does
 not reuse HST's `Supervisor` (§7 of HST): readiness is the `Hello` handshake, liveness the `HostStatus`
 heartbeat, the crash loop has a cooldown retry, and hosts come and go with their groups.
+The same rules are offered to other helper processes by the public `ProcessSupervisor` (Contracts; one process,
+one-time token, ready/alive/link-lost signals from the caller, restart delays, crash loop with cooldown) and
+`HostProcessLaunchers.ForMachine` (the limiter of §6.3): the script host uses them (SCR §4, T8.03).
 
 - Start: `integration-host/Watchpoint.IntegrationHost[.exe] --isolated --host-id <id> --endpoint <socket|pipe>`
   under the node's folder (`Hosts:Isolated:HostProgram`), the one-time token (32 random bytes, single use,

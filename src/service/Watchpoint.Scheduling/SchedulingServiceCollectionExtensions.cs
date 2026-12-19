@@ -28,7 +28,7 @@ public sealed class DbTriggerStateStore : ITriggerStateStore
     public async ValueTask SetLastFiredAsync(string owner, string key, DateTimeOffset firedAt, CancellationToken ct = default)
     {
         await using var db = await _factory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var entity = await db.TriggerStates.FindAsync([owner, key], ct).ConfigureAwait(false);
+        var entity = await db.TriggerStates.AsTracking().FirstOrDefaultAsync(t => t.Owner == owner && t.Key == key, ct).ConfigureAwait(false);
         if (entity is null)
         {
             db.TriggerStates.Add(new TriggerStateEntity

@@ -1,7 +1,7 @@
 import { useT } from '@watchpoint/i18n';
 import { AppShell, ConnectionBanner } from '@watchpoint/ui';
 import { Circle } from 'lucide-react';
-import { useCallback, useEffect, type ReactNode } from 'react';
+import { Fragment, useCallback, useEffect, useMemo, type ReactNode } from 'react';
 import { useLocation } from 'react-router';
 import { useOperation } from '../app/context.tsx';
 import { SessionGuard } from '../auth/SessionGuard.tsx';
@@ -14,12 +14,13 @@ import { FavouritesProvider } from '../explorer/favourites.tsx';
 import { Navigator } from '../explorer/Navigator.tsx';
 import { GlobalSearch } from './GlobalSearch.tsx';
 import { TabBar } from './TabBar.tsx';
-import { TabView, TabsProvider, useTabs } from './tabs.tsx';
+import { TabView, TabsProvider, operationSide, useTabs, type TabSide } from './tabs.tsx';
 import { UserMenu } from './UserMenu.tsx';
 import { useLiveStatus } from './useLiveStatus.ts';
 
 function Header() {
   const t = useT('app');
+  const { extensions } = useOperation();
   const site = useSiteInfo();
   const { status } = useLiveStatus();
   return (
@@ -31,6 +32,9 @@ function Header() {
       <span role="img" aria-label={t(`shell.live.${status}`)} data-status={status} title={t(`shell.live.${status}`)}>
         <Circle size={12} className={status === 'connected' ? 'fill-wp-state-normal-fg' : 'fill-wp-state-alarm-fg'} />
       </span>
+      {extensions.map((extension) =>
+        extension.topBar === undefined ? null : <Fragment key={extension.id}>{extension.topBar}</Fragment>,
+      )}
       <UserMenu />
     </div>
   );
@@ -81,21 +85,31 @@ function PanelFrame() {
 }
 
 function Frame() {
-  const { extensions, layout } = useOperation();
+  const { layout } = useOperation();
   if (layout === 'panel') {
     return <PanelFrame />;
   }
+  return <SideFrame />;
+}
+
+/** The full shell: the navigator is the shown side's (operation's explorer, or an extension's side). */
+function SideFrame() {
+  const { extensions } = useOperation();
+  const { side } = useTabs();
   const bottom = extensions.find((extension) => extension.bottomPanel !== undefined)?.bottomPanel;
+  const shown = side === operationSide ? undefined : extensions.find((e) => e.side?.id === side)?.side;
+  const navigator = shown?.navigator;
   return (
     <AppShell
       header={<Header />}
-      navigator={<Navigator />}
+      navigator={navigator ?? <Navigator />}
       contextPanel={<ContextPanel />}
       {...(bottom === undefined ? {} : { bottomPanel: bottom })}
     >
       <Banner />
       <TabBar />
       <TabView />
+      {shown?.footer}
     </AppShell>
   );
 }
@@ -112,6 +126,16 @@ function ExtensionProviders(props: { children: ReactNode }) {
 export function ShellLayout() {
   const location = useLocation();
   const prefs = usePreferences();
+  const { extensions } = useOperation();
+  const sides = useMemo<TabSide[]>(
+    () =>
+      extensions.flatMap((extension) =>
+        extension.side === undefined
+          ? []
+          : [{ id: extension.side.id, root: extension.side.root, home: extension.side.home }],
+      ),
+    [extensions],
+  );
   const start =
     location.pathname === '/' || location.pathname === '' ? '/explore' : location.pathname + location.search;
   const onPath = useCallback(
@@ -124,7 +148,7 @@ export function ShellLayout() {
     <SessionGuard>
       <FavouritesProvider>
         <SelectionProvider>
-          <TabsProvider initialPath={start} onPath={onPath}>
+          <TabsProvider initialPath={start} onPath={onPath} sides={sides}>
             <MyCommandsProvider>
               <ExtensionProviders>
                 <ExternalNavigation />

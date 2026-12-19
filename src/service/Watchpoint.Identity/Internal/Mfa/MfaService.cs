@@ -112,7 +112,7 @@ internal sealed class MfaService : IMfaService, IDisposable
         }
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var existing = await db.Totp.FirstOrDefaultAsync(t => t.UserId == user, ct).ConfigureAwait(false);
+        var existing = await db.Totp.AsTracking().FirstOrDefaultAsync(t => t.UserId == user, ct).ConfigureAwait(false);
         if (existing?.ConfirmedAt is not null)
         {
             return IdentityErrors.MfaAlreadyEnrolled();
@@ -158,7 +158,7 @@ internal sealed class MfaService : IMfaService, IDisposable
         try
         {
             await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-            var totp = await db.Totp.FirstOrDefaultAsync(t => t.UserId == user, ct).ConfigureAwait(false);
+            var totp = await db.Totp.AsTracking().FirstOrDefaultAsync(t => t.UserId == user, ct).ConfigureAwait(false);
             if (totp is null)
             {
                 return IdentityErrors.MfaNotEnrolled();
@@ -341,7 +341,7 @@ internal sealed class MfaService : IMfaService, IDisposable
     private async Task<Result> VerifyTotpAsync(UserId user, string? code, CancellationToken ct)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var totp = await db.Totp.FirstOrDefaultAsync(t => t.UserId == user, ct).ConfigureAwait(false);
+        var totp = await db.Totp.AsTracking().FirstOrDefaultAsync(t => t.UserId == user, ct).ConfigureAwait(false);
         if (totp?.ConfirmedAt is null)
         {
             return IdentityErrors.MfaInvalid();
@@ -404,7 +404,7 @@ internal sealed class MfaService : IMfaService, IDisposable
             return IdentityErrors.MfaInvalid();
         }
 
-        var unused = await db.RecoveryCodes.Where(r => r.UserId == user && r.UsedAt == null).ToListAsync(ct).ConfigureAwait(false);
+        var unused = await db.RecoveryCodes.AsTracking().Where(r => r.UserId == user && r.UsedAt == null).ToListAsync(ct).ConfigureAwait(false);
 
         // Every stored hash is checked, whatever matches: the response time does not tell which code was used.
         RecoveryCodeEntity? match = null;

@@ -145,12 +145,12 @@ internal sealed class DraftPublisher(
         var merge = entry.Content is { } mine ? ThreeWayMerge.Merge(@base, mine, live.Content) : new MergeResult(live.Content, []);
         if (merge.Conflicts.Count > 0 && resolved is null)
         {
-            return new RebaseResult(merge.Merged, merge.Conflicts, null, draft);
+            return new RebaseResult(merge.Merged, merge.Conflicts, null, draft, @base, live.Content, entry.Content);
         }
 
         var rebased = await drafts.RebaseAsync(id, actor, draft.Version, entryId, resolved ?? merge.Merged, live.Version, ct).ConfigureAwait(false);
         return rebased.TryGetValue(out var done, out var rebaseError)
-            ? new RebaseResult(resolved ?? merge.Merged, merge.Conflicts, live.Version, done.Draft)
+            ? new RebaseResult(resolved ?? merge.Merged, merge.Conflicts, live.Version, done.Draft, @base, live.Content, entry.Content)
             : rebaseError;
     }
 
