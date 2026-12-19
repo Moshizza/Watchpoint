@@ -90,7 +90,7 @@ internal static class ExternalSignInEndpoints
         }
 
         var outcome = await oidc.ExchangeAsync(body.ExchangeCode!, client!, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(outcome, AuthEndpoints.Outcome);
+        return HttpResults.From(outcome, o => AuthEndpoints.Outcome(o, http));
     }
 
     private static async Task<IResult> ListProvidersAsync(HttpContext http, [FromServices] IIdentityProviderStore store) =>

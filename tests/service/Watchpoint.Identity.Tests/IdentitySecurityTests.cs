@@ -892,7 +892,7 @@ public sealed class IdentitySecurityTests : IDisposable
         }
     }
 
-    private sealed class FakeBootstrapStore : IBootstrapSecretStore
+    internal sealed class FakeBootstrapStore : IBootstrapSecretStore
     {
         private readonly ConcurrentDictionary<string, byte[]> _values = new();
 

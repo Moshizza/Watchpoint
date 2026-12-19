@@ -21,6 +21,7 @@
   <ItemGroup>
     <Compile Include="../Watchpoint.IntegrationTests/Host/NatsServerBinary.cs" Link="Support/NatsServerBinary.cs" />
     <Compile Include="../Watchpoint.IntegrationTests/Cluster/NatsTestCluster.cs" Link="Support/NatsTestCluster.cs" />
+    <Compile Include="../Watchpoint.IntegrationTests/Cluster/CuttableLink.cs" Link="Support/CuttableLink.cs" />
   </ItemGroup>
 
 </Project>

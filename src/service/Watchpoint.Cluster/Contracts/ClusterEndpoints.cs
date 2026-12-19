@@ -7,8 +7,9 @@ using Watchpoint.Api.Contracts;
 namespace Watchpoint.Cluster.Contracts;
 
 /// <summary>
-/// The cluster endpoints of T9.01 (spec CLU §12): the cluster overview and the leases. Join tokens, node changes, drain and
-/// moves come with their tasks (T9.01b, T9.03). Without the cluster module the node answers as a single node.
+/// The cluster endpoints (spec CLU §12): the cluster overview and the leases (T9.01), the public node list clients reconnect
+/// to (T9.02). Join tokens, node changes, drain and moves come with their tasks (T9.01b, T9.03). Without the cluster module
+/// the node answers as a single node.
 /// </summary>
 public static class ClusterEndpoints
 {
@@ -24,6 +25,8 @@ public static class ClusterEndpoints
         var cluster = endpoints.MapGroup("/api/v1/cluster").WithTags("Cluster").RequirePermission(ViewPermission);
         cluster.MapGet("/", GetCluster).WithName("Cluster_GetCluster").WithSummary("Members, roles, states, quorum and a summary of the leases");
         cluster.MapGet("/leases", ListLeases).WithName("Cluster_ListLeases").WithSummary("Lease owners and fencing tokens, optionally by key prefix");
+        endpoints.MapGet("/api/v1/cluster/nodes/public", ListPublicNodes).AllowAnonymous().WithTags("Cluster").WithName("Cluster_ListPublicNodes")
+            .WithSummary("Front node URLs clients reconnect to (no internal details)");
         return endpoints;
     }
 
@@ -49,6 +52,12 @@ public static class ClusterEndpoints
         return ApiResults.Ok(new ClusterDto(
             true, membership.Self.Value, membership.HasQuorum, (membership.HasQuorum ? self?.State : NodeState.Isolated)?.ToString().ToLowerInvariant(),
             members, new LeaseSummaryDto(all.Count, byNode)));
+    }
+
+    internal static IResult ListPublicNodes(HttpContext context)
+    {
+        var nodes = context.RequestServices.GetService<IClientNodeList>()?.Nodes ?? [];
+        return ApiResults.Ok(new PublicNodesDto([.. nodes.Select(n => new PublicNodeDto(n.Url.ToString(), n.Roles))]));
     }
 
     internal static IResult ListLeases(HttpContext context, string? prefix)
@@ -105,3 +114,12 @@ public sealed record NodeLeasesDto(Guid Node, int Partitions, int Connections, i
 /// <param name="AcquiredAt">When it was acquired.</param>
 /// <param name="ExpiresAt">When it expires unless renewed.</param>
 public sealed record LeaseDto(string Key, Guid Owner, ulong Token, DateTimeOffset AcquiredAt, DateTimeOffset ExpiresAt);
+
+/// <summary>The nodes clients reconnect to (spec CLU §10); empty on a single node.</summary>
+/// <param name="Nodes">The front nodes.</param>
+public sealed record PublicNodesDto(IReadOnlyList<PublicNodeDto> Nodes);
+
+/// <summary>A front node.</summary>
+/// <param name="Url">Its HTTPS address.</param>
+/// <param name="Roles">Its roles.</param>
+public sealed record PublicNodeDto(string Url, IReadOnlyList<string> Roles);

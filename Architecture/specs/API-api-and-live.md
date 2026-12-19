@@ -250,8 +250,9 @@ public interface ILiveHubServer
 }
 
 public sealed record SubscriptionRequest(string Topic, JsonElement Filter, long? ResumeFrom /* last sequence seen */,
-    string? ClientSubscriptionId);
-public sealed record SubscribeResult(string SubscriptionId, bool Resumed, long Sequence, Error? Error);
+    string? ClientSubscriptionId, string? FeedEpoch /* the epoch ResumeFrom belongs to (§8.4) */);
+public sealed record SubscribeResult(string SubscriptionId, bool Resumed, long Sequence, Error? Error,
+    string FeedEpoch /* the serving process's sequence domain; empty when refused */);
 ```
 
 ### 8.3 Server → client messages
@@ -283,7 +284,13 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
   the deltas and `ResumeFrom`, kept above any earlier process's values across restarts); for `alarms`/`events`/`commands` (M2) the log sequence of the
   record; for `connections`/`system`/`jobs` a per-node counter (resume not supported: always
   snapshot).
-- `ResumeFrom` given and the topic can serve changes since that sequence (STA
+- **Feed epoch** (T9.02, CLU §7): these sequences belong to one server process — in a cluster each node has its own change
+  feed and holds only the state of its partitions. Every accepted `Subscribe`/`UpdateSubscription` result carries the
+  process's `FeedEpoch` (random per process start); the client keeps it with the subscription and sends it back with
+  `ResumeFrom`. A `ResumeFrom` without an epoch, or with another one (another node after a failover, a restarted process),
+  is ignored: snapshot, `Resumed=false` — never a resume against an unrelated sequence range. Continuous resume across
+  nodes (cluster-wide live fan-out) is not provided (T9.02b if needed).
+- `ResumeFrom` given with the current epoch and the topic can serve changes since that sequence (STA
   `GetChangesSince`) → `Resumed=true`, then deltas; otherwise snapshot.
 - Deltas of one subscription are delivered **in sequence order**; the client ignores deltas with a
   sequence ≤ the last one applied.
