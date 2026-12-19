@@ -338,7 +338,7 @@ certificate:
 | `POST /api/v1/workstations/enrolment-codes` | `admin.workstations.manage` | Body `{ name?: string ≤ 100, validMinutes?: 5…1440 (default 60) }` → `201 { code, expiresAt }`. `code`: 12 characters from the Crockford base32 alphabet shown as `XXXX-XXXX-XXXX`, single use, stored hashed (IDN token rules), audited. |
 | `POST /api/v1/workstations/enroll` | anonymous, rate-limited like sign-in (API §4.2) | Body `{ code (canonical: the 12 characters, upper case, no separator), csr (PEM, PKCS#10), name ≤ 100 (machine name), os: "win32"\|"linux"\|"darwin", osVersion? ≤ 100, shellVersion ≤ 50, clientInstanceId (uuid) }` → `201 { workstationId, certificatePem, notAfter }`. The node checks the CSR's self-signature and that the key is ECDSA P-256 (else `400 workstation.enrol.invalid_csr`). The code must exist, be unused and unexpired, otherwise the same `400 workstation.enrol.invalid_code` for all three cases. The certificate: site CA issuer, subject `CN=<workstationId>`, 2 years, KeyUsage digitalSignature, EKU clientAuth, random serial; the CSR's subject is only a hint for `name`. The code is consumed and the event audited (`enrolled by` = the code's creator). |
 | `GET /api/v1/system/info` (existing) | anonymous | Adds `desktopSignInPort?: number`: the node's mTLS listener (same host as the API). Absent → the node offers no certificate sign-in; the shell signs in without it (`wkv` absent, IDN §12). |
-| `POST https://<node host>:<desktopSignInPort>/api/v1/auth/desktop/sign-in` | client certificate (mTLS, **required** on that listener: a dedicated port, so browsers on the main port are never asked for a certificate) | Same body and responses as `POST /api/v1/auth/sign-in` with `clientKind=desktop`. The certificate must chain to the site CA, be within its validity, and not be revoked; its workstation must exist and be enabled. Otherwise `401 identity.signin.workstation_certificate_invalid`. `workstationId` comes from the certificate (the body's value is ignored) and `ClientContext.WorkstationVerified = true` (IDN §12). When MFA follows (`next: "mfa"`), the pending token keeps the verified flag, and `/auth/mfa/verify` on the main port completes the sign-in with it. The workstation's `lastSeenAt` and `shellVersion` are updated. |
+| `POST https://<node host>:<desktopSignInPort>/api/v1/auth/desktop/sign-in` | client certificate (mTLS, **required** on that listener: a dedicated port, so browsers on the main port are never asked for a certificate) | Same body and responses as `POST /api/v1/auth/sign-in` with `clientKind=desktop`. The certificate must chain to the site CA, be within its validity, and not be revoked; its workstation must exist and be enabled. Otherwise `401 identity.signin.workstation_certificate_invalid`. `workstationId` comes from the certificate (the body's value is ignored) and `ClientContext.WorkstationVerified = true` (IDN §12). When MFA follows (`next: "mfa"`), the pending token keeps the verified flag, and `/auth/mfa/verify` on the main port completes the sign-in with it. The workstation's `lastSeenAt` is updated (its `shellVersion` is the one reported at enrolment: the sign-in body carries none). |
 | `POST /api/v1/workstations/kiosk-exit-check` | anonymous, rate-limited and subject to the sign-in lockout (IDN §8) | Body `{ login, password }` → `204` when they are the valid credentials of an enabled **administrator** (password only; MFA is not asked). Otherwise `403`, the same for a wrong password, an unknown login or a non-administrator. Audited (success and failure). No session is created. |
 | `GET /api/v1/workstations` | `admin.workstations.view` | `200 [{ id, name, os, osVersion, shellVersion, enrolledAt, enrolledBy, lastSeenAt, certificateNotAfter, revokedAt }]` |
 | `POST /api/v1/workstations/{id}/revoke` | `admin.workstations.manage` | `204`; the certificate goes on the node's revocation list (checked at every desktop sign-in), the workstation's open sessions are revoked, audited. |
@@ -353,6 +353,10 @@ the UI session (pins apply). The answer is accepted only when the certificate's 
 body there over `node:https` with the key and certificate, checking the server against the profile's pinned CA (or
 the system CAs for `trustMode=system`) and the host name. It returns `{ status, body }` unchanged; any other
 failure is `{ status: 0 }`, and the UI then falls back to the ordinary sign-in.
+
+**Node side (T3.16b).** IDN §12.1 (store, certificate check, kiosk exit check), API §7 (endpoints, mTLS listener),
+HST §4.1 `Http:DesktopSignIn:Port` (default 8444), UIF §11 *WorkstationsPage* (T3.14). `enrolledBy` in the list is the
+code creator's login.
 
 **As built (T3.16).**
 - Code entry: the shell's **About** page has a *Workstation identity* section for the active profile: its state,
@@ -402,8 +406,8 @@ failure is `{ status: 0 }`, and the UI then falls back to the ordinary sign-in.
   password). Its IPC channels `wp:kiosk.exit(login ≤ 200, password ≤ 1024)` and `wp:kiosk.cancel()` answer that
   prompt window only. The shell posts the credentials to the node shown in the kiosk window, through the UI
   session (pins apply): `POST /api/v1/workstations/kiosk-exit-check { login, password }` → `204` valid
-  administrator, `401`/`403` refused, anything else (or no node) "unreachable". **Open item:** the endpoint is not
-  on the node yet (no task owns it; see the T3.16 pull request). Five refusals in a row lock the prompt for 60 s.
+  administrator, `401`/`403` refused, anything else (or no node) "unreachable". The node side is T3.16b (IDN §12.1).
+  Five refusals in a row lock the prompt for 60 s.
   Only then does the shell quit. With the node unreachable, kiosk mode cannot be left from the shell (stop it from
   the OS).
 - **Crash recovery** (all windows, `windows/CrashRecovery.ts`): `render-process-gone` other than `clean-exit` →

@@ -93,7 +93,11 @@
         "userCreated": "Utilisateur créé",
         "userUpdated": "Utilisateur modifié",
         "userDisabled": "Utilisateur désactivé",
-        "userDeleted": "Utilisateur supprimé"
+        "userDeleted": "Utilisateur supprimé",
+        "workstationCodeCreated": "Code d’enrôlement de poste créé",
+        "workstationEnrolled": "Poste enrôlé",
+        "workstationRevoked": "Poste révoqué",
+        "kioskExitChecked": "Sortie du mode kiosque vérifiée"
       },
       "config": {
         "published": "Configuration publiée",
@@ -277,6 +281,16 @@
           "manage": {
             "label": "Gérer les sessions",
             "description": "Déconnecter des utilisateurs."
+          }
+        },
+        "workstations": {
+          "view": {
+            "label": "Voir les postes de travail",
+            "description": "Voir les postes de bureau enrôlés."
+          },
+          "manage": {
+            "label": "Gérer les postes de travail",
+            "description": "Créer des codes d’enrôlement et révoquer des postes."
           }
         },
         "health": {

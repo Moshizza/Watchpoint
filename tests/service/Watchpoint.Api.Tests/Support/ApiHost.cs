@@ -50,7 +50,8 @@ internal sealed class ApiHost : IAsyncDisposable
         IReadOnlyDictionary<string, string?>? settings = null,
         bool production = false,
         Action<IServiceCollection>? services = null,
-        Action<IApplicationBuilder>? before = null)
+        Action<IApplicationBuilder>? before = null,
+        int? desktopSignInPort = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
@@ -67,7 +68,8 @@ internal sealed class ApiHost : IAsyncDisposable
         builder.Services.AddSingleton<ISessionRegistry>(sessions);
         services?.Invoke(builder.Services);
         builder.Services.AddWatchpointApi(builder.Configuration,
-            new SystemInfo(Guid.CreateVersion7(), "node-1", production ? "production" : "development", "1.2.3", ["registry", "state"], ["https://node-1:8443"]),
+            new SystemInfo(Guid.CreateVersion7(), "node-1", production ? "production" : "development", "1.2.3", ["registry", "state"], ["https://node-1:8443"],
+                desktopSignInPort),
             production);
         var app = builder.Build();
         before?.Invoke(app);

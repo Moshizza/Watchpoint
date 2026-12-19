@@ -155,6 +155,15 @@ public sealed class NodeSettings : IValidatableObject
             results.Add(new ValidationResult($"Http:Certificate:Path file does not exist: '{Http.Certificate.Path}'.", [nameof(Http), nameof(Http.Certificate)]));
         }
 
+        if (Http.DesktopSignIn.Port is < 0 or > 65535)
+        {
+            results.Add(new ValidationResult("Http:DesktopSignIn:Port must be 0 (off) or a port number.", [nameof(Http), nameof(Http.DesktopSignIn)]));
+        }
+        else if (Http.DesktopSignIn.Port > 0 && Http.Urls.Any(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) && uri.Port == Http.DesktopSignIn.Port))
+        {
+            results.Add(new ValidationResult("Http:DesktopSignIn:Port must not be a port of Http:Urls.", [nameof(Http), nameof(Http.DesktopSignIn)]));
+        }
+
         // Management
         if (Management.Urls.Count == 0)
         {
@@ -307,6 +316,30 @@ public sealed class HttpSection
 
     /// <summary>Certificate options.</summary>
     public CertificateSection Certificate { get; set; } = new();
+
+    /// <summary>The desktop certificate sign-in listener (spec HST §4.1, DSK §11.1).</summary>
+    public DesktopSignInSection DesktopSignIn { get; set; } = new();
+
+    /// <summary>
+    /// The port of the desktop mTLS sign-in listener, or <see langword="null"/> when there is none: <see cref="DesktopSignInSection.Port"/>
+    /// is 0, or no <c>https</c> URL is configured.
+    /// </summary>
+    /// <returns>The port.</returns>
+    public int? EffectiveDesktopSignInPort() =>
+        DesktopSignIn.Port > 0 && DesktopSignInHosts().Count > 0 ? DesktopSignIn.Port : null;
+
+    /// <summary>The hosts the desktop sign-in listener binds: those of the <c>https</c> entries of <see cref="Urls"/>, without duplicates.</summary>
+    /// <returns>The hosts.</returns>
+    public IReadOnlyList<string> DesktopSignInHosts() =>
+        [.. Urls.Select(u => Uri.TryCreate(u, UriKind.Absolute, out var uri) ? uri : null)
+            .Where(u => u is not null && u.Scheme == Uri.UriSchemeHttps).Select(u => u!.Host).Distinct(StringComparer.OrdinalIgnoreCase)];
+}
+
+/// <summary>Desktop certificate sign-in listener settings.</summary>
+public sealed class DesktopSignInSection
+{
+    /// <summary>Port of the mTLS listener; 0 turns it off.</summary>
+    public int Port { get; set; } = 8444;
 }
 
 /// <summary>Management endpoints settings.</summary>

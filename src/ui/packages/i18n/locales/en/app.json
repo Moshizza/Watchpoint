@@ -93,7 +93,11 @@
         "userCreated": "User created",
         "userUpdated": "User updated",
         "userDisabled": "User disabled",
-        "userDeleted": "User deleted"
+        "userDeleted": "User deleted",
+        "workstationCodeCreated": "Workstation enrolment code created",
+        "workstationEnrolled": "Workstation enrolled",
+        "workstationRevoked": "Workstation revoked",
+        "kioskExitChecked": "Kiosk exit checked"
       },
       "config": {
         "published": "Configuration published",
@@ -277,6 +281,16 @@
           "manage": {
             "label": "Manage sessions",
             "description": "Sign users out."
+          }
+        },
+        "workstations": {
+          "view": {
+            "label": "View workstations",
+            "description": "See enrolled desktop workstations."
+          },
+          "manage": {
+            "label": "Manage workstations",
+            "description": "Create enrolment codes and revoke workstations."
           }
         },
         "health": {
