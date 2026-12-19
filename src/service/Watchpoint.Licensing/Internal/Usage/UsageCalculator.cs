@@ -1,7 +1,6 @@
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Licensing.Contracts;
-using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 
 namespace Watchpoint.Licensing.Internal.UsageCalculation;
@@ -19,7 +18,7 @@ internal sealed class UsageCalculator : IDisposable
     public static readonly TimeSpan RecomputeDebounce = TimeSpan.FromSeconds(5);
 
     private readonly IRegistryReader _registry;
-    private readonly ITypeCatalog _typeCatalog;
+    private readonly IDeviceLicenceClassResolver _licenceClassResolver;
     private readonly ISessionRegistry _sessions;
     private readonly IMobileUserSightings _mobileSightings;
     private readonly IRemoteHostsSource _remoteHosts;
@@ -31,7 +30,7 @@ internal sealed class UsageCalculator : IDisposable
 
     /// <summary>Creates the calculator.</summary>
     /// <param name="registry">Read-only registry query interface, for device units.</param>
-    /// <param name="typeCatalog">Type catalogue, to resolve a device's licence class weight.</param>
+    /// <param name="licenceClassResolver">Resolves a device's licence class weight.</param>
     /// <param name="sessions">Active session registry, for desktop/web seats and mobile sightings.</param>
     /// <param name="mobileSightings">The 30-day mobile named-user tracker.</param>
     /// <param name="remoteHosts">Enabled remote host count.</param>
@@ -39,7 +38,7 @@ internal sealed class UsageCalculator : IDisposable
     /// <param name="time">Time provider (UTC "now" and the debounce timer).</param>
     public UsageCalculator(
         IRegistryReader registry,
-        ITypeCatalog typeCatalog,
+        IDeviceLicenceClassResolver licenceClassResolver,
         ISessionRegistry sessions,
         IMobileUserSightings mobileSightings,
         IRemoteHostsSource remoteHosts,
@@ -47,13 +46,14 @@ internal sealed class UsageCalculator : IDisposable
         TimeProvider time)
     {
         _registry = registry;
-        _typeCatalog = typeCatalog;
+        _licenceClassResolver = licenceClassResolver;
         _sessions = sessions;
         _mobileSightings = mobileSightings;
         _remoteHosts = remoteHosts;
         _featureUsage = featureUsage;
         _time = time;
         _debounceTimer = time.CreateTimer(_ => OnDebounceElapsed(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _registry.Changed += OnRegistryChanged;
     }
 
     /// <summary>Raised once, after <see cref="RecomputeDebounce"/> of quiet following one or more <see cref="ScheduleRecompute"/> calls.</summary>
@@ -102,8 +102,11 @@ internal sealed class UsageCalculator : IDisposable
             _disposed = true;
         }
 
+        _registry.Changed -= OnRegistryChanged;
         _debounceTimer.Dispose();
     }
+
+    private void OnRegistryChanged(object? sender, Watchpoint.Registry.Contracts.RegistryChangedEventArgs e) => ScheduleRecompute();
 
     private decimal ComputeDeviceUnits()
     {
@@ -114,15 +117,7 @@ internal sealed class UsageCalculator : IDisposable
             var page = _registry.QueryDevices(new DeviceQuery(Enabled: true, Orphaned: false), new PageRequest(PageRequest.MaxLimit, cursor));
             foreach (var device in page.Items)
             {
-                if (_typeCatalog.Get(device.Type) is { IsSuccess: true } result)
-                {
-                    total += result.Value.LicenceClass switch
-                    {
-                        Model.Documents.LicenceClass.Full => 1m,
-                        Model.Documents.LicenceClass.Light => 0.1m,
-                        _ => 0m,
-                    };
-                }
+                total += Forecast.Weight(_licenceClassResolver.Resolve(device.Type) ?? Watchpoint.Model.Documents.LicenceClass.Free);
             }
 
             cursor = page.NextCursor;

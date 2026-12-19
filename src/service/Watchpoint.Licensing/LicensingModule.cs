@@ -42,6 +42,7 @@ public static class LicensingModule
             sp.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton(sp => new InstallationIdProvider(sp.GetRequiredService<LicensingOptions>().InstallationIdFilePath));
         services.TryAddSingleton<IReleaseDateProvider, TodayReleaseDateProvider>();
+        services.TryAddSingleton<IDeviceLicenceClassResolver, TypeCatalogLicenceClassResolver>();
         services.TryAddSingleton<IMobileUserSightings, EfMobileUserSightings>();
         services.TryAddSingleton<IRemoteHostsSource, NotYetAvailableRemoteHostsSource>();
         services.TryAddSingleton<IFeatureUsageSource, NotYetAvailableFeatureUsageSource>();
