@@ -1541,6 +1541,124 @@
         "save": "حفظ",
         "saved": "تم حفظ المجموعة.",
         "delete": "حذف"
+      },
+      "copy": {
+        "tabs": "عروض نسخ الصلاحيات",
+        "tab": {
+          "copy": "نسخ",
+          "history": "السجل",
+          "compare": "مقارنة المستخدمين"
+        },
+        "steps": "الخطوات",
+        "stepLabel": "{n}. {name}",
+        "step": {
+          "source": "المصدر",
+          "targets": "الأهداف",
+          "what": "ما يُنسخ",
+          "scope": "ترجمة النطاق",
+          "preview": "معاينة",
+          "apply": "تطبيق"
+        },
+        "source": "المستخدم المصدر",
+        "pickSource": "اختر المصدر",
+        "templateOption": "{name} (قالب)",
+        "targetGroups": "المجموعات",
+        "groupOption": "{name} ({count, plural, zero {لا أعضاء} one {عضو واحد} two {عضوان} few {# أعضاء} many {# عضوًا} other {# عضو}})",
+        "targetUsers": "المستخدمون",
+        "searchUsers": "البحث عن المستخدمين",
+        "exclusions": "الاستثناءات",
+        "skipAdministrators": "عدم تغيير المسؤولين",
+        "skipDisabled": "عدم تغيير المستخدمين المعطلين",
+        "targetCount": "{users, plural, zero {لا مستخدمين} one {مستخدم واحد} two {مستخدمان} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}} و{groups, plural, zero {لا مجموعات} one {مجموعة واحدة} two {مجموعتان} few {# مجموعات} many {# مجموعة} other {# مجموعة}} ({members, plural, zero {لا أعضاء} one {عضو واحد} two {عضوان} few {# أعضاء} many {# عضوًا} other {# عضو}})",
+        "what": "ما يُنسخ",
+        "whatItems": {
+          "grants": "الصلاحيات",
+          "clientAccess": "وصول التطبيقات",
+          "workstations": "قيود محطات العمل",
+          "sessionPolicy": "سياسة الجلسات",
+          "groupMemberships": "عضوية المجموعات",
+          "notificationSubscriptions": "اشتراكات الإشعارات",
+          "language": "اللغة",
+          "mfaPolicy": "سياسة التحقق بخطوتين"
+        },
+        "mode": "الوضع",
+        "modes": {
+          "replace": "استبدال",
+          "merge": "دمج",
+          "remove": "إزالة"
+        },
+        "modeExplanations": {
+          "replace": "تحصل الأهداف على ما لدى المصدر تمامًا: يُزال ما لديها وليس لدى المصدر.",
+          "merge": "يُضاف ما لدى المصدر إلى ما لدى الأهداف؛ لا يُزال شيء.",
+          "remove": "يُسحب من الأهداف ما لدى المصدر."
+        },
+        "noReferences": "لا تشير صلاحيات المصدر إلى أي موقع أو خادم أو جهاز أو وسم: لا شيء للترجمة.",
+        "referenceKind": "النوع",
+        "reference": "يشير إلى",
+        "mapTo": "في النسخة",
+        "kinds": {
+          "location": "موقع",
+          "server": "خادم",
+          "device": "جهاز",
+          "tag": "وسم"
+        },
+        "keep": "إبقاء",
+        "mapNamed": "استبدال {name} بـ",
+        "allMapped": "تم استبدال كل المراجع.",
+        "unmapped": "{count, plural, zero {لا مراجع تبقى كما هي:} one {مرجع واحد يبقى كما هو:} two {مرجعان يبقيان كما هما:} few {# مراجع تبقى كما هي:} many {# مرجعًا يبقى كما هو:} other {# مرجع يبقى كما هو:}}",
+        "preview": "معاينة",
+        "next": "التالي",
+        "back": "رجوع",
+        "totals": "يتغير {users, plural, zero {لا أحد} one {مستخدم واحد} two {مستخدمان} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}}: {added} مضافة، {removed} مزالة، {changed} معدلة.",
+        "validFor": "هذه المعاينة صالحة لمدة {time}.",
+        "expired": "انتهت صلاحية المعاينة: أعد المعاينة.",
+        "previewAgain": "إعادة المعاينة",
+        "warnings": "التحذيرات",
+        "targetSummary": "{added} مضافة، {removed} مزالة، {changed} معدلة",
+        "diff": {
+          "Added": "مضافة",
+          "Removed": "مزالة",
+          "Changed": "معدلة"
+        },
+        "fieldChange": "{field}: {before} ← {after}",
+        "fields": {
+          "clientAccess": "وصول التطبيقات",
+          "workstations": "محطات العمل",
+          "sessionPolicy": "سياسة الجلسات",
+          "groupMemberships": "المجموعات",
+          "notificationSubscriptions": "اشتراكات الإشعارات",
+          "language": "اللغة",
+          "mfaPolicy": "التحقق بخطوتين",
+          "groups": "المجموعات"
+        },
+        "skippedGrant": "لا تُنسخ {permission}: {reason}",
+        "skippedTargets": "مستخدمون لم يتغيروا",
+        "reason": "السبب",
+        "apply": "تطبيق النسخ",
+        "applied": "تم نسخ صلاحيات {count, plural, zero {لا أحد} one {مستخدم واحد} two {مستخدمين} few {# مستخدمين} many {# مستخدمًا} other {# مستخدم}}.",
+        "awaitingApproval": "النسخ بانتظار الموافقة.",
+        "openDraft": "فتح المسودة",
+        "openOperation": "عرضه في السجل",
+        "newCopy": "نسخ جديد",
+        "noHistory": "لا يوجد نسخ صلاحيات بعد.",
+        "when": "التاريخ",
+        "targets": "المستخدمون",
+        "actions": "الإجراءات",
+        "undo": "تراجع",
+        "reapply": "إعادة التطبيق",
+        "undone": "تم التراجع",
+        "isUndo": "تراجع عن نسخ"
+      },
+      "compare": {
+        "a": "المستخدم أ",
+        "b": "المستخدم ب",
+        "pick": "اختر مستخدمًا",
+        "kinds": {
+          "OnlyInA": "لدى المستخدم أ فقط ({count})",
+          "OnlyInB": "لدى المستخدم ب فقط ({count})",
+          "Different": "مختلفة ({count})",
+          "Identical": "متطابقة ({count})"
+        }
       }
     }
   }

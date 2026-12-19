@@ -1541,6 +1541,124 @@
         "save": "Enregistrer",
         "saved": "Groupe enregistré.",
         "delete": "Supprimer"
+      },
+      "copy": {
+        "tabs": "Vues de la copie de droits",
+        "tab": {
+          "copy": "Copier",
+          "history": "Historique",
+          "compare": "Comparer des utilisateurs"
+        },
+        "steps": "Étapes",
+        "stepLabel": "{n}. {name}",
+        "step": {
+          "source": "Source",
+          "targets": "Cibles",
+          "what": "Éléments à copier",
+          "scope": "Traduction de la portée",
+          "preview": "Aperçu",
+          "apply": "Appliquer"
+        },
+        "source": "Utilisateur source",
+        "pickSource": "Choisir la source",
+        "templateOption": "{name} (modèle)",
+        "targetGroups": "Groupes",
+        "groupOption": "{name} ({count, plural, =0 {aucun membre} one {# membre} other {# membres}})",
+        "targetUsers": "Utilisateurs",
+        "searchUsers": "Rechercher des utilisateurs",
+        "exclusions": "Exclusions",
+        "skipAdministrators": "Ne pas modifier les administrateurs",
+        "skipDisabled": "Ne pas modifier les utilisateurs désactivés",
+        "targetCount": "{users, plural, =0 {Aucun utilisateur} one {# utilisateur} other {# utilisateurs}} et {groups, plural, =0 {aucun groupe} one {# groupe} other {# groupes}} ({members, plural, one {# membre} other {# membres}})",
+        "what": "Éléments à copier",
+        "whatItems": {
+          "grants": "Permissions",
+          "clientAccess": "Accès des clients",
+          "workstations": "Restrictions de postes",
+          "sessionPolicy": "Règles de session",
+          "groupMemberships": "Appartenance aux groupes",
+          "notificationSubscriptions": "Abonnements aux notifications",
+          "language": "Langue",
+          "mfaPolicy": "Règle de vérification en deux étapes"
+        },
+        "mode": "Mode",
+        "modes": {
+          "replace": "Remplacer",
+          "merge": "Fusionner",
+          "remove": "Retirer"
+        },
+        "modeExplanations": {
+          "replace": "Les cibles obtiennent exactement ce qu'a la source : ce qu'elles ont et que la source n'a pas est retiré.",
+          "merge": "Ce qu'a la source est ajouté à ce qu'ont les cibles ; rien n'est retiré.",
+          "remove": "Ce qu'a la source est retiré aux cibles."
+        },
+        "noReferences": "Les permissions de la source ne font référence à aucun emplacement, serveur, équipement ou étiquette : il n'y a rien à traduire.",
+        "referenceKind": "Type",
+        "reference": "Fait référence à",
+        "mapTo": "Dans la copie",
+        "kinds": {
+          "location": "Emplacement",
+          "server": "Serveur",
+          "device": "Équipement",
+          "tag": "Étiquette"
+        },
+        "keep": "Conserver",
+        "mapNamed": "Remplacer {name} par",
+        "allMapped": "Toutes les références sont remplacées.",
+        "unmapped": "{count, plural, one {# référence est conservée telle quelle :} other {# références sont conservées telles quelles :}}",
+        "preview": "Aperçu",
+        "next": "Suivant",
+        "back": "Retour",
+        "totals": "{users, plural, one {# utilisateur change} other {# utilisateurs changent}} : {added} ajoutées, {removed} retirées, {changed} modifiées.",
+        "validFor": "Cet aperçu est valable encore {time}.",
+        "expired": "L'aperçu a expiré : refaites l'aperçu.",
+        "previewAgain": "Refaire l'aperçu",
+        "warnings": "Avertissements",
+        "targetSummary": "{added} ajoutées, {removed} retirées, {changed} modifiées",
+        "diff": {
+          "Added": "Ajoutée",
+          "Removed": "Retirée",
+          "Changed": "Modifiée"
+        },
+        "fieldChange": "{field} : {before} → {after}",
+        "fields": {
+          "clientAccess": "Accès des clients",
+          "workstations": "Postes",
+          "sessionPolicy": "Règles de session",
+          "groupMemberships": "Groupes",
+          "notificationSubscriptions": "Abonnements aux notifications",
+          "language": "Langue",
+          "mfaPolicy": "Vérification en deux étapes",
+          "groups": "Groupes"
+        },
+        "skippedGrant": "{permission} n'est pas copiée : {reason}",
+        "skippedTargets": "Utilisateurs non modifiés",
+        "reason": "Motif",
+        "apply": "Appliquer la copie",
+        "applied": "Les droits {count, plural, one {de # utilisateur ont été copiés} other {de # utilisateurs ont été copiés}}.",
+        "awaitingApproval": "La copie attend une approbation.",
+        "openDraft": "Ouvrir le brouillon",
+        "openOperation": "La voir dans l'historique",
+        "newCopy": "Nouvelle copie",
+        "noHistory": "Aucune copie de droits pour l'instant.",
+        "when": "Date",
+        "targets": "Utilisateurs",
+        "actions": "Actions",
+        "undo": "Annuler",
+        "reapply": "Réappliquer",
+        "undone": "Annulée",
+        "isUndo": "Annulation d'une copie"
+      },
+      "compare": {
+        "a": "Utilisateur A",
+        "b": "Utilisateur B",
+        "pick": "Choisir un utilisateur",
+        "kinds": {
+          "OnlyInA": "Seulement l'utilisateur A ({count})",
+          "OnlyInB": "Seulement l'utilisateur B ({count})",
+          "Different": "Différentes ({count})",
+          "Identical": "Identiques ({count})"
+        }
       }
     }
   }

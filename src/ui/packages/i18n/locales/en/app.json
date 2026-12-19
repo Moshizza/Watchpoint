@@ -1541,6 +1541,124 @@
         "save": "Save",
         "saved": "Group saved.",
         "delete": "Delete"
+      },
+      "copy": {
+        "tabs": "Rights copy views",
+        "tab": {
+          "copy": "Copy",
+          "history": "History",
+          "compare": "Compare users"
+        },
+        "steps": "Steps",
+        "stepLabel": "{n}. {name}",
+        "step": {
+          "source": "Source",
+          "targets": "Targets",
+          "what": "What to copy",
+          "scope": "Scope translation",
+          "preview": "Preview",
+          "apply": "Apply"
+        },
+        "source": "Source user",
+        "pickSource": "Choose the source",
+        "templateOption": "{name} (template)",
+        "targetGroups": "Groups",
+        "groupOption": "{name} ({count, plural, =0 {no members} one {# member} other {# members}})",
+        "targetUsers": "Users",
+        "searchUsers": "Search users",
+        "exclusions": "Exclusions",
+        "skipAdministrators": "Leave administrators unchanged",
+        "skipDisabled": "Leave disabled users unchanged",
+        "targetCount": "{users, plural, =0 {No user} one {# user} other {# users}} and {groups, plural, =0 {no group} one {# group} other {# groups}} ({members, plural, one {# member} other {# members}})",
+        "what": "What to copy",
+        "whatItems": {
+          "grants": "Permissions",
+          "clientAccess": "Client access",
+          "workstations": "Workstation restrictions",
+          "sessionPolicy": "Session policy",
+          "groupMemberships": "Group memberships",
+          "notificationSubscriptions": "Notification subscriptions",
+          "language": "Language",
+          "mfaPolicy": "Two-step verification policy"
+        },
+        "mode": "Mode",
+        "modes": {
+          "replace": "Replace",
+          "merge": "Merge",
+          "remove": "Remove"
+        },
+        "modeExplanations": {
+          "replace": "The targets get exactly what the source has: what they have and the source has not is removed.",
+          "merge": "What the source has is added to what the targets have; nothing is removed.",
+          "remove": "What the source has is taken away from the targets."
+        },
+        "noReferences": "The source's permissions refer to no location, server, device or tag: there is nothing to translate.",
+        "referenceKind": "Kind",
+        "reference": "Refers to",
+        "mapTo": "In the copy",
+        "kinds": {
+          "location": "Location",
+          "server": "Server",
+          "device": "Device",
+          "tag": "Tag"
+        },
+        "keep": "Keep",
+        "mapNamed": "Map {name} to",
+        "allMapped": "Every reference is mapped.",
+        "unmapped": "{count, plural, one {# reference is kept as is:} other {# references are kept as is:}}",
+        "preview": "Preview",
+        "next": "Next",
+        "back": "Back",
+        "totals": "{users, plural, one {# user} other {# users}} change: {added} added, {removed} removed, {changed} changed.",
+        "validFor": "This preview is valid for {time}.",
+        "expired": "The preview has expired: preview again.",
+        "previewAgain": "Preview again",
+        "warnings": "Warnings",
+        "targetSummary": "{added} added, {removed} removed, {changed} changed",
+        "diff": {
+          "Added": "Added",
+          "Removed": "Removed",
+          "Changed": "Changed"
+        },
+        "fieldChange": "{field}: {before} → {after}",
+        "fields": {
+          "clientAccess": "Client access",
+          "workstations": "Workstations",
+          "sessionPolicy": "Session policy",
+          "groupMemberships": "Groups",
+          "notificationSubscriptions": "Notification subscriptions",
+          "language": "Language",
+          "mfaPolicy": "Two-step verification",
+          "groups": "Groups"
+        },
+        "skippedGrant": "{permission} is not copied: {reason}",
+        "skippedTargets": "Users left unchanged",
+        "reason": "Reason",
+        "apply": "Apply the copy",
+        "applied": "The rights of {count, plural, one {# user} other {# users}} were copied.",
+        "awaitingApproval": "The copy waits for approval.",
+        "openDraft": "Open the draft",
+        "openOperation": "See it in the history",
+        "newCopy": "New copy",
+        "noHistory": "No rights copy yet.",
+        "when": "When",
+        "targets": "Users",
+        "actions": "Actions",
+        "undo": "Undo",
+        "reapply": "Re-apply",
+        "undone": "Undone",
+        "isUndo": "Undo of a copy"
+      },
+      "compare": {
+        "a": "User A",
+        "b": "User B",
+        "pick": "Choose a user",
+        "kinds": {
+          "OnlyInA": "Only user A ({count})",
+          "OnlyInB": "Only user B ({count})",
+          "Different": "Different ({count})",
+          "Identical": "Identical ({count})"
+        }
       }
     }
   }

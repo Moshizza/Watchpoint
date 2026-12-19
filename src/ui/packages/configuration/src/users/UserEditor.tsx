@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { useT } from '@watchpoint/i18n';
-import { useOperation } from '@watchpoint/operation';
+import { useOperation, useTabs } from '@watchpoint/operation';
 import { useParams, useSearchParams } from 'react-router';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import { configPermissions } from '../shared/routes.ts';
@@ -56,7 +56,8 @@ export function UserEditor() {
   const t = useT('app');
   const params = useParams();
   const id = params['id'] ?? '';
-  const [search, setSearch] = useSearchParams();
+  const [search] = useSearchParams();
+  const { navigate } = useTabs();
   const api = useUsersApi();
   const view = usePermission(configPermissions.usersView).allowed;
   const user = useQuery({ queryKey: usersKeys.user(id), queryFn: () => api.user(id), enabled: view && id !== '' });
@@ -85,7 +86,7 @@ export function UserEditor() {
             aria-selected={tab === name}
             className={tab === name ? 'border-b-2 border-wp-accent px-3 py-1 font-medium' : 'px-3 py-1'}
             onClick={() => {
-              setSearch({ tab: name }, { replace: true });
+              navigate(`/config/users/${encodeURIComponent(id)}?tab=${name}`, { replace: true });
             }}
           >
             {t(`config.users.editor.tab.${name}`)}

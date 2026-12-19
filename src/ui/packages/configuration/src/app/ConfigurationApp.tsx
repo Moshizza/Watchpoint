@@ -17,6 +17,7 @@ import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
 import { WorkstationsPage } from '../system/WorkstationsPage.tsx';
 import { GroupEditor, GroupsPage } from '../users/GroupsEditor.tsx';
+import { RightsCopyPage } from '../users/RightsCopyWizard.tsx';
 import { UserEditor } from '../users/UserEditor.tsx';
 import { grantsObjectType } from '../users/usersApi.ts';
 
@@ -59,8 +60,9 @@ const builtSections: RouteObject[] = [
   { path: 'config/users/:id', element: <UserEditor /> },
   { path: 'config/groups', element: <GroupsPage /> },
   { path: 'config/groups/:id', element: <GroupEditor /> },
+  { path: 'config/rights-copy', element: <RightsCopyPage /> },
 ];
-const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags', 'workstations', 'groups']);
+const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags', 'workstations', 'groups', 'rightsCopy']);
 
 /** Route tree under `/config` (UIF §3): one route per navigator section, editors replace the placeholders. */
 export const configRoutes: RouteObject[] = [
