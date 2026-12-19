@@ -133,4 +133,140 @@ describe('alarm rule editor', () => {
     expect(within(sample).queryByText('Door 2')).toBeNull();
     expectNoUntranslatedText(scope);
   });
+
+  it('UIF-U-075 trigger builder generates the CEL condition', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const trigger = await screen.findByTestId('rule-trigger');
+    const generated = await within(trigger).findByTestId('generated-cel');
+    expect(generated.textContent).toBe('device.lock.locked == false');
+    expect(generated.getAttribute('dir')).toBe('ltr');
+    const user = userEvent.setup();
+    await within(trigger).findByRole('option', { name: 'occupancy.count' });
+    await user.click(within(trigger).getByRole('button', { name: 'Add condition' }));
+    const property = within(trigger).getByRole('combobox', { name: 'Property of row 2' });
+    await user.selectOptions(property, 'occupancy.count');
+    await user.selectOptions(within(trigger).getByRole('combobox', { name: 'Operator of row 2' }), '>');
+    await user.type(within(trigger).getByRole('textbox', { name: 'Value of row 2' }), '3');
+    expect(generated.textContent).toBe('device.lock.locked == false && device.occupancy.count > 3');
+    await user.selectOptions(within(trigger).getByRole('combobox', { name: 'Combine rows' }), '||');
+    await user.selectOptions(within(trigger).getByRole('combobox', { name: 'Property of row 1' }), 'doorPosition.position');
+    await user.selectOptions(within(trigger).getByRole('combobox', { name: 'Value of row 1' }), 'open');
+    expect(generated.textContent).toBe('device.doorPosition.position == "open" || device.occupancy.count > 3');
+    await user.click(save());
+    await waitFor(() => {
+      expect(h.stored).toHaveLength(1);
+    });
+    expect(lastEntry(h).content['trigger']).toEqual({
+      type: 'state',
+      condition: 'device.doorPosition.position == "open" || device.occupancy.count > 3',
+    });
+    expectNoUntranslatedText(trigger);
+  });
+
+  it('UIF-U-076 advanced switch keeps the expression; back to the builder only when representable', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const trigger = await screen.findByTestId('trigger-editor');
+    const user = userEvent.setup();
+    const advanced = within(trigger).getByRole('switch', { name: 'Advanced (CEL)' });
+    await user.click(advanced);
+    const code = await within(trigger).findByRole('textbox', { name: 'Condition' });
+    expect((code as HTMLTextAreaElement).value).toBe('device.lock.locked == false');
+    expect(h.monaco.editors).toHaveLength(2);
+
+    fireEvent.input(code, { target: { value: 'device.lock.locked == false && (device.occupancy.count + 1) > 3' } });
+    await waitFor(() => {
+      expect(within(trigger).getByTestId('not-representable')).toBeTruthy();
+    });
+    expect((advanced as HTMLInputElement).disabled).toBe(true);
+
+    fireEvent.input(code, { target: { value: 'device.occupancy.count >= 2' } });
+    await waitFor(() => {
+      expect((advanced as HTMLInputElement).disabled).toBe(false);
+    });
+    expect(within(trigger).queryByTestId('not-representable')).toBeNull();
+    await user.click(advanced);
+    const builder = within(trigger).getByTestId('condition-builder');
+    expect((within(builder).getByRole('combobox', { name: 'Property of row 1' }) as HTMLSelectElement).value).toBe(
+      'occupancy.count',
+    );
+    expect((within(builder).getByRole('combobox', { name: 'Operator of row 1' }) as HTMLSelectElement).value).toBe('>=');
+    expect((within(builder).getByRole('textbox', { name: 'Value of row 1' }) as HTMLInputElement).value).toBe('2');
+    expect(within(trigger).getByTestId('generated-cel').textContent).toBe('device.occupancy.count >= 2');
+  });
+
+  it('UIF-U-077 CEL editor registers tokens, completion and hover from the expression services', async () => {
+    const h = await renderAlarms({
+      initialEntries: ['/config/alarm-rules/r1'],
+      draft: draftOf(),
+      rules: [rule('r1', 'Door unlocked', { condition: 'device.' })],
+    });
+    const extra = await screen.findByTestId('extra-condition');
+    const code = await within(extra).findByRole('textbox', { name: 'Extra condition' });
+    expect(code.dataset['language']).toBe('wp-cel');
+    expect(code.closest('[dir]')?.getAttribute('dir')).toBe('ltr');
+    expect(h.monaco.languages).toEqual(['wp-cel']);
+    const tokens = h.monaco.tokens.get('wp-cel') as { keywords: string[] };
+    expect(tokens.keywords).toEqual(expect.arrayContaining(['true', 'false', 'null', 'in']));
+
+    const editor = h.monaco.editors.find((candidate) => candidate.textarea === code);
+    const model = editor?.getModel();
+    expect(model).toBeDefined();
+    await waitFor(() => {
+      const items = h.monaco.completion
+        .get('wp-cel')
+        ?.provideCompletionItems(model!, { lineNumber: 1, column: 8 })
+        .suggestions.map((item) => (item as { label: string }).label);
+      expect(items).toEqual(expect.arrayContaining(['lock', 'doorPosition', 'occupancy']));
+    });
+    fireEvent.input(code, { target: { value: 'device.lock.locked' } });
+    const hover = h.monaco.hover.get('wp-cel')?.provideHover(model!, { lineNumber: 1, column: 15 }) as {
+      contents: { value: string }[];
+    } | null;
+    expect(hover?.contents[0]?.value).toBe('**locked** · true/false');
+  });
+
+  it('UIF-U-078 type-check problems become editor markers and a translated list', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const extra = await screen.findByTestId('extra-condition');
+    const code = await within(extra).findByRole('textbox', { name: 'Extra condition' });
+    await waitFor(() => {
+      expect(h.monaco.editors.some((editor) => editor.textarea === code)).toBe(true);
+    });
+    fireEvent.input(code, { target: { value: 'device.lock.locked == 3' } });
+    const problems = within(extra).getByTestId('cel-problems');
+    await waitFor(() => {
+      expect(problems.children.length).toBeGreaterThan(0);
+    });
+    const model = h.monaco.editors.find((editor) => editor.textarea === code)!.getModel();
+    await waitFor(() => {
+      expect(h.monaco.markers.get(model)?.length).toBeGreaterThan(0);
+    });
+    const marker = h.monaco.markers.get(model)![0]!;
+    expect(marker.severity).toBe(8);
+    expect(marker.startLineNumber).toBe(1);
+    expect(marker.message).toBe(plain(problems.children[0]?.textContent));
+    expectNoUntranslatedText(problems);
+
+    fireEvent.input(code, { target: { value: 'device.lock.locked == true' } });
+    await waitFor(() => {
+      expect(h.monaco.markers.get(model)).toEqual([]);
+    });
+    expect(problems.children).toHaveLength(0);
+  });
+
+  it('UIF-U-079 test against device evaluates the expression on the server', async () => {
+    const h = await renderAlarms({ initialEntries: ['/config/alarm-rules/r1'], draft: draftOf() });
+    const trigger = await screen.findByTestId('trigger-editor');
+    const user = userEvent.setup();
+    await user.click(within(trigger).getByRole('switch', { name: 'Advanced (CEL)' }));
+    const panel = await within(trigger).findByTestId('cel-test');
+    const device = within(panel).getByRole('combobox', { name: 'Test against device' });
+    await within(device).findByRole('option', { name: 'Camera 1' });
+    await user.selectOptions(device, 'd1');
+    await user.click(within(panel).getByRole('button', { name: 'Test' }));
+    const result = await within(panel).findByTestId('cel-test-result');
+    expect(plain(result.textContent)).toBe('Result: true (bool)');
+    const sent = h.server.requests.find((r) => r.url.pathname === '/api/v1/alarm-rules/test-condition');
+    expect(sent?.body).toEqual({ expression: 'device.lock.locked == false', deviceId: 'd1' });
+  });
 });
