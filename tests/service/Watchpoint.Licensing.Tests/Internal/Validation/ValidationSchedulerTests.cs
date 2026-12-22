@@ -87,12 +87,17 @@ public class ValidationSchedulerTests : IDisposable
         var validator = BuildValidator();
         var scheduler = new ValidationScheduler(validator, _options, _time, NullLogger<ValidationScheduler>.Instance);
         using var signal = new LoopSignal(scheduler);
+
+        // The "once at start" run is the host's startup task calling RunNowAsync directly; the loop itself must not
+        // also validate immediately on start, or it would race the host's own storage migrations (LIC-U-041 note).
+        var firstEvaluatedAt = (await scheduler.RunNowAsync(CancellationToken.None)).EvaluatedAt;
+
         await ((IHostedService)scheduler).StartAsync(CancellationToken.None);
         try
         {
-            (await signal.WaitForNextAsync(TimeSpan.FromSeconds(2))).ShouldBeTrue(); // the immediate start-up run
-            var firstEvaluatedAt = validator.Cached!.EvaluatedAt;
-
+            // Lets the loop's own task actually reach its first wait (registering the interval timer on _time)
+            // before advancing; StartAsync returning is not itself a guarantee of that.
+            await Task.Delay(TimeSpan.FromMilliseconds(50), TimeProvider.System, TestContext.Current.CancellationToken);
             _time.Advance(_options.ValidationInterval + TimeSpan.FromSeconds(1));
 
             (await signal.WaitForNextAsync(TimeSpan.FromSeconds(2))).ShouldBeTrue();
@@ -113,13 +118,11 @@ public class ValidationSchedulerTests : IDisposable
         await ((IHostedService)scheduler).StartAsync(CancellationToken.None);
         try
         {
-            (await signal.WaitForNextAsync(TimeSpan.FromSeconds(2))).ShouldBeTrue(); // the immediate start-up run
-            var firstEvaluatedAt = validator.Cached!.EvaluatedAt;
-
+            validator.Cached.ShouldBeNull(); // the loop has not run yet: it waits before its first validation
             scheduler.RequestRun();
 
             (await signal.WaitForNextAsync(TimeSpan.FromSeconds(2))).ShouldBeTrue();
-            validator.Cached!.EvaluatedAt.ShouldBeGreaterThanOrEqualTo(firstEvaluatedAt);
+            validator.Cached.ShouldNotBeNull();
         }
         finally
         {
