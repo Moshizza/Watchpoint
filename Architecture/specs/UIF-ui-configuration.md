@@ -44,7 +44,7 @@ packages/configuration/src/
 ├── registry/      (T3.12)            DevicesGrid, DeviceEditor, LocationsEditor, TagsEditor, LinksEditor, BulkEditDialog, ImportExportDialog
 ├── alarms/        (T3.13)            AlarmRulesList, AlarmRuleEditor, ScopeBuilder, TriggerEditor, CelEditor, OverridesEditor, ProceduresList, ProcedureEditor
 ├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge
-├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer
+├── system/        (T3.14)            SessionsGrid, MaintenanceDialog, MaintenanceBanner, AuditViewer, WorkstationsPage
 └── shared/                           ConfigPage, Dialog, usePermission, routes.ts, configApi.ts (REST calls, DTOs), objectTypes.ts (ConfigObjectType), problems.ts (pointers, JSON Patch)
 ```
 
@@ -64,6 +64,7 @@ packages/configuration/src/
 | Calendars | `/config/calendars` | `config.calendars.edit` |
 | Users and rights | `/config/users`, `/config/groups`, `/config/rights-copy` | `config.users.view` / `config.rights.view` |
 | Sessions | `/config/sessions` | `admin.sessions.view` |
+| Workstations | `/config/workstations` | `admin.workstations.view` |
 | Maintenance | dialog from top bar | `config.maintenance` |
 | Audit | `/config/audit` | `admin.audit.view` |
 | Drafts and history | `/config/drafts`, `/config/versions` | any `config.*.edit` |
@@ -192,25 +193,41 @@ settings edit (same form), devices of this connection (link to devices grid filt
 ## 8. Registry editors (T3.12)
 
 - **DevicesGrid** (`DataGrid` server-side): columns name, type, location, server, tags,
-  enabled, maintenance, orphaned, draft marker; filters as REG query parameters; selection for
-  bulk actions.
+  enabled, maintenance, orphaned, draft marker; filters as REG query parameters (`text`, `location` subtree,
+  `server`, `type`, `tag`, `enabled`, `maintenance`, `orphaned`; sort on name/type/location); cursor paging (200 per
+  page); selection (checkboxes) for bulk actions and bundle export. Editors are read-only outside the caller's
+  `config.registry.edit` scope (`GET /users/{me}/effective?permission=&device=`, UIF §4).
 - **DeviceEditor**: name (localized), location, tags, enabled, maintenance, attributes form
-  (type schema), custom fields (site-defined), geometry (lat/lon/azimuth/fov/range; map picker in
-  M6), links tab (`LinksEditor`), read-only native info (server, native id, vendor name,
-  capabilities). Orphaned devices show "removed from source" with delete/keep actions.
-- **LocationsEditor**: tree with drag-and-drop move (confirm when moving subtrees containing
-  devices: count shown), create/rename/delete (delete blocked if not empty → problem with fix
-  "move contents to parent"), kind, time zone, address.
-- **TagsEditor**: list with colour, description, usage count; merge two tags (bulk entries).
-- **LinksEditor**: links of a device: kind (camera-for, door-of, zone-of…), target picker,
-  bidirectional display.
+  (from the type's attribute schema, `GET /types/{id}/versions/{version}`; one typed input per simple property,
+  written as full-form `WpValue`s to the document's `attributes`, CFG §4; when the type cannot be read the form follows
+  the existing values' kinds; a value that does not parse keeps save disabled), custom fields (site-defined) and
+  geometry (latitude/longitude of the GeoJSON point, checked; REG has no azimuth/fov/range yet; map picker in M6) as
+  typed read-only inputs until the device document carries them (follow-up), links tab (`LinksEditor`), read-only
+  native info (server, native id, vendor name, type). Orphaned devices show "removed from source" with delete/keep
+  actions.
+- **LocationsEditor**: tree with drag-and-drop move (never under itself; confirm when moving subtrees containing
+  devices: sub-location and device counts shown), create/rename/delete (delete blocked if not empty → problem with fix
+  "move contents to parent": children and the location's own devices move to its parent, then the delete entry), kind,
+  time zone (IANA list), address. Moves and deletes are entries of the active draft (locations have no quick edit).
+- **TagsEditor**: list with colour, key, family, usage count; merge two tags (bulk entries: every device carrying
+  the merged tag gets the other one, then the merged tag's deletion). Tag documents carry no description (CFG §5).
+  Counts (tag usage here, devices of a subtree in LocationsEditor) page through `GET /devices?tag=|location=`
+  (REG pages carry no total; 1,000 per page, "more than N" past 20 pages).
+- **LinksEditor**: links of a device: kind (the REG link kinds: cameraViews, memberOf, controls, powers, partOf),
+  target picker (device search), bidirectional display (outgoing →, incoming ←) with the active draft's creations and
+  deletions; `registry.link` entries, so editing needs an active draft.
 - **BulkEditDialog**: for N selected devices (≤ 5,000 per operation): set location, add/remove
-  tags, enable/disable, maintenance on/off, set attribute value (only attributes common to all
-  selected types); preview count; creates N entries in the active draft (or a hidden draft
-  through quick edit with progress).
-- **ImportExportDialog**: export devices/locations/tags as CSV/XLSX (CFG tabular) with column
-  chooser; import: file pick → server-side parse → preview table with per-row problems → apply to
-  draft. JSON bundle export/import of selected objects (CFG §10.1).
+  tags, enable/disable, maintenance on/off, set attribute value (only attributes every selected device has, with the same kind; the
+  value keeps that kind); preview count (devices whose document changes); creates N entries in the active draft one by one
+  (each `PUT …/entries` carries the draft version the previous answer gave; there is no batch entry endpoint), or,
+  without a draft, N quick edits (`PATCH /devices/{id}`, a hidden draft each when approval is required), with progress
+  and cancel.
+- **ImportExportDialog**: export devices/locations/tags as CSV/XLSX (CFG tabular,
+  `GET /config/tables/{type}`) with column chooser (CSV: the chosen columns kept client-side, with the id column and
+  the key row so the file re-imports; XLSX holds every column); import: file pick → server-side parse
+  (`POST /config/tables/{type}?dryRun=true`) → preview table with per-row problems (an error blocks) → apply: the
+  server writes a new draft, which becomes the active one. JSON bundle export/import of selected objects (CFG §10.1,
+  `POST /config/export` / `POST /config/import`, dry run first). Files come through `ApiClient.download`.
 
 ## 9. Alarm rules and procedures (T3.13)
 
@@ -281,6 +298,11 @@ settings edit (same form), devices of this connection (link to devices grid filt
 
 - **SessionsGrid** (`admin.sessions.view`): user, client kind, workstation, IP, started, last
   activity, side; live updates; **Sign out** (`admin.sessions.manage`) single/bulk with reason.
+- **WorkstationsPage** (`admin.workstations.view`, T3.14 on the T3.16b API, DSK §11.1): enrolled desktop workstations — name, OS and
+  version, shell version, enrolled (when, by), last seen, certificate expiry, state (active / revoked / certificate
+  expired); **New enrolment code** (`admin.workstations.manage`): optional name and validity (default 60 min), then the
+  code `XXXX-XXXX-XXXX` and its expiry shown once with a copy button; **Revoke** (`admin.workstations.manage`) with a
+  confirmation saying that the workstation's sessions are signed out.
 - **MaintenanceDialog** (`config.maintenance`): scope (whole site / locations picker), reason,
   expected end (with quick choices +1 h/+4 h/end of day), auto-end, notification mode,
   pause non-safety automations, notify group; **Impact** step calls `/maintenance/impact` and
@@ -421,6 +443,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-118 | Audit viewer filters → query params; detail drawer; diff rendering |
 | UIF-U-119 | Audit verification chip and verify now job |
 | UIF-U-120 | Audit CSV export |
+| UIF-U-121 | U | Workstations page: list and states, new enrolment code shown once, revoke with confirmation, actions hidden without `admin.workstations.manage` |
 
 ## 13. Tasks
 
@@ -430,4 +453,4 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | T3.11 | §7 | UIF-U-031…UIF-U-050 |
 | T3.12 | §8 | UIF-U-051…UIF-U-070 |
 | T3.13 | §9 | UIF-U-071…UIF-U-090 |
-| T3.14 | §10–§11 | UIF-U-091…UIF-U-120 |
+| T3.14 | §10–§11 (WorkstationsPage on the T3.16b API) | UIF-U-091…UIF-U-121 |

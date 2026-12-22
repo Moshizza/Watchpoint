@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { createApiClient } from './client.ts';
+import { createApiClient, fileNameOf } from './client.ts';
 import { ApiError, NetworkError } from './errors.ts';
 import { fakeAuth, json, problem, scriptedTransport } from './testing.ts';
 
@@ -200,5 +200,28 @@ describe('api client', () => {
     expect(transport.requests[0]?.headers.get('If-Match')).toBe('"3"');
     expect(transport.requests[0]?.headers.get('Authorization')).toBe('Bearer token-1');
     expect(empty).toMatchObject({ status: 204, body: undefined });
+  });
+
+  it('UIF-U-065 download returns the file and its name; a Blob body is sent as is', async () => {
+    const transport = scriptedTransport(
+      new Response('id,name\n', {
+        status: 200,
+        headers: { 'Content-Type': 'text/csv', 'Content-Disposition': 'attachment; filename="registry.device.csv"' },
+      }),
+      new Response(JSON.stringify({ rows: 1 }), { status: 200, headers: { 'Content-Type': 'application/json' } }),
+    );
+    const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });
+
+    const file = await api.download('GET', '/api/v1/config/tables/registry.device?format=csv');
+    const answer = await api.send('POST', '/api/v1/config/tables/registry.device?format=csv&dryRun=true', {
+      body: new Blob(['id,name\n'], { type: 'text/csv' }),
+    });
+
+    expect(file.fileName).toBe('registry.device.csv');
+    expect(await file.blob.text()).toBe('id,name\n');
+    expect(answer.body).toEqual({ rows: 1 });
+    expect(transport.requests[1]?.headers.get('Content-Type')).toBe('text/csv');
+    expect(await transport.requests[1]?.text()).toBe('id,name\n');
+    expect(fileNameOf("attachment; filename*=UTF-8''%C3%A9t%C3%A9.xlsx")).toBe('été.xlsx');
   });
 });

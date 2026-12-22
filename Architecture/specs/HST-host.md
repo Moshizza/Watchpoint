@@ -77,6 +77,7 @@ Sources, later overriding earlier: `appsettings.json` (shipped defaults) →
 | `Paths:Packages` | path | `<Data>/integrations` | |
 | `Paths:Binaries` | path | folder of the executable + `/bin` | contains helper binaries in production |
 | `Http:Urls` | list | `https://0.0.0.0:8443` (the Development value `http://localhost:5080` comes from `deploy/dev/watchpoint.dev.json`, not from code) | valid URLs |
+| `Http:DesktopSignIn:Port` | int | `8444` | 0 (off) or 1…65535, not a port of `Http:Urls`; the mTLS listener of the desktop certificate sign-in (DSK §11.1, IDN §12.1), bound on the hosts of the `https` entries of `Http:Urls` (none → off) and advertised as `desktopSignInPort` in `/system/info` |
 | `Http:Certificate:Path` / `:Password` | path / secret ref | generated site certificate (SEC, from T1.05; self-signed placeholder before) | file exists |
 | `Management:Urls` | list | `http://127.0.0.1:9464` (metrics, health) | loopback by default |
 | `Database:*` | section | see STO §8 | |
@@ -178,6 +179,8 @@ public static readonly IWatchpointModule[] All =
 Target list. Today (`src/service/Watchpoint.Host/ModuleCatalog.cs`) the catalogue holds `Secrets` (added by T1.16:
 connection credentials; its start-up task runs `ISecretsStartup` in phase `Infrastructure`, order 5), `Storage`, `Model`,
 `Registry`, `Pipeline`, `Identity` and `IntegrationRuntime`; each task adds its module in this order.
+`Scheduling` (T2.16b) sits before `Alarms` and `Rights`: without it their calendar adapters fall back to "no calendar",
+so calendar-gated alarm rules and calendar-limited grants never apply; it composes SCH in memory for now (SCH §10).
 
 ### 5.3 Startup orchestration
 
@@ -629,6 +632,7 @@ Added by T1.02 (state machine and platform behaviour in detail):
 | HST-U-047 | U | Module with invalid settings stops the start | `IdentityModule.BindSettings` with a valid context → settings; an invalid or unknown `Identity:*` key, or no `Site:Id` → `InvalidSettingsException` naming the key and code, never the value |
 | HST-U-048 | U | Development refused on a production install | `Node:Environment=Development` + service host (Windows service / `INVOCATION_ID`) → exit 78; + `Paths:Data` = OS default → exit 78; console run with a custom data path → starts, 1102 at Warning |
 | HST-U-049 | U | Configured lists replace the defaults | `Http:Urls`, `Management:Urls`, `Node:Roles` set in configuration → exactly the configured items (no default URL or role kept); not set → the defaults |
+| HST-U-050 | U | Desktop sign-in listener | `Http:DesktopSignIn:Port` default 8444 on the hosts of the https URLs; 0 or no https URL → no listener; out of range or equal to a port of `Http:Urls` → validation error |
 | HST-U-045 | U | Ready line printed at once is not missed | Child whose stdout already holds the `StdoutLine` text when it starts → Running (the probe is registered before the output is read), 50 rounds |
 | HST-I-009 | I | Real child process (Linux) | Own process group; 20,000 lines drained; environment, working directory, stderr; child ignoring SIGTERM with a descendant → both killed after the grace period; exit code reported |
 | HST-I-010 | I | Development stack pinned and consistent | Compose images pinned by digest and equal to the test fixtures and `deploy/versions.env`; loopback ports; dev settings valid; sample seed valid |
@@ -650,6 +654,7 @@ above also covers the watchdog end to end.
 | T1.01 | §4, §5, §6, §10, §11 (host part), §12 | HST-U-001…HST-U-015, HST-U-026, HST-U-027, HST-I-001…HST-I-004 |
 | T1.02 | §7, §8, §9, §11 (supervisor part) | HST-U-016…HST-U-025, HST-U-028…HST-U-045, HST-I-005…HST-I-007, HST-I-009, HST-I-010; HST-I-008 written (enabled by T1.16) |
 | T1.19 | §12 (Development refused on a production install, 1102 level) | HST-U-048 |
+| T3.16b | §4.1 `Http:DesktopSignIn:Port` (desktop mTLS listener) | HST-U-050 |
 
 Note: HST-I-008 needs IRT, C-SIM and IDN; it is implemented in T1.02 but enabled when those
 tasks are merged (marked `[Trait("requires","T1.16,T1.17,T1.18")]`). T1.17 and T1.18 are merged; what is

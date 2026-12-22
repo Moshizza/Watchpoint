@@ -27,7 +27,7 @@ public static class ModuleObjectTypes
     public static IReadOnlyList<ObjectTypeDefinition> Registry { get; } =
     [
         new("registry.site", "Registry", "config.registry", S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"timeZone":{"type":"string","minLength":1,"maxLength":64},"address":{"type":"string","maxLength":500}}}"""), []),
-        new("registry.location", "Registry", "config.registry", S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64}}}"""), [new("/parentId", "registry.location")])
+        new("registry.location", "Registry", "config.registry", S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"parentId":@UUID,"kind":{"type":"string","enum":["site","building","floor","zone","room"]},"timeZone":{"type":"string","maxLength":64},"address":{"type":"string","maxLength":500}}}"""), [new("/parentId", "registry.location")])
         {
             Tabular = true,
             Mapping = new([_nameColumn, Column("/parentId", "Parent location", "Emplacement parent", "الموقع الأصل"), Column("/kind", "Kind", "Type", "النوع"),
@@ -42,7 +42,7 @@ public static class ModuleObjectTypes
         },
         new("registry.server", "Registry", "config.registry", S("""{"type":"object","required":["type","connectionId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"connectionId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true}}}"""),
             [new("/connectionId", "integrations.connection"), new("/locationId", "registry.location"), new("/tags", "registry.tag")]),
-        new("registry.device", "Registry", "config.registry", S("""{"type":"object","required":["type","serverId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"serverId":@UUID,"parentId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true},"maintenance":{"type":"boolean","default":false}}}"""),
+        new("registry.device", "Registry", "config.registry", S("""{"type":"object","required":["type","serverId","locationId"],"additionalProperties":false,"properties":{"type":{"type":"string","minLength":1},"serverId":@UUID,"parentId":@UUID,"locationId":@UUID,"name":@NAME,"tags":{"type":"array","items":@UUID},"enabled":{"type":"boolean","default":true},"maintenance":{"type":"boolean","default":false},"attributes":{"type":"object"}}}"""),
             [new("/serverId", "registry.server"), new("/parentId", "registry.device"), new("/locationId", "registry.location"), new("/tags", "registry.tag")])
         {
             Tabular = true,

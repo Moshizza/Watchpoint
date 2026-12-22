@@ -93,7 +93,11 @@
         "userCreated": "User created",
         "userUpdated": "User updated",
         "userDisabled": "User disabled",
-        "userDeleted": "User deleted"
+        "userDeleted": "User deleted",
+        "workstationCodeCreated": "Workstation enrolment code created",
+        "workstationEnrolled": "Workstation enrolled",
+        "workstationRevoked": "Workstation revoked",
+        "kioskExitChecked": "Kiosk exit checked"
       },
       "config": {
         "published": "Configuration published",
@@ -277,6 +281,16 @@
           "manage": {
             "label": "Manage sessions",
             "description": "Sign users out."
+          }
+        },
+        "workstations": {
+          "view": {
+            "label": "View workstations",
+            "description": "See enrolled desktop workstations."
+          },
+          "manage": {
+            "label": "Manage workstations",
+            "description": "Create enrolment codes and revoke workstations."
           }
         },
         "health": {
@@ -1211,6 +1225,181 @@
       "enum": "Choose one of the allowed values.",
       "pattern": "The value has the wrong format.",
       "invalid": "The value is not valid."
+    },
+    "registry": {
+      "types": {
+        "device": "Device",
+        "location": "Location",
+        "tag": "Tag",
+        "link": "Link"
+      },
+      "columns": {
+        "name": "Name",
+        "type": "Type",
+        "location": "Location",
+        "server": "Server",
+        "tags": "Tags",
+        "enabled": "Enabled",
+        "maintenance": "Maintenance",
+        "orphaned": "Orphaned",
+        "draft": "Draft"
+      },
+      "filters": {
+        "title": "Device filters",
+        "text": "Search devices",
+        "any": "Any",
+        "yes": "Yes",
+        "no": "No"
+      },
+      "devices": {
+        "selectAll": "Select all loaded devices",
+        "select": "Select {name}",
+        "selected": "{count, plural, =0 {None selected} one {# selected} other {# selected}}"
+      },
+      "readOnlyScope": "Read-only: this device is outside the locations you may configure.",
+      "device": {
+        "tabs": "Device sections",
+        "tab": {
+          "details": "Details",
+          "links": "Links"
+        },
+        "native": "From the integration",
+        "nativeId": "Native id",
+        "vendorName": "Vendor name",
+        "attributes": "Attributes",
+        "customFields": "Custom fields",
+        "geometry": "Geometry",
+        "noValues": "None",
+        "orphaned": "Removed from source: the integration no longer reports this device.",
+        "orphanedDelete": "Delete device",
+        "orphanedKeep": "Keep",
+        "orphanedDeleted": "Removed from source: deletion added to the draft.",
+        "notInDocument": "Read-only: not saved through configuration yet.",
+        "latitude": "Latitude",
+        "longitude": "Longitude"
+      },
+      "links": {
+        "title": "Links",
+        "none": "No links",
+        "outgoing": "→ {kind}",
+        "incoming": "← {kind}",
+        "kind": "Kind",
+        "target": "Search target device",
+        "targetChoice": "Target device",
+        "pick": "Choose…",
+        "add": "Add link",
+        "remove": "Remove",
+        "kinds": {
+          "cameraViews": "views",
+          "memberOf": "member of",
+          "controls": "controls",
+          "powers": "powers",
+          "partOf": "part of"
+        }
+      },
+      "bulk": {
+        "open": "Bulk edit",
+        "title": "{count, plural, one {Edit # device} other {Edit # devices}}",
+        "keep": "Keep as is",
+        "on": "On",
+        "off": "Off",
+        "tagsAdd": "Add tags",
+        "tagsRemove": "Remove tags",
+        "attribute": "Attribute",
+        "attributeValue": "Attribute value",
+        "preview": "{count, plural, =0 {No device changes} one {# device changes} other {# devices change}}",
+        "applyDraft": "Add to draft",
+        "applyNow": "Apply now",
+        "cancel": "Cancel",
+        "close": "Close",
+        "progress": "Progress",
+        "progressText": "{done} of {total}",
+        "outcome": "{done} done, {failed} failed, {approval} awaiting approval",
+        "tooMany": "At most {limit} devices per bulk edit ({count} selected)."
+      },
+      "locations": {
+        "new": "New location",
+        "delete": "Delete",
+        "open": "Open {name}",
+        "parent": "Parent location",
+        "root": "(top level)",
+        "kind": "Kind",
+        "kindNone": "(none)",
+        "kinds": {
+          "site": "Site",
+          "building": "Building",
+          "floor": "Floor",
+          "zone": "Zone",
+          "room": "Room"
+        },
+        "timeZone": "Time zone",
+        "timeZoneInherit": "Inherited",
+        "moveTitle": "Move location",
+        "moveText": "Move {name} under {target}? It holds {sublocations, plural, =0 {no sub-locations} one {# sub-location} other {# sub-locations}} and {more, select, more {more than {devices, number} devices} other {{devices, plural, one {# device} other {# devices}}}}.",
+        "moveConfirm": "Move",
+        "notEmpty": "{name} is not empty ({children, plural, one {# sub-location} other {# sub-locations}}, {devices, plural, one {# device} other {# devices}}): it cannot be deleted.",
+        "moveContents": "Move contents to parent",
+        "address": "Address"
+      },
+      "tags": {
+        "new": "New tag",
+        "merge": "Merge tags",
+        "mergeTitle": "Merge two tags",
+        "mergeSource": "Merge this tag",
+        "mergeTarget": "into this tag",
+        "colour": "Colour",
+        "colourValue": "Colour {colour}",
+        "key": "Key",
+        "family": "Family",
+        "usageTitle": "Used by",
+        "usage": "{more, select, more {more than {count, number} devices} other {{count, plural, =0 {no devices} one {# device} other {# devices}}}}"
+      },
+      "importExport": {
+        "open": "Import / export",
+        "title": "Import and export",
+        "mode": "What to do",
+        "modes": {
+          "export": "Export table",
+          "import": "Import table",
+          "bundle": "JSON bundle"
+        },
+        "format": "Format",
+        "formats": {
+          "csv": "CSV",
+          "xlsx": "Excel (XLSX)"
+        },
+        "columns": "Columns",
+        "allColumns": "Excel files hold every column.",
+        "export": "Export",
+        "file": "CSV or XLSX file",
+        "summary": "{rows, plural, one {# row} other {# rows}}: {creates} to create, {updates} to update, {problems, plural, =0 {no problems} one {# problem} other {# problems}}",
+        "row": "Row",
+        "values": "Values",
+        "problems": "Problems",
+        "apply": "Apply to a new draft",
+        "applied": "Import written to a new draft, now the active draft.",
+        "dependencies": "Include what the selection depends on",
+        "exportBundle": "{count, plural, =0 {Select devices to export a bundle} one {Export # object as JSON} other {Export # objects as JSON}}",
+        "bundleFile": "Bundle file (JSON)",
+        "bundleSummary": "{creates} to create, {updates} to update, {unchanged} unchanged, {conflicts} conflicts"
+      },
+      "tableColumns": {
+        "name": {
+          "default": "Name"
+        },
+        "type": "Device type",
+        "serverId": "Server",
+        "locationId": "Location",
+        "parentId": "Parent",
+        "tags": "Tags",
+        "enabled": "Enabled",
+        "maintenance": "Maintenance",
+        "kind": "Kind",
+        "timeZone": "Time zone",
+        "key": "Key",
+        "familyId": "Family",
+        "color": "Colour"
+      }
     }
   }
 }

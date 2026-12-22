@@ -1,13 +1,17 @@
 using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.State.Contracts;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
 
-/// <summary>Trigger evaluation (spec ALM §5–§6, ALM-U-017…035).</summary>
+/// <summary>Trigger evaluation (spec ALM §5–§6, ALM-U-017…035, ALM-U-135).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "ALM")]
 public sealed class EvaluationTests
@@ -86,6 +90,28 @@ public sealed class EvaluationTests
         h.Evaluator.Process(Harness.State(Ids.D1, 10));
 
         h.Evaluator.Process(Harness.Tick(120)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public void ALM_U_135_A_rule_on_the_overall_state_is_evaluated_on_any_property_and_health_change()
+    {
+        // std.analog.threshold reads `device.overall`, which no property path names: it must still run when a property or health changes.
+        var h = new Harness();
+        h.Load(Harness.Rule(new RuleTrigger.OnState("device.overall == \"alarm\""), key: "r.overall", scope: new RuleScope(Devices: [Ids.D1])));
+
+        h.Devices.States[Ids.D1] = new ExprObject().Set("overall", WpValue.String("alarm"));
+        Raises(h.Evaluator.Process(Harness.State(Ids.D1))).ShouldHaveSingleItem();
+        h.Devices.States[Ids.D1] = new ExprObject().Set("overall", WpValue.String("normal"));
+        Resolves(h.Evaluator.Process(Harness.State(Ids.D1, 5))).ShouldHaveSingleItem();
+        h.Devices.States[Ids.D1] = new ExprObject().Set("overall", WpValue.String("alarm"));
+        Raises(h.Evaluator.Process(new AlarmInput.HealthInput(Ids.D1, Connectivity.Online, ["sensor"], Ids.T0.AddSeconds(10)))).ShouldHaveSingleItem();
+
+        // The device variable gives the summary STA computed, in the names of the standard library.
+        var state = new DeviceState(Guid.CreateVersion7(), EntityKind.Device, new TypeRef(TypeId.FromTrusted("generic.analog-input"), SemVersion.Parse("1.0.0").Value),
+            new Dictionary<PropertyPath, PropertyState>(), HealthState.Unknown, new StateSummary(OverallState.NormalActive, OverallState.NormalActive, null,
+            new Dictionary<PropertyPath, Severity>()), false, new Dictionary<EventPath, LastEvent>(), 1, Ids.T0);
+        new DeviceStateObject(state).TryGetMember("overall", out var overall).ShouldBeTrue();
+        overall.ShouldBe(WpValue.String("normalActive"));
     }
 
     [Fact]
