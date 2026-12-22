@@ -383,6 +383,11 @@
         "resolved": "5.0.0",
         "contentHash": "dDoKi0PnDz31yAyETfRntsLArTlVAVzUzCIvvEDsDsucrl33Dl8pIJG06ePTJTI3tGpeyHS9Cq7Foc/s4EeKcg=="
       },
+      "MimeKit.Core": {
+        "type": "Transitive",
+        "resolved": "5.1.1",
+        "contentHash": "qxMi1kECCCG07Z/Yogvc1TXRNTJvpDhV2j4blHmpm4Ddjsacj6iKqb6WopMBf14zOCpCjPWDi0GciAp8MCj9tw=="
+      },
       "NATS.Client.Abstractions": {
         "type": "Transitive",
         "resolved": "3.3.2",
@@ -770,6 +775,7 @@
           "Watchpoint.Licensing": "[1.0.0, )",
           "Watchpoint.Maintenance": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Notifications": "[1.0.0, )",
           "Watchpoint.Pipeline": "[1.0.0, )",
           "Watchpoint.Registry": "[1.0.0, )",
           "Watchpoint.Rights": "[1.0.0, )",
@@ -944,6 +950,28 @@
         "dependencies": {
           "JsonSchema.Net": "[8.0.5, )",
           "Watchpoint.Kernel": "[1.0.0, )"
+        }
+      },
+      "watchpoint.notifications": {
+        "type": "Project",
+        "dependencies": {
+          "MailKit": "[5.1.1, )",
+          "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
+          "NodaTime": "[3.3.7, )",
+          "Watchpoint.Alarms": "[1.0.0, )",
+          "Watchpoint.Api": "[1.0.0, )",
+          "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Configuration": "[1.0.0, )",
+          "Watchpoint.Events": "[1.0.0, )",
+          "Watchpoint.History": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Maintenance": "[1.0.0, )",
+          "Watchpoint.Pipeline": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Rights": "[1.0.0, )",
+          "Watchpoint.Secrets": "[1.0.0, )",
+          "Watchpoint.Storage": "[1.0.0, )"
         }
       },
       "watchpoint.pipeline": {
@@ -1139,6 +1167,15 @@
         "contentHash": "T+OAGwzYYXftahpOxO7J4xA5K6urxwGnWQf3M+Jpi+76Azv/0T3M5SuN+h7/QvXuiqNw3ZEZ5QqVLI5ygDAylw==",
         "dependencies": {
           "Konscious.Security.Cryptography.Blake2": "1.1.1"
+        }
+      },
+      "MailKit": {
+        "type": "CentralTransitive",
+        "requested": "[5.1.1, )",
+        "resolved": "5.1.1",
+        "contentHash": "vcOmgTo5AFVOWpUt356YU+eUcg7s+3xecSgMDegLJaXeQ8L68QWxQFAS+kPNvDZddMjoGhWuWSPxlGDCDLsNrg==",
+        "dependencies": {
+          "MimeKit.Core": "5.1.1"
         }
       },
       "Makaretu.Dns.New": {

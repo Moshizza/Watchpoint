@@ -99,6 +99,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-tarazed` | Mohcine (Moshizza) | 2026-11-20 |
 | `claude-maia` | Mohcine (Moshizza) | 2026-11-26 |
 | `claude-pollux` | Mohcine (Moshizza) | 2026-11-26 |
+| `claude-arcturus` | Mohcine (Moshizza) | 2026-12-17 |
 | `claude-pavo` | Mohcine (Moshizza) | 2026-11-27 |
 | `claude-corvus` | Mohcine (Moshizza) | 2026-11-27 |
 | `claude-capella` | Mohcine (Moshizza) | 2026-11-27 |
@@ -112,6 +113,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-bellatrix` | Mohcine (Moshizza) | 2026-12-17 |
 | `claude-ezza5` | Mohcine (Moshizza) | 2026-12-05 |
 | `claude-mimosa` | Mohcine (Moshizza) / claude-architect | 2026-12-18 |
+| `claude-regulus` | Mohcine (Moshizza) | 2026-12-17 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -280,7 +282,7 @@ spec that must exist and pass.
 | T5.01 | History part 2: retention policies, compression, continuous aggregates / aggregation jobs | HIS §8–§10 | T2.13 | HIS-U-021…HIS-U-040, HIS-I-011…HIS-I-020 | [#79](https://github.com/Moshizza/Watchpoint/issues/79) | — | todo |
 | T5.02 | History: archive export (Parquet), privacy purge and pseudonymisation | HIS §11–§12 | T5.01 | HIS-U-041…HIS-U-055 | [#80](https://github.com/Moshizza/Watchpoint/issues/80) | — | todo |
 | T5.03 | File store (local + replication interface), file references, quotas | FIL | T1.04, T1.19 | FIL-U-001…FIL-U-020, FIL-I-001…FIL-I-005 | [#81](https://github.com/Moshizza/Watchpoint/issues/81) | — | todo |
-| T5.04 | Notifications core: router, recipients, templates, delivery queue, e-mail and webhook channels | NOT §4–§8 | T2.12, T3.02, T3.04 | NOT-U-001…NOT-U-040, NOT-I-001…NOT-I-006 | [#82](https://github.com/Moshizza/Watchpoint/issues/82) | — | todo |
+| T5.04 | Notifications core: router, recipients, templates, delivery queue, e-mail and webhook channels | NOT §4–§8 | T2.12, T3.02, T3.04 | NOT-U-001…NOT-U-040, NOT-I-001…NOT-I-006 | [#82](https://github.com/Moshizza/Watchpoint/issues/82) | claude-arcturus/T5.04-notifications-core | in review |
 | T5.05 | Notifications: SMS providers, GSM modem, on-call rosters, flood summariser, quotas | NOT §9–§11 | T5.04, T2.08 | NOT-U-041…NOT-U-070 | [#83](https://github.com/Moshizza/Watchpoint/issues/83) | — | todo |
 | T5.06 | Reports: template model, HTML rendering, PDF (headless Chromium), XLSX, CSV, standard templates | RPT §4–§7 | T5.01, T5.03, T3.02 | RPT-U-001…RPT-U-030, RPT-I-001…RPT-I-003 | [#84](https://github.com/Moshizza/Watchpoint/issues/84) | — | todo |
 | T5.07 | Reports: scheduling and delivery; UI for reports | RPT §8 | T5.06, T5.04 | RPT-U-031…RPT-U-045, RPT-I-004, RPT-I-005 | [#85](https://github.com/Moshizza/Watchpoint/issues/85) | — | todo |
@@ -328,7 +330,7 @@ spec that must exist and pass.
 |---|---|---|---|---|---|---|---|
 | T9.01 | Cluster membership, node roles, lease manager with fencing tokens, `ILeaseGate` implementation (D7), NATS cluster keys; measure R3 lane throughput (D8: below 2,000 records/s per partition, implement atomic batches per worker batch before T9.02) | CLU §4–§6; PIP §5.4 | T0.09, T1.09 | CLU-U-001…CLU-U-035 (028 deferred: CLU §3; 007 certificate part: T9.01b), CLU-U-081, CLU-U-082, CLU-I-001, 002, 004, 006 (003, 005: T9.01b) | [#108](https://github.com/Moshizza/Watchpoint/issues/108) | claude-ezza3/T9.01-cluster-lease-manager | done |
 | T9.01b | Cluster join: `POST /api/v1/cluster/join-tokens`, `wpctl cluster join`, node certificate issuance and secrets bundle delivery, licence `Standby`, NATS route TLS and authorization (split from T9.01, architect 2026-12-05) | CLU §4, §12 | T9.01, T4.02, T9.05 | CLU-U-007 (certificate), CLU-I-003, CLU-I-005 | — | — | todo |
-| T9.02 | Failover of connections, pipeline partitions, command queues, timers; client node list (`/cluster/nodes/public`, sign-in/refresh); resume-across-nodes safety via a feed epoch tag (foreign sequence forces snapshot, never silent miss) | CLU §7–§8 | T9.01, T2.03 | CLU-U-036…CLU-U-060, CLU-I-008, CLU-I-009 | [#109](https://github.com/Moshizza/Watchpoint/issues/109) | — | todo |
+| T9.02 | Failover of connections, pipeline partitions, command queues, timers; client node list (`/cluster/nodes/public`, sign-in/refresh); resume-across-nodes safety via a feed epoch tag (foreign sequence forces snapshot, never silent miss) | CLU §7–§8; API §8.4 (feed epoch) | T9.01, T2.03 | CLU-U-036…CLU-U-060, CLU-I-008, CLU-I-009 | [#109](https://github.com/Moshizza/Watchpoint/issues/109) | claude-regulus/T9.02-failover-partitions-connections-queues | in review |
 | T9.02b | Cross-node forwarding: a connection's partitions can be owned by another node, so observations/commands must forward across nodes (NATS request/reply; the owner subscribes per held partition/connection; fenced) — without it a multi-node cluster silently loses events and duplicates/misses commands (found by claude-regulus while scoping T9.02) | CLU §7 | T9.02 | CLU-I-007, CLU-I-010, CLU-I-011, CLU-I-012, CLU-I-013, CLU-I-015 | — | — | todo |
 | T9.03 | Placement engine, drain (incl. excluding draining nodes from the public node list, which T9.02 owns), rolling upgrade support; Object Store replicator (CLU-I-014 — a file written on one node readable on another) | CLU §9–§10 | T9.02 | CLU-U-061…CLU-U-080, CLU-I-014, DSK-U-035 (enable) | [#110](https://github.com/Moshizza/Watchpoint/issues/110) | — | todo |
 | T9.04 | Spike + integration: PostgreSQL HA (Patroni vs pg_auto_failover), witness packaging | CLU §11 | T9.01 | Spike report, CLU-I-016…CLU-I-020 | [#111](https://github.com/Moshizza/Watchpoint/issues/111) | — | todo |

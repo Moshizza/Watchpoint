@@ -227,6 +227,7 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
 
         // A snapshot, then a delta: a delta is always above the sequence the client already holds (API §8.4).
         long seen;
+        string? epoch;
         await using (var first = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct))
         {
             var result = await first.SubscribeAsync("devices", filter, "doors", Ct);
@@ -237,6 +238,7 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
             var delta = await Eventually.UntilAsync(() => first.Deltas<DeviceStateDeltaItem>("doors").Where(d => d.Item.Id == a.Value).ToList() is { Count: > 0 } found ? found : null,
                 TestTimeouts.Container, "the delta of door A", ct: Ct);
             seen = first.Deltas<DeviceStateDeltaItem>("doors").Max(d => d.Sequence);
+            epoch = first.FeedEpoch;
             delta[^1].Sequence.ShouldBeGreaterThan(snapshotSequence, "a delta after the snapshot is above the snapshot's sequence; a client drops it otherwise");
         }
 
@@ -245,7 +247,7 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         await WaitAppliedAsync(node);
         await using (var second = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct))
         {
-            var result = await second.SubscribeAsync("devices", filter, "doors", Ct, resumeFrom: seen);
+            var result = await second.SubscribeAsync("devices", filter, "doors", Ct, resumeFrom: seen, feedEpoch: epoch);
             result.Error.ShouldBeNull();
             result.Resumed.ShouldBeTrue("the ring holds every change since the last delta seen");
             var missed = await Eventually.UntilAsync(() => second.Deltas<DeviceStateDeltaItem>("doors").Any(d => d.Item.Id == b.Value) ? second.Deltas<DeviceStateDeltaItem>("doors") : null,
@@ -270,7 +272,7 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         node.Get<IStateChangeFeed>().GetChangesSince(seen, 1).ShouldBeNull("the ring no longer holds the sequence the client saw");
         await using (var third = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct))
         {
-            var result = await third.SubscribeAsync("devices", filter, "doors", Ct, resumeFrom: seen);
+            var result = await third.SubscribeAsync("devices", filter, "doors", Ct, resumeFrom: seen, feedEpoch: epoch);
             result.Error.ShouldBeNull();
             result.Resumed.ShouldBeFalse();
             var snapshot = await Eventually.UntilAsync(() => third.SnapshotItems<DeviceStateItem>("doors"), TestTimeouts.Default, "the snapshot", ct: Ct);
@@ -284,7 +286,7 @@ public sealed partial class ApiContractTests(PostgresContainerFixture postgres)
         await node.RestartAsync(Ct);
         await using (var fourth = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct))
         {
-            var result = await fourth.SubscribeAsync("devices", filter, "doors", Ct, resumeFrom: seen);
+            var result = await fourth.SubscribeAsync("devices", filter, "doors", Ct, resumeFrom: seen, feedEpoch: epoch);
             result.Error.ShouldBeNull();
             result.Resumed.ShouldBeFalse("a restarted node cannot replay changes from before the restart");
             await Eventually.UntilAsync(() => fourth.SnapshotItems<DeviceStateItem>("doors"), TestTimeouts.Default, "the snapshot after the restart", ct: Ct);

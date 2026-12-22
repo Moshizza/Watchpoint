@@ -131,7 +131,7 @@ public sealed class ExternalSignInEndpointTests
         (await admin.DeleteAsync($"/api/v1/identity-providers/{id}", Ct)).IsSuccessStatusCode.ShouldBeTrue();
     }
 
-    private sealed class FakeOidc : IOidcSignIn
+    internal sealed class FakeOidc : IOidcSignIn
     {
         public List<OidcStartRequest> Starts { get; } = [];
 
@@ -166,7 +166,7 @@ public sealed class ExternalSignInEndpointTests
         }
     }
 
-    private sealed class FakeProviderStore : IIdentityProviderStore
+    internal sealed class FakeProviderStore : IIdentityProviderStore
     {
         private readonly Dictionary<Guid, IdentityProvider> _providers = [];
 

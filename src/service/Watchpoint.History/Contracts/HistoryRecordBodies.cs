@@ -31,7 +31,21 @@ public static class HistoryRecordKinds
         "alarm.commented", "alarm.transferred", "alarm.procedureAnswered", "alarm.priorityChanged", "alarm.escalated", "alarm.actionExecuted",
     ];
 
+    /// <summary>
+    /// The delivery status of a notification about an alarm (NOT §7, <see cref="AlarmNotificationStatusBody"/>): written by NOT into the
+    /// alarm's partition, stored in the alarm timeline only; it never changes the alarm (ALM skips it, the alarm row is not touched).
+    /// </summary>
+    public const string AlarmNotificationStatus = "alarm.notificationStatus";
+
 }
+
+/// <summary>Body of a <see cref="HistoryRecordKinds.AlarmNotificationStatus"/> record (NOT §7).</summary>
+/// <param name="AlarmId">The alarm.</param>
+/// <param name="RecipientLabel">The recipient's display name or address.</param>
+/// <param name="Channel">The channel: <c>email</c>, <c>sms</c>, <c>webhook</c>, <c>push</c>.</param>
+/// <param name="Status"><c>sent</c>, <c>delivered</c> or <c>failed</c>.</param>
+/// <param name="Error">The error, for <c>failed</c>.</param>
+public sealed record AlarmNotificationStatusBody(Guid AlarmId, string RecipientLabel, string Channel, string Status, string? Error = null);
 
 /// <summary>Body of a <see cref="HistoryRecordKinds.SysEvent"/> record (EVT §6).</summary>
 /// <param name="Kind">The system event kind, e.g. <c>identity.accountLocked</c>.</param>

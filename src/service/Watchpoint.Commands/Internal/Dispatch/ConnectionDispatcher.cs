@@ -299,6 +299,12 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
         {
             // Node stopping: the command stays queued for the recovery (CMD §8).
         }
+        catch (PipelineException ex) when (IsHandedOver(ex))
+        {
+            // The partition moved to another node, whose recovery settles the command (spec CLU §7).
+            var partition = Partitioning.Of(queued.Target);
+            CommandsLog.HandedOver(_s.Logger, queued.Id.Value, partition);
+        }
         catch (Exception ex)
         {
             CommandsLog.DispatchFailed(_s.Logger, ex, Connection.Value);
@@ -310,8 +316,7 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     {
         try
         {
-            var partition = Partitioning.Of(queued.Target);
-            var start = await _s.Partitions.RunAsync(partition, emitter => Begin(partition, queued.Id, emitter), ct).ConfigureAwait(false);
+            var start = await BeginAsync(queued, ct).ConfigureAwait(false);
             if (start is not { } dispatched)
             {
                 return;
@@ -344,11 +349,8 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
     {
         try
         {
-            var begun = await Task.WhenAll(batch.Select(c =>
-            {
-                var partition = Partitioning.Of(c.Target);
-                return _s.Partitions.RunAsync(partition, emitter => Begin(partition, c.Id, emitter), ct);
-            })).ConfigureAwait(false);
+            // Each child separately: a child whose partition moved to another node must not strand the children already begun.
+            var begun = await Task.WhenAll(batch.Select(c => BeginAsync(c, ct))).ConfigureAwait(false);
             var started = begun.OfType<Dispatched>().ToList();
             if (started.Count == 0)
             {
@@ -376,6 +378,51 @@ internal sealed class ConnectionDispatcher : IAsyncDisposable
 
             Signal();
         }
+    }
+
+    /// <summary>
+    /// CMD §7 step 4 on the command's partition; <see langword="null"/> when it must not be dispatched here: cancelled, expired or
+    /// dispatched meanwhile, or its partition is owned by another node now (that node's recovery requeues it, spec CLU §7).
+    /// </summary>
+    private async Task<Dispatched?> BeginAsync(Command queued, CancellationToken ct)
+    {
+        var partition = Partitioning.Of(queued.Target);
+        try
+        {
+            return await _s.Partitions.RunAsync(partition, emitter => Begin(partition, queued.Id, emitter), ct).ConfigureAwait(false);
+        }
+        catch (PipelineException ex) when (IsHandedOver(ex))
+        {
+            CommandsLog.HandedOver(_s.Logger, queued.Id.Value, partition);
+            return null;
+        }
+    }
+
+    /// <summary>Whether posted work was refused because this node does not own the partition (any more).</summary>
+    private static bool IsHandedOver(PipelineException ex) => ex.Error.Code.Value == PipelineErrors.PartitionNotOwnedCode;
+
+    /// <summary>
+    /// Removes the queued commands of a partition this node lost (spec CLU §7): they stay <c>Queued</c> in the log, and the new
+    /// owner's recovery queues them there. Commands already in flight finish; their outcome is fenced by the partition writer.
+    /// </summary>
+    /// <param name="partition">The lost partition.</param>
+    /// <returns>The number of commands removed.</returns>
+    public int Forget(int partition)
+    {
+        int removed;
+        lock (_gate)
+        {
+            var lost = _queue.ToList().Where(c => Partitioning.Of(c.Target) == partition).ToList();
+            lost.ForEach(c => _queue.Remove(c.Id));
+            removed = lost.Count;
+        }
+
+        if (removed > 0)
+        {
+            Signal();
+        }
+
+        return removed;
     }
 
     /// <summary>Appends the outcome of a dispatched command on its partition.</summary>
