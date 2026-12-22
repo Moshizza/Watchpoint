@@ -25,6 +25,9 @@ internal sealed class ValidationScheduler(LicenceValidator validator, LicensingO
     /// <summary>Requests a validation run as soon as the background loop next wakes (coalesced with any pending request).</summary>
     public void RequestRun() => _trigger.Writer.TryWrite(0);
 
+    /// <summary>Raised after each background loop run (success or failure), so callers (and tests) can await a cycle deterministically.</summary>
+    public event Action? LoopRan;
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
@@ -38,6 +41,8 @@ internal sealed class ValidationScheduler(LicenceValidator validator, LicensingO
             {
                 LicensingLog.ValidationFailed(logger, ex);
             }
+
+            LoopRan?.Invoke();
 
             using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
             var delay = Task.Delay(options.ValidationInterval, time, delayCts.Token);

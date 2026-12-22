@@ -1,0 +1,127 @@
+using Microsoft.Extensions.Logging.Abstractions;
+using Shouldly;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Internal.UsageCalculation;
+using Watchpoint.Licensing.Internal.Validation;
+using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
+using Xunit;
+
+namespace Watchpoint.Licensing.Tests.Internal.Validation;
+
+public class LicenceGateTests : IDisposable
+{
+    private readonly TestLicensingDbContextFactory _dbFactory;
+    private readonly Microsoft.Extensions.Time.Testing.FakeTimeProvider _time = TestTime.CreateProvider();
+    private readonly string _tempDir;
+
+    public LicenceGateTests()
+    {
+        _dbFactory = new TestLicensingDbContextFactory(_time);
+        _tempDir = Path.Combine(Path.GetTempPath(), "wp-lic-gate-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(_tempDir);
+    }
+
+    private LicenceValidator BuildValidator()
+    {
+        var collector = new FakeFootprintCollector(FakeFootprintCollector.MatchingFootprint);
+        var clockGuard = new ClockGuard(_dbFactory, Path.Combine(_tempDir, "clock-guard.json"), _time);
+        var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
+            new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
+        var installationId = new InstallationIdProvider(Path.Combine(_tempDir, "installation-id"));
+        var releaseDate = new FixedReleaseDateProvider(DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
+        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, releaseDate, _time, NullLogger<LicenceValidator>.Instance);
+    }
+
+    private sealed class FixedReleaseDateProvider(DateOnly date) : Watchpoint.Licensing.Internal.Validation.IReleaseDateProvider
+    {
+        public DateOnly GetReleaseDate() => date;
+    }
+
+    [Fact]
+    public void LIC_U_044_Cached_is_null_before_the_first_validation()
+    {
+        var validator = BuildValidator();
+        validator.Cached.ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task LIC_U_044_Cached_reflects_the_most_recently_computed_status()
+    {
+        var validator = BuildValidator();
+        var status = await validator.ValidateAsync(CancellationToken.None);
+        validator.Cached.ShouldBe(status);
+    }
+
+    [Fact]
+    public void LIC_U_045_Gate_Status_before_any_validation_is_a_safe_default()
+    {
+        var validator = BuildValidator();
+        var gate = new LicenceGate(validator, _time);
+        gate.Status.State.ShouldBe(LicenceState.Unlicensed);
+    }
+
+    [Fact]
+    public async Task LIC_U_045_Gate_Status_reflects_the_validator_after_a_run()
+    {
+        var validator = BuildValidator();
+        var gate = new LicenceGate(validator, _time);
+        await validator.ValidateAsync(CancellationToken.None);
+
+        gate.Status.ShouldBe(validator.Cached);
+    }
+
+    [Fact]
+    public async Task LIC_U_045_IsAllowed_checks_the_resolved_feature_set()
+    {
+        var document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(featuresJson: """["int.salto"]"""));
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, document);
+        var validator = BuildValidator();
+        var gate = new LicenceGate(validator, _time);
+        await validator.ValidateAsync(CancellationToken.None);
+
+        gate.IsAllowed("int.salto").ShouldBeTrue();
+        gate.IsAllowed("int.unknown").ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LIC_U_045_CheckQuota_reports_used_projected_limit_and_allowed()
+    {
+        var document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"deviceUnits":10}"""));
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, document);
+        var validator = BuildValidator();
+        var gate = new LicenceGate(validator, _time);
+        await validator.ValidateAsync(CancellationToken.None);
+
+        var check = gate.CheckQuota(QuotaName.DeviceUnits, 12m);
+        check.Limit.ShouldBe(10m);
+        check.Projected.ShouldBe(12m);
+        check.Allowed.ShouldBeFalse();
+
+        var within = gate.CheckQuota(QuotaName.DeviceUnits, 5m);
+        within.Allowed.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task LIC_U_045_Changed_event_fires_when_the_validator_status_changes()
+    {
+        var validator = BuildValidator();
+        var gate = new LicenceGate(validator, _time);
+        var fired = 0;
+        gate.Changed += _ => fired++;
+
+        await validator.ValidateAsync(CancellationToken.None);
+        fired.ShouldBe(1);
+    }
+
+    public void Dispose()
+    {
+        _dbFactory.Dispose();
+        if (Directory.Exists(_tempDir))
+        {
+            Directory.Delete(_tempDir, recursive: true);
+        }
+
+        GC.SuppressFinalize(this);
+    }
+}
