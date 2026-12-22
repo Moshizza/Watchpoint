@@ -412,6 +412,12 @@
         "maintenance": {
           "label": "Gérer le mode maintenance",
           "description": "Démarrer et terminer le mode maintenance."
+        },
+        "system": {
+          "health": {
+            "label": "Configurer les seuils de santé",
+            "description": "Modifier les seuils du tableau de bord de santé du système."
+          }
         }
       }
     }

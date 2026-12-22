@@ -412,6 +412,12 @@
         "maintenance": {
           "label": "Manage maintenance mode",
           "description": "Start and end maintenance mode."
+        },
+        "system": {
+          "health": {
+            "label": "Configure health thresholds",
+            "description": "Change the thresholds of the system health dashboard."
+          }
         }
       }
     }

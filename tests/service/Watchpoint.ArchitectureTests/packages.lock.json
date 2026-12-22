@@ -1008,6 +1008,7 @@
           "Watchpoint.Commands": "[1.0.0, )",
           "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Events": "[1.0.0, )",
+          "Watchpoint.Health": "[1.0.0, )",
           "Watchpoint.History": "[1.0.0, )",
           "Watchpoint.Hosting": "[1.0.0, )",
           "Watchpoint.Identity": "[1.0.0, )",

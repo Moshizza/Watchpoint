@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Audit.Contracts;
@@ -14,9 +15,11 @@ using Watchpoint.Health.Internal.Bundle;
 using Watchpoint.Health.Internal.Capacity;
 using Watchpoint.Health.Internal.Collectors;
 using Watchpoint.Health.Internal.History;
+using Watchpoint.Health.Internal.Sources;
 using Watchpoint.Health.Internal.Thresholds;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Health;
@@ -32,14 +35,21 @@ public static class HealthModule
     /// </summary>
     /// <param name="services">The service collection.</param>
     /// <param name="bundleDirectory">Where built diagnostic bundles are kept (node data directory).</param>
+    /// <param name="volumes">The data volumes whose free space is watched (data, logs, event log).</param>
     /// <returns>The same collection.</returns>
-    public static IServiceCollection AddWatchpointHealth(this IServiceCollection services, string bundleDirectory)
+    public static IServiceCollection AddWatchpointHealth(this IServiceCollection services, string bundleDirectory, IReadOnlyList<string>? volumes = null)
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentException.ThrowIfNullOrEmpty(bundleDirectory);
         services.AddModuleStorage<HealthDbContext>(HealthDbContext.ModuleName, providers => providers.Add<HealthPostgresDbContext>("postgres"));
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<IHealthSnapshotChannel, LocalHealthSnapshotChannel>();
+        // Between nodes on core NATS when the event log is configured; in process otherwise (tests, tools).
+        services.TryAddSingleton<IHealthSnapshotChannel>(sp => sp.GetService<IEventLogConnectionOptions>() is { } nats
+            ? new NatsHealthSnapshotChannel(() => nats.Create("watchpoint-health"), Self(sp).Id, sp.GetRequiredService<ILogger<NatsHealthSnapshotChannel>>())
+            : new LocalHealthSnapshotChannel());
+        services.AddHostedService<SnapshotChannelService>();
+        services.TryAddSingleton<INodeResourceSource>(sp => new ProcessResourceSource(volumes ?? [bundleDirectory], sp.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton<IDatabaseHealthSource, DatabaseHealthSource>();
 
         services.AddSingleton<IHealthCollector>(sp => new NodeResourcesCollector(Self(sp), sp.GetService<INodeResourceSource>(), sp.GetService<INodeLoadSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ClockCollector(Self(sp), sp.GetService<IClockOffsetSource>()));
@@ -110,6 +120,14 @@ public static class HealthModule
         var properties = fields.ToDictionary(f => f.Name, f => new { type = f.Type });
         var schema = JsonSerializer.SerializeToElement(new { type = "object", properties });
         catalogue.Register(new SystemEventDefinition(kind, severity, new ParameterSchema(schema), kind + ".title", [], DeviceBound: false));
+    }
+
+    /// <summary>Starts and stops the snapshot channel when it runs in the background (NATS).</summary>
+    private sealed class SnapshotChannelService(IHealthSnapshotChannel channel) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => channel is IHostedService hosted ? hosted.StartAsync(cancellationToken) : Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => channel is IHostedService hosted ? hosted.StopAsync(cancellationToken) : Task.CompletedTask;
     }
 
     private static HealthNode Self(IServiceProvider sp) => sp.GetRequiredService<IHealthEnvironment>().Self;
