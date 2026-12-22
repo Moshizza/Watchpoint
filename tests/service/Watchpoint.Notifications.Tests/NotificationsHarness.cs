@@ -1,0 +1,508 @@
+using System.Net;
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
+using Watchpoint.Maintenance.Contracts;
+using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Contracts.Channels;
+using Watchpoint.Notifications.Contracts.Rosters;
+using Watchpoint.Notifications.Internal;
+using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Contacts;
+using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Routing;
+using Watchpoint.Notifications.Internal.Storage;
+using Watchpoint.Notifications.Internal.Templates;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Rights.Contracts;
+using Watchpoint.Secrets.Contracts;
+using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Time;
+using Xunit;
+using IdentityChangeContext = Watchpoint.Identity.Contracts.ChangeContext;
+
+namespace Watchpoint.Notifications.Tests;
+
+/// <summary>The notifications module wired by hand over SQLite, with fakes for identity, rights, maintenance, calendars, channels and the log.</summary>
+internal sealed class NotificationsHarness : IDisposable
+{
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+
+    public NotificationsHarness(Action<NotificationsOptions>? configure = null)
+    {
+        _connection.Open();
+        Clock = new TestClock(new DateTimeOffset(2026, 12, 17, 9, 0, 0, TimeSpan.Zero));
+        Factory = new SqliteFactory(_connection, Clock, Interceptor);
+        using (var db = Factory.CreateDbContext())
+        {
+            db.Database.EnsureCreated();
+        }
+
+        var o = new NotificationsOptions { PublicWebUrl = "https://wp.example.com" };
+        configure?.Invoke(o);
+        Options = Microsoft.Extensions.Options.Options.Create(o);
+        Config = new NotificationConfigStore(Factory);
+        Outbox = new OutboxStore(Factory);
+        Defaults = new DefaultTemplates();
+        Schemas = new ModelSchemas();
+        Renderer = new TemplateRenderer(new TemplateValidator(Schemas), Metrics);
+        Catalog = new TemplateCatalog(Defaults);
+        Messages = new MessageFactory(Catalog, Renderer, Options, () => "Main site");
+        Verified = new VerifiedAddresses(Factory);
+        Resolver = new RecipientResolver(Users, Groups, Rosters, "Europe/Paris");
+        Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights, Viewers), new QuietHours(Calendar),
+            Messages, Verified, Signal, Rights, Options, Clock, NullLogger<NotificationRouter>.Instance, Maintenance);
+        Channels = new ChannelRegistry([new FakeChannelFactory(this, ChannelKind.Email), new FakeChannelFactory(this, ChannelKind.Webhook), new FakeChannelFactory(this, ChannelKind.Sms)], Config);
+        Timeline = new AlarmTimeline(Log, LogRegistry, Clock, NullLogger<AlarmTimeline>.Instance);
+        Fallback = new FallbackRouter(Outbox, Config, Resolver, Verified, Messages, Signal, Clock, NullLogger<FallbackRouter>.Instance);
+        Worker = new DeliveryWorker(Outbox, Channels, new RetryPolicy([.. o.RetryDelays], o.CriticalFallbackAfter), Fallback, Timeline, Metrics, Options, Clock,
+            NullLogger<DeliveryWorker>.Instance);
+        Admin = new NotificationAdmin(Outbox, Channels, Config, Signal, Timeline, Audit, Clock, NullLogger<NotificationAdmin>.Instance, Vault);
+        Verification = new ContactVerification(Factory, Users, Router, Options, Clock);
+        Contacts = new ContactService(Config, Outbox, Audit, Clock);
+    }
+
+    public TestClock Clock { get; }
+
+    public FailingInterceptor Interceptor { get; } = new();
+
+    public IDbContextFactory<NotificationsDbContext> Factory { get; }
+
+    public IOptions<NotificationsOptions> Options { get; }
+
+    public NotificationsMetrics Metrics { get; } = new();
+
+    public FakeUsers Users { get; } = new();
+
+    public FakeGroups Groups { get; } = new();
+
+    public FakeRosters Rosters { get; } = new();
+
+    public FakeRights Rights { get; } = new();
+
+    public FakeViewers Viewers { get; } = new();
+
+    public FakeMaintenance Maintenance { get; } = new();
+
+    public FakeCalendar Calendar { get; } = new();
+
+    public FakeVault Vault { get; } = new();
+
+    public RecordingLog Log { get; } = new();
+
+    public FakeRecordRegistry LogRegistry { get; } = new();
+
+    public RecordingAudit Audit { get; } = new();
+
+    public OutboxSignal Signal { get; } = new();
+
+    public NotificationConfigStore Config { get; }
+
+    public OutboxStore Outbox { get; }
+
+    public DefaultTemplates Defaults { get; }
+
+    public ModelSchemas Schemas { get; }
+
+    public TemplateRenderer Renderer { get; }
+
+    public TemplateCatalog Catalog { get; }
+
+    public MessageFactory Messages { get; }
+
+    public VerifiedAddresses Verified { get; }
+
+    public RecipientResolver Resolver { get; }
+
+    public NotificationRouter Router { get; }
+
+    public ChannelRegistry Channels { get; }
+
+    public AlarmTimeline Timeline { get; }
+
+    public FallbackRouter Fallback { get; }
+
+    public DeliveryWorker Worker { get; }
+
+    public NotificationAdmin Admin { get; }
+
+    public ContactVerification Verification { get; }
+
+    public ContactService Contacts { get; }
+
+    /// <summary>What the fake channels do with each message (default: sent).</summary>
+    public Func<string, ChannelMessage, DeliveryResult> Outcome { get; set; } = (_, _) => DeliveryResult.Sent("provider-1");
+
+    /// <summary>Every message the fake channels received, with the instance.</summary>
+    public List<(string Instance, ChannelMessage Message)> Delivered { get; } = [];
+
+    public static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public IEnumerable<LocationId> Ancestors(LocationId location) => [location, .. Parents.GetValueOrDefault(location) ?? []];
+
+    public Dictionary<LocationId, List<LocationId>> Parents { get; } = [];
+
+    /// <summary>Adds the default e-mail instance and a webhook endpoint.</summary>
+    public async Task AddChannelsAsync()
+    {
+        await Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument("email-default", ChannelKind.Email, Email: new EmailSettings("smtp.example.com", "wp@example.com")), Ct);
+        await Config.SaveChannelAsync(Guid.CreateVersion7(), new ChannelDocument("ops-hook", ChannelKind.Webhook, Webhook: new WebhookSettings("https://hooks.example.com/x")), Ct);
+    }
+
+    /// <summary>A user with a verified e-mail address.</summary>
+    public async Task<UserId> VerifiedUserAsync(string name, string language = "en", string? timeZone = null)
+    {
+        var id = Users.Add(name, email: name.ToLowerInvariant() + "@example.com", language: language, timeZone: timeZone);
+        await VerifyAsync(id, ChannelKind.Email, name.ToLowerInvariant() + "@example.com");
+        return id;
+    }
+
+    public async Task VerifyAsync(UserId user, ChannelKind channel, string address)
+    {
+        await using var db = await Factory.CreateDbContextAsync(Ct);
+        var row = await db.Verifications.AsTracking().FirstOrDefaultAsync(v => v.UserId == user.Value && v.Channel == (short)channel, Ct);
+        if (row is null)
+        {
+            row = new VerificationRecord { UserId = user.Value, Channel = (short)channel };
+            db.Verifications.Add(row);
+        }
+
+        (row.Address, row.VerifiedAt, row.CodeHash) = (address, Clock.GetUtcNow(), null);
+        await db.SaveChangesAsync(Ct);
+    }
+
+    public async Task<List<MessageRecord>> MessagesAsync()
+    {
+        await using var db = await Factory.CreateDbContextAsync(Ct);
+        return await db.Messages.AsNoTracking().ToListAsync(Ct);
+    }
+
+    public async Task<List<RequestRecord>> RequestsAsync()
+    {
+        await using var db = await Factory.CreateDbContextAsync(Ct);
+        return await db.Requests.AsNoTracking().ToListAsync(Ct);
+    }
+
+    public static JsonElement JsonOf(string json) => JsonDocument.Parse(json).RootElement.Clone();
+
+    public static NotificationRequest Request(NotificationKind kind, IReadOnlyList<RecipientRef> recipients, NotificationPriority priority = NotificationPriority.Normal,
+        string model = "{}", IReadOnlyList<ChannelKind>? channels = null, NotificationContext? context = null, string? dedup = null) =>
+        new(kind, recipients, channels, null, JsonOf(model), priority, context ?? new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Tests")), DeduplicationKey: dedup);
+
+    public static string AlarmModelJson(string title = "Door forced", int priority = 50) =>
+        "{\"alarm\":{\"id\":\"a1\",\"title\":\"" + JsonEncodedText.Encode(title) + "\",\"priority\":" + priority.ToString(System.Globalization.CultureInfo.InvariantCulture)
+        + ",\"priorityBand\":\"critical\",\"raisedAt\":\"2026-12-17T08:30:00Z\",\"procedure\":[]},\"source\":{\"name\":\"Door 1\",\"locationPath\":\"HQ / Lobby\"}}";
+
+    public void Dispose()
+    {
+        Metrics.Dispose();
+        Config.Dispose();
+        _connection.Dispose();
+    }
+
+    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock, FailingInterceptor interceptor) : IDbContextFactory<NotificationsDbContext>
+    {
+        public NotificationsDbContext CreateDbContext() =>
+            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).AddInterceptors(interceptor).Options,
+                new StorageContextInfo(NotificationsDbContext.ModuleName, StorageNaming.TablePrefixes, clock));
+    }
+
+    private sealed class FakeChannelFactory(NotificationsHarness harness, ChannelKind kind) : IChannelFactory
+    {
+        public ChannelKind Kind => kind;
+
+        public INotificationChannel Create(StoredChannel channel) => new FakeChannel(harness, kind, channel.Document.InstanceId);
+    }
+
+    private sealed class FakeChannel(NotificationsHarness harness, ChannelKind kind, string instance) : INotificationChannel
+    {
+        public ChannelKind Kind => kind;
+
+        public string InstanceId => instance;
+
+        public ValueTask<DeliveryResult> SendAsync(ChannelMessage message, CancellationToken ct)
+        {
+            harness.Delivered.Add((instance, message));
+            return ValueTask.FromResult(harness.Outcome(instance, message));
+        }
+
+        public ValueTask<ChannelTestResult> TestAsync(string address, CancellationToken ct) => ValueTask.FromResult(new ChannelTestResult(true, "250 OK " + address));
+    }
+}
+
+/// <summary>Fails the next SaveChanges when armed (transaction tests).</summary>
+internal sealed class FailingInterceptor : Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesInterceptor
+{
+    public bool Armed { get; set; }
+
+    public override ValueTask<Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int>> SavingChangesAsync(
+        Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData eventData, Microsoft.EntityFrameworkCore.Diagnostics.InterceptionResult<int> result,
+        CancellationToken cancellationToken = default)
+    {
+        if (Armed && eventData.Context?.ChangeTracker.Entries<MessageRecord>().Any() == true)
+        {
+            Armed = false;
+            throw new DbUpdateException("injected failure");
+        }
+
+        return base.SavingChangesAsync(eventData, result, cancellationToken);
+    }
+}
+
+internal sealed class FakeUsers : IUserDirectory
+{
+    private readonly Dictionary<UserId, User> _users = [];
+
+#pragma warning disable CS0067
+    public event EventHandler<UserChangedEventArgs>? Changed;
+#pragma warning restore CS0067
+
+    public UserId Add(string name, string? email = null, string? phone = null, string language = "en", string? timeZone = null, UserKind kind = UserKind.Person, bool enabled = true)
+    {
+        var id = UserId.New();
+        _users[id] = new User(id, name.ToLowerInvariant(), name, email, phone, language, timeZone, kind, enabled, false, AuthSource.Local, null, null, null, null,
+            new HashSet<ClientKind>(), [], SessionPolicy.Default, MfaPolicy.Inherit, null, false, null, null, 1);
+        return id;
+    }
+
+    public void SetEmail(UserId id, string email) => _users[id] = _users[id] with { Email = email };
+
+    public Result<User> Get(UserId id) => _users.TryGetValue(id, out var u) ? u : Error.NotFound("identity.user.not_found", ("id", id));
+
+    public Result<User> FindByLogin(string login) => Error.NotFound("identity.user.not_found", ("login", login));
+
+    public Page<User> Query(UserQuery query, PageRequest page) => new([.. _users.Values], null);
+
+    public Task<Result<UserId>> CreateAsync(NewUser user, string? initialPassword, IdentityChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> UpdateAsync(UserId id, UserUpdate update, long expectedVersion, IdentityChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> DeleteAsync(UserId id, IdentityChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> SetPasswordAsync(UserId id, string newPassword, bool mustChange, IdentityChangeContext ctx, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> ChangeOwnPasswordAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct) => throw new NotSupportedException();
+}
+
+internal sealed class FakeGroups : IUserGroupService
+{
+    private readonly Dictionary<UserGroupId, UserGroup> _groups = [];
+
+    public UserGroupId Add(params UserId[] members)
+    {
+        var id = UserGroupId.New();
+        _groups[id] = new UserGroup(id, LocalizedName.Of("Group"), null, members, [], 1);
+        return id;
+    }
+
+    public Result<UserGroup> Get(UserGroupId id) => _groups.TryGetValue(id, out var g) ? g : Error.NotFound("rights.group.not_found", ("id", id));
+
+    public IReadOnlyList<UserGroup> List() => [.. _groups.Values];
+
+    public Task<Result<UserGroup>> CreateAsync(LocalizedName name, string? description, IReadOnlyList<UserId> members, IReadOnlyList<UserId> managers, UserId actor, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<Result<UserGroup>> UpdateAsync(UserGroupId id, UserGroupUpdate update, long expectedVersion, UserId actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> DeleteAsync(UserGroupId id, UserId actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result<IReadOnlyList<UserId>>> BulkAsync(UserGroupId id, GroupBulkAction action, DateTimeOffset? parameter, UserId actor, CancellationToken ct) =>
+        throw new NotSupportedException();
+}
+
+internal sealed class FakeRosters : IOnCallResolver
+{
+    public Dictionary<RosterId, List<RecipientRef>> OnDutyNow { get; } = [];
+
+    public IReadOnlyList<RecipientRef> OnDuty(RosterId roster, DateTimeOffset now) => OnDutyNow.GetValueOrDefault(roster) ?? [];
+}
+
+internal sealed class FakeRights : IRightsEvaluator
+{
+    private readonly HashSet<(UserId, string)> _grants = [];
+
+    /// <summary>Gets the alarm scope per user: devices, or <see langword="null"/> for everything (default).</summary>
+    public Dictionary<UserId, HashSet<DeviceId>?> Scopes { get; } = [];
+
+    public void Grant(UserId user, string permission) => _grants.Add((user, permission));
+
+    public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => _grants.Contains((user, permission.Value));
+
+    public AuthorizationDecision Authorize(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now, ClientKind? client = null) =>
+        throw new NotSupportedException();
+
+    public IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now) =>
+        new Scope(Scopes.TryGetValue(user, out var devices) ? devices : null);
+
+    public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) => throw new NotSupportedException();
+
+    private sealed class Scope(HashSet<DeviceId>? devices) : IVisibleScope
+    {
+        public bool Everything => devices is null;
+
+        public IReadOnlySet<DeviceId>? Devices => devices;
+
+        public IReadOnlySet<LocationId>? Locations => null;
+
+        public DateTimeOffset ValidUntil => DateTimeOffset.MaxValue;
+
+        public bool ContainsDevice(DeviceId id) => devices?.Contains(id) ?? true;
+
+        public bool ContainsLocation(LocationId id) => devices is null;
+    }
+}
+
+internal sealed class FakeViewers : IAlarmViewerDirectory
+{
+    public Dictionary<UserId, AlarmViewer> Viewers { get; } = [];
+
+    public AlarmViewer Viewer(UserId user) => Viewers.GetValueOrDefault(user) ?? AlarmViewer.Unrestricted;
+}
+
+internal sealed class FakeMaintenance : IMaintenanceStatus
+{
+    private readonly List<MaintenancePeriod> _active = [];
+
+    public event Action<MaintenanceChange>? Changed;
+
+    public IReadOnlyList<MaintenancePeriod> Active => _active;
+
+    public bool IsSiteWide => _active.Any(p => p.Scope.WholeSite);
+
+    public bool IsLocationSuspended(LocationId location) => _active.Any(p => p.Scope.WholeSite || p.Scope.Locations?.Contains(location) == true);
+
+    public bool IsDeviceSuspended(DeviceId device) => IsSiteWide;
+
+    public MaintenancePeriod Start(MaintenanceNotificationMode mode, UserGroupId? notifyGroup = null, UserId? startedBy = null)
+    {
+        var period = new MaintenancePeriod(Guid.NewGuid(), MaintenanceScope.Site, "Upgrade", startedBy ?? UserId.New(), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(2),
+            true, mode, false, notifyGroup, null, null, null, 1);
+        _active.Add(period);
+        Changed?.Invoke(new MaintenanceChange(period));
+        return period;
+    }
+
+    public void End(MaintenancePeriod period)
+    {
+        _active.Remove(period);
+        Changed?.Invoke(new MaintenanceChange(period with { EndedAt = DateTimeOffset.UnixEpoch.AddHours(1), EndReason = MaintenanceEndReason.Manual }));
+    }
+}
+
+internal sealed class FakeCalendar : IQuietHoursCalendar
+{
+    public Dictionary<string, (DateTimeOffset From, DateTimeOffset To)> Periods { get; } = new(StringComparer.Ordinal);
+
+    public bool IsActive(string calendarKey, DateTimeOffset instant) =>
+        Periods.TryGetValue(calendarKey, out var p) && instant >= p.From && instant < p.To;
+
+    public DateTimeOffset? NextTransition(string calendarKey, DateTimeOffset after) =>
+        Periods.TryGetValue(calendarKey, out var p) ? (after < p.From ? p.From : after < p.To ? p.To : null) : null;
+}
+
+internal sealed class FakeVault : ISecretVault
+{
+    public Dictionary<SecretId, byte[]> Secrets { get; } = [];
+
+    public SecretId Add(string value)
+    {
+        var id = SecretId.New();
+        Secrets[id] = System.Text.Encoding.UTF8.GetBytes(value);
+        return id;
+    }
+
+    public Task<Result<SecretId>> CreateAsync(string name, SecretKind kind, SecretOwner owner, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct) =>
+        throw new NotSupportedException();
+
+    public Task<Result> ReplaceAsync(SecretId id, SecretOwner caller, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct)
+    {
+        Secrets[id] = value.ToArray();
+        return Task.FromResult(Result.Success());
+    }
+
+    public Task<Result<SecretValue>> ReadAsync(SecretId id, SecretOwner caller, string purpose, CancellationToken ct) =>
+        Task.FromResult(Secrets.TryGetValue(id, out var v) ? (Result<SecretValue>)SecretValue.Copy(v) : Error.NotFound("secrets.secret.not_found", ("id", id)));
+
+    public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result<SecretMetadata>> GetMetadataAsync(SecretId id, CancellationToken ct) =>
+        Task.FromResult(Secrets.ContainsKey(id)
+            ? (Result<SecretMetadata>)new SecretMetadata(id, "test", SecretKind.Password, new SecretOwner("Notifications", null), DateTimeOffset.UnixEpoch,
+                DateTimeOffset.UnixEpoch, null, null, 1)
+            : Error.NotFound("secrets.secret.not_found", ("id", id)));
+
+    public Task<IReadOnlyList<SecretMetadata>> ListAsync(SecretOwner? owner, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result<int>> RewrapAllAsync(CancellationToken ct) => throw new NotSupportedException();
+}
+
+internal sealed class RecordingLog : IEventLogWriter
+{
+    public List<(LogStream? Stream, LogEnvelope Envelope)> Records { get; } = [];
+
+    public ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, CancellationToken ct)
+    {
+        Records.AddRange(records.Select(r => ((LogStream?)null, r)));
+        return ValueTask.FromResult<IReadOnlyList<long>>([.. records.Select((_, i) => (long)i)]);
+    }
+
+    public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
+    {
+        Records.Add((stream, record));
+        return ValueTask.FromResult(1L);
+    }
+}
+
+internal sealed class FakeRecordRegistry : ILogRecordTypeRegistry
+{
+    public void Register<TBody>(string kind, int schemaVersion, System.Text.Json.Serialization.Metadata.JsonTypeInfo<TBody> typeInfo)
+    {
+    }
+
+    public bool TryGetSchemaVersion(string kind, out int schemaVersion)
+    {
+        schemaVersion = 1;
+        return true;
+    }
+
+    public bool CanRead(LogRecord record) => true;
+
+    public JsonElement SerializeBody<TBody>(string kind, TBody body) => JsonSerializer.SerializeToElement(body, JsonSerializerOptions.Web);
+
+    public TBody DeserializeBody<TBody>(string kind, JsonElement body) => body.Deserialize<TBody>(JsonSerializerOptions.Web)!;
+}
+
+internal sealed class RecordingAudit : IAuditSink
+{
+    public List<AuditRecord> Records { get; } = [];
+
+    public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
+    {
+        Records.Add(record);
+        return ValueTask.CompletedTask;
+    }
+}
+
+/// <summary>An HTTP handler answering with fixed statuses and recording requests.</summary>
+internal sealed class RecordingHandler(Func<HttpRequestMessage, HttpResponseMessage> respond) : HttpMessageHandler
+{
+    public List<(HttpRequestMessage Request, string Body)> Requests { get; } = [];
+
+    protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+    {
+        var body = request.Content is null ? string.Empty : await request.Content.ReadAsStringAsync(cancellationToken);
+        Requests.Add((request, body));
+        return respond(request);
+    }
+
+    public static HttpResponseMessage Status(HttpStatusCode code, string body = "{}") => new(code) { Content = new StringContent(body) };
+}

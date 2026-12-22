@@ -1,0 +1,99 @@
+{
+  "dir": "rtl",
+  "openLink": "فتح في Watchpoint",
+  "procedure": "الإجراء",
+  "footer": "رسالة تلقائية من Watchpoint ({{site.name}}). يرجى عدم الرد.",
+  "priority": {
+    "critical": "حرجة",
+    "high": "عالية",
+    "medium": "متوسطة",
+    "low": "منخفضة",
+    "info": "معلومات"
+  },
+  "kinds": {
+    "alarm.raised": {
+      "subject": "[{{alarm.priorityLabel}}] {{alarm.title}}",
+      "lines": [
+        "الإنذار: {{alarm.title}}",
+        "المصدر: {{source.name}} — {{source.locationPath}}",
+        "الأولوية: {{alarm.priorityLabel}}",
+        "وقت الإطلاق: {{alarm.raisedAt | time}}"
+      ],
+      "sms": "[{{alarm.priorityLabel}}] {{alarm.title}} - {{source.name}} - {{alarm.raisedAt | time}}"
+    },
+    "alarm.escalated": {
+      "subject": "تصعيد (المستوى {{escalation.level}}): {{alarm.title}}",
+      "lines": [
+        "لم تتم معالجة الإنذار {{alarm.title}} بعد وتم تصعيده إلى المستوى {{escalation.level}}.",
+        "المصدر: {{source.name}} — {{source.locationPath}}",
+        "الأولوية: {{alarm.priorityLabel}}",
+        "وقت الإطلاق: {{alarm.raisedAt | time}}"
+      ],
+      "sms": "تصعيد م{{escalation.level}}: {{alarm.title}} - {{source.name}}"
+    },
+    "alarm.reminder": {
+      "subject": "تذكير: {{alarm.title}}",
+      "lines": [
+        "الإنذار {{alarm.title}} لا يزال مفتوحًا (منذ {{reminder.openFor | duration}}).",
+        "المصدر: {{source.name}} — {{source.locationPath}}"
+      ],
+      "sms": "تذكير: {{alarm.title}} مفتوح منذ {{reminder.openFor | duration}}"
+    },
+    "maintenance.started": {
+      "subject": "بدأت الصيانة: {{maintenance.scope}}",
+      "lines": [
+        "بدأت الصيانة على {{maintenance.scope}} بواسطة {{maintenance.startedBy}}.",
+        "السبب: {{maintenance.reason}}",
+        "النهاية المتوقعة: {{maintenance.expectedEnd | time}}"
+      ],
+      "sms": "بدأت الصيانة ({{maintenance.scope}}) حتى {{maintenance.expectedEnd | time}}"
+    },
+    "maintenance.reminder": {
+      "subject": "تنتهي الصيانة خلال {{maintenance.minutesLeft}} دقيقة",
+      "lines": [
+        "تنتهي صيانة {{maintenance.scope}} خلال {{maintenance.minutesLeft}} دقيقة ({{maintenance.expectedEnd | time}}).",
+        "السبب: {{maintenance.reason}}"
+      ],
+      "sms": "صيانة ({{maintenance.scope}}) تنتهي خلال {{maintenance.minutesLeft}} دقيقة"
+    },
+    "maintenance.ended": {
+      "subject": "انتهت الصيانة: {{maintenance.scope}}",
+      "lines": [
+        "انتهت صيانة {{maintenance.scope}} في {{maintenance.endedAt | time}} ({{maintenance.endReason}})."
+      ],
+      "sms": "انتهت الصيانة ({{maintenance.scope}})"
+    },
+    "report.ready": {
+      "subject": "التقرير جاهز: {{report.name}}",
+      "lines": [
+        "التقرير {{report.name}} ({{report.period}}) جاهز.",
+        "تاريخ الإنشاء: {{report.generatedAt | time}}"
+      ],
+      "sms": "التقرير جاهز: {{report.name}}"
+    },
+    "system.event": {
+      "subject": "[{{event.severity}}] {{event.title}}",
+      "lines": [
+        "{{event.title}}",
+        "{{event.text}}",
+        "في: {{event.at | time}}"
+      ],
+      "sms": "[{{event.severity}}] {{event.title}}"
+    },
+    "custom": {
+      "subject": "{{message.subject}}",
+      "lines": [
+        "{{message.text}}"
+      ],
+      "sms": "{{message.text}}"
+    },
+    "contact.verification": {
+      "subject": "رمز التحقق الخاص بك في Watchpoint",
+      "lines": [
+        "رمز التحقق الخاص بك هو {{verification.code}}.",
+        "تنتهي صلاحيته خلال {{verification.expiresInMinutes}} دقيقة. إذا لم تطلبه، تجاهل هذه الرسالة."
+      ],
+      "sms": "رمز Watchpoint: {{verification.code}} (صالح {{verification.expiresInMinutes}} دقيقة)"
+    }
+  }
+}

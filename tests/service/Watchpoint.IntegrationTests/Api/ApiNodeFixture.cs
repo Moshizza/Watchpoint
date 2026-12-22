@@ -86,6 +86,10 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
     /// <param name="ct">The cancellation token.</param>
     protected virtual Task AfterReadyAsync(HttpClient admin, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>Disposes what a derived fixture started besides the host (containers…), after the host stopped.</summary>
+    /// <returns>A task.</returns>
+    protected virtual ValueTask DisposeExtrasAsync() => ValueTask.CompletedTask;
+
     /// <summary>PATCHes the (single, dev-seeded) simulator connection's settings, merging <paramref name="changes"/> into its existing settings (IRT §7, PATCH is a full settings replace, not a merge).</summary>
     private protected static async Task PatchSimulatorSettingsAsync(HttpClient admin, IReadOnlyDictionary<string, object> changes, CancellationToken ct)
     {
@@ -183,6 +187,8 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
         {
             await _host.DisposeAsync();
         }
+
+        await DisposeExtrasAsync();
 
         foreach (var previous in _previousHosts)
         {

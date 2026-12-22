@@ -768,5 +768,56 @@
       "invalid_csr": "La demande de certificat du poste n'est pas valide."
     },
     "not_found": "Le poste {id} n'existe pas."
+  },
+  "notifications": {
+    "request": {
+      "invalid": "La demande de notification est invalide."
+    },
+    "channel": {
+      "not_found": "Le canal {instance} est introuvable.",
+      "unavailable": "Le canal {instance} ne peut pas envoyer pour l'instant.",
+      "invalid": "Les paramètres du canal sont invalides ({reason})."
+    },
+    "template": {
+      "invalid": "Le modèle est invalide : {placeholder} ligne {line} ({reason}).",
+      "not_found": "Le modèle est introuvable."
+    },
+    "recipient": {
+      "no_address": "Le destinataire n'a pas d'adresse pour {channel}."
+    },
+    "address": {
+      "unverified": "Cette adresse n'est pas vérifiée.",
+      "invalid": "Cette adresse est invalide.",
+      "forbidden": "Les adresses libres nécessitent la permission {permission}."
+    },
+    "quota": {
+      "exceeded": "Le quota de notifications est dépassé."
+    },
+    "callback": {
+      "invalid_signature": "La signature du rappel est invalide."
+    },
+    "modem": {
+      "not_ready": "Le modem GSM n'est pas prêt."
+    },
+    "message": {
+      "not_found": "Le message {id} est introuvable.",
+      "not_dead_letter": "Le message {id} n'est pas en lettres mortes."
+    },
+    "contact": {
+      "not_found": "Le contact {id} est introuvable.",
+      "invalid": "Le contact est invalide ({reason})."
+    },
+    "subscription": {
+      "not_found": "L'abonnement {id} est introuvable.",
+      "invalid": "L'abonnement est invalide."
+    },
+    "verification": {
+      "expired": "Aucune vérification en cours ou le code a expiré ; demandez un nouveau code.",
+      "invalid_code": "Code incorrect ({attemptsLeft} essais restants).",
+      "too_many_attempts": "Trop de codes incorrects ; demandez un nouveau code."
+    },
+    "preview": {
+      "no_sample": "Aucune alarme disponible pour l'aperçu."
+    }
   }
 }
