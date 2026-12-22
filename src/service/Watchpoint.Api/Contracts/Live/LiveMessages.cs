@@ -5,7 +5,11 @@ namespace Watchpoint.Api.Contracts.Live;
 /// <param name="Filter">The topic filter as JSON text; <see langword="null"/> or empty is <c>{}</c>.</param>
 /// <param name="ResumeFrom">The last sequence the client has seen, to resume instead of receiving a snapshot.</param>
 /// <param name="ClientSubscriptionId">An id chosen by the client (so messages can be routed before the result arrives); the server generates one when absent.</param>
-public sealed record SubscriptionRequest(string Topic, string? Filter, long? ResumeFrom, string? ClientSubscriptionId);
+/// <param name="FeedEpoch">
+/// The <see cref="SubscribeResult.FeedEpoch"/> the client got with the sequences it resumes from. <see cref="ResumeFrom"/> is honoured
+/// only when it equals the serving process's epoch; absent or different (another node, a restart) → snapshot (spec API §8.4).
+/// </param>
+public sealed record SubscriptionRequest(string Topic, string? Filter, long? ResumeFrom, string? ClientSubscriptionId, string? FeedEpoch = null);
 
 /// <summary>An error on the wire (an <c>Error</c> without developer detail).</summary>
 /// <param name="Code">The error code.</param>
@@ -24,7 +28,11 @@ public sealed record LiveFieldError(string Path, string Code, IReadOnlyDictionar
 /// <param name="Resumed">Whether the subscription resumed (deltas follow, no snapshot).</param>
 /// <param name="Sequence">The sequence the snapshot or the resume is at.</param>
 /// <param name="Error">The error when the request was refused.</param>
-public sealed record SubscribeResult(string SubscriptionId, bool Resumed, long Sequence, LiveError? Error);
+/// <param name="FeedEpoch">
+/// The sequence domain of the serving process (spec API §8.4): sequences are only comparable within one epoch. The client sends it back
+/// with <see cref="SubscriptionRequest.ResumeFrom"/>; empty on a refused request.
+/// </param>
+public sealed record SubscribeResult(string SubscriptionId, bool Resumed, long Sequence, LiveError? Error, string FeedEpoch = "");
 
 /// <summary>A chunk of the initial state of a subscription (spec API §8.3).</summary>
 /// <param name="SubscriptionId">The subscription.</param>

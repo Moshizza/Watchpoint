@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Diagnostics.Metrics;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
@@ -36,6 +37,11 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
         _s = services;
         _types = types;
         _s.Connections.StateChanged += OnStateChanged;
+        if (_s.Ownership.IsClustered)
+        {
+            _s.Ownership.Changed += OnOwnershipChanged;
+        }
+
         _s.Processor.Sink = this;
         metrics.ObserveQueue(Measure);
     }
@@ -102,6 +108,11 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
         }
 
         _s.Connections.StateChanged -= OnStateChanged;
+        if (_s.Ownership.IsClustered)
+        {
+            _s.Ownership.Changed -= OnOwnershipChanged;
+        }
+
         await _stop.CancelAsync().ConfigureAwait(false);
         await Task.WhenAll(_background.Keys).ConfigureAwait(false);
         foreach (var dispatcher in _dispatchers.Values)
@@ -144,6 +155,10 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
             {
                 // Node stopping.
             }
+            catch (PipelineException ex) when (ex.Error.Code.Value == PipelineErrors.PartitionNotOwnedCode)
+            {
+                // The partition moved to another node meanwhile: its recovery there does this work (spec CLU §7).
+            }
             catch (Exception ex)
             {
                 CommandsLog.DispatchFailed(_s.Logger, ex, Guid.Empty);
@@ -154,6 +169,20 @@ internal sealed class CommandDispatch : ICommandQueueSink, IAsyncDisposable
     }
 
     private void OnStateChanged(object? sender, ConnectionId connection) => Of(connection)?.Signal();
+
+    /// <summary>A lost partition's queued commands leave this node's dispatchers (spec CLU §7); a gained one is recovered by PIP.</summary>
+    private void OnOwnershipChanged(WorkOwnershipChange change)
+    {
+        if (!change.Work.IsPartition || change.Gained)
+        {
+            return;
+        }
+
+        foreach (var dispatcher in _dispatchers.Values)
+        {
+            dispatcher.Forget(change.Work.Partition);
+        }
+    }
 
     private IEnumerable<Measurement<int>> Measure()
     {

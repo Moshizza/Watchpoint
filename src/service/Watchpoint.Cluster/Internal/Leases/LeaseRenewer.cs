@@ -9,15 +9,18 @@ namespace Watchpoint.Cluster.Internal.Leases;
 internal sealed class LeaseHandle : IDisposable
 {
     private readonly CancellationTokenSource _lost;
+    private readonly TimeProvider _time;
+    private readonly TimeSpan _skew;
     private Lease _lease;
+    private long _deadlineTicks;
 
-    internal LeaseHandle(Lease lease, TimeSpan localValidity, TimeProvider time)
+    internal LeaseHandle(Lease lease, TimeSpan maxClockSkew, TimeProvider time)
     {
         _lease = lease;
-        LastRenewal = time.GetUtcNow();
-
-        // The local deadline (spec CLU §5): last successful renewal + TTL − clock skew. Pushed back by every renewal.
-        _lost = new CancellationTokenSource(localValidity, time);
+        _time = time;
+        _skew = maxClockSkew;
+        _deadlineTicks = DeadlineOf(lease).UtcTicks;
+        _lost = new CancellationTokenSource(Remaining(), time);
         Lost = _lost.Token;
     }
 
@@ -30,16 +33,26 @@ internal sealed class LeaseHandle : IDisposable
     /// <summary>Gets the lease as last renewed.</summary>
     public Lease Lease => Volatile.Read(ref _lease);
 
-    /// <summary>Gets the time of the last successful renewal.</summary>
-    public DateTimeOffset LastRenewal { get; private set; }
+    /// <summary>Gets the time the last successful renewal was written (its expiry minus its TTL).</summary>
+    public DateTimeOffset LastRenewal => Lease.ExpiresAt - Lease.Ttl;
+
+    /// <summary>
+    /// Gets the local deadline (spec CLU §5): the stored expiry minus the clock skew allowance, i.e. the time the last stored
+    /// renewal was <em>sent</em> + TTL − skew. Taken from the stored lease, not from when its answer arrived, so a late
+    /// answer (or an adopted earlier write) never stretches it past the point another node may take the lease.
+    /// </summary>
+    public DateTimeOffset Deadline => new(Interlocked.Read(ref _deadlineTicks), TimeSpan.Zero);
 
     /// <summary>Gets a token cancelled when the lease is lost, reaches its local deadline, or is released.</summary>
     public CancellationToken Lost { get; }
 
-    /// <summary>Gets a value indicating whether the lease is still held.</summary>
-    public bool IsHeld => !Lost.IsCancellationRequested;
+    /// <summary>
+    /// Gets a value indicating whether the lease is still held. Checks the deadline against the clock as well as
+    /// <see cref="Lost"/>, whose timer can fire late on a starved thread pool.
+    /// </summary>
+    public bool IsHeld => !Lost.IsCancellationRequested && _time.GetUtcNow() < Deadline;
 
-    internal void Renewed(Lease lease, DateTimeOffset now, TimeSpan localValidity)
+    internal void Renewed(Lease lease)
     {
         if (Lost.IsCancellationRequested)
         {
@@ -47,14 +60,22 @@ internal sealed class LeaseHandle : IDisposable
         }
 
         Volatile.Write(ref _lease, lease);
-        LastRenewal = now;
+        Interlocked.Exchange(ref _deadlineTicks, DeadlineOf(lease).UtcTicks);
         try
         {
-            _lost.CancelAfter(localValidity);
+            _lost.CancelAfter(Remaining());
         }
         catch (ObjectDisposedException)
         {
         }
+    }
+
+    private DateTimeOffset DeadlineOf(Lease lease) => lease.ExpiresAt - _skew;
+
+    private TimeSpan Remaining()
+    {
+        var remaining = Deadline - _time.GetUtcNow();
+        return remaining > TimeSpan.Zero ? remaining : TimeSpan.Zero;
     }
 
     internal void Drop()
@@ -121,7 +142,7 @@ internal sealed class LeaseRenewer
             return error;
         }
 
-        var handle = new LeaseHandle(lease, _settings.LocalValidity, _time);
+        var handle = new LeaseHandle(lease, _settings.MaxClockSkew, _time);
         _held[key.Value] = handle;
         handle.Lost.Register(() => OnLost(handle));
         return handle;
@@ -186,7 +207,7 @@ internal sealed class LeaseRenewer
 
                 if (result.TryGetValue(out var lease, out var error))
                 {
-                    handle.Renewed(lease, _time.GetUtcNow(), _settings.LocalValidity);
+                    handle.Renewed(lease);
                     Interlocked.Increment(ref renewed);
                 }
                 else if (error.Code.Value == ClusterErrors.LeaseLostCode)
@@ -216,7 +237,7 @@ internal sealed class LeaseRenewer
             return; // released
         }
 
-        if (_time.GetUtcNow() >= handle.LastRenewal + _settings.LocalValidity)
+        if (_time.GetUtcNow() >= handle.Deadline)
         {
             ClusterLog.LeaseDeadline(_logger, handle.Key.Value);
         }

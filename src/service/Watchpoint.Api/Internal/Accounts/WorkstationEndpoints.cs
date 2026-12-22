@@ -139,6 +139,6 @@ internal static class WorkstationEndpoints
         // The workstation id comes from the certificate; the body's value is ignored.
         var verified = client! with { WorkstationId = workstationId.ToString(), WorkstationVerified = true };
         var outcome = await authentication.SignInLocalAsync(new SignInRequest(body.Login!, body.Password!, verified), http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(outcome, AuthEndpoints.Outcome);
+        return HttpResults.From(outcome, o => AuthEndpoints.Outcome(o, http));
     }
 }

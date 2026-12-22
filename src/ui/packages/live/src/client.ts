@@ -59,6 +59,8 @@ interface SubscribeResult {
   Resumed: boolean;
   Sequence: number;
   Error?: WireError | null;
+  /** The sequence domain of the serving process (API §8.4); sent back with ResumeFrom. */
+  FeedEpoch?: string;
 }
 
 interface SnapshotWire {
@@ -91,6 +93,8 @@ interface Entry {
   // The handlers are typed per call to subscribe; the entry only passes decoded values through.
   handlers: SubscriptionHandlers<unknown, unknown>;
   lastSequence: number;
+  /** The epoch `lastSequence` belongs to: a resume on another node or a restarted one gets a snapshot (API §8.4). */
+  feedEpoch: string | null;
   /** Chunks of the snapshot being received, by index; applied in order. */
   pending: Map<number, SnapshotWire>;
   nextChunk: number;
@@ -147,6 +151,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     Filter: JSON.stringify(entry.filter),
     ResumeFrom: resumeFrom,
     ClientSubscriptionId: entry.id,
+    FeedEpoch: resumeFrom === null ? null : entry.feedEpoch,
   });
 
   const notResumed = (entry: Entry) => {
@@ -170,6 +175,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         return;
       }
       entry.subscribed = true;
+      entry.feedEpoch = result.FeedEpoch ?? null;
       if (resuming && !result.Resumed) {
         // The server could not replay what was missed: it sends a fresh snapshot, so start from scratch. (Unless that
         // snapshot already arrived: then the Snapshot handler did this, and clearing now would drop it.)
@@ -374,6 +380,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         filter,
         handlers: handlers as SubscriptionHandlers<unknown, unknown>,
         lastSequence: 0,
+        feedEpoch: null,
         pending: new Map(),
         nextChunk: 0,
         resuming: false,

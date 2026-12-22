@@ -149,6 +149,9 @@ internal sealed class SwitchableKv(IClusterKv inner) : IClusterKv
 {
     public bool Unavailable { get; set; }
 
+    /// <summary>Gets or sets a value indicating whether a put waits for its cancellation instead of answering (an isolated server).</summary>
+    public bool Hang { get; set; }
+
     public string Bucket => inner.Bucket;
 
     public ValueTask<KvEntry?> GetAsync(string key, CancellationToken ct) => Check() ?? inner.GetAsync(key, ct);
@@ -161,7 +164,16 @@ internal sealed class SwitchableKv(IClusterKv inner) : IClusterKv
     public ValueTask DeleteAsync(string key, ulong expectedRevision, CancellationToken ct) =>
         Unavailable ? throw new KvUnavailableException("test") : inner.DeleteAsync(key, expectedRevision, ct);
 
-    public ValueTask<ulong> PutAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct) => Fail<ulong>() ?? inner.PutAsync(key, value, ct);
+    public ValueTask<ulong> PutAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct) =>
+        Hang ? HangAsync(ct) : Fail<ulong>() ?? inner.PutAsync(key, value, ct);
+
+    private static async ValueTask<ulong> HangAsync(CancellationToken ct)
+    {
+        // Never answers: completes only when the caller gives up.
+        var never = new TaskCompletionSource<ulong>(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var registration = ct.Register(() => never.TrySetCanceled(ct));
+        return await never.Task.ConfigureAwait(false);
+    }
 
     public IAsyncEnumerable<KvEntry> WatchAsync(string filter, CancellationToken ct) => inner.WatchAsync(filter, ct);
 

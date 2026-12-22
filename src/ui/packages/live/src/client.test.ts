@@ -57,7 +57,7 @@ describe('live client', () => {
       [[['c']], true],
     ]);
     expect(hub.calls('Subscribe')[0]).toEqual([
-      { Topic: 'devices', Filter: '{"ids":["a"]}', ResumeFrom: null, ClientSubscriptionId: 's1' },
+      { Topic: 'devices', Filter: '{"ids":["a"]}', ResumeFrom: null, ClientSubscriptionId: 's1', FeedEpoch: null },
     ]);
   });
 
@@ -100,11 +100,32 @@ describe('live client', () => {
       .slice(2)
       .map((args) => args[0]);
     expect(resumed).toEqual([
-      { Topic: 'devices', Filter: '{"ids":["a"]}', ResumeFrom: 14, ClientSubscriptionId: 's1' },
-      { Topic: 'aggregates', Filter: '{}', ResumeFrom: null, ClientSubscriptionId: 's2' },
+      { Topic: 'devices', Filter: '{"ids":["a"]}', ResumeFrom: 14, ClientSubscriptionId: 's1', FeedEpoch: 'epoch-1' },
+      { Topic: 'aggregates', Filter: '{}', ResumeFrom: null, ClientSubscriptionId: 's2', FeedEpoch: null },
     ]);
     expect(first.resyncs).toEqual([]);
     expect(onStatus.mock.calls.map((c) => c[0])).toEqual(['connecting', 'connected', 'reconnecting', 'connected']);
+  });
+
+  it('UIC-U-014 a reconnect served by another node (other feed epoch) is not resumed: snapshot (CLU-U-058)', async () => {
+    const { hub, client } = setup();
+    await client.start();
+    const seen = recorder();
+    client.subscribe('devices', {}, seen.handlers);
+    await vi.advanceTimersByTimeAsync(0);
+    hub.snapshot('s1', 10, [], 0, 1);
+    hub.delta('s1', 14, [['x']]);
+
+    hub.feedEpoch = 'epoch-2';
+    hub.dropAndReconnect();
+    await vi.advanceTimersByTimeAsync(0);
+    hub.snapshot('s1', 3, [['fresh']], 0, 1);
+    hub.delta('s1', 4, [['after']]);
+
+    expect(hub.calls('Subscribe').at(-1)?.[0]).toMatchObject({ ResumeFrom: 14, FeedEpoch: 'epoch-1' });
+    expect(seen.resyncs).toEqual(['notResumed']);
+    expect(seen.snapshots.at(-1)).toMatchObject({ items: [['fresh']], sequence: 3, complete: true });
+    expect(seen.deltas.at(-1)).toMatchObject({ delta: ['after'], sequence: 4 });
   });
 
   it('UIC-U-014 a reconnect the server cannot resume clears the subscriber and waits for a new snapshot', async () => {

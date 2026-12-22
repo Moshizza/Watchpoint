@@ -148,7 +148,8 @@ public interface ILeaseManager
 - TTL 15 s, renewal every 2 s (`LeaseRenewer` batches renewals); renewal failure for the TTL →
   the owner **must** stop the work before `expiresAt` (local deadline = last successful renewal +
   TTL − 2 s), guaranteeing no overlap with a new owner when clocks are within 2 s (NTP required;
-  HLT checks skew).
+  HLT checks skew). "Renewal" counts from when the stored renewal was **sent** (its stored `expiresAt` − TTL), not
+  from when its answer arrived, and "held" is checked against the clock, not only by a timer (T9.02, CLU-U-050).
 - Every side effect that must not be duplicated carries the token. PIP, IRT and CMD see ownership only through the
   Kernel contract `IWorkOwnership` (K §6.1; CLU's `OwnershipService` implements it). CMD dispatch
   (`IConnectionCommandChannel.ExecuteAsync(…, fencingToken)` — IRT runs the command only when the connection is
@@ -226,6 +227,32 @@ refused (`pipeline.partition.not_owned`) rather than forwarded. A connection and
 different nodes, so a later task (T9.02 or T9.03) forwards ingest across nodes (or places connections with their
 partitions).
 
+As built (T9.02):
+
+- **Detection** (`Internal/Failover/FailoverMonitor.cs`, run by the ownership loop before and after each round): a member
+  shown `Unreachable` (10 s, always before its leases can expire at TTL + skew) or holding a partition/connection lease
+  expired beyond the skew allowance is lost; its partition and connection leases (with their tokens) form one failover,
+  complete when none is still that node's lease with the same token. A node reachable again with none of its leases
+  expired was only slow: dropped, nothing reported. The active member with the lowest id reports (log 3520, histogram
+  `watchpoint.cluster.failover.duration`, from the lost owner's last renewal to the last lease taken), so each failover
+  counts once.
+- **Proposal**: `Internal/Ownership/IPlacementProposal` (rendezvous over the reachable eligible members; T9.03 replaces it
+  with the placement engine). Unreachable owners are not candidates, so the proposed live node acquires at the first round
+  after expiry; the others wait `TakeoverGrace`; the CAS settles races (CLU-U-038).
+- **Command queues** (CMD): on partition loss the old owner's `ConnectionDispatcher`s drop that partition's queued commands
+  (they stay `Queued` in the log for the new owner's CMD §8 recovery); a dispatch refused on its partition with
+  `pipeline.partition.not_owned` is handed over (log 2442, not an error), each batch child separately. A command dispatched
+  by the lost owner is settled by CMD §8 on the new owner (idempotent first attempt → attempt 2 with the new connection
+  token, otherwise `commands.outcome_unknown`).
+- **Connections**: the connection store (cursors) is in the shared database, so the new owner's `IEventCatchUp` resumes from
+  the previous owner's cursor (CLU-U-045).
+- **Clients**: sign-in/refresh/OIDC exchange answers carry `nodes` (active `Front` nodes' https endpoints, also anonymous at
+  `GET /api/v1/cluster/nodes/public`; drain exclusion: T9.03); access/refresh tokens are valid on every node (shared signing
+  keys, sessions in the shared database). Live streams resume only within the serving process's feed epoch (API §8.4): a
+  client reconnecting to another node gets a snapshot (CLU-U-058…060).
+- **Forwarding** of observations, command dispatch and partition invocations to the owner on another node is **T9.02b**
+  (with CLU-I-007, 010…013, 015); the Object Store replicator and CLU-I-014 are T9.03.
+
 Targets (verified by CLU-I tests): failover < 30 s p95 for 2,000 devices and 20 connections; zero
 lost events from catch-up-capable connectors; zero duplicate command dispatch.
 
@@ -237,6 +264,11 @@ lost events from catch-up-capable connectors; zero duplicate command dispatch.
 - Connector-level protection: for vendor systems allowing one client session, the new owner's
   connection may kick the old one — acceptable since the old owner is fenced.
 - Tests inject partitions with Toxiproxy between nodes/witness (CLU-I).
+- As built (T9.02), verified at the lease level: quorum loss drops every lease at `QuorumLossTimeout` (10 s), a frozen node's
+  leases end at the local deadline (TTL − skew) — both before another node can take them (TTL + skew); a node that comes
+  back after the takeover gets `cluster.lease.lost` on renewal and acquires nothing held; one that comes back before re-acquires
+  with **new** tokens (CLU-U-046…050). A connection whose lease was lost is not restarted by a fault of its (kicked) session
+  (CLU-U-051).
 
 ## 9. Placement (T9.03)
 
@@ -368,7 +400,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-I-005 | Clock skew > 2 s detected by HLT warning |
 | CLU-I-006 | Lease store throughput: 5,000 leases renewed every 2 s |
 | CLU-I-007 | Kill node A under load (simulator 2,000 devices, 200 events/s) → failover < 30 s, no lost events (counts), no duplicate commands |
-| CLU-I-008 | Network partition A ↔ {B, W} (Toxiproxy): A isolates, B takes over; heal: A rejoins without conflicts |
+| CLU-I-008 | Network partition A ↔ {B, W} (cut route links; Toxiproxy not needed): A isolates, B takes over; heal: A rejoins without conflicts |
 | CLU-I-009 | Partition between A and B only, witness reachable by both: single owner per lease |
 | CLU-I-010 | Remote host follows its connection to the new owner |
 | CLU-I-011 | Alarm timers and escalations continue after failover (FakeTime in test host) |
@@ -384,6 +416,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 |---|---|---|
 | T9.01 | §4–§6, §12 (`ILeaseGate` implementation, NATS cluster keys) | CLU-U-001…CLU-U-035 (028 deferred, §3; 007 without the certificate), CLU-U-081, CLU-U-082, CLU-I-001, 002, 004, 006 |
 | T9.01b | §4 join: endpoint `POST /api/v1/cluster/join-tokens`, `wpctl cluster join`, node certificate issuance (SEC), secrets bundle delivery, licence `Standby`, route TLS and authorization | CLU-U-007 (certificate), CLU-I-003, CLU-I-005 |
-| T9.02 | §7–§8 | CLU-U-036…CLU-U-060, CLU-I-007…CLU-I-015 |
-| T9.03 | §9–§10 | CLU-U-061…CLU-U-080 |
+| T9.02 | §7–§8; API §8.4 feed epoch; client node list (§10 endpoint, without drain exclusion) | CLU-U-036…CLU-U-060, CLU-I-008, 009 |
+| T9.02b | §7 cross-node forwarding (ingest, command channel, partition invocations) | CLU-I-007, 010, 011, 012, 013, 015 |
+| T9.03 | §9–§10; Object Store replicator | CLU-U-061…CLU-U-080, CLU-I-014 |
 | T9.04 | §11 | Spike report, CLU-I-016…CLU-I-020 |

@@ -243,6 +243,11 @@ internal sealed class SiteCertificateService(
         {
             // No interface information: localhost names only.
         }
+        catch (ArgumentException)
+        {
+            // On Linux the runtime throws "An invalid IP address was specified" when an interface appears or goes away
+            // while it enumerates them (e.g. container veths being created): localhost names only, as above.
+        }
 
         foreach (var extra in options.CertificateExtraNames)
         {
