@@ -276,7 +276,8 @@ internal sealed class LicenceValidator
 
     private static async Task<IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset>> LoadPreviousIssuesAsync(LicensingDbContext db, CancellationToken ct)
     {
-        var last = await db.StatusHistory.OrderByDescending(h => h.At).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        // Ordered by id (UUID v7, time-ordered), not At: SQLite cannot translate ORDER BY on DateTimeOffset.
+        var last = await db.StatusHistory.OrderByDescending(h => h.Id).FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (last is null)
         {
             return new Dictionary<LicenceIssueKind, DateTimeOffset>();
