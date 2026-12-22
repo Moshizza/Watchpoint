@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Wpsim;
 using Xunit;
@@ -197,6 +198,58 @@ public sealed class RemoteSimulatorTests
 
             await reconnected.StopAsync(ct);
             await reconnected.DisposeAsync();
+
+            await connector.StopAsync(ct);
+            await connector.DisposeAsync();
+        }
+        finally
+        {
+            await app.StopAsync(ct);
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SIM_U_035_Remote_describe_requests_live_inventory()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var app = WpsimApp.Build(0, new SimulatorSettings(Doors: 3, Areas: 0, Inputs: 0, Outputs: 0, Analogs: 0));
+        await app.StartAsync(ct);
+
+        try
+        {
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+            var wsUri = address.Replace("http://", "ws://") + "/sim";
+            using var client = new HttpClient { BaseAddress = new Uri(address) };
+
+            var time = new FakeTimeProvider();
+            var json = JsonSerializer.SerializeToElement(new { mode = "remote", url = wsUri });
+            var context = new TestConnectorContext(json, time);
+            var connector = new SimulatorConnector();
+            await connector.InitializeAsync(context, ct);
+
+            // Not connected yet: the best available answer is the deterministic inventory the settings describe.
+            var before = await connector.DescribeAsync(ct);
+            before.Devices.ShouldContain(d => d.NativeId == "door-0001" && d.VendorName == "Door 0001");
+
+            await connector.StartAsync(ct);
+            var health = (TestConnectionHealth)context.Health;
+            for (var i = 0; i < 100 && health.Status != ConnectionStatus.Connected; i++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(20), _clock, ct);
+            }
+
+            health.Status.ShouldBe(ConnectionStatus.Connected);
+
+            // Connected: a local regeneration would never see a server-side rename, since the wire protocol has no
+            // push for an inventory change — the connector must ask the server (C-SIM §7).
+            var renameResp = await client.PostAsJsonAsync("/control/rename", new { device = "door-0001", name = "Main entrance" }, ct);
+            renameResp.IsSuccessStatusCode.ShouldBeTrue();
+
+            var after = await connector.DescribeAsync(ct);
+            var renamed = after.Devices.Single(d => d.NativeId == "door-0001");
+            renamed.VendorName.ShouldBe("Main entrance");
+            after.Devices.Count.ShouldBe(before.Devices.Count, "same inventory shape, same native ids");
 
             await connector.StopAsync(ct);
             await connector.DisposeAsync();

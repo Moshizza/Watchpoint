@@ -92,6 +92,12 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
         foreach (var record in records)
         {
             evaluators.Advance(context.Partition, record.Sequence);
+            if (record.Envelope.Kind == History.Contracts.HistoryRecordKinds.AlarmNotificationStatus)
+            {
+                // Notification delivery status (NOT §7): timeline only, never part of the lifecycle.
+                continue;
+            }
+
             if (context.IsRecovering && record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal))
             {
                 sink.Replay(context, record);

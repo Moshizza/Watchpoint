@@ -101,7 +101,7 @@ internal sealed class HistoryNode : IAsyncDisposable
         var lag = new LagMonitor(Settings, TimeProvider.System, _metrics, _loggers.CreateLogger<LagMonitor>(), Pipeline.Writer, registry);
         var consumers = factory?.Invoke(Pipeline.Consumers) ?? Pipeline.Consumers;
         var runner = new ConsumerRunner(consumers, registry, Settings, TimeProvider.System, _metrics, lag, _loggers.CreateLogger<ConsumerRunner>());
-        var service = new HistoryService(Store, writers, runner, Settings, TimeProvider.System, registry, _loggers.CreateLogger<HistoryService>(), _loggers);
+        var service = new HistoryService(Store, writers, runner, Settings, TimeProvider.System, registry, _metrics, _loggers.CreateLogger<HistoryService>(), _loggers);
         _services.Add(service);
         await service.StartAsync(ct);
         return service;

@@ -139,3 +139,10 @@ CREATE TABLE IF NOT EXISTS wp_history.policy_overrides (
   policy jsonb NOT NULL,
   PRIMARY KEY (scope, key, path)
 );
+
+-- Retention overrides per category (spec HIS §8); written by configuration (CFG). A missing category uses the spec default.
+CREATE TABLE IF NOT EXISTS wp_history.settings (
+  category       text NOT NULL,
+  retention_days int  NOT NULL,
+  PRIMARY KEY (category)
+);

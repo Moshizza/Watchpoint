@@ -87,15 +87,30 @@ public sealed class SimulatorConnector : ConnectorBase,
         return ConnectionTestResult.Succeeded(new ServerIdentity("Simulator", "1.0", "SIM-001", new Dictionary<string, string>()));
     }
 
-    public override ValueTask<InventorySnapshot> DescribeAsync(CancellationToken ct)
+    public override async ValueTask<InventorySnapshot> DescribeAsync(CancellationToken ct)
     {
         if (_embeddedTransport != null)
         {
-            return ValueTask.FromResult(SimMapping.ToInventorySnapshot(_embeddedTransport.Site.Inventory));
+            return SimMapping.ToInventorySnapshot(_embeddedTransport.Site.Inventory);
+        }
+
+        // Connected: ask the server for its live inventory (C-SIM §7), which reflects anything changed there since
+        // connect (e.g. /control/rename) — a local regeneration from settings alone could never see that. Not yet
+        // connected: the deterministic inventory the settings describe is the best available answer.
+        if (_remoteTransport is { IsConnected: true })
+        {
+            var reply = await _remoteTransport.RequestInventoryAsync(ct);
+            var servers = reply.TryGetProperty("servers", out var serversEl)
+                ? JsonSerializer.Deserialize<List<SimServer>>(serversEl.GetRawText()) ?? []
+                : [];
+            var devices = reply.TryGetProperty("devices", out var devicesEl)
+                ? JsonSerializer.Deserialize<List<SimDevice>>(devicesEl.GetRawText()) ?? []
+                : [];
+            return SimMapping.ToInventorySnapshot(new SimInventory(servers, devices));
         }
 
         var inventory = SiteGenerator.Generate(_settings);
-        return ValueTask.FromResult(SimMapping.ToInventorySnapshot(inventory));
+        return SimMapping.ToInventorySnapshot(inventory);
     }
 
     public ValueTask<InventorySnapshot> DiscoverAsync(IProgress<DiscoveryProgress> progress, CancellationToken ct)

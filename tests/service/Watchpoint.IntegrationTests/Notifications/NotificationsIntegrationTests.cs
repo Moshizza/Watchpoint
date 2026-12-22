@@ -1,0 +1,247 @@
+using System.Diagnostics;
+using System.Diagnostics.CodeAnalysis;
+using System.Text;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Shouldly;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Internal.Channels;
+using Watchpoint.Notifications.Internal.Storage;
+using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Time;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Notifications;
+
+/// <summary>Notifications with PostgreSQL, a Mailpit SMTP server and a webhook receiver (spec NOT §15, NOT-I-001…003, 005, 006).</summary>
+[Trait("layer", "I")]
+[Trait("spec", "NOT")]
+[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
+public sealed class NotificationsIntegrationTests(PostgresContainerFixture postgres) : IAsyncDisposable
+{
+    private static readonly byte[] Secret = Encoding.UTF8.GetBytes("integration-hook-secret");
+    private readonly List<IAsyncDisposable> _owned = [];
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public async ValueTask DisposeAsync()
+    {
+        foreach (var owned in Enumerable.Reverse(_owned))
+        {
+            await owned.DisposeAsync();
+        }
+    }
+
+    private async Task<T> Own<T>(T value)
+        where T : IAsyncDisposable
+    {
+        _owned.Add(value);
+        await Task.CompletedTask;
+        return value;
+    }
+
+    private async Task<PostgresDatabase> DatabaseAsync(string name) =>
+        await Own(await postgres.CreateDatabaseAsync(nameof(NotificationsIntegrationTests) + "." + name, Ct));
+
+    private static JsonElement Model(string title) =>
+        JsonDocument.Parse("{\"alarm\":{\"id\":\"x\",\"title\":" + JsonSerializer.Serialize(title) + ",\"priority\":40,\"priorityBand\":\"critical\","
+            + "\"raisedAt\":\"2026-12-17T08:30:00Z\",\"procedure\":[{\"title\":\"Call the guard\"}]},\"source\":{\"name\":\"Lobby door\",\"locationPath\":\"HQ / Lobby\"}}").RootElement.Clone();
+
+    private static NotificationRequest Alarm(IReadOnlyList<RecipientRef> recipients, AlarmId alarm, IReadOnlyList<FileId>? files = null, NotificationPriority priority = NotificationPriority.Critical) =>
+        new(NotificationKind.AlarmRaised, recipients, null, null, Model("Door forced"), priority,
+            new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Alarms"), alarm, AlarmPriority: 40), files);
+
+    private static NotificationRequest Hook(string instance) =>
+        new(NotificationKind.Custom, [new RecipientRef.Address(ChannelKind.Webhook, instance)], null, null,
+            JsonDocument.Parse("""{"message":{"subject":"S","text":"T"}}""").RootElement.Clone(), NotificationPriority.Normal,
+            new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Tests")));
+
+    private static async Task<List<MessageRecord>> RowsAsync(NotificationsNode node)
+    {
+        await using var db = await node.Provider.GetRequiredService<IDbContextFactory<NotificationsDbContext>>().CreateDbContextAsync(Ct);
+        return await db.Messages.AsNoTracking().ToListAsync(Ct);
+    }
+
+    [Fact]
+    public async Task NOT_I_001_Smtp_to_mailpit_alarm_email_content_attachments_and_rtl()
+    {
+        var mailpit = await Own(await MailpitContainer.StartAsync(null, Ct));
+        var file = FileId.New();
+        var files = new Files { [file] = new AttachmentContent("snapshot.jpg", "image/jpeg", new byte[2048]) };
+        var node = await Own(await NotificationsNode.StartAsync(await DatabaseAsync(nameof(NOT_I_001_Smtp_to_mailpit_alarm_email_content_attachments_and_rtl)),
+            new TestClock(DateTimeOffset.UtcNow), Ct, configure: s => s.AddSingleton<IAttachmentSource>(files)));
+        await node.AddEmailChannelAsync(mailpit, Ct);
+        var english = await node.AddContactAsync("Ada Guard", "ada@site.test", "en", Ct);
+        var arabic = await node.AddContactAsync("Badr Guard", "badr@site.test", "ar", Ct);
+        var alarm = AlarmId.New();
+
+        (await node.Notifications.SendAsync(Alarm([new RecipientRef.Contact(english), new RecipientRef.Contact(arabic)], alarm, [file]), Ct)).Value.Messages.ShouldBe(2);
+        (await node.Worker.RunOnceAsync("email-default", Ct)).ShouldBe(2);
+        (await RowsAsync(node)).ShouldAllBe(m => m.Status == (short)MessageStatus.Sent);
+
+        var received = await mailpit.MessagesAsync(Ct);
+        received.Count.ShouldBe(2);
+        var en = received.Single(m => m!["To"]![0]!["Address"]!.GetValue<string>() == "ada@site.test")!;
+        var ar = received.Single(m => m!["To"]![0]!["Address"]!.GetValue<string>() == "badr@site.test")!;
+        en["Subject"]!.GetValue<string>().ShouldBe("[Critical] Door forced");
+        ar["Subject"]!.GetValue<string>().ShouldBe("[حرجة] Door forced");
+
+        var enMessage = await mailpit.MessageAsync(en["ID"]!.GetValue<string>(), Ct);
+        enMessage["HTML"]!.GetValue<string>().ShouldContain("dir=\"ltr\"");
+        enMessage["HTML"]!.GetValue<string>().ShouldContain("Call the guard");
+        enMessage["Text"]!.GetValue<string>().ShouldContain("Source: Lobby door — HQ / Lobby");
+        enMessage["Attachments"]!.AsArray().Single()!["FileName"]!.GetValue<string>().ShouldBe("snapshot.jpg");
+        enMessage["Inline"]!.AsArray().ShouldContain(i => i!["ContentID"]!.GetValue<string>() == "logo");
+        var arMessage = await mailpit.MessageAsync(ar["ID"]!.GetValue<string>(), Ct);
+        arMessage["HTML"]!.GetValue<string>().ShouldContain("dir=\"rtl\"");
+
+        var headers = await mailpit.HeadersAsync(en["ID"]!.GetValue<string>(), Ct);
+        string Header(string name) => headers.Single(h => string.Equals(h.Key, name, StringComparison.OrdinalIgnoreCase)).Value![0]!.GetValue<string>();
+        Header("Auto-Submitted").ShouldBe("auto-generated");
+        Header("X-Watchpoint-Alarm").ShouldBe(alarm.Value.ToString());
+        Header("Message-Id").ShouldEndWith("@watchpoint.test>");
+    }
+
+    [Fact]
+    public async Task NOT_I_002_Webhook_to_a_test_receiver_signature_verified_and_retries_on_503()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var receiver = await Own(await WebhookReceiver.StartAsync(Secret, clock, Ct));
+        var node = await Own(await NotificationsNode.StartAsync(await DatabaseAsync(nameof(NOT_I_002_Webhook_to_a_test_receiver_signature_verified_and_retries_on_503)), clock, Ct));
+        await node.AddWebhookAsync("ops-hook", receiver.Url, node.Vault.Add(Encoding.UTF8.GetString(Secret)), Ct);
+
+        receiver.Failures.Enqueue(503);
+        (await node.Notifications.SendAsync(Hook("ops-hook"), Ct)).Value.Messages.ShouldBe(1);
+        await node.Worker.RunOnceAsync("ops-hook", Ct);
+        var row = (await RowsAsync(node)).Single();
+        (row.Status, row.Attempts, row.Error).ShouldBe(((short)MessageStatus.Queued, 1, "http 503"));
+        (await node.Worker.RunOnceAsync("ops-hook", Ct)).ShouldBe(0); // retry not due yet
+
+        clock.Advance(TimeSpan.FromSeconds(11));
+        (await node.Worker.RunOnceAsync("ops-hook", Ct)).ShouldBe(1);
+        (await RowsAsync(node)).Single().Status.ShouldBe((short)MessageStatus.Sent);
+        receiver.Calls.ShouldBe(2);
+        receiver.BadSignatures.ShouldBe(0);
+        receiver.Accepted.ShouldBe(new Dictionary<string, int> { [row.Id.ToString()] = 1 });
+
+        // Another 4xx is permanent: no retry.
+        receiver.Failures.Enqueue(400);
+        await node.Notifications.SendAsync(Hook("ops-hook"), Ct);
+        await node.Worker.RunOnceAsync("ops-hook", Ct);
+        (await RowsAsync(node)).ShouldContain(m => m.Status == (short)MessageStatus.Failed && m.Error == "http 400");
+    }
+
+    [Fact]
+    public async Task NOT_I_003_Node_restart_with_queued_messages_delivers_each_once()
+    {
+        var receiver = await Own(await WebhookReceiver.StartAsync(Secret, TimeProvider.System, Ct));
+        var db = await DatabaseAsync(nameof(NOT_I_003_Node_restart_with_queued_messages_delivers_each_once));
+        var settings = new Dictionary<string, string?> { ["Notifications:ClaimLease"] = "00:00:02", ["Notifications:PollInterval"] = "00:00:00.200" };
+        var vault = new MemoryVault();
+        var secret = vault.Add(Encoding.UTF8.GetString(Secret));
+
+        // First run: five messages queued, two of them claimed by a worker that dies before sending.
+        await using (var first = await NotificationsNode.StartAsync(db, TimeProvider.System, Ct, settings, vault: vault))
+        {
+            await first.AddWebhookAsync("ops-hook", receiver.Url, secret, Ct);
+            for (var i = 0; i < 5; i++)
+            {
+                await first.Notifications.SendAsync(Hook("ops-hook"), Ct);
+            }
+
+            (await first.Outbox.ClaimAsync("ops-hook", DateTimeOffset.UtcNow, 2, TimeSpan.FromSeconds(2), Ct)).Count.ShouldBe(2);
+        }
+
+        receiver.Calls.ShouldBe(0);
+
+        // Restart: the workers deliver every message once, the abandoned claims after their lease.
+        var second = await Own(await NotificationsNode.StartAsync(db, TimeProvider.System, Ct, settings, vault: vault));
+        await using (await second.StartWorkersAsync(Ct))
+        {
+            await ApiNodeFixture_Poll(() => receiver.Accepted.Count == 5, "all five messages delivered");
+            await Task.Delay(TimeSpan.FromSeconds(3), TimeProvider.System, Ct); // no late duplicate after the abandoned leases
+        }
+
+        receiver.Accepted.Values.ShouldAllBe(n => n == 1);
+        (await RowsAsync(second)).ShouldAllBe(m => m.Status == (short)MessageStatus.Sent && m.Attempts == 1);
+    }
+
+    [Fact]
+    public async Task NOT_I_005_Two_concurrent_workers_on_the_same_channel_never_send_a_message_twice()
+    {
+        var clock = new TestClock(DateTimeOffset.UtcNow);
+        var receiver = await Own(await WebhookReceiver.StartAsync(Secret, clock, Ct));
+        var db = await DatabaseAsync(nameof(NOT_I_005_Two_concurrent_workers_on_the_same_channel_never_send_a_message_twice));
+        var settings = new Dictionary<string, string?> { ["Notifications:BatchSize"] = "3" };
+        var vault = new MemoryVault();
+        var secret = vault.Add(Encoding.UTF8.GetString(Secret));
+        var one = await Own(await NotificationsNode.StartAsync(db, clock, Ct, settings, vault: vault));
+        var two = await Own(await NotificationsNode.StartAsync(db, clock, Ct, settings, vault: vault));
+        await one.AddWebhookAsync("ops-hook", receiver.Url, secret, Ct);
+        await two.Config.LoadAsync(Ct);
+        for (var i = 0; i < 120; i++)
+        {
+            await one.Notifications.SendAsync(Hook("ops-hook"), Ct);
+        }
+
+        async Task Drain(NotificationsNode node)
+        {
+            while (await node.Worker.RunOnceAsync("ops-hook", Ct) > 0)
+            {
+            }
+        }
+
+        await Task.WhenAll(Task.Run(() => Drain(one), Ct), Task.Run(() => Drain(two), Ct), Task.Run(() => Drain(one), Ct), Task.Run(() => Drain(two), Ct));
+
+        receiver.Accepted.Count.ShouldBe(120);
+        receiver.Accepted.Values.ShouldAllBe(n => n == 1);
+        receiver.Calls.ShouldBe(120);
+        (await RowsAsync(one)).ShouldAllBe(m => m.Status == (short)MessageStatus.Sent && m.Attempts == 1);
+    }
+
+    [Fact]
+    public async Task NOT_I_006_Load_1000_alarms_to_20_recipients_no_crash_each_message_once()
+    {
+        // Flood summaries and quotas (spec NOT §11) arrive with T5.05, which extends this test with their assertions.
+        var counting = new CountingChannelFactory(ChannelKind.Email);
+        var node = await Own(await NotificationsNode.StartAsync(await DatabaseAsync(nameof(NOT_I_006_Load_1000_alarms_to_20_recipients_no_crash_each_message_once)),
+            TimeProvider.System, Ct, new Dictionary<string, string?> { ["Notifications:BatchSize"] = "200", ["Notifications:PollInterval"] = "00:00:00.200" },
+            configure: s =>
+            {
+                s.RemoveAll<IChannelFactory>();
+                s.AddSingleton<IChannelFactory>(counting);
+            }));
+        await node.Config.SaveChannelAsync(Guid.CreateVersion7(), new Watchpoint.Notifications.Internal.ChannelDocument("email-default", ChannelKind.Email,
+            Email: new Watchpoint.Notifications.Internal.EmailSettings("unused.test", "wp@watchpoint.test")), Ct);
+        var recipients = new List<RecipientRef>();
+        for (var i = 0; i < 20; i++)
+        {
+            recipients.Add(new RecipientRef.Contact(await node.AddContactAsync("Guard " + i, $"guard{i}@site.test", i % 3 == 0 ? "fr" : "en", Ct)));
+        }
+
+        await using (await node.StartWorkersAsync(Ct))
+        {
+            var watch = Stopwatch.StartNew();
+            await Parallel.ForEachAsync(Enumerable.Range(0, 1000), new ParallelOptions { MaxDegreeOfParallelism = 8, CancellationToken = Ct }, async (i, ct) =>
+                (await node.Notifications.SendAsync(Alarm(recipients, AlarmId.New(), priority: i % 10 == 0 ? NotificationPriority.Critical : NotificationPriority.Normal), ct))
+                    .Value.Messages.ShouldBe(20));
+            watch.Elapsed.ShouldBeLessThan(TimeSpan.FromMinutes(1), "1,000 alarms are accepted within a minute");
+
+            await ApiNodeFixture_Poll(() => counting.Delivered.Count == 20_000, "every message delivered", TimeSpan.FromMinutes(5));
+        }
+
+        counting.Delivered.Values.ShouldAllBe(n => n == 1);
+        (await RowsAsync(node)).Count(m => m.Status == (short)MessageStatus.Sent).ShouldBe(20_000);
+    }
+
+    private static Task ApiNodeFixture_Poll(Func<bool> condition, string because, TimeSpan? timeout = null) =>
+        Api.ApiNodeFixture.PollAsync(() => Task.FromResult(condition()), timeout ?? TimeSpan.FromSeconds(60), because, Ct);
+
+    private sealed class Files : Dictionary<FileId, AttachmentContent>, IAttachmentSource
+    {
+        public Task<AttachmentContent?> ReadAsync(FileId file, CancellationToken ct) => Task.FromResult(TryGetValue(file, out var c) ? c : null);
+    }
+}

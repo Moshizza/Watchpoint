@@ -1,0 +1,74 @@
+namespace Watchpoint.Notifications.Contracts;
+
+/// <summary>Error codes of the notifications module (spec NOT §13).</summary>
+public static class NotificationErrors
+{
+    /// <summary>The request is malformed (kind, recipients, model).</summary>
+    public const string RequestInvalid = "notifications.request.invalid";
+
+    /// <summary>The channel instance does not exist.</summary>
+    public const string ChannelNotFound = "notifications.channel.not_found";
+
+    /// <summary>The channel instance cannot deliver (not configured, disabled).</summary>
+    public const string ChannelUnavailable = "notifications.channel.unavailable";
+
+    /// <summary>A channel instance's settings are invalid.</summary>
+    public const string ChannelInvalid = "notifications.channel.invalid";
+
+    /// <summary>A template is invalid (args placeholder, line).</summary>
+    public const string TemplateInvalid = "notifications.template.invalid";
+
+    /// <summary>The template does not exist.</summary>
+    public const string TemplateNotFound = "notifications.template.not_found";
+
+    /// <summary>The recipient has no address for the channel.</summary>
+    public const string RecipientNoAddress = "notifications.recipient.no_address";
+
+    /// <summary>The address is not verified.</summary>
+    public const string AddressUnverified = "notifications.address.unverified";
+
+    /// <summary>The address is malformed.</summary>
+    public const string AddressInvalid = "notifications.address.invalid";
+
+    /// <summary>Ad-hoc addresses need <c>config.notifications.edit</c>.</summary>
+    public const string AddressForbidden = "notifications.address.forbidden";
+
+    /// <summary>A quota is exhausted.</summary>
+    public const string QuotaExceeded = "notifications.quota.exceeded";
+
+    /// <summary>A provider callback's signature is invalid.</summary>
+    public const string CallbackInvalidSignature = "notifications.callback.invalid_signature";
+
+    /// <summary>The GSM modem is not ready.</summary>
+    public const string ModemNotReady = "notifications.modem.not_ready";
+
+    /// <summary>The message does not exist.</summary>
+    public const string MessageNotFound = "notifications.message.not_found";
+
+    /// <summary>The message is not a dead letter (retry/discard).</summary>
+    public const string MessageNotDeadLetter = "notifications.message.not_dead_letter";
+
+    /// <summary>The contact does not exist.</summary>
+    public const string ContactNotFound = "notifications.contact.not_found";
+
+    /// <summary>The contact is invalid.</summary>
+    public const string ContactInvalid = "notifications.contact.invalid";
+
+    /// <summary>The subscription does not exist.</summary>
+    public const string SubscriptionNotFound = "notifications.subscription.not_found";
+
+    /// <summary>The subscription is invalid.</summary>
+    public const string SubscriptionInvalid = "notifications.subscription.invalid";
+
+    /// <summary>No verification is pending, or it expired.</summary>
+    public const string VerificationExpired = "notifications.verification.expired";
+
+    /// <summary>The verification code is wrong.</summary>
+    public const string VerificationInvalidCode = "notifications.verification.invalid_code";
+
+    /// <summary>Too many wrong codes: start again.</summary>
+    public const string VerificationTooManyAttempts = "notifications.verification.too_many_attempts";
+
+    /// <summary>The preview has no sample data (no alarm yet).</summary>
+    public const string PreviewNoSample = "notifications.preview.no_sample";
+}

@@ -32,4 +32,10 @@ public sealed record HistorySettings
 
     /// <summary>Gets how often the partitions are topped up when the provider has no TimescaleDB.</summary>
     public TimeSpan SchemaMaintenanceInterval { get; init; } = TimeSpan.FromHours(6);
+
+    /// <summary>Gets how often retention is (re)applied: a daily job (spec HIS §8); shortened in tests.</summary>
+    public TimeSpan RetentionInterval { get; init; } = TimeSpan.FromHours(24);
+
+    /// <summary>Gets how often the fallback aggregate jobs tick without TimescaleDB (spec HIS §10: 15 min for the hourly aggregates); shortened in tests.</summary>
+    public TimeSpan AggregateRefreshInterval { get; init; } = TimeSpan.FromMinutes(15);
 }

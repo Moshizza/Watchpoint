@@ -1,0 +1,163 @@
+using Shouldly;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Licensing.Internal.UsageCalculation;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
+using Xunit;
+
+namespace Watchpoint.Licensing.Tests.Internal.UsageCalculation;
+
+public class UsageCalculatorTests
+{
+    private static readonly TypeRef FullType = new(TypeId.FromTrusted("ac.door"), new SemVersion(1, 0, 0));
+    private static readonly TypeRef LightType = new(TypeId.FromTrusted("ac.reader"), new SemVersion(1, 0, 0));
+    private static readonly TypeRef FreeType = new(TypeId.FromTrusted("sys.server"), new SemVersion(1, 0, 0));
+
+    private static (UsageCalculator Calculator, FakeRegistryReader Registry, FakeSessionRegistry Sessions, FakeMobileUserSightings Mobile,
+        FakeRemoteHostsSource RemoteHosts, FakeFeatureUsageSource Features, Microsoft.Extensions.Time.Testing.FakeTimeProvider Time) Build(
+        params string[] features)
+    {
+        var registry = new FakeRegistryReader();
+        var classes = new FakeLicenceClassResolver();
+        classes.Classes[FullType] = LicenceClass.Full;
+        classes.Classes[LightType] = LicenceClass.Light;
+        classes.Classes[FreeType] = LicenceClass.Free;
+        var sessions = new FakeSessionRegistry();
+        var mobile = new FakeMobileUserSightings();
+        var remoteHosts = new FakeRemoteHostsSource(3);
+        var featureUsage = new FakeFeatureUsageSource(features);
+        var time = TestTime.CreateProvider();
+        var calculator = new UsageCalculator(registry, classes, sessions, mobile, remoteHosts, featureUsage, time);
+        return (calculator, registry, sessions, mobile, remoteHosts, featureUsage, time);
+    }
+
+    [Fact]
+    public void LIC_U_021_Device_units_weighted_by_licence_class_full_light_free()
+    {
+        var (calculator, registry, _, _, _, _, _) = Build();
+        registry.Devices.Add(FakeRegistryReader.MakeDevice(type: FullType));
+        registry.Devices.Add(FakeRegistryReader.MakeDevice(type: LightType));
+        registry.Devices.Add(FakeRegistryReader.MakeDevice(type: FreeType));
+
+        calculator.Compute().DeviceUnits.ShouldBe(1.1m);
+    }
+
+    [Fact]
+    public void LIC_U_022_Disabled_devices_do_not_count()
+    {
+        var (calculator, registry, _, _, _, _, _) = Build();
+        registry.Devices.Add(FakeRegistryReader.MakeDevice(enabled: true, type: FullType));
+        registry.Devices.Add(FakeRegistryReader.MakeDevice(enabled: false, type: FullType));
+
+        calculator.Compute().DeviceUnits.ShouldBe(1m);
+    }
+
+    [Fact]
+    public void LIC_U_022_Orphaned_devices_do_not_count()
+    {
+        var (calculator, registry, _, _, _, _, _) = Build();
+        registry.Devices.Add(FakeRegistryReader.MakeDevice(orphaned: false, type: FullType));
+        registry.Devices.Add(FakeRegistryReader.MakeDevice(orphaned: true, type: FullType));
+
+        calculator.Compute().DeviceUnits.ShouldBe(1m);
+    }
+
+    [Fact]
+    public void LIC_U_023_Light_devices_sum_to_the_correct_decimal()
+    {
+        var (calculator, registry, _, _, _, _, _) = Build();
+        for (var i = 0; i < 3; i++)
+        {
+            registry.Devices.Add(FakeRegistryReader.MakeDevice(type: LightType));
+        }
+
+        calculator.Compute().DeviceUnits.ShouldBe(0.3m);
+    }
+
+    [Fact]
+    public void LIC_U_024_Desktop_seats_count_distinct_client_instances_once_even_with_several_windows()
+    {
+        var (calculator, _, sessions, _, _, _, _) = Build();
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "instance-1"));
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "instance-1")); // second window, same instance
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "instance-2"));
+
+        calculator.Compute().DesktopSeats.ShouldBe(2);
+    }
+
+    [Fact]
+    public void LIC_U_024_Web_seats_counted_separately_from_desktop()
+    {
+        var (calculator, _, sessions, _, _, _, _) = Build();
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "d1"));
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Web, "w1"));
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Web, "w2"));
+
+        var usage = calculator.Compute();
+        usage.DesktopSeats.ShouldBe(1);
+        usage.WebSeats.ShouldBe(2);
+    }
+
+    [Fact]
+    public void LIC_U_025_Mobile_users_counted_within_the_30_day_window()
+    {
+        var (calculator, _, sessions, mobile, _, _, time) = Build();
+        var oldUser = UserId.New();
+        mobile.LastSeen[oldUser.Value] = time.GetUtcNow() - TimeSpan.FromDays(40);
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Mobile, "m1"));
+
+        calculator.Compute().MobileUsers.ShouldBe(1); // only the freshly-seen mobile session; the 40-day-old sighting dropped out
+    }
+
+    [Fact]
+    public void LIC_U_025_Mobile_session_now_counts_towards_the_window_immediately()
+    {
+        var (calculator, _, sessions, _, _, _, _) = Build();
+        var user = UserId.New();
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Mobile, "m1", user));
+
+        calculator.Compute().MobileUsers.ShouldBe(1);
+    }
+
+    [Fact]
+    public void LIC_U_026_Nodes_is_one_before_cluster_M9()
+    {
+        var (calculator, _, _, _, _, _, _) = Build();
+        calculator.Compute().Nodes.ShouldBe(1);
+    }
+
+    [Fact]
+    public void LIC_U_027_Remote_hosts_reports_the_source_count()
+    {
+        var (calculator, _, _, _, _, _, _) = Build();
+        calculator.Compute().RemoteHosts.ShouldBe(3);
+    }
+
+    [Fact]
+    public void LIC_U_028_Features_and_options_in_use_are_reported()
+    {
+        var (calculator, _, _, _, _, _, _) = Build("int.salto", "opt.scripting");
+        var usage = calculator.Compute();
+        usage.Features.ShouldContain("int.salto");
+        usage.Features.ShouldContain("opt.scripting");
+    }
+
+    [Fact]
+    public void LIC_U_030_ScheduleRecompute_debounces_bursts_of_changes()
+    {
+        var (calculator, registry, _, _, _, _, time) = Build();
+        var raised = new List<Watchpoint.Licensing.Contracts.Usage>();
+        calculator.Recomputed += raised.Add;
+
+        registry.RaiseChanged();
+        time.Advance(TimeSpan.FromSeconds(2));
+        registry.RaiseChanged(); // restarts the debounce window
+        time.Advance(TimeSpan.FromSeconds(2));
+        raised.ShouldBeEmpty(); // still within 5s of the latest change
+
+        time.Advance(TimeSpan.FromSeconds(3));
+        raised.Count.ShouldBe(1); // fires once, 5s after the last change
+    }
+}

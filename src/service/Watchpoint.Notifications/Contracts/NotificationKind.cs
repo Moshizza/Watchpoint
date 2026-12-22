@@ -1,0 +1,57 @@
+namespace Watchpoint.Notifications.Contracts;
+
+/// <summary>What a notification is about (spec NOT §4): a lowercase dotted name; the family before the first dot selects the policies.</summary>
+/// <param name="Value">The name, e.g. <c>alarm.raised</c>.</param>
+public readonly record struct NotificationKind(string Value)
+{
+    /// <summary>An alarm was raised (or a <c>Notify</c> action ran).</summary>
+    public static NotificationKind AlarmRaised { get; } = new("alarm.raised");
+
+    /// <summary>An alarm escalation step notified its groups.</summary>
+    public static NotificationKind AlarmEscalated { get; } = new("alarm.escalated");
+
+    /// <summary>A reminder about an alarm still open.</summary>
+    public static NotificationKind AlarmReminder { get; } = new("alarm.reminder");
+
+    /// <summary>Maintenance started.</summary>
+    public static NotificationKind MaintenanceStarted { get; } = new("maintenance.started");
+
+    /// <summary>Maintenance ends soon.</summary>
+    public static NotificationKind MaintenanceReminder { get; } = new("maintenance.reminder");
+
+    /// <summary>Maintenance ended.</summary>
+    public static NotificationKind MaintenanceEnded { get; } = new("maintenance.ended");
+
+    /// <summary>A scheduled report is ready.</summary>
+    public static NotificationKind ReportReady { get; } = new("report.ready");
+
+    /// <summary>A system event (health, quota, modem…).</summary>
+    public static NotificationKind SystemEvent { get; } = new("system.event");
+
+    /// <summary>A message of an automation or script.</summary>
+    public static NotificationKind Custom { get; } = new("custom");
+
+    /// <summary>A verification code for a user's own e-mail address or phone.</summary>
+    public static NotificationKind ContactVerification { get; } = new("contact.verification");
+
+    /// <summary>Gets every built-in kind (default templates exist for each).</summary>
+    public static IReadOnlyList<NotificationKind> All { get; } =
+        [AlarmRaised, AlarmEscalated, AlarmReminder, MaintenanceStarted, MaintenanceReminder, MaintenanceEnded, ReportReady, SystemEvent, Custom, ContactVerification];
+
+    /// <summary>Gets a value indicating whether the kind is about an alarm (visibility check and alarm timeline apply).</summary>
+    public bool IsAlarm => Value?.StartsWith("alarm.", StringComparison.Ordinal) == true;
+
+    /// <summary>Gets a value indicating whether maintenance suppression lets the kind through (<c>maintenance.*</c>, <c>system.*</c>, verification codes).</summary>
+    public bool PassesMaintenance => Value is not null && (Value.StartsWith("maintenance.", StringComparison.Ordinal) || Value.StartsWith("system.", StringComparison.Ordinal)
+        || Value == "contact.verification");
+
+    /// <summary>Gets a value indicating whether quiet hours delay rather than drop it by default (report kinds).</summary>
+    public bool DelayedByDefault => Value?.StartsWith("report.", StringComparison.Ordinal) == true;
+
+    /// <summary>Gets a value indicating whether the name is well-formed (lowercase letters, digits and dots, 1–64 characters).</summary>
+    public bool IsValid => !string.IsNullOrEmpty(Value) && Value.Length <= 64 && Value.All(c => c is (>= 'a' and <= 'z') or (>= '0' and <= '9') or '.' or '_')
+        && Value[0] is >= 'a' and <= 'z' && !Value.EndsWith('.');
+
+    /// <inheritdoc />
+    public override string ToString() => Value ?? string.Empty;
+}

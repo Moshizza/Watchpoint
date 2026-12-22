@@ -121,11 +121,16 @@ internal sealed class MembershipService : IClusterMembership
         }
 
         var info = Describe(state, now);
+
+        // Bounded: an isolated node's write can hang, and the quorum check of the loop must still run. A quarter of the
+        // quorum-loss timeout (at least one interval) leaves a slow but working store several tries before quorum is lost.
+        using var attempt = new CancellationTokenSource(HeartbeatTimeout(_settings), _time);
+        using var linked = CancellationTokenSource.CreateLinkedTokenSource(ct, attempt.Token);
         try
         {
-            await _kv.PutAsync(Key(_self.Id), Encode(info), ct).ConfigureAwait(false);
+            await _kv.PutAsync(Key(_self.Id), Encode(info), linked.Token).ConfigureAwait(false);
         }
-        catch (KvUnavailableException ex)
+        catch (Exception ex) when (ex is KvUnavailableException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
         {
             if (_time.GetElapsedTime(Interlocked.Read(ref _lastFailureLog)) >= _settings.QuorumLossTimeout)
             {
@@ -234,6 +239,12 @@ internal sealed class MembershipService : IClusterMembership
             Changed?.Invoke(new MembershipChange(node, MembershipChangeKind.Unreachable));
         }
     }
+
+    /// <summary>How long one heartbeat write may take before it counts as failed.</summary>
+    /// <param name="settings">The settings.</param>
+    /// <returns>A quarter of <see cref="ClusterSettings.QuorumLossTimeout"/>, at least <see cref="ClusterSettings.HeartbeatInterval"/>.</returns>
+    internal static TimeSpan HeartbeatTimeout(ClusterSettings settings) =>
+        TimeSpan.FromTicks(Math.Max(settings.QuorumLossTimeout.Ticks / 4, settings.HeartbeatInterval.Ticks));
 
     /// <summary>Heartbeats, reachability and quorum checks every <see cref="ClusterSettings.HeartbeatInterval"/> until cancelled.</summary>
     /// <param name="ct">The cancellation token.</param>

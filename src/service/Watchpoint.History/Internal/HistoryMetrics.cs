@@ -12,6 +12,7 @@ internal sealed class HistoryMetrics : IDisposable
     private readonly Counter<long> _written;
     private readonly Histogram<double> _batchDuration;
     private readonly ConcurrentDictionary<string, double> _lag = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, long> _size = new(StringComparer.Ordinal);
 
     public HistoryMetrics(IMeterFactory? meterFactory = null)
     {
@@ -19,6 +20,7 @@ internal sealed class HistoryMetrics : IDisposable
         _written = _meter.CreateCounter<long>("watchpoint.history.written", "{rows}", "Rows written to history, by table.");
         _batchDuration = _meter.CreateHistogram<double>("watchpoint.history.batch.duration", "ms", "Duration of one batch write, by consumer.");
         _meter.CreateObservableGauge("watchpoint.history.lag", () => _lag.Select(p => new Measurement<double>(p.Value, new KeyValuePair<string, object?>("consumer", p.Key))), "s", "Age of the oldest record not yet written, by consumer.");
+        _meter.CreateObservableGauge("watchpoint.history.size", () => _size.Select(p => new Measurement<long>(p.Value, new KeyValuePair<string, object?>("table", p.Key))), "By", "On-disk size of each history table.");
     }
 
     public void Written(string table, int rows) => _written.Add(rows, new KeyValuePair<string, object?>("table", table));
@@ -27,6 +29,8 @@ internal sealed class HistoryMetrics : IDisposable
         _batchDuration.Record(duration.TotalMilliseconds, new KeyValuePair<string, object?>("consumer", consumer));
 
     public void SetLag(string consumer, TimeSpan lag) => _lag[consumer] = Math.Max(0, lag.TotalSeconds);
+
+    public void SetSize(string table, long bytes) => _size[table] = bytes;
 
     public void Dispose() => _meter.Dispose();
 }

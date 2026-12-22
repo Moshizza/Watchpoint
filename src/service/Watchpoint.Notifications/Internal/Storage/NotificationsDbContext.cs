@@ -1,0 +1,338 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
+using Watchpoint.Storage.Contracts;
+
+namespace Watchpoint.Notifications.Internal.Storage;
+
+/// <summary>The <c>wp_notifications</c> schema (spec NOT §12).</summary>
+/// <param name="options">The EF options.</param>
+/// <param name="info">Module name, naming and clock.</param>
+internal class NotificationsDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
+{
+    public const string ModuleName = "Notifications";
+
+    public const string SchemaName = "wp_notifications";
+
+    public DbSet<RequestRecord> Requests => Set<RequestRecord>();
+
+    public DbSet<MessageRecord> Messages => Set<MessageRecord>();
+
+    public DbSet<ChannelRecord> Channels => Set<ChannelRecord>();
+
+    public DbSet<TemplateRecord> Templates => Set<TemplateRecord>();
+
+    public DbSet<ContactRecord> Contacts => Set<ContactRecord>();
+
+    public DbSet<SubscriptionRecord> Subscriptions => Set<SubscriptionRecord>();
+
+    public DbSet<VerificationRecord> Verifications => Set<VerificationRecord>();
+
+    public DbSet<UserSettingsRecord> UserSettings => Set<UserSettingsRecord>();
+
+    public bool IsPostgres => Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true;
+
+    protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema(SchemaName);
+        var postgres = IsPostgres;
+        var json = postgres ? "jsonb" : null;
+
+        modelBuilder.Entity<RequestRecord>(b =>
+        {
+            b.ToTable("requests");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Kind).HasColumnName("kind").IsRequired();
+            b.Property(e => e.TemplateKey).HasColumnName("template_key");
+            b.Property(e => e.Model).HasColumnName("model").HasColumnType(json).IsRequired();
+            b.Property(e => e.Priority).HasColumnName("priority");
+            b.Property(e => e.Context).HasColumnName("context").HasColumnType(json).IsRequired();
+            b.Property(e => e.DedupKey).HasColumnName("dedup_key");
+            b.Property(e => e.CreatedAt).HasColumnName("created_at");
+            b.HasIndex(e => new { e.DedupKey, e.CreatedAt }).HasFilter("dedup_key IS NOT NULL");
+            b.HasIndex(e => e.CreatedAt);
+        });
+
+        modelBuilder.Entity<MessageRecord>(b =>
+        {
+            b.ToTable("messages");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.RequestId).HasColumnName("request_id");
+            b.Property(e => e.Kind).HasColumnName("kind").IsRequired();
+            b.Property(e => e.RecipientKind).HasColumnName("recipient_kind").IsRequired();
+            b.Property(e => e.RecipientId).HasColumnName("recipient_id");
+            b.Property(e => e.RecipientLabel).HasColumnName("recipient_label").IsRequired();
+            b.Property(e => e.Address).HasColumnName("address").IsRequired();
+            b.Property(e => e.Channel).HasColumnName("channel");
+            b.Property(e => e.ChannelInstance).HasColumnName("channel_instance");
+            b.Property(e => e.Culture).HasColumnName("culture").IsRequired();
+            b.Property(e => e.TimeZone).HasColumnName("time_zone").IsRequired();
+            b.Property(e => e.Subject).HasColumnName("subject");
+            b.Property(e => e.Body).HasColumnName("body").IsRequired();
+            b.Property(e => e.TextBody).HasColumnName("text_body");
+            b.Property(e => e.Priority).HasColumnName("priority");
+            b.Property(e => e.Status).HasColumnName("status");
+            b.Property(e => e.Attempts).HasColumnName("attempts");
+            b.Property(e => e.NextAttemptAt).HasColumnName("next_attempt_at");
+            b.Property(e => e.ClaimedUntil).HasColumnName("claimed_until");
+            b.Property(e => e.ProviderMessageId).HasColumnName("provider_message_id");
+            b.Property(e => e.Error).HasColumnName("error");
+            b.Property(e => e.AlarmId).HasColumnName("alarm_id");
+            b.Property(e => e.DeviceId).HasColumnName("device_id");
+            b.Property(e => e.AlarmPartition).HasColumnName("alarm_partition");
+            b.Property(e => e.FallbackChannels).HasColumnName("fallback_channels");
+            b.Property(e => e.Attachments).HasColumnName("attachments");
+            b.Property(e => e.CreatedAt).HasColumnName("created_at");
+            b.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            b.HasIndex(e => new { e.ChannelInstance, e.Status, e.Priority, e.NextAttemptAt });
+            b.HasIndex(e => e.RequestId);
+            b.HasIndex(e => e.AlarmId).HasFilter("alarm_id IS NOT NULL");
+            b.HasIndex(e => e.CreatedAt);
+            b.HasIndex(e => e.ProviderMessageId).HasFilter("provider_message_id IS NOT NULL");
+        });
+
+        modelBuilder.Entity<ChannelRecord>(b =>
+        {
+            b.ToTable("channels");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.InstanceId).HasColumnName("instance_id").IsRequired();
+            b.Property(e => e.Kind).HasColumnName("kind");
+            b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
+            b.Property(e => e.RowVersion).HasColumnName("row_version");
+            b.HasIndex(e => e.InstanceId).IsUnique();
+        });
+
+        modelBuilder.Entity<TemplateRecord>(b =>
+        {
+            b.ToTable("templates");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Key).HasColumnName("key").IsRequired();
+            b.Property(e => e.Kind).HasColumnName("kind").IsRequired();
+            b.Property(e => e.Channel).HasColumnName("channel");
+            b.Property(e => e.Culture).HasColumnName("culture").IsRequired();
+            b.Property(e => e.Subject).HasColumnName("subject");
+            b.Property(e => e.Body).HasColumnName("body").IsRequired();
+            b.Property(e => e.Format).HasColumnName("format");
+            b.Property(e => e.RowVersion).HasColumnName("row_version");
+            b.HasIndex(e => new { e.Key, e.Channel, e.Culture }).IsUnique();
+        });
+
+        modelBuilder.Entity<ContactRecord>(b =>
+        {
+            b.ToTable("contacts");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
+            b.Property(e => e.RowVersion).HasColumnName("row_version");
+        });
+
+        modelBuilder.Entity<SubscriptionRecord>(b =>
+        {
+            b.ToTable("subscriptions");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.UserId).HasColumnName("user_id");
+            b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
+            b.Property(e => e.Enabled).HasColumnName("enabled");
+            b.Property(e => e.RowVersion).HasColumnName("row_version");
+            b.HasIndex(e => e.UserId);
+        });
+
+        modelBuilder.Entity<VerificationRecord>(b =>
+        {
+            b.ToTable("verifications");
+            b.HasKey(e => new { e.UserId, e.Channel });
+            b.Property(e => e.UserId).HasColumnName("user_id");
+            b.Property(e => e.Channel).HasColumnName("channel");
+            b.Property(e => e.Address).HasColumnName("address").IsRequired();
+            b.Property(e => e.CodeHash).HasColumnName("code_hash");
+            b.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            b.Property(e => e.Attempts).HasColumnName("attempts");
+            b.Property(e => e.VerifiedAt).HasColumnName("verified_at");
+        });
+
+        modelBuilder.Entity<UserSettingsRecord>(b =>
+        {
+            b.ToTable("user_settings");
+            b.HasKey(e => e.UserId);
+            b.Property(e => e.UserId).HasColumnName("user_id");
+            b.Property(e => e.Document).HasColumnName("document").HasColumnType(json).IsRequired();
+        });
+
+        if (!postgres)
+        {
+            // SQLite (unit tests) neither compares nor orders DateTimeOffset: store UTC ticks, which keep the order.
+            foreach (var property in modelBuilder.Model.GetEntityTypes().SelectMany(t => t.GetProperties())
+                         .Where(p => p.ClrType == typeof(DateTimeOffset) || p.ClrType == typeof(DateTimeOffset?)))
+            {
+                property.SetValueConverter(new DateTimeOffsetToBinaryConverter());
+            }
+        }
+    }
+}
+
+/// <summary>The PostgreSQL context (migrations).</summary>
+/// <param name="options">The EF options.</param>
+/// <param name="info">Module name, naming and clock.</param>
+internal sealed class NotificationsPostgresDbContext(DbContextOptions options, StorageContextInfo info) : NotificationsDbContext(options, info);
+
+internal sealed class RequestRecord
+{
+    public Guid Id { get; set; }
+
+    public string Kind { get; set; } = string.Empty;
+
+    public string? TemplateKey { get; set; }
+
+    public string Model { get; set; } = "{}";
+
+    public short Priority { get; set; }
+
+    public string Context { get; set; } = "{}";
+
+    public string? DedupKey { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+}
+
+internal sealed class MessageRecord
+{
+    public Guid Id { get; set; }
+
+    public Guid RequestId { get; set; }
+
+    public string Kind { get; set; } = string.Empty;
+
+    public string RecipientKind { get; set; } = string.Empty;
+
+    public Guid? RecipientId { get; set; }
+
+    public string RecipientLabel { get; set; } = string.Empty;
+
+    public string Address { get; set; } = string.Empty;
+
+    public short Channel { get; set; }
+
+    public string? ChannelInstance { get; set; }
+
+    public string Culture { get; set; } = "en";
+
+    public string TimeZone { get; set; } = "UTC";
+
+    public string? Subject { get; set; }
+
+    public string Body { get; set; } = string.Empty;
+
+    public string? TextBody { get; set; }
+
+    public short Priority { get; set; }
+
+    public short Status { get; set; }
+
+    public int Attempts { get; set; }
+
+    public DateTimeOffset? NextAttemptAt { get; set; }
+
+    public DateTimeOffset? ClaimedUntil { get; set; }
+
+    public string? ProviderMessageId { get; set; }
+
+    public string? Error { get; set; }
+
+    public Guid? AlarmId { get; set; }
+
+    public Guid? DeviceId { get; set; }
+
+    public int? AlarmPartition { get; set; }
+
+    public string? FallbackChannels { get; set; }
+
+    public string? Attachments { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+}
+
+internal sealed class ChannelRecord
+{
+    public Guid Id { get; set; }
+
+    public string InstanceId { get; set; } = string.Empty;
+
+    public short Kind { get; set; }
+
+    public string Document { get; set; } = "{}";
+
+    public long RowVersion { get; set; }
+}
+
+internal sealed class TemplateRecord
+{
+    public Guid Id { get; set; }
+
+    public string Key { get; set; } = string.Empty;
+
+    public string Kind { get; set; } = string.Empty;
+
+    public short Channel { get; set; }
+
+    public string Culture { get; set; } = "en";
+
+    public string? Subject { get; set; }
+
+    public string Body { get; set; } = string.Empty;
+
+    public short Format { get; set; }
+
+    public long RowVersion { get; set; }
+}
+
+internal sealed class ContactRecord
+{
+    public Guid Id { get; set; }
+
+    public string Document { get; set; } = "{}";
+
+    public long RowVersion { get; set; }
+}
+
+internal sealed class SubscriptionRecord
+{
+    public Guid Id { get; set; }
+
+    public Guid UserId { get; set; }
+
+    public string Document { get; set; } = "{}";
+
+    public bool Enabled { get; set; }
+
+    public long RowVersion { get; set; }
+}
+
+internal sealed class VerificationRecord
+{
+    public Guid UserId { get; set; }
+
+    public short Channel { get; set; }
+
+    public string Address { get; set; } = string.Empty;
+
+    public string? CodeHash { get; set; }
+
+    public DateTimeOffset? ExpiresAt { get; set; }
+
+    public int Attempts { get; set; }
+
+    public DateTimeOffset? VerifiedAt { get; set; }
+}
+
+internal sealed class UserSettingsRecord
+{
+    public Guid UserId { get; set; }
+
+    public string Document { get; set; } = "{}";
+}
