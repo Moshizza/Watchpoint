@@ -83,13 +83,4 @@ public sealed class AggregationTests
 
     private static HealthItem Item(string id, HealthStatus status, double at) =>
         new(id, HealthCategories.Database, new("health.items.test", new Dictionary<string, object?>()), status, [], null, null, At(at));
-
-    private sealed class Collector(string name, string category, Func<IReadOnlyList<HealthReading>> read) : IHealthCollector
-    {
-        public string Name => name;
-
-        public string Category => category;
-
-        public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct) => ValueTask.FromResult(read());
-    }
 }

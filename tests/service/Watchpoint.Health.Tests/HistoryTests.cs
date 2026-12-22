@@ -1,10 +1,6 @@
-using Microsoft.Data.Sqlite;
-using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Health.Internal.History;
-using Watchpoint.Storage.Contracts;
-using Watchpoint.Testing.Time;
 using Xunit;
 using static Watchpoint.Health.Tests.Readings;
 
@@ -14,24 +10,14 @@ public sealed class HistoryTests : IDisposable
 {
     private static readonly HealthNode _node = new(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001"), "node-a", ["front"]);
 
-    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly SqliteHealthDb _db = new();
     private readonly HealthHistoryStore _store;
 
-    public HistoryTests()
-    {
-        _connection.Open();
-        var factory = new SqliteFactory(_connection, new TestClock());
-        using (var db = factory.CreateDbContext())
-        {
-            db.Database.EnsureCreated();
-        }
-
-        _store = new HealthHistoryStore(factory);
-    }
+    public HistoryTests() => _store = new HealthHistoryStore(_db);
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
-    public void Dispose() => _connection.Dispose();
+    public void Dispose() => _db.Dispose();
 
     private static NodeHealthSnapshot Snapshot(double seconds, decimal cpu, HealthStatus status = HealthStatus.Ok) => new(_node, At(seconds),
     [
@@ -69,12 +55,5 @@ public sealed class HistoryTests : IDisposable
         var later = T0.AddDays(30).AddMinutes(3);
         await restarted.OnSnapshotAsync(Snapshot((later - T0).TotalSeconds, 5), Ct);
         (await _store.ReadAsync(null, T0, later, Ct)).Select(r => r.Bucket).ShouldBe([T0.AddMinutes(5)], "the T0 bucket is more than 30 days old");
-    }
-
-    private sealed class SqliteFactory(SqliteConnection connection, TimeProvider clock) : IDbContextFactory<HealthDbContext>
-    {
-        public HealthDbContext CreateDbContext() =>
-            new(new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options,
-                new StorageContextInfo(HealthDbContext.ModuleName, StorageNaming.TablePrefixes, clock));
     }
 }

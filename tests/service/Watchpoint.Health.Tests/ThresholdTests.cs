@@ -61,7 +61,7 @@ public sealed class ThresholdTests
 
         item.Status.ShouldBe(HealthStatus.Warning);
         item.Metrics.ShouldHaveSingleItem().ShouldBe(new HealthMetric(HealthMetrics.LogEffectiveRetention, 3600, "s", 86_400, 600));
-        _evaluator.Evaluate([State("connection.x", HealthStatus.Error) with { Metrics = [new MetricReading(HealthMetrics.NodeCpu, 10, "%")] }], At(0))
+        _evaluator.Evaluate([Reported("connection.x", HealthStatus.Error) with { Metrics = [new MetricReading(HealthMetrics.NodeCpu, 10, "%")] }], At(0))
             .Items[0].Status.ShouldBe(HealthStatus.Error, "a reported state wins over metrics within their thresholds");
     }
 
@@ -74,7 +74,7 @@ public sealed class ThresholdTests
             var readings = new List<HealthReading> { One("node.a.cpu", HealthMetrics.NodeCpu, value) };
             if (state is { } s)
             {
-                readings.Add(State("connection.x", s));
+                readings.Add(Reported("connection.x", s));
             }
 
             events.AddRange(_evaluator.Evaluate(readings, At(seconds)).Transitions);

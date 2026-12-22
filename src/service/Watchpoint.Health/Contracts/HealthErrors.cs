@@ -14,7 +14,12 @@ public static class HealthErrors
     /// <returns>The error.</returns>
     public static Error ItemNotFound(string id) => Error.NotFound("health.item.not_found", ("id", id));
 
-    /// <summary>The bundle would exceed 2 GB: the time range must be narrowed.</summary>
+    /// <summary>No bundle or pending preview with this id is available to the caller.</summary>
+    /// <param name="id">The bundle id.</param>
+    /// <returns>The error.</returns>
+    public static Error BundleNotFound(Guid id) => Error.NotFound("health.bundle.not_found", ("id", id));
+
+    /// <summary>The bundle is over 2 GB: narrow the time range.</summary>
     /// <param name="bytes">The estimated size.</param>
     /// <returns>The error.</returns>
     public static Error BundleTooLarge(long bytes) => Error.Create(ErrorKind.Validation, "health.bundle.too_large", ("bytes", bytes));

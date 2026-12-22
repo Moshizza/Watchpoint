@@ -4,12 +4,14 @@ using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Health.Internal.History;
 
-/// <summary>The health schema (<c>wp_health</c>, spec HLT §6): five-minute metric aggregates.</summary>
+/// <summary>The health schema (<c>wp_health</c>, spec HLT §6): five-minute metric aggregates and the site documents.</summary>
 internal class HealthDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
 {
     public const string ModuleName = "Health";
 
     public DbSet<MetricAggregateRecord> Metrics => Set<MetricAggregateRecord>();
+
+    public DbSet<HealthSettingRecord> Settings => Set<HealthSettingRecord>();
 
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
@@ -36,6 +38,20 @@ internal class HealthDbContext(DbContextOptions options, StorageContextInfo info
             b.HasIndex(e => e.Bucket);
             b.HasIndex(e => new { e.ItemId, e.Bucket });
         });
+        modelBuilder.Entity<HealthSettingRecord>(b =>
+        {
+            b.ToTable("settings");
+            b.HasKey(e => e.Key);
+            b.Property(e => e.Key).HasColumnName("key");
+            b.Property(e => e.Value).HasColumnName("value").IsRequired();
+            b.Property(e => e.Version).HasColumnName("version").IsConcurrencyToken();
+            b.Property(e => e.UpdatedAt).HasColumnName("updated_at");
+            b.Property(e => e.UpdatedBy).HasColumnName("updated_by");
+            if (!postgres)
+            {
+                b.Property(e => e.UpdatedAt).HasConversion(new ValueConverter<DateTimeOffset, long>(v => v.UtcTicks, v => new DateTimeOffset(v, TimeSpan.Zero)));
+            }
+        });
     }
 }
 
@@ -60,4 +76,18 @@ internal sealed class MetricAggregateRecord
     public decimal Max { get; set; }
 
     public int Count { get; set; }
+}
+
+/// <summary>A site-wide health document (<c>wp_health.settings</c>), e.g. the thresholds overrides.</summary>
+internal sealed class HealthSettingRecord
+{
+    public string Key { get; set; } = string.Empty;
+
+    public string Value { get; set; } = string.Empty;
+
+    public long Version { get; set; }
+
+    public DateTimeOffset UpdatedAt { get; set; }
+
+    public Guid? UpdatedBy { get; set; }
 }

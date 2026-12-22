@@ -47,22 +47,22 @@ internal sealed class DiagnosticBundleBuilder(
         var problems = new List<FieldError>();
         if (request.Include is not { Count: > 0 })
         {
-            problems.Add(FieldError.Create("/include", Kernel.Ids.ErrorCode.FromTrusted("common.value.required")));
+            problems.Add(FieldError.Create("/include", CommonErrorCodes.ValueRequired));
         }
         else
         {
             problems.AddRange(request.Include.Select((p, i) => (p, i)).Where(x => !BundleParts.All.Contains(x.p))
-                .Select(x => FieldError.Create($"/include/{x.i}", Kernel.Ids.ErrorCode.FromTrusted("common.value.not_allowed"), ("allowed", string.Join(",", BundleParts.All)))));
+                .Select(x => FieldError.Create($"/include/{x.i}", CommonErrorCodes.ValueNotAllowed, ("allowed", string.Join(",", BundleParts.All)))));
         }
 
         if (request.To <= request.From)
         {
-            problems.Add(FieldError.Create("/to", Kernel.Ids.ErrorCode.FromTrusted("common.range.invalid")));
+            problems.Add(FieldError.Create("/to", CommonErrorCodes.ValueOutOfRange));
         }
 
         if (problems.Count > 0)
         {
-            return Error.Validation("common.validation_failed", problems);
+            return CommonErrors.ValidationFailed(problems);
         }
 
         var entries = new List<BundleEntry>();
@@ -105,7 +105,7 @@ internal sealed class DiagnosticBundleBuilder(
         var now = time.GetUtcNow();
         if (!_pending.TryGetValue(id, out var pending) || pending.User != user || pending.Preview.ExpiresAt <= now || !_pending.TryRemove(id, out _))
         {
-            return Error.NotFound("health.bundle.not_found", ("id", id));
+            return HealthErrors.BundleNotFound(id);
         }
 
         var redactor = Redactor.Create(pending.Request.RedactIps);

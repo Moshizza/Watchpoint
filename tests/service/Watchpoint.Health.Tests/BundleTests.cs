@@ -59,9 +59,9 @@ public sealed class BundleTests : IDisposable
         var builder = Builder(new FixedPart(BundleParts.Logs, ("logs/huge.log", "")) { Size = DiagnosticBundleBuilder.MaxBytes + 1 });
 
         (await builder.PreviewAsync(_request with { Include = ["logs", "secrets"] }, _admin, TestContext.Current.CancellationToken))
-            .ShouldFailWith("common.validation_failed");
+            .ShouldFailWith("common.validation.failed");
         (await builder.PreviewAsync(_request with { To = _request.From }, _admin, TestContext.Current.CancellationToken))
-            .ShouldFailWith("common.validation_failed");
+            .ShouldFailWith("common.validation.failed");
         (await builder.PreviewAsync(_request, _admin, TestContext.Current.CancellationToken)).ShouldFailWith("health.bundle.too_large");
     }
 

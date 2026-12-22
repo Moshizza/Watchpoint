@@ -13,6 +13,6 @@ internal static class Readings
     public static HealthReading One(string item, string metric, decimal value, string category = HealthCategories.Node) =>
         new(item, category, new Message("health.items.test", new Dictionary<string, object?>()), [new MetricReading(metric, value, "%")]);
 
-    public static HealthReading State(string item, HealthStatus state, string category = HealthCategories.Integrations) =>
+    public static HealthReading Reported(string item, HealthStatus state, string category = HealthCategories.Integrations) =>
         new(item, category, new Message("health.items.test", new Dictionary<string, object?>()), [], state);
 }

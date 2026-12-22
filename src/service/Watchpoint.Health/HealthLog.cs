@@ -20,6 +20,9 @@ internal static partial class HealthLog
     [LoggerMessage(EventId = 3704, Level = LogLevel.Warning, Message = "Health event {Kind} for {Item} could not be published")]
     public static partial void EventFailed(ILogger logger, string kind, string item, Exception exception);
 
+    [LoggerMessage(EventId = 3705, Level = LogLevel.Warning, Message = "Health loop failed")]
+    public static partial void LoopFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 3710, Level = LogLevel.Information, Message = "Capacity recommendation: {Rule}")]
     public static partial void Recommended(ILogger logger, string rule);
 
