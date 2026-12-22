@@ -46,7 +46,10 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
             [StartupPhase.Infrastructure, StartupPhase.Schema, StartupPhase.Catalogue, StartupPhase.Configuration, StartupPhase.Recovery,
                 StartupPhase.Runtime, StartupPhase.Edge, StartupPhase.Connections],
             "the M1 phases (Edge now also runs Licensing's initial validation, spec LIC §7)");
-        log.FindIndex(e => e.EventId == NodeReady).ShouldBeGreaterThan(log.FindLastIndex(e => e.EventId == StartupTaskStarting));
+        // Ready fires once Edge passes (HST §6.1), not after every phase: Connections' own tasks (external
+        // connections) still start after that, while the node is already serving traffic.
+        log.FindIndex(e => e.EventId == NodeReady).ShouldBeGreaterThan(
+            log.FindLastIndex(e => e.EventId == StartupTaskStarting && Enum.Parse<StartupPhase>(e.Property("Phase")) <= StartupPhase.Edge));
         log.ShouldNotContain(e => e.EventId == StartupTaskFailed);
 
         // Migrations applied for each module schema.
