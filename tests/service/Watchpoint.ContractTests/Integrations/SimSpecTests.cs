@@ -64,13 +64,23 @@ public sealed class SimSpecTests(PostgresContainerFixture postgres)
         var connection = await Simulators.ConnectAsync(node,
             $$"""{ "mode": "embedded", "profile": "campus", "activity": "stress", "timeZone": "{{timeZone}}" }""");
 
+        // Campus (C-SIM §4): 400 doors + 400 readers + 40 areas + 400 zones + 100/100/50 IO = 1,490 devices. The
+        // import after connect can still be catching up on the first devices' reports; "sustains load" (SIM-I-005)
+        // means steady state, so the 60 s clock starts once the whole site has actually arrived, not mid-import.
+        var registry = node.Get<IRegistryReader>();
+        await Eventually.UntilAsync(() =>
+        {
+            var servers = registry.GetServersOfConnection(connection);
+            return registry.QueryDevices(new DeviceQuery(Servers: [.. servers.Select(s => s.Id)]), new PageRequest(2000)).Items.Count >= 1490;
+        }, TestTimeouts.Container, "the whole campus site is imported", ct: Ct);
+
         var before = manager.GetStatus(connection).Counters;
         var start = DateTimeOffset.UtcNow;
         await Task.Delay(TimeSpan.FromSeconds(60), TimeProvider.System, Ct);
         var elapsed = DateTimeOffset.UtcNow - start;
         var after = manager.GetStatus(connection).Counters;
 
-        after.ObservationsRejected.ShouldBe(before.ObservationsRejected, "no rejected observations under load");
+        after.ObservationsRejected.ShouldBe(before.ObservationsRejected, "no rejected observations under load: " + node.Problems());
         var accepted = after.ObservationsAccepted - before.ObservationsAccepted;
         var throughput = accepted / elapsed.TotalSeconds;
 
