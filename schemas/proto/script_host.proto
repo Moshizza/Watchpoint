@@ -1,0 +1,244 @@
+// Link between the node and its script host (spec SCR §4). The host is the gRPC client on the node's local socket/pipe
+// (as IHO §5.1). Payloads are JSON (UTF-8), at most 1 MiB per message (larger: scr.payload.too_large).
+// Compiled as internal code into Watchpoint.Scripting (server) and Watchpoint.ScriptHost (client).
+syntax = "proto3";
+
+package watchpoint.scripthost.v1;
+
+option csharp_namespace = "Watchpoint.Scripting.HostProtocol";
+
+service ScriptHostLink {
+  // One per host process.
+  rpc Session(stream HostMessage) returns (stream NodeMessage);
+}
+
+// ---------------------------------------------------------------- envelopes
+
+message HostMessage {
+  oneof body {
+    Hello hello = 10;
+    DeployResult deploy_result = 11;
+    UndeployResult undeploy_result = 12;
+    InvocationResult invocation_result = 13;
+    ApiCall api_call = 14;
+    LogEntry log = 15;
+    Metrics metrics = 16;
+    TimerFired timer_fired = 17;
+    CompileResult compile_result = 18;
+    InspectorFrame inspector = 19;
+    Status status = 20;
+    ScriptFault fault = 21;
+  }
+}
+
+message NodeMessage {
+  oneof body {
+    Welcome welcome = 10;
+    Deploy deploy = 11;
+    Undeploy undeploy = 12;
+    Invoke invoke = 13;
+    ApiResult api_result = 14;
+    Compile compile = 15;
+    InspectorFrame inspector = 16;
+    Shutdown shutdown = 17;
+  }
+}
+
+// ---------------------------------------------------------------- session
+
+// First message of the host.
+message Hello {
+  // Protocol versions the host speaks (inclusive range).
+  uint32 min_protocol = 1;
+  uint32 max_protocol = 2;
+  // The one-time token the node put in the host's environment.
+  string session_token = 3;
+  int32 process_id = 4;
+  string v8_version = 5;
+  string host_version = 6;
+}
+
+message Welcome {
+  uint32 protocol = 1;
+  // Largest payload (bytes) of one message either side accepts.
+  uint32 max_payload_bytes = 2;
+  // How often the host sends Status (milliseconds).
+  uint32 status_interval_ms = 3;
+}
+
+message Shutdown {
+  string reason = 1;
+}
+
+// Every status_interval_ms; its absence is the liveness signal (IHO §6.2).
+message Status {
+  repeated ScriptStatus scripts = 1;
+  uint64 process_memory_bytes = 2;
+}
+
+message ScriptStatus {
+  string script_id = 1;
+  int64 version = 2;
+  uint64 heap_bytes = 3;
+  uint32 queue_depth = 4;
+  uint32 running = 5;
+  uint64 dropped = 6;
+}
+
+// ---------------------------------------------------------------- deployment (SCR §6)
+
+message ScriptModule {
+  // Module specifier: a script file ("main.js", "lib/util.js") or a site library ("@site/<lib>").
+  string specifier = 1;
+  string code = 2;
+  string source_map = 3;
+}
+
+message ScriptLimits {
+  uint64 heap_bytes = 1;
+  uint32 cpu_per_invocation_ms = 2;
+  // Share of one core per script over a sliding minute, in percent.
+  uint32 cpu_share_percent = 3;
+  uint32 max_concurrent = 4;
+  uint32 max_queued = 5;
+  uint32 max_timers = 6;
+  uint32 max_pending_calls = 7;
+  // Time allowed for the top-level module code (registration).
+  uint32 registration_ms = 8;
+  // Time running invocations of a replaced version may take before its isolate is terminated.
+  uint32 drain_ms = 9;
+}
+
+message Deploy {
+  string request_id = 1;
+  string script_id = 2;
+  int64 version = 3;
+  string entry = 4;
+  repeated ScriptModule modules = 5;
+  ScriptLimits limits = 6;
+}
+
+message DeployResult {
+  string request_id = 1;
+  bool ok = 2;
+  ScriptError error = 3;
+  // Handlers the top-level code registered.
+  repeated string handlers = 4;
+  uint32 elapsed_ms = 5;
+}
+
+message Undeploy {
+  string request_id = 1;
+  string script_id = 2;
+}
+
+message UndeployResult {
+  string request_id = 1;
+}
+
+// ---------------------------------------------------------------- invocations
+
+message Invoke {
+  string invocation_id = 1;
+  string script_id = 2;
+  string handler_id = 3;
+  // JSON.
+  string payload = 4;
+  // Unix milliseconds after which the node no longer waits; 0 = none.
+  int64 deadline_unix_ms = 5;
+}
+
+message InvocationResult {
+  string invocation_id = 1;
+  bool ok = 2;
+  // JSON of the handler's return value.
+  string result = 3;
+  ScriptError error = 4;
+  uint32 cpu_ms = 5;
+  uint32 duration_ms = 6;
+  int64 version = 7;
+}
+
+message ScriptError {
+  // scr.limit.cpu, scr.limit.heap, scr.limit.timers, scr.limit.pending, scr.payload.too_large, scr.script.error…
+  string code = 1;
+  string message = 2;
+  // Stack trace (positions in the compiled code; the node maps them with the source maps).
+  string stack = 3;
+}
+
+// A script calls the API (executed by the node's gateway, T8.04).
+message ApiCall {
+  string call_id = 1;
+  string invocation_id = 2;
+  string script_id = 3;
+  string method = 4;
+  // JSON array of the arguments.
+  string args = 5;
+}
+
+message ApiResult {
+  string call_id = 1;
+  bool ok = 2;
+  // JSON.
+  string result = 3;
+  ScriptError error = 4;
+}
+
+// A host timer callback ran (timers live in the host).
+message TimerFired {
+  string script_id = 1;
+  uint32 timer_id = 2;
+  bool ok = 3;
+  ScriptError error = 4;
+  uint32 cpu_ms = 5;
+}
+
+// An isolate failed outside an invocation (heap limit: the isolate is gone and must be deployed again).
+message ScriptFault {
+  string script_id = 1;
+  int64 version = 2;
+  ScriptError error = 3;
+}
+
+enum LogLevel {
+  LOG_LEVEL_UNSPECIFIED = 0;
+  LOG_LEVEL_DEBUG = 1;
+  LOG_LEVEL_INFO = 2;
+  LOG_LEVEL_WARN = 3;
+  LOG_LEVEL_ERROR = 4;
+}
+
+message LogEntry {
+  string script_id = 1;
+  string invocation_id = 2;
+  LogLevel level = 3;
+  string message = 4;
+  int64 at_unix_ms = 5;
+}
+
+message Metrics {
+  string script_id = 1;
+  uint64 invocations = 2;
+  uint64 failures = 3;
+  uint64 cpu_ms = 4;
+}
+
+// ---------------------------------------------------------------- compiler (T8.05) and inspector (T8.06)
+
+message Compile {
+  string request_id = 1;
+  map<string, string> files = 2;
+}
+
+message CompileResult {
+  string request_id = 1;
+  bool ok = 2;
+  map<string, string> outputs = 3;
+  repeated string diagnostics = 4;
+}
+
+message InspectorFrame {
+  string session_id = 1;
+  string message = 2;
+}

@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
@@ -8,17 +10,19 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Internal;
+using Watchpoint.Model.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Model.Tests;
 
 public class TypeCatalogTests
 {
-    private static (TypeCatalog Catalog, LoadedLibrary Library) CreateCatalog()
+    private static (TypeCatalog Catalog, LoadedLibrary Library) CreateCatalog(IDbContextFactory<ModelDbContext>? db = null)
     {
         var reader = DocumentReaderFactory.FromEmbeddedSchemas();
         var library = StandardLibraryLoader.Load(reader, NullLogger.Instance).Value;
         var clock = TestTime.CreateProvider();
-        var catalog = new TypeCatalog(library, null, reader, NullLogger<TypeCatalog>.Instance, clock, new ModelMetrics());
+        var catalog = new TypeCatalog(library, db, reader, NullLogger<TypeCatalog>.Instance, clock, new ModelMetrics());
         return (catalog, library);
     }
 
@@ -581,32 +585,74 @@ public class TypeCatalogTests
     [Fact]
     public async Task MOD_U_015_Unregister_keeps_type_resolvable()
     {
-        var (catalog, _) = CreateCatalog();
-        var id = TypeId.FromTrusted("vendor.unreg");
+        using var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        var db = new SqliteModelContexts(connection);
+        var (catalog, _) = CreateCatalog(db);
+        var reader = DocumentReaderFactory.FromEmbeddedSchemas();
         var pkg = PackageId.FromTrusted("vendor.unreg");
+        var version = SemVersion.Parse("1.0.0").Value;
 
-        var doc = new DeviceTypeDocument(
-            id,
-            SemVersion.Parse("1.0.0").Value,
-            TypeRole.Device,
-            Category.Generic,
-            null,
-            [],
-            null,
-            [],
-            LicenceClass.Free,
-            new TypeDisplay("i", "s", "p"),
-            null,
-            null,
-            null);
+        // A vendor capability (only the DB copy can resolve it once removed) with the members the old JsonSerializer
+        // copy broke: a parameter schema, ISO durations and expectedEffect.equals (T0.22).
+        var cap = reader.ReadCapability(System.Text.Encoding.UTF8.GetBytes("""
+            {
+              "$schema": "https://schemas.watchpoint.dev/capability/1.json",
+              "id": "vendor.unregRelay",
+              "version": "1.0.0",
+              "properties": [ { "id": "on", "valueType": "boolean", "staleAfter": "PT5M", "booleanSeverity": { "true": "normalActive", "false": "normal" } } ],
+              "commands": [
+                {
+                  "id": "pulse",
+                  "parameters": { "type": "object", "properties": { "length": { "type": "duration", "default": "PT1S" } } },
+                  "timeout": "PT30S",
+                  "expectedEffect": { "property": "vendor.unregRelay.on", "equals": true, "within": "PT2S" }
+                }
+              ],
+              "events": [ { "id": "stuck", "severity": "warning", "payload": { "type": "object", "properties": {} } } ]
+            }
+            """), "vendor.unregRelay.json");
+        cap.IsSuccess.ShouldBeTrue();
+        var type = reader.ReadDeviceType(System.Text.Encoding.UTF8.GetBytes("""
+            {
+              "$schema": "https://schemas.watchpoint.dev/device-type/1.json",
+              "id": "vendor.unreg",
+              "version": "1.0.0",
+              "role": "device",
+              "category": "generic",
+              "extends": null,
+              "capabilities": [ { "id": "health", "version": "^1.0" }, { "id": "vendor.unregRelay", "version": "^1.0" } ],
+              "attributes": { "type": "object", "properties": { "channel": { "type": "integer", "minimum": 1 } } },
+              "licenceClass": "free",
+              "display": { "icon": "relay", "symbol": "relay", "primaryProperty": "vendor.unregRelay.on" }
+            }
+            """), "vendor.unreg.json");
+        type.IsSuccess.ShouldBeTrue();
+        var documents = new PackageTypeDocuments([cap.Value], [type.Value], new Dictionary<string, JsonDocument>(), new Dictionary<string, ReadOnlyMemory<byte>>());
+        var typeRef = new TypeRef(type.Value.Id, version);
 
-        var typeRef = new TypeRef(id, SemVersion.Parse("1.0.0").Value);
-        await catalog.RegisterPackageAsync(pkg, SemVersion.Parse("1.0.0").Value, new PackageTypeDocuments([], [doc], new Dictionary<string, JsonDocument>(), new Dictionary<string, ReadOnlyMemory<byte>>()), CancellationToken.None);
+        (await catalog.RegisterPackageAsync(pkg, version, documents, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+        var registered = catalog.Get(typeRef);
+        registered.IsSuccess.ShouldBeTrue();
+        registered.Value.Source.ShouldNotContain("(removed)");
 
-        catalog.Get(typeRef).IsSuccess.ShouldBeTrue();
-
-        await catalog.UnregisterPackageAsync(pkg, SemVersion.Parse("1.0.0").Value, CancellationToken.None);
+        (await catalog.UnregisterPackageAsync(pkg, version, CancellationToken.None)).IsSuccess.ShouldBeTrue();
         catalog.List(new TypeQuery(Source: pkg.Value)).ShouldBeEmpty();
+        db.Removed(type.Value.Id.Value).ShouldBeTrue("the database copy is marked removed (T0.21: lost with an untracked context)");
+
+        // Resolved from the database copy, vendor capability included.
+        var removed = catalog.Get(typeRef);
+        removed.IsSuccess.ShouldBeTrue(removed.IsSuccess ? null : removed.Error.Code.Value);
+        removed.Value.Source.ShouldBe("vendor.unreg@1.0.0 (removed)");
+        var command = removed.Value.Commands[CommandPath.Parse("vendor.unregRelay.pulse").Value];
+        command.Timeout.ShouldBe(TimeSpan.FromSeconds(30));
+        removed.Value.Properties.Keys.ShouldContain(PropertyPath.Parse("vendor.unregRelay.on").Value);
+        removed.Value.Attributes.RawElement.GetProperty("properties").TryGetProperty("channel", out _).ShouldBeTrue();
+
+        // Registered again: the copy is current again.
+        (await catalog.RegisterPackageAsync(pkg, version, documents, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+        db.Removed(type.Value.Id.Value).ShouldBeFalse();
+        catalog.Get(typeRef).Value.Source.ShouldNotContain("(removed)");
     }
 
     [Fact]
@@ -1018,5 +1064,27 @@ public class TypeCatalogTests
     private sealed class FakeStateView(IReadOnlyDictionary<PropertyPath, PropertyValueView> values) : IDeviceStateView
     {
         public bool TryGet(PropertyPath path, out PropertyValueView value) => values.TryGetValue(path, out value);
+    }
+}
+
+/// <summary>Model contexts on an in-memory SQLite database, not tracking by default as production (STO §5, T0.21).</summary>
+internal sealed class SqliteModelContexts : IDbContextFactory<ModelDbContext>
+{
+    private readonly DbContextOptions _options;
+    private readonly StorageContextInfo _info = new(ModelDbContext.ModuleName, StorageNaming.TablePrefixes, TimeProvider.System);
+
+    public SqliteModelContexts(SqliteConnection connection)
+    {
+        _options = new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options;
+        using var db = CreateDbContext();
+        db.Database.EnsureCreated();
+    }
+
+    public ModelDbContext CreateDbContext() => new(_options, _info);
+
+    public bool Removed(string typeId)
+    {
+        using var db = CreateDbContext();
+        return db.Documents.Single(d => d.Kind == "type" && d.Id == typeId).RemovedAt is not null;
     }
 }

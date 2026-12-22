@@ -170,9 +170,12 @@ owner), `…lateness` (histogram ms between scheduled and fired).
 | SCH-U-028 | Callbacks run on side-effect queue unless dispatcher provided |
 | SCH-U-029 | Calendar in use cannot be deleted (reference provider) |
 | SCH-U-030 | Presets import produce valid holiday sets |
+| SCH-U-031 | The database trigger-state store overwrites the last fire time of an existing row (contexts do not track by default, T0.21) |
 
 ## 10. Tasks
 
 | Task | Sections | Tests |
 |---|---|---|
 | T2.08 | All | SCH-U-001…SCH-U-030 |
+| T0.21 | §5, §6 (`trigger_state`) | SCH-U-031 |
+| T2.16b | Host composition (`SchedulingModule`, HST §5.2): `AddScheduling` with calendars and trigger state in memory, so ALM's `ICalendarProbe` and RGT's `IRightsCalendars` resolve over `ICalendarService`; the `wp_scheduling` tables (§6) and endpoints (§7) are not composed yet | X-ALM-SCH-C-001 |

@@ -195,7 +195,11 @@ public interface ITypeResources
 2. Previously registered package documents are **not** reloaded from the database at start;
    IRT re-registers active packages at its own start (phase `Catalogue`, order 10). The
    database copy (`wp_model.documents`) is used only to resolve **historical** types
-   (devices still referencing a removed package version, history display).
+   (devices still referencing a removed package version, history display). `content` is
+   written with `DocumentWriter` (Model.Documents), the inverse of `IDocumentReader`, so that
+   copy reads back through the same reader and schemas (ISO 8601 durations, parameter schemas
+   as read, schema member names, defaults left out); a vendor capability the removed type uses
+   is resolved from its own copy the same way (T0.22).
 3. `TypeResolver` flattens each type:
    - start from the root ancestor; apply each descendant in order;
    - capabilities: union by id; a descendant may raise the version range but not lower it;
@@ -276,6 +280,9 @@ CREATE TABLE wp_model.documents (
 ```
 
 Rows are inserted on first registration and never updated except `removed_at`.
+Rows written before T0.22 hold `JsonSerializer` output that does not read back (a type whose
+package is removed then answers `model.type.not_found`); there is no migration, as nothing had
+been released.
 
 ## 7. API
 
@@ -353,7 +360,7 @@ Unit: `tests/service/Watchpoint.Model.Tests`. Fixtures: a small library folder i
 | MOD-U-012 | U | Reserved namespace enforced | Package type `ac.mydoor` → `model.package.reserved_namespace` |
 | MOD-U-013 | U | Conflict detection | Same id+version different content → `model.document.conflict` |
 | MOD-U-014 | U | Idempotent re-registration | Same content → no change, no event |
-| MOD-U-015 | U | Unregister keeps type resolvable | After unregister, `Get` works, source marked removed (DB copy in test double) |
+| MOD-U-015 | U | Unregister keeps type resolvable | After unregister, `Get` works, source marked removed (DB copy: SQLite, no tracking); the type uses a vendor capability (command parameters, ISO durations, `expectedEffect.equals`) and attributes, all resolved from the copies; registered again → copy current (T0.22) |
 | MOD-U-016 | U | Validate boolean / integer / decimal | Matrix of valid and invalid inputs with expected codes |
 | MOD-U-017 | U | Integer accepts integral decimal | `Decimal(5.0)` → `Int(5)`; `5.5` → type mismatch |
 | MOD-U-018 | U | Enum from string | `String("open")` → `Enum(open)`; `"opened"` → `model.value.enum_unknown` with allowed list |
@@ -377,6 +384,7 @@ Unit: `tests/service/Watchpoint.Model.Tests`. Fixtures: a small library folder i
 | MOD-U-036 | U | `ParameterSchema.Validate` checks `minimum` and `maximum` (T1.16b) | Inclusive bounds for `integer` and `number`; outside → `common.value.out_of_range` at the field with `min`/`max` (null when open); wrong type → format error only; duration/string bounds not checked |
 | MOD-U-037 | U | Manifest `permissions` and connector limits (T1.16b) | `permissions` ⊆ {`inboundTcp`, `inboundUdp`}, unique; `limits.maxConcurrency` 1–256, `limits.silenceTimeout` ISO duration > 0 (`/connectors/0/limits/silenceTimeout`); absent → no permissions, no limits |
 | MOD-U-038 | U | Command and event paths as JSON dictionary keys (T1.25b) | `Dictionary<CommandPath,…>` and `Dictionary<EventPath,…>` serialise and parse with the path as the key; every flattened standard type serialises (X-API-MOD-C-001 found `GET /types/ac.reader/…` answering 500) |
+| MOD-U-039 | U | `DocumentWriter` writes what `DocumentReader` reads (T0.22) | Every standard capability and type: written form reads back, and writing it again gives the same bytes; a capability and a type using every schema member are written as read (`JsonNode.DeepEquals`); durations are ISO 8601 (`PT1.5S`) |
 | MOD-I-001 | I | Documents persisted on registration | Register package → rows in `wp_model.documents` with sha256 |
 | MOD-I-002 | I | Historical type resolution after restart | Register, unregister, restart catalogue → `Get` returns removed type from DB |
 | MOD-I-003 | I | Symbol endpoint headers | GET symbol → `image/svg+xml`, CSP and nosniff headers (through API test host) |

@@ -1,0 +1,23 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- Scripting (Architecture/specs/SCR-scripting.md §14): script host process (isolates, limits) and node side (host, policy). -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>Watchpoint.Scripting.Tests</RootNamespace>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="Shouldly" />
+    <PackageReference Include="Microsoft.Extensions.TimeProvider.Testing" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../../src/service/Watchpoint.Scripting/Watchpoint.Scripting.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Integrations.Hosting/Watchpoint.Integrations.Hosting.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <!-- The host compiles the same protocol into its own internal types: referenced under an alias (HostSide files). -->
+    <ProjectReference Include="../../../src/service/Watchpoint.ScriptHost/Watchpoint.ScriptHost.csproj" Aliases="scripthost" />
+  </ItemGroup>
+
+</Project>

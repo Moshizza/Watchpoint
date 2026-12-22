@@ -44,7 +44,9 @@ export function fakeServer(routes: Record<string, Handler>) {
   const fetchFn = async (request: Request): Promise<Response> => {
     const url = new URL(request.url);
     const text = request.method === 'GET' ? '' : await request.clone().text();
-    const body: unknown = text ? (JSON.parse(text) as unknown) : undefined;
+    // JSON bodies are parsed; others (CSV/XLSX uploads) are kept as text.
+    const isJson = (request.headers.get('Content-Type') ?? 'application/json').includes('json');
+    const body: unknown = text ? (isJson ? (JSON.parse(text) as unknown) : text) : undefined;
     requests.push({ method: request.method, url, body });
     for (const route of compiled) {
       const match = route.pattern.exec(url.pathname);

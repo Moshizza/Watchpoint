@@ -38,6 +38,8 @@
     <ProjectReference Include="../../../src/service/Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Expressions/Watchpoint.Expressions.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Scheduling/Watchpoint.Scheduling.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Scripting/Watchpoint.Scripting.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.ScriptHost/Watchpoint.ScriptHost.csproj" ReferenceOutputAssembly="false" Private="false" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Simulator/Watchpoint.Integration.Simulator.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Storage.Certification/Watchpoint.Storage.Certification.csproj" />
@@ -48,5 +50,8 @@
 
   <!-- The node starts isolated hosts from integration-host/ (IHO §3). -->
   <Import Project="../../../src/service/Watchpoint.IntegrationHost/IntegrationHost.Deploy.targets" />
+
+  <!-- The script host process from script-host/ (SCR §4). -->
+  <Import Project="../../../src/service/Watchpoint.ScriptHost/ScriptHost.Deploy.targets" />
 
 </Project>

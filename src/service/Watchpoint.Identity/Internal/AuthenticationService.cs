@@ -107,6 +107,88 @@ internal sealed class AuthenticationService : IAuthenticationService
         }
     }
 
+    public async Task<Result> CheckKioskExitAsync(string login, string password, ClientContext client, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(client);
+        login ??= string.Empty;
+        if (!_rateLimiter.TryAcquire(client.RemoteIp, login))
+        {
+            LogSignInFailed(login, client, "common.rate_limited");
+            await AuditKioskExitAsync(null, IdentityAuditOutcome.Denied, "common.rate_limited", client, ct).ConfigureAwait(false);
+            return WorkstationErrors.KioskExitRefused();
+        }
+
+        try
+        {
+            var refusal = await KioskExitRefusalAsync(login, password, client, ct).ConfigureAwait(false);
+            if (refusal is { } failed)
+            {
+                LogSignInFailed(login, client, failed.Code);
+                await AuditKioskExitAsync(failed.User, IdentityAuditOutcome.Failure, failed.Code, client, ct).ConfigureAwait(false);
+                return WorkstationErrors.KioskExitRefused();
+            }
+
+            var user = _userDirectory.FindByLogin(login).TryGetValue(out var found, out _) ? found.Id : (UserId?)null;
+            await AuditKioskExitAsync(user, IdentityAuditOutcome.Success, null, client, ct).ConfigureAwait(false);
+            return Result.Success();
+        }
+        catch (HashPoolBusyException)
+        {
+            return WorkstationErrors.KioskExitRefused();
+        }
+    }
+
+    /// <summary>Why a kiosk exit check fails (with the user when known), or <see langword="null"/> when it passes.</summary>
+    private async Task<(string Code, UserId? User)?> KioskExitRefusalAsync(string login, string password, ClientContext client, CancellationToken ct)
+    {
+        const string invalid = "identity.signin.invalid_credentials";
+        if (string.IsNullOrWhiteSpace(login) || login.Trim().Length > 64 || !Argon2PasswordHasher.TryNormalize(password, out _)
+            || !_userDirectory.FindByLogin(login).TryGetValue(out var user, out _)
+            || user.Kind is UserKind.Template or UserKind.Script || user.AuthSource != AuthSource.Local)
+        {
+            await _hasher.VerifyDummyAsync(password, ct).ConfigureAwait(false);
+            return (invalid, null);
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var entity = await db.Users.FindAsync([user.Id], ct).ConfigureAwait(false);
+        if (entity is null || string.IsNullOrEmpty(entity.PasswordHash))
+        {
+            await _hasher.VerifyDummyAsync(password, ct).ConfigureAwait(false);
+            return (invalid, user.Id);
+        }
+
+        var (locked, _) = await _lockoutService.CheckLockoutAsync(user.Id, ct).ConfigureAwait(false);
+        var (verified, _) = await _hasher.VerifyPasswordAsync(password, entity.PasswordHash, ct).ConfigureAwait(false);
+        if (locked)
+        {
+            return ("identity.signin.locked", user.Id);
+        }
+
+        if (!verified)
+        {
+            await _lockoutService.RecordFailureAsync(user.Id, ct).ConfigureAwait(false);
+            return (invalid, user.Id);
+        }
+
+        if (!user.Administrator)
+        {
+            return ("identity.user.admin_required", user.Id);
+        }
+
+        var now = _clock.GetUtcNow();
+        if (!user.Enabled || (user.ValidFrom.HasValue && now < user.ValidFrom.Value) || (user.ValidUntil.HasValue && now > user.ValidUntil.Value))
+        {
+            return ("identity.signin.disabled", user.Id);
+        }
+
+        return null;
+    }
+
+    private ValueTask AuditKioskExitAsync(UserId? user, IdentityAuditOutcome outcome, string? code, ClientContext client, CancellationToken ct) =>
+        _auditor.RecordAsync("identity.kioskExitChecked", outcome, user, user, IdentityAuditSeverity.Normal, ct, null,
+            ("code", code), ("remoteIp", client.RemoteIp?.ToString()), ("workstationId", client.WorkstationId));
+
     private async Task<Result<SignInOutcome>> SignInCoreAsync(SignInRequest request, string login, CancellationToken ct)
     {
         // Input that can never be a valid credential (login longer than U1 allows; password empty, longer than 256
@@ -147,7 +229,7 @@ internal sealed class AuthenticationService : IAuthenticationService
 
         // Load stored hash
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var userEntity = await db.Users.FindAsync([user.Id], ct).ConfigureAwait(false);
+        var userEntity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == user.Id, ct).ConfigureAwait(false);
         if (userEntity is null || string.IsNullOrEmpty(userEntity.PasswordHash))
         {
             await _hasher.VerifyDummyAsync(request.Password, ct).ConfigureAwait(false);
@@ -685,7 +767,7 @@ internal sealed class AuthenticationService : IAuthenticationService
 
         await using (var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
-            var entity = await db.Users.FindAsync([user.Id], ct).ConfigureAwait(false);
+            var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == user.Id, ct).ConfigureAwait(false);
             if (entity is not null)
             {
                 entity.LastSignInAt = now;

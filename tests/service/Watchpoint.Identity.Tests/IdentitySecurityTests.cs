@@ -274,7 +274,7 @@ public sealed class IdentitySecurityTests : IDisposable
 
         // "Node B" read the token row before "node A" rotated it; its write must fail, not fork the family.
         await using var nodeB = await _harness.DbFactory.CreateDbContextAsync(Ct);
-        var row = await nodeB.RefreshTokens.SingleAsync(r => r.TokenHash == hash, Ct);
+        var row = await nodeB.RefreshTokens.AsTracking().SingleAsync(r => r.TokenHash == hash, Ct);
 
         (await _harness.RefreshStore.RotateRefreshTokenAsync(signed.Tokens.RefreshToken, _desktop, Ct)).IsSuccess.ShouldBeTrue();
 
@@ -775,7 +775,7 @@ public sealed class IdentitySecurityTests : IDisposable
     private async Task SetUserAsync(UserId id, Action<Watchpoint.Identity.Internal.Storage.UserEntity> change)
     {
         await using var db = await _harness.DbFactory.CreateDbContextAsync(Ct);
-        var entity = await db.Users.SingleAsync(u => u.Id == id, Ct);
+        var entity = await db.Users.AsTracking().SingleAsync(u => u.Id == id, Ct);
         change(entity);
         await db.SaveChangesAsync(Ct);
     }
