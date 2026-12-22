@@ -412,6 +412,16 @@
         "maintenance": {
           "label": "Gérer le mode maintenance",
           "description": "Démarrer et terminer le mode maintenance."
+        },
+        "notifications": {
+          "view": {
+            "label": "Voir les notifications",
+            "description": "Voir les canaux, modèles, contacts et l'historique des messages."
+          },
+          "edit": {
+            "label": "Configurer les notifications",
+            "description": "Modifier les canaux, modèles et contacts ; relancer ou supprimer les messages en échec."
+          }
         }
       }
     }

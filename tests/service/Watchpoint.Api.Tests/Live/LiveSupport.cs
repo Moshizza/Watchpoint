@@ -117,6 +117,8 @@ internal sealed class ScriptSubscription(ILiveSink sink, JsonElement filter, lon
 {
     public ILiveSink Sink => sink;
 
+    public long? ResumeFrom => resumeFrom;
+
     public JsonElement Filter { get; private set; } = filter;
 
     public List<string> Resyncs { get; } = [];
@@ -182,7 +184,7 @@ internal sealed class LiveHarness : IAsyncDisposable
 {
     private int _aborted;
 
-    public LiveHarness(IEnumerable<ILiveTopic> topics, Action<LiveOptions>? configure = null, bool admin = false, DateTimeOffset? tokenExpiresAt = null, UserId? user = null, SessionId? session = null)
+    public LiveHarness(IEnumerable<ILiveTopic> topics, Action<LiveOptions>? configure = null, bool admin = false, DateTimeOffset? tokenExpiresAt = null, UserId? user = null, SessionId? session = null, string epoch = Epoch)
     {
         Time = TestTime.CreateProvider();
         Options = new LiveOptions();
@@ -193,10 +195,13 @@ internal sealed class LiveHarness : IAsyncDisposable
         var claims = new AccessTokenClaims(user ?? UserId.New(), session ?? SessionId.New(), ClientKind.Desktop, null, admin, "en", "urn:test", "watchpoint", Time.GetUtcNow(), Time.GetUtcNow().AddMinutes(10), "jti");
         User = CurrentUser.Of(new FallbackPermissionEvaluator(), claims);
         Client = new RecordingClient();
-        var deps = new LiveDependencies(topics.ToDictionary(t => t.Name, StringComparer.Ordinal), Options, Time, Sessions, NullLogger.Instance, metrics);
+        var deps = new LiveDependencies(topics.ToDictionary(t => t.Name, StringComparer.Ordinal), Options, Time, Sessions, NullLogger.Instance, metrics, epoch);
         Connection = new LiveConnection("c1", User, tokenExpiresAt ?? claims.ExpiresAt, Client, () => Interlocked.Exchange(ref _aborted, 1), deps);
         Connection.Start();
     }
+
+    /// <summary>The feed epoch of the harness's process; resumes send it unless a test gives another one.</summary>
+    public const string Epoch = "epoch-1";
 
     public FakeTimeProvider Time { get; }
 
@@ -214,8 +219,8 @@ internal sealed class LiveHarness : IAsyncDisposable
 
     public bool Aborted => Volatile.Read(ref _aborted) != 0;
 
-    public Task<SubscribeResult> SubscribeAsync(string topic, string? filter = null, string? id = "s1", long? resumeFrom = null) =>
-        Connection.SubscribeAsync(new SubscriptionRequest(topic, filter, resumeFrom, id), TestContext.Current.CancellationToken);
+    public Task<SubscribeResult> SubscribeAsync(string topic, string? filter = null, string? id = "s1", long? resumeFrom = null, string? feedEpoch = Epoch) =>
+        Connection.SubscribeAsync(new SubscriptionRequest(topic, filter, resumeFrom, id, feedEpoch), TestContext.Current.CancellationToken);
 
     public async ValueTask DisposeAsync()
     {

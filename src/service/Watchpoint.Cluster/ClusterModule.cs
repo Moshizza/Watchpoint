@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Cluster.Internal;
+using Watchpoint.Cluster.Internal.Failover;
 using Watchpoint.Cluster.Internal.Leases;
 using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Internal.Ownership;
@@ -78,9 +79,12 @@ public static class ClusterModule
                 Time(sp), Logger<MembershipService>(sp), blocked, () => Load(renewer));
         });
         services.AddSingleton<IClusterMembership>(sp => sp.GetRequiredService<MembershipService>());
+        services.AddSingleton(sp => new FailoverMonitor(
+            sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(), settings, Time(sp), Logger<FailoverMonitor>(sp)));
         services.AddSingleton(sp => new OwnershipService(
             sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<ILeaseManager>(), sp.GetRequiredService<MembershipService>(),
-            sp.GetRequiredService<QuorumMonitor>(), settings, Time(sp), Logger<OwnershipService>(sp)));
+            sp.GetRequiredService<QuorumMonitor>(), settings, Time(sp), Logger<OwnershipService>(sp), RendezvousPlacement.Instance,
+            sp.GetRequiredService<FailoverMonitor>()));
         services.AddSingleton<IOwnership>(sp => sp.GetRequiredService<OwnershipService>());
         services.Replace(ServiceDescriptor.Singleton<IWorkOwnership>(sp => sp.GetRequiredService<OwnershipService>()));
         services.Replace(ServiceDescriptor.Singleton<ILeaseGate>(sp => new ClusterLeaseGate(
@@ -89,7 +93,7 @@ public static class ClusterModule
         services.AddSingleton(sp => new JoinService(sp.GetRequiredService<ClusterBuckets>().JoinTokens, Time(sp)));
         services.AddSingleton(sp => new ClusterMetrics(
             sp.GetRequiredService<System.Diagnostics.Metrics.IMeterFactory>(), sp.GetRequiredService<MembershipService>(), sp.GetRequiredService<QuorumMonitor>(),
-            sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<OwnershipService>()));
+            sp.GetRequiredService<LeaseRenewer>(), sp.GetRequiredService<OwnershipService>(), sp.GetRequiredService<FailoverMonitor>()));
         services.AddSingleton(sp =>
         {
             _ = sp.GetRequiredService<ClusterMetrics>();
@@ -103,6 +107,7 @@ public static class ClusterModule
         services.AddHealthChecks().AddCheck<ClusterHealthCheck>(HealthCheckName, HealthStatus.Degraded, ["ready"]);
         services.AddSingleton(sp => new ClusterHealthCheck(sp.GetRequiredService<MembershipService>()));
         services.AddSingleton<IApiWriteGate>(sp => new ClusterWriteGate(sp.GetRequiredService<MembershipService>()));
+        services.AddSingleton<IClientNodeList>(sp => new ClusterClientNodeList(sp.GetRequiredService<MembershipService>()));
         return services;
     }
 

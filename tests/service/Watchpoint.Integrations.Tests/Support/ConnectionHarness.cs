@@ -325,8 +325,16 @@ internal sealed class FakeHost : IConnectionHost
 
     public List<Connection> Connections { get; } = [];
 
+    /// <summary>Gets or sets a factory of other connectors than <see cref="FakeConnector"/> (not listed in <see cref="Created"/>).</summary>
+    public Func<IConnector>? OtherFactory { get; set; }
+
     public Result<HostedConnector> Create(Connection connection)
     {
+        if (OtherFactory is { } other)
+        {
+            return new HostedConnector(other(), Permissions, new Release(() => Interlocked.Increment(ref Released))) { Limits = Limits };
+        }
+
         var connector = Factory();
         Configure(connector);
         lock (_created)

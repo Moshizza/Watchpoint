@@ -55,8 +55,7 @@ public sealed class DiscoveryTests
         first.Answers.OfType<ARecord>().Single().Name.ShouldBe(service.Target);
 
         // The second announcement one second later (RFC 6762 §8.3).
-        time.Advance(DnsSdAdvertiser.AnnounceInterval);
-        Message(await socket.NextSentAsync(Ct)).Answers.OfType<PTRRecord>().Count().ShouldBe(1);
+        Message(await SecondAnnouncementAsync(socket, time)).Answers.OfType<PTRRecord>().Count().ShouldBe(1);
 
         // A browser's PTR query is answered on the group, with SRV, TXT and A as additional records.
         socket.Receive(Query("_watchpoint._tcp.local", DnsType.PTR), new IPEndPoint(_lan, 5353));
@@ -156,8 +155,7 @@ public sealed class DiscoveryTests
         await advertiser.StartAsync(Ct);
         lifetime.Start();
         await socket.NextSentAsync(Ct);
-        time.Advance(DnsSdAdvertiser.AnnounceInterval);
-        await socket.NextSentAsync(Ct); // Both announcements sent.
+        await SecondAnnouncementAsync(socket, time); // Both announcements sent.
 
         // Windows' ConnectionReset (ICMP port unreachable after a unicast answer) is ignored: queries are still answered.
         socket.FailReceive(new System.Net.Sockets.SocketException((int)System.Net.Sockets.SocketError.ConnectionReset));
@@ -169,6 +167,20 @@ public sealed class DiscoveryTests
         await advertiser.ExecuteTask!.WaitAsync(TimeSpan.FromSeconds(5), Ct);
         advertiser.ExecuteTask.IsCompletedSuccessfully.ShouldBeTrue();
         socket.Disposed.ShouldBeTrue();
+    }
+
+    // The advertiser arms its one-second delay only after the first send returns, so a single Advance can come before the
+    // timer exists and never fire it: advance until the second announcement goes out.
+    private static async Task<byte[]> SecondAnnouncementAsync(FakeSocket socket, FakeTimeProvider time)
+    {
+        var next = socket.NextSentAsync(Ct);
+        while (!next.IsCompleted)
+        {
+            time.Advance(DnsSdAdvertiser.AnnounceInterval);
+            await Task.WhenAny(next, Task.Delay(TimeSpan.FromMilliseconds(20), TimeProvider.System, Ct));
+        }
+
+        return await next;
     }
 
     private static Message Query(string name, DnsType type)
