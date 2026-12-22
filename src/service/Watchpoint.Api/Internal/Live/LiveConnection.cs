@@ -15,7 +15,8 @@ internal sealed record LiveDependencies(
     TimeProvider Time,
     ISessionRegistry Sessions,
     ILogger Logger,
-    LiveMetrics Metrics);
+    LiveMetrics Metrics,
+    string FeedEpoch);
 
 /// <summary>
 /// The state of one live connection (spec API §8): its subscriptions, its outbound queue and send loop (rate limit,
@@ -125,7 +126,10 @@ internal sealed class LiveConnection : IAsyncDisposable
         }
 
         var sink = new Sink(this, id, topic);
-        var created = await topic.CreateAsync(User, filter, request.ResumeFrom, sink, ct).ConfigureAwait(false);
+        // Sequences are per-process (API §8.4): a sequence from another node or an earlier process could match an unrelated
+        // range here and resume while silently missing changes, so resume only within the epoch the client got it from.
+        var resumeFrom = string.Equals(request.FeedEpoch, _deps.FeedEpoch, StringComparison.Ordinal) ? request.ResumeFrom : null;
+        var created = await topic.CreateAsync(User, filter, resumeFrom, sink, ct).ConfigureAwait(false);
         if (!created.TryGetValue(out var subscription, out var error))
         {
             return Failed(id, error);
@@ -141,7 +145,7 @@ internal sealed class LiveConnection : IAsyncDisposable
         try
         {
             var outcome = await subscription.StartAsync(ct).ConfigureAwait(false);
-            return new SubscribeResult(id, outcome.Resumed, outcome.Sequence, null);
+            return new SubscribeResult(id, outcome.Resumed, outcome.Sequence, null, _deps.FeedEpoch);
         }
 #pragma warning disable CA1031 // A failing topic must not take the connection down: the subscription is dropped and the error reported.
         catch (Exception ex) when (ex is not OperationCanceledException)
@@ -173,7 +177,7 @@ internal sealed class LiveConnection : IAsyncDisposable
         }
 
         var result = await entry.Instance.UpdateFilterAsync(filter, ct).ConfigureAwait(false);
-        return result.IsSuccess ? new SubscribeResult(subscriptionId, false, 0, null) : Failed(subscriptionId, result.Error);
+        return result.IsSuccess ? new SubscribeResult(subscriptionId, false, 0, null, _deps.FeedEpoch) : Failed(subscriptionId, result.Error);
     }
 
     public async Task UnsubscribeAsync(string subscriptionId)

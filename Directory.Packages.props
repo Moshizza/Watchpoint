@@ -15,6 +15,8 @@
     <PackageVersion Include="Makaretu.Dns.New" Version="3.1.2" />
     <PackageVersion Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" />
     <PackageVersion Include="NodaTime" Version="3.3.7" />
+    <!-- Notifications: SMTP channel (spec NOT §8.1) -->
+    <PackageVersion Include="MailKit" Version="5.1.1" />
   </ItemGroup>
 
   <ItemGroup>
@@ -82,6 +84,9 @@
     <!-- Secrets (Windows DPAPI master key provider) -->
     <PackageVersion Include="System.Security.Cryptography.ProtectedData" Version="10.0.14" />
     <PackageVersion Include="System.ServiceProcess.ServiceController" Version="10.0.16" />
+
+    <!-- Licensing: Windows footprint collection (WMI); the registry APIs are in the shared framework already -->
+    <PackageVersion Include="System.Management" Version="10.0.16" />
     <!-- Spikes (tools/spikes) -->
     <PackageVersion Include="Google.Protobuf" Version="3.36.2" />
     <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.15" />

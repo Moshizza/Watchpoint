@@ -61,7 +61,7 @@ Watchpoint.Notifications/
 
 ```csharp
 public sealed record NotificationRequest(
-    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.reminder, maintenance.started, report.ready, system.event, custom
+    NotificationKind Kind,                         // alarm.raised, alarm.escalated, alarm.reminder, maintenance.started|reminder|ended, report.ready, system.event, custom, contact.verification
     IReadOnlyList<RecipientRef> Recipients,        // may be empty when only subscriptions apply
     IReadOnlyList<ChannelKind>? Channels,          // null = each recipient's preferred channels for this kind
     string? TemplateKey,                           // null = default template for the kind
@@ -91,7 +91,8 @@ public interface INotificationService
 Router algorithm:
 
 1. Deduplicate (`DeduplicationKey`, 10 min window).
-2. **Maintenance policy** (MNT): `Suppress` → only kinds `maintenance.*` and `system.*` pass;
+2. **Maintenance policy** (MNT): `Suppress` → only kinds `maintenance.*`, `system.*` and
+   `contact.verification` pass;
    `CriticalOnly` → alarm kinds pass only if priority Critical.
 3. Expand recipients: groups → members; rosters → on-duty entries at `now` (§10); users →
    only enabled, non-template users; add **subscriptions** matching the request (§4.1).
@@ -102,7 +103,22 @@ Router algorithm:
 5. Per recipient × channel: address available (e-mail/phone verified flags for users), quiet hours
    (§4.2), language and time zone; render template (§6) → `ChannelMessage`.
 6. Flood/quota (§11) → enqueue in the outbox (one row per message) in a transaction; worker
-   wakes.
+   wakes. Suppressed messages (quiet hours) are stored with status `suppressed` for the history.
+
+Ad-hoc `Address` recipients are accepted when the issuer's recipients come from configuration
+(`NotificationIssuer.Configured`: alarm rules, maintenance, reports) or the calling user holds
+`config.notifications.edit`; otherwise `notifications.address.forbidden`. A webhook address is the
+instance id of a configured endpoint (§12 security). Malformed requests →
+`notifications.request.invalid`. Request kinds outside the built-in list use the `custom` templates.
+
+ALM `Notify` action parameters (ALM §14): `{ "channels": ["email"], "template": "key",
+"recipients": [{ "user": id } | { "group": id } | { "contact": id } | { "roster": id } |
+{ "address": { "channel": "email", "value": "…" } }] }`. Escalation steps notify their groups
+(kind `alarm.escalated`, model `escalation.level`). MNT and other system events reach NOT through a
+decorator of EVT's `ISystemEventPublisher`: `maintenance.started/reminder/ended` go to the period's
+`NotifyGroup` (reminders also to the initiator); other kinds follow the rules of setting
+`Notifications:SystemEvents:Rules` (`kinds` with `*` suffix, `minSeverity`, `groups`, `contacts`,
+`channels`), deduplicated per kind and entity.
 
 ### 4.1 Subscriptions
 
@@ -129,7 +145,15 @@ default drop for alarm kinds, delay for report kinds).
   CFG object type `notifications.contact`. Personal data (privacy, HIS §12 erasure applies).
 - Users: e-mail and mobile phone in IDN profile with **verification** (code sent; unverified
   addresses not used except for verification itself); preferred channels per kind in user
-  settings.
+  settings (`GET/PUT /api/v1/me/notification-settings`: quiet calendar, deliver later, channels per
+  kind, `*` for all; default e-mail).
+- Verification (table `verifications`): a 6-digit code (stored hashed) sent with kind
+  `contact.verification`, valid 15 min, 5 wrong attempts at most
+  (`notifications.verification.invalid_code` with `attemptsLeft`, then `…too_many_attempts`);
+  expired or superseded → `notifications.verification.expired`. Verification is bound to the address:
+  changing it in the profile makes it unverified again.
+- Contacts: audit records name the contact and list its personal fields as redacted (never their
+  values); privacy erasure deletes the contact and blanks address, label and bodies of its messages.
 
 ## 6. Templates (T5.04)
 
@@ -179,8 +203,18 @@ rendered subject/body per culture with real data.
   `delivered`.
 - **Alarm timeline**: for alarm contexts, status transitions `sent`, `delivered`, `failed` are
   posted as records `alarm.notificationStatus { alarmId, recipientLabel, channel, status, error? }`
-  into the alarm's partition through `IPartitionDispatcher` (ALM ignores them for lifecycle; HIS
-  stores them in the alarm timeline).
+  (`HistoryRecordKinds.AlarmNotificationStatus`, body `AlarmNotificationStatusBody`) appended with
+  `IEventLogWriter` to the partition of the alarm's device (system alarms: `WP_SYS`). ALM skips them
+  (lifecycle and replay), HIS stores them as alarm timeline rows only (the alarm row is untouched),
+  the live journal of EVT leaves them out.
+- Claims are leases (`claimed_until`, default 2 min): a message claimed by a worker that stopped is
+  claimed again after the lease (delivered once after a restart). Webhook requests carry
+  `X-Watchpoint-Message-Id` so receivers can deduplicate a retried delivery.
+- Critical fallback candidates are the recipient's other channels with a usable address (preferred
+  channels first, then e-mail, SMS) not already used by the request.
+- Delivery callbacks in T5.04: provider `webhook` (`?instance=<endpoint>`), body
+  `{ "messageId", "status": "delivered" }` signed like our webhooks with the endpoint's secret
+  (5 min tolerance); SMS providers add theirs in T5.05.
 - Dead letters visible in *System → Notifications* with retry/discard (`config.notifications.edit`).
 
 ### 7.1 Channels interface
@@ -274,9 +308,12 @@ public sealed record RosterEntry(string? Calendar /* SCH key */, IReadOnlyList<W
 
 ## 12. Data, API
 
-Tables (`wp_notifications`): `messages`, `requests` (id, kind, context, created_at),
-`channels`, `templates`, `contacts`, `rosters`, `subscriptions`, `flood_windows` (transient),
-`quota_counters` (channel, window start, count), `inbound_sms`.
+Tables (`wp_notifications`): `messages` (also `channel_instance`, `culture`, `time_zone`,
+`text_body`, `claimed_until`, `device_id`, `alarm_partition`, `fallback_channels`, `attachments`),
+`requests` (id, kind, template_key, model, priority, context, dedup_key, created_at), `channels`,
+`templates`, `contacts`, `subscriptions`, `verifications` (user, channel, address, code hash,
+expiry, attempts, verified_at), `user_settings` (T5.04); `rosters`, `flood_windows` (transient),
+`quota_counters` (channel, window start, count), `inbound_sms` (T5.05).
 
 | Method and path | Permission | Description |
 |---|---|---|
@@ -288,6 +325,12 @@ Tables (`wp_notifications`): `messages`, `requests` (id, kind, context, created_
 | `GET/POST/PATCH/DELETE /api/v1/me/subscriptions…` | `operate.notifications.subscribe` | Own subscriptions |
 | `POST /api/v1/me/contact-verification` `{ channel }` / `…/confirm { code }` | authenticated | Verify own e-mail/phone |
 | `POST /api/v1/notifications/callbacks/{provider}` | provider signature | Delivery status callbacks |
+| `GET/PUT /api/v1/me/notification-settings` | authenticated | Own quiet hours, deliver later, preferred channels |
+
+T5.04 implements the channel, template and contact CRUD as quick edits (`/notification-channels`,
+`PUT/DELETE /notification-templates/{id}`, `/notification-contacts`) next to the CFG object types
+`notifications.channel`, `notifications.template`, `notifications.contact` (applier in the publish
+transaction); `/rosters` and subscriptions of other users come with T5.05.
 
 ## 13. Settings, errors, security
 
@@ -297,12 +340,23 @@ Tables (`wp_notifications`): `messages`, `requests` (id, kind, context, created_
 | `Notifications:Retry:Delays` | 10 s, 30 s, 2 min, 10 min, 30 min |
 | `Notifications:Retention` | 90 days (messages), then purged |
 | `Notifications:Dedup:Window` | 10 min |
+| `Notifications:PublicWebUrl` | none (deep link `link.web` = `<url>/alarms/<id>`; no web link when unset) |
+| `Notifications:MobileLinkScheme` | `watchpoint://` (`link.mobile` = `<scheme>alarms/<id>`) |
+| `Notifications:CriticalFallbackAfter` / `ClaimLease` / `BatchSize` | 3 failures / 2 min / 20 |
+| `Notifications:VerificationCodeLifetime` / `VerificationMaxAttempts` | 15 min / 5 |
+| `Notifications:SystemEvents:Rules` | none |
 
 Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.template.invalid` (args placeholder, line), `notifications.recipient.no_address`,
 `notifications.address.unverified`, `notifications.address.invalid`,
 `notifications.quota.exceeded`, `notifications.callback.invalid_signature`,
-`notifications.modem.not_ready`.
+`notifications.modem.not_ready`, `notifications.request.invalid`, `notifications.address.forbidden`,
+`notifications.channel.invalid` (args reason), `notifications.template.not_found`,
+`notifications.message.not_found`, `notifications.message.not_dead_letter`,
+`notifications.contact.not_found`, `notifications.contact.invalid`,
+`notifications.subscription.not_found`, `notifications.subscription.invalid`,
+`notifications.verification.expired`, `notifications.verification.invalid_code`,
+`notifications.verification.too_many_attempts`, `notifications.preview.no_sample`.
 
 Security: message bodies never contain secrets or signed file URLs; personal data (addresses,
 bodies) purged after retention and included in privacy erasure (HIS §12 hooks); webhook targets
@@ -314,16 +368,24 @@ inbound SMS ack off by default and limited to verified phones.
 | EventId | Level | Message |
 |---|---|---|
 | 3100 | Debug | Notification request {RequestId} kind {Kind}: {Messages} messages |
+| 3101 | Debug | Notification request {RequestId}: recipient {Recipient} skipped on {Channel} ({Reason}) |
+| 3102 | Information | Notification request {RequestId} kind {Kind} suppressed by maintenance ({Mode}) |
 | 3110 | Information | Message {MessageId} sent via {Channel} |
 | 3111 | Warning | Message {MessageId} via {Channel} failed ({Outcome}): {Error}; attempt {Attempt} |
 | 3112 | Error | Message {MessageId} dead-lettered |
+| 3113 | Information | Message {MessageId} falls back from {From} to {To} |
+| 3114 | Warning | Alarm timeline record of message {MessageId} could not be written |
+| 3115 | Warning | Delivery worker {Channel} failed; retrying |
+| 3116 | Information | Purged {Count} notification messages older than {Before} |
+| 3117 | Warning | Delivery callback of {Provider} refused: invalid signature |
+| 3118 | Warning | Notification hook of {Source} failed |
 | 3120 | Warning | Quota reached for {Channel}: {Quota} |
 | 3121 | Information | Flood summary sent to {Recipient}: {Count} alarms |
 | 3130 | Warning | GSM modem {Instance}: {Status} (signal {Signal}) |
 
 Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 `watchpoint.notifications.queue.depth` (gauge per channel), `watchpoint.notifications.latency`
-(histogram request → sent).
+(histogram request → sent), `watchpoint.notifications.template.missing_values` (counter).
 
 ## 15. Tests
 

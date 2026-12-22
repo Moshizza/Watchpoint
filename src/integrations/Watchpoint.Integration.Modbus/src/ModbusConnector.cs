@@ -1,6 +1,7 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
@@ -16,6 +17,7 @@ using Watchpoint.Kernel.Values;
 namespace Watchpoint.Integration.Modbus;
 
 /// <summary>Modbus TCP and RTU-over-TCP connector implementation.</summary>
+[Connector("modbus.server")]
 public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, ICommandExecutor
 {
     private string _host = "127.0.0.1";
@@ -25,7 +27,10 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
     private TimeSpan _requestTimeout = TimeSpan.FromSeconds(1);
     private int _maxInFlight = 1;
 
-    private readonly List<UnitExecutionPlan> _units = new();
+    // Reassigned wholesale (never mutated in place) so a concurrent poll's `foreach` over an already-captured
+    // reference — IStateRefresh.RefreshAsync and DescribeAsync can both run while the poller is mid-cycle — keeps
+    // iterating its own snapshot instead of racing ParseSettings' rebuild (INT §9: DescribeAsync may run anytime).
+    private IReadOnlyList<UnitExecutionPlan> _units = [];
     private ITransport? _transport;
     private PollingLoop? _pollingLoop;
     private readonly TimeProvider? _customTimeProvider;
@@ -80,14 +85,25 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
 
     private Result ParseSettings()
     {
-        _units.Clear();
-        if (Context.Settings.ValueKind != JsonValueKind.Object) return Result.Success();
+        if (Context.Settings.ValueKind != JsonValueKind.Object)
+        {
+            _units = [];
+            return Result.Success();
+        }
 
         var rawJson = Context.Settings.GetRawText();
-        if (string.IsNullOrWhiteSpace(rawJson)) return Result.Success();
+        if (string.IsNullOrWhiteSpace(rawJson))
+        {
+            _units = [];
+            return Result.Success();
+        }
 
         var node = JsonNode.Parse(rawJson)?.AsObject();
-        if (node is null) return Result.Success();
+        if (node is null)
+        {
+            _units = [];
+            return Result.Success();
+        }
 
         if (node["host"] is JsonNode h) _host = h.GetValue<string>();
         if (node["port"] is JsonNode p)
@@ -103,6 +119,7 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
         if (node["requestTimeoutMs"] is JsonNode rt) _requestTimeout = TimeSpan.FromMilliseconds(rt.GetValue<int>());
         if (node["maxInFlight"] is JsonNode mif) _maxInFlight = mif.GetValue<int>();
 
+        var newUnits = new List<UnitExecutionPlan>();
         if (node["units"] is JsonArray uArr)
         {
             foreach (var u in uArr)
@@ -159,9 +176,11 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
                 }
 
                 var blocks = ReadPlanner.PlanReads(allPoints, maxGap, maxRegs);
-                _units.Add(new UnitExecutionPlan(unitId, unitNativeId, devices, blocks, commands));
+                newUnits.Add(new UnitExecutionPlan(unitId, unitNativeId, devices, blocks, commands));
             }
         }
+
+        _units = newUnits;
 
         return Result.Success();
     }

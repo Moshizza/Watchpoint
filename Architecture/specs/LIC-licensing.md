@@ -292,6 +292,7 @@ matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`
 | 3410 | Information | Licence request {RequestId} ({Kind}) submitted {Mode} |
 | 3411 | Information | Licence {LicenceId} v{Version} imported by {User} |
 | 3420 | Warning | Clock rollback detected: now {Now}, max seen {MaxSeen} |
+| 3421 | Error | Licence validation failed |
 
 Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.licensing.seats.used`
 (gauge by kind), `watchpoint.licensing.state` (gauge enum).

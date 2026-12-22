@@ -1,0 +1,133 @@
+using Microsoft.EntityFrameworkCore;
+using Watchpoint.Storage.Contracts;
+
+namespace Watchpoint.Licensing.Internal.Storage;
+
+/// <summary>EF Core context for <c>wp_licensing</c> (spec LIC §12, the tables T7.01 needs: licences, clock guard, status history).</summary>
+internal class LicensingDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
+{
+    public const string ModuleName = "Licensing";
+
+    public DbSet<LicenceRecord> Licences => Set<LicenceRecord>();
+
+    public DbSet<ClockGuardRecord> ClockGuard => Set<ClockGuardRecord>();
+
+    public DbSet<StatusHistoryRecord> StatusHistory => Set<StatusHistoryRecord>();
+
+    public DbSet<MobileSightingRecord> MobileSightings => Set<MobileSightingRecord>();
+
+    protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema("wp_licensing");
+        var postgres = Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true;
+
+        modelBuilder.Entity<LicenceRecord>(b =>
+        {
+            b.ToTable("licences");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.LicenceId).HasColumnName("licence_id").IsRequired();
+            b.Property(e => e.Version).HasColumnName("version");
+            b.Property(e => e.Document).HasColumnName("document").IsRequired();
+            b.Property(e => e.ImportedAt).HasColumnName("imported_at");
+            b.Property(e => e.ImportedBy).HasColumnName("imported_by");
+            b.Property(e => e.Current).HasColumnName("current");
+            if (postgres)
+            {
+                b.Property(e => e.Document).HasColumnType("jsonb");
+            }
+
+            b.HasIndex(e => e.Current).HasFilter("current = true");
+        });
+
+        modelBuilder.Entity<ClockGuardRecord>(b =>
+        {
+            b.ToTable("clock_guard");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.MaxSeenUtc).HasColumnName("max_seen_utc");
+            b.Property(e => e.Signature).HasColumnName("signature").IsRequired();
+            b.Property(e => e.SigningKey).HasColumnName("signing_key").IsRequired();
+        });
+
+        modelBuilder.Entity<StatusHistoryRecord>(b =>
+        {
+            b.ToTable("status_history");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.At).HasColumnName("at");
+            b.Property(e => e.State).HasColumnName("state").IsRequired();
+            b.Property(e => e.Issues).HasColumnName("issues").IsRequired();
+            if (postgres)
+            {
+                b.Property(e => e.Issues).HasColumnType("jsonb");
+            }
+
+            b.HasIndex(e => e.At);
+        });
+
+        modelBuilder.Entity<MobileSightingRecord>(b =>
+        {
+            b.ToTable("mobile_sightings");
+            b.HasKey(e => e.UserId);
+            b.Property(e => e.UserId).HasColumnName("user_id");
+            b.Property(e => e.LastSeenAt).HasColumnName("last_seen_at");
+        });
+    }
+}
+
+internal sealed class LicensingPostgresDbContext(DbContextOptions options, StorageContextInfo info) : LicensingDbContext(options, info);
+
+/// <summary>One imported licence document (spec LIC §12): the current one, and history kept on replacement.</summary>
+internal sealed class LicenceRecord
+{
+    public Guid Id { get; set; }
+
+    public string LicenceId { get; set; } = string.Empty;
+
+    public int Version { get; set; }
+
+    public string Document { get; set; } = "{}";
+
+    public DateTimeOffset ImportedAt { get; set; }
+
+    public Guid? ImportedBy { get; set; }
+
+    public bool Current { get; set; }
+}
+
+/// <summary>
+/// The single clock guard row (spec LIC §7.6): the maximum UTC time ever observed, signed with a locally
+/// generated key kept in the same row (and mirrored to a file by <see cref="Validation.ClockGuard"/>) so a reset
+/// of one without the other is detected as tampering.
+/// </summary>
+internal sealed class ClockGuardRecord
+{
+    public int Id { get; set; }
+
+    public DateTimeOffset MaxSeenUtc { get; set; }
+
+    public string Signature { get; set; } = string.Empty;
+
+    public string SigningKey { get; set; } = string.Empty;
+}
+
+/// <summary>One recorded <c>LicenceStatus</c> transition (spec LIC §12), for history and troubleshooting.</summary>
+internal sealed class StatusHistoryRecord
+{
+    public Guid Id { get; set; }
+
+    public DateTimeOffset At { get; set; }
+
+    public string State { get; set; } = string.Empty;
+
+    public string Issues { get; set; } = "[]";
+}
+
+/// <summary>The last time a user was seen on a mobile session, for the 30-day named-user window (spec LIC §6).</summary>
+internal sealed class MobileSightingRecord
+{
+    public Guid UserId { get; set; }
+
+    public DateTimeOffset LastSeenAt { get; set; }
+}
