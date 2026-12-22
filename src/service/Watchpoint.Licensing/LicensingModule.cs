@@ -18,13 +18,18 @@ public static class LicensingModule
     /// <see cref="ILicenceGate"/>. Needs Registry, Identity and Model (spec LIC §2).
     /// </summary>
     /// <param name="services">The service collection.</param>
+    /// <param name="configure">Sets <see cref="LicensingOptions.DataDirectory"/> (e.g. from the node's <c>Paths:Data</c>,
+    /// the convention other modules use); when omitted, the clock guard and installation id files are written under the
+    /// current directory.</param>
     /// <returns>The same collection.</returns>
-    public static IServiceCollection AddWatchpointLicensing(this IServiceCollection services)
+    public static IServiceCollection AddWatchpointLicensing(this IServiceCollection services, Action<LicensingOptions>? configure = null)
     {
         ArgumentNullException.ThrowIfNull(services);
+        var options = new LicensingOptions();
+        configure?.Invoke(options);
         services.AddModuleStorage<LicensingDbContext>(LicensingDbContext.ModuleName, providers => providers.Add<LicensingPostgresDbContext>("postgres"));
         services.TryAddSingleton(TimeProvider.System);
-        services.TryAddSingleton<LicensingOptions>();
+        services.TryAddSingleton(options);
 
         if (OperatingSystem.IsWindows())
         {
