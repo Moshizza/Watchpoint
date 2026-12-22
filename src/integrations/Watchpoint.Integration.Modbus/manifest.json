@@ -25,10 +25,7 @@
         "stateRefresh",
         "commandExecution"
       ],
-      "settingsSchema": {
-        "type": "object",
-        "properties": {}
-      },
+      "settingsSchema": "settings/modbus.settings.json",
       "secretsSchema": {
         "fields": []
       }

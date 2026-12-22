@@ -8,6 +8,7 @@ using MQTTnet;
 using MQTTnet.Client;
 using MQTTnet.Packets;
 using MQTTnet.Protocol;
+using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
@@ -19,6 +20,7 @@ using Watchpoint.Kernel.Values;
 
 namespace Watchpoint.Integration.Mqtt;
 
+[Connector("mqtt.broker")]
 public sealed class MqttConnector : ConnectorBase, ICommandExecutor
 {
     private readonly IMqttClient? _customClient;
