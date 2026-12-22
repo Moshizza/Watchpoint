@@ -380,7 +380,8 @@
       "mfa_invalid": "La vérification a échoué ou a expiré ; reconnectez-vous.",
       "reason_required": "Un motif est requis pour se connecter avec ce compte.",
       "workstation_not_allowed": "Ce compte ne peut pas se connecter depuis ce poste.",
-      "workstation_not_verified": "Ce poste n'a pas pu être vérifié."
+      "workstation_not_verified": "Ce poste n'a pas pu être vérifié.",
+      "workstation_certificate_invalid": "Le certificat de ce poste n'a pas été accepté."
     },
     "stepup": {
       "invalid": "La confirmation a échoué ; réessayez.",
@@ -401,6 +402,9 @@
     },
     "webauthn": {
       "not_configured": "Les clés de sécurité ne sont pas configurées sur ce site."
+    },
+    "kiosk": {
+      "exit_refused": "Seul un administrateur peut quitter le mode kiosque."
     }
   },
   "model": {
@@ -730,5 +734,42 @@
     "transfer": {
       "target_invalid": "Cette cible de transfert n'est pas valide."
     }
+  },
+  "scr": {
+    "api": {
+      "invalid_arguments": "Les arguments de l'appel du script ne sont pas valides.",
+      "unknown_method": "Le script a appelé une méthode d'API qui n'existe pas."
+    },
+    "host": {
+      "unavailable": "L'hôte de scripts n'est pas disponible pour le moment."
+    },
+    "licence": {
+      "missing": "Les scripts ne font pas partie de la licence de ce site."
+    },
+    "limit": {
+      "cpu": "Le script a utilisé plus de temps processeur que permis.",
+      "heap": "Le script a utilisé plus de mémoire que permis.",
+      "pending": "Le script a trop d'appels d'API en attente.",
+      "queue": "Le script a trop d'exécutions en attente ; celle-ci a été abandonnée.",
+      "timers": "Le script a trop de minuteries actives."
+    },
+    "module": {
+      "not_allowed": "Le script importe un module qui n'est pas autorisé."
+    },
+    "payload": {
+      "too_large": "Les données dépassent 1 Mio."
+    },
+    "script": {
+      "error": "Le script a échoué.",
+      "suspended": "Le script est suspendu après des échecs répétés.",
+      "terminated": "Le script a été arrêté car une nouvelle version l'a remplacé."
+    }
+  },
+  "workstation": {
+    "enrol": {
+      "invalid_code": "Ce code d'enrôlement n'est pas valide, a déjà été utilisé ou a expiré.",
+      "invalid_csr": "La demande de certificat du poste n'est pas valide."
+    },
+    "not_found": "Le poste {id} n'existe pas."
   }
 }

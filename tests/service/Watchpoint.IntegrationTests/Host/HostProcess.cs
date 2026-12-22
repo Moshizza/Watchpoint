@@ -167,6 +167,13 @@ internal sealed class HostProcess : IAsyncDisposable
             config[key] = value.DeepClone();
         }
 
+        // An https host also opens the desktop sign-in listener (default port 8444): hosts running side by side
+        // would collide on it, so each one gets a free port unless the test chose one.
+        if (config["Http"] is JsonObject http && http["DesktopSignIn"] is null)
+        {
+            http["DesktopSignIn"] = new JsonObject { ["Port"] = GetFreePort() };
+        }
+
         var configPath = Path.Combine(tempDir, "watchpoint.json");
 
         // A restart on an existing data directory (RestartHostAsync): the previous boot's Program.EnsureNodeId /

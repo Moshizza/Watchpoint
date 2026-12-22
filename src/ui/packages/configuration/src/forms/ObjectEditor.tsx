@@ -1,0 +1,403 @@
+import { formatDateTime, useCulture, useT } from '@watchpoint/i18n';
+import { TabLink, useTabs } from '@watchpoint/operation';
+import { ConfirmDialog, SchemaForm, type JSONSchemaProperty } from '@watchpoint/ui';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useDrafts } from '../drafts/DraftProvider.tsx';
+import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
+import type { Problem } from '../shared/configApi.ts';
+import { PageError } from '../shared/ConfigPage.tsx';
+import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
+import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
+import { fieldIdOf, useCodeText } from '../shared/problems.ts';
+import { usePermission } from '../shared/usePermission.ts';
+import { useDraftObject, useObjectSave } from './useDraftObject.ts';
+import { useSoftLock } from './useSoftLock.ts';
+import { mergeProblems, validateClient } from './validation.ts';
+
+type Doc = Record<string, unknown>;
+
+/** Messages of one field (UIF §6): problems translated with their arguments. */
+export function FieldProblems(props: { messages: readonly string[]; id?: string }) {
+  if (props.messages.length === 0) {
+    return null;
+  }
+  return (
+    <ul
+      data-testid="field-problems"
+      {...(props.id === undefined ? {} : { id: props.id })}
+      className="text-xs text-wp-state-alarm-fg"
+    >
+      {props.messages.map((message, index) => (
+        <li key={index}>{message}</li>
+      ))}
+    </ul>
+  );
+}
+
+const isSecret = (property: JSONSchemaProperty | undefined) => property?.['x-wp-ui']?.secret === true;
+
+/** True for a stored secret marker (`$secretRef`, or `{ "$set": true }`): shown as "•••• (set)", never as a value. */
+export const isSecretMarker = (value: unknown): boolean =>
+  typeof value === 'object' && value !== null && ('$secretRef' in value || '$set' in value);
+
+/**
+ * The document sent for `value` (UIF §6): empty values dropped, a typed secret sent as `{ "$secret": value }`, an
+ * untouched secret marker kept as it was.
+ */
+export function documentToSend(schema: ObjectSchema | undefined, value: Doc): Doc {
+  const result: Doc = {};
+  for (const [key, field] of Object.entries(value)) {
+    if (field === '' || field === undefined) {
+      continue;
+    }
+    result[key] = isSecret(schema?.properties[key]) && typeof field === 'string' ? { $secret: field } : field;
+  }
+  return result;
+}
+
+/** What custom (typed) parts of an editor receive (pickers, CEL editor…). */
+export interface EditorParts {
+  value: Doc;
+  setValue(next: Doc): void;
+  /** Messages of the field at a JSON pointer. */
+  messagesAt(pointer: string): string[];
+  readOnly: boolean;
+}
+
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+/**
+ * The editor page of one object (UIF §6): title, toolbar (save, revert, delete, history), one section per schema group
+ * (`x-wp-ui.groups`) rendered by `SchemaForm`, custom parts for the typed fields; client validation (Ajv) merged with
+ * the server's problems by JSON pointer; unsaved-changes guard; soft lock for lockable types (UIF §5.8).
+ */
+export function ObjectEditor(props: {
+  objectType: ConfigObjectType;
+  id: string;
+  title: string;
+  /** A new object: no lock, saved as a `create` entry. */
+  isNew?: boolean;
+  /** The caller may view but not edit this object (scope-dependent permission, UIF-U-069). */
+  readOnly?: boolean;
+  /** Extra toolbar actions (e.g. the orphaned device's keep/delete, UIF-U-056). */
+  actions?: ReactNode;
+  /** A custom part holds input it cannot turn into the document yet (e.g. a typed value that does not parse). */
+  invalid?: boolean;
+  children?: (parts: EditorParts) => ReactNode;
+}) {
+  const t = useT('app');
+  const codeText = useCodeText();
+  const { culture } = useCulture();
+  const timeZone = useUserTimeZone();
+  const { objectType, id } = props;
+  const ref = useMemo(() => ({ type: objectType.type, id }), [objectType.type, id]);
+  const { draft, focus } = useDrafts();
+  const { setLeaveGuard } = useTabs();
+  const loaded = useDraftObject(objectType.type, id, { enabled: props.isNew !== true });
+  const save = useObjectSave(objectType.type, id);
+  const lock = useSoftLock(ref, objectType.lockable === true && props.isNew !== true);
+  const breakLocks = usePermission('config.locks.break');
+  const [baseline, setBaseline] = useState<Doc>({});
+  const [value, setValue] = useState<Doc>({});
+  const [serverProblems, setServerProblems] = useState<Problem[] | undefined>(undefined);
+  const [status, setStatus] = useState<'saved' | 'draft' | 'conflict' | undefined>(undefined);
+  const [error, setError] = useState<unknown>(undefined);
+  const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
+  const [takingOver, setTakingOver] = useState(false);
+  const [reason, setReason] = useState('');
+  const [saving, setSaving] = useState(false);
+  const dirty = !same(value, baseline);
+  const dirtyRef = useRef(dirty);
+  useEffect(() => {
+    dirtyRef.current = dirty;
+  });
+
+  // A newly loaded document replaces the form unless the user has unsaved changes.
+  const data = loaded.data;
+  useEffect(() => {
+    if (data !== undefined && !dirtyRef.current) {
+      setBaseline(data.content ?? {});
+      setValue(data.content ?? {});
+    }
+  }, [data]);
+
+  // Unsaved changes guard: leaving the page asks first (UIF §6).
+  useEffect(
+    () =>
+      setLeaveGuard((proceed) => {
+        if (!dirtyRef.current) {
+          return true;
+        }
+        setLeaving(() => proceed);
+        return false;
+      }),
+    [setLeaveGuard],
+  );
+  useEffect(() => {
+    if (!dirty) {
+      return undefined;
+    }
+    const warn = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+    };
+    window.addEventListener('beforeunload', warn);
+    return () => {
+      window.removeEventListener('beforeunload', warn);
+    };
+  }, [dirty]);
+
+  const schema = objectType.schema;
+  const draftProblems = useMemo(
+    () => draft?.problems.filter((problem) => problem.object?.type === ref.type && problem.object.id === ref.id) ?? [],
+    [draft, ref],
+  );
+  const problems = serverProblems ?? draftProblems;
+  const clientProblems = useMemo(() => {
+    const checked: Doc = {};
+    for (const [key, field] of Object.entries(value)) {
+      if (field !== '' && !isSecretMarker(field)) {
+        checked[key] = field;
+      }
+    }
+    return validateClient(schema, checked);
+  }, [schema, value]);
+  const fieldErrors = mergeProblems(
+    clientProblems,
+    problems,
+    (problem) => t(problem.key, problem.args),
+    (problem) => codeText(problem.code, problem.args),
+  );
+  const unplaced = problems.filter(
+    (problem) =>
+      problem.path === null ||
+      problem.path === undefined ||
+      problem.path === '' ||
+      schema?.properties[problem.path.split('/')[1] ?? ''] === undefined,
+  );
+
+  // Validation panel → this editor: focus the field of the problem.
+  const focusNonce = focus?.nonce;
+  useEffect(() => {
+    if (focus === undefined || focus.ref.type !== ref.type || focus.ref.id !== ref.id || data === undefined) {
+      return;
+    }
+    const fieldId = fieldIdOf(focus.path);
+    if (fieldId !== undefined) {
+      document.getElementById(fieldId)?.focus();
+    }
+    // Only a new request moves the focus.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusNonce, data]);
+
+  // Read-only while someone else holds the lock, or outside the caller's scope (UIF-U-069: the server stays the authority).
+  const readOnly = lock.state.kind === 'other' || props.readOnly === true;
+  const canSave = draft !== undefined || objectType.quickEdit !== undefined;
+
+  const store = async (operation: 'create' | 'update' | 'delete') => {
+    setSaving(true);
+    try {
+      setError(undefined);
+      const sent = documentToSend(schema, value);
+      const outcome = await save(operation === 'delete' ? undefined : sent, operation, loaded.data?.baseVersion);
+      if (outcome.kind === 'conflict') {
+        setStatus('conflict');
+        return;
+      }
+      setBaseline(value);
+      if (outcome.kind === 'draft') {
+        setServerProblems(outcome.problems);
+        setStatus('draft');
+      } else {
+        setServerProblems(undefined);
+        setStatus(outcome.kind === 'saved' ? 'saved' : undefined);
+      }
+    } catch (failure) {
+      setError(failure);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // Reload after a conflict: take live, then put the fields this user changed back on top (merge).
+  const reload = async (merge: boolean) => {
+    const changed = Object.keys(value).filter((key) => !same(value[key], baseline[key]));
+    const fresh = (await loaded.refetch()).data?.content ?? {};
+    const merged = merge ? { ...fresh, ...Object.fromEntries(changed.map((key) => [key, value[key]])) } : fresh;
+    setBaseline(fresh);
+    setValue(merged);
+    setStatus(undefined);
+  };
+
+  const groups = schema?.['x-wp-ui']?.groups ?? [];
+  // Fields marked `x-wp-ui.custom` are validated with the schema but drawn by the editor's own parts.
+  const drawn = (key: string) => schema?.properties[key]?.['x-wp-ui']?.custom !== true;
+  const sectionOf = (key: string) => {
+    const group = schema?.properties[key]?.['x-wp-ui']?.group;
+    return group !== undefined && groups.some((candidate) => candidate.id === group) ? group : '';
+  };
+  const sections = [{ id: '', title: '' }, ...groups].filter((group) =>
+    Object.keys(schema?.properties ?? {}).some((key) => drawn(key) && sectionOf(key) === group.id),
+  );
+  const subSchema = (group: string): ObjectSchema => ({
+    type: 'object',
+    properties: Object.fromEntries(
+      Object.entries(schema?.properties ?? {}).filter(([key]) => drawn(key) && sectionOf(key) === group),
+    ),
+    ...(schema?.required === undefined ? {} : { required: schema.required }),
+  });
+  const parts: EditorParts = {
+    value,
+    setValue,
+    messagesAt: (pointer) => (fieldErrors[pointer] === undefined ? [] : [fieldErrors[pointer]]),
+    readOnly,
+  };
+  const operation = props.isNew === true || loaded.data?.source === 'missing' ? 'create' : 'update';
+
+  return (
+    <section aria-label={props.title} data-testid="object-editor" className="flex flex-col gap-3">
+      <header className="flex flex-wrap items-center gap-2">
+        <h1 className="text-lg font-semibold">{props.title}</h1>
+        {dirty ? <span className="text-xs text-wp-text-muted">{t('config.editor.unsavedMark')}</span> : null}
+        <div role="toolbar" aria-label={t('config.editor.toolbar')} className="flex flex-1 justify-end gap-2">
+          <button
+            type="button"
+            className={primaryButtonClass}
+            disabled={!dirty || readOnly || !canSave || saving || props.invalid === true}
+            onClick={() => void store(operation)}
+          >
+            {t('form.save')}
+          </button>
+          <button
+            type="button"
+            className={buttonClass}
+            disabled={!dirty}
+            onClick={() => {
+              setValue(baseline);
+            }}
+          >
+            {t('config.editor.revert')}
+          </button>
+          {props.actions}
+          {draft !== undefined && operation === 'update' ? (
+            <button type="button" className={buttonClass} disabled={readOnly} onClick={() => void store('delete')}>
+              {t('config.editor.delete')}
+            </button>
+          ) : null}
+          <TabLink
+            to={`/config/versions?type=${encodeURIComponent(ref.type)}&objectId=${encodeURIComponent(ref.id)}`}
+            className={buttonClass}
+          >
+            {t('config.editor.history')}
+          </TabLink>
+        </div>
+      </header>
+      {lock.state.kind === 'other' ? (
+        <div role="status" data-testid="lock-banner" className="flex items-center gap-2 text-sm">
+          <span>
+            {t('config.locks.heldBy', {
+              user: lock.state.lock.user,
+              since: formatDateTime(lock.state.lock.acquiredAt, { culture, timeZone, style: 'short' }),
+            })}
+          </span>
+          {breakLocks.allowed ? (
+            <button
+              type="button"
+              className={buttonClass}
+              onClick={() => {
+                setTakingOver(true);
+              }}
+            >
+              {t('config.locks.takeOver')}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+      {status === 'conflict' ? (
+        <div role="alert" data-testid="conflict-prompt" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>{t('config.editor.conflict')}</span>
+          <button type="button" className={buttonClass} onClick={() => void reload(true)}>
+            {t('config.editor.merge')}
+          </button>
+          <button type="button" className={buttonClass} onClick={() => void reload(false)}>
+            {t('config.editor.reload')}
+          </button>
+        </div>
+      ) : null}
+      {status === 'saved' ? (
+        <p role="status" className="text-sm">
+          {t('config.editor.saved')}
+        </p>
+      ) : status === 'draft' ? (
+        <p role="status" className="text-sm">
+          {t('config.editor.savedInDraft')}
+        </p>
+      ) : null}
+      {!canSave ? <p className="text-sm text-wp-text-muted">{t('config.editor.needsDraft')}</p> : null}
+      {error === undefined ? null : <PageError error={error} />}
+      {loaded.error === null ? null : <PageError error={loaded.error} />}
+      <FieldProblems messages={unplaced.map((problem) => codeText(problem.code, problem.args))} />
+      <fieldset disabled={readOnly} className="flex flex-col gap-3">
+        {sections.map((group) => (
+          <section
+            key={group.id}
+            data-testid={`editor-group-${group.id === '' ? 'main' : group.id}`}
+            aria-label={group.title === '' ? props.title : group.title}
+          >
+            {group.title === '' ? null : <h2 className="mb-1 font-medium">{group.title}</h2>}
+            <SchemaForm
+              schema={subSchema(group.id)}
+              values={value}
+              onChange={(next) => {
+                setValue({ ...value, ...next });
+              }}
+              fieldErrors={fieldErrors}
+            />
+          </section>
+        ))}
+        {props.children?.(parts)}
+      </fieldset>
+      <ConfirmDialog
+        open={leaving !== undefined}
+        onOpenChange={(open) => {
+          if (!open) {
+            setLeaving(undefined);
+          }
+        }}
+        onConfirm={() => {
+          const proceed = leaving;
+          setLeaving(undefined);
+          dirtyRef.current = false;
+          proceed?.();
+        }}
+        title={t('config.editor.leaveTitle')}
+        description={t('config.editor.leaveText')}
+        confirmLabel={t('config.editor.leave')}
+        isDestructive
+      />
+      <ConfirmDialog
+        open={takingOver}
+        onOpenChange={setTakingOver}
+        onConfirm={() =>
+          void lock.takeOver(reason.trim()).catch((failure: unknown) => {
+            setError(failure);
+          })
+        }
+        title={t('config.locks.takeOverTitle')}
+        description={t('config.locks.takeOverText')}
+        confirmLabel={t('config.locks.takeOver')}
+        confirmDisabled={reason.trim() === ''}
+      >
+        <label className="flex flex-col gap-1 text-sm">
+          {t('config.locks.reason')}
+          <textarea
+            value={reason}
+            onChange={(event) => {
+              setReason(event.target.value);
+            }}
+            className="rounded border border-wp-border bg-wp-surface px-2 py-1"
+          />
+        </label>
+      </ConfirmDialog>
+    </section>
+  );
+}

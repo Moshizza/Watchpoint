@@ -209,7 +209,12 @@ cancelled`, progress (0–100 + message key), result (JSON or file id), errors; 
 | API | system, jobs | No (host health endpoints `/health/*`, `/metrics` are HST §6) |
 
 M3 adds the workstation endpoints (enrolment codes, enrol, desktop mTLS sign-in, kiosk exit check, list, revoke):
-contract in [DSK §11.1](DSK-desktop-shell.md#111-contract-t316-shell-side-node-side-t316b), node side in T3.16b.
+contract in [DSK §11.1](DSK-desktop-shell.md#111-contract-t316-shell-side-node-side-t316b), node side in T3.16b
+(`WorkstationEndpoints`, IDN §12.1). The mTLS listener (HST §4.1 `Http:DesktopSignIn:Port`) serves
+`POST /api/v1/auth/desktop/sign-in` only (any other path → 404 there), and that endpoint answers 404 on every other
+listener. Kestrel requires a client certificate on that listener and leaves its check to IDN, so that a refused
+certificate gets the `401` problem rather than a failed handshake. `enroll` and `kiosk-exit-check` share the sign-in
+rate limit (IDN §7.1) on top of the anonymous one.
 
 T1.19 moved the early endpoints onto the permission filter and problem details. As built for IDN: sign-in, refresh,
 sign-out, change-password, me, MFA verify and TOTP enrolment, sessions (list, revoke) and user reads; user changes,
@@ -471,6 +476,8 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-053 | U | Jobs topic pushes progress |
 | API-U-054 | U | System topic notices delivered |
 | API-U-055 | U | MessagePack DTO round-trip for every item type (schema snapshot test) |
+| API-U-056 | U | Workstation endpoints: permissions (`admin.workstations.view` / `manage`), body validation, enrol and revoke answers, kiosk exit check 204 / 403 (DSK §11.1) |
+| API-U-057 | U | Desktop sign-in: 404 off the mTLS listener and for other paths on it; no or refused certificate → 401 `identity.signin.workstation_certificate_invalid`; accepted → sign-in answer with `wkv`, workstation id from the certificate; `/system/info` `desktopSignInPort` |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
@@ -496,6 +503,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-I-023 | I | Live: token renewal over 30 minutes with 10-minute tokens |
 | API-I-024 | I | Live: aggregates topic reflects simulator door forced in location counts |
 | API-I-025 | I | Live: connections topic shows simulator stop/start transitions |
+| API-I-026 | I | Host process: enrolment code → enrol with a CSR → sign in on the mTLS port with the certificate → `wkv=true`; the main port works without a client certificate and has no desktop sign-in path; the mTLS port refuses a handshake without one and serves nothing else; after revoke the certificate is refused |
 
 ## 12. Tasks
 
@@ -503,3 +511,4 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 |---|---|---|
 | T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-I-001…API-I-015, REG-I-008, REG-I-010 |
 | T1.20 | §8, §9, §10 (live parts) | API-U-031…API-U-055, API-I-016…API-I-025 |
+| T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
