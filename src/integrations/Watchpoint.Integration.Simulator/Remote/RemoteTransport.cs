@@ -18,6 +18,10 @@ public sealed class RemoteTransport : IAsyncDisposable
     private readonly object _sync = new();
     private readonly SemaphoreSlim _cursorGate = new(1, 1);
     private ulong _cursor;
+    private TaskCompletionSource<JsonElement>? _pendingInventory;
+
+    /// <summary>Whether the session is open (the server answered <c>welcome</c> and the socket is still connected).</summary>
+    public bool IsConnected => _webSocket?.State == WebSocketState.Open;
 
     /// <summary>How long the server has to answer <c>hello</c> with <c>welcome</c> (C-SIM §7).</summary>
     internal static TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(10);
@@ -226,6 +230,18 @@ public sealed class RemoteTransport : IAsyncDisposable
                     }
                     break;
                 }
+
+            case "inventory":
+                {
+                    TaskCompletionSource<JsonElement>? pending;
+                    lock (_sync)
+                    {
+                        pending = _pendingInventory;
+                        _pendingInventory = null;
+                    }
+                    pending?.TrySetResult(root.Clone());
+                    break;
+                }
         }
     }
 
@@ -276,6 +292,26 @@ public sealed class RemoteTransport : IAsyncDisposable
         await SendMessageAsync(msg, ct);
 
         using (ct.Register(() => tcs.TrySetCanceled()))
+        {
+            return await tcs.Task;
+        }
+    }
+
+    /// <summary>Requests the server's current inventory over the wire (C-SIM §7): the live servers and devices,
+    /// reflecting anything changed on the server since connect (e.g. <c>/control/rename</c>).</summary>
+    public async ValueTask<JsonElement> RequestInventoryAsync(CancellationToken ct)
+    {
+        var tcs = new TaskCompletionSource<JsonElement>(TaskCreationOptions.RunContinuationsAsynchronously);
+        lock (_sync)
+        {
+            _pendingInventory = tcs;
+        }
+
+        await SendMessageAsync(new Dictionary<string, object?> { ["t"] = "inventory" }, ct);
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        using (timeout.Token.Register(() => tcs.TrySetCanceled()))
         {
             return await tcs.Task;
         }
