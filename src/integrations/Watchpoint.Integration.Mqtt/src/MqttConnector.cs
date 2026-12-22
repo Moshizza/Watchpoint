@@ -23,7 +23,6 @@ namespace Watchpoint.Integration.Mqtt;
 [Connector("mqtt.broker")]
 public sealed class MqttConnector : ConnectorBase, ICommandExecutor
 {
-    private readonly IMqttClient? _customClient;
     private MqttSettings _settings = null!;
     private readonly List<MappingRule> _rules = new();
     private readonly TopicTrie<MappingRule> _trie = new();
@@ -37,11 +36,6 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
     private DateTimeOffset _lastSecWindow = DateTimeOffset.MinValue;
     private int _burstCount;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<MqttApplicationMessage>> _pendingResponses = new(StringComparer.Ordinal);
-
-    public MqttConnector(IMqttClient? customClient = null)
-    {
-        _customClient = customClient;
-    }
 
     public override async ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
     {
@@ -72,7 +66,7 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
         }
 
         _inventory = new DynamicInventory(context, _settings.MaxDevices);
-        _session = new MqttSession(_customClient);
+        _session = new MqttSession();
 
         await _inventory.RestoreAsync(ct).ConfigureAwait(false);
         return Result.Success();
