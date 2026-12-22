@@ -17,7 +17,7 @@ internal sealed class EfMobileUserSightings(IDbContextFactory<LicensingDbContext
     {
         using var db = dbFactory.CreateDbContext();
         var id = user.Value;
-        var existing = db.MobileSightings.Find(id);
+        var existing = db.MobileSightings.AsTracking().FirstOrDefault(s => s.UserId == id);
         if (existing is null)
         {
             db.MobileSightings.Add(new MobileSightingRecord { UserId = id, LastSeenAt = at });

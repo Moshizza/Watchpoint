@@ -20,7 +20,7 @@ internal sealed class TestLicensingDbContextFactory : IDbContextFactory<Licensin
     }
 
     public LicensingDbContext CreateDbContext() => new(
-        new DbContextOptionsBuilder().UseSqlite(_connection).Options,
+        new DbContextOptionsBuilder().UseSqlite(_connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options,
         new StorageContextInfo(LicensingDbContext.ModuleName, StorageNaming.TablePrefixes, _time));
 
     public void Dispose() => _connection.Dispose();

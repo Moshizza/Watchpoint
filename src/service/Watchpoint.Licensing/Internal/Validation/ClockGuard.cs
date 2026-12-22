@@ -17,7 +17,7 @@ internal sealed record ClockGuardFileRecord(DateTimeOffset MaxSeenUtc, string Si
 /// <param name="MaxSeenUtc">The maximum UTC time observed across all checks (including this one).</param>
 /// <param name="RolledBack">Whether the current time is more than 24h before <paramref name="MaxSeenUtc"/>.</param>
 /// <param name="Tampered">Whether the database row and the local file disagree, or either fails to verify.</param>
-public sealed record ClockGuardResult(DateTimeOffset MaxSeenUtc, bool RolledBack, bool Tampered);
+internal sealed record ClockGuardResult(DateTimeOffset MaxSeenUtc, bool RolledBack, bool Tampered);
 
 /// <summary>
 /// Detects a rolled-back or tampered system clock (spec LIC §7.6): persists the maximum UTC time ever observed,
@@ -42,7 +42,7 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var now = time.GetUtcNow();
-        var dbRecord = await db.ClockGuard.FirstOrDefaultAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
+        var dbRecord = await db.ClockGuard.AsTracking().FirstOrDefaultAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
         var fileRecord = ReadFile();
 
         byte[] key;

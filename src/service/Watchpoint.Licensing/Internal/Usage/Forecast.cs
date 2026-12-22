@@ -8,7 +8,7 @@ namespace Watchpoint.Licensing.Internal.UsageCalculation;
 /// </summary>
 /// <param name="LicenceClass">The device type's licence class.</param>
 /// <param name="Change">Whether the device is being enabled/created (<see langword="true"/>) or disabled/deleted.</param>
-public readonly record struct DraftDeviceChange(LicenceClass LicenceClass, bool Change);
+internal readonly record struct DraftDeviceChange(LicenceClass LicenceClass, bool Change);
 
 /// <summary>
 /// Projects device-unit usage from a configuration draft's pending device changes (spec LIC §6): "publishing the

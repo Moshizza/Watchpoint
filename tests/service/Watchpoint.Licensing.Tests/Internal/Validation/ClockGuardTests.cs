@@ -125,7 +125,7 @@ public class ClockGuardTests : IDisposable
 
         await using (var db = _dbFactory.CreateDbContext())
         {
-            var row = db.ClockGuard.Single();
+            var row = db.ClockGuard.AsTracking().Single();
             row.MaxSeenUtc = row.MaxSeenUtc.AddDays(-5); // DB reset to an earlier point without touching the file
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
