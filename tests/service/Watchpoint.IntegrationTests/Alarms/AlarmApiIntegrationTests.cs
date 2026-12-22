@@ -48,8 +48,9 @@ public sealed class AlarmApiIntegrationTests(AlarmNodeFixture node) : IClassFixt
     {
         using var admin = await AdminAsync();
 
-        var raised = await UntilAsync(admin, a => a.RuleKey == "it.door.forced", "the forced door raises an alarm");
-        raised.State.ShouldBe("active");
+        // Any open alarm of the rule that nobody acknowledged yet: it may already be resolved by the closedAgain event (that is
+        // not asserted), but it cannot auto-close before the acknowledge below, so the acknowledge cannot conflict.
+        var raised = await UntilAsync(admin, a => a.RuleKey == "it.door.forced" && a.AcknowledgedAt is null, "the forced door raises an unacknowledged alarm");
 
         using var ack = await admin.PostAsync($"api/v1/alarms/{raised.Id}/acknowledge", null, Ct);
         ack.StatusCode.ShouldBe(HttpStatusCode.NoContent);
