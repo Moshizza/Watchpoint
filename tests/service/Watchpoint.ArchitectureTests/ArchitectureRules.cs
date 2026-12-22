@@ -40,6 +40,7 @@ internal static partial class ArchitectureRules
         IsWatchpoint(name)
         && name != Kernel
         && name != "Watchpoint.Model.Documents"
+        && name != "Watchpoint.Licensing.Format" // document model shared with the licensing portal (LIC §3), not a module
         && name != "Watchpoint.Integrations.Loading" // package loading shared by IRT and the integration host (IHO §3), not a module
         && !_compositionRoots.Contains(name)
         && !name.StartsWith("Watchpoint.Integration.", StringComparison.Ordinal)

@@ -1,0 +1,99 @@
+{
+  "dir": "ltr",
+  "openLink": "Ouvrir dans Watchpoint",
+  "procedure": "Procédure",
+  "footer": "Message automatique de Watchpoint ({{site.name}}). Merci de ne pas répondre.",
+  "priority": {
+    "critical": "Critique",
+    "high": "Haute",
+    "medium": "Moyenne",
+    "low": "Basse",
+    "info": "Information"
+  },
+  "kinds": {
+    "alarm.raised": {
+      "subject": "[{{alarm.priorityLabel}}] {{alarm.title}}",
+      "lines": [
+        "Alarme : {{alarm.title}}",
+        "Source : {{source.name}} — {{source.locationPath}}",
+        "Priorité : {{alarm.priorityLabel}}",
+        "Déclenchée le : {{alarm.raisedAt | time}}"
+      ],
+      "sms": "[{{alarm.priorityLabel}}] {{alarm.title}} - {{source.name}} - {{alarm.raisedAt | time}}"
+    },
+    "alarm.escalated": {
+      "subject": "Escalade (niveau {{escalation.level}}) : {{alarm.title}}",
+      "lines": [
+        "L'alarme {{alarm.title}} n'est toujours pas traitée et a été escaladée au niveau {{escalation.level}}.",
+        "Source : {{source.name}} — {{source.locationPath}}",
+        "Priorité : {{alarm.priorityLabel}}",
+        "Déclenchée le : {{alarm.raisedAt | time}}"
+      ],
+      "sms": "Escalade N{{escalation.level}} : {{alarm.title}} - {{source.name}}"
+    },
+    "alarm.reminder": {
+      "subject": "Rappel : {{alarm.title}}",
+      "lines": [
+        "L'alarme {{alarm.title}} est toujours ouverte (depuis {{reminder.openFor | duration}}).",
+        "Source : {{source.name}} — {{source.locationPath}}"
+      ],
+      "sms": "Rappel : {{alarm.title}} ouverte depuis {{reminder.openFor | duration}}"
+    },
+    "maintenance.started": {
+      "subject": "Maintenance démarrée : {{maintenance.scope}}",
+      "lines": [
+        "Maintenance démarrée sur {{maintenance.scope}} par {{maintenance.startedBy}}.",
+        "Motif : {{maintenance.reason}}",
+        "Fin prévue : {{maintenance.expectedEnd | time}}"
+      ],
+      "sms": "Maintenance démarrée ({{maintenance.scope}}) jusqu'à {{maintenance.expectedEnd | time}}"
+    },
+    "maintenance.reminder": {
+      "subject": "Fin de maintenance dans {{maintenance.minutesLeft}} min",
+      "lines": [
+        "La maintenance de {{maintenance.scope}} se termine dans {{maintenance.minutesLeft}} minutes ({{maintenance.expectedEnd | time}}).",
+        "Motif : {{maintenance.reason}}"
+      ],
+      "sms": "Maintenance ({{maintenance.scope}}) : fin dans {{maintenance.minutesLeft}} min"
+    },
+    "maintenance.ended": {
+      "subject": "Maintenance terminée : {{maintenance.scope}}",
+      "lines": [
+        "La maintenance de {{maintenance.scope}} s'est terminée le {{maintenance.endedAt | time}} ({{maintenance.endReason}})."
+      ],
+      "sms": "Maintenance terminée ({{maintenance.scope}})"
+    },
+    "report.ready": {
+      "subject": "Rapport disponible : {{report.name}}",
+      "lines": [
+        "Le rapport {{report.name}} ({{report.period}}) est disponible.",
+        "Généré le : {{report.generatedAt | time}}"
+      ],
+      "sms": "Rapport disponible : {{report.name}}"
+    },
+    "system.event": {
+      "subject": "[{{event.severity}}] {{event.title}}",
+      "lines": [
+        "{{event.title}}",
+        "{{event.text}}",
+        "Le : {{event.at | time}}"
+      ],
+      "sms": "[{{event.severity}}] {{event.title}}"
+    },
+    "custom": {
+      "subject": "{{message.subject}}",
+      "lines": [
+        "{{message.text}}"
+      ],
+      "sms": "{{message.text}}"
+    },
+    "contact.verification": {
+      "subject": "Votre code de vérification Watchpoint",
+      "lines": [
+        "Votre code de vérification est {{verification.code}}.",
+        "Il expire dans {{verification.expiresInMinutes}} minutes. Si vous ne l'avez pas demandé, ignorez ce message."
+      ],
+      "sms": "Code Watchpoint : {{verification.code}} (valable {{verification.expiresInMinutes}} min)"
+    }
+  }
+}

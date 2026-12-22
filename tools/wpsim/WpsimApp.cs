@@ -226,11 +226,7 @@ public static class WpsimApp
         {
             string device = body.GetProperty("device").GetString()!;
             string name = body.GetProperty("name").GetString()!;
-            var dev = site.Inventory.Devices.FirstOrDefault(d => d.NativeId == device);
-            if (dev != null)
-            {
-                site.Regenerate();
-            }
+            site.RenameDevice(device, name);
             return Results.Ok(new { renamed = device, name });
         });
 

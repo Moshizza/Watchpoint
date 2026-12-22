@@ -83,8 +83,8 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         return result;
     }
 
-    private static HistoryEventRow EventRow(DateTimeOffset time, Guid? entity = null, string kind = "door.forced") => new(
-        time, Guid.CreateVersion7(), 0, kind, 0, 5, null, entity, 0, null, null, null, null, null, 0, null, "{}", null, null, "k", "{}", null, null, null);
+    private static HistoryEventRow EventRow(DateTimeOffset time, Guid? entity = null, string kind = "door.forced", Guid? location = null) => new(
+        time, Guid.CreateVersion7(), 0, kind, 0, 5, null, entity, 0, null, location, null, null, null, 0, null, "{}", null, null, "k", "{}", null, null, null);
 
     private static LogEnvelope Envelope<T>(HistoryNode node, string kind, T body, DeviceId? device, DateTimeOffset? ts = null, RecordOrigin? origin = null, bool global = false) => new(
         Guid.CreateVersion7(), kind, ts ?? Now(), null, global || device is null ? 0 : Partitioning.Of(device.Value), global ? null : device, null,
@@ -651,5 +651,353 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         }
 
         return false;
+    }
+
+    private static HistoryAlarmRow AlarmRow(DateTimeOffset time, Guid id, long seq, short state, int priorityFinal, int count, DateTimeOffset lastOccurrence, Guid? sourceId = null, DateTimeOffset? ack = null) => new(
+        time, id, seq, Guid.CreateVersion7(), "door.forced", 1, sourceId, 0, null, null, null, null, null, state, 3, priorityFinal, count, lastOccurrence, ack,
+        ack is null ? null : Guid.CreateVersion7(), null, null, null, null, null, 0, null, null, null);
+
+    private static async Task<int> RunJobAsync(string connectionString, string hypertable, string procNameLike)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        int jobId;
+        await using (var select = new NpgsqlCommand(
+            "SELECT job_id FROM timescaledb_information.jobs WHERE hypertable_name = @table AND proc_name LIKE @proc ORDER BY job_id DESC LIMIT 1",
+            connection))
+        {
+            select.Parameters.AddWithValue("table", hypertable);
+            select.Parameters.AddWithValue("proc", procNameLike);
+            jobId = (int)(await select.ExecuteScalarAsync(Ct))!;
+        }
+
+        await using var call = new NpgsqlCommand($"CALL run_job({jobId})", connection);
+        await call.ExecuteNonQueryAsync(Ct);
+        return jobId;
+    }
+
+    [Fact]
+    public async Task HIS_I_011_Timescale_retention_policy_is_applied_and_drops_old_chunks()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_011_Timescale_retention_policy_is_applied_and_drops_old_chunks), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+        var oldRow = EventRow(now.AddDays(-400));
+        var recentRow = EventRow(now.AddDays(-1));
+        (await store.WriteEventsAsync([oldRow, recentRow], Ct)).ShouldBe(2);
+
+        var result = await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, Ct);
+        result.ChunksDropped.ShouldContainKeyAndValue("events", 0); // TimescaleDB drops on its own schedule, not synchronously.
+
+        await RunJobAsync(db.ConnectionString, "events", "%retention%");
+
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_history.events")).ShouldBe(1);
+        (await ScalarAsync<long>(db.ConnectionString, $"SELECT count(*) FROM wp_history.events WHERE id = '{recentRow.Id}'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HIS_I_012_Partition_drop_without_TimescaleDB()
+    {
+        await postgres.StartAsync(Ct);
+        var plain = "t_plain_" + Guid.NewGuid().ToString("N")[..12];
+        await using (var admin = new NpgsqlConnection(postgres.AdminConnectionString))
+        {
+            await admin.OpenAsync(Ct);
+            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{plain}\" TEMPLATE template0", admin);
+            await create.ExecuteNonQueryAsync(Ct);
+        }
+
+        var cs = new NpgsqlConnectionStringBuilder(postgres.AdminConnectionString) { Database = plain }.ConnectionString;
+        _owned.Add(new DropDatabase(postgres.AdminConnectionString, plain, cs));
+        var storage = new StorageNode(cs);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+
+        // A partition from 10 months ago, as if the node had been running that long, with one row in it.
+        var oldMonth = new DateTime(now.Year, now.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-10);
+        var oldName = $"events_p{oldMonth:yyyyMM}";
+        await using (var connection = new NpgsqlConnection(cs))
+        {
+            await connection.OpenAsync(Ct);
+            await using var create = new NpgsqlCommand(
+                $"CREATE TABLE wp_history.{oldName} PARTITION OF wp_history.events FOR VALUES FROM ('{oldMonth:yyyy-MM-dd} 00:00:00+00') TO ('{oldMonth.AddMonths(1):yyyy-MM-dd} 00:00:00+00')",
+                connection);
+            await create.ExecuteNonQueryAsync(Ct);
+        }
+
+        var oldRow = EventRow(new DateTimeOffset(oldMonth.AddDays(5), TimeSpan.Zero));
+        (await store.WriteEventsAsync([oldRow], Ct)).ShouldBe(1);
+        (await ScalarAsync<long>(cs, $"SELECT count(*) FROM wp_history.{oldName}")).ShouldBe(1);
+
+        var result = await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(30) }, now, Ct);
+        result.ChunksDropped["events"].ShouldBeGreaterThanOrEqualTo(1);
+        (await ScalarAsync<int>(cs, $"SELECT count(*) FROM information_schema.tables WHERE table_schema = 'wp_history' AND table_name = '{oldName}'")).ShouldBe(0);
+
+        // The current month's partition (just topped up by the same call) is kept and still writable.
+        (await store.WriteEventsAsync([EventRow(now)], Ct)).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HIS_I_013_Compression_is_applied_and_queries_stay_correct_on_a_compressed_chunk()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_013_Compression_is_applied_and_queries_stay_correct_on_a_compressed_chunk), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+        var old = now.AddDays(-10);
+        var rows = Enumerable.Range(0, 5).Select(i => EventRow(old.AddMinutes(i), kind: "door.forced")).ToList();
+        (await store.WriteEventsAsync(rows, Ct)).ShouldBe(5);
+
+        await store.ApplyCompressionAsync(Ct);
+        await RunJobAsync(db.ConnectionString, "events", "%compress%");
+        (await ScalarAsync<int>(db.ConnectionString, "SELECT count(*) FROM timescaledb_information.chunks WHERE hypertable_name = 'events' AND is_compressed")).ShouldBeGreaterThanOrEqualTo(1);
+
+        var queries = new Watchpoint.History.Internal.Queries.HistoryQueries(store, new NoTagKeys(), new HistorySettings());
+        var page = (await queries.QueryEventsAsync(new EventQuery(old.AddMinutes(-1), old.AddMinutes(10)), new PageRequest(10), Ct)).ShouldBeSuccess();
+        page.Items.Count.ShouldBe(5);
+    }
+
+    [Fact]
+    public async Task HIS_I_014_An_alarm_update_on_a_compressed_chunk_merges_correctly()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_014_An_alarm_update_on_a_compressed_chunk_merges_correctly), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+        var raised = now.AddDays(-45);
+        var id = Guid.CreateVersion7();
+        var source = Guid.CreateVersion7();
+        (await store.WriteAlarmsAsync([AlarmRow(raised, id, 1, 0, 3, 1, raised, source)], [], Ct)).ShouldBe(1);
+
+        await store.ApplyCompressionAsync(Ct);
+        await RunJobAsync(db.ConnectionString, "alarms", "%compress%");
+        (await ScalarAsync<int>(db.ConnectionString, "SELECT count(*) FROM timescaledb_information.chunks WHERE hypertable_name = 'alarms' AND is_compressed")).ShouldBeGreaterThanOrEqualTo(1);
+
+        // An acknowledgement arrives after the chunk is compressed: Timescale decompresses what it needs for the UPDATE.
+        var ack = raised.AddMinutes(5);
+        (await store.WriteAlarmsAsync([AlarmRow(raised, id, 2, 1, 3, 1, raised, source, ack)], [], Ct)).ShouldBe(1);
+
+        (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_history.alarms")).ShouldBe(1);
+        (await ScalarAsync<int>(db.ConnectionString, $"SELECT state FROM wp_history.alarms WHERE id = '{id}'")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HIS_I_015_Continuous_aggregates_refresh_and_match_raw_computations()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_015_Continuous_aggregates_refresh_and_match_raw_computations), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+        await store.EnsureAggregatesSchemaAsync(Ct);
+        var location = Guid.CreateVersion7();
+        var start = now.AddHours(-6);
+        var rows = Enumerable.Range(0, 30)
+            .Select(i => EventRow(start.AddMinutes(i * 10), location: location, kind: i % 2 == 0 ? "door.forced" : "door.held"))
+            .ToList();
+        (await store.WriteEventsAsync(rows, Ct)).ShouldBe(30);
+
+        // The aggregate's own refresh policy (added by EnsureAggregatesSchemaAsync) schedules an initial run right away,
+        // which can still be executing when the manual refresh below starts (55P03, "concurrent refresh"); retried briefly.
+        var refreshed = await WaitForAsync(async () =>
+        {
+            try
+            {
+                await using var connection = new NpgsqlConnection(db.ConnectionString);
+                await connection.OpenAsync(Ct);
+                await using var refresh = new NpgsqlCommand("CALL refresh_continuous_aggregate('wp_history.events_hourly', NULL, NULL)", connection);
+                await refresh.ExecuteNonQueryAsync(Ct);
+                return true;
+            }
+            catch (PostgresException ex) when (string.Equals(ex.SqlState, "55P03", StringComparison.Ordinal))
+            {
+                return false;
+            }
+        });
+        refreshed.ShouldBeTrue("the manual refresh must eventually succeed once the concurrent policy run finishes");
+
+        var expected = await PairsAsync(
+            db.ConnectionString,
+            "SELECT kind, count(*)::text FROM wp_history.events WHERE location_id IS NOT NULL GROUP BY 1 ORDER BY 1");
+        var actual = await PairsAsync(
+            db.ConnectionString,
+            "SELECT kind, sum(count)::text FROM wp_history.events_hourly GROUP BY 1 ORDER BY 1");
+        actual.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task HIS_I_016_Fallback_aggregates_without_TimescaleDB_match_raw_computations()
+    {
+        await postgres.StartAsync(Ct);
+        var plain = "t_plain_" + Guid.NewGuid().ToString("N")[..12];
+        await using (var admin = new NpgsqlConnection(postgres.AdminConnectionString))
+        {
+            await admin.OpenAsync(Ct);
+            await using var create = new NpgsqlCommand($"CREATE DATABASE \"{plain}\" TEMPLATE template0", admin);
+            await create.ExecuteNonQueryAsync(Ct);
+        }
+
+        var cs = new NpgsqlConnectionStringBuilder(postgres.AdminConnectionString) { Database = plain }.ConnectionString;
+        _owned.Add(new DropDatabase(postgres.AdminConnectionString, plain, cs));
+        var storage = new StorageNode(cs);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+        await store.EnsureAggregatesSchemaAsync(Ct);
+
+        var device = Guid.CreateVersion7();
+        var start = now.AddHours(-2);
+        var propertyRows = Enumerable.Range(0, 20)
+            .Select(i => new HistoryPropertyRow(start.AddMinutes(i * 5), device, "temperature.value", 10m + i, null, null, null, 0, null, Guid.CreateVersion7()))
+            .ToList();
+        (await store.WritePropertyChangesAsync(propertyRows, Ct)).ShouldBe(propertyRows.Count);
+
+        var alarmRaised = now.AddHours(-2);
+        var alarmId = Guid.CreateVersion7();
+        (await store.WriteAlarmsAsync([AlarmRow(alarmRaised, alarmId, 1, 2, 3, 1, alarmRaised, device, ack: alarmRaised.AddMinutes(2))], [], Ct)).ShouldBe(1);
+
+        var written = await store.RefreshAggregatesAsync(now, Ct);
+        written[HistoryAggregates.PropertyHourly].ShouldBeGreaterThan(0);
+        written[HistoryAggregates.AlarmsDaily].ShouldBeGreaterThan(0);
+
+        var expectedProperty = await PairsAsync(
+            cs, $"SELECT date_bin('1 hour', time, TIMESTAMPTZ '2000-01-01')::text, count(*)::text FROM wp_history.property_changes WHERE device_id = '{device}' GROUP BY 1 ORDER BY 1");
+        var actualProperty = await PairsAsync(cs, $"SELECT bucket::text, count::text FROM wp_history.property_hourly WHERE device_id = '{device}' ORDER BY bucket");
+        actualProperty.ShouldBe(expectedProperty);
+
+        (await ScalarAsync<long>(cs, $"SELECT raised_count FROM wp_history.alarms_daily WHERE rule_key = 'door.forced' AND priority_final = 3")).ShouldBe(1);
+        (await ScalarAsync<long>(cs, $"SELECT acknowledged_count FROM wp_history.alarms_daily WHERE rule_key = 'door.forced' AND priority_final = 3")).ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task HIS_I_017_Counts_API_reads_a_one_year_range_from_the_aggregates()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_017_Counts_API_reads_a_one_year_range_from_the_aggregates), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+        await store.EnsureAggregatesSchemaAsync(Ct);
+
+        // Seed the aggregates directly (as a refresh job would have produced over a year) so the query path is tested
+        // independent of how long a real refresh over a year of raw data would take.
+        var start = new DateTimeOffset(now.Year - 1, now.Month, 1, 0, 0, 0, TimeSpan.Zero);
+        await using (var connection = new NpgsqlConnection(db.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var seed = new NpgsqlCommand(
+                """
+                INSERT INTO wp_history.events_hourly (bucket, location_id, kind, severity, count)
+                SELECT @start + g * interval '1 day', NULL, 'door.forced', 5, 3 FROM generate_series(0, 364) g
+                """,
+                connection);
+            seed.Parameters.Add(new NpgsqlParameter("start", NpgsqlTypes.NpgsqlDbType.TimestampTz) { Value = start.UtcDateTime });
+            await seed.ExecuteNonQueryAsync(Ct);
+        }
+
+        var request = new HistoryCountRequest(
+            "events", start, start.AddDays(365), TimeSpan.FromDays(1), ["kind"], [], HistoryScopeClause.Unrestricted);
+        var rows = await store.CountAsync(request, TimeSpan.FromSeconds(5), Ct);
+        rows.Count.ShouldBe(365);
+        rows.ShouldAllBe(r => r.Count == 3 && r.Group["kind"] == "door.forced");
+    }
+
+    [Fact]
+    public async Task HIS_I_018_A_retention_change_updates_the_existing_policy()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_018_A_retention_change_updates_the_existing_policy), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        await store.EnsureSchemaAsync(Now(), Ct);
+
+        async Task<int> DropAfterDaysAsync()
+        {
+            await using var connection = new NpgsqlConnection(db.ConnectionString);
+            await connection.OpenAsync(Ct);
+            await using var command = new NpgsqlCommand(
+                "SELECT count(*), max(extract(day from (config->>'drop_after')::interval)) FROM timescaledb_information.jobs WHERE hypertable_name = 'events' AND proc_name LIKE '%retention%'",
+                connection);
+            await using var reader = await command.ExecuteReaderAsync(Ct);
+            await reader.ReadAsync(Ct);
+            reader.GetInt64(0).ShouldBe(1); // never more than one policy job for the table
+            return reader.GetInt32(1);
+        }
+
+        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(10) }, Now(), Ct);
+        (await DropAfterDaysAsync()).ShouldBe(10);
+
+        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(20) }, Now(), Ct);
+        (await DropAfterDaysAsync()).ShouldBe(20);
+    }
+
+    [Fact]
+    public async Task HIS_I_019_Table_sizes_are_reported()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_019_Table_sizes_are_reported), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        await store.EnsureSchemaAsync(Now(), Ct);
+        (await store.WriteEventsAsync(Enumerable.Range(0, 50).Select(i => EventRow(Now().AddMinutes(-i))).ToList(), Ct)).ShouldBe(50);
+
+        var sizes = await store.GetTableSizesAsync(Ct);
+        sizes["events"].ShouldBeGreaterThan(0);
+        sizes.ShouldContainKey("alarms");
+        sizes.ShouldContainKey("property_changes");
+    }
+
+    [Fact]
+    public async Task HIS_I_020_A_slow_query_is_cancelled_at_its_statement_timeout()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_020_A_slow_query_is_cancelled_at_its_statement_timeout), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+        const string Load = """
+            INSERT INTO wp_history.events (time, id, seq, kind, category, severity, entity_id, entity_kind, origin_type, payload, title_key, title_args)
+            SELECT now() - (g % 86400) * interval '1 second', gen_random_uuid(), g, 'door.forced', 0, 0, gen_random_uuid(), 0, 0,
+                   jsonb_build_object('note', repeat('x', 200)), 'k', '{}'
+            FROM generate_series(1, 100000) g
+            """;
+        await using (var connection = new NpgsqlConnection(db.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var load = new NpgsqlCommand(Load, connection) { CommandTimeout = 120 };
+            await load.ExecuteNonQueryAsync(Ct);
+        }
+
+        var filter = new HistoryEventFilter(now.AddDays(-2), now.AddDays(1), null, null, null, null, null, null, null, null, null, null, "x", HistoryScopeClause.Unrestricted, true, null);
+        await Should.ThrowAsync<HistoryQueryTimeoutException>(() => store.QueryEventsAsync(filter, 100, TimeSpan.FromMilliseconds(1), Ct));
     }
 }

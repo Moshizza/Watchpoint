@@ -1,0 +1,396 @@
+using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shouldly;
+using Watchpoint.Alarms.Contracts;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Events.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Maintenance.Contracts;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Internal;
+using Watchpoint.Notifications.Internal.Adapters;
+using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Pipeline.Contracts;
+using Xunit;
+using static Watchpoint.Notifications.Tests.NotificationsHarness;
+
+namespace Watchpoint.Notifications.Tests;
+
+/// <summary>ALM, MNT and system-event adapters; contacts, verification, history, retention, links, translations (spec NOT §1, §5, §6.2, §12, §13).</summary>
+[Trait("layer", "U")]
+[Trait("spec", "NOT")]
+[SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
+public sealed partial class AdapterAndAdminTests : IDisposable
+{
+    private static readonly string[] Cultures = ["en", "fr", "ar"];
+    private static readonly string[] Bands = ["critical", "high", "medium", "low", "info"];
+    private readonly NotificationsHarness _h = new();
+
+    public void Dispose() => _h.Dispose();
+
+    private AlarmNotificationHook Hook() => new(_h.Router, new AlarmModel(null), NullLogger<AlarmNotificationHook>.Instance);
+
+    [Fact]
+    public async Task NOT_U_030_Alm_notify_action_becomes_a_request_with_the_alarm_model()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        var alarm = FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow(), DeviceId.New());
+        var parameters = JsonOf("{\"channels\":[\"email\"],\"template\":\"door.alert\",\"recipients\":[{\"user\":\"" + user.Value
+            + "\"},{\"address\":{\"channel\":\"webhook\",\"value\":\"ops-hook\"}},{\"group\":\"not-a-guid\"}]}");
+        var hook = Hook();
+
+        var request = hook.ToRequest(new AlarmNotification(alarm, "action", [], Parameters: parameters)).ShouldNotBeNull();
+        request.Kind.ShouldBe(NotificationKind.AlarmRaised);
+        request.Recipients.ShouldBe([new RecipientRef.User(user), new RecipientRef.Address(ChannelKind.Webhook, "ops-hook")]);
+        request.Channels.ShouldBe([ChannelKind.Email]);
+        request.TemplateKey.ShouldBe("door.alert");
+        request.Priority.ShouldBe(NotificationPriority.Critical);
+        request.Context.AlarmId.ShouldBe(alarm.Id);
+        request.Context.DeviceId.ShouldBe(alarm.Source.Device);
+        request.Context.AlarmPartition.ShouldBe(3);
+        request.Context.AlarmPriority.ShouldBe(20);
+        request.Model.GetProperty("alarm").GetProperty("title").GetString().ShouldBe("Door forced");
+        request.Model.GetProperty("alarm").GetProperty("priorityBand").GetString().ShouldBe("critical");
+        request.Model.GetProperty("alarm").GetProperty("id").GetString().ShouldBe(alarm.Id.Value.ToString());
+        request.DeduplicationKey.ShouldBe(hook.ToRequest(new AlarmNotification(alarm, "action", [], Parameters: parameters))!.DeduplicationKey);
+        hook.ToRequest(new AlarmNotification(alarm, "action", [], Parameters: JsonOf("{}"))).ShouldBeNull(); // nobody to notify
+
+        hook.Notify(null!); // never throws
+        await hook.ProcessAsync(new AlarmNotification(alarm, "action", [], Parameters: parameters), Ct);
+        var messages = await _h.MessagesAsync();
+        messages.Single().Address.ShouldBe("ada@example.com"); // the webhook recipient has no e-mail channel
+        messages.Single().Subject.ShouldBe("[Critical] Door forced");
+    }
+
+    [Fact]
+    public async Task NOT_U_031_Alm_escalation_step_notifies_its_groups()
+    {
+        await _h.AddChannelsAsync();
+        var ada = await _h.VerifiedUserAsync("Ada");
+        var bob = await _h.VerifiedUserAsync("Bob");
+        var group = _h.Groups.Add(ada, bob);
+        var alarm = FakeAlarmQuery.Alarm("Intrusion", 150, _h.Clock.GetUtcNow()) with { EscalationLevel = 2 };
+
+        var request = Hook().ToRequest(new AlarmNotification(alarm, "escalated", [group], EscalationLevel: 2)).ShouldNotBeNull();
+        request.Kind.ShouldBe(NotificationKind.AlarmEscalated);
+        request.Recipients.ShouldBe([new RecipientRef.Group(group)]);
+        request.Priority.ShouldBe(NotificationPriority.High);
+        request.Model.GetProperty("escalation").GetProperty("level").GetInt32().ShouldBe(2);
+
+        await Hook().ProcessAsync(new AlarmNotification(alarm, "escalated", [group], EscalationLevel: 2), Ct);
+        var messages = await _h.MessagesAsync();
+        messages.Select(m => m.RecipientId).ShouldBe([ada.Value, bob.Value], ignoreOrder: true);
+        messages.ShouldAllBe(m => m.Subject == "Escalated (level 2): Intrusion");
+    }
+
+    [Fact]
+    public async Task NOT_U_032_Maintenance_notifier_start_reminders_and_end_to_the_notify_group()
+    {
+        await _h.AddChannelsAsync();
+        var member = await _h.VerifiedUserAsync("Member");
+        var initiator = await _h.VerifiedUserAsync("Initiator");
+        var group = _h.Groups.Add(member);
+        var notifier = Notifier();
+        notifier.Start();
+        var period = _h.Maintenance.Start(MaintenanceNotificationMode.Suppress, group, initiator);
+
+        await notifier.HandleAsync("maintenance.started", new Dictionary<string, WpValue> { ["reason"] = WpValue.String("Upgrade") }, null, Ct);
+        await notifier.HandleAsync("maintenance.reminder", new Dictionary<string, WpValue> { ["id"] = WpValue.String(period.Id.ToString()), ["minutesLeft"] = WpValue.Int(15) }, null, Ct);
+        await notifier.HandleAsync("maintenance.reminder", new Dictionary<string, WpValue> { ["id"] = WpValue.String(period.Id.ToString()), ["minutesLeft"] = WpValue.Int(15) }, null, Ct);
+        _h.Maintenance.End(period);
+        await notifier.HandleAsync("maintenance.ended", new Dictionary<string, WpValue> { ["id"] = WpValue.String(period.Id.ToString()) }, null, Ct);
+        await notifier.HandleAsync("maintenance.overdue", new Dictionary<string, WpValue> { ["id"] = WpValue.String(period.Id.ToString()) }, null, Ct);
+
+        var messages = (await _h.MessagesAsync()).OrderBy(m => m.CreatedAt).ThenBy(m => m.Kind).ToList();
+        messages.Select(m => (m.Kind, m.RecipientId)).ShouldBe([
+            ("maintenance.started", member.Value),
+            ("maintenance.reminder", member.Value), ("maintenance.reminder", initiator.Value), // reminders also go to the initiator; the duplicate is ignored
+            ("maintenance.ended", member.Value),
+        ], ignoreOrder: true);
+        messages.Single(m => m.Kind == "maintenance.reminder" && m.RecipientId == member.Value).Subject.ShouldBe("Maintenance ends in 15 min");
+
+        // Without a notify group only the initiator's reminders remain.
+        _h.Maintenance.Start(MaintenanceNotificationMode.Continue);
+        notifier.Requests("maintenance.started", new Dictionary<string, WpValue>(), null).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task NOT_U_033_System_event_notifier_rules()
+    {
+        await _h.AddChannelsAsync();
+        var ops = await _h.VerifiedUserAsync("Ops");
+        var group = _h.Groups.Add(ops);
+        var catalogue = new FakeCatalogue { ["health.degraded"] = Severity.Fault, ["health.recovered"] = Severity.Normal, ["notifications.quota.reached"] = Severity.Warning };
+        var rules = new SystemEventOptions
+        {
+            Rules = [new SystemEventRule { Kinds = ["health.*", "notifications.quota.reached"], MinSeverity = Severity.Warning, Groups = [group.Value] }],
+        };
+        var notifier = new SystemEventNotifier(_h.Router, Microsoft.Extensions.Options.Options.Create(rules), _h.Clock, NullLogger<SystemEventNotifier>.Instance, catalogue, _h.Maintenance);
+
+        var degraded = notifier.Requests("health.degraded", new Dictionary<string, WpValue> { ["component"] = WpValue.String("storage") }, null).Single();
+        degraded.Kind.ShouldBe(NotificationKind.SystemEvent);
+        degraded.Priority.ShouldBe(NotificationPriority.High);
+        degraded.Model.GetProperty("event").GetProperty("text").GetString().ShouldBe("component: storage");
+        notifier.Requests("health.recovered", new Dictionary<string, WpValue>(), null).ShouldBeEmpty(); // below the severity
+        notifier.Requests("identity.accountLocked", new Dictionary<string, WpValue>(), null).ShouldBeEmpty(); // no rule
+        notifier.Requests("notifications.quota.reached", new Dictionary<string, WpValue>(), null).Single().Priority.ShouldBe(NotificationPriority.Normal);
+
+        // Through EVT's publisher: published first, then notified once per kind and entity in the dedup window.
+        var inner = new RecordingPublisher();
+        var publisher = new NotifyingSystemEventPublisher(inner, notifier);
+        var entity = Guid.NewGuid();
+        await publisher.PublishAsync("health.degraded", new Dictionary<string, WpValue>(), entity, RecordOrigin.System, Ct);
+        await publisher.PublishAsync("health.degraded", new Dictionary<string, WpValue>(), entity, RecordOrigin.System, Ct);
+        inner.Kinds.ShouldBe(["health.degraded", "health.degraded"]);
+        (await _h.MessagesAsync()).Single().Subject.ShouldBe("[fault] health.degraded");
+    }
+
+    [Fact]
+    public async Task NOT_U_034_Contacts_crud_and_privacy()
+    {
+        await _h.AddChannelsAsync();
+        var actor = UserId.New();
+        var id = ContactId.New();
+
+        var invalid = await _h.Contacts.SaveAsync(id, new ContactDocument("Carl", "carl@x", "0612", "fr", "Mars/Olympus", null, null), null, actor, Ct);
+        invalid.Error.Code.Value.ShouldBe(NotificationErrors.ContactInvalid);
+        invalid.Error.FieldErrors.Select(f => f.Path).ShouldBe(["/email", "/phone", "/timeZone"]);
+
+        var created = (await _h.Contacts.SaveAsync(id, new ContactDocument("Carl Contractor", "carl@contractor.example", "+33612345678", "fr", "Europe/Paris", [ChannelKind.Email], "Night shift"),
+            null, actor, Ct)).Value;
+        (created.Name, created.Version).ShouldBe(("Carl Contractor", 1L));
+        (await _h.Contacts.SaveAsync(id, new ContactDocument("Carl", "carl@contractor.example", null, "fr", null, null, null), 7, actor, Ct))
+            .Error.Code.Value.ShouldBe("common.version.conflict");
+        (await _h.Contacts.SaveAsync(id, new ContactDocument("Carl C.", "carl@contractor.example", null, "fr", null, null, null), 1, actor, Ct)).Value.Version.ShouldBe(2);
+        (await _h.Contacts.ListAsync(Ct)).Single().Name.ShouldBe("Carl C.");
+
+        await _h.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.Contact(id)], model: """{"message":{"subject":"S","text":"T"}}"""), Ct);
+        (await _h.MessagesAsync()).Single().Address.ShouldBe("carl@contractor.example");
+
+        // Audit names the contact but never carries its personal data.
+        _h.Audit.Records.Select(r => r.Action.Value).ShouldBe(["notifications.contact.created", "notifications.contact.updated"]);
+        var details = _h.Audit.Records[0].Details!.Value.GetRawText();
+        details.ShouldNotContain("carl@");
+        details.ShouldNotContain("Carl");
+        details.ShouldContain("\"redacted\"");
+
+        // Privacy erasure: the contact goes, its addresses and bodies leave the history.
+        (await _h.Contacts.EraseAsync(id, actor, Ct)).ShouldBe(1);
+        var erased = (await _h.MessagesAsync()).Single();
+        (erased.Address, erased.RecipientLabel, erased.Body, erased.Subject).ShouldBe(("erased", "erased", string.Empty, null));
+        (await _h.Contacts.GetAsync(id, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.ContactNotFound);
+        (await _h.Contacts.DeleteAsync(id, actor, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.ContactNotFound);
+    }
+
+    [Fact]
+    public async Task NOT_U_035_Contact_verification_codes_expiry_and_attempts()
+    {
+        await _h.AddChannelsAsync();
+        var user = _h.Users.Add("Ada", email: "ada@example.com");
+        (await _h.Verification.StartAsync(user, ChannelKind.Sms, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.RecipientNoAddress);
+        (await _h.Verification.ConfirmAsync(user, ChannelKind.Email, "000000", Ct)).Error.Code.Value.ShouldBe(NotificationErrors.VerificationExpired);
+
+        static string Code(string body) => CodeRegex().Match(body).Value;
+        (await _h.Verification.StartAsync(user, ChannelKind.Email, Ct)).IsSuccess.ShouldBeTrue();
+        var code = Code(await LastAsync());
+        code.Length.ShouldBe(6);
+
+        var wrong = await _h.Verification.ConfirmAsync(user, ChannelKind.Email, code == "111111" ? "222222" : "111111", Ct);
+        wrong.Error.Code.Value.ShouldBe(NotificationErrors.VerificationInvalidCode);
+        wrong.Error.Args["attemptsLeft"].ShouldBe(4);
+
+        _h.Clock.Advance(TimeSpan.FromMinutes(16));
+        (await _h.Verification.ConfirmAsync(user, ChannelKind.Email, code, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.VerificationExpired);
+
+        (await _h.Verification.StartAsync(user, ChannelKind.Email, Ct)).IsSuccess.ShouldBeTrue();
+        code = Code(await LastAsync());
+        for (var i = 0; i < 4; i++)
+        {
+            (await _h.Verification.ConfirmAsync(user, ChannelKind.Email, "x", Ct)).Error.Code.Value.ShouldBe(NotificationErrors.VerificationInvalidCode);
+        }
+
+        (await _h.Verification.ConfirmAsync(user, ChannelKind.Email, "x", Ct)).Error.Code.Value.ShouldBe(NotificationErrors.VerificationTooManyAttempts);
+        (await _h.Verification.ConfirmAsync(user, ChannelKind.Email, code, Ct)).Error.Code.Value.ShouldBe(NotificationErrors.VerificationExpired);
+
+        (await _h.Verification.StartAsync(user, ChannelKind.Email, Ct)).IsSuccess.ShouldBeTrue();
+        (await _h.Verification.ConfirmAsync(user, ChannelKind.Email, Code(await LastAsync()), Ct)).IsSuccess.ShouldBeTrue();
+        (await _h.Verified.GetAsync([user.Value], false, Ct)).ShouldBe([(user.Value, ChannelKind.Email, "ada@example.com")]);
+    }
+
+    [Fact]
+    public async Task NOT_U_036_Messages_query_filters_and_permission()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        var alarm = AlarmId.New();
+        await _h.Router.SendAsync(Request(NotificationKind.AlarmRaised, [new RecipientRef.User(user)], NotificationPriority.Critical, AlarmModelJson(),
+            context: new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Alarms"), alarm, AlarmPriority: 50)), Ct);
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _h.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.Address(ChannelKind.Webhook, "ops-hook")]), Ct);
+        _h.Clock.Advance(TimeSpan.FromMinutes(1));
+        await _h.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.User(user)]), Ct);
+        _h.Outcome = (_, m) => m.AlarmId is null ? DeliveryResultOk() : Contracts.Channels.DeliveryResult.Permanent("550");
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+
+        async Task<IReadOnlyList<NotificationMessageDto>> Query(NotificationQuery q, int limit = 100, string? cursor = null) =>
+            (await _h.Router.QueryAsync(q, new PageRequest(limit, cursor), Ct)).Items;
+        (await Query(new NotificationQuery())).Select(m => m.Kind).ShouldBe(["custom", "custom", "alarm.raised"]); // newest first
+        (await Query(new NotificationQuery(Status: MessageStatus.Failed))).Single().AlarmId.ShouldBe(alarm.Value);
+        (await Query(new NotificationQuery(Channel: ChannelKind.Webhook))).Single().Address.ShouldBe("ops-hook");
+        (await Query(new NotificationQuery(AlarmId: alarm))).Single().Status.ShouldBe(MessageStatus.Failed);
+        var start = _h.Clock.GetUtcNow().AddMinutes(-2);
+        (await Query(new NotificationQuery(From: start.AddMinutes(1), To: start.AddMinutes(2)))).Single().Channel.ShouldBe(ChannelKind.Webhook);
+
+        var page = await _h.Router.QueryAsync(new NotificationQuery(), new PageRequest(2, null), Ct);
+        page.Items.Count.ShouldBe(2);
+        (await Query(new NotificationQuery(), 2, page.NextCursor)).Single().Kind.ShouldBe("alarm.raised");
+
+        var app = WebApplication.CreateBuilder().Build();
+        app.MapNotificationsEndpoints();
+        var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
+        string? Permission(string pattern, string method) => endpoints.Single(e => e.RoutePattern.RawText == pattern
+            && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(method)).Metadata.GetMetadata<PermissionRequirement>()?.Permission.Value;
+        Permission("/api/v1/notifications/messages", "GET").ShouldBe("config.notifications.view");
+        Permission("/api/v1/notifications/messages/{id:guid}/retry", "POST").ShouldBe("config.notifications.edit");
+        Permission("/api/v1/notifications/messages/{id:guid}", "DELETE").ShouldBe("config.notifications.edit");
+        Permission("/api/v1/notifications/test", "POST").ShouldBe("config.notifications.edit");
+        Permission("/api/v1/notification-templates/preview", "POST").ShouldBe("config.notifications.edit");
+        Permission("/api/v1/me/subscriptions", "GET").ShouldBe("operate.notifications.subscribe");
+        Permission("/api/v1/notifications/callbacks/{provider}", "POST").ShouldBeNull();
+    }
+
+    [Fact]
+    public async Task NOT_U_037_Retention_purge()
+    {
+        await _h.AddChannelsAsync();
+        var user = await _h.VerifiedUserAsync("Ada");
+        await _h.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.User(user)]), Ct);
+        await _h.Worker.RunOnceAsync("email-default", Ct);
+        _h.Outcome = (_, _) => Contracts.Channels.DeliveryResult.Transient("down");
+        await _h.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.User(user)]), Ct);
+        await _h.Worker.RunOnceAsync("email-default", Ct); // stays queued (retry)
+        _h.Clock.Advance(TimeSpan.FromDays(80));
+        await _h.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.User(user)]), Ct);
+        _h.Clock.Advance(TimeSpan.FromDays(11));
+
+        var purger = new RetentionPurger(_h.Outbox, _h.Options, _h.Clock, NullLogger<RetentionPurger>.Instance);
+        (await purger.PurgeAsync(Ct)).ShouldBe(1);
+        var left = await _h.MessagesAsync();
+        left.Count.ShouldBe(2); // the queued old message and the recent one
+        left.ShouldContain(m => m.Status == (short)MessageStatus.Queued && m.Attempts == 1);
+        (await _h.RequestsAsync()).Count.ShouldBe(2);
+        (await purger.PurgeAsync(Ct)).ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task NOT_U_038_Deep_links_use_the_configured_public_web_url()
+    {
+        using var h = new NotificationsHarness(o => o.PublicWebUrl = "https://watchpoint.example.org/");
+        await h.AddChannelsAsync();
+        var user = await h.VerifiedUserAsync("Ada");
+        var alarm = AlarmId.New();
+        await h.Router.SendAsync(Request(NotificationKind.AlarmRaised, [new RecipientRef.User(user)], NotificationPriority.Critical, AlarmModelJson(),
+            context: new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Alarms"), alarm, AlarmPriority: 50)), Ct);
+        var body = (await h.MessagesAsync()).Single().Body;
+        body.ShouldContain($"href=\"https://watchpoint.example.org/alarms/{alarm.Value}\"");
+
+        var request = Request(NotificationKind.AlarmRaised, [], context: new NotificationContext(Guid.NewGuid(), new NotificationIssuer("Alarms"), alarm));
+        var links = h.Messages.Links(request)!;
+        links["mobile"]!.GetValue<string>().ShouldBe($"watchpoint://alarms/{alarm.Value}");
+
+        using var none = new NotificationsHarness(o => o.PublicWebUrl = null);
+        await none.AddChannelsAsync();
+        var other = await none.VerifiedUserAsync("Bob");
+        await none.Router.SendAsync(Request(NotificationKind.Custom, [new RecipientRef.User(other)], model: """{"message":{"subject":"S","text":"T"}}"""), Ct);
+        (await none.MessagesAsync()).Single().Body.ShouldNotContain("<a href");
+    }
+
+    [Fact]
+    public void NOT_U_039_Translations_cover_templates_and_errors()
+    {
+        var phrases = Cultures.ToDictionary(c => c, c => _h.Defaults.Find("default.alarm.raised", ChannelKind.Email, c));
+        phrases.Values.ShouldAllBe(t => t != null);
+        foreach (var band in Bands)
+        {
+            Cultures.ShouldAllBe(c => _h.Defaults.PriorityLabel(band, c) != band && _h.Defaults.PriorityLabel(band, c).Length > 0);
+        }
+
+        var codes = typeof(NotificationErrors).GetFields(BindingFlags.Public | BindingFlags.Static).Select(f => (string)f.GetValue(null)!).ToList();
+        codes.Count.ShouldBeGreaterThan(20);
+        foreach (var culture in Cultures)
+        {
+            using var errors = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root(), "src", "ui", "packages", "i18n", "locales", culture, "errors.json")));
+            foreach (var code in codes)
+            {
+                var node = errors.RootElement;
+                foreach (var part in code.Split('.'))
+                {
+                    node.TryGetProperty(part, out node).ShouldBeTrue($"{culture}: errors.{code}");
+                }
+
+                node.GetString().ShouldNotBeNullOrWhiteSpace();
+            }
+
+            using var app = JsonDocument.Parse(File.ReadAllText(Path.Combine(Root(), "src", "ui", "packages", "i18n", "locales", culture, "app.json")));
+            var config = app.RootElement.GetProperty("rights").GetProperty("permission").GetProperty("config").GetProperty("notifications");
+            config.GetProperty("view").GetProperty("label").GetString().ShouldNotBeNullOrWhiteSpace();
+            config.GetProperty("edit").GetProperty("label").GetString().ShouldNotBeNullOrWhiteSpace();
+        }
+    }
+
+    private static Contracts.Channels.DeliveryResult DeliveryResultOk() => Contracts.Channels.DeliveryResult.Sent();
+
+    private SystemEventNotifier Notifier() =>
+        new(_h.Router, Microsoft.Extensions.Options.Options.Create(new SystemEventOptions()), _h.Clock, NullLogger<SystemEventNotifier>.Instance, null, _h.Maintenance);
+
+    private async Task<string> LastAsync() =>
+        (await _h.MessagesAsync()).OrderBy(m => m.CreatedAt).ThenBy(m => m.Id).Select(m => m.Body).Last();
+
+    private static string Root()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            if (File.Exists(Path.Combine(dir.FullName, "global.json")))
+            {
+                return dir.FullName;
+            }
+        }
+
+        throw new InvalidOperationException("Repository root not found.");
+    }
+
+    [GeneratedRegex("[0-9]{6}")]
+    private static partial Regex CodeRegex();
+
+    private sealed class FakeCatalogue : Dictionary<string, Severity>, ISystemEventCatalogue
+    {
+        public IReadOnlyList<SystemEventDefinition> All => [];
+
+        public void Register(SystemEventDefinition definition)
+        {
+        }
+
+        public SystemEventDefinition? Find(string kind) =>
+            TryGetValue(kind, out var s) ? new SystemEventDefinition(kind, s, new Model.Documents.ParameterSchema(JsonOf("{}")), kind + ".title", [], false) : null;
+    }
+
+    private sealed class RecordingPublisher : ISystemEventPublisher
+    {
+        public List<string> Kinds { get; } = [];
+
+        public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
+        {
+            Kinds.Add(kind);
+            return ValueTask.CompletedTask;
+        }
+    }
+}

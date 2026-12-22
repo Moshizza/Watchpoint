@@ -1,0 +1,45 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Watchpoint.Notifications</RootNamespace>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <Description>Notifications: router, recipients, subscriptions, templates, durable outbox, e-mail and webhook channels (spec NOT).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="MailKit" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
+    <PackageReference Include="NodaTime" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <ProjectReference Include="../Watchpoint.Alarms/Watchpoint.Alarms.csproj" />
+    <ProjectReference Include="../Watchpoint.Api/Watchpoint.Api.csproj" />
+    <ProjectReference Include="../Watchpoint.Audit.Contracts/Watchpoint.Audit.Contracts.csproj" />
+    <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
+    <ProjectReference Include="../Watchpoint.Events/Watchpoint.Events.csproj" />
+    <ProjectReference Include="../Watchpoint.History/Watchpoint.History.csproj" />
+    <ProjectReference Include="../Watchpoint.Identity/Watchpoint.Identity.csproj" />
+    <ProjectReference Include="../Watchpoint.Maintenance/Watchpoint.Maintenance.csproj" />
+    <ProjectReference Include="../Watchpoint.Pipeline/Watchpoint.Pipeline.csproj" />
+    <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
+    <ProjectReference Include="../Watchpoint.Rights/Watchpoint.Rights.csproj" />
+    <ProjectReference Include="../Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
+    <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <EmbeddedResource Include="Internal/Templates/DefaultTemplates/*.json" LogicalName="Watchpoint.Notifications.DefaultTemplates.%(Filename).json" />
+    <EmbeddedResource Include="../../../schemas/notification-models/*.json" LogicalName="Watchpoint.Notifications.Models.%(Filename).json" />
+    <EmbeddedResource Include="Internal/Channels/Email/logo.png" LogicalName="Watchpoint.Notifications.logo.png" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Watchpoint.Notifications.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
+    <InternalsVisibleTo Include="Watchpoint.ContractTests" />
+  </ItemGroup>
+
+</Project>

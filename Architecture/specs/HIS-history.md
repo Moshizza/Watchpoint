@@ -307,8 +307,9 @@ Settings (`wp_history.settings`, editable in configuration, CFG):
 | personal fields (§12) | 90 days | 1–3,650 (≤ category retention) |
 
 TimescaleDB: `add_retention_policy(table, INTERVAL)`, updated when settings change. Without it:
-`RetentionManager` drops monthly partitions entirely older than retention (daily job at 03:30
-site time) and creates future partitions.
+`RetentionManager` drops monthly partitions entirely older than retention and creates future
+partitions, on a fixed daily interval (`History:RetentionInterval` is not in `appsettings`, only
+test-overridable; it does not pin to a time of day).
 
 ## 9. Compression (T5.01)
 
@@ -322,13 +323,21 @@ compression (warning shown in *System → Storage*).
 | Aggregate | Content | Refresh |
 |---|---|---|
 | `events_hourly` | bucket (1 h), location_id, kind, severity → count | every 15 min, lag 1 h |
-| `alarms_daily` | bucket (1 day), location_id, rule_key, priority band → raised count, acknowledged count, avg/max time to ack, avg time to close, false alarms | every 1 h |
+| `alarms_daily` | bucket (1 day), location_id, rule_key, priority_final → raised count, acknowledged count, avg/max time to ack, avg time to close, false alarms | every 1 h |
 | `property_hourly` | bucket (1 h), device_id, path → min, avg, max, last, count (numeric only) | every 15 min |
 
-TimescaleDB: continuous aggregates with refresh policies. Without: `AggregatesManager` jobs
-compute the same into plain tables incrementally (watermark per aggregate).
-`QuerySeriesAsync` with buckets ≥ 1 h uses `property_hourly`; `CountAsync` uses aggregates when
-the bucket and group-by allow.
+HIS has no dependency on ALM, so `alarms_daily` carries the raw `priority_final`, not a priority
+band (ALM's configurable bands, §4.5): a caller that needs bands (e.g. RPT) maps `priority_final`
+to a band itself, from ALM's settings. TimescaleDB: continuous aggregates with refresh policies as
+in the table above. Without it: `AggregatesManager` jobs compute the same into plain tables
+incrementally (watermark per aggregate, margin for late updates such as an alarm acknowledged
+after its bucket was first computed), all on one fixed tick (`History:AggregateRefreshInterval`,
+15 min, test-overridable; not pinned per aggregate to the cadence in the table above).
+`QuerySeriesAsync` with buckets ≥ 1 h uses `property_hourly`; `CountAsync` uses `events_hourly` or
+`alarms_daily` when the bucket is a multiple of their width, the group-by and filter columns are
+ones the aggregate carries, and the request is unrestricted (the aggregates have no ancestor
+location chain or source/device id to serve a scoped request correctly; a scoped request always
+reads the raw table).
 
 ## 11. Archive (T5.02)
 
@@ -358,8 +367,10 @@ the bucket and group-by allow.
 ## 13. Settings, errors, observability
 
 Settings: `History:BatchSize` (5,000; 1–10,000), `History:LagWarning` (`PT5M`; PT1S–P1D), `History:QueryTimeout`
-(`PT30S`; PT1S–PT10M), `History:Archive:*`, retention settings (§8). Fixed by the module (tests shorten them): consumer `MaxWait` 1 s,
-retry back-off 1 s → 60 s, policy override reload 1 min, last-stored cache 500,000 keys, schema upkeep every 6 h.
+(`PT30S`; PT1S–PT10M), `History:Archive:*`, retention settings (§8, in `wp_history.settings`, not `appsettings`). Fixed by the
+module (tests shorten them): consumer `MaxWait` 1 s, retry back-off 1 s → 60 s, policy override reload 1 min, last-stored cache
+500,000 keys, schema upkeep every 6 h, retention re-applied every 24 h (a fixed interval, not pinned to 03:30 site time),
+fallback aggregate jobs tick every 15 min.
 
 Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query.range_too_large`
 (> 366 days for counts, > 31 days for raw events), `history.query.invalid` (args `field`, `reason`: `not_whitelisted`,
@@ -375,6 +386,9 @@ Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query
 | 3206 | Warning | History consumer {Consumer} stopped unexpectedly ({Error}); restarting |
 | 3207 | Warning | History schema upkeep failed ({Error}); retrying |
 | 3210 | Information | Retention dropped {Chunks} chunks of {Table} older than {Limit} |
+| 3211 | Warning | History retention or compression pass failed ({Error}); retrying |
+| 3212 | Debug | Fallback aggregates refreshed: {Rows} rows across {Count} aggregates |
+| 3213 | Warning | History retention setting {Category} '{Value}' is invalid ({Reason}); using the default |
 | 3220 | Information | Archived {Rows} rows of {Table} for {Day} |
 | 3230 | Information | Privacy purge pseudonymised {Rows} rows |
 

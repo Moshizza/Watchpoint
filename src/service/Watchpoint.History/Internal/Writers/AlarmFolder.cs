@@ -17,6 +17,16 @@ internal sealed class AlarmFolder(ILogRecordTypeRegistry registry, IHistoryEnric
         var timeline = new List<HistoryAlarmTimelineRow>();
         foreach (var record in records)
         {
+            if (record.Envelope.Kind == HistoryRecordKinds.AlarmNotificationStatus)
+            {
+                if (Status(record, skipped) is { } status)
+                {
+                    timeline.Add(status);
+                }
+
+                continue;
+            }
+
             AlarmTransitionBody body;
             try
             {
@@ -42,6 +52,22 @@ internal sealed class AlarmFolder(ILogRecordTypeRegistry registry, IHistoryEnric
         }
 
         return ([.. folded.Values], timeline);
+    }
+
+    /// <summary>The timeline row of a notification status record (NOT §7): it never touches the alarm row.</summary>
+    private HistoryAlarmTimelineRow? Status(LogRecord record, Action<LogRecord, string>? skipped)
+    {
+        try
+        {
+            var status = record.BodyAs<AlarmNotificationStatusBody>(registry);
+            return new HistoryAlarmTimelineRow(record.Envelope.Ts, status.AlarmId, record.Envelope.Id, record.Envelope.Kind, null, null, null,
+                HistoryJson.Serialize(status));
+        }
+        catch (Exception ex) when (ex is System.Text.Json.JsonException or InvalidOperationException)
+        {
+            skipped?.Invoke(record, ex.Message);
+            return null;
+        }
     }
 
     /// <summary>Merges the row of a newer or older record into the row so far (the rules above).</summary>

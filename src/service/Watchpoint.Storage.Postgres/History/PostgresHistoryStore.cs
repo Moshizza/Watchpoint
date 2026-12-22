@@ -417,22 +417,17 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
 
     private static async Task EnsurePartitionsAsync(NpgsqlConnection connection, NpgsqlTransaction transaction, string table, DateTimeOffset now, CancellationToken ct)
     {
-        var utc = now.UtcDateTime;
-        var first = new DateTime(utc.Year, utc.Month, 1, 0, 0, 0, DateTimeKind.Utc).AddMonths(-1);
-        for (var i = 0; i <= 4; i++)
+        foreach (var partition in HistoryPartitionPlanner.PlanCreate(table, now))
         {
-            var from = first.AddMonths(i);
-            var to = from.AddMonths(1);
-            var name = $"{table}_p{from.ToString("yyyyMM", CultureInfo.InvariantCulture)}";
             await ExecuteAsync(
                 connection,
                 transaction,
-                $"CREATE TABLE IF NOT EXISTS wp_history.{name} PARTITION OF wp_history.{table} " +
-                $"FOR VALUES FROM ('{from.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} 00:00:00+00') TO ('{to.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} 00:00:00+00')",
+                $"CREATE TABLE IF NOT EXISTS wp_history.{partition.Name} PARTITION OF wp_history.{table} " +
+                $"FOR VALUES FROM ('{partition.From.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} 00:00:00+00') TO ('{partition.To.UtcDateTime.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)} 00:00:00+00')",
                 ct).ConfigureAwait(false);
         }
 
-        // Rows outside the created months land here instead of failing the write (retention and partition upkeep: T5.01).
+        // Rows outside the created months land here instead of failing the write (retention takes over dropping old ones, T5.01).
         await ExecuteAsync(connection, transaction, $"CREATE TABLE IF NOT EXISTS wp_history.{table}_default PARTITION OF wp_history.{table} DEFAULT", ct).ConfigureAwait(false);
     }
 

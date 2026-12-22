@@ -10,6 +10,8 @@ export class FakeHub implements HubConnectionLike {
   starts = 0;
   stops = 0;
   nextSequence = 100;
+  /** The sequence domain the fake server reports (API §8.4); change it to act as another node or a restarted one. */
+  feedEpoch = 'epoch-1';
   /** Overrides the answer of an invocation. */
   answers = new Map<string, (...args: unknown[]) => unknown>();
   serverTime = () => Date.now();
@@ -36,12 +38,17 @@ export class FakeHub implements HubConnectionLike {
     }
     switch (method) {
       case 'Subscribe': {
-        const request = args[0] as { ClientSubscriptionId: string; ResumeFrom: number | null };
+        const request = args[0] as {
+          ClientSubscriptionId: string;
+          ResumeFrom: number | null;
+          FeedEpoch?: string | null;
+        };
         return Promise.resolve({
           SubscriptionId: request.ClientSubscriptionId,
-          Resumed: request.ResumeFrom !== null,
+          Resumed: request.ResumeFrom !== null && request.FeedEpoch === this.feedEpoch,
           Sequence: this.nextSequence,
           Error: null,
+          FeedEpoch: this.feedEpoch,
         } as T);
       }
       case 'Ping':

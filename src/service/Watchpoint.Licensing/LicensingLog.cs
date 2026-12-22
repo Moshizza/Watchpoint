@@ -1,0 +1,20 @@
+using Microsoft.Extensions.Logging;
+using Watchpoint.Licensing.Contracts;
+
+namespace Watchpoint.Licensing;
+
+/// <summary>Log messages of the licensing module (event ids 3400-3499, spec LIC §12, README §8).</summary>
+internal static partial class LicensingLog
+{
+    [LoggerMessage(EventId = 3400, Level = LogLevel.Information, Message = "Licence {LicenceId} v{Version} valid: {Edition}, {Units} units, state {State}")]
+    public static partial void LicenceValid(ILogger logger, string licenceId, int version, string edition, decimal units, LicenceState state);
+
+    [LoggerMessage(EventId = 3401, Level = LogLevel.Warning, Message = "Licence issue {Kind}: grace until {GraceUntil}")]
+    public static partial void IssueGrace(ILogger logger, LicenceIssueKind kind, DateTimeOffset? graceUntil);
+
+    [LoggerMessage(EventId = 3420, Level = LogLevel.Warning, Message = "Clock rollback detected: now {Now}, max seen {MaxSeen}")]
+    public static partial void ClockRollback(ILogger logger, DateTimeOffset now, DateTimeOffset maxSeen);
+
+    [LoggerMessage(EventId = 3421, Level = LogLevel.Error, Message = "Licence validation failed")]
+    public static partial void ValidationFailed(ILogger logger, Exception exception);
+}

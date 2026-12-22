@@ -1,0 +1,29 @@
+namespace Watchpoint.Licensing.Contracts;
+
+/// <summary>Error codes the licensing module returns (spec LIC §12), for the parts implemented by T7.01.</summary>
+public static class LicensingErrors
+{
+    /// <summary>The licence's signature does not verify, or the document is malformed.</summary>
+    public const string InvalidSignature = "licensing.licence.invalid_signature";
+
+    /// <summary>The signing key id is not trusted, or not valid at the licence's <c>issuedAt</c>.</summary>
+    public const string UnknownKey = "licensing.licence.unknown_key";
+
+    /// <summary>The licence document's <c>format</c> major version is not supported.</summary>
+    public const string FormatUnsupported = "licensing.licence.format_unsupported";
+
+    /// <summary>No licensed node matched the local node's footprint closely enough (args: <c>node</c>, <c>matched</c>).</summary>
+    public const string FootprintMismatch = "licensing.licence.footprint_mismatch";
+
+    /// <summary>An online-validated licence's <c>site.installationId</c> does not match this installation.</summary>
+    public const string InstallationMismatch = "licensing.licence.installation_mismatch";
+
+    /// <summary>The licence's term, trial or demo period has ended.</summary>
+    public const string Expired = "licensing.licence.expired";
+
+    /// <summary>A quota is exceeded (args: <c>quota</c>, <c>used</c>, <c>projected</c>, <c>limit</c>).</summary>
+    public const string QuotaExceeded = "licensing.quota.exceeded";
+
+    /// <summary>A container has no mounted host-id file; only online-validated licences work there.</summary>
+    public const string ContainerWithoutHostId = "licensing.footprint.container_without_hostid";
+}

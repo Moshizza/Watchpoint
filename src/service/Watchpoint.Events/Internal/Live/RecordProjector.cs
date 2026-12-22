@@ -12,10 +12,12 @@ internal sealed class RecordProjector(ILogRecordTypeRegistry registry, IEventSou
 {
     /// <summary>Whether a record kind is part of the journal.</summary>
     /// <param name="kind">The record kind.</param>
-    /// <returns><see langword="true"/> for <c>event</c>, <c>sysevent</c>, <c>operator.note</c>, <c>alarm.*</c> and <c>command.*</c>.</returns>
+    /// <returns><see langword="true"/> for <c>event</c>, <c>sysevent</c>, <c>operator.note</c>, <c>alarm.*</c> (except the notification status of
+    /// NOT, which belongs to the alarm timeline only) and <c>command.*</c>.</returns>
     public static bool IsJournalKind(string kind) =>
         kind is RecordKinds.Event or HistoryRecordKinds.SysEvent or HistoryRecordKinds.OperatorNote
-        || kind.StartsWith("alarm.", StringComparison.Ordinal) || kind.StartsWith("command.", StringComparison.Ordinal);
+        || (kind.StartsWith("alarm.", StringComparison.Ordinal) && kind != HistoryRecordKinds.AlarmNotificationStatus)
+        || kind.StartsWith("command.", StringComparison.Ordinal);
 
     /// <summary>Projects a record.</summary>
     /// <param name="record">The record.</param>

@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -75,7 +76,7 @@ internal static class AuthEndpoints
         }
 
         var outcome = await authentication.SignInLocalAsync(new SignInRequest(body.Login!, body.Password!, client!), http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(outcome, Outcome);
+        return HttpResults.From(outcome, o => Outcome(o, http));
     }
 
     private static async Task<IResult> RefreshAsync(RefreshBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
@@ -89,7 +90,7 @@ internal static class AuthEndpoints
         }
 
         var pair = await authentication.RefreshAsync(body.RefreshToken!, client!, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(pair, p => ApiResults.Ok(TokensDto.Of(p, null)));
+        return HttpResults.From(pair, p => ApiResults.Ok(TokensDto.Of(p, null, http)));
     }
 
     private static async Task<IResult> SignOutAsync(HttpContext http, [FromServices] IAuthenticationService authentication) =>
@@ -105,7 +106,7 @@ internal static class AuthEndpoints
         if (!string.IsNullOrEmpty(body.ChangeToken))
         {
             var outcome = await authentication.CompletePasswordChangeAsync(body.ChangeToken, body.New, http.RequestAborted).ConfigureAwait(false);
-            return HttpResults.From(outcome, Outcome);
+            return HttpResults.From(outcome, o => Outcome(o, http));
         }
 
         var user = http.CurrentUser();
@@ -147,7 +148,7 @@ internal static class AuthEndpoints
         }
 
         var pair = await authentication.VerifyMfaAsync(new MfaVerification(body.MfaToken!, method, client!, body.Code, body.Assertion), http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(pair, p => ApiResults.Ok(TokensDto.Of(p, null)));
+        return HttpResults.From(pair, p => ApiResults.Ok(TokensDto.Of(p, null, http)));
     }
 
     private static async Task<IResult> BeginEnrolmentAsync(EnrolmentBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
@@ -176,7 +177,7 @@ internal static class AuthEndpoints
         }
 
         var completed = await authentication.CompleteMfaEnrolmentAsync(body.EnrolmentToken!, body.Code!, client!, http.RequestAborted).ConfigureAwait(false);
-        return HttpResults.From(completed, c => ApiResults.Ok(new { tokens = TokensDto.Of(c.Tokens, null), recoveryCodes = c.RecoveryCodes.Codes }));
+        return HttpResults.From(completed, c => ApiResults.Ok(new { tokens = TokensDto.Of(c.Tokens, null, http), recoveryCodes = c.RecoveryCodes.Codes }));
     }
 
     private static async Task<IResult> StepUpAsync(StepUpBody body, HttpContext http, [FromServices] IAuthenticationService authentication)
@@ -212,9 +213,9 @@ internal static class AuthEndpoints
     private static IResult GetUser(Guid id, [FromServices] IUserDirectory users) =>
         HttpResults.From(users.Get(UserId.From(id)), u => HttpResults.Versioned(UserDto.Of(u), u.Version));
 
-    internal static IResult Outcome(SignInOutcome outcome) => outcome switch
+    internal static IResult Outcome(SignInOutcome outcome, HttpContext http) => outcome switch
     {
-        SignInOutcome.Signed signed => ApiResults.Ok(TokensDto.Of(signed.Tokens, UserDto.Of(signed.User))),
+        SignInOutcome.Signed signed => ApiResults.Ok(TokensDto.Of(signed.Tokens, UserDto.Of(signed.User), http)),
         SignInOutcome.MfaRequired mfa => ApiResults.Ok(new { next = "mfa", mfaToken = mfa.MfaToken, methods = mfa.Methods }),
         SignInOutcome.PasswordChangeRequired change => ApiResults.Ok(new { next = "changePassword", changeToken = change.ChangeToken }),
         SignInOutcome.MfaEnrolmentRequired enrol => ApiResults.Ok(new { next = "mfaEnrolment", enrolmentToken = enrol.EnrolmentToken }),
@@ -254,10 +255,19 @@ internal static class AuthEndpoints
             http.Request.Headers.UserAgent.ToString() is { Length: > 0 } agent ? agent : null, Side: sessionSide);
     }
 
-    internal sealed record TokensDto(string AccessToken, DateTimeOffset AccessExpiresAt, string RefreshToken, DateTimeOffset RefreshExpiresAt, Guid SessionId, UserDto? User)
+    /// <summary>A token pair, with the nodes the client reconnects to when its node is lost (CLU §10; empty on a single node).</summary>
+    internal sealed record TokensDto(string AccessToken, DateTimeOffset AccessExpiresAt, string RefreshToken, DateTimeOffset RefreshExpiresAt, Guid SessionId, UserDto? User,
+        IReadOnlyList<ClientNodeDto> Nodes)
     {
-        public static TokensDto Of(TokenPair pair, UserDto? user) =>
-            new(pair.AccessToken, pair.AccessExpiresAt, pair.RefreshToken, pair.RefreshExpiresAt, pair.Session.Value, user);
+        public static TokensDto Of(TokenPair pair, UserDto? user, HttpContext http) =>
+            new(pair.AccessToken, pair.AccessExpiresAt, pair.RefreshToken, pair.RefreshExpiresAt, pair.Session.Value, user, ClientNodeDto.All(http));
+    }
+
+    /// <summary>A node clients can reconnect to.</summary>
+    internal sealed record ClientNodeDto(string Url, IReadOnlyList<string> Roles)
+    {
+        public static IReadOnlyList<ClientNodeDto> All(HttpContext http) =>
+            http.RequestServices.GetService<IClientNodeList>() is { } list ? [.. list.Nodes.Select(n => new ClientNodeDto(n.Url.ToString(), n.Roles))] : [];
     }
 
     /// <summary>User JSON (IDN §7.2): never password hashes, TOTP secrets or recovery codes.</summary>
