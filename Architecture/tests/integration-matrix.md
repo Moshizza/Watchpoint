@@ -138,7 +138,7 @@ Run the generated client and live client against a real node (compose stack).
 
 | Id | Test |
 |---|---|
-| X-UIC-API-C-001 | Generated client compiles against the committed OpenAPI document and calls every M1 GET endpoint successfully with seed data |
+| X-UIC-API-C-001 | Generated client compiles against the committed OpenAPI document and calls every M1 GET endpoint successfully with seed data, except the OIDC browser redirects `/api/v1/auth/oidc/{providerId}/start` and `/api/v1/auth/oidc/callback` (404/401 by design without an identity provider; covered by IDN's OIDC tests, T1.25c) |
 | X-UIC-API-C-002 | Problem details parsed into `ApiError` for representative errors (404, 409, 412, 422 with field errors) |
 | X-UIC-API-C-003 | Auth provider: sign-in, refresh rotation, sign-out against real IDN |
 | X-UIC-API-C-004 | Live client: subscribe devices, receive simulator deltas, resume after socket drop |

@@ -37,6 +37,8 @@
     <Project Path="Watchpoint.Registry/Watchpoint.Registry.csproj" />
     <Project Path="Watchpoint.Rights/Watchpoint.Rights.csproj" />
     <Project Path="Watchpoint.Scheduling/Watchpoint.Scheduling.csproj" />
+    <Project Path="Watchpoint.Scripting/Watchpoint.Scripting.csproj" />
+    <Project Path="Watchpoint.ScriptHost/Watchpoint.ScriptHost.csproj" />
     <Project Path="Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
     <Project Path="Watchpoint.State/Watchpoint.State.csproj" />
     <Project Path="Watchpoint.Storage.Postgres/Watchpoint.Storage.Postgres.csproj" />
@@ -80,6 +82,7 @@
     <Project Path="../../tests/service/Watchpoint.Integrations.Tests/Watchpoint.Integrations.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Kernel.Tests/Watchpoint.Kernel.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Maintenance.Tests/Watchpoint.Maintenance.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Scripting.Tests/Watchpoint.Scripting.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Model.Tests/Watchpoint.Model.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Model.Documents.Tests/Watchpoint.Model.Documents.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Commands.Tests/Watchpoint.Commands.Tests.csproj" />

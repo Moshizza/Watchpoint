@@ -149,6 +149,18 @@ public interface IAuthenticationService
     Task<Result> SignOutAsync(SessionId session, CancellationToken ct);
 
     /// <summary>
+    /// Checks the credentials of an administrator leaving a desktop kiosk (spec IDN §12.1, DSK §12.1): the sign-in rate limit
+    /// and lockout apply, and only an enabled, valid local administrator with the right password passes. No session, no MFA.
+    /// Audited (success and failure).
+    /// </summary>
+    /// <param name="login">The login.</param>
+    /// <param name="password">The password.</param>
+    /// <param name="client">The caller (remote IP for the rate limit).</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Success, or <c>identity.kiosk.exit_refused</c> whatever the reason.</returns>
+    Task<Result> CheckKioskExitAsync(string login, string password, ClientContext client, CancellationToken ct);
+
+    /// <summary>
     /// Completes a sign-in that returned <see cref="SignInOutcome.MfaRequired"/> (spec IDN §10). A wrong factor counts as a
     /// sign-in failure for the lockout; the fifth one invalidates the token. The token is single use and bound to the client.
     /// </summary>

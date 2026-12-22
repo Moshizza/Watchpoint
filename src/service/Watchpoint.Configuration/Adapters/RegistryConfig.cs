@@ -1,5 +1,6 @@
 using System.Data.Common;
 using System.Runtime.CompilerServices;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -119,7 +120,7 @@ public static class RegistryDocuments
                 _ => NotSupported(entry),
             };
         }
-        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException or NullReferenceException or KeyNotFoundException)
+        catch (Exception ex) when (ex is FormatException or ArgumentException or InvalidOperationException or NullReferenceException or KeyNotFoundException or JsonException)
         {
             return Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "content_invalid"), ("type", entry.Ref.Type), ("id", id));
         }
@@ -135,7 +136,7 @@ public static class RegistryDocuments
         var parent = Text(c, "parentId") is { } p ? LocationId.From(Guid.Parse(p)) : (LocationId?)null;
         var kind = Text(c, "kind") is { } k ? Enum.Parse<LocationKind>(k, ignoreCase: true) : existing?.Kind ?? LocationKind.Zone;
         return new Location(LocationId.From(id), parent, Name(c)!, kind, existing?.Path ?? string.Empty, existing?.Depth ?? 0, Text(c, "timeZone"),
-            existing?.Address, existing?.Notes, existing?.SortOrder ?? 0, existing?.Version ?? 0);
+            Text(c, "address"), existing?.Notes, existing?.SortOrder ?? 0, existing?.Version ?? 0);
     }
 
     private static Server ServerOf(IRegistryReader registry, Guid id, JsonObject c)
@@ -163,8 +164,34 @@ public static class RegistryDocuments
             Location: new Optional<LocationId>(LocationId.From(Guid.Parse(Text(c, "locationId")!))),
             TagsSet: new Optional<IReadOnlyList<TagId>>(Ids(c, "tags", TagId.From)),
             Enabled: new Optional<bool>(c["enabled"]?.GetValue<bool>() ?? true),
-            Maintenance: new Optional<bool>(c["maintenance"]?.GetValue<bool>() ?? false));
+            Maintenance: new Optional<bool>(c["maintenance"]?.GetValue<bool>() ?? false),
+            AttributesMerge: AttributesOf(device, c));
         return new RegistryChange.PatchDevice(device.Id, patch, expected);
+    }
+
+    /// <summary>
+    /// The attributes of a device document as a merge: the document's values, and a null for each live attribute the
+    /// document no longer has (removed). A document without <c>attributes</c> leaves them as they are.
+    /// </summary>
+    private static Optional<IReadOnlyDictionary<string, WpValue>> AttributesOf(Device device, JsonObject c)
+    {
+        if (c["attributes"] is not JsonObject attributes)
+        {
+            return default;
+        }
+
+        var merge = new Dictionary<string, WpValue>(StringComparer.Ordinal);
+        foreach (var (key, value) in attributes)
+        {
+            merge[key] = value is null ? WpValue.Null : value.Deserialize<WpValue>();
+        }
+
+        foreach (var key in device.Attributes.Keys.Where(k => !merge.ContainsKey(k)))
+        {
+            merge[key] = WpValue.Null;
+        }
+
+        return new Optional<IReadOnlyDictionary<string, WpValue>>(merge);
     }
 
     /// <summary>Fields owned by the integration cannot change through configuration.</summary>
@@ -192,6 +219,11 @@ public static class RegistryDocuments
         if (l.Tz is { } tz)
         {
             o["timeZone"] = tz;
+        }
+
+        if (l.Address is { } address)
+        {
+            o["address"] = address;
         }
 
         return o;
@@ -239,6 +271,8 @@ public static class RegistryDocuments
             ["tags"] = new JsonArray([.. d.Tags.Select(t => (JsonNode)t.Value.ToString("D"))]),
             ["enabled"] = d.Enabled,
             ["maintenance"] = d.Maintenance,
+            ["attributes"] = new JsonObject([.. d.Attributes.OrderBy(a => a.Key, StringComparer.Ordinal)
+                .Select(a => KeyValuePair.Create(a.Key, JsonSerializer.SerializeToNode(a.Value)))]),
         };
         if (d.ParentId is { } parent)
         {

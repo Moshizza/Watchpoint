@@ -28,7 +28,10 @@ public sealed record ConfigPublishedBody(long Version, DraftId DraftId, IReadOnl
 /// <param name="Conflicts">The JSON pointers changed differently in the draft and live.</param>
 /// <param name="LiveVersion">The live version the entry is now based on, when it was updated.</param>
 /// <param name="Draft">The draft, updated when there was no conflict or a resolution was given.</param>
-public sealed record RebaseResult(JsonElement Merged, IReadOnlyList<string> Conflicts, long? LiveVersion, Draft Draft);
+/// <param name="Base">The document the entry was based on, when known (the conflict resolver's first column, UIF §5.6).</param>
+/// <param name="Live">The live document the entry was merged with.</param>
+/// <param name="Mine">The entry's content before the merge.</param>
+public sealed record RebaseResult(JsonElement Merged, IReadOnlyList<string> Conflicts, long? LiveVersion, Draft Draft, JsonElement? Base = null, JsonElement? Live = null, JsonElement? Mine = null);
 
 /// <summary>
 /// Publishing drafts (spec CFG §7): directly, after approval (<c>Configuration:ApprovalRequiredFor</c>), or at a set time;

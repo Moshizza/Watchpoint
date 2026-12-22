@@ -612,6 +612,39 @@ public sealed class HostUnitTests
         defaults.Node.Roles.ShouldBe(["front", "integration", "pipeline", "history", "media"]);
     }
 
+    [Fact]
+    public void HST_U_050_Desktop_sign_in_listener()
+    {
+        static NodeSettings Bound(params (string Key, string Value)[] values) =>
+            NodeSettings.Bind(new ConfigurationBuilder().AddInMemoryCollection(values.ToDictionary(v => v.Key, v => (string?)v.Value)).Build());
+
+        static List<string?> Errors(NodeSettings settings) =>
+            [.. settings.Validate(new ValidationContext(settings)).Select(r => r.ErrorMessage).Where(m => m != null && m.Contains("DesktopSignIn", StringComparison.Ordinal))];
+
+        // Default: port 8444 on the hosts of the https URLs.
+        var defaults = Bound();
+        defaults.Http.DesktopSignIn.Port.ShouldBe(8444);
+        defaults.Http.EffectiveDesktopSignInPort().ShouldBe(8444);
+        defaults.Http.DesktopSignInHosts().ShouldBe(["0.0.0.0"]);
+        Errors(defaults).ShouldBeEmpty();
+
+        var twoHosts = Bound(("Http:Urls:0", "https://10.0.0.5:9443"), ("Http:Urls:1", "http://127.0.0.1:5080"), ("Http:Urls:2", "https://10.0.0.5:9444"),
+            ("Http:Urls:3", "https://[::1]:9443"), ("Http:DesktopSignIn:Port", "9500"));
+        twoHosts.Http.EffectiveDesktopSignInPort().ShouldBe(9500);
+        twoHosts.Http.DesktopSignInHosts().ShouldBe(["10.0.0.5", "[::1]"]);
+
+        // Off: port 0, or no https URL (the development http://localhost:5080).
+        Bound(("Http:DesktopSignIn:Port", "0")).Http.EffectiveDesktopSignInPort().ShouldBeNull();
+        var development = Bound(("Http:Urls:0", "http://localhost:5080"));
+        development.Http.EffectiveDesktopSignInPort().ShouldBeNull();
+        Errors(development).ShouldBeEmpty();
+
+        // Invalid: out of range, or a port of Http:Urls.
+        Errors(Bound(("Http:DesktopSignIn:Port", "70000"))).ShouldHaveSingleItem();
+        Errors(Bound(("Http:DesktopSignIn:Port", "-1"))).ShouldHaveSingleItem();
+        Errors(Bound(("Http:DesktopSignIn:Port", "8443"))).ShouldHaveSingleItem()!.ShouldContain("Http:Urls");
+    }
+
     private sealed class PropertyFactory : ILogEventPropertyFactory
     {
         public LogEventProperty CreateProperty(string name, object? value, bool destructureObjects = false) =>

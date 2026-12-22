@@ -1,0 +1,35 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Scripting, node side (Architecture/specs/SCR-scripting.md): the script host process and its link (T8.03), deployment of
+    published scripts, limits failure policy and crash recovery. The script API gateway, triggers, IDE, compile and test mode
+    follow in T8.04–T8.06.
+  -->
+  <PropertyGroup>
+    <RootNamespace>Watchpoint.Scripting</RootNamespace>
+    <Description>Scripting of Watchpoint: script host process, deployment, limits and failure policy (spec SCR).</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Grpc.AspNetCore" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Protobuf Include="../../../schemas/proto/script_host.proto" ProtoRoot="../../../schemas/proto" GrpcServices="Server" Access="Internal" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <ProjectReference Include="../Watchpoint.Integrations.Hosting/Watchpoint.Integrations.Hosting.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Watchpoint.Scripting.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

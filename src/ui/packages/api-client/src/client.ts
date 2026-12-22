@@ -21,20 +21,56 @@ export interface ApiClientOptions {
 }
 
 export interface RequestInitLite {
+  /** JSON body, or a `Blob` sent as is with its own type (CSV/XLSX uploads). */
   body?: unknown;
+  /** Extra request headers, e.g. `If-Match` (spec API §5.4). */
+  headers?: Record<string, string>;
   /** Skip the `Authorization` header and the refresh-on-401 logic (sign-in and refresh themselves). */
   anonymous?: boolean;
+}
+
+/** The answer of {@link ApiClient.send}: a 2xx status with its body and headers (failures throw `ApiError`). */
+export interface ApiAnswer<T = unknown> {
+  status: number;
+  /** Parsed JSON body; undefined when empty (`204`). */
+  body: T;
+  headers: Headers;
 }
 
 export interface ApiClient {
   GET: Client<paths>['GET'];
   POST: Client<paths>['POST'];
+  PUT: Client<paths>['PUT'];
   PATCH: Client<paths>['PATCH'];
   DELETE: Client<paths>['DELETE'];
   /** Untyped call for endpoints whose answer the OpenAPI document does not describe (auth). */
   request(method: string, path: string, init?: RequestInitLite): Promise<unknown>;
+  /** Untyped call that also returns the status and headers (`200` vs `202`, `ETag`). */
+  send<T = unknown>(method: string, path: string, init?: RequestInitLite): Promise<ApiAnswer<T>>;
+  /** Call whose answer is a file (CSV, XLSX, JSON bundle): the bytes and the file name of `Content-Disposition`. */
+  download(method: string, path: string, init?: RequestInitLite): Promise<DownloadedFile>;
   /** Multipart upload with progress (XMLHttpRequest, since `fetch` has no upload progress). */
   upload(path: string, file: Blob, onProgress?: (progress: number) => void): Promise<unknown>;
+}
+
+/** A file answered by {@link ApiClient.download}. */
+export interface DownloadedFile {
+  blob: Blob;
+  /** File name from `Content-Disposition`, when the server gives one. */
+  fileName: string | undefined;
+}
+
+/** The `filename` of a `Content-Disposition` header (RFC 6266, plain or `filename*=UTF-8''…`). */
+export function fileNameOf(disposition: string | null): string | undefined {
+  if (disposition === null) {
+    return undefined;
+  }
+  const extended = /filename\*\s*=\s*UTF-8''([^;]+)/i.exec(disposition);
+  if (extended?.[1] !== undefined) {
+    return decodeURIComponent(extended[1].trim());
+  }
+  const plain = /filename\s*=\s*"?([^";]+)"?/i.exec(disposition);
+  return plain?.[1]?.trim();
 }
 
 const tokenExpired = 'identity.token.expired';
@@ -100,29 +136,45 @@ export function createApiClient(options: ApiClientOptions): ApiClient {
     },
   });
 
+  const respond = async (method: string, path: string, init: RequestInitLite, accept: string): Promise<Response> => {
+    const headers = new Headers({ Accept: accept, ...init.headers });
+    if (init.anonymous === true) {
+      headers.set('X-Wp-Anonymous', '1');
+    }
+    let body: BodyInit | undefined;
+    if (init.body instanceof Blob) {
+      headers.set('Content-Type', init.body.type === '' ? 'application/octet-stream' : init.body.type);
+      body = init.body;
+    } else if (init.body !== undefined) {
+      headers.set('Content-Type', 'application/json');
+      body = JSON.stringify(init.body);
+    }
+    return run(new Request(`${baseUrl}${path}`, { method, headers, ...(body === undefined ? {} : { body }) }));
+  };
+
+  const sendRaw = async <T>(method: string, path: string, init: RequestInitLite = {}): Promise<ApiAnswer<T>> => {
+    const response = await respond(method, path, init, 'application/json');
+    const text = await response.text();
+    return {
+      status: response.status,
+      body: (text.length > 0 ? JSON.parse(text) : undefined) as T,
+      headers: response.headers,
+    };
+  };
+
   return {
     GET: client.GET.bind(client),
     POST: client.POST.bind(client),
+    PUT: client.PUT.bind(client),
     PATCH: client.PATCH.bind(client),
     DELETE: client.DELETE.bind(client),
     async request(method, path, init = {}) {
-      const headers = new Headers({ Accept: 'application/json' });
-      if (init.anonymous === true) {
-        headers.set('X-Wp-Anonymous', '1');
-      }
-      const hasBody = init.body !== undefined;
-      if (hasBody) {
-        headers.set('Content-Type', 'application/json');
-      }
-      const response = await run(
-        new Request(`${baseUrl}${path}`, {
-          method,
-          headers,
-          ...(hasBody ? { body: JSON.stringify(init.body) } : {}),
-        }),
-      );
-      const text = await response.text();
-      return text.length > 0 ? (JSON.parse(text) as unknown) : undefined;
+      return (await sendRaw(method, path, init)).body;
+    },
+    send: sendRaw,
+    async download(method, path, init = {}) {
+      const response = await respond(method, path, init, '*/*');
+      return { blob: await response.blob(), fileName: fileNameOf(response.headers.get('Content-Disposition')) };
     },
     async upload(path, file, onProgress) {
       const send = async (token: string | undefined) =>

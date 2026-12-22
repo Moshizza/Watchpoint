@@ -589,36 +589,70 @@ public class TypeCatalogTests
         connection.Open();
         var db = new SqliteModelContexts(connection);
         var (catalog, _) = CreateCatalog(db);
-        var id = TypeId.FromTrusted("vendor.unreg");
+        var reader = DocumentReaderFactory.FromEmbeddedSchemas();
         var pkg = PackageId.FromTrusted("vendor.unreg");
+        var version = SemVersion.Parse("1.0.0").Value;
 
-        var doc = new DeviceTypeDocument(
-            id,
-            SemVersion.Parse("1.0.0").Value,
-            TypeRole.Device,
-            Category.Generic,
-            null,
-            [],
-            null,
-            [],
-            LicenceClass.Free,
-            new TypeDisplay("i", "s", "p"),
-            null,
-            null,
-            null);
+        // A vendor capability (only the DB copy can resolve it once removed) with the members the old JsonSerializer
+        // copy broke: a parameter schema, ISO durations and expectedEffect.equals (T0.22).
+        var cap = reader.ReadCapability(System.Text.Encoding.UTF8.GetBytes("""
+            {
+              "$schema": "https://schemas.watchpoint.dev/capability/1.json",
+              "id": "vendor.unregRelay",
+              "version": "1.0.0",
+              "properties": [ { "id": "on", "valueType": "boolean", "staleAfter": "PT5M", "booleanSeverity": { "true": "normalActive", "false": "normal" } } ],
+              "commands": [
+                {
+                  "id": "pulse",
+                  "parameters": { "type": "object", "properties": { "length": { "type": "duration", "default": "PT1S" } } },
+                  "timeout": "PT30S",
+                  "expectedEffect": { "property": "vendor.unregRelay.on", "equals": true, "within": "PT2S" }
+                }
+              ],
+              "events": [ { "id": "stuck", "severity": "warning", "payload": { "type": "object", "properties": {} } } ]
+            }
+            """), "vendor.unregRelay.json");
+        cap.IsSuccess.ShouldBeTrue();
+        var type = reader.ReadDeviceType(System.Text.Encoding.UTF8.GetBytes("""
+            {
+              "$schema": "https://schemas.watchpoint.dev/device-type/1.json",
+              "id": "vendor.unreg",
+              "version": "1.0.0",
+              "role": "device",
+              "category": "generic",
+              "extends": null,
+              "capabilities": [ { "id": "health", "version": "^1.0" }, { "id": "vendor.unregRelay", "version": "^1.0" } ],
+              "attributes": { "type": "object", "properties": { "channel": { "type": "integer", "minimum": 1 } } },
+              "licenceClass": "free",
+              "display": { "icon": "relay", "symbol": "relay", "primaryProperty": "vendor.unregRelay.on" }
+            }
+            """), "vendor.unreg.json");
+        type.IsSuccess.ShouldBeTrue();
+        var documents = new PackageTypeDocuments([cap.Value], [type.Value], new Dictionary<string, JsonDocument>(), new Dictionary<string, ReadOnlyMemory<byte>>());
+        var typeRef = new TypeRef(type.Value.Id, version);
 
-        var typeRef = new TypeRef(id, SemVersion.Parse("1.0.0").Value);
-        await catalog.RegisterPackageAsync(pkg, SemVersion.Parse("1.0.0").Value, new PackageTypeDocuments([], [doc], new Dictionary<string, JsonDocument>(), new Dictionary<string, ReadOnlyMemory<byte>>()), CancellationToken.None);
+        (await catalog.RegisterPackageAsync(pkg, version, documents, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+        var registered = catalog.Get(typeRef);
+        registered.IsSuccess.ShouldBeTrue();
+        registered.Value.Source.ShouldNotContain("(removed)");
 
-        catalog.Get(typeRef).IsSuccess.ShouldBeTrue();
-
-        await catalog.UnregisterPackageAsync(pkg, SemVersion.Parse("1.0.0").Value, CancellationToken.None);
+        (await catalog.UnregisterPackageAsync(pkg, version, CancellationToken.None)).IsSuccess.ShouldBeTrue();
         catalog.List(new TypeQuery(Source: pkg.Value)).ShouldBeEmpty();
-        db.Removed(id.Value).ShouldBeTrue("the database copy is marked removed (T0.21: lost with an untracked context)");
+        db.Removed(type.Value.Id.Value).ShouldBeTrue("the database copy is marked removed (T0.21: lost with an untracked context)");
+
+        // Resolved from the database copy, vendor capability included.
+        var removed = catalog.Get(typeRef);
+        removed.IsSuccess.ShouldBeTrue(removed.IsSuccess ? null : removed.Error.Code.Value);
+        removed.Value.Source.ShouldBe("vendor.unreg@1.0.0 (removed)");
+        var command = removed.Value.Commands[CommandPath.Parse("vendor.unregRelay.pulse").Value];
+        command.Timeout.ShouldBe(TimeSpan.FromSeconds(30));
+        removed.Value.Properties.Keys.ShouldContain(PropertyPath.Parse("vendor.unregRelay.on").Value);
+        removed.Value.Attributes.RawElement.GetProperty("properties").TryGetProperty("channel", out _).ShouldBeTrue();
 
         // Registered again: the copy is current again.
-        await catalog.RegisterPackageAsync(pkg, SemVersion.Parse("1.0.0").Value, new PackageTypeDocuments([], [doc], new Dictionary<string, JsonDocument>(), new Dictionary<string, ReadOnlyMemory<byte>>()), CancellationToken.None);
-        db.Removed(id.Value).ShouldBeFalse();
+        (await catalog.RegisterPackageAsync(pkg, version, documents, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+        db.Removed(type.Value.Id.Value).ShouldBeFalse();
+        catalog.Get(typeRef).Value.Source.ShouldNotContain("(removed)");
     }
 
     [Fact]
