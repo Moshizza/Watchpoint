@@ -19,7 +19,7 @@ internal sealed record PersistedIssue(LicenceIssueKind Kind, DateTimeOffset Sinc
 /// <see cref="LicenceDocument.Parse"/> at import), footprint, dates and quotas vs usage, and the clock guard; then
 /// computes and caches the resulting <see cref="LicenceStatus"/>.
 /// </summary>
-internal sealed class LicenceValidator
+internal sealed class LicenceValidator : IDisposable
 {
     private static readonly Dictionary<LicenceIssueKind, TimeSpan> _grace = new()
     {
@@ -40,6 +40,7 @@ internal sealed class LicenceValidator
     private readonly TimeProvider _time;
     private readonly ILogger<LicenceValidator> _logger;
     private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _runGate = new(1, 1);
     private LicenceStatus? _cached;
 
     /// <summary>Creates the validator.</summary>
@@ -84,10 +85,27 @@ internal sealed class LicenceValidator
     /// <summary>Gets the active licence's resolved feature/option keys (edition defaults plus the payload's).</summary>
     public IReadOnlySet<string> CachedFeatures { get; private set; } = new HashSet<string>(StringComparer.Ordinal);
 
-    /// <summary>Runs every validation step and updates <see cref="Cached"/> (spec LIC §7).</summary>
+    /// <summary>
+    /// Runs every validation step and updates <see cref="Cached"/> (spec LIC §7). Serialized (<see cref="_runGate"/>):
+    /// the host's start-up task (<c>RunNowAsync</c>) and the scheduler's own immediate run on start can both call this
+    /// around the same time, and running them concurrently would race on the first-time clock guard/history rows.
+    /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The new status.</returns>
     public async Task<LicenceStatus> ValidateAsync(CancellationToken ct)
+    {
+        await _runGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await ValidateCoreAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _runGate.Release();
+        }
+    }
+
+    private async Task<LicenceStatus> ValidateCoreAsync(CancellationToken ct)
     {
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var now = _time.GetUtcNow();
@@ -173,6 +191,13 @@ internal sealed class LicenceValidator
         }
 
         return status;
+    }
+
+    /// <inheritdoc />
+    public void Dispose()
+    {
+        _runGate.Dispose();
+        GC.SuppressFinalize(this);
     }
 
     private LicenceSummary ValidateDocument(LicenceDocument document, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)

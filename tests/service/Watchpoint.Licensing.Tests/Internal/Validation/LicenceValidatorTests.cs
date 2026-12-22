@@ -186,6 +186,21 @@ public class LicenceValidatorTests : IDisposable
         changes.Count.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task LIC_U_041_Concurrent_first_runs_do_not_race_on_the_first_time_clock_guard_row()
+    {
+        // Mirrors the host: the start-up task's RunNowAsync and the scheduler's own immediate run on start
+        // can both call ValidateAsync around the same time, before any clock_guard row exists yet.
+        var validator = BuildValidator(FakeFootprintCollector.MatchingFootprint);
+
+        var first = validator.ValidateAsync(CancellationToken.None);
+        var second = validator.ValidateAsync(CancellationToken.None);
+        var results = await Task.WhenAll(first, second);
+
+        results[0].State.ShouldBe(LicenceState.Unlicensed);
+        results[1].State.ShouldBe(LicenceState.Unlicensed);
+    }
+
     public void Dispose()
     {
         _dbFactory.Dispose();
