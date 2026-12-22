@@ -44,8 +44,8 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
         tasks.ShouldBe([.. tasks.Order()], "start-up tasks run in phase order");
         tasks.Distinct().ShouldBe(
             [StartupPhase.Infrastructure, StartupPhase.Schema, StartupPhase.Catalogue, StartupPhase.Configuration, StartupPhase.Recovery,
-                StartupPhase.Runtime, StartupPhase.Connections],
-            "the M1 phases (Edge has no M1 task)");
+                StartupPhase.Runtime, StartupPhase.Edge, StartupPhase.Connections],
+            "the M1 phases (Edge now also runs Licensing's initial validation, spec LIC §7)");
         log.FindIndex(e => e.EventId == NodeReady).ShouldBeGreaterThan(log.FindLastIndex(e => e.EventId == StartupTaskStarting));
         log.ShouldNotContain(e => e.EventId == StartupTaskFailed);
 

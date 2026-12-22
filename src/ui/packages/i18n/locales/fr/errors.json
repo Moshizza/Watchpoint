@@ -819,5 +819,21 @@
     "preview": {
       "no_sample": "Aucune alarme disponible pour l'aperçu."
     }
+  },
+  "licensing": {
+    "licence": {
+      "invalid_signature": "La signature de cette licence n'a pas pu être vérifiée ({reason}).",
+      "unknown_key": "Cette licence a été signée avec une clé qui n'est pas approuvée ({keyId}).",
+      "format_unsupported": "Le format de ce fichier de licence n'est pas pris en charge ({format}).",
+      "footprint_mismatch": "Le matériel de ce nœud ne correspond suffisamment à aucun nœud de la licence.",
+      "installation_mismatch": "L'identifiant de cette installation ne correspond pas à la licence.",
+      "expired": "La licence a expiré."
+    },
+    "quota": {
+      "exceeded": "Un quota de licence est dépassé."
+    },
+    "footprint": {
+      "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
+    }
   }
 }

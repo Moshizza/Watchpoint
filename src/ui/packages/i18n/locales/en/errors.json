@@ -819,5 +819,21 @@
     "preview": {
       "no_sample": "There is no alarm to preview with yet."
     }
+  },
+  "licensing": {
+    "licence": {
+      "invalid_signature": "This licence's signature could not be verified ({reason}).",
+      "unknown_key": "This licence was signed with a key that is not trusted ({keyId}).",
+      "format_unsupported": "This licence file's format is not supported ({format}).",
+      "footprint_mismatch": "This node's hardware does not match any node in the licence closely enough.",
+      "installation_mismatch": "This installation's id does not match the licence.",
+      "expired": "The licence has expired."
+    },
+    "quota": {
+      "exceeded": "A licence quota is exceeded."
+    },
+    "footprint": {
+      "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
+    }
   }
 }
