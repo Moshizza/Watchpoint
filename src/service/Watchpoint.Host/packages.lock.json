@@ -469,6 +469,11 @@
         "resolved": "1.0.0",
         "contentHash": "LFQsCZlV0xlUyXAOMUo5kkSl+8zAQXXbbdwWchtk0B4o7zotZhQsQOcJUELGHdfPfm/xDAsz6hONAuV25bJaAg=="
       },
+      "System.CodeDom": {
+        "type": "Transitive",
+        "resolved": "10.0.16",
+        "contentHash": "h9R3zkggJXXxK5O4tR1Ile66oqBcGrK30HOF4dku4AflxJTU+suDFUIhBNAl39/w1z0868eRs5OOKZlQaIuZ/A=="
+      },
       "System.IO.Packaging": {
         "type": "Transitive",
         "resolved": "8.0.1",
@@ -679,6 +684,26 @@
         "type": "Project",
         "dependencies": {
           "Google.Protobuf": "[3.36.2, )",
+          "Watchpoint.Kernel": "[1.0.0, )"
+        }
+      },
+      "watchpoint.licensing": {
+        "type": "Project",
+        "dependencies": {
+          "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
+          "System.Management": "[10.0.16, )",
+          "Watchpoint.Identity": "[1.0.0, )",
+          "Watchpoint.Kernel": "[1.0.0, )",
+          "Watchpoint.Licensing.Format": "[1.0.0, )",
+          "Watchpoint.Model": "[1.0.0, )",
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Storage": "[1.0.0, )"
+        }
+      },
+      "watchpoint.licensing.format": {
+        "type": "Project",
+        "dependencies": {
+          "NSec.Cryptography": "[26.4.0, )",
           "Watchpoint.Kernel": "[1.0.0, )"
         }
       },
@@ -1005,6 +1030,15 @@
         "requested": "[10.0.14, )",
         "resolved": "10.0.14",
         "contentHash": "lVqovhCt3HlZe7ONG5ydaj6BYwYI004gldVfMMkJl/lR5ueeCtWNpW4nejOX75sPmzm8vXCxB69GqwHaYCnyUQ=="
+      },
+      "System.Management": {
+        "type": "CentralTransitive",
+        "requested": "[10.0.16, )",
+        "resolved": "10.0.16",
+        "contentHash": "x6pnKN/1OSWUGo5PHHvu6ataKhHfUmAEZMfjrlvyF7y7bOIdOXhEXDDHOo47LfzS2QMO+sjdghMwr7hjlUTy4Q==",
+        "dependencies": {
+          "System.CodeDom": "10.0.16"
+        }
       },
       "System.Security.Cryptography.ProtectedData": {
         "type": "CentralTransitive",

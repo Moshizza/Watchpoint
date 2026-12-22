@@ -27,6 +27,8 @@
     <Project Path="Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
     <Project Path="Watchpoint.Kernel.Protobuf/Watchpoint.Kernel.Protobuf.csproj" />
     <Project Path="Watchpoint.Kernel.Testing/Watchpoint.Kernel.Testing.csproj" />
+    <Project Path="Watchpoint.Licensing/Watchpoint.Licensing.csproj" />
+    <Project Path="Watchpoint.Licensing.Format/Watchpoint.Licensing.Format.csproj" />
     <Project Path="Watchpoint.Maintenance/Watchpoint.Maintenance.csproj" />
     <Project Path="Watchpoint.Notifications/Watchpoint.Notifications.csproj" />
     <Project Path="Watchpoint.Model/Watchpoint.Model.csproj" />
@@ -91,6 +93,8 @@
     <Project Path="../../tests/service/Watchpoint.Rights.Tests/Watchpoint.Rights.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Scheduling.Tests/Watchpoint.Scheduling.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Testing/Watchpoint.Testing.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Licensing.Format.Tests/Watchpoint.Licensing.Format.Tests.csproj" />
+    <Project Path="../../tests/service/Watchpoint.Licensing.Tests/Watchpoint.Licensing.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Secrets.Tests/Watchpoint.Secrets.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.State.Tests/Watchpoint.State.Tests.csproj" />
     <Project Path="../../tests/service/Watchpoint.Storage.Certification/Watchpoint.Storage.Certification.csproj" />
@@ -99,6 +103,7 @@
     <Project Path="../../tests/service/Watchpoint.Testing.Tests/Watchpoint.Testing.Tests.csproj" />
     <Project Path="../../tests/e2e/stage/Watchpoint.E2e.Stage.csproj" />
     <Project Path="../../tests/tools/Wptypes.Tests/Wptypes.Tests.csproj" />
+    <Project Path="../../tests/tools/Wphostid.Tests/Wphostid.Tests.csproj" />
   </Folder>
   <Folder Name="/tools/">
     <Project Path="../../tools/spikes/ConnectorIsolation/Connector/Watchpoint.Spikes.ConnectorIsolation.Connector.csproj" />
@@ -109,5 +114,6 @@
     <Project Path="../../tools/export-openapi/Watchpoint.ExportOpenApi.csproj" />
     <Project Path="../../tools/wptypes/Watchpoint.Wptypes.csproj" />
     <Project Path="../../tools/wpsim/Watchpoint.Wpsim.csproj" />
+    <Project Path="../../tools/wphostid/Watchpoint.Wphostid.csproj" />
   </Folder>
 </Solution>

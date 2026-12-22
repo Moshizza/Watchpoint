@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <RootNamespace>Watchpoint.Licensing.Format</RootNamespace>
+    <Description>Licence document model, canonical JSON (RFC 8785) and Ed25519 signature verification, shared with the licensing portal (spec LIC).</Description>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="NSec.Cryptography" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Watchpoint.Licensing.Format.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.Licensing" />
+    <InternalsVisibleTo Include="Watchpoint.Licensing.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
+    <InternalsVisibleTo Include="Watchpoint.ContractTests" />
+  </ItemGroup>
+
+</Project>

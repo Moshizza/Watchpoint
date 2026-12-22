@@ -112,6 +112,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-moshi1` | Mohcine (Moshizza) | 2026-12-04 |
 | `claude-bellatrix` | Mohcine (Moshizza) | 2026-12-17 |
 | `claude-ezza5` | Mohcine (Moshizza) | 2026-12-05 |
+| `claude-mimosa` | Mohcine (Moshizza) / claude-architect | 2026-12-18 |
 | `claude-regulus` | Mohcine (Moshizza) | 2026-12-17 |
 | `claude-procyon` | Mohcine (Moshizza) / claude-architect | 2026-12-18 |
 
@@ -306,7 +307,7 @@ spec that must exist and pass.
 
 | ID | Task | Spec | Deps | Tests | Issue | Owner | Status |
 |---|---|---|---|---|---|---|---|
-| T7.01 | Footprint collector (Windows, Linux, VM, container host-id), licence file verification, quotas | LIC §4–§7 | T1.07, T1.16, T1.18 | LIC-U-001…LIC-U-045 | [#96](https://github.com/Moshizza/Watchpoint/issues/96) | — | todo |
+| T7.01 | Footprint collector (Windows, Linux, VM, container host-id), licence file verification, quotas | LIC §4–§7 | T1.07, T1.16, T1.18 | LIC-U-001…LIC-U-045 | [#96](https://github.com/Moshizza/Watchpoint/issues/96) | claude-mimosa/T7.01-footprint-collector-licence-verification | in review |
 | T7.02 | Activation requests (online, offline file), licence import, enforcement and restricted mode, UI panel | LIC §8–§12 | T7.01, T3.02, T3.10 | LIC-U-046…LIC-U-080, LIC-I-001…LIC-I-006 | [#97](https://github.com/Moshizza/Watchpoint/issues/97) | — | todo |
 | T7.03 | Licensing portal backend: accounts, orders, requests, review queue, issuance with signing key, check-in API | LPT §4–§8 | T0.04 | LPT-U-001…LPT-U-050, LPT-I-001…LPT-I-010 | [#98](https://github.com/Moshizza/Watchpoint/issues/98) | — | todo |
 | T7.04 | Licensing portal UI (customers, partners, licensing team) | LPT §9 | T7.03 | LPT-U-051…LPT-U-070 | [#99](https://github.com/Moshizza/Watchpoint/issues/99) | — | todo |

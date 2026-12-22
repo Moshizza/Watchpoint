@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>wphostid</AssemblyName>
+    <RootNamespace>Watchpoint.Wphostid</RootNamespace>
+    <Description>wphostid: generates the container host-id file (board/os/nic hashes of the container host), spec LIC §5.3.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="../../src/service/Watchpoint.Licensing.Format/Watchpoint.Licensing.Format.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Wphostid.Tests" />
+  </ItemGroup>
+
+</Project>
