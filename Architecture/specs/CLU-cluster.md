@@ -393,6 +393,8 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-U-079…080 | Object Store file replicator store/fetch, lazy large files |
 | CLU-U-081 | Node with a foreign `Site:Id` (REG §4 R1 mismatch) stays not ready (reason `siteId`) and does not join |
 | CLU-U-082 | R3 lane throughput measured (PIP §5.4): records/s per partition and over 64 partitions written to the test output; below 2,000/s per partition the atomic-batch path is required before T9.02 |
+| CLU-U-083 | A lease KV answering conflicts while the node is isolated (no majority) does not keep or regain quorum: only committed writes count (T9.02c) |
+| CLU-U-084 | A renewal conflict answered by an isolated leader does not adopt an uncommitted renewal nor stretch the local deadline (T9.02c) |
 | CLU-I-001 | 3-node cluster (2 nodes + witness containers) forms; streams R3 |
 | CLU-I-002 | Leases distributed; partitions split across nodes |
 | CLU-I-003 | Join a node with a token; certificate and secrets work |
@@ -417,6 +419,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | T9.01 | §4–§6, §12 (`ILeaseGate` implementation, NATS cluster keys) | CLU-U-001…CLU-U-035 (028 deferred, §3; 007 without the certificate), CLU-U-081, CLU-U-082, CLU-I-001, 002, 004, 006 |
 | T9.01b | §4 join: endpoint `POST /api/v1/cluster/join-tokens`, `wpctl cluster join`, node certificate issuance (SEC), secrets bundle delivery, licence `Standby`, route TLS and authorization | CLU-U-007 (certificate), CLU-I-003, CLU-I-005 |
 | T9.02 | §7–§8; API §8.4 feed epoch; client node list (§10 endpoint, without drain exclusion) | CLU-U-036…CLU-U-060, CLU-I-008, 009 |
+| T9.02c | §5, §8 quorum safety: conflicts are not proof of quorum; no adopting uncommitted renewals | CLU-U-083, CLU-U-084, CLU-I-008 (repeat) |
 | T9.02b | §7 cross-node forwarding (ingest, command channel, partition invocations) | CLU-I-007, 010, 011, 012, 013, 015 |
 | T9.03 | §9–§10; Object Store replicator | CLU-U-061…CLU-U-080, CLU-I-014 |
 | T9.04 | §11 | Spike report, CLU-I-016…CLU-I-020 |
