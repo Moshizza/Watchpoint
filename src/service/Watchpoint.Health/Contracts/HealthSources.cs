@@ -295,6 +295,22 @@ public interface IBackupHealthSource
     ValueTask<BackupSample> SampleAsync(CancellationToken ct);
 }
 
+/// <summary>The objects whose calendar does not exist (SCH §8): they are not in force.</summary>
+/// <param name="Calendars">The missing calendar keys, sorted.</param>
+/// <param name="AlarmRules">Alarm rules that name one.</param>
+/// <param name="Grants">Users with grants scheduled by one.</param>
+/// <param name="QuietHours">Subscriptions and user settings whose quiet hours name one.</param>
+public sealed record CalendarFaultsSample(IReadOnlyList<string> Calendars, int AlarmRules, int Grants, int QuietHours);
+
+/// <summary>Finds objects that use a calendar that does not exist.</summary>
+public interface ICalendarHealthSource
+{
+    /// <summary>Checks now.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The sample.</returns>
+    ValueTask<CalendarFaultsSample> SampleAsync(CancellationToken ct);
+}
+
 /// <summary>This node, as the health snapshots name it.</summary>
 /// <param name="Id">The node id.</param>
 /// <param name="Name">The node name.</param>

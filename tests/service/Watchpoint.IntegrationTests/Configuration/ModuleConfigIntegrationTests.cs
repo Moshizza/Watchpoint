@@ -286,12 +286,12 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
     }
 
     [Fact]
-    public async Task CFG_I_014_A_used_calendar_goes_only_with_its_users()
+    public async Task CFG_I_016_A_used_calendar_goes_only_with_its_users()
     {
         var users = new RightsCopyIntegrationTests.TestDirectory();
         var publisher = users.Add("publisher", admin: true);
         var guard = users.Add("guard");
-        await using var node = await StartAsync("i014", [], services =>
+        await using var node = await StartAsync("i016", [], services =>
         {
             services.TryAddSingleton<IRightsUserLookup>(users);
             services.TryAddSingleton<ICopyDirectory>(users);

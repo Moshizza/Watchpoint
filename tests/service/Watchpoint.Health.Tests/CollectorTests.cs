@@ -207,6 +207,18 @@ public sealed class CollectorTests
     }
 
     [Fact]
+    public async Task HLT_U_045_Objects_whose_calendar_does_not_exist()
+    {
+        var source = new FakeCalendarFaults(new CalendarFaultsSample([], 0, 0, 0));
+        (await RunAsync(new ConfigurationCollector(source)))["configuration.calendars"].Status.ShouldBe(HealthStatus.Ok);
+        source.Sample = new CalendarFaultsSample(["night", "office"], 2, 1, 0);
+        var item = (await RunAsync(new ConfigurationCollector(source)))["configuration.calendars"];
+        item.Status.ShouldBe(HealthStatus.Error);
+        item.Message!.Key.ShouldBe("health.messages.calendarMissing");
+        item.Message.Args.ShouldBe(new Dictionary<string, object?> { ["calendars"] = "night, office", ["rules"] = 2, ["grants"] = 1, ["quietHours"] = 0 }, ignoreOrder: true);
+    }
+
+    [Fact]
     public void HLT_U_031_Effective_log_retention_is_reserved_bytes_over_ingest_rate()
     {
         EventLogSample Sample(double bytesPerSecond, bool floor = false) =>
@@ -284,6 +296,13 @@ public sealed class CollectorTests
     private sealed class FakeLicence(LicenceSample sample) : ILicenceHealthSource
     {
         public LicenceSample Sample() => sample;
+    }
+
+    private sealed class FakeCalendarFaults(CalendarFaultsSample sample) : ICalendarHealthSource
+    {
+        public CalendarFaultsSample Sample { get; set; } = sample;
+
+        public ValueTask<CalendarFaultsSample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(Sample);
     }
 
     private sealed class FakeBackups(BackupSample sample) : IBackupHealthSource

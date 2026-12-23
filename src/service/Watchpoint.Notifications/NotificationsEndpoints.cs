@@ -211,9 +211,18 @@ public static class NotificationsEndpoints
             ApiResults.Ok((await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).SettingsOf(http.CurrentUser().UserId)))
             .RequireAuthentication().WithName("NotificationSettings_GetMine").WithSummary("Own quiet hours and preferred channels");
 
-        api.MapPut("/me/notification-settings", async (UserNotificationSettings body, HttpContext http, [FromServices] NotificationConfigStore store) =>
+        api.MapPut("/me/notification-settings", async (UserNotificationSettings body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] QuietCalendars calendars) =>
         {
-            await store.SaveUserSettingsAsync(http.CurrentUser().UserId, body, http.RequestAborted).ConfigureAwait(false);
+            if (!calendars.Use(body.QuietCalendar).TryGetValue(out var use, out var gone))
+            {
+                return HttpResults.Problem(gone);
+            }
+
+            using (use)
+            {
+                await store.SaveUserSettingsAsync(http.CurrentUser().UserId, body, http.RequestAborted).ConfigureAwait(false);
+            }
+
             return ApiResults.Ok(body);
         }).RequireAuthentication().WithName("NotificationSettings_SetMine").WithSummary("Sets own quiet hours and preferred channels");
 

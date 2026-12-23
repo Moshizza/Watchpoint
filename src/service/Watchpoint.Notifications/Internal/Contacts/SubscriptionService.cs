@@ -11,7 +11,7 @@ namespace Watchpoint.Notifications.Internal.Contacts;
 /// Subscriptions (spec NOT §4.1): users manage their own with <c>operate.notifications.subscribe</c>; configurators manage anyone's with
 /// <c>config.notifications.edit</c>. Filters are intersected with the subscriber's rights when a notification is sent, not here.
 /// </summary>
-internal sealed class SubscriptionService(NotificationConfigStore store, IRightsEvaluator rights, TimeProvider time)
+internal sealed class SubscriptionService(NotificationConfigStore store, IRightsEvaluator rights, TimeProvider time, QuietCalendars calendars)
 {
     public const string SubscribePermission = "operate.notifications.subscribe";
     public const string EditPermission = "config.notifications.edit";
@@ -45,7 +45,16 @@ internal sealed class SubscriptionService(NotificationConfigStore store, IRights
             return invalid;
         }
 
-        await store.SaveSubscriptionAsync(subscription, ct).ConfigureAwait(false);
+        if (!calendars.Use(subscription.QuietCalendar).TryGetValue(out var use, out var gone))
+        {
+            return gone;
+        }
+
+        using (use)
+        {
+            await store.SaveSubscriptionAsync(subscription, ct).ConfigureAwait(false);
+        }
+
         return subscription;
     }
 

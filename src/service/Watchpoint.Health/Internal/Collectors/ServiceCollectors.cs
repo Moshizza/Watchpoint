@@ -214,3 +214,31 @@ internal sealed class BackupsCollector(IBackupHealthSource? source) : IHealthCol
         ];
     }
 }
+
+/// <summary>
+/// Configuration (HLT §5): alarm rules, grants and quiet hours whose calendar does not exist. An error: a rule may not run and a grant does not
+/// apply. The item says how many, not which: who may see them is a matter of their own permissions (log 2356 names them).
+/// </summary>
+internal sealed class ConfigurationCollector(ICalendarHealthSource? source) : IHealthCollector
+{
+    public string Name => "Configuration";
+
+    public string Category => HealthCategories.Configuration;
+
+    public async ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        if (source is null)
+        {
+            return [];
+        }
+
+        var s = await source.SampleAsync(ct).ConfigureAwait(false);
+        var faulty = s.Calendars.Count > 0;
+        return
+        [
+            new("configuration.calendars", Category, Texts.Item("calendars"), [], faulty ? HealthStatus.Error : HealthStatus.Ok,
+                faulty ? Texts.Says("calendarMissing", ("calendars", string.Join(", ", s.Calendars)), ("rules", s.AlarmRules), ("grants", s.Grants), ("quietHours", s.QuietHours)) : null,
+                "health.configuration.calendars"),
+        ];
+    }
+}
