@@ -298,14 +298,20 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 - `ResumeFrom` given with the current epoch and the topic can serve changes since that sequence (STA
   `GetChangesSince`) → `Resumed=true`, then deltas; otherwise snapshot.
 - Deltas of one subscription are delivered **in sequence order**; the client ignores deltas with a
-  sequence ≤ the last one applied.
+  sequence ≤ the last one applied. Consequences for a topic (T1.25d), as an ignored delta is never sent again:
+  - Items that change together under one sequence (a location and its parents) are sent as **one** delta with several
+    items (`ILiveDeltaBatch`), never as several deltas with the same sequence.
+  - The client takes the sequence of a snapshot as its position, also for the snapshot of the items a new filter added.
+    For `devices` and `aggregates` that snapshot carries the sequence of the last change the subscription delivered, not
+    the last one of the feed: a change of another item may be numbered but still on its way.
+  - A snapshot and a delta are queued in the order their states were read, so an older state never replaces a newer one.
 
 ### 8.5 Topics (M1)
 
 | Topic | Filter | Snapshot items | Delta items | Limits |
 |---|---|---|---|---|
-| `devices` | `{ "ids": [...] }` (≤ 2,000) **or** `{ "query": <REG DeviceQuery JSON> }` (result ≤ 5,000 devices; above → `api.live.too_many_devices`) | `DeviceStateDto` (STA §7.1 shape, plus `displayName`) | `DeviceStateDeltaDto { id, seq, changed: { path: PropertyStateDto }, health?, overall?, serverUnavailable? }` | 20 `devices` subscriptions per connection |
-| `aggregates` | `{ "scopes": [{ kind, id }] }` (≤ 500) | `AggregateDto { scope, total, byState }` | same (only changed scopes) | |
+| `devices` | `{ "ids": [...] }` (≤ 2,000) **or** `{ "query": <REG DeviceQuery JSON> }` (result ≤ 5,000 devices; above → `api.live.too_many_devices`) | `DeviceStateDto` (STA §7.1 shape, plus `displayName`) | `DeviceStateDeltaDto { id, seq, changed: { path: PropertyStateDto }, health?, overall?, serverUnavailable? }`; `serverUnavailable` comes with every change of the health, the availability or the overall state, also when the overall state stays the same (unknown, disabled, maintenance) | 20 `devices` subscriptions per connection |
+| `aggregates` | `{ "scopes": [{ kind, id }] }` (≤ 500) | `AggregateDto { scope, total, byState }` | same (only changed scopes, all of one change in one delta) | |
 | `connections` | `{}` or `{ "ids": [...] }` | `ConnectionStatusDto` | same | config permission |
 | `system` | `{}` | node info, maintenance status, licence banner state | changes | always available |
 | `jobs` | `{ "ids": [...] }` | job status | progress changes | own jobs |
@@ -485,6 +491,9 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-055 | U | MessagePack DTO round-trip for every item type (schema snapshot test) |
 | API-U-056 | U | Workstation endpoints: permissions (`admin.workstations.view` / `manage`), body validation, enrol and revoke answers, kiosk exit check 204 / 403 (DSK §11.1) |
 | API-U-057 | U | Desktop sign-in: 404 off the mTLS listener and for other paths on it; no or refused certificate → 401 `identity.signin.workstation_certificate_invalid`; accepted → sign-in answer with `wkv`, workstation id from the certificate; `/system/info` `desktopSignInPort` |
+| API-U-061 | U | Devices topic: server availability without a change of the overall state | Device in maintenance, server lost then back → deltas with `serverUnavailable` true, then false, no `overall`; the properties are `good` again |
+| API-U-062 | U | A snapshot of added items does not outrank deltas on their way | Change of A numbered but not delivered, filter gains B (devices; aggregates; after a resume) → the delta of A has a greater sequence than the snapshot of B |
+| API-U-063 | U | Items of one change travel in one delta | Location and parent change together → one delta with both scopes, pending ones merge per scope; a batch is one message on the wire |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
@@ -519,3 +528,4 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-I-001…API-I-015, REG-I-008, REG-I-010 |
 | T1.20 | §8, §9, §10 (live parts) | API-U-031…API-U-055, API-I-016…API-I-025 |
 | T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
+| T1.25d | §8.4, §8.5 (`devices`, `aggregates`) | API-U-061…API-U-063 |

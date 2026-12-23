@@ -195,6 +195,12 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
   a sequence the replay has already passed again is treated as resumed; its missed changes are
   replays of records it had seen). `IStateChangeFeed.LastSequence` is the snapshot stamp, read
   before the states, so every later change arrives as a greater delta.
+- **Numbering and publishing are one step** (T1.25d): partitions change in parallel (a lost server updates its devices on
+  up to 64 workers at once), and a client ignores a delta at or below the last sequence it applied (API §8.4). A change is
+  therefore numbered, written to the ring and queued for every listener under one short lock (`ChangeFanout.Append`), and
+  listeners register under the same lock: each listener receives every later change, in sequence order. Without it a
+  change overtaken by a later one was lost, and an open page showed old values as current after a lost connection.
+- A change of `ServerUnavailable` names every property of the device: the effective quality (§4) of all of them changed.
 
 ### 6.6 Queries
 
@@ -398,6 +404,7 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-049 | U | Aggregates move with a location subtree | Floor with a door re-parented from building A to B → A 0, B 1, floor 1 |
 | STA-U-055 | U | Change-feed epoch and record floor | `StartAbove(500)` → stamp 500, since 499 or 67 → null; appends with floors 0, 600, 550, 0 → 501, 600, 601, 602; base never lowers; 20,000 concurrent appends → distinct, last = max |
 | STA-U-056 | U | Pipeline stopping during a periodic snapshot | the interval's partition job fails with `pipeline.log.unavailable` after the loop was asked to stop → `StopAsync` completes without error (failure logged) and writes the final snapshot (checkpoint = last applied sequence) |
+| STA-U-057 | U | Changes of concurrent partitions reach a listener in sequence order | 32 workers append 2,000 changes each at the same time → the listener reads all 64,000, each sequence above the previous one |
 | STA-I-001 | I | Snapshot persisted to PostgreSQL | After interval, `wp_state.items` has rows with JSON payloads; checkpoint rows per partition |
 | STA-I-002 | I | Restart restores state | Ingest, stop node gracefully, start → same states (excluding derived timestamps) |
 | STA-I-003 | I | Crash restores state | Kill node without shutdown snapshot → restart → state equals last acknowledged ingest (replay) |
@@ -412,3 +419,4 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | T1.11 | §4–§7, §9–§12 | STA-U-001…STA-U-035 |
 | T1.11b | §6.3 (membership changes not named by the batch) | STA-U-048, STA-U-049 |
 | T1.12 | §8 | STA-U-036…STA-U-047, STA-I-001…STA-I-003, STA-I-005, CMD-I-007 (STA-I-004 and STA-I-006 need the API: with T1.19) |
+| T1.25d | §6.5 (numbering and publishing in one step) | STA-U-057 |
