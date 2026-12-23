@@ -511,6 +511,8 @@ Notes (T1.10):
 - Health observation equal to current health → `Unchanged` (touch).
 - Events are never deduplicated by value (each is a fact), but by `Observation.Id`
   (JetStream duplicate window) in case of resend.
+- A copy the log already has (same `Observation.Id`, e.g. a remote host's resend, IHO §10) comes back with its old
+  sequence: it is accepted, but not dispatched again and does not move the partition's sequence back (T1.16f).
 - Equality is `WpValue` equality of the **normalised** value (after MOD: canonical unit, enum code)
   plus the quality. A value seen for the first time is always a change (`prev` = `null`).
 - **The cache holds what the log holds.** It is written only for records that are durable (or
@@ -907,6 +909,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-063 | U | Placement refused while the cluster forms is retried | 10005 on creation (three times) and on update (once) → streams created / updated; log 1616 once per 5 s |
 | PIP-U-064 | U | Too few peers after the placement timeout | 10005 for ever → `pipeline.stream.too_few_peers` after 5 min (fake time), not ready; a cancellation ends the wait at once |
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
+| PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |

@@ -511,6 +511,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
         }
 
         List<LogRecord>? records = null;
+        var applied = Sequence;
         var next = 0;
         for (var i = start; i < end; i++)
         {
@@ -521,8 +522,17 @@ internal sealed class PartitionWorker : IAsyncDisposable
 
             var item = items[i];
             var envelope = _envelopes[next];
-            (records ??= []).Add(Record(sequences[next], envelope));
+            var sequence = sequences[next];
             next++;
+            if (sequence <= applied)
+            {
+                // Sent again with the same id (a remote host's resend, IHO §10): the log has it already, and so do the
+                // subscribers. Its old sequence must not move the partition back.
+                continue;
+            }
+
+            applied = sequence;
+            (records ??= []).Add(Record(sequence, envelope));
             if (item.Kind == ObservationKind.Property)
             {
                 Cache.SetProperty(item.Target, item.Property, item.Value, item.Quality);

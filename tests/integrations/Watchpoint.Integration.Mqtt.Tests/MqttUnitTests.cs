@@ -5,11 +5,13 @@ using MQTTnet.Client;
 using MQTTnet.Protocol;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Mqtt.Commands;
 using Watchpoint.Integration.Mqtt.Mapping;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Integration.Mqtt.Tests;
@@ -508,5 +510,131 @@ public sealed class MqttUnitTests
         {
             Directory.Delete(stagedDir, true);
         }
+    }
+
+    [Fact]
+    public async Task MQTT_U_023_A_held_message_is_acknowledged_when_settled_and_delays_no_other()
+    {
+        var (connector, sink) = await AckConnectorAsync();
+        var acked = new System.Collections.Concurrent.ConcurrentQueue<ushort>();
+        sink.Hold(new DeviceKey("broker", "new"));
+
+        // The handler returns at once, else MQTTnet would not hand over the next message.
+        await connector.ProcessApplicationMessageAsync(Message("new", 1, acked)).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await connector.ProcessApplicationMessageAsync(Message("known", 2, acked)).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        await connector.ProcessApplicationMessageAsync(Message("new", 3, acked, qos: 2)).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        acked.ToArray().ShouldBe([(ushort)2], "a crash now loses the held messages: the broker must keep them");
+
+        // Imported, or dropped as unknown when the hold ends: either way the broker may forget them.
+        sink.Settle(new DeviceKey("broker", "new"));
+        await Eventually.UntilAsync(() => acked.Count == 3, because: "settled", ct: TestContext.Current.CancellationToken);
+        acked.Order().ShouldBe([(ushort)1, (ushort)2, (ushort)3]);
+    }
+
+    [Fact]
+    public async Task MQTT_U_024_A_message_is_not_acknowledged_when_the_connection_stops_first()
+    {
+        var (connector, sink) = await AckConnectorAsync();
+        var acked = new System.Collections.Concurrent.ConcurrentQueue<ushort>();
+        sink.Hold(new DeviceKey("broker", "new"));
+        await connector.ProcessApplicationMessageAsync(Message("new", 1, acked)).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        sink.Close();
+        await connector.ProcessApplicationMessageAsync(Message("known", 2, acked)).WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        await Eventually.UntilAsync(() => connector.WaitingAcknowledgements == 0, because: "nothing waits any more", ct: TestContext.Current.CancellationToken);
+        acked.ShouldBeEmpty("the closed sink dropped both");
+    }
+
+    [Fact]
+    public async Task MQTT_U_025_Waiting_acknowledgements_leave_room_in_the_brokers_in_flight_window()
+    {
+        var (connector, sink) = await AckConnectorAsync();
+        var acked = new System.Collections.Concurrent.ConcurrentQueue<ushort>();
+        ushort id = 0;
+        for (var device = 0; device < 5; device++)
+        {
+            sink.Hold(new DeviceKey("broker", "new" + device));
+            for (var i = 0; i < HeldAcknowledgements.MaxPerTopic + 1; i++)
+            {
+                await connector.ProcessApplicationMessageAsync(Message("new" + device, ++id, acked));
+            }
+        }
+
+        connector.WaitingAcknowledgements.ShouldBe(HeldAcknowledgements.MaxWaiting);
+        acked.Count.ShouldBe(id - HeldAcknowledgements.MaxWaiting, "beyond the limit a message is acknowledged although it is held");
+        acked.First().ShouldBe((ushort)(HeldAcknowledgements.MaxPerTopic + 1), "one device cannot take all the room");
+        HeldAcknowledgements.MaxWaiting.ShouldBeLessThan(20, "mosquitto sends at most 20 unacknowledged messages by default");
+    }
+
+    [Fact]
+    public async Task MQTT_U_026_A_redelivery_of_a_held_message_is_acknowledged_but_not_reported_again()
+    {
+        var (connector, sink) = await AckConnectorAsync();
+        var first = new System.Collections.Concurrent.ConcurrentQueue<ushort>();
+        var second = new System.Collections.Concurrent.ConcurrentQueue<ushort>();
+        var device = new DeviceKey("broker", "new");
+        sink.Hold(device);
+        await connector.ProcessApplicationMessageAsync(Message("new", 1, first));
+        await connector.ProcessApplicationMessageAsync(Message("new", 2, first));
+        await connector.ProcessApplicationMessageAsync(Message("new", 3, first));
+
+        // The link drops and comes back while the sink still holds them; the broker kept the session.
+        connector.OnConnecting();
+        await connector.ProcessApplicationMessageAsync(Message("new", 1, second, dup: true));
+        connector.OnConnected(sessionPresent: true);
+        sink.Properties.Count.ShouldBe(3, "message 1 is still held: reported once");
+
+        sink.Settle(device);
+        await Eventually.UntilAsync(() => second.Count == 1, because: "acknowledged on the new link", ct: TestContext.Current.CancellationToken);
+        first.ShouldBeEmpty("their link is gone");
+
+        // Settled before its redelivery arrives: acknowledged at once.
+        await connector.ProcessApplicationMessageAsync(Message("new", 2, second, dup: true));
+        second.ToArray().ShouldBe([(ushort)1, (ushort)2]);
+        sink.Properties.Count.ShouldBe(3);
+
+        // The same packet id with another content or without DUP is another message.
+        await connector.ProcessApplicationMessageAsync(Message("new", 3, second, payload: "99"));
+        sink.Properties.Count.ShouldBe(4);
+
+        // A broker without the session starts its packet ids again: nothing is remembered.
+        sink.Hold(device);
+        await connector.ProcessApplicationMessageAsync(Message("new", 5, first));
+        connector.OnConnecting();
+        connector.OnConnected(sessionPresent: false);
+        await connector.ProcessApplicationMessageAsync(Message("new", 5, second, dup: true));
+        sink.Properties.Count.ShouldBe(6);
+    }
+
+    private static async Task<(MqttConnector Connector, TestObservationSink Sink)> AckConnectorAsync()
+    {
+        var settings = JsonSerializer.SerializeToElement(new
+        {
+            host = "localhost",
+            allowPlain = true,
+            mappings = new object[]
+            {
+                new { id = "r_ack", topic = "sensors/{id}/temp", qos = 1, device = new { nativeId = "{id}" }, payload = new { format = "number" }, property = "measurement.value" },
+            },
+        });
+        var context = new TestConnectorContext(settings, TestTime.CreateProvider());
+        var connector = new MqttConnector();
+        (await connector.InitializeAsync(context, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+        return (connector, context.Sink);
+    }
+
+    private static MqttApplicationMessageReceivedEventArgs Message(string device, ushort packetId, System.Collections.Concurrent.ConcurrentQueue<ushort> acked,
+        bool dup = false, string payload = "24.5", int qos = 1)
+    {
+        var message = new MqttApplicationMessageBuilder().WithTopic($"sensors/{device}/temp").WithPayload(payload)
+            .WithQualityOfServiceLevel((MqttQualityOfServiceLevel)qos).Build();
+        message.Dup = dup;
+        var packet = new MQTTnet.Packets.MqttPublishPacket { PacketIdentifier = packetId, Dup = dup };
+        return new MqttApplicationMessageReceivedEventArgs("client1", message, packet, (_, _) =>
+        {
+            acked.Enqueue(packetId);
+            return Task.CompletedTask;
+        });
     }
 }

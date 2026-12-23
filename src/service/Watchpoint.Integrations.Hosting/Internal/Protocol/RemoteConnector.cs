@@ -1,3 +1,6 @@
+using System.Buffers.Binary;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using Microsoft.Extensions.Logging;
@@ -281,6 +284,56 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
             return;
         }
 
+        if (IsUsableId(item.Id.Span, time.GetUtcNow()) && _session is { } session && sink is IHeldReportSink withId)
+        {
+            withId.ReportAs(BoundId(session.HostId, spec.ConnectionId, item.Id.Span), () => Report(sink, item, replayed));
+        }
+        else
+        {
+            Report(sink, item, replayed);
+        }
+    }
+
+    /// <summary>
+    /// How far the time in an id a host gave may be from the node's clock. The event journal finds a record by the time in its
+    /// id, within 10 minutes of when the node received it (EVT §11a): an id of a host with a wrong clock, or of a row that
+    /// waited long in the buffer, would hide the event. Half of that leaves time for a held report.
+    /// </summary>
+    internal static readonly TimeSpan IdTolerance = TimeSpan.FromMinutes(5);
+
+    /// <summary>Whether an id a host gave can be used: 16 bytes whose UUID v7 time is close to <paramref name="now"/>.</summary>
+    internal static bool IsUsableId(ReadOnlySpan<byte> given, DateTimeOffset now)
+    {
+        if (given.Length != 16)
+        {
+            return false;
+        }
+
+        var time = ((long)BinaryPrimitives.ReadUInt32BigEndian(given) << 16) | BinaryPrimitives.ReadUInt16BigEndian(given[4..]);
+        return Math.Abs(time - now.ToUnixTimeMilliseconds()) <= (long)IdTolerance.TotalMilliseconds;
+    }
+
+    /// <summary>
+    /// The observation id for an id a host gave: the same for every resend, but never the one of another host or connection. A
+    /// host is not trusted across that border: the event log drops a record whose id it has, whoever sent it (IHO §10).
+    /// </summary>
+    internal static Guid BoundId(string hostId, Guid connection, ReadOnlySpan<byte> given)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(given);
+        hash.AppendData(connection.ToByteArray(bigEndian: true));
+        hash.AppendData(Encoding.UTF8.GetBytes(hostId));
+        var id = hash.GetHashAndReset().AsSpan(0, 16);
+
+        // Still a UUID v7: the time (48 bits) of the given one, then version and variant.
+        given[..6].CopyTo(id);
+        id[6] = (byte)((id[6] & 0x0F) | 0x70);
+        id[8] = (byte)((id[8] & 0x3F) | 0x80);
+        return new Guid(id, bigEndian: true);
+    }
+
+    private static void Report(IObservationSink sink, Observation item, bool replayed)
+    {
         switch (item.BodyCase)
         {
             case Observation.BodyOneofCase.Property:
@@ -317,6 +370,13 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
                 break;
         }
     }
+
+    /// <summary>Gets the node sink's count of held reports (<see cref="IHeldReportSink.HeldTotal"/>); 0 for a sink that holds none.</summary>
+    internal long HeldTotal => (_context?.Sink as IHeldReportSink)?.HeldTotal ?? 0;
+
+    /// <summary>Completes when the node's sink holds no report of the target any more and what it delivered is durable.</summary>
+    internal Task SettleAsync(string server, string? device) =>
+        _context?.Sink is IHeldReportSink sink ? sink.SettleAsync(server, device, CancellationToken.None) : Task.CompletedTask;
 
     internal async Task<SinkFlushResult> FlushSinkAsync(CancellationToken ct) =>
         _context?.Sink is { } sink ? await sink.FlushAsync(ct).ConfigureAwait(false) : new SinkFlushResult(0, 0, 0);
