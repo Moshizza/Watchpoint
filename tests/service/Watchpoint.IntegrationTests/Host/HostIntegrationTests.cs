@@ -67,6 +67,7 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
 
         log.ToString().ShouldContain("Registry: load");
         log.ToString().ShouldNotContain("opens database connections asynchronously only");
+        log.ToString().ShouldNotContain("InvalidOperationException: The registry is not loaded yet");
     }
 
     [Fact]
