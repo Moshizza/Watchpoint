@@ -412,9 +412,6 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     /// <summary>A durable pull consumer.</summary>
     private sealed class NatsBrokerConsumer(INatsJSConsumer consumer, PipelineOptions options, TimeProvider timeProvider) : IBrokerConsumer
     {
-        /// <summary>The number of the last delivery received; JetStream numbers the deliveries of a consumer without gaps.</summary>
-        private ulong _lastDelivery = consumer.Info.Delivered.ConsumerSeq;
-
         public async ValueTask<BrokerFetch> FetchAsync(int maxMessages, TimeSpan maxWait, CancellationToken ct)
         {
             var messages = new List<INatsJSMsg<byte[]>>();
@@ -439,10 +436,6 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
                         // JetStream answers a request for a deleted consumer with silence: make sure it still exists.
                         using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
                         await consumer.RefreshAsync(timeout.Token).ConfigureAwait(false);
-                        if (consumer.Info.Delivered.ConsumerSeq != _lastDelivery)
-                        {
-                            throw LostDeliveries();
-                        }
                     }
                     else if (maxMessages > 1)
                     {
@@ -459,17 +452,6 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
                 throw new BrokerUnavailableException(Describe(ex), ex);
             }
 
-            if (messages.Count > 0)
-            {
-                var numbers = messages.ConvertAll(static m => m.Metadata!.Value.Sequence.Consumer);
-                if (numbers.Min() != _lastDelivery + 1 || numbers.Max() != _lastDelivery + (ulong)numbers.Count)
-                {
-                    throw LostDeliveries();
-                }
-
-                _lastDelivery = numbers.Max();
-            }
-
             messages.Sort(static (a, b) => a.Metadata!.Value.Sequence.Stream.CompareTo(b.Metadata!.Value.Sequence.Stream));
             var deliveries = new List<BrokerDelivery>(messages.Count);
             foreach (var message in messages)
@@ -481,13 +463,6 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-        /// <summary>
-        /// A pull request the client gave up (its heartbeat was late) can still have been answered: JetStream then holds
-        /// messages nobody received until AckWait, and would deliver newer ones first. Opening the consumer again
-        /// rewinds it to its acknowledgement floor, so they come first again.
-        /// </summary>
-        private static BrokerUnavailableException LostDeliveries() => new("Deliveries of the consumer were lost on the way.");
 
         private async ValueTask NoWaitAsync(List<INatsJSMsg<byte[]>> messages, int max, CancellationToken ct)
         {
