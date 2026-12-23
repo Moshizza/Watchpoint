@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Kernel.Ids;
@@ -116,8 +117,26 @@ public interface IConnectionManager
     /// <summary>Gets the diagnostics of a running connector that implements <see cref="IDiagnostics"/>.</summary>
     /// <param name="id">The connection.</param>
     /// <param name="ct">Cancels the call.</param>
-    /// <returns>The items, <c>irt.connection.not_running</c>, or <c>common.not_supported</c>.</returns>
+    /// <returns>The items, <c>irt.connection.not_running</c>, or <c>irt.connection.not_supported</c>.</returns>
     Task<Result<IReadOnlyList<DiagnosticItem>>> GetDiagnosticsAsync(ConnectionId id, CancellationToken ct);
+
+    /// <summary>
+    /// Runs a diagnostic action of a running connector that implements <see cref="IDiagnostics"/>, within
+    /// <see cref="ConnectionsOptions.DiagnosticActionTimeout"/>. Only an action the manifest declares runs, with arguments its
+    /// parameter schema accepts (defaults filled in) and, when it writes to a device, only confirmed. Every run is audited
+    /// (<c>integrations.diagnosticActionRun</c>).
+    /// </summary>
+    /// <param name="id">The connection.</param>
+    /// <param name="actionId">The action id of the connector.</param>
+    /// <param name="args">The action arguments (a JSON object).</param>
+    /// <param name="confirmed">Whether the user confirmed that the action changes a device.</param>
+    /// <param name="context">Who runs it.</param>
+    /// <param name="ct">Cancels the call.</param>
+    /// <returns>
+    /// The connector's message, its refusal, <c>irt.connection.not_running</c>, <c>irt.connection.not_supported</c>,
+    /// <c>irt.connection.action_unknown</c>, <c>irt.connection.confirmation_required</c>, or a validation error with paths under <c>/args</c>.
+    /// </returns>
+    Task<Result<ConnectorMessage>> RunDiagnosticActionAsync(ConnectionId id, string actionId, JsonElement args, bool confirmed, ChangeContext context, CancellationToken ct);
 
     /// <summary>Raised after every state change, in order per connection.</summary>
     event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;

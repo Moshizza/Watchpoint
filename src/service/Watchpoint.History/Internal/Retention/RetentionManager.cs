@@ -1,25 +1,55 @@
 using Microsoft.Extensions.Logging;
 using Watchpoint.History.Contracts;
+using Watchpoint.History.Internal.Configuration;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History.Internal.Retention;
 
 /// <summary>
-/// Applies retention (spec HIS §8) on a periodic tick: resolves the effective settings from <c>wp_history.settings</c> over
+/// Applies retention (spec HIS §8) on a periodic tick: resolves the effective settings from <c>wp_historyconfig.settings</c> over
 /// the spec defaults, applies them (TimescaleDB retention policies, or dropping/creating partitions), and reports the table
 /// sizes (<c>watchpoint.history.size</c>).
 /// </summary>
-internal sealed class RetentionManager(IHistoryStore store, HistorySettings settings, TimeProvider time, HistoryMetrics metrics, ILogger<RetentionManager> logger)
+internal sealed class RetentionManager(IHistoryStore store, HistorySettings settings, TimeProvider time, HistoryMetrics metrics, ILogger<RetentionManager> logger,
+    HistoryConfigSignal? signal = null)
 {
-    /// <summary>Runs until <paramref name="ct"/> is cancelled, ticking every <see cref="HistorySettings.RetentionInterval"/>.</summary>
+    /// <summary>Runs until <paramref name="ct"/> is cancelled, ticking every <see cref="HistorySettings.RetentionInterval"/> and when the retention was published.</summary>
     public async Task RunAsync(CancellationToken ct)
     {
         using var timer = new PeriodicTimer(settings.RetentionInterval, time);
-        do
+        Task<bool>? tick = null;
+        Task? changed = null;
+        try
         {
-            await TickAsync(ct).ConfigureAwait(false);
+            while (!ct.IsCancellationRequested)
+            {
+                await TickAsync(ct).ConfigureAwait(false);
+
+                // Whichever does not complete is awaited again next time: a timer allows one waiter, and a signal must not go to an old one.
+                tick ??= timer.WaitForNextTickAsync(ct).AsTask();
+                changed ??= signal?.WaitRetentionAsync(ct) ?? Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                await Task.WhenAny(tick, changed).ConfigureAwait(false);
+                if (changed.IsCompleted)
+                {
+                    await changed.ConfigureAwait(false);
+                    changed = null;
+                }
+
+                if (tick.IsCompleted)
+                {
+                    if (!await tick.ConfigureAwait(false))
+                    {
+                        return;
+                    }
+
+                    tick = null;
+                }
+            }
         }
-        while (!ct.IsCancellationRequested && await WaitAsync(timer, ct).ConfigureAwait(false));
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // Stopping.
+        }
     }
 
     /// <summary>Runs one pass: resolve settings, apply retention, report sizes. Exceptions are caught and logged; the next tick retries.</summary>
@@ -53,18 +83,6 @@ internal sealed class RetentionManager(IHistoryStore store, HistorySettings sett
 #pragma warning restore CA1031
         {
             HistoryLog.RetentionFailed(logger, ex.GetType().Name);
-        }
-    }
-
-    private static async Task<bool> WaitAsync(PeriodicTimer timer, CancellationToken ct)
-    {
-        try
-        {
-            return await timer.WaitForNextTickAsync(ct).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (ct.IsCancellationRequested)
-        {
-            return false;
         }
     }
 }

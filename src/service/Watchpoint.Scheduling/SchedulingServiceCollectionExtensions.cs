@@ -1,5 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Scheduling.Internal.Configuration;
+using Watchpoint.Scheduling.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Scheduling;
 
@@ -57,12 +61,42 @@ public static class SchedulingServiceCollectionExtensions
     {
         ArgumentNullException.ThrowIfNull(services);
 
-        services.AddSingleton<ICalendarService, CalendarService>();
+        services.AddSingleton<CalendarService>();
+        services.AddSingleton<ICalendarService>(sp => sp.GetRequiredService<CalendarService>());
         services.AddSingleton<ITriggerStateStore, InMemoryTriggerStateStore>();
         services.AddSingleton<ILocationGeoProvider, DefaultLocationGeoProvider>();
         services.AddSingleton<ITriggerDispatcher, DefaultTriggerDispatcher>();
         services.AddSingleton<ITimeTriggerService, TimeTriggerService>();
 
         return services;
+    }
+
+    /// <summary>
+    /// Stores calendars and holiday sets in <c>wp_scheduling</c> (spec SCH §6) and makes them publishable by the configuration module
+    /// (<c>scheduling.calendar</c>, <c>scheduling.holidaySet</c>, spec CFG §4). Call after <see cref="AddScheduling"/>; the host calls
+    /// <see cref="LoadSchedulingAsync"/> once the schema is migrated. Without it, calendars live in memory and cannot be published.
+    /// </summary>
+    /// <param name="services">The services.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddSchedulingStorage(this IServiceCollection services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.AddModuleStorage<SchedulingDbContext>(SchedulingDbContext.ModuleName, p => p.Add<SchedulingPostgresDbContext>("postgres"));
+        services.AddSingleton<ICalendarStore, EfCalendarStore>();
+        services.AddSingleton<SchedulingConfigDocuments>();
+        services.AddSingleton<IConfigModuleDocuments>(sp => sp.GetRequiredService<SchedulingConfigDocuments>());
+        services.AddSingleton<IConfigApplier, SchedulingConfigApplier>();
+        return services;
+    }
+
+    /// <summary>Loads the stored calendars and holiday sets.</summary>
+    /// <param name="services">The service provider.</param>
+    /// <param name="cancellationToken">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public static async Task LoadSchedulingAsync(this IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var (calendars, sets) = await services.GetRequiredService<ICalendarStore>().LoadAsync(cancellationToken).ConfigureAwait(false);
+        services.GetRequiredService<CalendarService>().Load(calendars, sets);
     }
 }

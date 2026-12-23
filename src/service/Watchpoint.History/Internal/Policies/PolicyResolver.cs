@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Watchpoint.History.Contracts;
+using Watchpoint.History.Internal.Configuration;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Storage.Contracts;
@@ -7,16 +8,22 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.History.Internal.Policies;
 
 /// <summary>Finds the history policy of a property: override of the device, else override of the type, else the type definition (spec HIS §6).</summary>
-internal sealed class PolicyResolver(ITypeCatalog catalog, IHistoryStore store, HistorySettings settings, TimeProvider time)
+internal sealed class PolicyResolver(ITypeCatalog catalog, IHistoryStore store, HistorySettings settings, TimeProvider time, HistoryConfigSignal? signal = null)
 {
     private Dictionary<(string Scope, string Key, string Path), PropertyHistoryPolicy> _overrides = [];
 
     private DateTimeOffset _loadedAt = DateTimeOffset.MinValue;
 
-    /// <summary>Reloads the overrides when they are older than <see cref="HistorySettings.PolicyOverrideRefresh"/>.</summary>
+    /// <summary>Reloads the overrides when they are older than <see cref="HistorySettings.PolicyOverrideRefresh"/>, or were published since.</summary>
     public async Task RefreshAsync(CancellationToken ct)
     {
         var now = time.GetUtcNow();
+        if (signal?.TakePolicies() == true)
+        {
+            // Stays due until a load succeeds.
+            _loadedAt = DateTimeOffset.MinValue;
+        }
+
         if (now - _loadedAt < settings.PolicyOverrideRefresh)
         {
             return;
