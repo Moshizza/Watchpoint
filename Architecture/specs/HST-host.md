@@ -639,7 +639,7 @@ Added by T1.02 (state machine and platform behaviour in detail):
 | HST-U-045 | U | Ready line printed at once is not missed | Child whose stdout already holds the `StdoutLine` text when it starts → Running (the probe is registered before the output is read), 50 rounds |
 | HST-I-009 | I | Real child process (Linux) | Own process group; 20,000 lines drained; environment, working directory, stderr; child ignoring SIGTERM with a descendant → both killed after the grace period; exit code reported |
 | HST-I-010 | I | Development stack pinned and consistent | Compose images pinned by digest and equal to the test fixtures and `deploy/versions.env`; loopback ports; dev settings valid; sample seed valid |
-| HST-I-011 | I | Host starts without a synchronous database connection | `Database` with `Pooling=false`: every synchronous access would be refused → host becomes ready, nothing refused in its log (#369) |
+| HST-I-011 | I | Host starts without a synchronous database connection | `Database` with `Pooling=false`: every synchronous access would be refused → host becomes ready, the seeded administrator signs in, nothing refused in its log (#369) |
 
 ### 13.1 T1.01 follow-up: systemd watchdog
 

@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
@@ -47,7 +48,18 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         await using var db = await postgres.CreateDatabaseAsync(nameof(HostIntegrationTests), Ct);
         var database = HostProcess.DatabaseSection(db.ConnectionString);
         database["Databases"]!["default"]!["ExtraOptions"] = "Pooling=false";
-        await using var host = await HostProcess.StartWithNatsAsync("i011", new Dictionary<string, JsonNode> { ["Database"] = database }, Ct);
+        var data = HostProcess.NewDataDirectory("i011");
+        await using var cleanup = new DeleteOnDispose(data);
+        var seed = Path.Combine(data, "seed.json");
+        await File.WriteAllTextAsync(seed, """
+            { "site": { "name": "Site", "timeZone": "Europe/Paris" }, "locations": [ { "key": "hq", "name": "HQ", "kind": "site" } ], "users": [ { "login": "admin", "password": "Dev-Watchpoint-1!", "administrator": true } ] }
+            """, Ct);
+        await using var host = await HostProcess.StartWithNatsAsync("i011", new Dictionary<string, JsonNode>
+        {
+            ["Database"] = database,
+            ["Dev"] = new JsonObject { ["SeedFile"] = seed },
+            ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
+        }, Ct, dataDirectory: data);
 
         using var http = new HttpClient();
         var ready = await PollAsync(TimeSpan.FromSeconds(30), host, async () =>
@@ -57,6 +69,12 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         });
 
         ready.ShouldBeTrue(host.StoppedDescription());
+
+        // The seed looks its users up synchronously: refused, it created none and the first sign-in answered invalid_credentials.
+        using var signIn = await http.PostAsJsonAsync(
+            $"http://127.0.0.1:{host.MainPort}/api/v1/auth/sign-in",
+            new { login = "admin", password = "Dev-Watchpoint-1!", clientKind = "desktop", clientInstanceId = "desktop-i011" }, Ct);
+        signIn.StatusCode.ShouldBe(HttpStatusCode.OK, host.StoppedDescription());
 
         // Nor was one refused and only logged (the whole log file: the captured output keeps its last lines only).
         var log = new System.Text.StringBuilder();
@@ -270,6 +288,16 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         finally
         {
             File.Delete(socketPath);
+        }
+    }
+
+    /// <summary>Deletes a data folder once the host on it is disposed (declared before the host).</summary>
+    private sealed class DeleteOnDispose(string path) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            Directory.Delete(path, recursive: true);
+            return ValueTask.CompletedTask;
         }
     }
 
