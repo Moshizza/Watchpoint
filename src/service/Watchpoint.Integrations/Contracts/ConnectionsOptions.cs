@@ -42,6 +42,13 @@ public sealed class ConnectionsOptions
     /// <summary>Gets or sets how long after its deadline a command call counts as hung. Not a setting.</summary>
     public TimeSpan HungCommandGrace { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>
+    /// Gets or sets how long a report whose device or server is not in the device map waits for the rebuild that contains it
+    /// (IRT §7.4, §8). The default covers a connector's inventory debounce (2 s in C-MQTT), the reconcile and the rebuild,
+    /// with margin. Not a setting (tests shorten it).
+    /// </summary>
+    internal TimeSpan UnknownDeviceHold { get; set; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Gets or sets the jitter of the restart back-off (±, as a fraction). Not a setting.</summary>
     public double RestartJitter { get; set; } = 0.2;
 

@@ -71,11 +71,10 @@ internal sealed class DeviceMap(ILogger logger, Guid connectionId) : IDeviceMap
     public event EventHandler<DeviceMapChangedEventArgs>? Changed;
 
     /// <summary>
-    /// Raised once, the first time <see cref="MarkReady"/> is called (IRT §7.2, §7.4): a connector that reports
-    /// observations right after <c>Connected</c> (INT §9) can otherwise race the reconcile and map rebuild the same
-    /// report triggers (<see cref="ObservationSink"/> defers until then instead of counting them unknown).
+    /// Raised by every <see cref="MarkReady"/>, once the rebuilt snapshot is visible: <see cref="ObservationSink"/> then
+    /// replays the reports it held because their target was not in the map yet (IRT §7.4, §8).
     /// </summary>
-    public event Action? BecameReady;
+    public event Action? Rebuilt;
 
     public DeviceMapSnapshot Snapshot => Volatile.Read(ref _snapshot);
 
@@ -88,20 +87,18 @@ internal sealed class DeviceMap(ILogger logger, Guid connectionId) : IDeviceMap
 
     public bool TryGet(DeviceKey key, [NotNullWhen(true)] out DeviceHandle? handle) => Snapshot.Handles.TryGetValue(key, out handle);
 
-    /// <summary>Marks the map ready (idempotent); raises <see cref="BecameReady"/> the first time only.</summary>
+    /// <summary>Marks the map as rebuilt from the registry since connect; called after each rebuild, raises <see cref="Rebuilt"/>.</summary>
     public void MarkReady()
     {
-        if (Interlocked.Exchange(ref _ready, 1) == 0)
+        Volatile.Write(ref _ready, 1);
+        try
         {
-            try
-            {
-                BecameReady?.Invoke();
-            }
-            catch (Exception ex)
-            {
-                // A handler's failure must not break the map rebuild itself.
-                IntegrationLog.DeviceMapFailed(logger, ex, connectionId);
-            }
+            Rebuilt?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            // A handler's failure must not break the map rebuild itself.
+            IntegrationLog.DeviceMapFailed(logger, ex, connectionId);
         }
     }
 

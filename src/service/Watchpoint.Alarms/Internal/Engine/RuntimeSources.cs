@@ -1,6 +1,7 @@
 using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Expressions.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
@@ -22,7 +23,27 @@ internal sealed class RegistryDeviceFactsSource(IRegistryReader registry, ITypeC
 
         var locations = new List<LocationId> { device.LocationId };
         locations.AddRange(registry.GetAncestors(device.LocationId).Select(l => l.Id));
-        return new DeviceFacts(id, [.. type.Lineage.Select(t => t.Id)], type.Category, locations, device.ServerId, new HashSet<TagId>(device.Tags), device.Enabled, device.Maintenance);
+        return new DeviceFacts(id, [.. type.Lineage.Select(t => t.Id)], type.Category, locations, device.ServerId, new HashSet<TagId>(device.Tags), device.Enabled,
+            device.Maintenance, device.DisplayName?.Default ?? device.VendorName);
+    }
+
+    public IEnumerable<DeviceFacts> All()
+    {
+        string? cursor = null;
+        do
+        {
+            var page = registry.QueryDevices(new DeviceQuery(), new PageRequest(PageRequest.MaxLimit, cursor));
+            foreach (var device in page.Items)
+            {
+                if (Find(device.Id) is { } facts)
+                {
+                    yield return facts;
+                }
+            }
+
+            cursor = page.NextCursor;
+        }
+        while (cursor is not null);
     }
 }
 
