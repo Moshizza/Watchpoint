@@ -473,10 +473,9 @@
   },
   "scheduling": {
     "calendar": {
-      "in_use": "Le calendrier {id} est encore utilisé ({references}).",
+      "in_use": "Le calendrier {calendar} est encore utilisé par {count, plural, one {# objet} other {# objets}} et ne peut être ni supprimé ni renommé.",
       "key_taken": "Un calendrier avec la clé {key} existe déjà.",
-      "not_found": "Le calendrier {calendar} est introuvable.",
-      "references_unknown": "Le calendrier {calendar} est peut-être encore utilisé : {modules} ne peuvent pas le dire. Ce qui l'utilise deviendra inactif."
+      "not_found": "Le calendrier {calendar} est introuvable."
     },
     "cron": {
       "invalid": "La planification {expression} n'est pas valide ({reason})."
@@ -829,6 +828,9 @@
     },
     "preview": {
       "no_sample": "Aucune alarme disponible pour l'aperçu."
+    },
+    "calendar": {
+      "unknown": "Le calendrier {calendar} n'existe pas."
     }
   },
   "licensing": {
