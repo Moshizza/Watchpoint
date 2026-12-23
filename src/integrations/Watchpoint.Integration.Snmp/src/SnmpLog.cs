@@ -23,6 +23,9 @@ internal static partial class SnmpLog
     [LoggerMessage(EventId = 5405, Level = LogLevel.Warning, Message = "Poll of agent {AgentId} skipped (previous still running)")]
     public static partial void PollSkipped(ILogger logger, string agentId);
 
+    [LoggerMessage(EventId = 5406, Level = LogLevel.Warning, Message = "{Count} datagrams that answer no request dropped, the last from {Source}")]
+    public static partial void DatagramsDropped(ILogger logger, long count, string source);
+
     [LoggerMessage(EventId = 5410, Level = LogLevel.Information, Message = "MIB {Module} imported ({Objects} objects, {Problems} problems)")]
     public static partial void MibImported(ILogger logger, string module, int objects, int problems);
 

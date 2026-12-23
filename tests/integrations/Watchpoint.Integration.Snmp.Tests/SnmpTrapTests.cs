@@ -141,6 +141,28 @@ public sealed class SnmpTrapTests
     }
 
     [Fact]
+    public void SNMP_U_014_Random_and_damaged_datagrams_never_throw()
+    {
+        var receiver = Receiver(out _);
+        var random = new Random(370);
+        var trap = V2Trap(LinkDown, values: (IfIndex + ".1", new Integer32(1)));
+        var before = GC.GetAllocatedBytesForCurrentThread();
+        for (var i = 0; i < 5_000; i++)
+        {
+            var bytes = new byte[random.Next(0, 200)];
+            random.NextBytes(bytes);
+            Should.NotThrow(() => receiver.Decode(bytes));
+
+            var damaged = trap.ToArray();
+            damaged[random.Next(damaged.Length)] = (byte)random.Next(256);
+            Should.NotThrow(() => receiver.Decode(damaged.AsMemory(0, random.Next(1, damaged.Length + 1))));
+        }
+
+        // The library alone reserves the length an element claims: gigabytes for a datagram of 48 bytes.
+        (GC.GetAllocatedBytesForCurrentThread() - before).ShouldBeLessThan(500_000_000, "50 KB per datagram on average");
+    }
+
+    [Fact]
     public async Task SNMP_U_015_Traps_map_to_device_events_and_unmapped_ones_to_trapReceived()
     {
         var ct = TestContext.Current.CancellationToken;
