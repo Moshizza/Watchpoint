@@ -22,47 +22,7 @@ env:
   SOLUTION: src/service/Watchpoint.slnx
 
 jobs:
-  # TEMPORARY (T5.01b): find the test that hung on 430cf138. Removed before the pull request is ready.
-  hang:
-    name: Hang search ${{ matrix.n }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 32
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - { n: 1, ref: 430cf1388d4dce3b5fdadd803aa1c44d03ca6cdf }
-          - { n: 2, ref: 430cf1388d4dce3b5fdadd803aa1c44d03ca6cdf }
-          - { n: 3, ref: 430cf1388d4dce3b5fdadd803aa1c44d03ca6cdf }
-          - { n: 4, ref: "" }
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
-        with:
-          fetch-depth: 0
-      - name: Keep the script, check out the commit under test
-        env:
-          REF: ${{ matrix.ref }}
-        run: |
-          cp tools/ci-hang.py "$RUNNER_TEMP/hang.py"
-          if [ -n "$REF" ]; then git checkout -q "$REF"; fi
-      - uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73
-        with:
-          global-json-file: global.json
-      - run: dotnet build "$SOLUTION" --configuration Release
-      - run: dotnet tool install dotnet-dump --tool-path "$RUNNER_TEMP/tools"
-      - name: Run until it hangs
-        env:
-          WATCHPOINT_REQUIRE_CONTAINERS: "1"
-        run: python3 "$RUNNER_TEMP/hang.py" . 6 "$RUNNER_TEMP/tools" "$RUNNER_TEMP/hang"
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
-        if: always()
-        with:
-          name: hang-${{ matrix.n }}
-          path: ${{ runner.temp }}/hang
-          retention-days: 7
-
   dotnet:
-    if: false # TEMPORARY (T5.01b)
     name: .NET build and tests
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -128,7 +88,6 @@ jobs:
           retention-days: 7
 
   ui:
-    if: false # TEMPORARY (T5.01b)
     name: UI lint, type-check, tests, build
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -159,7 +118,6 @@ jobs:
         run: pnpm run build
 
   secret-scan:
-    if: false # TEMPORARY (T5.01b)
     name: Secret scan (gitleaks)
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -176,7 +134,6 @@ jobs:
           git --redact --verbose --exit-code 1 --config .gitleaks.toml /repo
 
   semgrep:
-    if: false # TEMPORARY (T5.01b)
     name: Static analysis (Semgrep CE)
     runs-on: ubuntu-latest
     timeout-minutes: 15
@@ -198,7 +155,6 @@ jobs:
   # Windows-only code paths: SEC §6.2 DPAPI master key (SEC-U-015); HST §7.3 supervisor on Windows (Job Object,
   # CTRL_BREAK, bundled nats-server: HST-I-005, HST-I-006) and the host unit tests.
   dotnet-windows:
-    if: false # TEMPORARY (T5.01b)
     name: Windows-only tests (secrets, supervisor)
     runs-on: windows-latest
     timeout-minutes: 20
@@ -223,7 +179,6 @@ jobs:
   # through Playwright for Electron on Xvfb (project desktop) and API-level scenarios (project api). Runs on pull requests touching the product or the harness, and on main.
   # The job always runs so that ci-ok sees a result; without relevant changes it stops after the diff check.
   e2e:
-    if: false # TEMPORARY (T5.01b)
     name: E2E scenarios (desktop, api)
     runs-on: ubuntu-latest
     timeout-minutes: 45
