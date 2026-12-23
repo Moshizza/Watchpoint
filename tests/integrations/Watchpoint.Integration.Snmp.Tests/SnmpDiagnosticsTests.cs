@@ -178,4 +178,42 @@ public sealed class SnmpDiagnosticsTests
         (await FieldErrorAsync(h, "reboot", new { })).ShouldBe(SnmpConnector.UnknownActionCode);
         new[] { get, walk, set, import, lookup, traps, stats }.ShouldAllBe(m => SnmpMessages.All.Contains(m.Key));
     }
+
+    [Fact]
+    public async Task SCM_U_042_Manifest_declares_the_actions_the_connector_runs()
+    {
+        var declared = DeclaredActions();
+        declared.Select(a => a.Id).ShouldBe([SnmpConnector.GetAction, SnmpConnector.WalkAction, SnmpConnector.SetAction, SnmpConnector.ImportMibAction,
+            SnmpConnector.LookupAction, SnmpConnector.TrapsAction, SnmpConnector.StatsAction], ignoreOrder: true);
+
+        // Each one is known, and asks for a declared required argument first (or needs none).
+        await using var agent = new TestAgent();
+        await using var h = await SnmpHarness.CreateAsync(new { agents = new[] { SnmpHarness.Agent(agent) } });
+        foreach (var (id, parameters) in declared)
+        {
+            var result = await h.Connector.RunActionAsync(id, Args(new { }), TestContext.Current.CancellationToken);
+            if (parameters is { } p && p.TryGetProperty("required", out var required))
+            {
+                required.EnumerateArray().Select(n => "/" + n.GetString()).ShouldContain(result.Error.FieldErrors.Single().Path, id);
+            }
+            else
+            {
+                result.IsSuccess.ShouldBeTrue(id);
+            }
+        }
+    }
+
+    /// <summary>The connector's <c>diagnosticActions</c> in the package's manifest.</summary>
+    private static List<(string Id, JsonElement? Parameters)> DeclaredActions()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "global.json")))
+        {
+            root = root.Parent!;
+        }
+
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "src", "integrations", "Watchpoint.Integration.Snmp", "manifest.json")));
+        return [.. manifest.RootElement.GetProperty("connectors")[0].GetProperty("diagnosticActions").EnumerateArray()
+            .Select(a => (a.GetProperty("id").GetString()!, a.TryGetProperty("parameters", out var p) ? p.Clone() : (JsonElement?)null))];
+    }
 }

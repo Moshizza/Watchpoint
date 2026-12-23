@@ -6,10 +6,7 @@
   "category": "generic",
   "contract": "^1.0",
   "minWatchpointVersion": "1.0.0",
-  "platforms": [
-    "win-x64",
-    "linux-x64"
-  ],
+  "platforms": ["win-x64", "linux-x64"],
   "nativeCode": false,
   "isolation": "inProcessAllowed",
   "licence": {

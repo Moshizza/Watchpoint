@@ -214,6 +214,57 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         node.Connections.GetStatus(id).RestartCount.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task IRT_I_014_Protocol_trace_download_of_a_running_connection()
+    {
+        await using var node = await ConnectionNode.StartAsync(postgres, "i014", Ct);
+        const string password = "Relay-Pa55word-2026";
+        var id = (await node.Connections.CreateAsync(Relay(node, password), Context, Ct)).Value;
+        await PollAsync(async () => Cursor(await node.StoreValueAsync(id, "cursor", Ct)) == 5, _wait, "connected and imported", Ct);
+        using var http = node.Http();
+        var url = $"api/v1/connections/{id.Value:D}/protocol-trace";
+
+        async Task WebhookAsync()
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Post, $"integrations/{id.Value:D}/events") { Content = new StringContent("{}") };
+            request.Headers.Add("X-Webhook-Token", password);
+            (await http.SendAsync(request, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        }
+
+        // Off: nothing is kept. Started on the running connection: the next exchange is in the download, without a restart.
+        await WebhookAsync();
+        (await http.GetStringAsync(url, Ct)).ShouldNotContain("Webhook");
+        (await http.PostAsJsonAsync(url, new { duration = "PT10M" }, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        await WebhookAsync();
+        using var download = await http.GetAsync(url, Ct);
+        download.StatusCode.ShouldBe(HttpStatusCode.OK);
+        download.Content.Headers.ContentType!.ToString().ShouldBe("text/plain; charset=utf-8");
+        download.Content.Headers.ContentDisposition!.DispositionType.ShouldBe("attachment");
+        download.Headers.CacheControl!.NoStore.ShouldBeTrue();
+        var text = await download.Content.ReadAsStringAsync(Ct);
+        text.Split('\n').Count(l => l.Contains(" Trace Webhook: RECEIVED events token *** basic ", StringComparison.Ordinal)).ShouldBe(1);
+        text.ShouldNotContain(password);
+        text.ShouldNotContain(Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("relay:" + password)));
+
+        // Stopped: what was traced stays for the download, nothing is added.
+        (await http.PostAsJsonAsync(url, new { duration = "PT0S" }, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        await WebhookAsync();
+        (await http.GetStringAsync(url, Ct)).Split('\n').Count(l => l.Contains("Webhook", StringComparison.Ordinal)).ShouldBe(1);
+        node.Connections.GetStatus(id).RestartCount.ShouldBe(0);
+
+        (await http.GetAsync($"api/v1/connections/{Guid.CreateVersion7():D}/protocol-trace", Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        using var anonymous = new HttpClient { BaseAddress = node.BaseAddress };
+        (await anonymous.GetAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.Unauthorized);
+
+        // The actions a real package declares reach the runtime's contract; a package that declares none has none.
+        node.Connections.GetDiagnosticActions(id).Value.ShouldBeEmpty();
+        var simulator = (await node.Connections.CreateAsync(Simulator(node) with { StartNow = false }, Context, Ct)).Value;
+        var actions = node.Connections.GetDiagnosticActions(simulator).Value;
+        actions.Select(a => a.Id).ShouldBe(["injectEvent", "setProperty", "pauseActivity", "resumeActivity", "regenerate"]);
+        actions[0].Parameters!.Value.GetProperty("required").EnumerateArray().Select(r => r.GetString()).ShouldBe(["device", "event"]);
+        actions[2].Parameters.ShouldBeNull();
+    }
+
     private static ChangeContext Context { get; } = new(null, "test");
 
     /// <summary>Runs the test body; a failed assertion carries the node's warnings and errors.</summary>

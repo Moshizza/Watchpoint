@@ -58,7 +58,7 @@ public sealed partial class SecretRedaction(IReadOnlyCollection<string> fieldNam
                 return;
             }
 
-            _values = [.. _values.Concat(Forms(value)).Where(f => f.Length >= MinLength).Distinct(StringComparer.Ordinal).OrderByDescending(f => f.Length)];
+            _values = [.. _values.Concat(Forms(value).SelectMany(WithRest)).Where(f => f.Length >= MinLength).Distinct(StringComparer.Ordinal).OrderByDescending(f => f.Length)];
         }
     }
 
@@ -92,16 +92,13 @@ public sealed partial class SecretRedaction(IReadOnlyCollection<string> fieldNam
     [GeneratedRegex(@"\b((?:proxy-)?authorization\s*:\s*|(?:set-)?cookie\s*:\s*|x-api-key\s*:\s*)[^\r\n]+", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CredentialHeader();
 
+    /// <summary>A form and what masking <c>field=value</c> in the SDK, which ends at a blank or a separator, leaves of it.</summary>
+    private static IEnumerable<string> WithRest(string form) =>
+        form.AsSpan().IndexOfAny(_fieldEnds) is > 0 and var cut ? [form, form[cut..]] : [form];
+
     private static IEnumerable<string> Forms(string value)
     {
         yield return value;
-
-        // What masking "field=value" in the SDK leaves of a value with a blank or a separator in it.
-        if (value.AsSpan().IndexOfAny(_fieldEnds) is > 0 and var cut)
-        {
-            yield return value[cut..];
-        }
-
         yield return JsonEncodedText.Encode(value).ToString();
         yield return JsonEncodedText.Encode(value, JavaScriptEncoder.UnsafeRelaxedJsonEscaping).ToString();
         foreach (var url in new[] { Uri.EscapeDataString(value), WebUtility.UrlEncode(value) })

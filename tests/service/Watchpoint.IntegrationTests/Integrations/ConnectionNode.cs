@@ -294,7 +294,7 @@ internal sealed record NodeOptions(IReadOnlyList<IWatchpointModule> Modules, IRe
 /// A test package whose connector (compiled at test time) exercises the runtime: it describes one server and one door,
 /// counts its starts in its store (<c>failStarts</c> first starts throw), reports five numbered events per start from a
 /// stored cursor (source time = epoch + n s; flush before the cursor is saved, INT S4), registers a webhook
-/// authenticated with its <c>password</c> secret, and its test checks that the stored secret equals <c>expectedPassword</c>.
+/// authenticated with its <c>password</c> secret (traced, with the secret, at trace level), and its test checks that the stored secret equals <c>expectedPassword</c>.
 /// </summary>
 internal static class RelayPackage
 {
@@ -310,6 +310,7 @@ internal static class RelayPackage
             using System.Collections.Generic;
             using System.Threading;
             using System.Threading.Tasks;
+            using Microsoft.Extensions.Logging;
             using Watchpoint.Integration.Abstractions;
             using Watchpoint.Integration.Abstractions.Context;
             using Watchpoint.Integration.Abstractions.Model;
@@ -355,6 +356,18 @@ internal static class RelayPackage
 
                     _webhook = await _ctx.Inbound.RegisterHttpAsync("events", new InboundAuth.SharedSecretHeader("X-Webhook-Token", "password"), async (request, token) =>
                     {
+                        using (var secret = await _ctx.Secrets.GetAsync("password", token))
+                        {
+                            // A careless connector: the secret in its protocol trace, plain and encoded.
+                            var log = _ctx.Logging.CreateLogger("Relay");
+                            secret!.UseAsString(s =>
+                            {
+                                var basic = Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes("relay:" + s));
+                                log.Log(LogLevel.Trace, new EventId(1, "Webhook"), "RECEIVED " + request.Path + " token " + s + " basic " + basic, null, static (m, _) => m);
+                                return 0;
+                            });
+                        }
+
                         _ctx.Sink.ReportEvent(Door, "doorPosition.forced", null, DateTimeOffset.UnixEpoch.AddSeconds(1_000_000));
                         await _ctx.Sink.FlushAsync(token);
                         return InboundResponse.NoContent;
