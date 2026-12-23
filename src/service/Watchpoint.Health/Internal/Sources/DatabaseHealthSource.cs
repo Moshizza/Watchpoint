@@ -46,7 +46,7 @@ internal sealed class DatabaseHealthSource(IDbContextFactory<HealthDbContext> fa
             }
 
             await using var statistics = connection.CreateCommand();
-            statistics.CommandText = PostgresStatistics;
+            statistics.CommandText = PostgresStatistics; // nosemgrep: csharp.lang.security.sqli.csharp-sqli.csharp-sqli (constant text, no input)
             await using var reader = await statistics.ExecuteReaderAsync(ct).ConfigureAwait(false);
             await reader.ReadAsync(ct).ConfigureAwait(false);
             return new DatabaseSample(true, p95, Convert.ToInt32(reader.GetValue(1), System.Globalization.CultureInfo.InvariantCulture), reader.GetInt32(2),
