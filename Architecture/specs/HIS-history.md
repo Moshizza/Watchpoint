@@ -320,7 +320,8 @@ Settings (`wp_historyconfig.settings`, published as `history.settings`, CFG §4;
 | personal fields (§12) | 90 days | 1–3,650 (≤ category retention) |
 
 TimescaleDB: `add_retention_policy(table, INTERVAL)`, replaced only when the limit changed (removing a
-policy stops its running job and erases its run statistics) and one node at a time (advisory lock). A
+policy stops its running job and erases its run statistics) and one node at a time (advisory lock; no
+wait for a lock is longer than 2 s). A
 failed pass is retried with back-off (1 s to 60 s), not at the next interval. Without TimescaleDB:
 `RetentionManager` drops monthly partitions entirely older than retention and creates future
 partitions, on a fixed daily interval (`History:RetentionInterval` is not in `appsettings`, only
@@ -334,7 +335,8 @@ TimescaleDB: `ALTER TABLE … SET (timescaledb.compress, timescaledb.compress_se
 the parameters differ: it takes an exclusive lock, so it would wait for a running compression job and
 block the table meanwhile. One pass runs before the writers start. An upgrade that changes the parameters
 uses a `lock_timeout` of 2 s: a busy table is skipped (event 3211) and the pass is retried with back-off
-(1 s to 60 s) next to the writers, so a start waits 2 s per busy table at most and recording goes on. The new parameters apply to chunks compressed afterwards; chunks already compressed
+(1 s to 60 s) next to the writers. The limit covers every lock of the pass, also the one that lets one
+node at a time do it, so a start waits about 2 s per busy table at most and recording goes on. The new parameters apply to chunks compressed afterwards; chunks already compressed
 keep the old ones and stay readable. An existing policy keeps its age (7 or 30 days): a version that
 changes the age must replace the policy itself. Nothing may run a policy job by hand (`run_job`) while the TimescaleDB
 scheduler is active: both runs pick the same chunk and the slower one fails (`22000: columnstore policy
@@ -471,6 +473,7 @@ by table; T5.01). The error text of a database failure is never logged (it can c
 | HIS-I-021 | I | Several nodes apply retention together without a failure; an unchanged policy keeps its job |
 | HIS-I-022 | I | A node start does not wait for a running compression job, also when the parameters changed; writes go on |
 | HIS-I-023 | I | A node that starts with changed compression parameters records while a compression job runs, and applies them afterwards |
+| HIS-I-024 | I | A node starts and records while another node holds the locks of the compression and retention passes, and applies both afterwards |
 | HIS-U-041…048 | U | Archive: file layout, row count verification, failure blocks drop, personal fields excluded/included |
 | HIS-U-049…055 | U | Privacy: purge after retention, HMAC pseudonymisation stable per site, subject search/export/erase, audit hooks |
 | HIS-U-056 | U | A failed retention pass is retried with back-off |

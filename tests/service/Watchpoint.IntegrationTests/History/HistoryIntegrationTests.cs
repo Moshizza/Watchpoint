@@ -1125,4 +1125,31 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
 
         (await node.WaitForCountAsync(SegmentBy, 1, Wait, Ct)).ShouldBe(1);
     }
+
+    [Fact]
+    public async Task HIS_I_024_A_node_starts_and_records_while_another_node_holds_the_policy_locks()
+    {
+        const string Policies = "SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name IN ('policy_compression', 'policy_retention')";
+        var node = await StartAsync(nameof(HIS_I_024_A_node_starts_and_records_while_another_node_holds_the_policy_locks));
+        await StopSchedulerAsync(node.Database.ConnectionString);
+
+        await using var other = new NpgsqlConnection(node.Database.ConnectionString);
+        await other.OpenAsync(Ct);
+        await using (var pass = await other.BeginTransactionAsync(Ct))
+        {
+            await using var hold = new NpgsqlCommand(
+                "SELECT pg_advisory_xact_lock(hashtext('wp_history_compression')), pg_advisory_xact_lock(hashtext('wp_history_retention'))", other, pass);
+            await hold.ExecuteNonQueryAsync(Ct);
+
+            await node.StartServiceAsync(ct: Ct);
+            await node.Pipeline.Writer.AppendAsync([Envelope(node, "event", Forced(1), node.AddDevice(1))], Ct);
+
+            // Five tables, 2 s each, before the writers start.
+            (await node.WaitForCountAsync("SELECT count(*) FROM wp_history.events WHERE kind = 'doorPosition.forced'", 1, Wait * 3, Ct)).ShouldBe(1);
+            (await node.CountAsync(Policies, Ct)).ShouldBe(0, "the other node still holds the locks");
+        }
+
+        // Compression of five tables, retention of these and of three aggregates.
+        (await node.WaitForCountAsync(Policies, 13, Wait * 3, Ct)).ShouldBe(13);
+    }
 }

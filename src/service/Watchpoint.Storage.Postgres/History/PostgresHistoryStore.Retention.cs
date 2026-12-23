@@ -7,7 +7,8 @@ namespace Watchpoint.Storage.Postgres.History;
 
 internal sealed partial class PostgresHistoryStore
 {
-    private const string CompressionLockTimeout = "2s";
+    /// <summary>How long a policy change waits for a table or for another node; the pass then fails and the caller retries it.</summary>
+    private const string PolicyLockTimeout = "2s";
 
     private static readonly string[] _aggregateTables = [HistoryAggregates.EventsHourly, HistoryAggregates.AlarmsDaily, HistoryAggregates.PropertyHourly];
 
@@ -314,6 +315,7 @@ internal sealed partial class PostgresHistoryStore
     private static async Task ApplyRetentionPolicyAsync(NpgsqlConnection connection, string table, int days, CancellationToken ct)
     {
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_retention'))", ct).ConfigureAwait(false);
         const string Unchanged = """
             SELECT EXISTS (SELECT 1 FROM timescaledb_information.jobs
@@ -337,14 +339,14 @@ internal sealed partial class PostgresHistoryStore
 
     /// <summary>
     /// Sets the compression parameters only when they differ: the <c>ALTER TABLE</c> takes an exclusive lock, so it waits for a running
-    /// compression job, and every read and write of the table waits behind it. When they do differ it waits <see cref="CompressionLockTimeout"/> at most.
+    /// compression job, and every read and write of the table waits behind it. When they do differ it waits <see cref="PolicyLockTimeout"/> at most.
     /// </summary>
     private static async Task ApplyCompressionPlanAsync(NpgsqlConnection connection, HistoryCompression.Plan plan, CancellationToken ct)
     {
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
 
         // The writers start after this pass, and everything that needs the table queues behind a waiting ALTER TABLE: give up quickly.
-        await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{CompressionLockTimeout}'", ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_compression'))", ct).ConfigureAwait(false);
         const string Unchanged = """
             SELECT count(*) = 2
