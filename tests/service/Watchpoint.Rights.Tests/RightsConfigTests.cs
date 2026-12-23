@@ -109,6 +109,31 @@ public sealed class RightsConfigTests : IDisposable
         (await type.ValidateAsync(Entry(GrantsObjectType.TypeName, user.Value, EntryOperation.Delete, null), null!, CopyHarness.Ct)).ShouldBeEmpty("taking all grants away is allowed");
     }
 
+    [Fact]
+    public async Task CFG_U_091_Nobody_names_someone_else_as_the_creator_of_a_grant()
+    {
+        var user = _h.NewUser("user");
+        var other = _h.NewUser("other");
+        var forged = Harness.Grant(user, "operate.devices.view") with { CreatedBy = other, CreatedAt = new DateTimeOffset(2020, 1, 1, 0, 0, 0, TimeSpan.Zero) };
+        var reference = new ConfigObjectRef(GrantsObjectType.TypeName, user.Value);
+
+        (await _h.QuickEdit.ApplyAsync([new EntryRequest(reference, EntryOperation.Create, null, GrantsObjectType.ToContent([forged]))], _h.Admin, null, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
+        var stored = _h.GrantsOf(user).Single();
+        (stored.CreatedBy, stored.CreatedAt).ShouldBe((_h.Admin, H.Time.GetUtcNow()));
+
+        // Someone else takes it away and brings it back later (a rollback): it is still the first publisher's grant.
+        var publisher = _h.NewUser("publisher", admin: true);
+        (await _h.QuickEdit.ApplyAsync([new EntryRequest(reference, EntryOperation.Delete, 1, null)], publisher, null, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
+        H.Time.Advance(TimeSpan.FromHours(1));
+        (await _h.QuickEdit.ApplyAsync([new EntryRequest(reference, EntryOperation.Create, null, GrantsObjectType.ToContent([stored]))], publisher, null, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
+        (_h.GrantsOf(user).Single().CreatedBy, _h.GrantsOf(user).Single().CreatedAt).ShouldBe((_h.Admin, stored.CreatedAt));
+
+        // The same id with another content, or another creator, is a new grant.
+        var widened = stored with { Permission = PermissionCode.FromTrusted("alarms.view") };
+        (await _h.QuickEdit.ApplyAsync([new EntryRequest(reference, EntryOperation.Update, 1, GrantsObjectType.ToContent([widened]))], publisher, null, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
+        (_h.GrantsOf(user).Single().CreatedBy, _h.GrantsOf(user).Single().CreatedAt).ShouldBe((publisher, H.Time.GetUtcNow()));
+    }
+
     public void Dispose() => _h.Dispose();
 
     private static DraftEntry Entry(string type, Guid id, EntryOperation operation, JsonElement? content) => new(Guid.NewGuid(), new ConfigObjectRef(type, id), operation, null, content, default);

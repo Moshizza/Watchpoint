@@ -70,7 +70,9 @@ public static class RightsModule
             new DirectoryMappingTarget(sp.GetRequiredService<IDirectoryRightsMapping>(), sp.GetRequiredService<UserGroupService>()));
         services.TryAddSingleton<DriftService>();
         services.TryAddSingleton<IDriftService>(sp => sp.GetRequiredService<DriftService>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, RightsConfigApplier>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, RightsConfigApplier>(sp => new RightsConfigApplier(
+            sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<UserGroupService>(), sp.GetRequiredService<IRightsPersistence>(),
+            sp.GetRequiredService<EscalationGuard>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<IVersionService>)));
         services.TryAddSingleton(sp => new GrantsObjectType(sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<IPermissionCatalogue>(),
             key => sp.GetRequiredService<IRightsCalendars>().Exists(key),
             id => sp.GetRequiredService<IUserGroupService>().Get(UserGroupId.From(id)).IsSuccess));

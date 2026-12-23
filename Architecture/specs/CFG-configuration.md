@@ -135,7 +135,8 @@ history that a rollback does not bring back: the draft has a warning per categor
 `config.users.view` / `edit`); a group holds no rights. `rights.grants` documents (T3.04) are listed, and their version is a hash of the
 grants (52 bits; the same grants in any order have the same version), so an edit that keeps their number is a conflict too.
 `RightsConfigApplier` applies both; every change of grants passes the escalation guard for the publishing user (RGT §10), and direct writes
-of groups and grants (REST, directory sign-in) wait from the prepare to the complete or abort.
+of groups and grants (REST, directory sign-in) wait from the prepare to the complete or abort. The server sets `createdBy` and `createdAt` of a grant: the document's values count only for a
+grant that had them, with the same id and content, in an earlier version (rollback) or has them now; any other gets the publisher and the time.
 
 **Integrations (T3.02b).** `IntegrationsConfigApplier` writes `integrations.connection` entries through
 `IConnectionTransactionalWriter.PrepareAsync` (IRT: validates as `UpdateAsync` does, writes the row in the publish transaction
@@ -656,6 +657,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-088 | U | RGT user group document, references to users, permissions |
 | CFG-U-089 | U | RGT applier: groups and grants after the commit, direct writes wait; a refused escalation and an abort leave nothing |
 | CFG-U-090 | U | RGT grants version changes with every edit, whatever the number and order of grants; documents listed; delete allowed |
+| CFG-U-091 | U | RGT: a publisher cannot name someone else as the creator of a grant; a rollback keeps the original one |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |

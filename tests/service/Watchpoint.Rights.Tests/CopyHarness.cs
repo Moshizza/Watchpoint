@@ -27,7 +27,7 @@ internal sealed class CopyHarness : IDisposable
         Directory = new FakeCopyDirectory(H.Users);
         Guard = new EscalationGuard(H.Store, H.Users, H.Catalogue, H.Evaluator, H.Time, NullLogger<EscalationGuard>.Instance);
         Groups = new UserGroupService(H.Persistence, H.Evaluator, new NoBulk(), H.Time);
-        Applier = new RightsConfigApplier(H.Store, Groups, H.Persistence, Guard, H.Time);
+        Applier = new RightsConfigApplier(H.Store, Groups, H.Persistence, Guard, H.Time, () => Versions);
         Versions = new FakeVersions(H.Time);
         QuickEdit = new FakeQuickEdit(Applier, Versions);
         Audit = new RecordingAudit();
@@ -200,7 +200,8 @@ internal sealed class FakeVersions(TimeProvider time) : IVersionService
 
     public void Append(long version, AppliedEntry entry) => _versions[version] = _versions[version] with { Entries = [.. _versions[version].Entries, entry] };
 
-    public Task<Page<ConfigVersion>> ListAsync(VersionQuery query, PageRequest page, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Page<ConfigVersion>> ListAsync(VersionQuery query, PageRequest page, CancellationToken ct) => Task.FromResult(new Page<ConfigVersion>(
+        [.. _versions.Values.Where(v => v.Entries.Any(e => e.Ref.Type == query.Type && e.Ref.Id == query.ObjectId)).Select(v => v.Version).OrderByDescending(v => v.Version)], null));
 
     public Task<Result<ConfigVersionDetail>> GetAsync(long version, CancellationToken ct) =>
         Task.FromResult(_versions.TryGetValue(version, out var v) ? v : (Result<ConfigVersionDetail>)Error.NotFound("config.version.not_found"));
