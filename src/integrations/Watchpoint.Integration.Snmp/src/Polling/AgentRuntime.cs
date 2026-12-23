@@ -31,8 +31,8 @@ internal sealed class AgentRuntime(SnmpAgent agent, int position, IReadOnlyList<
     /// <summary>Polls a row must be missing from before its device leaves the inventory (debounce).</summary>
     public const int MissingPollsBeforeRemoval = 2;
 
-    private int _running;
-    private TaskCompletionSource? _done;
+    private PollRun? _run;
+    private long _runs;
 
     public SnmpAgent Agent { get; } = agent;
 
@@ -78,25 +78,31 @@ internal sealed class AgentRuntime(SnmpAgent agent, int position, IReadOnlyList<
 
     public IReadOnlyList<string> LastProblems { get; set; } = [];
 
-    /// <summary>Gets the poll running now, completed when it ends (a refresh waits for it instead of starting another).</summary>
-    public Task Running => Volatile.Read(ref _done)?.Task ?? Task.CompletedTask;
+    /// <summary>Gets the number of the last poll taken so far; a poll with a higher number starts after this was read.</summary>
+    public long LastRun => Interlocked.Read(ref _runs);
 
+    /// <summary>Gets the poll running now, if any.</summary>
+    public PollRun? Running => Volatile.Read(ref _run);
+
+    /// <summary>Starts a poll unless one is running: one poll per agent at a time.</summary>
     public bool TryEnter()
     {
-        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
-        {
-            return false;
-        }
-
-        Volatile.Write(ref _done, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-        return true;
+        var run = new PollRun(Interlocked.Increment(ref _runs));
+        return Interlocked.CompareExchange(ref _run, run, null) is null;
     }
 
-    public void Exit()
+    public void Exit() => Interlocked.Exchange(ref _run, null)?.End();
+
+    /// <summary>One poll of the agent: its number and its end.</summary>
+    internal sealed class PollRun(long number)
     {
-        var done = Interlocked.Exchange(ref _done, null);
-        Volatile.Write(ref _running, 0);
-        done?.TrySetResult();
+        private readonly TaskCompletionSource _ended = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public long Number => number;
+
+        public Task Ended => _ended.Task;
+
+        public void End() => _ended.TrySetResult();
     }
 
     /// <summary>

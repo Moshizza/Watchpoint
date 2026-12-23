@@ -56,6 +56,12 @@ internal sealed class TestAgent : IAsyncDisposable
     /// <summary>Gets or sets a value indicating whether the next SET is ignored (a slow or lost answer).</summary>
     public bool DropNextSet { get; set; }
 
+    /// <summary>Gets or sets how many of the next requests are lost: received, never answered.</summary>
+    public int DropNext { get; set; }
+
+    /// <summary>Gets or sets what the agent sends instead of its answer to a request datagram (<see langword="null"/> answers normally).</summary>
+    public Func<byte[], byte[]>? OddAnswer { get; set; }
+
     public int Requests => Volatile.Read(ref _requests);
 
     public List<(SnmpType Kind, IReadOnlyList<string> Oids)> Log { get; } = [];
@@ -103,16 +109,10 @@ internal sealed class TestAgent : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // The socket goes last: disposing it under a running send makes that send throw NullReferenceException.
         await _stop.CancelAsync().ConfigureAwait(false);
+        await _loop.ConfigureAwait(false);
         _udp.Dispose();
-        try
-        {
-            await _loop.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-
         _stop.Dispose();
     }
 
@@ -140,10 +140,16 @@ internal sealed class TestAgent : IAsyncDisposable
                 continue;
             }
 
+            if (DropNext > 0)
+            {
+                DropNext--;
+                continue;
+            }
+
             byte[]? reply;
             try
             {
-                reply = Handle(received.Buffer);
+                reply = OddAnswer is { } odd ? odd(received.Buffer) : Handle(received.Buffer);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {

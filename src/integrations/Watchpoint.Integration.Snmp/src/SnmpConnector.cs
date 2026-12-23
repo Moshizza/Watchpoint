@@ -69,6 +69,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private Dictionary<string, AgentRuntime> _agents = new(StringComparer.Ordinal);
     private ISnmpClient _client = null!;
     private CancellationTokenSource? _runCts;
+
+    /// <summary>Cancelled when the connector stops; set before anything can poll, and still cancelled afterwards.</summary>
+    private CancellationToken _run;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _informs = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _unknownLogged = new(StringComparer.Ordinal);
     private int _inventoryPending;
@@ -144,6 +147,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return Result.Failure(CommonErrors.ValidationFailed(errors));
         }
 
+        // From here on a refresh may poll, before StartAsync has connected: what it starts must end with this connector.
+        _runCts = CancellationTokenSource.CreateLinkedTokenSource(context.Stopping);
+        _run = _runCts.Token;
         _client = _clientFactory(context);
         _agents = new Dictionary<string, AgentRuntime>(StringComparer.Ordinal);
         var position = 0;
@@ -328,12 +334,12 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     }
 
     /// <summary>Gathers inventory changes for <see cref="InventoryDebounce"/>, then reports the complete inventory once and persists it.</summary>
-    /// <remarks>The wait follows the connection's run (not the caller's token, which may be <c>None</c> for a refresh), so stopping flushes it.</remarks>
+    /// <remarks>The wait follows the connector's run (not the caller's token, which may be <c>None</c> for a refresh), so stopping flushes it.</remarks>
     private void InventoryChanged()
     {
         if (Interlocked.Exchange(ref _inventoryPending, 1) == 0)
         {
-            Track(FlushInventoryAsync(_runCts?.Token ?? Context.Stopping));
+            Track(FlushInventoryAsync(_run));
         }
     }
 
@@ -380,7 +386,6 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return;
         }
 
-        _runCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Stopping);
         foreach (var import in _imports)
         {
             foreach (var module in import.Modules)
@@ -400,7 +405,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         {
             var members = group.ToArray();
             var interval = group.Key;
-            _jobs.Add(Context.Scheduler.SchedulePolling(JobName(interval), interval, token => StartRoundAsync(members, interval, token),
+            _jobs.Add(Context.Scheduler.SchedulePolling(JobName(interval), interval, _ => StartRoundAsync(members, interval),
                 new PollingOptions(Jitter: 0, RunWhenDisconnected: true)));
         }
 
@@ -481,12 +486,11 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     internal static TimeSpan Offset(int index, int count, TimeSpan interval) =>
         count <= 1 ? TimeSpan.Zero : TimeSpan.FromTicks(interval.Ticks / count * index);
 
-    private ValueTask StartRoundAsync(AgentRuntime[] members, TimeSpan interval, CancellationToken ct)
+    private ValueTask StartRoundAsync(AgentRuntime[] members, TimeSpan interval)
     {
-        var token = _runCts?.Token ?? ct;
         for (var i = 0; i < members.Length; i++)
         {
-            Track(RunScheduledAsync(members[i], Offset(i, members.Length, interval), token));
+            Track(RunScheduledAsync(members[i], Offset(i, members.Length, interval), _run));
         }
 
         return ValueTask.CompletedTask;
@@ -516,7 +520,10 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         }
     }
 
-    /// <summary>Polls an agent and reports what it means; a poll already running for it counts as this poll.</summary>
+    /// <summary>
+    /// Polls an agent and reports what it means. While a poll is running, a scheduled one is skipped; a refresh waits for it and then
+    /// polls once more, since the running poll may have read a value before it changed. Refreshes that wait together share that poll.
+    /// </summary>
     internal async ValueTask PollNowAsync(AgentRuntime runtime, CommandPriority priority, CancellationToken ct)
     {
         if (runtime.Poller is not { } poller)
@@ -524,13 +531,21 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return;
         }
 
-        if (!runtime.TryEnter())
+        var asked = runtime.LastRun;
+        while (!runtime.TryEnter())
         {
             if (priority != CommandPriority.Background)
             {
-                // A refresh or command read: the running poll is as fresh as a new one, so wait for its result.
-                await runtime.Running.WaitAsync(ct).ConfigureAwait(false);
-                return;
+                if (runtime.Running is { } running)
+                {
+                    await running.Ended.WaitAsync(ct).ConfigureAwait(false);
+                    if (running.Number > asked)
+                    {
+                        return;   // started after this refresh was asked for
+                    }
+                }
+
+                continue;
             }
 
             var skipped = Interlocked.Increment(ref _skipped);

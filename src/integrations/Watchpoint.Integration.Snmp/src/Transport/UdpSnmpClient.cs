@@ -312,33 +312,37 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
                 continue;
             }
 
-            IList<ISnmpMessage> messages;
             try
             {
-                messages = MessageFactory.ParseMessages(buffer, 0, received.ReceivedBytes, session.Registry);
+                foreach (var message in MessageFactory.ParseMessages(buffer, 0, received.ReceivedBytes, session.Registry))
+                {
+                    Dispatch(key, session, message);
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 // Undecodable, or not decryptable with this agent's keys: a wrong key surfaces as a timeout or a report.
+                // Nothing a datagram holds may end this loop: every agent of the connection depends on it.
                 Stats.BadDatagram();
-                continue;
             }
+        }
+    }
 
-            foreach (var message in messages)
-            {
-                if (!UsmChecks.Accept(message, session.Privacy))
-                {
-                    // A wrong digest or a lower security level than the user's: not from the agent we talk to.
-                    Stats.BadDatagram();
-                    continue;
-                }
+    /// <summary>Completes the request a message answers; anything but a valid answer is counted and dropped, so the request times out.</summary>
+    private void Dispatch(string endpoint, AgentSession session, ISnmpMessage message)
+    {
+        // Only a response or a v3 report answers a request (not a trap, nor our own request echoed back). A wrong digest or a lower
+        // security level than the user's is not from the agent we talk to.
+        if (message.TypeCode() is not (SnmpType.ResponsePdu or SnmpType.ReportPdu) || !UsmChecks.Accept(message, session.Privacy))
+        {
+            Stats.BadDatagram();
+            return;
+        }
 
-                var id = message.Version == VersionCode.V3 ? message.MessageId() : message.RequestId();
-                if (_pending.TryRemove((key, id), out var completion))
-                {
-                    completion.TrySetResult(message);
-                }
-            }
+        var id = message.Version == VersionCode.V3 ? message.MessageId() : message.RequestId();
+        if (_pending.TryRemove((endpoint, id), out var completion))
+        {
+            completion.TrySetResult(message);
         }
     }
 }
