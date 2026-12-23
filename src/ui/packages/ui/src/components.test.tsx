@@ -316,6 +316,34 @@ describe('UI M1 components unit tests', () => {
     expect(err.textContent).toBe('Value out of range (1-65535)');
   });
 
+  it("UIC-U-051 SchemaForm lets the caller draw a field's input and keeps the label", () => {
+    const changes: Record<string, unknown>[] = [];
+    render(
+      <SchemaForm
+        schema={{
+          type: 'object',
+          properties: { delay: { type: 'string', title: 'Delay' }, name: { type: 'string', title: 'Name' } },
+        }}
+        values={{ delay: 'PT5S', name: 'a' }}
+        onChange={(next) => changes.push(next)}
+        renderWidget={(field) =>
+          field.key === 'delay' ? (
+            <input
+              id={field.id}
+              data-testid="own"
+              value={String(field.value)}
+              onChange={() => field.onChange('PT6S')}
+            />
+          ) : undefined
+        }
+      />,
+    );
+    expect(screen.getByLabelText('Delay')).toBe(screen.getByTestId('own'));
+    expect((screen.getByLabelText('Name') as HTMLInputElement).value).toBe('a');
+    fireEvent.change(screen.getByTestId('own'), { target: { value: 'x' } });
+    expect(changes).toEqual([{ delay: 'PT6S', name: 'a' }]);
+  });
+
   it('UIC-U-054 SchemaForm secret field write-only behaviour', () => {
     let currentValues: Record<string, unknown> = { apiKey: 'secret-token-123' };
     const schema = {

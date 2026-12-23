@@ -321,6 +321,9 @@ describe('connection wizard', () => {
     const form = await toSettings(user);
     expect(within(form).getByRole('region', { name: 'Network' })).toBeTruthy();
     expect(within(form).getByLabelText<HTMLInputElement>(/^Port/).value).toBe('8000');
+    // What the package grouped comes first.
+    const before = within(form).getByLabelText(/^Host/).compareDocumentPosition(within(form).getByLabelText(/^Tls/));
+    expect(before & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(within(form).queryByLabelText(/^Ca file/)).toBeNull();
     await user.click(within(form).getByLabelText(/^Tls/));
     expect(within(form).getByLabelText(/^Ca file/)).toBeTruthy();

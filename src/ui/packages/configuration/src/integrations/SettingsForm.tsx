@@ -469,7 +469,8 @@ export function SettingsForm(props: {
     }
   };
   const shown = fields.filter((field) => isShown(field, values));
-  const groups = [...new Set(['', ...(props.schema.settings['x-wp-ui']?.groups ?? []).map((group) => group.id)])];
+  // The groups come in the package's order; what it did not group follows.
+  const groups = [...new Set([...(props.schema.settings['x-wp-ui']?.groups ?? []).map((group) => group.id), ''])];
   if (fields.length === 0) {
     return <p className="text-sm text-wp-text-muted">{t('config.integrations.settings.none')}</p>;
   }

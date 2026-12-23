@@ -1,4 +1,4 @@
-import { useCulture, useT } from '@watchpoint/i18n';
+import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
 import { cn } from '@watchpoint/ui';
 import type { ReactNode } from 'react';
@@ -151,10 +151,4 @@ export function Fact(props: { label: string; children: ReactNode }) {
       <dd className="text-sm">{props.children}</dd>
     </div>
   );
-}
-
-/** A list of short texts in the user's language ("a, b and c"). */
-export function useListText(): (items: readonly string[]) => string {
-  const { culture } = useCulture();
-  return (items) => new Intl.ListFormat(culture, { type: 'conjunction' }).format(items);
 }
