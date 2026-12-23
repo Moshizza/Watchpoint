@@ -230,4 +230,4 @@ Authorisation failures (MQTT 5 reason codes / 3.1.1 return codes) translated.
 | Task | Sections | Tests |
 |---|---|---|
 | T4.06 | all | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance |
-| T1.17b | §5.1, §10 | MQTT-I-004 (alongside SIM-I-001, SIM-I-004, SIM-I-005) |
+| T1.17b | §5.1, §10 | MQTT-I-004 (alongside SIM-I-001, SIM-I-005, SIM-I-006, MODB-I-002) |

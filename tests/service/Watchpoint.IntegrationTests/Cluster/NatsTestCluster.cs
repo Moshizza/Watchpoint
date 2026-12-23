@@ -20,16 +20,31 @@ internal sealed class NatsTestCluster : IAsyncDisposable
     private readonly int[] _clientPorts;
     private readonly int[] _clusterPorts;
     private readonly int[] _monitorPorts;
+    private readonly CuttableLink?[,]? _links;
+    private readonly int _deadPort;
 
-    private NatsTestCluster(string binary, string folder, int size)
+    private NatsTestCluster(string binary, string folder, int size, bool partitionable)
     {
         _binary = binary;
         _folder = folder;
         _processes = new Process?[size];
-        var ports = FreePorts(3 * size);
+        var ports = FreePorts((3 * size) + 1);
         _clientPorts = ports[..size];
         _clusterPorts = ports[size..(2 * size)];
-        _monitorPorts = ports[(2 * size)..];
+        _monitorPorts = ports[(2 * size)..(3 * size)];
+        _deadPort = ports[3 * size];
+        if (partitionable && size > 1)
+        {
+            // One forwarder per directed pair of servers: route i → j goes through _links[i, j], so a pair can be cut alone.
+            _links = new CuttableLink?[size, size];
+            for (var i = 0; i < size; i++)
+            {
+                for (var j = 0; j < size; j++)
+                {
+                    _links[i, j] = i == j ? null : new CuttableLink(_clusterPorts[j]);
+                }
+            }
+        }
     }
 
     /// <summary>Gets the number of servers.</summary>
@@ -42,7 +57,10 @@ internal sealed class NatsTestCluster : IAsyncDisposable
     public string ClientUrl(int node) => string.Create(CultureInfo.InvariantCulture, $"nats://127.0.0.1:{_clientPorts[node]}");
 
     /// <summary>Starts the servers and waits until they are ready (and, in a cluster, JetStream has a meta leader).</summary>
-    public static async Task<NatsTestCluster> StartAsync(int size, CancellationToken ct)
+    /// <param name="size">The number of servers.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <param name="partitionable">Whether the routes between servers go through links that <see cref="Partition"/> can cut.</param>
+    public static async Task<NatsTestCluster> StartAsync(int size, CancellationToken ct, bool partitionable = false)
     {
         var binary = await NatsServerBinary.GetAsync(ct);
 
@@ -50,7 +68,7 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         // exits during start-up (address in use) makes the whole cluster start again on new ports.
         for (var attempt = 1; ; attempt++)
         {
-            var cluster = await TryStartAsync(binary, size, ct);
+            var cluster = await TryStartAsync(binary, size, partitionable, ct);
             if (cluster is not null)
             {
                 return cluster;
@@ -63,11 +81,11 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         }
     }
 
-    private static async Task<NatsTestCluster?> TryStartAsync(string binary, int size, CancellationToken ct)
+    private static async Task<NatsTestCluster?> TryStartAsync(string binary, int size, bool partitionable, CancellationToken ct)
     {
         var folder = Path.Combine(Path.GetTempPath(), "watchpoint-clu-" + Guid.NewGuid().ToString("N")[..12]);
         Directory.CreateDirectory(folder);
-        var cluster = new NatsTestCluster(binary, folder, size);
+        var cluster = new NatsTestCluster(binary, folder, size, partitionable);
         for (var i = 0; i < size; i++)
         {
             await File.WriteAllTextAsync(cluster.ConfigPath(i), cluster.Config(i), ct);
@@ -89,6 +107,31 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         }
 
         return cluster;
+    }
+
+    /// <summary>Cuts (or heals) the routes between two servers, both directions (a network partition; needs <c>partitionable</c>).</summary>
+    /// <param name="a">One server.</param>
+    /// <param name="b">The other server.</param>
+    /// <param name="cut">Whether the link is cut.</param>
+    public void Partition(int a, int b, bool cut = true)
+    {
+        var links = _links ?? throw new InvalidOperationException("The cluster was not started partitionable.");
+        links[a, b]!.Cut = cut;
+        links[b, a]!.Cut = cut;
+    }
+
+    /// <summary>Isolates a server from every other server (or heals it).</summary>
+    /// <param name="node">The server.</param>
+    /// <param name="cut">Whether its links are cut.</param>
+    public void Isolate(int node, bool cut = true)
+    {
+        for (var other = 0; other < Size; other++)
+        {
+            if (other != node)
+            {
+                Partition(node, other, cut);
+            }
+        }
     }
 
     /// <summary>Kills a server (no graceful shutdown).</summary>
@@ -177,11 +220,22 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         }
     }
 
-    public ValueTask DisposeAsync()
+    public async ValueTask DisposeAsync()
     {
         for (var i = 0; i < Size; i++)
         {
             Kill(i);
+        }
+
+        if (_links is not null)
+        {
+            foreach (var link in _links)
+            {
+                if (link is not null)
+                {
+                    await link.DisposeAsync();
+                }
+            }
         }
 
         try
@@ -194,8 +248,6 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         catch (UnauthorizedAccessException)
         {
         }
-
-        return ValueTask.CompletedTask;
     }
 
     private static readonly Lock _logLock = new();
@@ -251,8 +303,11 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         {
             var routes = string.Join(", ", Enumerable.Range(0, Size)
                 .Where(i => i != node)
-                .Select(i => string.Create(CultureInfo.InvariantCulture, $"nats-route://127.0.0.1:{_clusterPorts[i]}")));
-            sb.Append(CultureInfo.InvariantCulture, $"cluster {{ name: wp-test, listen: 127.0.0.1:{_clusterPorts[node]}, routes: [{routes}] }}\n");
+                .Select(i => string.Create(CultureInfo.InvariantCulture, $"nats-route://127.0.0.1:{_links?[node, i]!.Port ?? _clusterPorts[i]}")));
+
+            // With cuttable links, the address a server gossips to its peers is dead, so a cut link is not healed by a direct route.
+            var advertise = _links is null ? string.Empty : string.Create(CultureInfo.InvariantCulture, $", advertise: \"127.0.0.1:{_deadPort}\"");
+            sb.Append(CultureInfo.InvariantCulture, $"cluster {{ name: wp-test, listen: 127.0.0.1:{_clusterPorts[node]}, routes: [{routes}]{advertise} }}\n");
         }
 
         return sb.ToString();

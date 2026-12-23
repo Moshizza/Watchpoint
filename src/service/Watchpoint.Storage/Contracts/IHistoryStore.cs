@@ -108,6 +108,50 @@ public interface IHistoryStore
     /// <exception cref="ArgumentException">A column is not whitelisted.</exception>
     /// <exception cref="HistoryQueryTimeoutException">The statement timeout elapsed.</exception>
     Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct);
+
+    /// <summary>Returns the retention overrides stored in <c>wp_history.settings</c> (days by category); a missing category uses the spec default.</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The overrides.</returns>
+    Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Applies retention (spec HIS §8): with TimescaleDB, sets the retention policy of every (hyper)table named in
+    /// <paramref name="retentionByTable"/>; without it, drops the monthly partitions entirely past retention and tops up the
+    /// partitions ahead of <paramref name="now"/>, and deletes aggregate rows past retention.
+    /// </summary>
+    /// <param name="retentionByTable">How long to keep rows, by table name (<c>events</c>, <c>alarms</c>, <c>alarm_timeline</c>, <c>commands</c>,
+    /// <c>property_changes</c>, and the <see cref="HistoryAggregates"/> table names).</param>
+    /// <param name="now">The current time.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>How many chunks or partitions were dropped, by table.</returns>
+    Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Enables native compression and its policy on every history table (spec HIS §9); a no-op without TimescaleDB.</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    Task ApplyCompressionAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Creates the aggregates (spec HIS §10): TimescaleDB continuous aggregates with their refresh policies, or (without it)
+    /// the plain aggregate tables and the watermark table of the fallback jobs. Safe to call repeatedly and from several nodes.
+    /// </summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    Task EnsureAggregatesSchemaAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Advances the fallback aggregate jobs by one tick (without TimescaleDB only: continuous aggregates refresh themselves and
+    /// this is a no-op). Recomputes each aggregate's watermark window and upserts its buckets.
+    /// </summary>
+    /// <param name="now">The current time.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The number of bucket rows written, by aggregate name.</returns>
+    Task<IReadOnlyDictionary<string, long>> RefreshAggregatesAsync(DateTimeOffset now, CancellationToken ct);
+
+    /// <summary>Returns the on-disk size of each history table (<c>watchpoint.history.size</c>, spec HIS §13).</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The size in bytes, by table.</returns>
+    Task<IReadOnlyDictionary<string, long>> GetTableSizesAsync(CancellationToken ct);
 }
 
 /// <summary>A history query ran into its statement timeout.</summary>

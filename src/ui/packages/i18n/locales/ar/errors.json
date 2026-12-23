@@ -311,6 +311,9 @@
       "range_too_large": "الفترة طويلة جدًا ({maxDays} يومًا كحد أقصى).",
       "timeout": "استغرق استعلام السجل وقتًا طويلًا؛ قلّص الفترة أو التحديد.",
       "too_many_points": "يُرجع الاستعلام نقاطًا كثيرة جدًا ({max} كحد أقصى)؛ ضيّقه أو استخدم فاصلًا أكبر."
+    },
+    "retention": {
+      "invalid": "إعداد الاحتفاظ لـ {category} غير صالح ({reason})."
     }
   },
   "host": {
@@ -768,5 +771,72 @@
       "invalid_csr": "طلب شهادة محطة العمل غير صالح."
     },
     "not_found": "محطة العمل {id} غير موجودة."
+  },
+  "notifications": {
+    "request": {
+      "invalid": "طلب الإشعار غير صالح."
+    },
+    "channel": {
+      "not_found": "القناة {instance} غير موجودة.",
+      "unavailable": "لا يمكن للقناة {instance} الإرسال حاليًا.",
+      "invalid": "إعدادات القناة غير صالحة ({reason})."
+    },
+    "template": {
+      "invalid": "القالب غير صالح: {placeholder} في السطر {line} ({reason}).",
+      "not_found": "القالب غير موجود."
+    },
+    "recipient": {
+      "no_address": "لا يملك المستلم عنوانًا لـ {channel}."
+    },
+    "address": {
+      "unverified": "هذا العنوان غير مُتحقق منه.",
+      "invalid": "هذا العنوان غير صالح.",
+      "forbidden": "تتطلب العناوين المخصصة الإذن {permission}."
+    },
+    "quota": {
+      "exceeded": "تم تجاوز حصة الإشعارات."
+    },
+    "callback": {
+      "invalid_signature": "توقيع رد الاتصال غير صالح."
+    },
+    "modem": {
+      "not_ready": "مودم GSM غير جاهز."
+    },
+    "message": {
+      "not_found": "الرسالة {id} غير موجودة.",
+      "not_dead_letter": "الرسالة {id} ليست رسالة ميتة."
+    },
+    "contact": {
+      "not_found": "جهة الاتصال {id} غير موجودة.",
+      "invalid": "جهة الاتصال غير صالحة ({reason})."
+    },
+    "subscription": {
+      "not_found": "الاشتراك {id} غير موجود.",
+      "invalid": "الاشتراك غير صالح."
+    },
+    "verification": {
+      "expired": "لا يوجد تحقق قيد الانتظار أو انتهت صلاحية الرمز؛ اطلب رمزًا جديدًا.",
+      "invalid_code": "رمز خاطئ (المحاولات المتبقية: {attemptsLeft}).",
+      "too_many_attempts": "عدد كبير جدًا من الرموز الخاطئة؛ اطلب رمزًا جديدًا."
+    },
+    "preview": {
+      "no_sample": "لا يوجد إنذار للمعاينة بعد."
+    }
+  },
+  "licensing": {
+    "licence": {
+      "invalid_signature": "تعذر التحقق من توقيع هذا الترخيص ({reason}).",
+      "unknown_key": "تم توقيع هذا الترخيص بمفتاح غير موثوق ({keyId}).",
+      "format_unsupported": "تنسيق ملف الترخيص هذا غير مدعوم ({format}).",
+      "footprint_mismatch": "لا يتطابق عتاد هذه العقدة بشكل كافٍ مع أي عقدة في الترخيص.",
+      "installation_mismatch": "معرّف هذا التثبيت لا يطابق الترخيص.",
+      "expired": "انتهت صلاحية الترخيص."
+    },
+    "quota": {
+      "exceeded": "تم تجاوز حصة الترخيص."
+    },
+    "footprint": {
+      "container_without_hostid": "لا يحتوي هذا الحاوية على ملف معرّف المضيف ({path}); تعمل هنا فقط التراخيص التي يتم التحقق منها عبر الإنترنت."
+    }
   }
 }

@@ -413,6 +413,16 @@
           "label": "Manage maintenance mode",
           "description": "Start and end maintenance mode."
         },
+        "notifications": {
+          "view": {
+            "label": "View notifications",
+            "description": "See notification channels, templates, contacts and the message history."
+          },
+          "edit": {
+            "label": "Configure notifications",
+            "description": "Edit channels, templates and contacts; retry or discard failed messages."
+          }
+        },
         "system": {
           "health": {
             "label": "Configure health thresholds",

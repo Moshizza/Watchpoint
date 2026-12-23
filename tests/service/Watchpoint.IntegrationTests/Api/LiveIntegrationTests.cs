@@ -98,12 +98,13 @@ public sealed class LiveIntegrationTests(LiveNodeFixture node) : IClassFixture<L
         await SubscribeDoorsAsync(first, "doors");
         await UntilAsync(() => first.Deltas<DeviceStateDeltaItem>("doors") is { Count: > 0 } found ? found : null, "a first change");
         var seen = first.Deltas<DeviceStateDeltaItem>("doors").Max(d => d.Sequence);
+        var epoch = first.FeedEpoch;
         await first.DisposeAsync();
 
         // The network is cut for 10 s; the simulator keeps changing doors meanwhile.
         await Task.Delay(TimeSpan.FromSeconds(10), TimeProvider.System, Ct);
         await using var second = await LiveClient.StartAsync(node.BaseAddress, token, HttpTransportType.WebSockets, Ct);
-        var result = await second.SubscribeAsync("devices", Doors, "doors", Ct, resumeFrom: seen);
+        var result = await second.SubscribeAsync("devices", Doors, "doors", Ct, resumeFrom: seen, feedEpoch: epoch);
 
         result.Error.ShouldBeNull();
         result.Resumed.ShouldBeTrue("the change ring holds 10 s of simulator changes");
@@ -277,14 +278,16 @@ public sealed class LiveRestartIntegrationTests(LiveNodeFixture node) : IClassFi
         await Eventually.UntilAsync(() => before.SnapshotItems<DeviceStateItem>("doors"), TimeSpan.FromSeconds(60), "the first snapshot", ct: Ct);
         await Eventually.UntilAsync(() => before.Deltas<DeviceStateDeltaItem>("doors") is { Count: > 0 } found ? found : null, TimeSpan.FromSeconds(60), "a first change", ct: Ct);
         var seen = before.Deltas<DeviceStateDeltaItem>("doors").Max(d => d.Sequence);
+        var epoch = before.FeedEpoch;
 
         await node.RestartHostAsync(Ct);
 
         await before.Closed.WaitAsync(TimeSpan.FromSeconds(60), Ct);
         await before.DisposeAsync();
         await using var after = await LiveClient.StartAsync(node.BaseAddress, await node.SignInAsync("desktop", Ct), HttpTransportType.WebSockets, Ct);
-        var result = await after.SubscribeAsync("devices", """{"query":{"type":["ac.door"]}}""", "doors", Ct, resumeFrom: seen);
+        var result = await after.SubscribeAsync("devices", """{"query":{"type":["ac.door"]}}""", "doors", Ct, resumeFrom: seen, feedEpoch: epoch);
         result.Error.ShouldBeNull();
+        result.FeedEpoch.ShouldNotBe(epoch, "a restarted process is a new sequence domain (API §8.4)");
         if (result.Resumed)
         {
             after.SnapshotItems<DeviceStateItem>("doors").ShouldBeNull();

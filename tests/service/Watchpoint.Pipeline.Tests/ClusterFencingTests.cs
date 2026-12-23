@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Watchpoint.Pipeline.Tests;
 
-/// <summary>Partition fencing and ownership in a cluster (spec CLU §5–§6, CLU-U-025…027, CLU-U-029).</summary>
+/// <summary>Partition fencing, ownership and failover in a cluster (spec CLU §5–§7, CLU-U-025…027, CLU-U-029, CLU-U-041).</summary>
 public sealed class ClusterFencingTests
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -130,5 +130,63 @@ public sealed class ClusterFencingTests
         (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"))).Rejected.Single().Error.Code.Value
             .ShouldBe(PipelineErrors.PartitionNotOwnedCode);
         await Eventually.UntilAsync(() => harness.Records().Count(r => r.Envelope.P == q) == 2, ct: Ct);
+    }
+
+    [Fact]
+    public async Task CLU_U_041_A_partition_gained_back_replays_only_the_other_owners_tail_after_its_checkpoint_then_runs_its_timers()
+    {
+        var ownership = new TestWorkOwnership();
+        var subscriber = new RecordingSubscriber("sta", 100);
+        await using var harness = new IngestHarness(null, null, false, ownership, subscriber);
+        var q = Partitioning.Of(harness.Door);
+        ownership.Gain(q, 4);
+        subscriber.Checkpoints[q] = 0;
+        await harness.StartAsync();
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "forced"))).Accepted.ShouldBe(1);
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "closed"))).Accepted.ShouldBe(1);
+        await Eventually.UntilAsync(() => subscriber.Records.Count(r => r.Envelope.P == q) == 2, ct: Ct);
+        var applied = subscriber.Records.Where(r => r.Envelope.P == q).Max(r => r.Sequence);
+
+        // q fails over to another node, which appends three records; this node's last snapshot covers what it applied.
+        ownership.Lose(q);
+        await harness.Router.OwnershipChangesApplied();
+        var otherNode = new TestWorkOwnership();
+        otherNode.Gain(q, 6);
+        using (var other = harness.Log.OtherWriter(otherNode))
+        {
+            await other.AppendAsync([harness.Log.Envelope(1, harness.Door), harness.Log.Envelope(2, harness.Door), harness.Log.Envelope(3, harness.Door)], Ct);
+        }
+
+        subscriber.Checkpoints[q] = applied;
+        var ticks = 0;
+        subscriber.OnTickHook = context =>
+        {
+            if (context.Partition == q)
+            {
+                Interlocked.Increment(ref ticks);
+            }
+        };
+
+        ownership.Gain(q, 9);
+        await harness.Router.OwnershipChangesApplied();
+
+        // Exactly the tail: no record applied twice, none missing, in log order.
+        var ofQ = subscriber.Records.Where(r => r.Envelope.P == q).ToList();
+        ofQ.Count.ShouldBe(5);
+        ofQ.Select(r => r.Sequence).ShouldBeInOrder();
+        ofQ.Select(r => r.Sequence).Distinct().Count().ShouldBe(5);
+        subscriber.Recovered.Count(r => r.Partition == q).ShouldBeGreaterThanOrEqualTo(2);
+
+        // Live again: new observations are accepted after the tail, and the partition's timers tick on this node.
+        (await harness.IngestAsync(harness.PositionOf(harness.Door, "forced"))).Accepted.ShouldBe(1);
+        await Eventually.UntilAsync(() => subscriber.Records.Count(r => r.Envelope.P == q) == 6, ct: Ct);
+        subscriber.Records.Where(r => r.Envelope.P == q).Last().Sequence.ShouldBeGreaterThan(ofQ[^1].Sequence);
+        for (var i = 0; i < 50 && Volatile.Read(ref ticks) == 0; i++)
+        {
+            harness.Time.Advance(TimeSpan.FromSeconds(1));
+            await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, Ct);
+        }
+
+        Volatile.Read(ref ticks).ShouldBeGreaterThan(0);
     }
 }

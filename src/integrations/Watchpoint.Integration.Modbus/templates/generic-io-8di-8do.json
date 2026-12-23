@@ -27,7 +27,7 @@
       },
       "points": [
         {
-          "property": "state",
+          "property": "binaryValue.value",
           "table": "discreteInput",
           "address": "{index - 1}",
           "dataType": "bit"
@@ -48,14 +48,14 @@
       },
       "points": [
         {
-          "property": "state",
+          "property": "switchable.on",
           "table": "coil",
           "address": "{index - 1}",
           "dataType": "bit"
         }
       ],
       "commands": {
-        "switchable.turnOn": {
+        "switchable.switchOn": {
           "write": [
             {
               "table": "coil",
@@ -70,7 +70,7 @@
             "timeoutMs": 500
           }
         },
-        "switchable.turnOff": {
+        "switchable.switchOff": {
           "write": [
             {
               "table": "coil",

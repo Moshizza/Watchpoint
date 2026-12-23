@@ -2,6 +2,7 @@ using System.Reflection;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Hosting;
+using Watchpoint.Licensing.Contracts;
 
 namespace Watchpoint.Host.Modules;
 
@@ -21,6 +22,7 @@ public sealed class HealthModule : IWatchpointModule
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0";
         services.AddSingleton<IHealthEnvironment>(sp => new HostHealthEnvironment(self, node.Site.Id, version, sp.GetService<IClusterMembership>()));
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
+        services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         Watchpoint.Health.HealthModule.AddWatchpointHealth(services, Path.Combine(context.Paths.Data, "diagnostics"),
             [.. new[] { context.Paths.Data, context.Paths.Logs }.Distinct(StringComparer.Ordinal)]);
         services.AddStartupTask<HealthStartupTask>();
@@ -63,6 +65,28 @@ public sealed class HealthModule : IWatchpointModule
         {
             var load = membership?.Members.FirstOrDefault(m => m.Id == membership.Self)?.Load ?? NodeLoad.Empty;
             return new NodeLoadSample(load.Devices, load.Connections, load.Partitions, 0);
+        }
+    }
+
+    /// <summary>The licence state and quota usage (spec LIC) as the licence collector reads them.</summary>
+    internal sealed class LicenceSource(ILicenceGate gate) : ILicenceHealthSource
+    {
+        public LicenceSample Sample()
+        {
+            var status = gate.Status;
+            var state = status.State switch
+            {
+                LicenceState.Grace => LicenceHealthState.Grace,
+                LicenceState.Restricted or LicenceState.Unlicensed => LicenceHealthState.Restricted,
+                _ => LicenceHealthState.Valid,
+            };
+            var graceUntil = status.Issues.Select(i => i.GraceUntil).OfType<DateTimeOffset>().DefaultIfEmpty().Min();
+            var quotas = Enum.GetValues<QuotaName>()
+                .Select(q => gate.CheckQuota(q, 0))
+                .Where(c => c.Limit is > 0)
+                .Select(c => new QuotaUsageSample(Camel(c.Quota.ToString()), (long)Math.Ceiling(c.Used), (long)c.Limit!.Value))
+                .ToList();
+            return new LicenceSample(state, graceUntil == default ? null : graceUntil, quotas);
         }
     }
 }

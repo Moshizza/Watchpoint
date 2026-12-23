@@ -1,0 +1,62 @@
+using Shouldly;
+using Watchpoint.Licensing.Internal.Footprints;
+using Xunit;
+
+namespace Watchpoint.Licensing.Tests.Internal.Footprints;
+
+public class VirtualisationDetectorTests
+{
+    [Fact]
+    public void LIC_U_018_Bare_metal_with_no_signatures_is_none()
+    {
+        VirtualisationDetector.Detect(new SmbiosInfo("Dell Inc.", "PowerEdge R740"), null, false).ShouldBe(VirtualisationKind.None);
+    }
+
+    [Fact]
+    public void LIC_U_018_Hyperv_detected_from_smbios()
+    {
+        VirtualisationDetector.Detect(new SmbiosInfo("Microsoft Corporation", "Virtual Machine"), null, false).ShouldBe(VirtualisationKind.HyperV);
+    }
+
+    [Fact]
+    public void LIC_U_018_Vmware_detected_from_smbios()
+    {
+        VirtualisationDetector.Detect(new SmbiosInfo("VMware, Inc.", "VMware Virtual Platform"), null, false).ShouldBe(VirtualisationKind.VMware);
+    }
+
+    [Fact]
+    public void LIC_U_018_Kvm_detected_from_smbios()
+    {
+        VirtualisationDetector.Detect(new SmbiosInfo("QEMU", "Standard PC (Q35 + ICH9, 2009)"), null, false).ShouldBe(VirtualisationKind.Kvm);
+    }
+
+    [Fact]
+    public void LIC_U_018_Xen_detected_from_smbios()
+    {
+        VirtualisationDetector.Detect(new SmbiosInfo("Xen", "HVM domU"), null, false).ShouldBe(VirtualisationKind.Xen);
+    }
+
+    [Fact]
+    public void LIC_U_018_Virtualbox_detected_from_smbios()
+    {
+        VirtualisationDetector.Detect(new SmbiosInfo("innotek GmbH", "VirtualBox"), null, false).ShouldBe(VirtualisationKind.VirtualBox);
+    }
+
+    [Fact]
+    public void LIC_U_018_Container_detected_from_dockerenv_marker()
+    {
+        VirtualisationDetector.Detect(null, null, hasDockerEnv: true).ShouldBe(VirtualisationKind.Container);
+    }
+
+    [Fact]
+    public void LIC_U_018_Container_detected_from_cgroup_content()
+    {
+        VirtualisationDetector.Detect(null, "12:pids:/docker/abcdef1234567890", hasDockerEnv: false).ShouldBe(VirtualisationKind.Container);
+    }
+
+    [Fact]
+    public void LIC_U_018_Kubernetes_cgroup_detected_as_container()
+    {
+        VirtualisationDetector.Detect(null, "1:name=systemd:/kubepods/besteffort/pod123", hasDockerEnv: false).ShouldBe(VirtualisationKind.Container);
+    }
+}

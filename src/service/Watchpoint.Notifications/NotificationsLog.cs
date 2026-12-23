@@ -1,0 +1,43 @@
+using Microsoft.Extensions.Logging;
+
+namespace Watchpoint.Notifications;
+
+/// <summary>Log events of the module (spec NOT §14, range 3100–3199).</summary>
+internal static partial class NotificationsLog
+{
+    [LoggerMessage(EventId = 3100, Level = LogLevel.Debug, Message = "Notification request {RequestId} kind {Kind}: {Messages} messages")]
+    public static partial void Routed(ILogger logger, Guid requestId, string kind, int messages);
+
+    [LoggerMessage(EventId = 3101, Level = LogLevel.Debug, Message = "Notification request {RequestId}: recipient {Recipient} skipped on {Channel} ({Reason})")]
+    public static partial void RecipientSkipped(ILogger logger, Guid requestId, string recipient, Watchpoint.Notifications.Contracts.ChannelKind? channel, string reason);
+
+    [LoggerMessage(EventId = 3102, Level = LogLevel.Information, Message = "Notification request {RequestId} kind {Kind} suppressed by maintenance ({Mode})")]
+    public static partial void SuppressedByMaintenance(ILogger logger, Guid requestId, string kind, Watchpoint.Maintenance.Contracts.MaintenanceNotificationMode mode);
+
+    [LoggerMessage(EventId = 3110, Level = LogLevel.Information, Message = "Message {MessageId} sent via {Channel}")]
+    public static partial void Sent(ILogger logger, Guid messageId, string channel);
+
+    [LoggerMessage(EventId = 3111, Level = LogLevel.Warning, Message = "Message {MessageId} via {Channel} failed ({Outcome}): {Error}; attempt {Attempt}")]
+    public static partial void Failed(ILogger logger, Guid messageId, string channel, string outcome, string? error, int attempt);
+
+    [LoggerMessage(EventId = 3112, Level = LogLevel.Error, Message = "Message {MessageId} dead-lettered")]
+    public static partial void DeadLettered(ILogger logger, Guid messageId);
+
+    [LoggerMessage(EventId = 3113, Level = LogLevel.Information, Message = "Message {MessageId} falls back from {From} to {To}")]
+    public static partial void FellBack(ILogger logger, Guid messageId, Watchpoint.Notifications.Contracts.ChannelKind from, Watchpoint.Notifications.Contracts.ChannelKind to);
+
+    [LoggerMessage(EventId = 3114, Level = LogLevel.Warning, Message = "Alarm timeline record of message {MessageId} could not be written")]
+    public static partial void TimelineFailed(ILogger logger, Exception exception, Guid messageId);
+
+    [LoggerMessage(EventId = 3115, Level = LogLevel.Warning, Message = "Delivery worker {Channel} failed; retrying")]
+    public static partial void WorkerFailed(ILogger logger, Exception exception, string channel);
+
+    [LoggerMessage(EventId = 3116, Level = LogLevel.Information, Message = "Purged {Count} notification messages older than {Before}")]
+    public static partial void Purged(ILogger logger, int count, DateTimeOffset before);
+
+    [LoggerMessage(EventId = 3117, Level = LogLevel.Warning, Message = "Delivery callback of {Provider} refused: invalid signature")]
+    public static partial void CallbackRefused(ILogger logger, string provider);
+
+    [LoggerMessage(EventId = 3118, Level = LogLevel.Warning, Message = "Notification hook of {Source} failed")]
+    public static partial void HookFailed(ILogger logger, Exception exception, string source);
+}

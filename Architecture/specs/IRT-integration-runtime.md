@@ -649,6 +649,7 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-U-064 | U | Inbound TCP granted by the manifest permissions (T1.16b) | Manifest without `permissions` or with `inboundUdp` only → TCP refused even when the connection enables it; `inboundTcp` declared and enabled → allowed; declared but not enabled → refused |
 | IRT-U-065 | U | Manifest `limits.silenceTimeout` overrides the node setting (T1.16b) | Limit 2 min, node 30 min → warning 1862 at about 2 min; limit 3 h → no warning after 35 min |
 | IRT-U-066 | U | Gate size precedence (T1.16b) | Settings `maxConcurrency` 2 > manifest `limits.maxConcurrency` 7 > default 4; a setting of 0 or of the wrong type is ignored |
+| IRT-U-070 | U | A device created after `DeviceMap.Ready` is already true (T1.16d) | Report for a device not yet in the map, with `Ready` already true from an earlier rebuild → deferred, not counted unknown, until a rebuild that could contain it has run |
 | IRT-I-001 | I | Builtin simulator package verified and active at start | |
 | IRT-I-002 | I | Package rows persisted | `wp_integrations.packages` has state |
 | IRT-I-003 | I | Upload `.wpkg` through API | 201 + Verified; invalid package → 422 with problems |
@@ -661,6 +662,7 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-I-010 | I | Stop connection → devices stale | Stop through the API → `disabled`; root server health `unknown` in the log (STA marks the devices stale; the state API comes with T1.11/T1.19) |
 | IRT-I-011 | I | Inbound webhook end-to-end | Test connector registers a webhook authenticated by its secret → POST with the wrong header 401; with the secret header 204 → event in log (the simulator has no webhook mode) |
 | IRT-I-012 | I | Connection events timeline API | States with reasons over a fault/restart cycle |
+| IRT-I-013 | I | A connector's dynamically-created device never loses its first report (T1.16d) | Test connector creates a device well after connect (`DeviceMap.Ready` already true) and reports a property on it in the same reconcile cycle that imports it → the property reaches STA, not counted unknown |
 | IRT-U-061 | U | Upgrade migrates settings with JSON Patch | (T4.09) |
 | IRT-U-062 | U | Upgrade rolls back when not connected within window | (T4.09) |
 | IRT-U-063 | U | Bulk upgrade stops at first failure | (T4.09) |
@@ -673,3 +675,4 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | T1.16 | §6 (connections tables), §7, §8, §9, §10 (connection endpoints) | IRT-U-026…IRT-U-060, IRT-I-005…IRT-I-012; enables HST-I-008 (written in T1.02, skipped: adds the dev-seed steps for site, locations, tags, connections and import, HST §9) |
 | T4.09 | §11 | IRT-U-061…IRT-U-063 |
 | T1.16b | §3 (gate, silence, inbound permission) | IRT-U-064…IRT-U-066 (with INT-U-041, MOD-U-036, MOD-U-037) |
+| T1.16d | §7.4, §8 dynamic device created after connect never loses its first report | IRT-U-070, IRT-I-013 |

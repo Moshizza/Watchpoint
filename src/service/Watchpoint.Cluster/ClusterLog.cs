@@ -38,6 +38,9 @@ internal static partial class ClusterLog
     [LoggerMessage(EventId = 3513, Level = LogLevel.Information, Message = "Lease {Key} released")]
     public static partial void LeaseReleased(ILogger logger, string key);
 
+    [LoggerMessage(EventId = 3520, Level = LogLevel.Information, Message = "Failover of {Partitions} partitions and {Connections} connections completed in {ElapsedMs} ms")]
+    public static partial void FailoverCompleted(ILogger logger, int partitions, int connections, long elapsedMs);
+
     [LoggerMessage(EventId = 3521, Level = LogLevel.Warning, Message = "Stale fencing token {Token} rejected for {Key}")]
     public static partial void StaleToken(ILogger logger, ulong token, string key);
 

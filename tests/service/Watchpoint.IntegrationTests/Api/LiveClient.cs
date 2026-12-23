@@ -55,8 +55,19 @@ internal sealed class LiveClient : IAsyncDisposable
         return client;
     }
 
-    public async Task<SubscribeResult> SubscribeAsync(string topic, string filter, string id, CancellationToken ct, long? resumeFrom = null) =>
-        await Connection.InvokeAsync<SubscribeResult>("Subscribe", new SubscriptionRequest(topic, filter, resumeFrom, id), ct);
+    /// <summary>The feed epoch of the last successful subscribe (API §8.4), to send back with a resume.</summary>
+    public string? FeedEpoch { get; private set; }
+
+    public async Task<SubscribeResult> SubscribeAsync(string topic, string filter, string id, CancellationToken ct, long? resumeFrom = null, string? feedEpoch = null)
+    {
+        var result = await Connection.InvokeAsync<SubscribeResult>("Subscribe", new SubscriptionRequest(topic, filter, resumeFrom, id, feedEpoch), ct);
+        if (result.Error is null)
+        {
+            FeedEpoch = result.FeedEpoch;
+        }
+
+        return result;
+    }
 
     /// <summary>The items of the complete snapshot of a subscription (every chunk received), or <see langword="null"/> while chunks are missing.</summary>
     public List<T>? SnapshotItems<T>(string subscription)

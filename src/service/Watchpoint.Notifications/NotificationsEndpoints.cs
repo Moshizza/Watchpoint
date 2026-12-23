@@ -1,0 +1,265 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Notifications.Contracts;
+using Watchpoint.Notifications.Contracts.Subscriptions;
+using Watchpoint.Notifications.Contracts.Templates;
+using Watchpoint.Notifications.Internal;
+using Watchpoint.Notifications.Internal.Configuration;
+using Watchpoint.Notifications.Internal.Contacts;
+using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Storage;
+using Watchpoint.Notifications.Internal.Templates;
+
+namespace Watchpoint.Notifications;
+
+/// <summary>REST endpoints of the notifications module (spec NOT §12).</summary>
+public static class NotificationsEndpoints
+{
+    private const string View = NotificationObjectType.ViewPermission;
+    private const string Edit = NotificationObjectType.EditPermission;
+    private const string Subscribe = SubscriptionService.SubscribePermission;
+
+    /// <summary>Maps the endpoints.</summary>
+    /// <param name="endpoints">The route builder.</param>
+    /// <returns>The same builder.</returns>
+    public static IEndpointRouteBuilder MapNotificationsEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        ArgumentNullException.ThrowIfNull(endpoints);
+        var api = endpoints.MapGroup("/api/v1").WithTags("Notifications");
+
+        api.MapGet("/notifications/messages", async (HttpContext http, [FromServices] INotificationService service, MessageStatus? status, ChannelKind? channel,
+            Guid? alarmId, DateTimeOffset? from, DateTimeOffset? to, int? limit, string? cursor) =>
+        {
+            var page = await service.QueryAsync(new NotificationQuery(status, channel, alarmId is { } a ? AlarmId.From(a) : null, from, to),
+                new PageRequest(limit ?? 100, cursor), http.RequestAborted).ConfigureAwait(false);
+            return ApiResults.Page(page.Items, page.NextCursor);
+        }).RequirePermission(View).WithPaging().WithName("Notifications_ListMessages").WithSummary("Outbox and history of notification messages");
+
+        api.MapPost("/notifications/messages/{id:guid}/retry", async (Guid id, HttpContext http, [FromServices] NotificationAdmin admin) =>
+            HttpResults.From(await admin.RetryAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
+            .RequirePermission(Edit).WithName("Notifications_RetryMessage").WithSummary("Puts a dead letter back in the queue");
+
+        api.MapDelete("/notifications/messages/{id:guid}", async (Guid id, HttpContext http, [FromServices] NotificationAdmin admin) =>
+            HttpResults.From(await admin.DiscardAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
+            .RequirePermission(Edit).WithName("Notifications_DiscardMessage").WithSummary("Discards a dead letter");
+
+        api.MapPost("/notifications/test", async (TestBody body, HttpContext http, [FromServices] NotificationAdmin admin) =>
+            HttpResults.From(await admin.TestAsync(body.ChannelInstance ?? string.Empty, body.Address ?? string.Empty, http.CurrentUser().UserId, http.RequestAborted)
+                .ConfigureAwait(false), ApiResults.Ok))
+            .RequirePermission(Edit).WithName("Notifications_Test").WithSummary("Sends a test message through a channel instance");
+
+        api.MapPost("/notifications/callbacks/{provider}", async (string provider, string? instance, HttpContext http, [FromServices] NotificationAdmin admin) =>
+        {
+            using var reader = new StreamReader(http.Request.Body);
+            var body = await reader.ReadToEndAsync(http.RequestAborted).ConfigureAwait(false);
+            var signature = http.Request.Headers["X-Watchpoint-Signature"].FirstOrDefault();
+            return HttpResults.From(await admin.CallbackAsync(provider, instance, body, signature, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
+        }).AllowAnonymous().WithName("Notifications_Callback").WithSummary("Delivery status callback of a provider (signature validated)");
+
+        MapChannels(api);
+        MapTemplates(api);
+        MapContacts(api);
+        MapMe(api);
+        return endpoints;
+    }
+
+    private static void MapChannels(RouteGroupBuilder api)
+    {
+        api.MapGet("/notification-channels", async (HttpContext http, [FromServices] NotificationConfigStore store) =>
+            ApiResults.Ok(new { items = (await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).Channels.Values.Select(ChannelDto.Of) }))
+            .RequirePermission(View).ConfigurationEndpoint().WithName("NotificationChannels_List").WithSummary("Channel instances");
+
+        api.MapPost("/notification-channels", async (ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator) =>
+            await SaveChannelAsync(Guid.CreateVersion7(), body, null, http, store, validator).ConfigureAwait(false))
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationChannels_Create").WithSummary("Creates a channel instance");
+
+        api.MapPut("/notification-channels/{id:guid}", async (Guid id, ChannelBody body, HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] ChannelValidator validator) =>
+            await SaveChannelAsync(id, body, http.ExpectedVersion(), http, store, validator).ConfigureAwait(false))
+            .RequirePermission(Edit).ConfigurationEndpoint().Versioned().WithName("NotificationChannels_Update").WithSummary("Replaces a channel instance");
+
+        api.MapDelete("/notification-channels/{id:guid}", async (Guid id, HttpContext http, [FromServices] NotificationConfigStore store) =>
+        {
+            var snapshot = await store.GetAsync(http.RequestAborted).ConfigureAwait(false);
+            if (!snapshot.Channels.Values.Any(c => c.Id == id))
+            {
+                return HttpResults.Problem(Error.NotFound(NotificationErrors.ChannelNotFound, ("id", id)));
+            }
+
+            await store.DeleteChannelAsync(id, http.RequestAborted).ConfigureAwait(false);
+            return Results.NoContent();
+        }).RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationChannels_Delete").WithSummary("Deletes a channel instance");
+    }
+
+    private static async Task<IResult> SaveChannelAsync(Guid id, ChannelBody body, long? expectedVersion, HttpContext http, NotificationConfigStore store, ChannelValidator validator)
+    {
+        var document = body.Document;
+        var problems = (await validator.ValidateAsync(document, http.RequestAborted).ConfigureAwait(false)).ToList();
+        var snapshot = await store.GetAsync(http.RequestAborted).ConfigureAwait(false);
+        var existing = snapshot.Channels.Values.FirstOrDefault(c => c.Id == id);
+        if (document is not null && snapshot.Channels.TryGetValue(document.InstanceId ?? string.Empty, out var other) && other.Id != id)
+        {
+            problems.Add(new DocumentProblem("/instanceId", NotificationErrors.ChannelInvalid, "duplicate"));
+        }
+
+        if (problems.Count > 0)
+        {
+            return HttpResults.Problem(Error.Validation(NotificationErrors.ChannelInvalid,
+                [.. problems.Select(p => FieldError.Create("/document" + p.Path, ErrorCode.FromTrusted(p.Code), ("reason", p.Reason)))]));
+        }
+
+        if (expectedVersion is { } expected && existing is not null && existing.Version != expected)
+        {
+            return HttpResults.Problem(CommonErrors.VersionConflict(expected.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                existing.Version.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+        }
+
+        await store.SaveChannelAsync(id, document!, http.RequestAborted).ConfigureAwait(false);
+        var saved = (await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).Channels[document!.InstanceId!];
+        return existing is null
+            ? HttpResults.CreatedVersioned("/api/v1/notification-channels/" + id, ChannelDto.Of(saved), saved.Version)
+            : HttpResults.Versioned(ChannelDto.Of(saved), saved.Version);
+    }
+
+    private static void MapTemplates(RouteGroupBuilder api)
+    {
+        api.MapGet("/notification-templates", async (HttpContext http, [FromServices] NotificationConfigStore store, [FromServices] DefaultTemplates defaults) =>
+        {
+            var overrides = (await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).Templates.Values.Select(t => TemplateDto.Of(t.Id, t.Template, false));
+            var shipped = defaults.All.Select(t => TemplateDto.Of(null, t, true));
+            return ApiResults.Ok(new { items = overrides.Concat(shipped) });
+        }).RequirePermission(View).ConfigurationEndpoint().WithName("NotificationTemplates_List").WithSummary("Template overrides and shipped defaults");
+
+        api.MapPut("/notification-templates/{id:guid}", async (Guid id, TemplateDocument body, HttpContext http, [FromServices] TemplateService templates) =>
+            HttpResults.From(await templates.SaveAsync(id, body.ToTemplate(0), http.RequestAborted).ConfigureAwait(false), t => ApiResults.Ok(TemplateDto.Of(id, t, false))))
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationTemplates_Save").WithSummary("Creates or replaces a template override (validated)");
+
+        api.MapDelete("/notification-templates/{id:guid}", async (Guid id, HttpContext http, [FromServices] NotificationConfigStore store) =>
+        {
+            await store.DeleteTemplateAsync(id, http.RequestAborted).ConfigureAwait(false);
+            return Results.NoContent();
+        }).RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationTemplates_Delete").WithSummary("Deletes a template override (the default applies again)");
+
+        api.MapPost("/notification-templates/preview", (PreviewBody body, [FromServices] TemplateService templates, [FromServices] DefaultTemplates defaults) =>
+            body.Template is not { } template
+                ? HttpResults.Problem(Error.Validation(NotificationErrors.TemplateInvalid, [FieldError.Create("/template", ErrorCode.FromTrusted(NotificationErrors.TemplateInvalid))]))
+                : HttpResults.From(templates.Preview(template.ToTemplate(0), body.Sample, body.Model, body.Cultures ?? [.. defaults.Cultures.Order(StringComparer.Ordinal)]),
+                    p => ApiResults.Ok(new { items = p })))
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationTemplates_Preview").WithSummary("Renders a template per culture with real data");
+    }
+
+    private static void MapContacts(RouteGroupBuilder api)
+    {
+        api.MapGet("/notification-contacts", async (HttpContext http, [FromServices] ContactService contacts) =>
+            ApiResults.Ok(new { items = await contacts.ListAsync(http.RequestAborted).ConfigureAwait(false) }))
+            .RequirePermission(View).ConfigurationEndpoint().WithName("NotificationContacts_List").WithSummary("External contacts");
+
+        api.MapGet("/notification-contacts/{id:guid}", async (Guid id, HttpContext http, [FromServices] ContactService contacts) =>
+            HttpResults.From(await contacts.GetAsync(new ContactId(id), http.RequestAborted).ConfigureAwait(false), c => HttpResults.Versioned(c, c.Version)))
+            .RequirePermission(View).ConfigurationEndpoint().WithName("NotificationContacts_Get").WithSummary("An external contact");
+
+        api.MapPost("/notification-contacts", async (ContactDocument body, HttpContext http, [FromServices] ContactService contacts) =>
+        {
+            var id = ContactId.New();
+            return HttpResults.From(await contacts.SaveAsync(id, body, null, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
+                c => HttpResults.CreatedVersioned("/api/v1/notification-contacts/" + id.Value, c, c.Version));
+        }).RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationContacts_Create").WithSummary("Creates an external contact");
+
+        api.MapPut("/notification-contacts/{id:guid}", async (Guid id, ContactDocument body, HttpContext http, [FromServices] ContactService contacts) =>
+            HttpResults.From(await contacts.SaveAsync(new ContactId(id), body, http.ExpectedVersion() ?? -1, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
+                c => HttpResults.Versioned(c, c.Version)))
+            .RequirePermission(Edit).ConfigurationEndpoint().Versioned().WithName("NotificationContacts_Update").WithSummary("Replaces an external contact");
+
+        api.MapDelete("/notification-contacts/{id:guid}", async (Guid id, HttpContext http, [FromServices] ContactService contacts) =>
+            HttpResults.From(await contacts.DeleteAsync(new ContactId(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent()))
+            .RequirePermission(Edit).ConfigurationEndpoint().WithName("NotificationContacts_Delete").WithSummary("Deletes an external contact");
+    }
+
+    private static void MapMe(RouteGroupBuilder api)
+    {
+        api.MapGet("/me/subscriptions", async (HttpContext http, [FromServices] SubscriptionService subscriptions) =>
+            HttpResults.From(await subscriptions.ListAsync(http.CurrentUser().UserId, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false),
+                s => ApiResults.Ok(new { items = s.Select(SubscriptionDto.Of) })))
+            .RequirePermission(Subscribe).WithName("Subscriptions_ListMine").WithSummary("Own subscriptions");
+
+        api.MapPost("/me/subscriptions", async (SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions) =>
+        {
+            var me = http.CurrentUser().UserId;
+            return HttpResults.From(await subscriptions.SaveAsync(me, body.ToSubscription(SubscriptionId.New(), me), http.RequestAborted).ConfigureAwait(false),
+                s => Results.Json(SubscriptionDto.Of(s), ApiJson.Options, statusCode: StatusCodes.Status201Created));
+        }).RequirePermission(Subscribe).WithName("Subscriptions_CreateMine").WithSummary("Creates an own subscription");
+
+        api.MapPut("/me/subscriptions/{id:guid}", async (Guid id, SubscriptionBody body, HttpContext http, [FromServices] SubscriptionService subscriptions) =>
+        {
+            var me = http.CurrentUser().UserId;
+            return HttpResults.From(await subscriptions.SaveAsync(me, body.ToSubscription(new SubscriptionId(id), me), http.RequestAborted).ConfigureAwait(false),
+                s => ApiResults.Ok(SubscriptionDto.Of(s)));
+        }).RequirePermission(Subscribe).WithName("Subscriptions_UpdateMine").WithSummary("Replaces an own subscription");
+
+        api.MapDelete("/me/subscriptions/{id:guid}", async (Guid id, HttpContext http, [FromServices] SubscriptionService subscriptions) =>
+            HttpResults.From(await subscriptions.DeleteAsync(http.CurrentUser().UserId, http.CurrentUser().UserId, new SubscriptionId(id), http.RequestAborted).ConfigureAwait(false),
+                () => Results.NoContent()))
+            .RequirePermission(Subscribe).WithName("Subscriptions_DeleteMine").WithSummary("Deletes an own subscription");
+
+        api.MapGet("/me/notification-settings", async (HttpContext http, [FromServices] NotificationConfigStore store) =>
+            ApiResults.Ok((await store.GetAsync(http.RequestAborted).ConfigureAwait(false)).SettingsOf(http.CurrentUser().UserId)))
+            .RequireAuthentication().WithName("NotificationSettings_GetMine").WithSummary("Own quiet hours and preferred channels");
+
+        api.MapPut("/me/notification-settings", async (UserNotificationSettings body, HttpContext http, [FromServices] NotificationConfigStore store) =>
+        {
+            await store.SaveUserSettingsAsync(http.CurrentUser().UserId, body, http.RequestAborted).ConfigureAwait(false);
+            return ApiResults.Ok(body);
+        }).RequireAuthentication().WithName("NotificationSettings_SetMine").WithSummary("Sets own quiet hours and preferred channels");
+
+        api.MapPost("/me/contact-verification", async (VerificationBody body, HttpContext http, [FromServices] ContactVerification verification) =>
+            HttpResults.From(await verification.StartAsync(http.CurrentUser().UserId, body.Channel, http.RequestAborted).ConfigureAwait(false), () => Results.Accepted()))
+            .RequireAuthentication().WithName("ContactVerification_Start").WithSummary("Sends a verification code to the own e-mail address or phone");
+
+        api.MapPost("/me/contact-verification/confirm", async (VerificationBody body, HttpContext http, [FromServices] ContactVerification verification) =>
+            HttpResults.From(await verification.ConfirmAsync(http.CurrentUser().UserId, body.Channel, body.Code ?? string.Empty, http.RequestAborted).ConfigureAwait(false),
+                () => Results.NoContent()))
+            .RequireAuthentication().WithName("ContactVerification_Confirm").WithSummary("Confirms the own e-mail address or phone with the code");
+    }
+
+    internal sealed record TestBody(string? ChannelInstance, string? Address);
+
+    internal sealed record ChannelBody(ChannelDocument? Document);
+
+    internal sealed record ChannelDto(Guid Id, ChannelDocument Document, long Version)
+    {
+        public static ChannelDto Of(StoredChannel c) => new(c.Id, c.Document, c.Version);
+    }
+
+    internal sealed record TemplateDto(Guid? Id, string Key, string Kind, ChannelKind Channel, string Culture, string? Subject, string Body, TemplateFormat Format, bool Shipped, long Version)
+    {
+        public static TemplateDto Of(Guid? id, NotificationTemplate t, bool shipped) => new(id, t.Key, t.Kind.Value, t.Channel, t.Culture, t.Subject, t.Body, t.Format, shipped, t.Version);
+    }
+
+    internal sealed record PreviewBody(TemplateDocument? Template, string? Sample, JsonElement? Model, IReadOnlyList<string>? Cultures);
+
+    internal sealed record SubscriptionBody(IReadOnlyList<string> Kinds, SubscriptionFilterDocument? Filter, IReadOnlyList<ChannelKind>? Channels, string? QuietCalendar, bool Enabled = true)
+    {
+        public Subscription ToSubscription(SubscriptionId id, UserId user)
+        {
+            var f = Filter ?? new SubscriptionFilterDocument();
+            return new Subscription(id, user, [.. (Kinds ?? []).Select(k => new NotificationKind(k))],
+                new SubscriptionFilter(f.MinPriority, [.. (f.Locations ?? []).Select(LocationId.From)], f.Categories ?? [], f.DeviceTypes ?? []),
+                Channels ?? [ChannelKind.Email], QuietCalendar, Enabled);
+        }
+    }
+
+    internal sealed record SubscriptionDto(Guid Id, IReadOnlyList<string> Kinds, SubscriptionFilterDocument Filter, IReadOnlyList<ChannelKind> Channels, string? QuietCalendar, bool Enabled)
+    {
+        public static SubscriptionDto Of(Subscription s) => new(s.Id.Value, [.. s.Kinds.Select(k => k.Value)],
+            new SubscriptionFilterDocument(s.Filter.MinPriority, [.. s.Filter.Locations.Select(l => l.Value)], s.Filter.Categories, s.Filter.DeviceTypes),
+            s.Channels, s.QuietCalendar, s.Enabled);
+    }
+
+    internal sealed record VerificationBody(ChannelKind Channel, string? Code);
+}

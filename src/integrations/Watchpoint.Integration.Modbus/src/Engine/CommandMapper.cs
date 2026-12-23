@@ -42,7 +42,12 @@ public static class CommandMapper
         {
             var verify = commandDef.Verify;
             var (vTable, vAddr) = TemplateLoader.ResolveAddress(verify.Table, verify.Address);
-            var expectedVal = verify.Expected;
+
+            // A template's "expected" comes from JSON deserialized into an `object` field, so a JSON boolean
+            // literal arrives as a JsonElement, not a native bool (same as the write actions handle above).
+            var expectedVal = verify.Expected is System.Text.Json.JsonElement { ValueKind: System.Text.Json.JsonValueKind.True or System.Text.Json.JsonValueKind.False } expectedJson
+                ? expectedJson.GetBoolean()
+                : verify.Expected;
 
             var deadline = time.GetUtcNow().AddMilliseconds(verify.TimeoutMs);
             var verified = false;

@@ -301,7 +301,7 @@ public sealed class LiveConnectionTests
         await using var other = new LiveHarness([]);
         var connections = new LiveConnections(mine.Options, mine.Metrics);
         connections.TryAdd(mine.Connection).ShouldBeTrue();
-        connections.TryAdd(new LiveConnection("c2", other.User, DateTimeOffset.MaxValue, other.Client, () => { }, new LiveDependencies(new Dictionary<string, ILiveTopic>(), other.Options, other.Time, other.Sessions, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, other.Metrics))).ShouldBeTrue();
+        connections.TryAdd(new LiveConnection("c2", other.User, DateTimeOffset.MaxValue, other.Client, () => { }, new LiveDependencies(new Dictionary<string, ILiveTopic>(), other.Options, other.Time, other.Sessions, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, other.Metrics, LiveHarness.Epoch))).ShouldBeTrue();
 
         connections.SessionRevoked(session);
 
@@ -317,7 +317,7 @@ public sealed class LiveConnectionTests
         await using var b = new LiveHarness([]);
         var connections = new LiveConnections(a.Options, a.Metrics);
         connections.TryAdd(a.Connection).ShouldBeTrue();
-        connections.TryAdd(new LiveConnection("c2", b.User, DateTimeOffset.MaxValue, b.Client, () => { }, new LiveDependencies(new Dictionary<string, ILiveTopic>(), b.Options, b.Time, b.Sessions, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, b.Metrics))).ShouldBeTrue();
+        connections.TryAdd(new LiveConnection("c2", b.User, DateTimeOffset.MaxValue, b.Client, () => { }, new LiveDependencies(new Dictionary<string, ILiveTopic>(), b.Options, b.Time, b.Sessions, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, b.Metrics, LiveHarness.Epoch))).ShouldBeTrue();
 
         connections.CloseAll("shutdown");
 

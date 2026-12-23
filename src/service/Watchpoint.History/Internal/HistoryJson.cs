@@ -43,6 +43,8 @@ internal static class HistoryJson
         {
             registry.Register(kind, 1, Info<AlarmTransitionBody>());
         }
+
+        registry.Register(HistoryRecordKinds.AlarmNotificationStatus, 1, Info<AlarmNotificationStatusBody>());
     }
 
     public static string? CorrelationJson(RecordCorrelation correlation) =>

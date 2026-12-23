@@ -462,6 +462,7 @@ none finished in the last 24 h), plus connector failure messages. Failure messag
 | 2430 | Information | Group {GroupId} completed: {Counters} |
 | 2440 | Error | Command dispatch of connection {ConnectionId} failed |
 | 2441 | Warning | Group {GroupId}: a group record could not be appended |
+| 2442 | Debug | Command {CommandId} left to the new owner of partition {Partition} (cluster, CLU §7) |
 
 Metrics: `watchpoint.commands.requests` (counter by `path`, `outcome`),
 `watchpoint.commands.latency` (histogram ms requested→terminal, by `path` and terminal `state`),
