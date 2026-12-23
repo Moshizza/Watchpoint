@@ -15,6 +15,7 @@ namespace Watchpoint.Alarms.Tests;
 /// <summary>The <c>alarms</c> live topic and popups (spec ALM §8, §14, ALM-U-064…066, ALM-U-117).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "ALM")]
+[Collection(BusyThreads.Name)]
 public sealed class LiveTests : AlarmRig
 {
     private readonly RecordingNotices _notices = new();

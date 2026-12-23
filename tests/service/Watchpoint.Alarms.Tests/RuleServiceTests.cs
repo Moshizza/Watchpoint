@@ -9,6 +9,7 @@ using Xunit;
 namespace Watchpoint.Alarms.Tests;
 
 /// <summary>Rule persistence and the rule service (spec ALM §4, §8; ALM-U-128…133).</summary>
+[Collection(BusyThreads.Name)]
 public sealed class RuleServiceTests : IDisposable
 {
     private static readonly RuleTrigger _forced = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate());

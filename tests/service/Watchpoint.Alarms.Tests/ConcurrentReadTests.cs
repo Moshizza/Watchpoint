@@ -7,9 +7,19 @@ using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
 
+/// <summary>
+/// Classes whose tests keep several threads busy: they never run next to other tests, which would starve the timed ones (ALM-U-110).
+/// </summary>
+[CollectionDefinition(Name, DisableParallelization = true)]
+public sealed class BusyThreads
+{
+    public const string Name = "busy-threads";
+}
+
 /// <summary>Readers on other threads while the partition worker changes the alarms (spec ALM §7.2, §8, ALM-U-139, ALM-U-140).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "ALM")]
+[Collection(BusyThreads.Name)]
 public sealed class ConcurrentReadTests : AlarmRig
 {
     private const int Partition = 7;
