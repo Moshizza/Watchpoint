@@ -204,6 +204,70 @@ public sealed class SnmpTrapTests
     }
 
     [Fact]
+    public async Task SNMP_U_016_An_inform_of_a_device_not_imported_yet_is_acknowledged_once_settled_and_delays_no_other()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var agent = new TestAgent();
+        await using var h = await SwitchAsync(agent);
+        var inbound = Inbound(h);
+        var replies = new Replies();
+        var known = V2Inform(LinkDown, 70, (IfIndex + ".1", new Integer32(1)));
+        await inbound.DeliverUdpAsync(known, _agent, replies.Into(h.Context.Sink), ct);
+        var port = h.Context.Sink.Events.ShouldHaveSingleItem().Device;
+        h.Context.Sink.Hold(port);
+
+        var held = V2Inform(LinkDown, 77, (IfIndex + ".1", new Integer32(1)));
+        await inbound.DeliverUdpAsync(held, _agent, replies.Into(h.Context.Sink), ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+        await inbound.DeliverUdpAsync(V2Inform(LinkDown, 78, (IfIndex + ".2", new Integer32(2))), _agent, replies.Into(h.Context.Sink), ct);
+        Acknowledged(replies).ShouldBe([70, 78], "a crash now loses the held event: the agent must send it again");
+        h.Context.Sink.Events.Count.ShouldBe(3);
+
+        // The agent's retransmissions, however late: neither acknowledged nor reported again.
+        await inbound.DeliverUdpAsync(held, _agent, replies.Into(h.Context.Sink), ct);
+        h.Context.FakeTime.Advance(SnmpConnector.DuplicateWindow + TimeSpan.FromSeconds(1));
+        await inbound.DeliverUdpAsync(held, _agent, replies.Into(h.Context.Sink), ct);
+        Acknowledged(replies).ShouldBe([70, 78]);
+        h.Context.Sink.Events.Count.ShouldBe(3);
+
+        h.Context.Sink.Settle(port);
+        await UntilAsync(() => replies.Sent.Count == 3, ct);
+        Acknowledged(replies)[2].ShouldBe(77);
+        await inbound.DeliverUdpAsync(held, _agent, replies.Into(h.Context.Sink), ct);
+        replies.Sent.Count.ShouldBe(4, "a retransmission under way is acknowledged again");
+        h.Context.Sink.Events.Count.ShouldBe(3);
+    }
+
+    [Fact]
+    public async Task SNMP_U_016_An_inform_is_not_acknowledged_when_the_connection_stops_within_the_hold()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var agent = new TestAgent();
+        await using var h = await SwitchAsync(agent);
+        var inbound = Inbound(h);
+        var replies = new Replies();
+        await inbound.DeliverUdpAsync(V2Inform(LinkDown, 70, (IfIndex + ".1", new Integer32(1))), _agent, replies.Into(h.Context.Sink), ct);
+        h.Context.Sink.Hold(h.Context.Sink.Events.ShouldHaveSingleItem().Device);
+        await inbound.DeliverUdpAsync(V2Inform(LinkDown, 77, (IfIndex + ".1", new Integer32(1))), _agent, replies.Into(h.Context.Sink), ct);
+        h.Connector.HeldInforms.ShouldBe(1);
+
+        h.Context.Sink.Close();
+
+        await UntilAsync(() => h.Connector.HeldInforms == 0, ct);
+        Acknowledged(replies).ShouldBe([70]);
+    }
+
+    private static int[] Acknowledged(Replies replies) =>
+        [.. replies.Sent.Select(r => MessageFactory.ParseMessages(r, new UserRegistry())[0].RequestId())];
+
+    private static async Task UntilAsync(Func<bool> condition, CancellationToken ct)
+    {
+        for (var started = TimeProvider.System.GetTimestamp(); !condition(); await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, ct))
+        {
+            TimeProvider.System.GetElapsedTime(started).ShouldBeLessThan(TimeSpan.FromSeconds(10));
+        }
+    }
+
+    [Fact]
     public void SNMP_U_016_V3_informs_discover_the_receiver_engine_then_are_acknowledged()
     {
         var receiver = Receiver(out var users);

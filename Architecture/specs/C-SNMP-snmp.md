@@ -175,7 +175,11 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
   remote hosts own their own socket (one per host).
 - Each connection decodes datagrams whose source matches one of its agents' `trapSources`;
   v3 traps require a matching USM user (authoritative engine = sender); informs are
-  acknowledged with a Response PDU after the sink accepted the event.
+  acknowledged with a Response PDU after the sink accepted the event. While the sink holds the event (device not imported
+  yet, IRT §7.4, up to 30 s) only that inform waits; retransmissions meanwhile are neither acknowledged nor reported again.
+  An agent that gives up before (its own retries) loses nothing unless the node crashes or the connection stops within the
+  hold. How many informs wait is bounded by the sink's hold; beyond it they are unknown at once and acknowledged. A
+  connection that stops first acknowledges nothing.
 - Trap → profile `traps[]` mapping → event on the device (or on the agent device `agent` when no
   mapping matches: generic event `snmp.trapReceived { oid, varbinds (≤ 20, values as strings), source }`).
 - Unknown sources are counted and logged (5421, at most every 10 min per source); with
@@ -254,7 +258,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | SNMP-U-013 | U | Credential sets and dynamic secret field patterns |
 | SNMP-U-014 | U | Trap decoding v1/v2c/v3; source matching; unknown sources policy |
 | SNMP-U-015 | U | Trap mapping to device events; generic trapReceived fallback |
-| SNMP-U-016 | U | Inform acknowledgement after sink acceptance; duplicate informs |
+| SNMP-U-016 | U | Inform acknowledgement after sink acceptance; duplicate informs; a held inform is acknowledged once settled, delays no other, and never when the connection stops first (T1.16f) |
 | SNMP-U-017 | U | Shared UDP port fan-out between two connections (IRT dispatcher) |
 | SNMP-U-018 | U | SET command mapping, error status mapping, read-back |
 | SNMP-U-019 | U | TestAsync steps and warnings |

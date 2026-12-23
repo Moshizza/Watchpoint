@@ -407,9 +407,13 @@ connector never delays the others:
     counted unknown at once until a rebuild contains it. Reports of known devices never wait for held ones.
   - When the connection stops, what is still held after the first rebuild is counted **unknown** and logged with its
     number (1849).
-  - A held report keeps its source time. Without one, its only time is the received time, which the ingest sets at the
-    replay: up to 30 s after the report ([#349](https://github.com/Moshizza/Watchpoint/issues/349) decides whether to
-    stamp it at report time).
+  - A held report keeps its source time. Without one, the sink stamps it with the time it was reported (its source time
+    when it is replayed), since the ingest would only see it up to 30 s later. A report that is not held is timed by the
+    ingest as before.
+  - A flush for given devices (`FlushAsync(devices, ct)`, INT S4) waits until none of their reports made before the call is
+    held, then until what was delivered is durable. A report refused by the limits above is not held, so nothing waits for
+    it: a source beyond the limits is acknowledged although its reports are unknown (counted). Closing the sink cancels the
+    waits.
 
 ### 7.5 Command execution (`IConnectionCommandChannel`)
 
@@ -434,7 +438,7 @@ connector never delays the others:
 |---|---|
 | Settings | Validated JSON with defaults (`ParameterSchema.ApplyDefaults`); `GetSettings<T>` uses the package's source-generated type info |
 | Secrets | `ISecretVault.ReadAsync(secretId, owner=("Integrations", connId), purpose="connector")`; returns `ConnectorSecret` |
-| Sink | Bounded buffer (`Connections:SinkBuffer`, default 50,000 items); background flusher every 50 ms (age of the oldest item) or 500 items calls `IObservationIngest.IngestAsync`, one batch at a time; maps `DeviceKey` → ids via device map (not in the map → held for a rebuild that contains it, §7.4; not imported in time → counted unknown, dropped, log 1840 at most once a minute; an invalid path → rejected, log 1842); `FlushAsync` awaits completion of all items enqueued before the call and returns the counts since the previous flush — it does not wait for held reports, which a later flush counts (known limit, [#349](https://github.com/Moshizza/Watchpoint/issues/349): a caller that then acknowledges its source or stores a cursor loses them if the node crashes or the connection stops during the hold); when the buffer is full `Report*` still accepts (spills into an overflow as large as the buffer — 2× buffer in all — after which property reports are coalesced latest-per-(target, path), keeping their place, and events and health are kept) and `FlushAsync` waits — mirrors PIP §8 so connectors never block on `Report*`. An ingest exception (only cancellation is expected, PIP §6) is logged (1841) and the batch retried after 1 s with the same ids. At stop the sink closes (L6), drains for at most 5 s, then drops the rest (1843) |
+| Sink | Bounded buffer (`Connections:SinkBuffer`, default 50,000 items); background flusher every 50 ms (age of the oldest item) or 500 items calls `IObservationIngest.IngestAsync`, one batch at a time; maps `DeviceKey` → ids via device map (not in the map → held for a rebuild that contains it, §7.4; not imported in time → counted unknown, dropped, log 1840 at most once a minute; an invalid path → rejected, log 1842); `FlushAsync` awaits completion of all items enqueued before the call and returns the counts since the previous flush — it does not wait for held reports, which a later flush counts; `FlushAsync(devices, ct)` waits for those of the given devices (§7.4); when the buffer is full `Report*` still accepts (spills into an overflow as large as the buffer — 2× buffer in all — after which property reports are coalesced latest-per-(target, path), keeping their place, and events and health are kept) and `FlushAsync` waits — mirrors PIP §8 so connectors never block on `Report*`. An ingest exception (only cancellation is expected, PIP §6) is logged (1841) and the batch retried after 1 s with the same ids. At stop the sink closes (L6), drains for at most 5 s, then drops the rest (1843) |
 | Device map | Immutable dictionary swapped on changes; `All` excludes disabled and orphaned devices |
 | Store | `connection_store` table with an in-memory write-through cache (one per connection, kept across instances); writes of a connection are serialised and the cache changes only after the row is committed; limits: key ≤ 256 characters, value ≤ 64 KB, keys + values ≤ 1 MB — a write beyond throws `InvalidOperationException` carrying `irt.store.limit` (arg `limit`: `key`, `value`, `total`) |
 | Scheduler | `PollingLoop` from the SDK; registrations disposed at stop; paused when status not Connected unless `RunWhenDisconnected` |
@@ -705,6 +709,8 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-U-078 | U | Connection test returns the system's identity (T3.11) | Model and version given, serial null; a connector that reports none → `identity: null` |
 | IRT-U-079 | U | Discovery job progress and parents (T3.11) | 1 of 4 → 25 %; unknown total keeps the percentage; the end of the count is 99 %; `parentNativeId` in the result |
 | IRT-U-080 | U | Restarting reports the root server available again | Stop marks the root server Unknown; the next connect ingests Online for it |
+| IRT-U-081 | U | A flush for devices waits for their held reports only (T1.16f) | Completes when the device is imported and its reports are durable, or when the hold ends (unknown); other devices do not wait; the first rebuild keeps the wait of what it does not contain; closing the sink cancels it |
+| IRT-U-082 | U | A held report keeps its time and id (T1.16f) | Without a source time it gets the time of the report; one given an id by a host keeps it |
 | IRT-I-001 | I | Builtin simulator package verified and active at start | |
 | IRT-I-002 | I | Package rows persisted | `wp_integrations.packages` has state |
 | IRT-I-003 | I | Upload `.wpkg` through API | 201 + Verified; invalid package → 422 with problems |

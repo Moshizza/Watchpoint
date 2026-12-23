@@ -70,6 +70,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private ISnmpClient _client = null!;
     private CancellationTokenSource? _runCts;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _informs = new(StringComparer.Ordinal);
+
+    /// <summary>The informs of <see cref="_informs"/> whose events the sink still holds (C-SNMP §6.3): not acknowledged yet.</summary>
+    private readonly ConcurrentDictionary<string, bool> _heldInforms = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _unknownLogged = new(StringComparer.Ordinal);
     private int _inventoryPending;
     private long _skipped;
@@ -786,10 +789,15 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return;
         }
 
-        if (notification.IsInform && IsDuplicate(datagram.Remote + "/" + notification.DuplicateKey))
+        var informKey = notification.IsInform ? datagram.Remote + "/" + notification.DuplicateKey : string.Empty;
+        if (notification.IsInform && IsDuplicate(informKey))
         {
             TrapStats.Count(ref TrapCounters.Duplicates);
-            await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+            if (!_heldInforms.ContainsKey(informKey))
+            {
+                await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+            }
+
             return;
         }
 
@@ -822,14 +830,51 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         {
             // Acknowledge once the event is durable (or rejected): an unacknowledged inform is sent again.
             await Context.Sink.FlushAsync(ct).ConfigureAwait(false);
-            await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+            var settled = Context.Sink.FlushAsync([.. events.Select(e => new DeviceKey(server, e.Device)).Distinct()], CancellationToken.None).AsTask();
+            if (settled.IsCompleted)
+            {
+                await settled.ConfigureAwait(false);
+                await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                // Held for a device that is not imported yet: wait apart, the traps behind it go on. The sink bounds how many wait.
+                _heldInforms[informKey] = true;
+                _ = AcknowledgeWhenSettledAsync(datagram, notification, informKey, settled);
+            }
+        }
+    }
+
+    /// <summary>Gets the informs whose acknowledgement waits for the sink (tests).</summary>
+    internal int HeldInforms => _heldInforms.Count;
+
+    private async Task AcknowledgeWhenSettledAsync(UdpDatagram datagram, TrapNotification inform, string key, Task settled)
+    {
+        try
+        {
+            await settled.ConfigureAwait(false);
+
+            // Retransmissions under way are recognised from now on for the whole window, and acknowledged.
+            _informs[key] = Context.Time.GetUtcNow();
+            _heldInforms.TryRemove(key, out _);
+            await AcknowledgeAsync(datagram, inform, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The connection stopped and the event is lost: unacknowledged, the agent sends the inform again.
+            _informs.TryRemove(key, out _);
+            _heldInforms.TryRemove(key, out _);
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+            // The port is closed: a retransmission is acknowledged as a duplicate, or the connection is gone.
         }
     }
 
     private bool IsDuplicate(string key)
     {
         var now = Context.Time.GetUtcNow();
-        foreach (var old in _informs.Where(i => now - i.Value > DuplicateWindow).Select(i => i.Key).ToList())
+        foreach (var old in _informs.Where(i => now - i.Value > DuplicateWindow && !_heldInforms.ContainsKey(i.Key)).Select(i => i.Key).ToList())
         {
             _informs.TryRemove(old, out _);
         }

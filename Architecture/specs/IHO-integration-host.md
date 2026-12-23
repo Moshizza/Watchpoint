@@ -158,11 +158,12 @@ message NodeToHost {
     Welcome welcome = 10;           // session id, resume accepted?, node time, limits, last acked observation seq
     Request request = 11;           // start/stop/describe/test/execute/refresh/diagnostic for a connection
     ContextReply context_reply = 12;
-    ObservationAck ack = 13;        // highest observation seq durable in the event log
+    ObservationAck ack = 13;        // highest batch durable in the event log, except the items it names as held
     DeviceMapUpdate device_map = 14; // full on start, then deltas
     InboundCall inbound = 15;       // forwarded inbound HTTP request (§5.3)
     Shutdown shutdown = 16;
     ProtocolTraceUpdate protocol_trace = 18; // the trace of a running instance starts, is prolonged or stops (IRT §8.1)
+    ObservationSettled settled = 19; // items an ack named as held are no longer held (§5.3)
   }
 }
 ```
@@ -213,7 +214,7 @@ and reports the connection `Disconnected` (`hostRestarted`); commands may have b
 
 | Service | Bridge |
 |---|---|
-| Sink | Host buffers reports of all its instances in one queue (same S1–S6 rules; at most 100 000, the oldest dropped beyond); sends an `ObservationBatch` as soon as the previous one is acknowledged, with what has accumulated (≤ `max_batch_items`, 500; no fixed time window: [ADR-003](../decisions/ADR-003-connector-isolation.md)); node ingests each item through its instance's IRT sink, flushes those sinks, then sends `ObservationAck(batch, counts per instance)` (accepted, rejected, unknown devices — S3). `FlushAsync` in the host completes when everything reported before it is acknowledged, with the instance's counts |
+| Sink | Host buffers reports of all its instances in one queue (same S1–S6 rules; at most 100 000, the oldest dropped beyond); sends an `ObservationBatch` as soon as the previous one is acknowledged, with what has accumulated (≤ `max_batch_items`, 500; no fixed time window: [ADR-003](../decisions/ADR-003-connector-isolation.md)); node ingests each item through its instance's IRT sink, flushes those sinks, then sends `ObservationAck(batch, counts per instance)` (accepted, rejected, unknown devices — S3). `FlushAsync` in the host completes when everything reported before it is acknowledged, with the instance's counts. **Held items** (T1.16f): the ack never waits for items the node's sink holds (IRT §7.4), else one unknown device would stall every connection of the host; it names them (`held`: indexes in the batch) and an `ObservationSettled(batch, items)` follows for each target once they are durable, rejected or dropped as unknown. `FlushAsync(devices)` in an isolated host waits for it; it is cancelled when the instance is disposed or the session is lost. If the connection stops first, no `ObservationSettled` is sent. What is held is bounded by the node's limits (IRT §7.4). Compatibility, without a new protocol version: an older host ignores the field and the message, an older node sends neither; both then behave as before T1.16f (held items count as durable). An `ObservationSettled` for a batch the host does not know is ignored |
 | Device map | Node pushes full map at start, deltas on `Changed` |
 | Store | `ContextRequest store.get/set/delete` → node `IConnectionStore` (authoritative, replicated) |
 | Secrets | `ContextRequest secret_get(fieldId)` → node checks the field id is declared for that connection (else `iho.secret.undeclared`, event 1959; the connector gets `UnauthorizedAccessException`), returns the value **only over the link** (local socket/pipe for isolated hosts; mTLS for remote); the host copies it into the `ConnectorSecret` and clears the received bytes; never cached longer than the `Use*` call. The host masks every secret value read in its logs |
@@ -462,7 +463,12 @@ runs without remote hosts.
 ## 10. Remote hosts: buffering (T4.02)
 
 - `ObservationBuffer` (SQLite WAL in `<hostData>/buffer.db`): every observation batch is written
-  before being sent; deleted when acked.
+  before being sent; deleted when acked. Rows the ack names as held (§5.3) stay until they are settled, so
+  `FlushAsync(devices)` does not wait for them: they are durable here. Meanwhile they are not sent again; they are when the
+  connection gets another instance (it stopped within the hold) or the node starts a new session (it restarted). They count
+  towards the limits below, and are dropped as the oldest like any row.
+- Each row has an id (UUID v7, `Observation.id`), the same on every resend; the node's sink uses it as the observation id,
+  so the event log drops a copy it already has (2 minutes, PIP §7). A row without one (an older host) gets its id from the sink.
 - Limits `Hosts:BufferMaxMb` (default 512) and `BufferMaxAge` (default 7 days), set on the node and sent to the host in
   `Welcome` (`HostLimits.buffer_max_bytes`, `buffer_max_age_seconds`). Events older than the age limit are dropped
   (checked at most once a minute). Beyond the size limit: property and health reports are first **coalesced
@@ -623,6 +629,11 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-U-048 | U | Dev-signed packages refused on remote host unless site allows |
 | IHO-U-049 | U | Audit records for pairing, deletion, restart |
 | IHO-U-050 | U | Translations of host states and errors |
+| IHO-U-051 | U | A held report delays only the flush of its own device: not other devices, not other connections of the host (T1.16f) |
+| IHO-U-052 | U | A flush for a held device is cancelled when the connection stops (T1.16f) |
+| IHO-U-053 | U | Older hosts and nodes: no held items, unknown settlements ignored, same protocol version (T1.16f) |
+| IHO-U-054 | U | Held rows stay buffered until settled; a stopped connection or a restarted node gets them again under the same id (T1.16f) |
+| IHO-U-055 | U | Held rows count towards the buffer limits and are dropped as the oldest (T1.16f) |
 | IHO-I-001 | I | Real isolated host process runs C-SIM; states reach the node |
 | IHO-I-002 | I | Kill -9 the host: connections back within 5 s; no lost acked observations |
 | IHO-I-003 | I | Hung host (test connector blocks all threads) detected and restarted |
