@@ -61,7 +61,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
     public Task<Result> ValidateAsync(IdentityProviderDraft draft, bool hasSecret, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(draft);
-        var fields = Validate(draft, hasSecret);
+        var fields = Validate(draft, hasSecret, IsTemplate);
         return Task.FromResult(fields.Count == 0 ? Result.Success() : Result.Failure(CommonErrors.ValidationFailed(fields)));
     }
 
@@ -74,7 +74,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
             return denied;
         }
 
-        var fields = Validate(draft, !string.IsNullOrEmpty(secret));
+        var fields = Validate(draft, !string.IsNullOrEmpty(secret), IsTemplate);
         if (fields.Count > 0)
         {
             return CommonErrors.ValidationFailed(fields);
@@ -135,7 +135,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         }
 
         var willHaveSecret = secret is null ? entity.SecretId is not null : secret.Length > 0;
-        fields.AddRange(Validate(draft, willHaveSecret));
+        fields.AddRange(Validate(draft, willHaveSecret, IsTemplate));
         if (fields.Count > 0)
         {
             return CommonErrors.ValidationFailed(fields);
@@ -241,7 +241,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         return null;
     }
 
-    private async Task<Result<Guid>> StoreSecretAsync(Guid providerId, Guid? existing, string secret, CancellationToken ct)
+    internal async Task<Result<Guid>> StoreSecretAsync(Guid providerId, Guid? existing, string secret, CancellationToken ct)
     {
         if (_vault is null)
         {
@@ -269,7 +269,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         }
     }
 
-    private async Task DeleteSecretAsync(Guid providerId, Guid secretId, CancellationToken ct)
+    internal async Task DeleteSecretAsync(Guid providerId, Guid secretId, CancellationToken ct)
     {
         if (_vault is not null)
         {
@@ -281,7 +281,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         _auditor.RecordAsync("identity.providerChanged", IdentityAuditOutcome.Success, ctx.Actor, null, IdentityAuditSeverity.Sensitive, ct, null,
             ("providerId", providerId.ToString()), ("action", action), ("origin", ctx.Origin));
 
-    private static void Apply(IdentityProviderEntity entity, IdentityProviderDraft draft, DateTimeOffset now)
+    internal static void Apply(IdentityProviderEntity entity, IdentityProviderDraft draft, DateTimeOffset now)
     {
         entity.Name = draft.Name.Trim();
         entity.Kind = draft.Kind.ToString();
@@ -295,7 +295,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         entity.UpdatedAt = now;
     }
 
-    private static IdentityProvider ToModel(IdentityProviderEntity e)
+    internal static IdentityProvider ToModel(IdentityProviderEntity e)
     {
         var kind = Enum.Parse<IdentityProviderKind>(e.Kind);
         return new IdentityProvider(
@@ -313,7 +313,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
     }
 
     // Every problem at once (spec IDN-U-050), as field errors with JSON pointer paths.
-    private List<FieldError> Validate(IdentityProviderDraft draft, bool hasSecret)
+    internal static List<FieldError> Validate(IdentityProviderDraft draft, bool hasSecret, Func<UserId, bool> isTemplate)
     {
         var fields = new List<FieldError>();
         if (string.IsNullOrWhiteSpace(draft.Name))
@@ -340,7 +340,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
             fields.Add(FieldError.Create("/order", CommonErrorCodes.ValueOutOfRange, ("min", 0), ("max", 1000)));
         }
 
-        ValidateMappings(draft, fields);
+        ValidateMappings(draft, isTemplate, fields);
 
         switch (draft.Kind)
         {
@@ -394,7 +394,9 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         return fields;
     }
 
-    private void ValidateMappings(IdentityProviderDraft draft, List<FieldError> fields)
+    private bool IsTemplate(UserId id) => _users.Get(id).TryGetValue(out var user, out _) && user.Kind == UserKind.Template;
+
+    private static void ValidateMappings(IdentityProviderDraft draft, Func<UserId, bool> isTemplate, List<FieldError> fields)
     {
         var mappings = draft.Mappings ?? [];
         if (mappings.Count > MaxMappings)
@@ -428,8 +430,7 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
                 fields.Add(FieldError.Create(path, ErrorCode.FromTrusted("identity.provider.mapping_empty")));
             }
 
-            if (m.TemplateUserId is { } template &&
-                (!_users.Get(template).TryGetValue(out var user, out _) || user.Kind != UserKind.Template))
+            if (m.TemplateUserId is { } template && !isTemplate(template))
             {
                 fields.Add(FieldError.Create(path + "/templateUserId", ErrorCode.FromTrusted("identity.provider.template_invalid")));
             }

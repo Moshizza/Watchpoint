@@ -23,8 +23,9 @@ internal sealed class UserCache : IDisposable
     // Local writes since the start of a refresh: it may have read the rows before them. The higher row version wins.
     private readonly Dictionary<UserId, (long At, Entry Entry)> _written = [];
 
-    // Deletion is final and ids are never used again: a write or a read from before the deletion never brings the user back.
-    private readonly HashSet<UserId> _deleted = [];
+    // The row version each deleted user was deleted at: a write or a read from before the deletion never brings the user back. Only a
+    // published configuration that restores the account does (IDN §4.1), with a higher version.
+    private readonly Dictionary<UserId, long> _deleted = [];
     private long _sequence;
     private Snapshot? _snapshot;
     private int _refreshRequested;
@@ -60,14 +61,14 @@ internal sealed class UserCache : IDisposable
         {
             if (entity.DeletedAt is not null)
             {
-                _deleted.Add(entity.Id);
+                Deleted(entity.Id, entity.RowVersion);
                 _written.Remove(entity.Id);
                 _snapshot = _snapshot?.Without(entity.Id);
                 return;
             }
 
             var known = _snapshot?.ById.GetValueOrDefault(entity.Id) ?? _written.GetValueOrDefault(entity.Id).Entry;
-            if (_deleted.Contains(entity.Id) || known?.User.Version > entity.RowVersion)
+            if (IsDeleted(entity.Id, entity.RowVersion) || known?.User.Version > entity.RowVersion)
             {
                 return;
             }
@@ -114,22 +115,30 @@ internal sealed class UserCache : IDisposable
         }
 
         List<UserEntity> rows;
+        Dictionary<UserId, long> deleted;
         await using (var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
             rows = await db.Users.AsNoTracking().Where(u => u.DeletedAt == null).ToListAsync(ct).ConfigureAwait(false);
+            deleted = await db.Users.AsNoTracking().Where(u => u.DeletedAt != null).Select(u => new { u.Id, u.RowVersion }).ToDictionaryAsync(u => u.Id, u => u.RowVersion, ct)
+                .ConfigureAwait(false);
         }
 
         var loaded = rows.Select(Entry.Of).ToDictionary(e => e.User.Id);
         lock (_gate)
         {
             var previous = _snapshot;
-            var byId = loaded.Where(u => !_deleted.Contains(u.Key)).ToImmutableDictionary().ToBuilder();
+            foreach (var (id, version) in deleted)
+            {
+                Deleted(id, version);
+            }
+
+            var byId = loaded.Where(u => !IsDeleted(u.Key, u.Value.User.Version)).ToImmutableDictionary().ToBuilder();
 
             // What this node wrote during the read stays, unless the read found a newer version or this node created the user
             // before the read and the row is gone.
             foreach (var (id, (at, local)) in _written)
             {
-                if (byId.TryGetValue(id, out var read) ? local.User.Version > read.User.Version : at > start)
+                if (byId.TryGetValue(id, out var read) ? local.User.Version > read.User.Version : at > start && !IsDeleted(id, local.User.Version))
                 {
                     byId[id] = local;
                 }
@@ -147,10 +156,18 @@ internal sealed class UserCache : IDisposable
                 return [];
             }
 
-            _deleted.UnionWith(previous.ById.Keys.Where(id => !next.ById.ContainsKey(id)));
+            foreach (var (id, gone) in previous.ById.Where(u => !next.ById.ContainsKey(u.Key)))
+            {
+                Deleted(id, gone.User.Version);
+            }
+
             return Differences(previous, next);
         }
     }
+
+    private void Deleted(UserId id, long version) => _deleted[id] = Math.Max(version, _deleted.GetValueOrDefault(id));
+
+    private bool IsDeleted(UserId id, long version) => _deleted.TryGetValue(id, out var at) && version <= at;
 
     private static List<UserChangedEventArgs> Differences(Snapshot before, Snapshot after)
     {

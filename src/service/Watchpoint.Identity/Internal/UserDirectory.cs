@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Identity.Internal.Configuration;
 using Watchpoint.Identity.Internal.Lockout;
 using Watchpoint.Identity.Internal.Passwords;
 using Watchpoint.Identity.Internal.Storage;
@@ -30,6 +31,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     private readonly Audit.IdentityAuditor _auditor;
     private readonly ILogger<UserDirectory>? _logger;
     private readonly UserCache _cache;
+    private readonly UserWriteGate _gate;
 
     public UserDirectory(
         IDbContextFactory<IdentityDbContext> dbFactory,
@@ -41,8 +43,10 @@ internal sealed partial class UserDirectory : IUserDirectory
         PasswordPolicyOptions? policyOptions = null,
         Audit.IdentityAuditor? auditor = null,
         ILogger<UserDirectory>? logger = null,
-        UserCache? cache = null)
+        UserCache? cache = null,
+        UserWriteGate? gate = null)
     {
+        _gate = gate ?? new UserWriteGate();
         _auditor = auditor ?? new Audit.IdentityAuditor(clock ?? throw new ArgumentNullException(nameof(clock)));
         _logger = logger;
         _lockout = lockout;
@@ -117,6 +121,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         var loginNorm = login.ToLowerInvariant();
         var now = _clock.GetUtcNow();
 
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
         // Check login uniqueness (U1 / U7: reusable after 30 days if soft deleted)
@@ -180,7 +185,7 @@ internal sealed partial class UserDirectory : IUserDirectory
             if (ctx.Actor is { } actorId)
             {
                 var actor = await db.Users.FindAsync([actorId], ct).ConfigureAwait(false);
-                if (actor is null || !actor.Administrator || !actor.Enabled || actor.DeletedAt is not null)
+                if (actor is null || !PrivilegeRules.ActsAsAdministrator(actor.Administrator, actor.Enabled, actor.DeletedAt))
                 {
                     return IdentityErrors.AdminRequired();
                 }
@@ -286,6 +291,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         ArgumentNullException.ThrowIfNull(update);
         ArgumentNullException.ThrowIfNull(ctx);
 
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         // Storage queries do not track by default: this entity is edited and saved below.
         var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
@@ -299,25 +305,19 @@ internal sealed partial class UserDirectory : IUserDirectory
             return IdentityErrors.VersionConflict();
         }
 
-        // U8: an administrator or break-glass account; U9: another user's authentication source or external identity.
-        var authChange = update.AuthSource is { } source && source.ToString() != entity.AuthSource
-            || update.ExternalId is not null && update.ExternalId != entity.ExternalId
-            || update.ExternalProvider is not null && update.ExternalProvider != entity.ExternalProvider;
-        var needsAdministrator = IsProtected(entity.Administrator, entity.Kind) || authChange && ctx.Actor != id;
-        if (needsAdministrator && !await ActorIsAdministratorAsync(db, id, "identity.userUpdated", ctx, ct).ConfigureAwait(false))
+        // U4, then U5, U8 and U9 (PrivilegeRules).
+        var before = Privileges.Of(MapToUser(entity));
+        var after = new Privileges(update.Administrator ?? before.Administrator, update.Enabled ?? before.Enabled, update.Kind ?? before.Kind, update.AuthSource ?? before.AuthSource,
+            update.ExternalId ?? before.ExternalId, update.ExternalProvider ?? before.ExternalProvider);
+        var self = ctx.Actor == id;
+        if (PrivilegeRules.ChangesOwnStanding(before, after, self))
         {
-            return IdentityErrors.AdminRequired();
+            return IdentityErrors.SelfChangeForbidden();
         }
 
-        // U4: A user cannot change their own Administrator, Enabled, Kind
-        if (ctx.Actor is { } actorId && actorId == id)
+        if (PrivilegeRules.ChangeNeedsAdministrator(before, after, self) && !await ActorIsAdministratorAsync(db, id, "identity.userUpdated", ctx, ct).ConfigureAwait(false))
         {
-            if (update.Administrator.HasValue && update.Administrator.Value != entity.Administrator ||
-                update.Enabled.HasValue && update.Enabled.Value != entity.Enabled ||
-                update.Kind.HasValue && update.Kind.Value.ToString() != entity.Kind)
-            {
-                return IdentityErrors.SelfChangeForbidden();
-            }
+            return IdentityErrors.AdminRequired();
         }
 
         // Break-glass (spec IDN §11): the account keeps its kind, administrator flag, local authentication and MFA
@@ -348,16 +348,6 @@ internal sealed partial class UserDirectory : IUserDirectory
             if (update.Mfa is { } newMfa && newMfa != MfaPolicy.NotRequired)
             {
                 return IdentityErrors.BreakGlassInvalid("/mfa");
-            }
-        }
-
-        // U5: only administrators make administrators, by creation or by promotion
-        if (update.Administrator is true && !entity.Administrator && ctx.Actor is { } promoterId)
-        {
-            var promoter = await db.Users.FindAsync([promoterId], ct).ConfigureAwait(false);
-            if (promoter is null || !promoter.Administrator || !promoter.Enabled || promoter.DeletedAt is not null)
-            {
-                return IdentityErrors.AdminRequired();
             }
         }
 
@@ -450,6 +440,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     {
         ArgumentNullException.ThrowIfNull(ctx);
 
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
         if (entity is null || entity.DeletedAt is not null)
@@ -458,7 +449,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         }
 
         // U8
-        if (IsProtected(entity.Administrator, entity.Kind) && !await ActorIsAdministratorAsync(db, id, "identity.userDeleted", ctx, ct).ConfigureAwait(false))
+        if (PrivilegeRules.IsProtected(Privileges.Of(MapToUser(entity))) && !await ActorIsAdministratorAsync(db, id, "identity.userDeleted", ctx, ct).ConfigureAwait(false))
         {
             return IdentityErrors.AdminRequired();
         }
@@ -507,6 +498,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     {
         ArgumentNullException.ThrowIfNull(ctx);
 
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
         if (entity is null || entity.DeletedAt is not null)
@@ -558,11 +550,8 @@ internal sealed partial class UserDirectory : IUserDirectory
         return Result.Success();
     }
 
-    /// <summary>Administrator or break-glass account: protected by U8 (spec IDN §3).</summary>
-    private static bool IsProtected(bool administrator, string kind) => administrator || kind == nameof(UserKind.BreakGlass);
-
     /// <summary>
-    /// U8 and U9 (spec IDN §3): the acting user must be an enabled administrator; a change without acting user is the
+    /// U5, U8 and U9 (spec IDN §4): the acting user must be an enabled administrator; a change without acting user is the
     /// system. A refusal is audited as Denied under <paramref name="action"/>.
     /// </summary>
     private async Task<bool> ActorIsAdministratorAsync(IdentityDbContext db, UserId target, string action, ChangeContext ctx, CancellationToken ct)
@@ -573,7 +562,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         }
 
         var actor = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == actorId, ct).ConfigureAwait(false);
-        if (actor is not null && actor.Administrator && actor.Enabled && actor.DeletedAt is null)
+        if (actor is not null && PrivilegeRules.ActsAsAdministrator(actor.Administrator, actor.Enabled, actor.DeletedAt))
         {
             return true;
         }

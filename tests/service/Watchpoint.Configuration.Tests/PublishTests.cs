@@ -27,7 +27,7 @@ public sealed class PublishTests : IDisposable
     public async Task CFG_U_031_Publish_runs_the_modules_in_catalogue_order_inside_one_transaction()
     {
         var draft = await _h.DraftAsync(
-            (User, 3, EntryOperation.Create, """{"username":"jdoe","displayName":"J. Doe"}""", null),
+            (User, 3, EntryOperation.Create, """{"login":"jdoe","displayName":"J. Doe"}""", null),
             (Calendar, 2, EntryOperation.Create, """{"key":"office-hours","name":{"default":"Office hours"}}""", null),
             (LocationType, 1, EntryOperation.Create, LocationJson("Lobby"), null));
 

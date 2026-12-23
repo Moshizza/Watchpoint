@@ -2,6 +2,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Identity.Internal;
 using Watchpoint.Identity.Internal.Audit;
+using Watchpoint.Identity.Internal.Configuration;
 using Watchpoint.Identity.Internal.Directory;
 using Watchpoint.Identity.Internal.Lockout;
 using Watchpoint.Identity.Internal.Mfa;
@@ -86,6 +87,7 @@ public static class IdentityServiceCollectionExtensions
 
         // Users in memory for the synchronous reads (#272), loaded and refreshed in the background.
         services.AddSingleton<UserCache>();
+        services.AddSingleton<UserWriteGate>();
         services.AddSingleton<UserDirectory>();
         services.AddSingleton<IUserDirectory>(sp => sp.GetRequiredService<UserDirectory>());
         services.AddHostedService<UserCacheRefresher>();
@@ -93,6 +95,7 @@ public static class IdentityServiceCollectionExtensions
         // External providers (spec IDN §8, §9); RGT registers IDirectoryMappingTarget to apply group mappings.
         services.AddSingleton<IdentityProviderStore>();
         services.AddSingleton<IIdentityProviderStore>(sp => sp.GetRequiredService<IdentityProviderStore>());
+        services.AddSingleton<IIdentityConfiguration, IdentityConfiguration>();
         services.TryAddSingleton<ILdapConnector, LdapWireConnector>();
         services.AddSingleton<LdapAuthenticator>();
         services.AddSingleton<ExternalAccountProvisioner>();

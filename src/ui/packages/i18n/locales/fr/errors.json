@@ -363,7 +363,12 @@
     },
     "provider": {
       "not_found": "Ce fournisseur de connexion n’existe pas ou est désactivé.",
-      "secret_unavailable": "Le secret du fournisseur de connexion ne peut pas être lu (coffre de secrets indisponible)."
+      "secret_unavailable": "Le secret du fournisseur de connexion ne peut pas être lu (coffre de secrets indisponible).",
+      "users_affected": "{count} comptes se connectent par ce fournisseur et ne le pourront plus.",
+      "mapping_empty": "Une correspondance nécessite un modèle ou au moins un groupe d’utilisateurs.",
+      "template_invalid": "Cet utilisateur n’est pas un modèle.",
+      "insecure_transport": "Les mots de passe circuleraient sans protection sur le réseau : utilisez TLS, ou autorisez-le explicitement.",
+      "certificate_invalid": "Ce certificat n’est pas valide (PEM)."
     },
     "refresh": {
       "invalid": "Votre session est terminée ; reconnectez-vous.",
@@ -396,12 +401,14 @@
       "revoked": "Votre session a été fermée ; reconnectez-vous."
     },
     "user": {
-      "admin_required": "Seul un administrateur peut créer ou promouvoir des administrateurs.",
+      "admin_required": "Seul un administrateur peut faire cela : créer ou modifier des administrateurs, changer le mode de connexion d’un autre utilisateur, restaurer un compte supprimé ou gérer les fournisseurs de connexion.",
       "last_administrator": "Au moins un administrateur actif doit rester.",
       "login_taken": "L'identifiant {login} est déjà utilisé.",
       "not_found": "L'utilisateur {userId} est introuvable.",
       "self_change_forbidden": "Vous ne pouvez pas modifier vos propres réglages administrateur, activé ou type.",
-      "external_account": "Ce compte se connecte via un annuaire ou un fournisseur : il n’a pas de mot de passe Watchpoint."
+      "external_account": "Ce compte se connecte via un annuaire ou un fournisseur : il n’a pas de mot de passe Watchpoint.",
+      "no_password": "Un administrateur doit définir un mot de passe pour {login} : d’ici là, ce compte ne peut pas se connecter.",
+      "login_invalid": "Un identifiant comporte de 2 à 64 lettres, chiffres ou caractères . _ @ -"
     },
     "webauthn": {
       "not_configured": "Les clés de sécurité ne sont pas configurées sur ce site."

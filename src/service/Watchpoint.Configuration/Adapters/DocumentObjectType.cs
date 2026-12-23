@@ -32,6 +32,12 @@ public sealed record ObjectTypeDefinition(string Type, string Module, string Per
 
     /// <summary>Gets a module rule beyond the schema, or <see langword="null"/>.</summary>
     public Func<DraftEntry, IDraftView, CancellationToken, ValueTask<IReadOnlyList<Problem>>>? Rule { get; init; }
+
+    /// <summary>Gets the rule of the module on all its entries together, or <see langword="null"/>.</summary>
+    public Func<IDraftView, CancellationToken, ValueTask<IReadOnlyList<Problem>>>? DraftRule { get; init; }
+
+    /// <summary>Gets the permission to publish, or <see langword="null"/> for <c>&lt;prefix&gt;.publish</c>.</summary>
+    public string? PublishPermission { get; init; }
 }
 
 /// <summary>
@@ -79,7 +85,7 @@ public sealed class DocumentObjectType : IConfigurableObjectType
 
     /// <inheritdoc />
     public PermissionCode PermissionFor(ConfigAccess access) =>
-        PermissionCode.FromTrusted($"{_definition.PermissionPrefix}.{access.ToString().ToLowerInvariant()}");
+        PermissionCode.FromTrusted(access == ConfigAccess.Publish && _definition.PublishPermission is { } publish ? publish : $"{_definition.PermissionPrefix}.{access.ToString().ToLowerInvariant()}");
 
     /// <inheritdoc />
     public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => _source.LoadAsync(Type, id, ct);
@@ -90,6 +96,10 @@ public sealed class DocumentObjectType : IConfigurableObjectType
     /// <inheritdoc />
     public ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct) =>
         _definition.Rule is { } rule ? rule(entry, draft, ct) : ValueTask.FromResult<IReadOnlyList<Problem>>([]);
+
+    /// <inheritdoc />
+    public ValueTask<IReadOnlyList<Problem>> ValidateDraftAsync(IDraftView draft, CancellationToken ct) =>
+        _definition.DraftRule is { } rule ? rule(draft, ct) : ValueTask.FromResult<IReadOnlyList<Problem>>([]);
 
     /// <inheritdoc />
     public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content)

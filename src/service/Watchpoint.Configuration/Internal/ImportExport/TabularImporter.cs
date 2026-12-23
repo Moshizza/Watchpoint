@@ -179,7 +179,7 @@ internal sealed class TabularImporter(DraftService drafts, IConfigObjectTypeRegi
 
         // Validation of the rows that could be read, as the draft will see them; problems go back to their rows.
         var draftEntries = entries.Select(e => new DraftEntry(Guid.CreateVersion7(), e.Ref, e.Operation, e.BaseVersion, e.Content, default)).ToList();
-        var found = await drafts.ValidateAllAsync(draftEntries, null, ct).ConfigureAwait(false);
+        var found = await drafts.ValidateAllAsync(draftEntries, actor, null, ct).ConfigureAwait(false);
         problems.AddRange(found.Select(p => new RowProblem(p.Object is { } o && rowOf.TryGetValue(o, out var n) ? n : 0, p)));
         var sorted = problems.OrderBy(p => p.Row).ThenBy(p => p.Problem.Path, StringComparer.Ordinal).ThenBy(p => p.Problem.Code, StringComparer.Ordinal).ToList();
 

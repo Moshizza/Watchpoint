@@ -131,7 +131,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             transaction = await _store.BeginAsync(ct).ConfigureAwait(false);
 
             // Step 2: validate again against the live configuration as it is now.
-            var problems = await _draftService.ValidateAllAsync(changeSet.Entries, null, ct).ConfigureAwait(false);
+            var problems = await _draftService.ValidateAllAsync(changeSet.Entries, actor, null, ct).ConfigureAwait(false);
             var errors = problems.Count(p => p.Severity == ProblemSeverity.Error);
             if (errors > 0)
             {
@@ -150,7 +150,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
 
             // Steps 4–5: every module in catalogue order, then the version row, in one transaction.
             var version = await transaction.NextVersionAsync(ct).ConfigureAwait(false);
-            var context = new ConfigApplyContext(actor, changeSet.Id, version, comment);
+            var context = new ConfigApplyContext(actor, changeSet.Id, version, comment, draft.Id);
             var applied = appliedSoFar;
             foreach (var (module, entries) in ByModule(changeSet.Entries))
             {
@@ -180,6 +180,7 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
             await AnnounceAsync(row, all, actor, ct).ConfigureAwait(false);
             var published = publishing with { Status = DraftStatus.Published, Problems = [], UpdatedAt = now, Version = publishing.Version + 1 };
             await _drafts.TryReplaceAsync(published, publishing.Version, null, CancellationToken.None).ConfigureAwait(false);
+            await DeleteSecretsAsync(draft.Id, version).ConfigureAwait(false);
             if (_logger.IsEnabled(LogLevel.Information))
             {
                 var summary = string.Join(", ", row.Summary.Select(s => s.Key + "=" + s.Value));
@@ -302,6 +303,19 @@ internal sealed class PublishOrchestrator : IPublishService, IDisposable
         {
             // Committed: the version stands; other nodes catch up on their next reload.
             ConfigurationLog.AnnounceFailed(_logger, ex, row.Version);
+        }
+    }
+
+    /// <summary>The published draft's secrets have been moved to their modules. A failure leaves an unused secret in the vault, never a failed publish.</summary>
+    private async Task DeleteSecretsAsync(DraftId draft, long version)
+    {
+        try
+        {
+            await _draftService.DeleteSecretsAsync(draft, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            ConfigurationLog.DraftSecretsKept(_logger, ex, draft.Value, version);
         }
     }
 
