@@ -163,7 +163,9 @@ public sealed class AlarmRecoveryIntegrationTests(AlarmRecoveryFixture node) : I
     [Fact]
     public async Task ALM_I_002_Open_alarms_are_identical_after_a_crash_and_recovery()
     {
-        var before = (await UntilOpenAsync(a => a.RuleKey == "it.door.forced")).Single(a => a.RuleKey == "it.door.forced" && a.Device is not null);
+        // Two doors of the scenario are forced: the second one has its alarm too when another test ran before on this node.
+        var before = (await UntilOpenAsync(a => a.RuleKey == "it.door.forced")).Where(a => a.RuleKey == "it.door.forced").MinBy(a => a.RaisedAt)!;
+        before.Device.ShouldNotBeNull();
 
         await node.RestartHostAsync(Ct);
 
