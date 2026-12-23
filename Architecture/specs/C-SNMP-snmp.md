@@ -190,7 +190,8 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
   acknowledged with a Response PDU after the sink accepted the event.
 - Trap → profile `traps[]` mapping → event on the device (or on the agent device `agent` when no
   mapping matches: generic event `snmp.trapReceived { oid, varbinds (≤ 20, values as strings), source }`).
-- Unknown sources are counted and logged (5421, at most every 10 min per source); with
+- Unknown sources are counted and logged (5421, at most every 10 min per source and 20 sources per 10 min together, then
+  5422 once: source addresses can be forged; the traps counted by source are kept for 1000 sources, the rest together); with
   `acceptUnknownSources` their traps go to an extra server `unknownSources` (device `agent`).
 - v3: the receiver is the authoritative engine for informs (engine id derived from the connection
   id, boots persisted under `engine.boots`), answers discovery with a report, and enforces the
@@ -245,6 +246,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5410 | Information | MIB {Module} imported ({Objects} objects, {Problems} problems) |
 | 5420 | Debug | Trap {Oid} from {Source} mapped to {Device} |
 | 5421 | Warning | Trap from unknown source {Source} |
+| 5422 | Warning | Traps from more than {Count} unknown sources: further ones are not logged for now |
 | 5430 | Warning | UDP port {Port} unavailable: {Error} |
 | 5440 | Warning | Diagnostics SET on agent {AgentId}: {Oid} ({Type}) = {Value} |
 

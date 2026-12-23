@@ -103,6 +103,37 @@ public sealed class SnmpTrapTests
     }
 
     [Fact]
+    public async Task SNMP_U_014_Many_unknown_sources_fill_neither_the_log_nor_the_memory()
+    {
+        await using var agent = new TestAgent();
+        await using var h = await SwitchAsync(agent);
+        var inbound = Inbound(h);
+        const int sources = 3000;
+        for (var i = 0; i < sources; i++)
+        {
+            var forged = new IPEndPoint(new IPAddress([10, 1, (byte)(i >> 8), (byte)i]), 162);
+            await inbound.DeliverUdpAsync(V2Trap(ColdStart), forged, ct: TestContext.Current.CancellationToken);
+        }
+
+        h.Connector.TrapCounters.UnknownSources.ShouldBe(sources);
+        h.Logs.WithEventId(5421).Count().ShouldBe(UnknownSourceLog.MaxPerInterval);
+        h.Logs.WithEventId(5422).ShouldHaveSingleItem("the rest are announced once");
+        h.Connector.TrapCounters.BySource.Count.ShouldBe(TrapStats.MaxSources + 1);
+        h.Connector.TrapCounters.BySource[TrapStats.OtherSources].ShouldBe(sources - TrapStats.MaxSources);
+
+        // The next interval: sources are logged again, up to the same limit.
+        h.Context.FakeTime.Advance(SnmpConnector.UnknownSourceLogInterval);
+        for (var i = 0; i < sources; i++)
+        {
+            var forged = new IPEndPoint(new IPAddress([10, 2, (byte)(i >> 8), (byte)i]), 162);
+            await inbound.DeliverUdpAsync(V2Trap(ColdStart), forged, ct: TestContext.Current.CancellationToken);
+        }
+
+        h.Logs.WithEventId(5421).Count().ShouldBe(2 * UnknownSourceLog.MaxPerInterval);
+        h.Logs.WithEventId(5422).Count().ShouldBe(2);
+    }
+
+    [Fact]
     public async Task SNMP_U_014_Sources_select_the_agent_and_unknown_sources_follow_the_policy()
     {
         await using var agent = new TestAgent();

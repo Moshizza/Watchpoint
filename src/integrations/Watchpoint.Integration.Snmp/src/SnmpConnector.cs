@@ -73,7 +73,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     /// <summary>Cancelled when the connector stops; set before anything can poll, and still cancelled afterwards.</summary>
     private CancellationToken _run;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _informs = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _unknownLogged = new(StringComparer.Ordinal);
+    private readonly UnknownSourceLog _unknownLog = new(UnknownSourceLogInterval);
     private int _inventoryPending;
     private long _skipped;
     private TrapReceiver _receiver = null!;
@@ -777,10 +777,16 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             var now = Context.Time.GetUtcNow();
             var key = source.ToString();
             TrapCounters.Record(new TrapRecord(now, key, string.Empty, string.Empty, "unknown source"));
-            if (!_unknownLogged.TryGetValue(key, out var logged) || now - logged >= UnknownSourceLogInterval)
+            switch (_unknownLog.Next(key, now))
             {
-                _unknownLogged[key] = now;
-                SnmpLog.TrapUnknownSource(Logger, key);
+                case UnknownSourceLine.Source:
+                    SnmpLog.TrapUnknownSource(Logger, key);
+                    break;
+                case UnknownSourceLine.Full:
+                    SnmpLog.TrapUnknownSourcesFull(Logger, UnknownSourceLog.MaxPerInterval);
+                    break;
+                default:
+                    break;
             }
 
             return;
