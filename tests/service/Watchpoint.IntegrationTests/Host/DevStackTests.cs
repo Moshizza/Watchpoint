@@ -150,9 +150,10 @@ public sealed partial class DevStackTests(PostgresContainerFixture postgres)
         services.AddWatchpointRegistry(SiteId.New());
         await using var provider = services.BuildServiceProvider();
 
-        // Watchpoint opens database connections asynchronously only: open the pool's first connection that way
-        // (the modules' first reads below load their snapshots synchronously from a pooled connection).
+        // As the host's start-up tasks: the synchronous reads below never open a connection.
         await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        await RegistryModule.LoadAsync(provider, Ct);
+        await provider.LoadIdentityAsync(Ct);
 
         // The administrator of the seed can sign in.
         var seed = DevSeedReader.Read(await File.ReadAllBytesAsync(Path.Combine(RepositoryRoot(), "deploy", "dev", "seed", "sample-site.json"), Ct)).Value;

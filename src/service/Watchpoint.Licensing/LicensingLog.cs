@@ -17,4 +17,7 @@ internal static partial class LicensingLog
 
     [LoggerMessage(EventId = 3421, Level = LogLevel.Error, Message = "Licence validation failed")]
     public static partial void ValidationFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3422, Level = LogLevel.Error, Message = "Licence usage recompute failed")]
+    public static partial void UsageRecomputeFailed(ILogger logger, Exception exception);
 }

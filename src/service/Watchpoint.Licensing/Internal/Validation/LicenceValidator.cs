@@ -146,7 +146,7 @@ internal sealed class LicenceValidator : IDisposable
             Add(issues, previous, now, LicenceIssueKind.Missing);
         }
 
-        var usage = _usageCalculator.Compute();
+        var usage = await _usageCalculator.ComputeAsync(ct).ConfigureAwait(false);
         if (document is not null)
         {
             ValidateQuotas(document, usage, issues, previous, now);

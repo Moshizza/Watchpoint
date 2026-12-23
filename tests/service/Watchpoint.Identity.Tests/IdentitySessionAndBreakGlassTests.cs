@@ -170,6 +170,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
         var refreshed = (await auth.RefreshAsync(signed.Tokens.RefreshToken, verified, Ct)).Value;
         (await _harness.TokenService.ValidateAccessTokenAsync(refreshed.AccessToken)).Value.WorkstationVerified.ShouldBeTrue();
         var reloaded = new SessionRegistry(_harness.DbFactory, _harness.Clock);
+        await reloaded.LoadAsync(Ct);
         reloaded.Get(signed.Tokens.Session).Value.WorkstationVerified.ShouldBeTrue();
 
         // Only the desktop client can be verified: the flag is ignored for the others; an unverified desktop stays false.
@@ -377,7 +378,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
         var auditSink = new Internal.Audit.LoggingIdentityAuditSink(loggers.CreateLogger<Internal.Audit.LoggingIdentityAuditSink>());
         var auditor = new Internal.Audit.IdentityAuditor(harness.Clock, auditSink, harness.Events);
         var lockout = new LockoutService(harness.DbFactory, harness.Clock, logger: loggers.CreateLogger<LockoutService>(), auditor: auditor);
-        var users = new UserDirectory(harness.DbFactory, harness.SessionRegistry, harness.PasswordPolicy, harness.FastHasher, harness.Clock, lockout, null, auditor, loggers.CreateLogger<UserDirectory>());
+        var users = new UserDirectory(harness.DbFactory, harness.SessionRegistry, harness.PasswordPolicy, harness.FastHasher, harness.Clock, lockout, null, auditor, loggers.CreateLogger<UserDirectory>(), harness.UserCache);
         using var mfa = new MfaService(harness.DbFactory, users, harness.FastHasher, harness.Clock, harness.WebAuthn, auditor, new MfaOptions(MfaRequirement.Administrators), harness.Permissions, harness.Vault, loggers.CreateLogger<MfaService>());
         var auth = new AuthenticationService(harness.DbFactory, users, harness.FastHasher, harness.TokenService, harness.RefreshStore, harness.SessionRegistry, lockout,
             harness.RateLimiter, [], harness.Clock, mfa, auditor, logger: loggers.CreateLogger<AuthenticationService>());
@@ -447,7 +448,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
         using var pool = new SemaphoreSlim(0, 1);
         var busy = new Argon2PasswordHasher(Argon2PasswordHasher.TestParameters, pool, TimeSpan.FromMilliseconds(20));
         var policy = new PasswordPolicy(new PasswordPolicyOptions(), _harness.DbFactory, busy);
-        var users = new UserDirectory(_harness.DbFactory, _harness.SessionRegistry, policy, busy, _harness.Clock, _harness.LockoutService);
+        var users = new UserDirectory(_harness.DbFactory, _harness.SessionRegistry, policy, busy, _harness.Clock, _harness.LockoutService, cache: _harness.UserCache);
 
         var created = await users.CreateAsync(new NewUser("long.user", "Long"), tooLong, _systemCtx, Ct);
         created.Error.Code.Value.ShouldBe("common.validation.failed");
@@ -602,7 +603,7 @@ public sealed class IdentitySessionAndBreakGlassTests : IDisposable
         var nonAdmin = await UserAsync("bg.user");
         using var logs = new LogCollector();
         using var loggers = new LoggerFactory([logs]);
-        var users = new UserDirectory(_harness.DbFactory, _harness.SessionRegistry, _harness.PasswordPolicy, _harness.FastHasher, _harness.Clock, _harness.LockoutService, null, _harness.Auditor, loggers.CreateLogger<UserDirectory>());
+        var users = new UserDirectory(_harness.DbFactory, _harness.SessionRegistry, _harness.PasswordPolicy, _harness.FastHasher, _harness.Clock, _harness.LockoutService, null, _harness.Auditor, loggers.CreateLogger<UserDirectory>(), _harness.UserCache);
 
         // The login is reserved for the kind, and the kind needs the login.
         (await users.CreateAsync(new NewUser("breakglass", "Looks like one"), Password, _systemCtx, Ct)).Error.FieldErrors[0].Path.ShouldBe("/kind");
