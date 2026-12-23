@@ -51,6 +51,8 @@ message NodeToHost {
     CertificateIssued certificate = 17;
     // The protocol trace of a running instance was started, prolonged or stopped (T1.16e, IRT §8).
     ProtocolTraceUpdate protocol_trace = 18;
+    // Items an ack named as held are settled (T1.16f, §5.3).
+    ObservationSettled settled = 19;
   }
 }
 
@@ -461,6 +463,9 @@ message Observation {
   string instance_id = 1;
   // Remote hosts (T4.02, IHO §10): buffered while the link was down and sent at reconnect.
   bool replayed = 2;
+  // Remote hosts (T1.16f): a UUID v7 in network byte order, the same on every resend, so the event log drops a copy. Empty:
+  // the node gives one.
+  bytes id = 3;
   oneof body {
     PropertyReport property = 10;
     EventReport event = 11;
@@ -510,11 +515,22 @@ message ServerPropertyReport {
   optional sint64 source_time_us = 5;
 }
 
-// Batches up to and including `batch` are durable on the node.
+// Batches up to and including `batch` are durable on the node, except the items named in `held`.
 message ObservationAck {
   uint64 batch = 1;
   // Per instance: what the node's sink did with the items of the acknowledged batches.
   repeated SinkCounts counts = 2;
+  // Items of batch `batch` (index in ObservationBatch.items) whose device or server is not imported yet (IRT §7.4): the node
+  // holds them and answers each with an ObservationSettled. A node older than T1.16f names none; a host older than T1.16f
+  // takes them for durable.
+  repeated uint32 held = 3;
+}
+
+// Held items that are no longer held: durable, rejected or dropped as unknown. Items of a connection that stops first are never
+// settled: a remote host sends them again to the connection's next instance.
+message ObservationSettled {
+  uint64 batch = 1;
+  repeated uint32 items = 2;
 }
 
 message SinkCounts {

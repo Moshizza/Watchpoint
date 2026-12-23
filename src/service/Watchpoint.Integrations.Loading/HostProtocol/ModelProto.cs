@@ -24,6 +24,23 @@ public static class ModelProto
         return new(key.ServerNativeId, key.NativeId);
     }
 
+    /// <summary>The server and device an observation is about.</summary>
+    /// <param name="item">The observation.</param>
+    /// <returns>The native ids (no device: the server itself), or <see langword="null"/> for an inventory change.</returns>
+    public static (string Server, string? Device)? Target(this Observation item)
+    {
+        ArgumentNullException.ThrowIfNull(item);
+        return item.BodyCase switch
+        {
+            Observation.BodyOneofCase.Property => (item.Property.Device.ServerNativeId, item.Property.Device.NativeId),
+            Observation.BodyOneofCase.Event => (item.Event.Device.ServerNativeId, item.Event.Device.NativeId),
+            Observation.BodyOneofCase.DeviceHealth => (item.DeviceHealth.Device.ServerNativeId, item.DeviceHealth.Device.NativeId),
+            Observation.BodyOneofCase.ServerHealth => (item.ServerHealth.ServerNativeId, null),
+            Observation.BodyOneofCase.ServerProperty => (item.ServerProperty.ServerNativeId, null),
+            _ => null,
+        };
+    }
+
     /// <summary>Encodes a device handle.</summary>
     /// <param name="handle">The handle.</param>
     /// <returns>The message.</returns>

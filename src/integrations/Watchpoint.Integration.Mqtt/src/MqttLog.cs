@@ -33,4 +33,7 @@ internal static partial class MqttLog
 
     [LoggerMessage(EventId = 5309, Level = LogLevel.Warning, Message = "Stale timeout reached for device {NativeId}")]
     public static partial void MqttDeviceStale(ILogger logger, string nativeId);
+
+    [LoggerMessage(EventId = 5310, Level = LogLevel.Warning, Message = "Too many messages of devices not imported yet: acknowledged {Topic} before it is stored; a crash or stop within the next seconds loses it")]
+    public static partial void MqttAcknowledgedWhileHeld(ILogger logger, string topic);
 }

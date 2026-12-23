@@ -1,0 +1,29 @@
+namespace Watchpoint.Integrations.Hosting.Contracts;
+
+/// <summary>
+/// A node-side observation sink that holds reports whose target is not imported yet (IRT §7.4) and tells which ones: the
+/// node acknowledges a host's batch at once and names the held items apart (IHO §5.3), so one unknown device never delays
+/// the others. Only the node's remote connector proxy calls this.
+/// </summary>
+public interface IHeldReportSink
+{
+    /// <summary>Gets how many reports were held since the sink exists. A report that raises it is held (never missed; another
+    /// thread's report can raise it too, which only costs a needless <see cref="SettleAsync"/>).</summary>
+    long HeldTotal { get; }
+
+    /// <summary>Makes one report under an id given by the host: the same report sent again has the same id, and the event log
+    /// drops the copy (IHO §10).</summary>
+    /// <param name="id">The observation id.</param>
+    /// <param name="report">Calls one <c>Report*</c> method of this sink.</param>
+    void ReportAs(Guid id, Action report);
+
+    /// <summary>
+    /// Completes when no report of the target made before the call is held any more and those delivered meanwhile are durable.
+    /// </summary>
+    /// <param name="serverNativeId">The server.</param>
+    /// <param name="deviceNativeId">The device, or <see langword="null"/> for reports about the server itself.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The wait.</returns>
+    /// <exception cref="OperationCanceledException">The sink closed first: the reports were dropped.</exception>
+    Task SettleAsync(string serverNativeId, string? deviceNativeId, CancellationToken ct);
+}
