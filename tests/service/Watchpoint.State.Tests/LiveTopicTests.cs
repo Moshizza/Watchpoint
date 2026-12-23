@@ -285,7 +285,7 @@ public sealed class LiveTopicTests
         using var f = Create();
         var a = f.AddDoor("A");
         var b = f.AddDoor("B");
-        var feed = new HeldFeed(f.Fanout);
+        using var feed = new HeldFeed(f.Fanout);
         var topic = new DevicesTopic(f.Registry, f.Store, feed);
         var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"ids":["{{{a.Id.Value}}}"]}"""), null, f.Sink, Ct)).Value;
         await subscription.StartAsync(Ct);
@@ -318,7 +318,7 @@ public sealed class LiveTopicTests
         f.Registry.SeedLocation(floorA);
         f.Registry.SeedLocation(floorB);
         var inA = f.AddDoor("A", location: floorA.Id);
-        var feed = new HeldFeed(f.Fanout);
+        using var feed = new HeldFeed(f.Fanout);
         var topic = new AggregatesTopic(f.Store, f.Store, feed);
         var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"scopes":[{"kind":"location","id":"{{{floorA.Id.Value}}}"}]}"""), null, f.Sink, Ct)).Value;
         await subscription.StartAsync(Ct);
@@ -327,6 +327,30 @@ public sealed class LiveTopicTests
         await subscription.UpdateFilterAsync(Json($$$"""{"scopes":[{"kind":"location","id":"{{{floorA.Id.Value}}}"},{"kind":"location","id":"{{{floorB.Id.Value}}}"}]}"""), Ct);
         feed.Release();
         await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 1, because: "the count of the first location", ct: Ct);
+
+        f.Sink.Deltas.Single().Sequence.ShouldBeGreaterThan(f.Sink.Snapshots[1].Sequence);
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task API_U_062_A_change_the_aggregates_snapshot_already_holds_does_not_use_up_newer_counts()
+    {
+        // The client ignores a delta at the sequence of the snapshot: counts sent with it would be lost, and not sent
+        // again with the change that produced them.
+        using var f = Create();
+        var floor = TestEntities.Location(path: "/a/");
+        f.Registry.SeedLocation(floor);
+        var door = f.AddDoor("A", location: floor.Id);
+        using var feed = new HeldFeed(f.Fanout);
+        var topic = new AggregatesTopic(f.Store, f.Store, feed);
+        var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"scopes":[{"kind":"location","id":"{{{floor.Id.Value}}}"}]}"""), null, f.Sink, Ct)).Value;
+        await subscription.StartAsync(Ct);
+
+        f.Apply(door, "forced");
+        await subscription.ResyncAsync("overflow", Ct);
+        f.Apply(door, "closed");
+        feed.Release();
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 1, because: "the counts after the snapshot", ct: Ct);
 
         f.Sink.Deltas.Single().Sequence.ShouldBeGreaterThan(f.Sink.Snapshots[1].Sequence);
         await subscription.DisposeAsync();
@@ -450,42 +474,49 @@ public sealed class LiveTopicTests
         }
     }
 
-    /// <summary>A change feed that numbers changes at once but holds their delivery until <see cref="Release"/>.</summary>
-    private sealed class HeldFeed(IStateChangeFeed inner) : IStateChangeFeed
+    /// <summary>
+    /// A change feed that numbers changes at once but holds their delivery until <see cref="Release"/>, then hands them
+    /// over one per batch: the next one follows when the topic has drained the previous one (it then reads
+    /// <see cref="IStateChangeListener.Overflowed"/>).
+    /// </summary>
+    private sealed class HeldFeed(IStateChangeFeed inner) : IStateChangeFeed, IDisposable
     {
-        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        private Listener? _listener;
 
         public long LastSequence => inner.LastSequence;
 
-        public void Release() => _released.TrySetResult();
+        public void Release() => _listener!.Next();
+
+        public void Dispose() => _listener?.Dispose();
 
         public IReadOnlyList<StateChange>? GetChangesSince(long sequence, int max) => inner.GetChangesSince(sequence, max);
 
-        public IStateChangeListener Subscribe(string name, int capacity) => new Listener(inner.Subscribe(name, capacity), _released.Task);
+        public IStateChangeListener Subscribe(string name, int capacity) => _listener = new Listener(inner.Subscribe(name, capacity));
 
-        private sealed class Listener : IStateChangeListener
+        private sealed class Listener(IStateChangeListener inner) : IStateChangeListener
         {
-            private readonly IStateChangeListener _inner;
             private readonly Channel<StateChange> _out = Channel.CreateUnbounded<StateChange>();
-
-            public Listener(IStateChangeListener inner, Task released)
-            {
-                _inner = inner;
-                _ = Task.Run(async () =>
-                {
-                    await released;
-                    await foreach (var change in inner.Changes.ReadAllAsync(Ct))
-                    {
-                        _out.Writer.TryWrite(change);
-                    }
-                });
-            }
 
             public ChannelReader<StateChange> Changes => _out.Reader;
 
-            public bool Overflowed => _inner.Overflowed;
+            public bool Overflowed
+            {
+                get
+                {
+                    Next();
+                    return inner.Overflowed;
+                }
+            }
 
-            public void Dispose() => _inner.Dispose();
+            public void Next()
+            {
+                if (inner.Changes.TryRead(out var change))
+                {
+                    _out.Writer.TryWrite(change);
+                }
+            }
+
+            public void Dispose() => inner.Dispose();
         }
     }
 

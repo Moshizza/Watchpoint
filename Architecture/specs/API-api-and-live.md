@@ -492,7 +492,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-056 | U | Workstation endpoints: permissions (`admin.workstations.view` / `manage`), body validation, enrol and revoke answers, kiosk exit check 204 / 403 (DSK §11.1) |
 | API-U-057 | U | Desktop sign-in: 404 off the mTLS listener and for other paths on it; no or refused certificate → 401 `identity.signin.workstation_certificate_invalid`; accepted → sign-in answer with `wkv`, workstation id from the certificate; `/system/info` `desktopSignInPort` |
 | API-U-061 | U | Devices topic: server availability without a change of the overall state | Device in maintenance, server lost then back → deltas with `serverUnavailable` true, then false, no `overall`; the properties are `good` again |
-| API-U-062 | U | A snapshot of added items does not outrank deltas on their way | Change of A numbered but not delivered, filter gains B (devices; aggregates; after a resume) → the delta of A has a greater sequence than the snapshot of B |
+| API-U-062 | U | A snapshot of added items does not outrank deltas on their way | Change of A numbered but not delivered, filter gains B (devices; aggregates; after a resume) → the delta of A has a greater sequence than the snapshot of B; a change an aggregates snapshot already holds sends nothing, newer counts go with their own change |
 | API-U-063 | U | Items of one change travel in one delta | Location and parent change together → one delta with both scopes, pending ones merge per scope; a batch is one message on the wire |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |

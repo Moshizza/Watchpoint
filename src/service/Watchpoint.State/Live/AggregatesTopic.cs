@@ -256,7 +256,14 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
         {
             lock (_send)
             {
-                _delivered = Math.Max(_delivered, sequence);
+                if (sequence <= _delivered)
+                {
+                    // Already in the snapshot, and the client ignores a delta at its sequence: newer counts read here would be
+                    // lost. They are sent with the change that produced them, which is still to come.
+                    return;
+                }
+
+                _delivered = sequence;
                 AggregateScope[] scopes;
                 lock (_lock)
                 {
