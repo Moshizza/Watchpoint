@@ -688,6 +688,33 @@ describe('connection wizard', () => {
     expect(document.activeElement).toBe(roof);
   });
 
+  it('UIF-U-040 discovery review shows no devices before the list of found devices answers', async () => {
+    let answerList = () => {};
+    const list = new Promise<void>((resolve) => {
+      answerList = resolve;
+    });
+    const user = userEvent.setup();
+    const h = await openWizard({
+      routes: {
+        ...jobRoutes,
+        'GET /api/v1/connections/{id}/discovered': async () => {
+          await list;
+          return { items: discoveredData, nextCursor: null };
+        },
+      },
+    });
+    await toDiscovery(user, h);
+    const review = await screen.findByTestId('discovery-review');
+    await waitFor(() => {
+      expect(sent(h, 'GET', '/api/v1/connections/c2/discovered')).toHaveLength(1);
+    });
+    // The job's inventory names the devices already, but not which of them are new.
+    expect(within(review).queryByText('Encoder')).toBeNull();
+    answerList();
+    await within(review).findByText('Encoder');
+    expect(plain(within(review).getByTestId('review-count').textContent)).toBe('0 of 4 selected');
+  });
+
   it('UIF-U-042 unknown types flagged and not importable', async () => {
     const user = userEvent.setup();
     const { review } = await toReview(user);
