@@ -526,8 +526,10 @@ internal sealed class ScriptIsolate : IDisposable
         }
 
         _pending.Clear();
-        _outbox.Send(new HostMessage { Fault = new ScriptFault { ScriptId = ScriptId, Version = Version, Error = error } });
+
+        // The pool forgets the isolate before anyone hears of the fault: the node deploys the script again on that message.
         _owner.Faulted(this, error);
+        _outbox.Send(new HostMessage { Fault = new ScriptFault { ScriptId = ScriptId, Version = Version, Error = error } });
         _thread.Post(ReleaseEngine);
     }
 

@@ -262,7 +262,8 @@ the template of the first matching mapping through `ApplyTemplateAsync`, then th
 removed as a system change, no actor check; a group deleted since is skipped and reported as `rights.group.not_found`).
 
 Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_source`,
-`rights.self_change_forbidden` (the actor), `rights.copy.target_administrator`,
+`rights.self_change_forbidden` (the actor), `rights.copy.target_administrator` (with `skipAdministrators`, and always when the
+actor is not an administrator: only an administrator changes one, IDN §3 U8),
 `rights.copy.target_disabled`. Warnings (`Problem` codes, severity Warning):
 `rights.copy.warning.sensitive_gained` (args `permission`, `count` of users), `….configuration_gained`
 (`count`), `….constraints_relaxed` (`permission`, `constraint`, `count`), `….no_change` (`count`),
@@ -505,6 +506,9 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-U-088 | Copy audit records (AUD sink) |
 | RGT-U-089 | Copy preview performance: 500 targets × 50 grants < 2 s |
 | RGT-U-090 | Translations for all permission labels in en/fr/ar |
+| RGT-U-091 | `PUT /users/{id}/grants` by a non-administrator: a permission the actor does not hold → `403 rights.escalation.denied`, nothing stored; one the actor holds is given |
+| RGT-U-092 | A CFG publish of `rights.grants` (`RightsConfigApplier`) by a non-administrator: a permission the actor does not hold → `rights.escalation.denied` (`permission_not_held`), nothing applied; one the actor holds is applied |
+| RGT-U-093 | Rights copy by a non-administrator skips administrators (`rights.copy.target_administrator`) even with `skipAdministrators: false`; an administrator's copy includes them |
 | RGT-I-001 | Operator with Building A grants: device lists, states, alarms, events filtered end-to-end |
 | RGT-I-002 | Rights reduced while connected → live resync and 403 on next REST call |
 | RGT-I-003 | Command denied outside schedule end-to-end |
@@ -522,3 +526,4 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | T3.04 | §4–§7, §11–§14 | RGT-U-001…RGT-U-050, RGT-I-001…RGT-I-004, RGT-I-008 |
 | T3.05 | §8–§10 | RGT-U-051…RGT-U-090, RGT-I-005…RGT-I-007 |
 | T3.02e | §8.1 (steps 7, 8) | RGT-I-009 |
+| T3.14 | §8 copy targets of a non-administrator, §10 call sites (review of the configuration UI) | RGT-U-091…RGT-U-093 |

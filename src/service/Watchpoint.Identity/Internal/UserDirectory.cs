@@ -185,7 +185,7 @@ internal sealed partial class UserDirectory : IUserDirectory
             if (ctx.Actor is { } actorId)
             {
                 var actor = await db.Users.FindAsync([actorId], ct).ConfigureAwait(false);
-                if (actor is null || !actor.Administrator || !actor.Enabled || actor.DeletedAt is not null)
+                if (actor is null || !PrivilegeRules.ActsAsAdministrator(actor.Administrator, actor.Enabled, actor.DeletedAt))
                 {
                     return IdentityErrors.AdminRequired();
                 }
@@ -305,15 +305,19 @@ internal sealed partial class UserDirectory : IUserDirectory
             return IdentityErrors.VersionConflict();
         }
 
-        // U4: A user cannot change their own Administrator, Enabled, Kind
-        if (ctx.Actor is { } actorId && actorId == id)
+        // U4, then U5, U8 and U9 (PrivilegeRules).
+        var before = Privileges.Of(MapToUser(entity));
+        var after = new Privileges(update.Administrator ?? before.Administrator, update.Enabled ?? before.Enabled, update.Kind ?? before.Kind, update.AuthSource ?? before.AuthSource,
+            update.ExternalId ?? before.ExternalId, update.ExternalProvider ?? before.ExternalProvider);
+        var self = ctx.Actor == id;
+        if (PrivilegeRules.ChangesOwnStanding(before, after, self))
         {
-            if (update.Administrator.HasValue && update.Administrator.Value != entity.Administrator ||
-                update.Enabled.HasValue && update.Enabled.Value != entity.Enabled ||
-                update.Kind.HasValue && update.Kind.Value.ToString() != entity.Kind)
-            {
-                return IdentityErrors.SelfChangeForbidden();
-            }
+            return IdentityErrors.SelfChangeForbidden();
+        }
+
+        if (PrivilegeRules.ChangeNeedsAdministrator(before, after, self) && !await ActorIsAdministratorAsync(db, id, "identity.userUpdated", ctx, ct).ConfigureAwait(false))
+        {
+            return IdentityErrors.AdminRequired();
         }
 
         // Break-glass (spec IDN §11): the account keeps its kind, administrator flag, local authentication and MFA
@@ -347,22 +351,15 @@ internal sealed partial class UserDirectory : IUserDirectory
             }
         }
 
-        // U5: only administrators make administrators, by creation or by promotion
-        if (update.Administrator is true && !entity.Administrator && ctx.Actor is { } promoterId)
-        {
-            var promoter = await db.Users.FindAsync([promoterId], ct).ConfigureAwait(false);
-            if (promoter is null || !promoter.Administrator || !promoter.Enabled || promoter.DeletedAt is not null)
-            {
-                return IdentityErrors.AdminRequired();
-            }
-        }
-
         // U3: At least one active administrator of kind Person must always exist
         var willBeAdmin = update.Administrator ?? entity.Administrator;
         var willBeEnabled = update.Enabled ?? entity.Enabled;
         var willBeKind = update.Kind?.ToString() ?? entity.Kind;
         var now = _clock.GetUtcNow();
-        var willBeExpired = (update.ValidFrom ?? entity.ValidFrom) > now || (update.ValidUntil ?? entity.ValidUntil) < now;
+        var clear = update.Clear;
+        var willBeValidFrom = clear.HasFlag(UserClearFields.ValidFrom) ? null : update.ValidFrom ?? entity.ValidFrom;
+        var willBeValidUntil = clear.HasFlag(UserClearFields.ValidUntil) ? null : update.ValidUntil ?? entity.ValidUntil;
+        var willBeExpired = willBeValidFrom > now || willBeValidUntil < now;
 
         if (entity.Administrator && entity.Kind == UserKind.Person.ToString() && entity.Enabled)
         {
@@ -409,6 +406,11 @@ internal sealed partial class UserDirectory : IUserDirectory
         if (update.SessionPolicy is not null) entity.SessionPolicyJson = JsonSerializer.Serialize(update.SessionPolicy);
         if (update.Mfa is { } mfa) entity.MfaPolicy = mfa.ToString();
         if (update.Notes is not null) entity.Notes = update.Notes;
+        if (clear.HasFlag(UserClearFields.Email)) entity.Email = null;
+        if (clear.HasFlag(UserClearFields.Phone)) entity.Phone = null;
+        if (clear.HasFlag(UserClearFields.TimeZone)) entity.TimeZone = null;
+        if (clear.HasFlag(UserClearFields.ValidFrom)) entity.ValidFrom = null;
+        if (clear.HasFlag(UserClearFields.ValidUntil)) entity.ValidUntil = null;
 
         var breakGlassEnabled = isBreakGlass && update.Enabled is true && !wasEnabled;
         entity.RowVersion++;
@@ -444,6 +446,12 @@ internal sealed partial class UserDirectory : IUserDirectory
         if (entity is null || entity.DeletedAt is not null)
         {
             return IdentityErrors.UserNotFound(id);
+        }
+
+        // U8
+        if (PrivilegeRules.IsProtected(Privileges.Of(MapToUser(entity))) && !await ActorIsAdministratorAsync(db, id, "identity.userDeleted", ctx, ct).ConfigureAwait(false))
+        {
+            return IdentityErrors.AdminRequired();
         }
 
         // U3: Last administrator protected
@@ -498,6 +506,13 @@ internal sealed partial class UserDirectory : IUserDirectory
             return IdentityErrors.UserNotFound(id);
         }
 
+        // U9 (covers U8): setting another user's password needs an administrator; a user setting their own password (the
+        // change-token flow) is the self-service path, not an administration.
+        if (ctx.Actor != id && !await ActorIsAdministratorAsync(db, id, "identity.passwordReset", ctx, ct).ConfigureAwait(false))
+        {
+            return IdentityErrors.AdminRequired();
+        }
+
         if (entity.AuthSource is nameof(AuthSource.Directory) or nameof(AuthSource.Oidc))
         {
             return IdentityErrors.ExternalAccount();
@@ -533,6 +548,28 @@ internal sealed partial class UserDirectory : IUserDirectory
 
         Changed?.Invoke(this, new UserChangedEventArgs(id, "PasswordReset"));
         return Result.Success();
+    }
+
+    /// <summary>
+    /// U5, U8 and U9 (spec IDN §4): the acting user must be an enabled administrator; a change without acting user is the
+    /// system. A refusal is audited as Denied under <paramref name="action"/>.
+    /// </summary>
+    private async Task<bool> ActorIsAdministratorAsync(IdentityDbContext db, UserId target, string action, ChangeContext ctx, CancellationToken ct)
+    {
+        if (ctx.Actor is not { } actorId)
+        {
+            return true;
+        }
+
+        var actor = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == actorId, ct).ConfigureAwait(false);
+        if (actor is not null && PrivilegeRules.ActsAsAdministrator(actor.Administrator, actor.Enabled, actor.DeletedAt))
+        {
+            return true;
+        }
+
+        await _auditor.RecordAsync(action, IdentityAuditOutcome.Denied, ctx.Actor, target, IdentityAuditSeverity.Sensitive, ct, ctx.Comment,
+            ("origin", ctx.Origin), ("code", "identity.user.admin_required")).ConfigureAwait(false);
+        return false;
     }
 
     public async Task<Result> ChangeOwnPasswordAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct)

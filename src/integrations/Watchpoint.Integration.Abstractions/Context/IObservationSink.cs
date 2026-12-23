@@ -5,7 +5,7 @@ namespace Watchpoint.Integration.Abstractions.Context;
 
 /// <summary>
 /// Receives what a connector observes (INT §7.1). <c>Report*</c> methods are non-blocking and thread-safe and buffer
-/// (rules S1–S6): call <see cref="FlushAsync"/> at least once per loop iteration and before persisting an event cursor.
+/// (rules S1–S6): call <see cref="FlushAsync(CancellationToken)"/> at least once per loop iteration and before persisting an event cursor.
 /// A report for a device or server that is not imported is held for a short time (IRT §7.4): it is delivered if an
 /// inventory reconciliation imports its target meanwhile, else dropped and counted as unknown.
 /// </summary>
@@ -62,13 +62,31 @@ public interface IObservationSink
     /// held because their device or server is not imported yet: the flush does not wait for them.
     /// </summary>
     /// <remarks>
-    /// Known limit (#349): a held report is counted in a later flush, as accepted or as unknown. A connector that
-    /// acknowledges its source or stores a cursor after the flush can lose the held reports if the node crashes or the
-    /// connection stops before their target is imported.
+    /// A held report is counted in a later flush, as accepted or as unknown. A connector that acknowledges its source or
+    /// stores a cursor uses <see cref="FlushAsync(IReadOnlyCollection{DeviceKey}, CancellationToken)"/> instead: it also
+    /// waits for the held reports.
     /// </remarks>
     /// <param name="ct">Cancellation.</param>
     /// <returns>Counts of what was flushed.</returns>
     ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Like <see cref="FlushAsync(CancellationToken)"/>, and also waits until no report of <paramref name="devices"/> made
+    /// before the call is held any more: each one is durable, rejected, or dropped as unknown. Only then may a connector
+    /// acknowledge those reports to its source.
+    /// </summary>
+    /// <remarks>
+    /// The wait can take as long as a report is held (IRT §7.4), so a connector awaits it apart from its receive loop:
+    /// one device that is not imported must not delay the others. A sink that never holds reports needs no implementation
+    /// of its own.
+    /// </remarks>
+    /// <param name="devices">The devices whose reports are to be acknowledged.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Counts of what was flushed.</returns>
+    /// <exception cref="OperationCanceledException">
+    /// Cancelled, or the connection stopped first: the reports may be lost, so the source must not be acknowledged.
+    /// </exception>
+    ValueTask<SinkFlushResult> FlushAsync(IReadOnlyCollection<DeviceKey> devices, CancellationToken ct) => FlushAsync(ct);
 }
 
 /// <summary>What a flush processed.</summary>

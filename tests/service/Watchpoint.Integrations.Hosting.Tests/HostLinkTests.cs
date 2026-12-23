@@ -448,6 +448,176 @@ public sealed class HostLinkTests
     }
 
     [Fact]
+    public async Task IHO_U_058_A_held_report_delays_only_the_flush_of_its_own_device()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var probes = new System.Collections.Concurrent.ConcurrentQueue<ProbeConnector>();
+        await using var harness = await HostHarness.StartAsync(_ =>
+        {
+            var probe = new ProbeConnector();
+            probes.Enqueue(probe);
+            return probe;
+        });
+        var held = new DeviceKey("srv", "new");
+        await using var connector = harness.Connector();
+        await using var other = harness.Connector();
+        using var inner = HostHarness.Context();
+        using var otherContext = HostHarness.Context();
+        var node = new HoldingSink(inner.Sink, held);
+        (await connector.InitializeAsync(new CountingContext(inner) { SinkOverride = node }, ct)).IsSuccess.ShouldBeTrue();
+        (await other.InitializeAsync(otherContext, ct)).IsSuccess.ShouldBeTrue();
+        harness.Sessions.Count.ShouldBe(1, "both connections run in one host");
+        var sink = probes.First().Context!.Sink;
+        var otherSink = probes.Last().Context!.Sink;
+
+        sink.ReportEvent(held, "p.happened");
+        sink.ReportEvent(_door, "p.happened");
+        var waiting = sink.FlushAsync([held, _door], ct).AsTask();
+        await sink.FlushAsync(ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+        for (var i = 0; i < 3; i++)
+        {
+            sink.ReportEvent(_door, "p.happened");
+            await sink.FlushAsync([_door], ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+            otherSink.ReportEvent(held, "p.happened");
+            await otherSink.FlushAsync([held], ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+        }
+
+        waiting.IsCompleted.ShouldBeFalse("the node still holds the report: a crash now loses it");
+        node.Settle();
+        await waiting.WaitAsync(TimeSpan.FromSeconds(10), ct);
+    }
+
+    [Fact]
+    public async Task IHO_U_052_A_flush_for_a_held_device_is_cancelled_when_the_connection_stops()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var probe = new ProbeConnector();
+        await using var harness = await HostHarness.StartAsync(_ => probe);
+        var held = new DeviceKey("srv", "new");
+        var connector = harness.Connector();
+        using var inner = HostHarness.Context();
+        var node = new HoldingSink(inner.Sink, held);
+        (await connector.InitializeAsync(new CountingContext(inner) { SinkOverride = node }, ct)).IsSuccess.ShouldBeTrue();
+        var sink = probe.Context!.Sink;
+        sink.ReportEvent(held, "p.happened");
+        await sink.FlushAsync(ct);
+        var waiting = sink.FlushAsync([held], ct).AsTask();
+
+        await connector.StopAsync(ct);
+        waiting.IsCompleted.ShouldBeFalse();
+        await connector.DisposeAsync();
+        node.Close();
+
+        await Should.ThrowAsync<OperationCanceledException>(() => waiting.WaitAsync(TimeSpan.FromSeconds(10), ct));
+    }
+
+    [Fact]
+    public async Task IHO_U_054_The_node_reports_a_resent_observation_under_the_same_id()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var harness = await HostHarness.StartAsync(_ => new ProbeConnector());
+        await using var connector = harness.Connector();
+        using var inner = HostHarness.Context();
+        var node = new HoldingSink(inner.Sink, new DeviceKey("srv", "new"));
+        (await connector.InitializeAsync(new CountingContext(inner) { SinkOverride = node }, ct)).IsSuccess.ShouldBeTrue();
+        var id = Guid.CreateVersion7();
+        var item = Item("any", 1);
+        item.Id = Google.Protobuf.ByteString.CopyFrom(id.ToByteArray(bigEndian: true));
+
+        connector.OnObservation(item);
+        connector.OnObservation(item);
+        connector.OnObservation(Item("any", 2));
+        var wrong = Item("any", 3);
+        wrong.Id = Google.Protobuf.ByteString.CopyFrom(new byte[15]);
+        connector.OnObservation(wrong);
+
+        node.Ids.Count.ShouldBe(2, "without an id, or with one of a wrong length, the sink gives its own");
+        node.Ids.Distinct().Count().ShouldBe(1, "a resend: the event log drops the second");
+        inner.Sink.Properties.Count.ShouldBe(4, "no report is lost for its id");
+    }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-4, true)]
+    [InlineData(4, true)]
+    [InlineData(-6, false)]
+    [InlineData(6, false)]
+    [InlineData(-60 * 24 * 365 * 50, false)]
+    [InlineData(60 * 24 * 365 * 50, false)]
+    public async Task IHO_U_057_An_id_whose_time_is_far_from_the_nodes_clock_is_not_used_and_the_report_kept(int minutes, bool used)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var harness = await HostHarness.StartAsync(_ => new ProbeConnector());
+        await using var connector = harness.Connector();
+        using var inner = HostHarness.Context();
+        var node = new HoldingSink(inner.Sink, new DeviceKey("srv", "new"));
+        (await connector.InitializeAsync(new CountingContext(inner) { SinkOverride = node }, ct)).IsSuccess.ShouldBeTrue();
+        var item = Item("any", 1);
+        item.Id = Google.Protobuf.ByteString.CopyFrom(Guid.CreateVersion7(harness.Time.GetUtcNow().AddMinutes(minutes)).ToByteArray(bigEndian: true));
+
+        connector.OnObservation(item);
+
+        node.Ids.Count.ShouldBe(used ? 1 : 0, "the event journal finds an event by the time in its id");
+        inner.Sink.Properties.Count.ShouldBe(1);
+        RemoteConnector.IsUsableId(Enumerable.Repeat((byte)0xFF, 16).ToArray(), harness.Time.GetUtcNow()).ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task IHO_U_056_Two_hosts_that_send_the_same_id_suppress_nothing_of_each_other()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var harness = await HostHarness.StartAsync(_ => new ProbeConnector());
+        var id = Guid.CreateVersion7();
+        var item = Item("any", 1);
+        item.Id = Google.Protobuf.ByteString.CopyFrom(id.ToByteArray(bigEndian: true));
+        List<Guid> ids = [];
+
+        // Two connections on one host, one of them also on another host (its package runs in a host of its own).
+        var connection = Guid.NewGuid();
+        foreach (var spec in new[] { HostHarness.Spec(connection), HostHarness.Spec(), HostHarness.Spec(connection, package: "vendor.other") })
+        {
+            await using var connector = harness.Connector(spec);
+            using var inner = HostHarness.Context();
+            var node = new HoldingSink(inner.Sink, new DeviceKey("srv", "new"));
+            (await connector.InitializeAsync(new CountingContext(inner) { SinkOverride = node }, ct)).IsSuccess.ShouldBeTrue();
+            connector.OnObservation(item);
+            inner.Sink.Properties.Count.ShouldBe(1);
+            ids.Add(node.Ids.ShouldHaveSingleItem());
+        }
+
+        harness.Sessions.Count.ShouldBe(2);
+        ids.Distinct().Count().ShouldBe(3, "the event log keeps all three records");
+        ids.ShouldNotContain(id);
+        ids.ShouldAllBe(i => i.Version == 7);
+    }
+
+    [Fact]
+    public async Task IHO_U_053_Hosts_and_nodes_of_before_held_items_work_as_they_did()
+    {
+        // An older node names no held item: the flush completes with the ack, as it always did.
+        List<ObservationBatch> sent = [];
+        var batcher = new ObservationBatcher(m => sent.Add(m.Observations), maxBatchItems: 2, maxBuffered: 100);
+        batcher.Enqueue(Item("a", 1));
+        var flush = batcher.FlushAsync("a", [_door], CancellationToken.None).AsTask();
+        batcher.OnAck(Ack(1, "a", accepted: 1));
+        (await flush.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).Accepted.ShouldBe(1);
+
+        // Settled items of a batch this host does not know (an earlier session, sent twice), or beyond the batch: ignored.
+        batcher.OnSettled(new ObservationSettled { Batch = 77, Items = { 0, 1 } });
+        batcher.Enqueue(Item("a", 2));
+        batcher.OnAck(new ObservationAck { Batch = 2, Held = { 9 } });
+        await batcher.FlushAsync("a", [_door], CancellationToken.None).AsTask().WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        // An older host sees an ack it understands and an unknown message without a body, which it ignores (its default case).
+        var ack = new ObservationAck { Batch = 3, Held = { 0 } };
+        ack.Held.Clear();
+        ack.ShouldBe(new ObservationAck { Batch = 3 }, "the held items are an added field: nothing else changes for it");
+        ObservationAck.Descriptor.FindFieldByName("held").FieldNumber.ShouldBe(3);
+        NodeToHost.Descriptor.FindFieldByName("settled").FieldNumber.ShouldBe(19);
+        NodeHostSession.MaxProtocol.ShouldBe(1u, "no new protocol version: both sides still accept each other");
+    }
+
+    [Fact]
     public async Task IHO_U_006_Stop_reply_follows_the_observations_reported_before_it()
     {
         var ct = TestContext.Current.CancellationToken;

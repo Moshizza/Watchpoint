@@ -29,6 +29,8 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
     private readonly Dictionary<string, (MappingRule Rule, CommandRuleMapping Command)> _commandRules = new(StringComparer.Ordinal);
     private DynamicInventory _inventory = null!;
     private MqttSession? _session;
+    private readonly HeldAcknowledgements _heldAcks = new();
+    private DateTimeOffset _heldAckLogged = DateTimeOffset.MinValue;
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastMessageTime = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (WpValue Value, DateTimeOffset? Time)> _coalescedProperties = new(StringComparer.Ordinal);
@@ -273,7 +275,9 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
 
         _session!.Client.ApplicationMessageReceivedAsync += OnApplicationMessageReceivedAsync;
 
+        OnConnecting();
         var result = await _session.Client.ConnectAsync(options, ct).ConfigureAwait(false);
+        OnConnected(result.IsSessionPresent);
         if (result.ResultCode != MqttClientConnectResultCode.Success)
         {
             throw new InvalidOperationException($"MQTT connection failed: {result.ResultCode}");
@@ -364,6 +368,10 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
     internal async Task ProcessApplicationMessageAsync(MqttApplicationMessageReceivedEventArgs e)
     {
         e.AutoAcknowledge = false;
+        if (await _heldAcks.TryResumeAsync(e).ConfigureAwait(false))
+        {
+            return;
+        }
 
         var topic = e.ApplicationMessage.Topic;
         var payloadBytes = e.ApplicationMessage.PayloadSegment.ToArray();
@@ -426,6 +434,7 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
             return;
         }
 
+        HashSet<DeviceKey> reported = [];
         foreach (var rule in matchingRules)
         {
             if (!rule.Pattern.TryMatch(topic, out var captures)) continue;
@@ -449,6 +458,7 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
                 continue;
             }
 
+            reported.Add(devKey);
             if (!string.IsNullOrEmpty(rule.PropertyPath))
             {
                 Context.Sink.ReportProperty(
@@ -469,21 +479,73 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
             }
         }
 
-        await FlushAndAckAsync(e).ConfigureAwait(false);
+        await FlushAndAckAsync(e, reported).ConfigureAwait(false);
     }
 
-    private async Task FlushAndAckAsync(MqttApplicationMessageReceivedEventArgs e)
+    /// <summary>
+    /// Acknowledges a QoS 1/2 message once its reports are durable. While the sink holds some of them (a device not imported
+    /// yet) only this message waits, apart from the receive loop: MQTTnet hands over the next message when this returns.
+    /// </summary>
+    private async Task FlushAndAckAsync(MqttApplicationMessageReceivedEventArgs e, IReadOnlyCollection<DeviceKey>? reported = null)
     {
+        Task? held = null;
         try
         {
             await Context.Sink.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        finally
-        {
-            if (e.ApplicationMessage.QualityOfServiceLevel > MqttQualityOfServiceLevel.AtMostOnce)
+            if (e.ApplicationMessage.QualityOfServiceLevel == MqttQualityOfServiceLevel.AtMostOnce)
             {
-                await e.AcknowledgeAsync(CancellationToken.None).ConfigureAwait(false);
+                return;
             }
+
+            if (reported is { Count: > 0 })
+            {
+                var settled = Context.Sink.FlushAsync(reported, CancellationToken.None).AsTask();
+                if (settled.IsCompleted)
+                {
+                    await settled.ConfigureAwait(false);
+                }
+                else
+                {
+                    held = settled;
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException)
+        {
+            // The connection is stopping and the reports may be lost: unacknowledged, the broker sends the message again.
+            return;
+        }
+
+        if (held is not null)
+        {
+            if (_heldAcks.TryAdd(e, held))
+            {
+                return;
+            }
+
+            _ = held.ContinueWith(static t => _ = t.Exception, CancellationToken.None, TaskContinuationOptions.OnlyOnFaulted, TaskScheduler.Default);
+            var now = Context.Time.GetUtcNow();
+            if (now - _heldAckLogged >= TimeSpan.FromMinutes(1))
+            {
+                _heldAckLogged = now;
+                MqttLog.MqttAcknowledgedWhileHeld(Logger, e.ApplicationMessage.Topic);
+            }
+        }
+
+        await e.AcknowledgeAsync(CancellationToken.None).ConfigureAwait(false);
+    }
+
+    /// <summary>Gets the messages whose acknowledgement waits for the sink (tests).</summary>
+    internal int WaitingAcknowledgements => _heldAcks.Waiting;
+
+    /// <summary>A new link is about to open. Before it does: the broker may send again what waits at once.</summary>
+    internal void OnConnecting() => _heldAcks.OnConnecting();
+
+    internal void OnConnected(bool sessionPresent)
+    {
+        if (!sessionPresent)
+        {
+            _heldAcks.OnSessionLost();
         }
     }
 

@@ -11,6 +11,8 @@ namespace Watchpoint.Identity.Internal.Configuration;
 internal sealed record AccountState(UserId Id, string Login, UserKind Kind, bool Enabled, bool Administrator, AuthSource AuthSource, string? ExternalId,
     string? ExternalProvider, DateTimeOffset? ValidFrom, DateTimeOffset? ValidUntil, bool HasPassword, DateTimeOffset? DeletedAt, long Version)
 {
+    public Privileges Privileges => new(Administrator, Enabled, Kind, AuthSource, ExternalId, ExternalProvider);
+
     public string LoginNorm => Login.ToLowerInvariant();
 
     public bool External => AuthSource is AuthSource.Directory or AuthSource.Oidc;
@@ -57,7 +59,7 @@ internal sealed partial class IdentityRules
         _now = now;
 
         // The system (no acting user) may do everything an administrator may.
-        _administrator = actor is not { } id || users.TryGetValue(id, out var acting) && acting is { Administrator: true, Enabled: true, DeletedAt: null };
+        _administrator = actor is not { } id || users.TryGetValue(id, out var acting) && PrivilegeRules.ActsAsAdministrator(acting.Administrator, acting.Enabled, acting.DeletedAt);
         _after = new Dictionary<UserId, AccountState>(users);
         _providersAfter = new Dictionary<Guid, ProviderState>(providers);
         foreach (var change in changes)
@@ -275,13 +277,13 @@ internal sealed partial class IdentityRules
         }
 
         var self = _actor == save.Id;
-        if (self && (live.Administrator != user.Administrator || live.Enabled != user.Enabled || live.Kind != user.Kind))
+        var (from, to) = (live.Privileges, _after[save.Id].Privileges);
+        if (PrivilegeRules.ChangesOwnStanding(from, to, self))
         {
             Add(save, null, IdentityErrors.SelfChangeForbidden());
         }
 
-        var signsInOtherwise = live.AuthSource != user.AuthSource || live.ExternalId != user.ExternalId || live.ExternalProvider != user.ExternalProvider;
-        if (live.Administrator || user.Administrator || signsInOtherwise && !self)
+        if (PrivilegeRules.ChangeNeedsAdministrator(from, to, self))
         {
             RequireAdministrator(save);
         }
@@ -294,7 +296,7 @@ internal sealed partial class IdentityRules
         {
             Add(delete, null, BreakGlass());
         }
-        else if (Exists(delete, live?.Version, delete.ExpectedVersion, IdentityErrors.UserNotFound(delete.Id), versions) && live!.Administrator)
+        else if (Exists(delete, live?.Version, delete.ExpectedVersion, IdentityErrors.UserNotFound(delete.Id), versions) && PrivilegeRules.IsProtected(live!.Privileges))
         {
             RequireAdministrator(delete);
         }

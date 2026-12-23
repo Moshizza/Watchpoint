@@ -60,7 +60,7 @@ public sealed class ClusterOwnershipTests
         await h.WaitForAsync(id, ConnectionState.Connected);
 
         ownership.Lose(id);
-        await h.WaitForAsync(id, ConnectionState.Configured, occurrence: 2);
+        await h.WaitForAsync(id, ConnectionState.Configured);
         h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Configured);
 
         (await h.Manager.DeleteAsync(disabled, deleteDevices: false, ConnectionHarness.Ctx, Ct)).IsSuccess.ShouldBeTrue();

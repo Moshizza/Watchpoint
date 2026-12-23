@@ -27,6 +27,7 @@ public sealed class SimulatorConnector : ConnectorBase,
     private SimulatorSettings _settings = new();
     private EmbeddedTransport? _embeddedTransport;
     private RemoteTransport? _remoteTransport;
+    private EventCursor _cursor = null!;
 
     public SimulatedSite? EmbeddedSite => _embeddedTransport?.Site;
 
@@ -48,6 +49,7 @@ public sealed class SimulatorConnector : ConnectorBase,
         }
 
         _settings = SimMapping.ParseSettings(context.Settings);
+        _cursor = new EventCursor(Context, Logger);
 
         if (_settings.Doors is < 0 or > 20_000)
         {
@@ -60,7 +62,7 @@ public sealed class SimulatorConnector : ConnectorBase,
         }
         else
         {
-            _remoteTransport = new RemoteTransport(Context, _settings);
+            _remoteTransport = new RemoteTransport(Context, _settings, _cursor);
         }
 
         return Result.Success();
@@ -214,20 +216,23 @@ public sealed class SimulatorConnector : ConnectorBase,
 
     public async ValueTask CatchUpAsync(CancellationToken ct)
     {
-        var cursorBytes = await Context.Store.GetAsync("cursor", ct);
-        ulong lastSeq = 0;
-        if (cursorBytes != null && cursorBytes.Length == sizeof(ulong))
-        {
-            lastSeq = BitConverter.ToUInt64(cursorBytes);
-        }
-
+        await _cursor.LoadAsync(ct);
         if (_embeddedTransport != null)
         {
-            var events = _embeddedTransport.Site.GetEventsAfter(lastSeq);
-            ulong highestSeq = lastSeq;
-
-            foreach (var ev in events)
+            if (_embeddedTransport.Site.LastSeq < _cursor.CatchUpAfter)
             {
+                // A site generated anew numbers its events from 1 (documented limitation): the old ones are gone.
+                _cursor.ForgetMissed();
+            }
+
+            List<(ulong, DeviceKey)> reported = [];
+            foreach (var ev in _embeddedTransport.Site.GetEventsAfter(_cursor.CatchUpAfter))
+            {
+                if (!_cursor.IsNew(ev.Seq))
+                {
+                    continue;
+                }
+
                 var key = new DeviceKey("sim-root", ev.Device);
                 foreach (var d in Context.Devices.All)
                 {
@@ -239,17 +244,12 @@ public sealed class SimulatorConnector : ConnectorBase,
                 }
 
                 Context.Sink.ReportEvent(key, ev.Event, SimMapping.ToWpValueDict(ev.Payload), ev.At);
-                if (ev.Seq > highestSeq)
-                {
-                    highestSeq = ev.Seq;
-                }
+                reported.Add((ev.Seq, key));
             }
 
-            if (highestSeq > lastSeq)
+            if (reported.Count > 0)
             {
-                await Context.Sink.FlushAsync(ct);
-                var newCursor = BitConverter.GetBytes(highestSeq);
-                await Context.Store.SetAsync("cursor", newCursor, ct);
+                await _cursor.AdvanceAsync(reported, ct);
             }
         }
         else if (_remoteTransport != null)
@@ -257,7 +257,7 @@ public sealed class SimulatorConnector : ConnectorBase,
             var msg = new Dictionary<string, object?>
             {
                 ["t"] = "catchUp",
-                ["afterSeq"] = lastSeq,
+                ["afterSeq"] = _cursor.CatchUpAfter,
             };
             await _remoteTransport.SendMessageAsync(msg, ct);
         }
