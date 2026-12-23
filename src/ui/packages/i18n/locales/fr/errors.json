@@ -476,6 +476,9 @@
     "cron": {
       "invalid": "La planification {expression} n'est pas valide ({reason})."
     },
+    "holiday_set": {
+      "not_found": "Le jeu de jours fériés {id} est introuvable."
+    },
     "ics": {
       "invalid": "Le fichier de calendrier n'est pas valide ({reason})."
     },

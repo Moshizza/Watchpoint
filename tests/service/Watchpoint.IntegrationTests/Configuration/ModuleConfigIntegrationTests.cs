@@ -1,0 +1,191 @@
+using System.Data.Common;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Shouldly;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Host.Modules;
+using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
+using Watchpoint.Scheduling;
+using Watchpoint.Testing.Containers;
+using Xunit;
+
+namespace Watchpoint.IntegrationTests.Configuration;
+
+/// <summary>
+/// The live documents and appliers of SCH, HIS and IDN end to end (spec CFG §13, T3.02b2): apply, reload after a restart, conflict, rollback of a
+/// version, and nothing left when a module that applies later refuses.
+/// </summary>
+[Trait("layer", "I")]
+[Trait("spec", "CFG")]
+public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgres)
+{
+    private static readonly UserId _alice = UserId.From(Guid.Parse("0a000000-0000-0000-0000-00000000a11c"));
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task CFG_I_010_Calendars_and_holiday_sets_publish_reload_conflict_and_roll_back()
+    {
+        await using var node = await StartAsync("i010", new SchedulingModule());
+        var france = Guid.CreateVersion7();
+        var office = Guid.CreateVersion7();
+        var monday = new DateTimeOffset(2026, 7, 13, 10, 0, 0, TimeSpan.Zero);
+        string Calendar(string end) => $$"""
+            {"key":"office","name":{"default":"Office"},"timeZone":"UTC","weekly":{"monday":[{"start":"08:00","end":"{{end}}"}],"tuesday":[{"start":"08:00","end":"{{end}}"}]},
+             "exceptions":[{"date":"2026-07-20","mode":"closed","note":"Works"}],"holidaySets":[{"set":"{{france}}","mode":"closed"}],"validFrom":"2026-01-01"}
+            """;
+
+        // Apply: both objects in one publish, in force at once.
+        await PublishAsync(node,
+            ("scheduling.calendar", office, EntryOperation.Create, Calendar("18:00")),
+            ("scheduling.holidaySet", france, EntryOperation.Create, """{"name":{"default":"France"},"country":"FR","days":[{"date":"2020-07-14","name":{"default":"Bastille Day"},"yearly":true}]}"""));
+        Calendars(node).IsActive("office", monday).ShouldBeTrue();
+        Calendars(node).IsActive("office", monday.AddDays(1)).ShouldBeFalse("a holiday");
+        Calendars(node).IsActive("office", monday.AddDays(7)).ShouldBeFalse("an exception");
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_scheduling.calendars WHERE key = 'office' AND row_version = 1", Ct)).ShouldBe(1);
+
+        // Deleting a holiday set a calendar uses is refused while editing.
+        var delete = await DraftAsync(node, ("scheduling.holidaySet", france, EntryOperation.Delete, null));
+        delete.Problems.ShouldContain(p => p.Code == ConfigurationErrors.ReferenceInUse);
+
+        // Reload: a restarted node evaluates what was published.
+        await node.RestartAsync(Ct);
+        Calendars(node).IsActive("office", monday).ShouldBeTrue();
+        Calendars(node).IsActive("office", monday.AddDays(1)).ShouldBeFalse();
+
+        // Conflict: the second of two drafts of one version is refused.
+        var first = await DraftAsync(node, ("scheduling.calendar", office, EntryOperation.Update, Calendar("20:00")));
+        var second = await DraftAsync(node, ("scheduling.calendar", office, EntryOperation.Update, Calendar("12:00")));
+        (await TryPublishAsync(node, first)).IsSuccess.ShouldBeTrue(node.Problems());
+        (await TryPublishAsync(node, second)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
+        Calendars(node).IsActive("office", monday.AddHours(9)).ShouldBeTrue("open until 20:00");
+
+        // Rollback of the version restores the whole document.
+        await RollbackAsync(node, 2);
+        Calendars(node).IsActive("office", monday.AddHours(9)).ShouldBeFalse();
+        Calendars(node).IsActive("office", monday.AddDays(7)).ShouldBeFalse("the exception is still there");
+
+        // A later module refuses: neither the database nor the memory changes, and the next publish works.
+        await RefuseLaterAsync(node, ("scheduling.calendar", office, EntryOperation.Update, Calendar("23:00")));
+        Calendars(node).IsActive("office", monday.AddHours(12)).ShouldBeFalse();
+        (await node.ScalarAsync<long>("SELECT row_version FROM wp_scheduling.calendars WHERE key = 'office'", Ct)).ShouldBe(3);
+        await PublishAsync(node, ("scheduling.calendar", office, EntryOperation.Delete, null), ("scheduling.holidaySet", france, EntryOperation.Delete, null));
+        Calendars(node).Get("office").IsSuccess.ShouldBeFalse();
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_scheduling.holiday_sets", Ct)).ShouldBe(0);
+    }
+
+    private static ICalendarService Calendars(ConnectionNode node) => node.Services.GetRequiredService<ICalendarService>();
+
+    private Task<ConnectionNode> StartAsync(string name, params Watchpoint.Hosting.IWatchpointModule[] modules) =>
+        ConnectionNode.StartAsync(postgres, "cfgmod-" + name, new NodeOptions([.. modules, new ConfigurationModule()], new Dictionary<string, string?>(), services =>
+        {
+            services.TryAddSingleton<IConfigurationAuthorizer, AllowAll>();
+            services.AddSingleton<IConfigApplier, RefusingApplier>();
+        }), Ct);
+
+    private static async Task<Draft> DraftAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
+    {
+        var drafts = node.Services.GetRequiredService<IDraftService>();
+        var types = node.Services.GetRequiredService<IConfigObjectTypeRegistry>();
+        var draft = (await drafts.CreateAsync(LocalizedName.Of("Test"), _alice, Ct)).Value;
+        foreach (var (type, id, operation, json) in entries)
+        {
+            var live = operation == EntryOperation.Create ? null : await types.Find(type)!.LoadAsync(id, Ct);
+            var content = json is null ? (JsonElement?)null : JsonDocument.Parse(json).RootElement.Clone();
+            var result = await drafts.SetEntryAsync(draft.Id, _alice, draft.Version, new EntryRequest(new ConfigObjectRef(type, id), operation, live?.Version, content), Ct);
+            result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value);
+            draft = result.Value.Draft;
+        }
+
+        return draft;
+    }
+
+    private static Task<Result<PublishOutcome>> TryPublishAsync(ConnectionNode node, Draft draft) =>
+        node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, _alice, draft.Version, null, null, Ct);
+
+    private static async Task PublishAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
+    {
+        var draft = await DraftAsync(node, entries);
+        var result = await TryPublishAsync(node, draft);
+        result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value + " " + string.Join("; ", draft.Problems.Select(p => p.Code + " " + p.Path)) + Environment.NewLine + node.Problems());
+    }
+
+    private static async Task RollbackAsync(ConnectionNode node, long version)
+    {
+        var id = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(version, _alice, restore: false, Ct)).Value;
+        var draft = (await node.Services.GetRequiredService<IDraftService>().GetAsync(id, _alice, Ct)).Value;
+        var result = await TryPublishAsync(node, draft);
+        result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value + Environment.NewLine + node.Problems());
+    }
+
+    /// <summary>Publishes the entries with one of a module that applies after every other one and refuses.</summary>
+    private static async Task RefuseLaterAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
+    {
+        var types = node.Services.GetRequiredService<IConfigObjectTypeRegistry>();
+        if (types.Find(RefusingType.Name) is null)
+        {
+            types.Register(new RefusingType());
+        }
+
+        var versions = await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct);
+        var draft = await DraftAsync(node, [.. entries, (RefusingType.Name, Guid.CreateVersion7(), EntryOperation.Create, "{}")]);
+        draft.Problems.Where(p => p.Severity == ProblemSeverity.Error).ShouldBeEmpty();
+
+        var result = await TryPublishAsync(node, draft);
+
+        result.Error.Code.Value.ShouldBe(ConfigurationErrors.PublishFailed);
+        result.Error.Args["reason"].ShouldBe(ConfigurationErrors.EntryInvalid);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(versions);
+    }
+
+    private sealed class AllowAll : IConfigurationAuthorizer
+    {
+        public ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct) => ValueTask.FromResult(true);
+    }
+
+    private sealed class RefusingType : IConfigurableObjectType
+    {
+        public const string Name = "test.refusing";
+
+        public string Type => Name;
+
+        public string Module => "Test";
+
+        public JsonElement? Schema => null;
+
+        public bool SupportsSoftLock => false;
+
+        public bool Tabular => false;
+
+        public PermissionCode PermissionFor(ConfigAccess access) => PermissionCode.FromTrusted("config.publish");
+
+        public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct) => Task.FromResult<ConfigDocument?>(null);
+
+        public async IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.CompletedTask;
+            yield break;
+        }
+
+        public ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<Problem>>([]);
+
+        public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) => [];
+    }
+
+    private sealed class RefusingApplier : IConfigApplier
+    {
+        public string Module => "Test";
+
+        public Task<Result<IReadOnlyList<AppliedEntry>>> PrepareApplyAsync(IReadOnlyList<DraftEntry> entries, DbConnection connection, DbTransaction transaction,
+            ConfigApplyContext context, CancellationToken ct) =>
+            Task.FromResult<Result<IReadOnlyList<AppliedEntry>>>(Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "refused")));
+
+        public ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct) => ValueTask.CompletedTask;
+
+        public ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => ValueTask.CompletedTask;
+    }
+}

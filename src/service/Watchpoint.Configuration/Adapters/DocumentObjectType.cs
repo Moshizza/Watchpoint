@@ -6,7 +6,7 @@ using Watchpoint.Kernel.Ids;
 namespace Watchpoint.Configuration.Adapters;
 
 /// <summary>A reference a document makes: the JSON pointer of a UUID string (or an array of UUID strings) and the type of the object it names.</summary>
-/// <param name="FieldPath">The JSON pointer, e.g. <c>/locationId</c> or <c>/tags</c>.</param>
+/// <param name="FieldPath">The JSON pointer, e.g. <c>/locationId</c> or <c>/tags</c>; <c>*</c> stands for every item of an array, e.g. <c>/holidaySets/*/set</c>.</param>
 /// <param name="TargetType">The object type, e.g. <c>registry.location</c>.</param>
 public sealed record ReferenceRule(string FieldPath, string TargetType);
 
@@ -97,17 +97,15 @@ public sealed class DocumentObjectType : IConfigurableObjectType
         List<ConfigObjectRef> references = [];
         foreach (var rule in _definition.References)
         {
-            if (!TryGet(content, rule.FieldPath, out var value))
+            foreach (var value in Values(content, rule.FieldPath.Split('/', StringSplitOptions.RemoveEmptyEntries)))
             {
-                continue;
-            }
-
-            var items = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().ToList() : [value];
-            foreach (var item in items)
-            {
-                if (item.ValueKind == JsonValueKind.String && Guid.TryParseExact(item.GetString(), "D", out var id))
+                var items = value.ValueKind == JsonValueKind.Array ? value.EnumerateArray().ToList() : [value];
+                foreach (var item in items)
                 {
-                    references.Add(new ConfigObjectRef(rule.TargetType, id));
+                    if (item.ValueKind == JsonValueKind.String && Guid.TryParseExact(item.GetString(), "D", out var id))
+                    {
+                        references.Add(new ConfigObjectRef(rule.TargetType, id));
+                    }
                 }
             }
         }
@@ -129,17 +127,20 @@ public sealed class DocumentObjectType : IConfigurableObjectType
         }
     }
 
-    private static bool TryGet(JsonElement root, string pointer, out JsonElement value)
+    /// <summary>The values a pointer names, <c>*</c> naming every item of an array.</summary>
+    private static IEnumerable<JsonElement> Values(JsonElement root, ReadOnlyMemory<string> pointer)
     {
-        value = root;
-        foreach (var token in pointer.Split('/', StringSplitOptions.RemoveEmptyEntries))
+        if (pointer.IsEmpty)
         {
-            if (value.ValueKind != JsonValueKind.Object || !value.TryGetProperty(token, out value))
-            {
-                return false;
-            }
+            return [root];
         }
 
-        return true;
+        var token = pointer.Span[0];
+        if (token == "*")
+        {
+            return root.ValueKind == JsonValueKind.Array ? root.EnumerateArray().SelectMany(item => Values(item, pointer[1..])) : [];
+        }
+
+        return root.ValueKind == JsonValueKind.Object && root.TryGetProperty(token, out var value) ? Values(value, pointer[1..]) : [];
     }
 }

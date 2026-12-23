@@ -476,6 +476,9 @@
     "cron": {
       "invalid": "The schedule {expression} is not valid ({reason})."
     },
+    "holiday_set": {
+      "not_found": "The holiday set {id} was not found."
+    },
     "ics": {
       "invalid": "The calendar file is not valid ({reason})."
     },

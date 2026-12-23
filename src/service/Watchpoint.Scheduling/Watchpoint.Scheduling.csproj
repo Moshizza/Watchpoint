@@ -15,11 +15,13 @@
 
   <ItemGroup>
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
     <ProjectReference Include="../Watchpoint.Storage/Watchpoint.Storage.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <InternalsVisibleTo Include="Watchpoint.Scheduling.Tests" />
+    <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
   </ItemGroup>
 
 </Project>

@@ -103,10 +103,12 @@ public sealed class AdapterTests
         var h = new ConfigHarness();
         h.Source.Put("scheduling.holidaySet", Id(1), 1, """{"name":{"default":"FR"},"country":"FR"}""");
 
-        (await ValidateAsync(h, "scheduling.holidaySet", 2, """{"name":{"default":"US"},"country":"US","days":[{"date":"2026-07-04","name":"Independence Day"}]}""")).ShouldBeEmpty();
+        (await ValidateAsync(h, "scheduling.holidaySet", 2, """{"name":{"default":"US"},"country":"US","days":[{"date":"2026-07-04","name":{"default":"Independence Day"},"yearly":true}]}""")).ShouldBeEmpty();
         Codes(await ValidateAsync(h, "scheduling.holidaySet", 3, """{"name":{"default":"X"},"country":"usa","days":[{"date":"4 July"}]}""")).ShouldBe(["/country:common.value.invalid_format", "/days/0/date:common.value.invalid_format"], ignoreOrder: true);
-        (await ValidateAsync(h, "scheduling.calendar", 4, $$"""{"key":"office-hours","name":{"default":"Office"},"holidaySets":["{{Id(1)}}"]}""")).ShouldBeEmpty();
-        Codes(await ValidateAsync(h, "scheduling.calendar", 5, $$"""{"key":"Office Hours","name":{"default":"Office"},"holidaySets":["{{Id(8)}}"]}""")).ShouldBe(["/key:common.value.invalid_format", ":config.reference.missing"], ignoreOrder: true);
+        (await ValidateAsync(h, "scheduling.calendar", 4, $$"""{"key":"office-hours","name":{"default":"Office"},"weekly":{"monday":[{"start":"08:00","end":"24:00"}]},"exceptions":[{"date":"2026-12-24","mode":"custom","ranges":[{"start":"08:00","end":"12:00"}],"note":"Half day"}],"holidaySets":[{"set":"{{Id(1)}}","mode":"closed"}],"validFrom":"2026-01-01","validUntil":"2027-01-01"}""")).ShouldBeEmpty();
+        Codes(await ValidateAsync(h, "scheduling.calendar", 5, $$"""{"key":"Office Hours","name":{"default":"Office"},"holidaySets":[{"set":"{{Id(8)}}","mode":"closed"}]}""")).ShouldBe(["/key:common.value.invalid_format", ":config.reference.missing"], ignoreOrder: true);
+        Codes(await ValidateAsync(h, "scheduling.calendar", 6, """{"key":"night","name":{"default":"Night"},"weekly":{"monday":[{"start":"24:00","end":"25:00"}],"someday":[]},"exceptions":[{"date":"2026-12-24","mode":"maybe"}]}""")).ShouldBe(
+            ["/weekly/monday/0/start:common.value.invalid_format", "/weekly/monday/0/end:common.value.invalid_format", "/weekly/someday:common.value.not_allowed", "/exceptions/0/mode:common.value.not_allowed"], ignoreOrder: true);
     }
 
     [Fact]

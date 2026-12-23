@@ -476,6 +476,9 @@
     "cron": {
       "invalid": "الجدول {expression} غير صالح ({reason})."
     },
+    "holiday_set": {
+      "not_found": "تعذر العثور على مجموعة العطل {id}."
+    },
     "ics": {
       "invalid": "ملف التقويم غير صالح ({reason})."
     },

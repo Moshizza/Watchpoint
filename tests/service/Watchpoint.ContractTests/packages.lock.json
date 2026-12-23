@@ -1031,6 +1031,7 @@
         "dependencies": {
           "Cronos": "[0.13.0, )",
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
+          "Watchpoint.Configuration": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"
         }

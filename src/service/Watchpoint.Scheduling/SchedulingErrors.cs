@@ -12,6 +12,9 @@ public static class SchedulingErrors
     /// <summary><c>scheduling.calendar.key_taken</c></summary>
     public const string CalendarKeyTakenCode = "scheduling.calendar.key_taken";
 
+    /// <summary><c>scheduling.holiday_set.not_found</c></summary>
+    public const string HolidaySetNotFoundCode = "scheduling.holiday_set.not_found";
+
     /// <summary><c>scheduling.range.overlap</c></summary>
     public const string RangeOverlapCode = "scheduling.range.overlap";
 
@@ -37,6 +40,10 @@ public static class SchedulingErrors
     /// <summary>Calendar not found by id.</summary>
     public static Error CalendarNotFound(CalendarId id) =>
         Error.Create(ErrorKind.NotFound, CalendarNotFoundCode, ("id", id.ToString()));
+
+    /// <summary>Holiday set not found by id.</summary>
+    public static Error HolidaySetNotFound(HolidaySetId id) =>
+        Error.Create(ErrorKind.NotFound, HolidaySetNotFoundCode, ("id", id.ToString()));
 
     /// <summary>Calendar key is already taken.</summary>
     public static Error CalendarKeyTaken(string key) =>

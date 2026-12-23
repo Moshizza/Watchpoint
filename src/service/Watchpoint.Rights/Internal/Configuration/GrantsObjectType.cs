@@ -49,6 +49,11 @@ internal sealed class GrantsObjectType(IGrantStore store, IPermissionCatalogue c
     public ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        if (entry.Operation == EntryOperation.Delete)
+        {
+            return ValueTask.FromResult<IReadOnlyList<Problem>>([]);
+        }
+
         var problems = new List<Problem>();
         if (isGroup(entry.Ref.Id))
         {
