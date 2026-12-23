@@ -12,8 +12,12 @@ namespace Watchpoint.Cluster.Internal.Leases;
 /// <summary>
 /// Leases with fencing tokens in the KV bucket <c>wp_leases</c> (spec CLU §5). Acquire is a compare-and-set create, or a
 /// compare-and-set update of a lease that expired more than the clock skew allowance ago; the revision of that write
-/// is the fencing token, kept in the value by every renewal. A renewal whose acknowledgement was lost but which was
-/// stored is adopted: a conflict where the stored lease is still this node's with the same token is a success.
+/// is the fencing token, kept in the value by every renewal.
+/// <para>
+/// Only an acknowledged write is proof of a majority. The stream leader checks the expected revision before it replicates,
+/// so one that is cut off keeps answering conflicts, and any replica answers reads: a conflict or a read never counts for
+/// the quorum and never extends a lease (T9.02c).
+/// </para>
 /// </summary>
 internal sealed class JetStreamLeaseManager : ILeaseManager
 {
@@ -33,7 +37,7 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
         _logger = logger;
     }
 
-    /// <summary>Raised after every successful write of this node (the quorum monitor's signal).</summary>
+    /// <summary>Raised after every acknowledged write of this node (the quorum monitor's signal), never after a conflict.</summary>
     public event Action? WriteSucceeded;
 
     /// <summary>Raised when a write failed because the store did not answer.</summary>
@@ -84,8 +88,7 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
         }
         catch (KvConflictException)
         {
-            // Another node won the race: report who holds it now.
-            WriteSucceeded?.Invoke();
+            // Another node won the race (or an isolated leader says so): report who holds it now.
             var now = await TryReadAsync(key, ct).ConfigureAwait(false);
             return ClusterErrors.LeaseHeld(key, now?.Owner ?? default);
         }
@@ -109,25 +112,19 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
         var value = new LeaseValue(_self.Value, now + ttl, lease.AcquiredAt, lease.Token.Value, (long)ttl.TotalMilliseconds);
         try
         {
-            var revision = await _kv.UpdateAsync(lease.Key.Value, Serialize(value), lease.Revision, ct).ConfigureAwait(false);
-            var renewed = lease with { ExpiresAt = value.ExpiresAt, Revision = revision };
-            _cache[lease.Key.Value] = renewed;
-            WriteSucceeded?.Invoke();
-            return renewed;
+            return await WriteRenewalAsync(lease, value, lease.Revision, ct).ConfigureAwait(false);
         }
         catch (KvConflictException)
         {
-            WriteSucceeded?.Invoke();
             var stored = await TryReadAsync(lease.Key, ct).ConfigureAwait(false);
-            if (stored is not null && stored.Owner == _self && stored.Token == lease.Token)
+            if (!IsSameLease(stored, lease))
             {
-                // An earlier renewal was stored but its acknowledgement was lost: adopt it.
-                return stored with { Ttl = ttl };
+                _cache.TryRemove(new KeyValuePair<string, Lease>(lease.Key.Value, lease));
+                ClusterLog.LeaseLost(_logger, lease.Key.Value, _self.Value);
+                return ClusterErrors.LeaseLost(lease.Key);
             }
 
-            _cache.TryRemove(new KeyValuePair<string, Lease>(lease.Key.Value, lease));
-            ClusterLog.LeaseLost(_logger, lease.Key.Value, _self.Value);
-            return ClusterErrors.LeaseLost(lease.Key);
+            return await RenewFromStoredAsync(lease, value, stored!.Revision, ct).ConfigureAwait(false);
         }
         catch (KvUnavailableException)
         {
@@ -141,17 +138,17 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
         ArgumentNullException.ThrowIfNull(lease);
         try
         {
-            await _kv.DeleteAsync(lease.Key.Value, lease.Revision, ct).ConfigureAwait(false);
-            _cache.TryRemove(lease.Key.Value, out _);
-            WriteSucceeded?.Invoke();
-        }
-        catch (KvConflictException)
-        {
-            // Renewed meanwhile (the caller holds an older copy) or taken by another node: delete only our own.
-            var stored = await TryReadAsync(lease.Key, ct).ConfigureAwait(false);
-            if (stored is not null && stored.Owner == _self && stored.Token == lease.Token)
+            if (await TryDeleteAsync(lease.Key, lease.Revision, ct).ConfigureAwait(false))
             {
-                await ReleaseAsync(stored, ct).ConfigureAwait(false);
+                return;
+            }
+
+            // Renewed meanwhile (the caller holds an older copy) or taken by another node: delete only our own, once. An
+            // isolated leader answers conflicts for as long as it leads; the lease then expires on its own.
+            var stored = await TryReadAsync(lease.Key, ct).ConfigureAwait(false);
+            if (IsSameLease(stored, lease) && stored!.Revision > lease.Revision)
+            {
+                await TryDeleteAsync(lease.Key, stored.Revision, ct).ConfigureAwait(false);
             }
         }
         catch (KvUnavailableException)
@@ -243,6 +240,66 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
 
     private static byte[] Serialize(LeaseValue value) => JsonSerializer.SerializeToUtf8Bytes(value, ClusterJsonContext.Default.LeaseValue);
 
+    /// <summary>Returns whether a stored lease is the one this node acquired (same owner and token), whatever its revision.</summary>
+    private static bool IsSameLease(Lease? stored, Lease lease) =>
+        stored is not null && stored.Owner == lease.Owner && stored.Token == lease.Token;
+
+    private async ValueTask<Lease> WriteRenewalAsync(Lease lease, LeaseValue value, ulong expectedRevision, CancellationToken ct)
+    {
+        var revision = await _kv.UpdateAsync(lease.Key.Value, Serialize(value), expectedRevision, ct).ConfigureAwait(false);
+        var renewed = lease with { ExpiresAt = value.ExpiresAt, Revision = revision };
+        _cache[lease.Key.Value] = renewed;
+        WriteSucceeded?.Invoke();
+        return renewed;
+    }
+
+    /// <summary>
+    /// Renews again after a conflict on a lease that still reads as this node's: an earlier renewal was probably stored and
+    /// its acknowledgement lost. What was read is not proof (see the class remarks), so only its revision is used, for a new
+    /// compare-and-set, sent only before the deadline of the last acknowledged write. Until one is acknowledged the lease keeps
+    /// that deadline; the new expiry counts from before the first attempt.
+    /// </summary>
+    private async ValueTask<Result<Lease>> RenewFromStoredAsync(Lease lease, LeaseValue value, ulong storedRevision, CancellationToken ct)
+    {
+        if (storedRevision <= lease.Revision || _time.GetUtcNow() >= lease.ExpiresAt - _settings.MaxClockSkew)
+        {
+            return ClusterErrors.NoQuorum();
+        }
+
+        try
+        {
+            return await WriteRenewalAsync(lease, value, storedRevision, ct).ConfigureAwait(false);
+        }
+        catch (KvConflictException)
+        {
+            return ClusterErrors.NoQuorum();
+        }
+        catch (KvUnavailableException)
+        {
+            WriteFailed?.Invoke();
+            return ClusterErrors.NoQuorum();
+        }
+    }
+
+    /// <summary>Deletes a revision of a lease.</summary>
+    /// <returns><see langword="false"/> on a conflict.</returns>
+    private async ValueTask<bool> TryDeleteAsync(LeaseKey key, ulong revision, CancellationToken ct)
+    {
+        try
+        {
+            await _kv.DeleteAsync(key.Value, revision, ct).ConfigureAwait(false);
+        }
+        catch (KvConflictException)
+        {
+            return false;
+        }
+
+        _cache.TryRemove(key.Value, out _);
+        WriteSucceeded?.Invoke();
+        return true;
+    }
+
+    /// <summary>Reads a lease; the answer may be stale or unproven, so this node's own lease is not taken into the cache.</summary>
     private async ValueTask<Lease?> TryReadAsync(LeaseKey key, CancellationToken ct)
     {
         try
@@ -253,7 +310,7 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
             {
                 _cache.TryRemove(key.Value, out _);
             }
-            else
+            else if (lease.Owner != _self)
             {
                 _cache[key.Value] = lease;
             }
