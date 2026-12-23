@@ -63,7 +63,7 @@ jobs:
             exit 0
           fi
           dotnet test --solution "$SOLUTION" --no-build --configuration Release \
-            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit
+            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml
 
       # Contract tests between modules and processes (Architecture/tests/integration-matrix.md).
       - name: Contract tests
@@ -72,7 +72,7 @@ jobs:
           WATCHPOINT_REQUIRE_CONTAINERS: "1"
         run: |
           dotnet test --project tests/service/Watchpoint.ContractTests --no-build --configuration Release \
-            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit
+            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml
 
       # Standard type library (SCM §8); package folders are added here when the first package exists.
       - name: Validate type library
