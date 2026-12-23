@@ -488,6 +488,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-058 | U | User endpoints (IDN §7.2): `config.users.view` / `edit`; full user JSON without secrets, detail `mfaEnrolled` and `ETag`; create `201` with `Location` and `ETag`; PATCH needs If-Match (`428`), maps fields, `null` → clear flags, refused fields → `400` paths; service refusals (`412`, `404`); delete `204` |
 | API-U-059 | U | Password reset (`mustChange` default, empty → `/password`, policy errors), lockout state, unlock and MFA reset (`204`, unknown user `404`), permissions |
 | API-U-060 | U | Sessions: own / `user=` / `all=true` (both → `/query/all`), `side` in each item, refusals forwarded; revoke reason forwarded, default `api`, over 500 characters → `/query/reason` |
+| API-U-061 | U | User administration refusals: `identity.user.admin_required` (IDN U8/U9) → `403` for password, PATCH and DELETE; a `sessionPolicy` member of the wrong type → field `invalid_format`, a missing one → `required`; nothing written |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
@@ -522,4 +523,4 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-I-001…API-I-015, REG-I-008, REG-I-010 |
 | T1.20 | §8, §9, §10 (live parts) | API-U-031…API-U-055, API-I-016…API-I-025 |
 | T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
-| T3.14 | user and session endpoints for the configuration UI (IDN §7.2) | API-U-058…API-U-060 |
+| T3.14 | user and session endpoints for the configuration UI (IDN §7.2) | API-U-058…API-U-061 |

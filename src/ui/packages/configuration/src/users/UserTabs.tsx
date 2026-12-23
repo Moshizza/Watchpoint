@@ -11,7 +11,15 @@ import { usePermission } from '../shared/usePermission.ts';
 import { useSystemApi } from '../system/systemApi.ts';
 import { clientKinds } from './GrantDialog.tsx';
 import { usersKeys } from './queries.ts';
-import { isExternal, useUsersApi, type SessionPolicy, type UserPatch, type UserRecord } from './usersApi.ts';
+import {
+  isExternal,
+  isProtectedAccount,
+  useIsAdministrator,
+  useUsersApi,
+  type SessionPolicy,
+  type UserPatch,
+  type UserRecord,
+} from './usersApi.ts';
 import { usersEdit } from './GroupsEditor.tsx';
 
 const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
@@ -42,6 +50,31 @@ function useUserSave(user: UserRecord, onSaved: () => void) {
       onSaved();
     },
   });
+}
+
+/**
+ * What the signed-in user may do on `user`: `config.users.edit`, and for an administrator or break-glass target also
+ * being an administrator (U8, IDN §3). MFA reset and unlock need an administrator on any target (IDN §10, §5).
+ */
+export function useAccountGate(user: Pick<UserRecord, 'administrator' | 'kind'>): {
+  edit: boolean;
+  administrator: boolean;
+  adminOnly: boolean;
+} {
+  const edit = usePermission(usersEdit).allowed;
+  const administrator = useIsAdministrator();
+  const adminOnly = edit && !administrator && isProtectedAccount(user);
+  return { edit: edit && !adminOnly, administrator, adminOnly };
+}
+
+/** The note shown instead of the actions on an administrator or break-glass account to a non-administrator. */
+function AdminOnlyNote() {
+  const t = useT('app');
+  return (
+    <p role="note" className="text-xs opacity-80" data-testid="admin-only">
+      {t('config.users.adminOnly')}
+    </p>
+  );
 }
 
 function Field(props: { id: string; label: string; children: ReactNode; hint?: string }) {
@@ -98,7 +131,8 @@ function OptionalInstant(props: {
 export function IdentityTab(props: { user: UserRecord }) {
   const t = useT('app');
   const { user } = props;
-  const edit = usePermission(usersEdit).allowed;
+  const gate = useAccountGate(user);
+  const edit = gate.edit;
   const [edits, setEdits] = useState<UserPatch | undefined>(undefined);
   const save = useUserSave(user, () => {
     setEdits(undefined);
@@ -235,6 +269,7 @@ export function IdentityTab(props: { user: UserRecord }) {
         />
         {t('config.users.identity.enabled')}
       </label>
+      {gate.adminOnly ? <AdminOnlyNote /> : null}
       {save.error === null ? null : <PageError error={save.error} />}
       {edit ? (
         <div className="flex gap-2">
@@ -375,7 +410,8 @@ export function SecurityTab(props: { user: UserRecord }) {
   const { user } = props;
   const api = useUsersApi();
   const system = useSystemApi();
-  const edit = usePermission(usersEdit).allowed;
+  const gate = useAccountGate(user);
+  const edit = gate.edit;
   const workstationsView = usePermission(configPermissions.workstationsView).allowed;
   const workstations = useQuery({
     queryKey: ['system', 'workstations'],
@@ -423,8 +459,15 @@ export function SecurityTab(props: { user: UserRecord }) {
     <div className="flex max-w-xl flex-col gap-4 text-sm" data-testid="security-tab">
       <section className="flex flex-col gap-2">
         <h3 className="font-semibold">{t('config.users.security.password')}</h3>
-        <PasswordReset user={user} edit={edit} />
-        <Lockout user={user} edit={edit} />
+        {gate.adminOnly ? <AdminOnlyNote /> : null}
+        {gate.administrator ? (
+          <PasswordReset user={user} edit={edit} />
+        ) : (
+          <p className="text-wp-text-muted" data-testid="password-admin-only">
+            {t('config.users.security.passwordAdminOnly')}
+          </p>
+        )}
+        <Lockout user={user} edit={edit && gate.administrator} />
       </section>
       <section className="flex flex-col gap-2" data-testid="mfa">
         <h3 className="font-semibold">{t('config.users.security.mfa')}</h3>
@@ -448,7 +491,7 @@ export function SecurityTab(props: { user: UserRecord }) {
             ))}
           </select>
         </Field>
-        {edit ? (
+        {edit && gate.administrator ? (
           <button
             type="button"
             className={buttonClass}

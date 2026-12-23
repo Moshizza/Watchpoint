@@ -176,6 +176,31 @@ describe('rights copy wizard', () => {
     });
   });
 
+  it('UIF-U-105 a non-administrator never targets an administrator (U8, IDN §3)', async () => {
+    const h = await renderUsers({
+      initialEntries: ['/config/rights-copy'],
+      grants: { tpl: sourceGrants },
+      routes: copyRoutes(),
+      administrator: false,
+    });
+    const user = userEvent.setup();
+    await chooseSource(user);
+    expect(screen.queryByRole('checkbox', { name: 'Administrator' })).toBeNull();
+    const administrators = screen.getByRole('checkbox', { name: 'Leave administrators unchanged' }) as HTMLInputElement;
+    expect(administrators.checked).toBe(true);
+    expect(administrators.disabled).toBe(true);
+    expect(screen.getByTestId('administrators-hidden').textContent).toBe(
+      'Administrators and break-glass accounts are left out: only an administrator changes them.',
+    );
+    await user.click(screen.getByRole('checkbox', { name: named('Operators (2 members)') }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(screen.getByRole('radio', { name: /^Merge/ }));
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await user.click(await screen.findByRole('button', { name: 'Preview' }));
+    await screen.findByTestId('copy-preview');
+    expect(previewBodies(h).at(-1)).toMatchObject({ targetGroups: ['g1'], skipAdministrators: true });
+  });
+
   it('UIF-U-106 what/mode explanations', async () => {
     const h = await render();
     const user = userEvent.setup();

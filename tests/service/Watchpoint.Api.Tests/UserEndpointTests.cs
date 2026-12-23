@@ -168,6 +168,42 @@ public sealed class UserEndpointTests
     }
 
     [Fact]
+    public async Task API_U_061_Admin_target_refusals_are_403_and_session_policy_values_of_the_wrong_type_are_field_errors()
+    {
+        var fake = new Fakes();
+        await using var host = await StartAsync(fake);
+        using var editor = host.ClientFor(admin: true);
+        var alice = Fakes.Alice.Value;
+
+        // U8 (IDN §3): the directory refuses a non-administrator acting on an administrator or break-glass; the API answers 403.
+        fake.NextPassword = IdentityErrors.AdminRequired();
+        await ProblemTests.ProblemOf(await editor.PostAsJsonAsync($"/api/v1/users/{alice}/password", new { password = "N3w-Password!" }, Ct),
+            HttpStatusCode.Forbidden, "identity.user.admin_required");
+        fake.NextUpdate = IdentityErrors.AdminRequired();
+        await ProblemTests.ProblemOf(await editor.SendAsync(Patch(alice, """{"mfa":"notRequired"}""", 7), Ct), HttpStatusCode.Forbidden,
+            "identity.user.admin_required");
+        fake.NextDelete = IdentityErrors.AdminRequired();
+        await ProblemTests.ProblemOf(await editor.DeleteAsync($"/api/v1/users/{alice}", Ct), HttpStatusCode.Forbidden, "identity.user.admin_required");
+
+        // sessionPolicy: a string, a boolean, null or a fraction is a format error, a missing member is required; never a 500.
+        var problem = await ProblemTests.ProblemOf(await editor.SendAsync(Patch(alice,
+            """{"sessionPolicy":{"maxConcurrentSessions":"x","idleLockMinutes":true}}""", 7), Ct), HttpStatusCode.BadRequest, "common.validation.failed");
+        Codes(problem).ShouldBe(new Dictionary<string, string>
+        {
+            ["/sessionPolicy/maxConcurrentSessions"] = "common.value.invalid_format",
+            ["/sessionPolicy/idleLockMinutes"] = "common.value.invalid_format",
+            ["/sessionPolicy/maxSessionLengthMinutes"] = "common.value.required",
+        });
+        problem = await ProblemTests.ProblemOf(await editor.PostAsJsonAsync("/api/v1/users",
+            JsonDocument.Parse("""{"login":"x.y","displayName":"X","sessionPolicy":{"maxConcurrentSessions":null,"idleLockMinutes":1.5,"maxSessionLengthMinutes":"60"}}""").RootElement,
+            Ct), HttpStatusCode.BadRequest, "common.validation.failed");
+        Codes(problem).Values.ShouldAllBe(code => code == "common.value.invalid_format");
+        Codes(problem).Count.ShouldBe(3);
+        fake.Updates.ShouldBeEmpty();
+        fake.Created.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task API_U_060_Sessions_list_all_or_one_user_with_side_and_revoke_with_a_reason()
     {
         var fake = new Fakes();
@@ -212,6 +248,9 @@ public sealed class UserEndpointTests
         request.Headers.TryAddWithoutValidation("If-Match", $"\"{version}\"");
         return request;
     }
+
+    private static Dictionary<string, string> Codes(JsonElement problem) =>
+        problem.GetProperty("errors").EnumerateArray().ToDictionary(e => e.GetProperty("path").GetString()!, e => e.GetProperty("code").GetString()!);
 
     private static List<string?> Paths(JsonElement problem) =>
         [.. problem.GetProperty("errors").EnumerateArray().Select(e => e.GetProperty("path").GetString())];
@@ -262,6 +301,8 @@ public sealed class UserEndpointTests
 
         public Error? NextPassword { get; set; }
 
+        public Error? NextDelete { get; set; }
+
         public Error? NextList { get; set; }
 
         public LockoutStatus? Lockout { get; set; }
@@ -297,6 +338,12 @@ public sealed class UserEndpointTests
                 case nameof(IUserDirectory.DeleteAsync):
                     var deleted = (UserId)args[0]!;
                     Contexts.Add((ChangeContext)args[1]!);
+                    if (NextDelete is { } denied)
+                    {
+                        NextDelete = null;
+                        return Task.FromResult(Result.Failure(denied));
+                    }
+
                     if (!_users.ContainsKey(deleted))
                     {
                         return Task.FromResult(Result.Failure(IdentityErrors.UserNotFound(deleted)));

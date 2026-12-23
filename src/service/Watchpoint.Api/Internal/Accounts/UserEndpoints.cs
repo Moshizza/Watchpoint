@@ -427,13 +427,27 @@ internal static class UserEndpoints
 
             int Number(string name, int min)
             {
-                if (value.TryGetProperty(name, out var item) && item.TryGetInt32(out var number) && number >= min)
+                var path = "/sessionPolicy/" + name;
+                if (!value.TryGetProperty(name, out var item))
                 {
-                    return number;
+                    fields.Add(FieldError.Create(path, CommonErrorCodes.ValueRequired));
+                    return min;
                 }
 
-                fields.Add(FieldError.Create("/sessionPolicy/" + name, CommonErrorCodes.ValueOutOfRange, ("min", min)));
-                return min;
+                // TryGetInt32 throws on anything but a JSON number: a string, a boolean or null is a format error, not a 500.
+                if (item.ValueKind != JsonValueKind.Number || !item.TryGetInt32(out var number))
+                {
+                    fields.Add(FieldError.Create(path, CommonErrorCodes.ValueInvalidFormat));
+                    return min;
+                }
+
+                if (number < min)
+                {
+                    fields.Add(FieldError.Create(path, CommonErrorCodes.ValueOutOfRange, ("min", min)));
+                    return min;
+                }
+
+                return number;
             }
 
             return new SessionPolicy(Number("maxConcurrentSessions", 0), TimeSpan.FromMinutes(Number("idleLockMinutes", 1)),

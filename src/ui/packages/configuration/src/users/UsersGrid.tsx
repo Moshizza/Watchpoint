@@ -10,7 +10,9 @@ import { configPermissions } from '../shared/routes.ts';
 import { usePermission } from '../shared/usePermission.ts';
 import { useAllUsers, useGroupRecords, usersKeys } from './queries.ts';
 import {
+  isProtectedAccount,
   isTemplate,
+  useIsAdministrator,
   useUsersApi,
   validityState,
   type DriftRecord,
@@ -117,17 +119,23 @@ function BulkDialog(props: { selection: readonly UserRecord[]; onClose(done: boo
   const groups = useGroupRecords().data ?? [];
   const allUsers = useAllUsers().data;
   const names = useMemo(() => new Map((allUsers ?? []).map((u) => [u.id, u.displayName])), [allUsers]);
+  const administrator = useIsAdministrator();
   const bySelection = props.selection.length > 0;
+  // U8 (IDN §3): a non-administrator leaves administrators and break-glass out; MFA reset needs an administrator.
+  const selection = administrator ? props.selection : props.selection.filter((user) => !isProtectedAccount(user));
+  const skipped = props.selection.length - selection.length;
   const [group, setGroup] = useState('');
   const [action, setAction] = useState<GroupBulkAction>('disable');
   const [validUntil, setValidUntil] = useState(() => new Date(Date.now() + 30 * 24 * 3_600_000));
   const ids = { group: useId(), action: useId() };
-  const actions: readonly GroupBulkAction[] = bySelection ? selectionActions : groupActions;
+  const actions = (bySelection ? selectionActions : groupActions).filter(
+    (name: GroupBulkAction) => administrator || name !== 'resetMfa',
+  );
   const run = useMutation({
     mutationFn: async (): Promise<string[]> => {
       const until = action === 'extendValidity' ? validUntil.toISOString() : undefined;
       if (bySelection) {
-        return runSelectionAction(api, props.selection, action as (typeof selectionActions)[number], until);
+        return runSelectionAction(api, selection, action as (typeof selectionActions)[number], until);
       }
       return (await api.groupBulk(group, action, until)).failed;
     },
@@ -135,7 +143,7 @@ function BulkDialog(props: { selection: readonly UserRecord[]; onClose(done: boo
       void queryClient.invalidateQueries({ queryKey: usersKeys.users });
     },
   });
-  const target = bySelection ? props.selection.length : (groups.find((g) => g.id === group)?.members.length ?? 0);
+  const target = bySelection ? selection.length : (groups.find((g) => g.id === group)?.members.length ?? 0);
   const failed = run.data;
   return (
     <Dialog
@@ -159,7 +167,7 @@ function BulkDialog(props: { selection: readonly UserRecord[]; onClose(done: boo
             <button
               type="button"
               className={primaryButtonClass}
-              disabled={run.isPending || (!bySelection && group === '')}
+              disabled={run.isPending || (bySelection ? selection.length === 0 : group === '')}
               onClick={() => {
                 run.mutate();
               }}
@@ -224,6 +232,11 @@ function BulkDialog(props: { selection: readonly UserRecord[]; onClose(done: boo
               <legend>{t('config.users.bulk.validUntil')}</legend>
               <DateTimeInput value={validUntil} timeZone={timeZone} onChange={setValidUntil} />
             </fieldset>
+          ) : null}
+          {skipped > 0 ? (
+            <p role="note" data-testid="bulk-skipped">
+              {t('config.users.bulk.skippedProtected', { count: skipped })}
+            </p>
           ) : null}
           <p role="alert" data-testid="bulk-summary">
             {t(`config.users.bulk.summary.${action}`, { count: target })}

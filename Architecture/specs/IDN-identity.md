@@ -95,6 +95,8 @@ Rules:
 | U5 | Only administrators can create administrators **or promote a user to administrator** (the acting user must be an enabled administrator; a change without acting user is the system: bootstrap, seed) |
 | U6 | Effective status: `Disabled` if !Enabled; `Expired` if now ∉ [ValidFrom, ValidUntil]; `Locked` if a lockout is active; else `Active` |
 | U7 | Deleting a user revokes all sessions; deletion is a soft delete (`deleted_at`) so history references stay resolvable; logins of deleted users can be reused after 30 days |
+| U8 | Changing, deleting or setting the password of an **administrator** or a **break-glass** account needs an enabled administrator as acting user (else `identity.user.admin_required`, audited `Denied`); a change without acting user is the system. In `UserDirectory`, so every caller (API, CFG, rights copy, group bulk actions) is held to it; the rights copy of a non-administrator always leaves administrators out (RGT §8) |
+| U9 | Setting **another** user's password, and changing another user's `AuthSource`, `ExternalId` or `ExternalProvider`, needs an enabled administrator too (same error and audit): these take over an account and its rights. Creating a user with a password stays `config.users.edit`; one's own password (`auth/change-password`, change token) is unaffected; giving the same values again is no change |
 
 ```csharp
 public interface IUserDirectory
@@ -426,8 +428,8 @@ the creation fails (e.g. the password of the variable does not meet the policy) 
 | `POST /api/v1/auth/change-password` | access token or `changeToken` | `{ current?, new }` |
 | `GET /api/v1/auth/me` | access token | Current user, session, effective permissions summary (RGT, M3) |
 | `GET /api/v1/users`, `GET /api/v1/users/{id}` | `config.users.view` (M1: administrator) | User JSON (below); the detail adds `mfaEnrolled` and an `ETag` (T3.14) |
-| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | Create: user JSON fields plus `login` and `displayName` (required), `password?`, `mustChangePassword?` → `201` with `Location` and `ETag`. PATCH (If-Match): a field left out keeps its value, `null` clears `email`, `phone`, `timeZone`, `validFrom`, `validUntil` (`UserClearFields`); `login` and unknown fields → field error `/<name>`; `timeZone` must be a known zone; `validUntil` after `validFrom`; `sessionPolicy` minimums 0 / 1 / 1 (T3.14) |
-| `POST /api/v1/users/{id}/password` | `config.users.edit` | Admin reset `{ password, mustChange }` (`mustChange` defaults to `true`; empty password → field `/password`) → `204` |
+| `POST /api/v1/users`, `PATCH /api/v1/users/{id}`, `DELETE /api/v1/users/{id}` | `config.users.edit` (M1: administrator) | Create: user JSON fields plus `login` and `displayName` (required), `password?`, `mustChangePassword?` → `201` with `Location` and `ETag`. PATCH (If-Match): a field left out keeps its value, `null` clears `email`, `phone`, `timeZone`, `validFrom`, `validUntil` (`UserClearFields`); `login` and unknown fields → field error `/<name>`; `timeZone` must be a known zone; `validUntil` after `validFrom`; `sessionPolicy` minimums 0 / 1 / 1 (T3.14). PATCH and DELETE of an administrator or break-glass account, and a PATCH of another user's `authSource`, `externalId` or `externalProvider`, need an administrator (U8, U9: `403 identity.user.admin_required`) |
+| `POST /api/v1/users/{id}/password` | `config.users.edit`, and an administrator for another user (U9) | Admin reset `{ password, mustChange }` (`mustChange` defaults to `true`; empty password → field `/password`) → `204`; a non-administrator → `403 identity.user.admin_required` |
 | `POST /api/v1/users/{id}/unlock` | `config.users.edit` | `204`; unknown user `404` |
 | `GET /api/v1/sessions?user=` or `?all=true` | access token; other users' sessions `admin.sessions.view` | Active sessions (`ISessionManagement`): neither → the caller's, `user` → that user's, `all=true` → every user's (both → field `/query/all`); each item has `side` (`operation` \| `configuration`, MNT §5) (T3.14) |
 | `DELETE /api/v1/sessions/{id}?reason=` | access token; other users' sessions `admin.sessions.manage` | Revoke (audited with `reason`, at most 500 characters → else field `/query/reason`; none → `api`) (T3.14) |
@@ -928,6 +930,8 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-141 | U | Revoke: listed with `revokedAt`, certificate refused from then on, sessions carrying the workstation revoked, audited (sensitive); unknown id → `workstation.not_found` |
 | IDN-U-142 | U | Kiosk exit check: valid local administrator → ok; wrong password, unknown login, non-administrator, disabled, directory account → the same `identity.kiosk.exit_refused`; a wrong password counts for the lockout and a locked account is refused; rate-limited; audited success and failure |
 | IDN-U-143 | U | User update clear flags: `UserClearFields` empties email, phone, time zone and validity bounds while `null` fields keep their value; clearing `validUntil` on the only administrator succeeds, a past `validUntil` gives `identity.user.last_administrator` |
+| IDN-U-144 | U | U8: a non-administrator with `config.users.edit` is refused (`identity.user.admin_required`, version unchanged, `Denied` audit) setting the password of, changing (one case per field group: identity, status, validity, authentication, MFA, access) and deleting an administrator and a break-glass account; a disabled administrator is no administrator; the same changes on a normal user work, an administrator and the system manage administrators |
+| IDN-U-145 | U | U9: a non-administrator setting a normal user's password, or changing another user's `authSource`, `externalId` or `externalProvider`, is refused (`identity.user.admin_required`, `Denied` audit); giving the same values again works; an administrator and the system set them; creating a user with a password stays allowed |
 
 ## 16. Tasks
 
@@ -941,4 +945,4 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T1.18t | §4 user cache, §6.3 session registry load, §14 (#272) | IDN-U-135, IDN-U-136 |
 | T0.21 | §4–§7 (persistence of edits; contexts do not track, STO §5) | IDN-I-013, IDN-U-009 and IDN-U-017 (stored rehash, failure reset); Identity unit harness does not track (ARCH-12) |
 | T3.16b | §12.1 (node side of DSK §11.1) | IDN-U-137…IDN-U-142, IDN-I-014 |
-| T3.14 | §7.2 user administration and session endpoints used by the configuration UI | IDN-U-143 |
+| T3.14 | §3 U8–U9, §7.2 user administration and session endpoints used by the configuration UI | IDN-U-143…IDN-U-145 |

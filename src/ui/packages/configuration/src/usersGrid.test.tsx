@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -469,5 +469,105 @@ describe('sessions', () => {
     expect(
       h.server.requests.some((r) => r.url.pathname === '/api/v1/sessions' && r.url.searchParams.get('user') === 'u3'),
     ).toBe(true);
+  });
+});
+
+describe('administrators and break-glass (U8, IDN §3)', () => {
+  const people = [
+    ...usersData,
+    user('u8', 'Dana Admin', { administrator: true, authSource: 'local' }),
+    user('bg', 'Break Glass', { kind: 'breakGlass', administrator: true, authSource: 'local' }),
+  ];
+  const lockout = () => ({
+    lockedUntil: new Date(Date.now() + 3_600_000).toISOString(),
+    recentFailures: 5,
+    lockCount24h: 1,
+  });
+
+  it('UIF-U-094 a non-administrator editor sees an administrator and break-glass read-only, with the reason', async () => {
+    for (const id of ['u8', 'bg']) {
+      const h = await renderUsers({
+        users: people,
+        administrator: false,
+        initialEntries: [`/config/users/${id}`],
+        routes: { 'GET /api/v1/users/{id}/lockout': lockout },
+      });
+      const identity = await screen.findByTestId('identity-tab');
+      expect(plain(within(identity).getByTestId('admin-only').textContent)).toBe(
+        'Only an administrator can change an administrator or the break-glass account.',
+      );
+      expect((within(identity).getByRole('textbox', { name: 'Name' }) as HTMLInputElement).readOnly).toBe(true);
+      expect(within(identity).queryByRole('button', { name: 'Save' })).toBeNull();
+
+      const user1 = userEvent.setup();
+      await user1.click(screen.getByRole('tab', { name: 'Security' }));
+      const security = await screen.findByTestId('security-tab');
+      within(security).getByTestId('admin-only');
+      expect(within(security).queryByRole('button', { name: 'Reset password' })).toBeNull();
+      expect(within(security).queryByRole('button', { name: 'Reset MFA' })).toBeNull();
+      expect(within(security).queryByRole('button', { name: 'Unlock' })).toBeNull();
+      expect((within(security).getByTestId('session-policy') as HTMLFieldSetElement).disabled).toBe(true);
+      expect(h.server.requests.some((r) => r.method !== 'GET' && r.url.pathname.startsWith('/api/v1/users'))).toBe(
+        false,
+      );
+      cleanup();
+    }
+  });
+
+  it('UIF-U-094 a non-administrator editor manages a normal user but not password reset, MFA reset or unlock, which need an administrator', async () => {
+    await renderUsers({
+      users: people,
+      administrator: false,
+      initialEntries: ['/config/users/u2?tab=security'],
+      routes: { 'GET /api/v1/users/{id}/lockout': lockout },
+    });
+    const security = await screen.findByTestId('security-tab');
+    expect(within(security).queryByRole('button', { name: 'Reset password' })).toBeNull();
+    expect(within(security).getByTestId('password-admin-only').textContent).toBe(
+      "Only an administrator sets another user's password.",
+    );
+    expect(within(security).queryByTestId('admin-only')).toBeNull();
+    expect(within(security).queryByRole('button', { name: 'Reset MFA' })).toBeNull();
+    expect(within(security).queryByRole('button', { name: 'Unlock' })).toBeNull();
+    expect((within(security).getByTestId('session-policy') as HTMLFieldSetElement).disabled).toBe(false);
+  });
+
+  it('UIF-U-094 an administrator keeps every action on an administrator', async () => {
+    await renderUsers({
+      users: people,
+      initialEntries: ['/config/users/u8?tab=security'],
+      routes: { 'GET /api/v1/users/{id}/lockout': lockout },
+    });
+    const security = await screen.findByTestId('security-tab');
+    expect(within(security).queryByTestId('admin-only')).toBeNull();
+    within(security).getByRole('button', { name: 'Reset password' });
+    within(security).getByRole('button', { name: 'Reset MFA' });
+    await within(security).findByRole('button', { name: 'Unlock' });
+  });
+
+  it('UIF-U-092 a non-administrator bulk action leaves administrators and break-glass out and offers no MFA reset', async () => {
+    const h = await renderUsers({ users: people, administrator: false, initialEntries: ['/config/users'] });
+    await within(await screen.findByTestId('users-grid')).findByText('Alice Martin');
+    const user1 = userEvent.setup();
+    for (const name of ['Alice Martin', 'Dana Admin', 'Break Glass']) {
+      await user1.click(screen.getByRole('checkbox', { name: named(`Select ${name}`) }));
+    }
+    await user1.click(screen.getByRole('button', { name: 'Action on selection…' }));
+    const dialog = await screen.findByTestId('bulk-dialog');
+    expectNoUntranslatedText(dialog);
+    expect(plain(within(dialog).getByTestId('bulk-skipped').textContent)).toBe(
+      '2 administrator or break-glass accounts are left out: only an administrator can change them.',
+    );
+    expect(
+      within(within(dialog).getByRole('combobox', { name: 'Action' }))
+        .getAllByRole('option')
+        .map((option) => option.textContent),
+    ).toEqual(['Disable', 'Extend validity', 'Sign out']);
+    expect(plain(within(dialog).getByTestId('bulk-summary').textContent)).toBe('1 user will be disabled.');
+    await user1.click(within(dialog).getByRole('button', { name: 'Confirm' }));
+    await within(dialog).findByTestId('bulk-result');
+    expect(h.server.requests.filter((r) => r.method === 'PATCH').map((r) => r.url.pathname)).toEqual([
+      '/api/v1/users/u2',
+    ]);
   });
 });

@@ -360,6 +360,16 @@ internal sealed partial class UserDirectory : IUserDirectory
             return IdentityErrors.VersionConflict();
         }
 
+        // U8: an administrator or break-glass account; U9: another user's authentication source or external identity.
+        var authChange = update.AuthSource is { } source && source.ToString() != entity.AuthSource
+            || update.ExternalId is not null && update.ExternalId != entity.ExternalId
+            || update.ExternalProvider is not null && update.ExternalProvider != entity.ExternalProvider;
+        var needsAdministrator = IsProtected(entity.Administrator, entity.Kind) || authChange && ctx.Actor != id;
+        if (needsAdministrator && !await ActorIsAdministratorAsync(db, id, "identity.userUpdated", ctx, ct).ConfigureAwait(false))
+        {
+            return IdentityErrors.AdminRequired();
+        }
+
         // U4: A user cannot change their own Administrator, Enabled, Kind
         if (ctx.Actor is { } actorId && actorId == id)
         {
@@ -508,6 +518,12 @@ internal sealed partial class UserDirectory : IUserDirectory
             return IdentityErrors.UserNotFound(id);
         }
 
+        // U8
+        if (IsProtected(entity.Administrator, entity.Kind) && !await ActorIsAdministratorAsync(db, id, "identity.userDeleted", ctx, ct).ConfigureAwait(false))
+        {
+            return IdentityErrors.AdminRequired();
+        }
+
         // U3: Last administrator protected
         if (entity.Administrator && entity.Kind == UserKind.Person.ToString() && entity.Enabled)
         {
@@ -559,6 +575,13 @@ internal sealed partial class UserDirectory : IUserDirectory
             return IdentityErrors.UserNotFound(id);
         }
 
+        // U9 (covers U8): setting another user's password needs an administrator; a user setting their own password (the
+        // change-token flow) is the self-service path, not an administration.
+        if (ctx.Actor != id && !await ActorIsAdministratorAsync(db, id, "identity.passwordReset", ctx, ct).ConfigureAwait(false))
+        {
+            return IdentityErrors.AdminRequired();
+        }
+
         if (entity.AuthSource is nameof(AuthSource.Directory) or nameof(AuthSource.Oidc))
         {
             return IdentityErrors.ExternalAccount();
@@ -594,6 +617,31 @@ internal sealed partial class UserDirectory : IUserDirectory
 
         Changed?.Invoke(this, new UserChangedEventArgs(id, "PasswordReset"));
         return Result.Success();
+    }
+
+    /// <summary>Administrator or break-glass account: protected by U8 (spec IDN §3).</summary>
+    private static bool IsProtected(bool administrator, string kind) => administrator || kind == nameof(UserKind.BreakGlass);
+
+    /// <summary>
+    /// U8 and U9 (spec IDN §3): the acting user must be an enabled administrator; a change without acting user is the
+    /// system. A refusal is audited as Denied under <paramref name="action"/>.
+    /// </summary>
+    private async Task<bool> ActorIsAdministratorAsync(IdentityDbContext db, UserId target, string action, ChangeContext ctx, CancellationToken ct)
+    {
+        if (ctx.Actor is not { } actorId)
+        {
+            return true;
+        }
+
+        var actor = await db.Users.AsNoTracking().FirstOrDefaultAsync(u => u.Id == actorId, ct).ConfigureAwait(false);
+        if (actor is not null && actor.Administrator && actor.Enabled && actor.DeletedAt is null)
+        {
+            return true;
+        }
+
+        await _auditor.RecordAsync(action, IdentityAuditOutcome.Denied, ctx.Actor, target, IdentityAuditSeverity.Sensitive, ct, ctx.Comment,
+            ("origin", ctx.Origin), ("code", "identity.user.admin_required")).ConfigureAwait(false);
+        return false;
     }
 
     public async Task<Result> ChangeOwnPasswordAsync(UserId id, string current, string newPassword, SessionId? currentSession, CancellationToken ct)

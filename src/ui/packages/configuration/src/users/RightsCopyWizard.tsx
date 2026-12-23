@@ -29,7 +29,7 @@ import {
   type TargetPreview,
 } from './rightsCopyApi.ts';
 import { templatesFirst } from './queries.ts';
-import { useUsersApi } from './usersApi.ts';
+import { isProtectedAccount, useIsAdministrator, useUsersApi } from './usersApi.ts';
 
 const fieldClass = 'rounded border border-wp-border bg-wp-surface px-2 py-1 text-sm';
 const historyKey = ['users', 'rightsCopy', 'history'] as const;
@@ -363,6 +363,8 @@ export function RightsCopyWizard(props: {
   const users = useAllUsers();
   const groups = useGroupRecords().data ?? [];
   const usersApi = useUsersApi();
+  // U8 (IDN §3): only an administrator changes an administrator, so a non-administrator never targets one.
+  const administrator = useIsAdministrator();
   const copy = useRightsCopyApi();
   const queryClient = useQueryClient();
   const idPrefix = useId();
@@ -381,7 +383,9 @@ export function RightsCopyWizard(props: {
   const references = useMemo(() => scopeReferences(sourceGrants.data ?? []), [sourceGrants.data]);
   const runPreview = useMutation({
     mutationFn: () =>
-      props.resume === undefined ? copy.preview(copyRequestOf(state)) : copy.reapplyPreview(props.resume.operationId),
+      props.resume === undefined
+        ? copy.preview(copyRequestOf(administrator ? state : { ...state, skipAdministrators: true }))
+        : copy.reapplyPreview(props.resume.operationId),
     onSuccess: (result) => {
       setPreview({ preview: result, createdAt: Date.now() });
       setStep('preview');
@@ -403,7 +407,9 @@ export function RightsCopyWizard(props: {
   };
   const ordered = templatesFirst(users.data ?? []);
   const shown = ordered.filter(
-    (user) => filter === '' || user.displayName.toLowerCase().includes(filter.toLowerCase()),
+    (user) =>
+      (administrator || !isProtectedAccount(user)) &&
+      (filter === '' || user.displayName.toLowerCase().includes(filter.toLowerCase())),
   );
   const resumed = props.resume !== undefined;
   const next = () => {
@@ -518,13 +524,19 @@ export function RightsCopyWizard(props: {
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"
-                checked={state.skipAdministrators}
+                checked={state.skipAdministrators || !administrator}
+                disabled={!administrator}
                 onChange={(event) => {
                   set({ skipAdministrators: event.target.checked });
                 }}
               />
               {t('config.users.copy.skipAdministrators')}
             </label>
+            {administrator ? null : (
+              <p className="text-wp-text-muted text-xs" data-testid="administrators-hidden">
+                {t('config.users.copy.administratorsHidden')}
+              </p>
+            )}
             <label className="flex items-center gap-2 text-sm">
               <input
                 type="checkbox"

@@ -1658,7 +1658,8 @@
         "reapply": "Re-apply",
         "undone": "Undone",
         "isUndo": "Undo of a copy",
-        "loadingPreview": "Preparing a new preview…"
+        "loadingPreview": "Preparing a new preview…",
+        "administratorsHidden": "Administrators and break-glass accounts are left out: only an administrator changes them."
       },
       "compare": {
         "a": "User A",
@@ -1675,7 +1676,10 @@
       "discard": "Discard changes",
       "kind": {
         "person": "Person",
-        "template": "Template"
+        "template": "Template",
+        "script": "Script",
+        "federation": "Federation",
+        "breakGlass": "Break-glass"
       },
       "authSource": {
         "local": "Local account",
@@ -1759,7 +1763,8 @@
           "resetMfa": "{count, plural, =0 {No user's MFA will be reset.} one {The MFA of # user will be reset.} other {The MFA of # users will be reset.}}"
         },
         "done": "Done.",
-        "failed": "{count, plural, one {Failed for # user: {users}} other {Failed for # users: {users}}}"
+        "failed": "{count, plural, one {Failed for # user: {users}} other {Failed for # users: {users}}}",
+        "skippedProtected": "{count, plural, one {# administrator or break-glass account is left out: only an administrator can change it.} other {# administrator or break-glass accounts are left out: only an administrator can change them.}}"
       },
       "identity": {
         "source": "Account: {source} {provider}",
@@ -1801,13 +1806,15 @@
         "maxSessions": "Concurrent sessions",
         "maxSessionsHint": "0 means no limit.",
         "idleLock": "Idle lock (minutes)",
-        "maxLength": "Longest session (minutes)"
+        "maxLength": "Longest session (minutes)",
+        "passwordAdminOnly": "Only an administrator sets another user's password."
       },
       "audit": {
         "none": "No entry by this user in the last 30 days.",
         "open": "Open in the audit viewer",
         "noPermission": "Viewing the audit trail needs the audit permission."
-      }
+      },
+      "adminOnly": "Only an administrator can change an administrator or the break-glass account."
     },
     "maintenance": {
       "open": "Maintenance",

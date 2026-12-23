@@ -104,6 +104,16 @@ export interface LockoutRecord {
 
 export const isTemplate = (user: Pick<UserRecord, 'kind'>): boolean => user.kind === 'template';
 
+/** U8 (IDN §3): an administrator or the break-glass account is changed only by an administrator. */
+export const isProtectedAccount = (user: Pick<UserRecord, 'administrator' | 'kind'>): boolean =>
+  user.administrator || user.kind === 'breakGlass';
+
+/** Whether the signed-in user is an administrator (the sign-in answer's `user.administrator`). */
+export function useIsAdministrator(): boolean {
+  const { auth } = useOperation();
+  return auth.session?.user?.['administrator'] === true;
+}
+
 /** `GET /user-groups` item (RGT §8, `GroupDto`). */
 export interface GroupRecord {
   id: string;
