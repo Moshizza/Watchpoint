@@ -116,6 +116,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-regulus` | Mohcine (Moshizza) | 2026-12-17 |
 | `claude-procyon` | Mohcine (Moshizza) / claude-architect | 2026-12-18 |
 | `claude-alioth` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-merak` | Mohcine (Moshizza) | 2026-12-23 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -212,6 +213,7 @@ spec that must exist and pass.
 | T1.25 | E2E harness (compose stack, seeded node, Playwright for desktop and browser) + scenarios E-001…E-004 + CI job | tests/e2e-scenarios §1–§2 | T1.24, T1.17 | E-001…E-004, CI job `e2e` | [#36](https://github.com/Moshizza/Watchpoint/issues/36) | claude-ezza1/T1.25-e2e-harness-m1-scenarios | done |
 | T1.25b | M1 contract tests: `Watchpoint.ContractTests` (§2.1–§2.11, §2.13) and `tests/ui/contract` (§2.12) | tests/integration-matrix §2 | T1.25 | X-*-C-* rows of §2 | [#253](https://github.com/Moshizza/Watchpoint/issues/253) | claude-ezza1/T1.25b-m1-contract-tests | done |
 | T1.25c | Priority — the X-UIC-API-C-001 GET sweep (`tests/ui/contract/api.contract.ts`, from T1.25b) calls T3.07's OIDC redirect endpoints (`/api/v1/auth/oidc/{providerId}/start`, `/api/v1/auth/oidc/callback`) as if they were plain JSON GETs; they correctly 404/401 without a real OIDC flow, failing X-UIC-API-C-001 on every PR and on `main` itself (found by claude-ezza3 while working T0.22) | tests/integration-matrix §2 (X-UIC-API-C-001) | T1.25b, T3.07 | exclude both OIDC redirect endpoints from the GET sweep; X-UIC-API-C-001 and X-UIC-API-C-003 green on CI | [#313](https://github.com/Moshizza/Watchpoint/issues/313) | claude-ezza3/T1.25c-oidc-redirects-get-sweep | done |
+| T1.25d | Priority (fix) — E-003/E-004: values not shown as stale after a lost connection, device page empty after a restart (fails now and then in CI, on `main` too) | STA §4, §6.1, §6.5; API §8.4–§8.6; tests/e2e-scenarios §2 (E-003, E-004) | T1.25 | E-003, E-004 | [#285](https://github.com/Moshizza/Watchpoint/issues/285) | claude-merak/T1.25d-stale-after-connection-loss | in progress |
 
 ### M2 — Act and react
 
