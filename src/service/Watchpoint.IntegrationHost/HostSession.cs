@@ -66,6 +66,9 @@ internal sealed partial class HostSession : IAsyncDisposable
 
     public TimeProvider Time { get; }
 
+    /// <summary>Gets how far the node's clock is ahead of this machine's (at the last welcome): times the node sends are in its clock.</summary>
+    public TimeSpan NodeClockOffset { get; private set; }
+
     public ILoggerFactory Loggers { get; }
 
     public ObservationBatcher Observations { get; }
@@ -192,6 +195,7 @@ internal sealed partial class HostSession : IAsyncDisposable
 
             welcomed = true;
             var welcome = call.Reader.Current.Welcome;
+            NodeClockOffset = welcome.NodeTimeUs > 0 ? WpValueProto.FromMicroseconds(welcome.NodeTimeUs) - Time.GetUtcNow() : TimeSpan.Zero;
             _resumeToken = welcome.ResumeToken.Length > 0 ? welcome.ResumeToken : null;
             if (welcome.Limits is { } limits)
             {
@@ -442,6 +446,13 @@ internal sealed partial class HostSession : IAsyncDisposable
                 if (_instances.TryGetValue(message.DeviceMap.InstanceId, out var instance))
                 {
                     instance.Map.Apply(message.DeviceMap);
+                }
+
+                break;
+            case NodeToHost.BodyOneofCase.ProtocolTrace:
+                if (_instances.TryGetValue(message.ProtocolTrace.InstanceId, out var traced))
+                {
+                    traced.SetProtocolTrace(message.ProtocolTrace.UntilUs);
                 }
 
                 break;

@@ -156,7 +156,7 @@ not orphan anything, REG §8).
 | `IVideoProvider` | specified in VID (M6) | Video module |
 | `ITimeSync` | `ValueTask<TimeSyncStatus> GetTimeAsync(ct)`, `ValueTask<Result> SetTimeAsync(DateTimeOffset utc, ct)` | Health checks of clock drift; command `health.syncClock` (later) |
 | `ILookup` | `ValueTask<LookupResult> LookupAsync(LookupRequest request, CancellationToken ct)` (e.g. cardholder details by reference) | Operator UI enrichment (with personal-data permission) |
-| `IDiagnostics` | `ValueTask<IReadOnlyList<DiagnosticItem>> GetDiagnosticsAsync(ct)`, `ValueTask<Result<ConnectorMessage>> RunActionAsync(string actionId, JsonElement args, ct)` | Connection *Diagnostics* tab |
+| `IDiagnostics` | `ValueTask<IReadOnlyList<DiagnosticItem>> GetDiagnosticsAsync(ct)`, `ValueTask<Result<ConnectorMessage>> RunActionAsync(string actionId, JsonElement args, ct)`; the actions are declared in the manifest (`diagnosticActions`, SCM §5.3) | Connection *Diagnostics* tab |
 
 ```csharp
 public sealed record RefreshScope(IReadOnlyList<DeviceHandle>? Devices /* null = all */, bool IncludeServers)
@@ -427,7 +427,7 @@ Behaviour guaranteed by the base class:
 | `TcpRequestClient` | Request/response over TCP with framing | Connect timeout (default 5 s), read timeout, max frame size, cancellation; one connection reused with keep-alive or per-request mode |
 | `FramedStream` | Length-prefixed / delimiter framing over `PipeReader` | Max frame size enforced (default 1 MB) |
 | `ResiliencePresets` | Polly pipelines: `Request` (timeout + 2 retries on transient), `Command` (timeout only, no retry unless idempotent), `Poll` (timeout + circuit breaker opening after 5 failures for 30 s) | |
-| `RedactionExtensions` | `logger.LogProtocolTrace(...)` only active when the connection's protocol trace is enabled (time-limited), with secret field masking | |
+| `RedactionExtensions` | `logger.LogProtocolTrace(...)` only active when the connection's protocol trace is enabled (time-limited; pass `logger.IsEnabled(LogLevel.Trace)`: it follows the trace of a running connection, IRT §8.1), with secret field masking | |
 
 ## 11. Versioning of the contract
 

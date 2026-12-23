@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Xml;
 using Microsoft.AspNetCore.Builder;
@@ -130,6 +131,18 @@ public static class ConnectionEndpoints
 
             return Status(manager, id, await manager.SetProtocolTraceAsync(ConnectionId.From(id), value, ct).ConfigureAwait(false));
         }).WithName("Connections_StartProtocolTrace").WithSummary("Enable the protocol trace for a duration");
+
+        // A read: not limited to the desktop client as the changes above.
+        group.MapGroup(string.Empty).RequirePermission(OperatePermission).MapGet("{id:guid}/protocol-trace", (Guid id, HttpContext http, IConnectionManager manager) =>
+        {
+            if (!manager.GetProtocolTrace(ConnectionId.From(id)).TryGetValue(out var text, out var error))
+            {
+                return EndpointResults.Problem(error);
+            }
+
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.File(Encoding.UTF8.GetBytes(text), "text/plain; charset=utf-8", $"protocol-trace-{id:D}.txt");
+        }).WithName("Connections_DownloadProtocolTrace").WithSummary("Download the protocol trace (text, secrets masked)");
         return endpoints;
     }
 

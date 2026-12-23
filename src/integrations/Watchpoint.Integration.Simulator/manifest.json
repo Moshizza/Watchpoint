@@ -33,7 +33,66 @@
             "required": false
           }
         ]
-      }
+      },
+      "diagnosticActions": [
+        {
+          "id": "injectEvent",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "event": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "device",
+              "event"
+            ]
+          }
+        },
+        {
+          "id": "setProperty",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "device",
+              "path",
+              "value"
+            ]
+          }
+        },
+        {
+          "id": "pauseActivity"
+        },
+        {
+          "id": "resumeActivity"
+        },
+        {
+          "id": "regenerate",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "seed": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "types": [

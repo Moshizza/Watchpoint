@@ -95,6 +95,16 @@ public interface IConnectionManager
     /// <returns>Success, <c>irt.connection.not_found</c> or a validation error.</returns>
     Task<Result> SetProtocolTraceAsync(ConnectionId id, TimeSpan duration, CancellationToken ct);
 
+    /// <summary>What a connection's connector logged while its protocol trace was on, as text (spec IRT §8): masked, bounded, from memory.</summary>
+    /// <param name="id">The connection.</param>
+    /// <returns>The text (a header alone when there is nothing), or <c>irt.connection.not_found</c>.</returns>
+    Result<string> GetProtocolTrace(ConnectionId id);
+
+    /// <summary>The diagnostic actions the manifest declares for a connection's connector (SCM §5.3), running or not.</summary>
+    /// <param name="id">The connection.</param>
+    /// <returns>The actions in the manifest's order, <c>irt.connection.not_found</c> or <c>irt.package.not_found</c>.</returns>
+    Result<IReadOnlyList<ConnectorDiagnosticAction>> GetDiagnosticActions(ConnectionId id);
+
     /// <summary>Lists the state timeline of a connection.</summary>
     /// <param name="id">The connection.</param>
     /// <param name="from">The earliest time (inclusive).</param>

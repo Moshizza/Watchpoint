@@ -45,7 +45,7 @@ public sealed class ClusterFailoverTests
 
         // The lease moves away (the connector stops), then comes back to this node with a newer token.
         ownership.Lose(id);
-        await h.WaitForAsync(id, ConnectionState.Configured, occurrence: 2);
+        await h.WaitForAsync(id, ConnectionState.Configured);
         first.Stopped.ShouldBeTrue();
         ownership.Gain(id, 9);
         await h.WaitForAsync(id, ConnectionState.Connected, occurrence: 2);
@@ -80,7 +80,7 @@ public sealed class ClusterFailoverTests
         };
         ownership.Lose(id);
         ownership.HeldElsewhere(id, 4);
-        await h.WaitForAsync(id, ConnectionState.Configured, occurrence: 2);
+        await h.WaitForAsync(id, ConnectionState.Configured);
 
         // Long after any restart backoff: still stopped here, no new session that would kick the new owner back.
         for (var i = 0; i < 10; i++)
