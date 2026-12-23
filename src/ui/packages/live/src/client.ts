@@ -46,6 +46,11 @@ export interface LiveClient {
   readonly status: LiveStatus;
   /** Server clock minus client clock in milliseconds (from `Ping`). */
   readonly serverTimeOffsetMs: number;
+  /**
+   * Diagnostics: how often a subscription was opened again because the server sent its deltas out of order (API §8.4).
+   * Zero unless the server has a fault.
+   */
+  readonly outOfOrderResyncs: number;
 }
 
 interface WireError {
@@ -103,11 +108,24 @@ interface Entry {
    * a snapshot arriving now is that answer: the old state is dropped before the snapshot, not after it.
    */
   resuming: boolean;
+  /** `lastSequence` comes from a delta: another one at or below it was overtaken on its way (API §8.4). */
+  positionFromDelta: boolean;
+  /** A delta was lost: the next Subscribe asks for a snapshot, as a resume from `lastSequence` would skip it again. */
+  needsSnapshot: boolean;
+  /** The resubscribe for a lost delta is running. */
+  healing: boolean;
+  /** The resubscribe for a lost delta is waiting for its back-off. */
+  healTimer: ReturnType<typeof setTimeout> | undefined;
+  /** Resubscribes for lost deltas since the last quiet period, and when the last one was made. */
+  healAttempts: number;
+  lastHealAt: number;
   subscribed: boolean;
   closed: boolean;
 }
 
 const renewalFraction = 0.8;
+/** A subscription without a lost delta for this long starts its back-off again. */
+const healQuietMs = 60_000;
 const fatalClosings: ReadonlySet<string> = new Set(['sessionRevoked', 'maintenance']);
 
 function toApiError(error: WireError): ApiError {
@@ -131,6 +149,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   let closingReason: string | undefined;
   let renewal: ReturnType<typeof setTimeout> | undefined;
   let reconnecting = false;
+  let outOfOrderResyncs = 0;
 
   const setStatus = (next: LiveStatus) => {
     if (status !== next) {
@@ -163,8 +182,13 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
   };
 
   const subscribeEntry = async (entry: Entry, resume: boolean): Promise<void> => {
-    const resumeFrom = resume && entry.lastSequence > 0 ? entry.lastSequence : null;
+    const resumeFrom = resume && !entry.needsSnapshot && entry.lastSequence > 0 ? entry.lastSequence : null;
     entry.resuming = resumeFrom !== null;
+    if (resumeFrom === null) {
+      // This request brings the snapshot a waiting resubscribe would ask for.
+      clearTimeout(entry.healTimer);
+      entry.healTimer = undefined;
+    }
     try {
       const result = await invoke<SubscribeResult>('Subscribe', request(entry, resumeFrom));
       const resuming = entry.resuming;
@@ -175,6 +199,9 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         return;
       }
       entry.subscribed = true;
+      if (resumeFrom === null && entry.healTimer === undefined) {
+        entry.needsSnapshot = false;
+      }
       entry.feedEpoch = result.FeedEpoch ?? null;
       if (resuming && !result.Resumed) {
         // The server could not replay what was missed: it sends a fresh snapshot, so start from scratch. (Unless that
@@ -190,6 +217,43 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         );
       }
     }
+  };
+
+  /**
+   * The server sent a delta after a later one: what it says is lost, and values it changed would look current (API §8.4).
+   * Subscribes again for a fresh snapshot; what is shown stays until the snapshot replaces it. One request at a time per
+   * subscription, with a back-off, so a server that keeps breaking the order is not flooded.
+   */
+  const heal = (entry: Entry, sequence: number) => {
+    if (entry.healing || entry.healTimer !== undefined) {
+      return;
+    }
+    entry.needsSnapshot = true;
+    if (entry.healAttempts > 0 && now() - entry.lastHealAt >= healQuietMs) {
+      entry.healAttempts = 0;
+    }
+    const wait = Math.max(0, entry.lastHealAt + reconnectDelay(entry.healAttempts) - now());
+    entry.healTimer = setTimeout(
+      () => {
+        entry.healTimer = undefined;
+        // Offline: the reconnect subscribes again, and `needsSnapshot` makes it ask for a snapshot.
+        if (entry.closed || !entry.needsSnapshot || status !== 'connected') {
+          return;
+        }
+        entry.healAttempts += 1;
+        entry.lastHealAt = now();
+        outOfOrderResyncs += 1;
+        console.warn(`live: '${entry.topic}' delta ${sequence} arrived out of order, asking for a fresh snapshot`);
+        entry.healing = true;
+        void subscribeEntry(entry, false).finally(() => {
+          entry.healing = false;
+          if (entry.needsSnapshot && !entry.closed && status === 'connected') {
+            heal(entry, sequence); // The request failed: again after the back-off.
+          }
+        });
+      },
+      entry.healAttempts === 0 ? 0 : wait,
+    );
   };
 
   const measureOffset = async () => {
@@ -264,6 +328,12 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         entry.pending.clear();
         entry.nextChunk = 0;
         entry.lastSequence = 0;
+        entry.positionFromDelta = false;
+        if (entry.healing) {
+          // The snapshot goes out before the answer to Subscribe: a delta lost from here on is a new fault.
+          entry.healing = false;
+          entry.needsSnapshot = false;
+        }
       }
       entry.pending.set(wireMessage.Chunk, wireMessage);
       deliverSnapshot(entry);
@@ -271,10 +341,18 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     hub.on('Delta', (message) => {
       const wireMessage = message as DeltaWire;
       const entry = entries.get(wireMessage.SubscriptionId);
-      if (entry === undefined || entry.closed || wireMessage.Sequence <= entry.lastSequence) {
+      if (entry === undefined || entry.closed) {
+        return;
+      }
+      if (wireMessage.Sequence <= entry.lastSequence) {
+        // At or below a snapshot: it holds the change already. At or below a delta: the order was broken.
+        if (entry.positionFromDelta) {
+          heal(entry, wireMessage.Sequence);
+        }
         return;
       }
       entry.lastSequence = wireMessage.Sequence;
+      entry.positionFromDelta = true;
       const decode = entry.handlers.decodeDeltaItem ?? ((raw: readonly unknown[]) => raw);
       for (const item of decodeItems(wireMessage.ItemsMsgPack)) {
         entry.handlers.onDelta(decode(item), wireMessage.Sequence);
@@ -384,6 +462,12 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         pending: new Map(),
         nextChunk: 0,
         resuming: false,
+        positionFromDelta: false,
+        needsSnapshot: false,
+        healing: false,
+        healTimer: undefined,
+        healAttempts: 0,
+        lastHealAt: 0,
         subscribed: false,
         closed: false,
       };
@@ -408,6 +492,7 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
         },
         async close() {
           entry.closed = true;
+          clearTimeout(entry.healTimer);
           entries.delete(entry.id);
           if (status === 'connected' && entry.subscribed) {
             await invoke('Unsubscribe', entry.id).catch(() => undefined);
@@ -420,6 +505,9 @@ export function createLiveClient(options: LiveClientOptions): LiveClient {
     },
     get serverTimeOffsetMs() {
       return offset;
+    },
+    get outOfOrderResyncs() {
+      return outOfOrderResyncs;
     },
   };
 }

@@ -7,6 +7,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.restoreAllMocks();
   vi.useRealTimers();
 });
 
@@ -79,6 +80,139 @@ describe('live client', () => {
       [['y'], 12],
     ]);
     expect(subscription.lastSequence).toBe(12);
+  });
+
+  describe('UIC-U-063 deltas out of order', () => {
+    const outOfOrder = async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const { hub, client } = setup();
+      await client.start();
+      const seen = recorder();
+      client.subscribe('devices', {}, seen.handlers);
+      await vi.advanceTimersByTimeAsync(0);
+      hub.snapshot('s1', 10, [['old']], 0, 1);
+      return { hub, client, seen, warn };
+    };
+    const breakOrder = (hub: FakeHub, sequence: number) => {
+      hub.delta('s1', sequence + 1, [['late']]);
+      hub.delta('s1', sequence, [['overtaken']]);
+    };
+
+    it('UIC-U-063 a burst asks once for a fresh snapshot, and what is shown stays until it arrives', async () => {
+      const { hub, client, seen, warn } = await outOfOrder();
+
+      hub.delta('s1', 20, [['x']]);
+      for (let sequence = 11; sequence < 20; sequence++) {
+        hub.delta('s1', sequence, [['overtaken']]);
+      }
+      await vi.advanceTimersByTimeAsync(0);
+
+      expect(hub.calls('Subscribe')).toHaveLength(2);
+      expect(hub.calls('Subscribe')[1]?.[0]).toMatchObject({ ClientSubscriptionId: 's1', ResumeFrom: null });
+      expect(seen.resyncs).toEqual([]);
+      expect(client.outOfOrderResyncs).toBe(1);
+      expect(warn).toHaveBeenCalledTimes(1);
+
+      hub.snapshot('s1', 20, [['fresh']], 0, 1);
+      hub.delta('s1', 21, [['after']]);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(seen.snapshots.at(-1)?.items).toEqual([['fresh']]);
+      expect(seen.deltas.map((d) => d.sequence)).toEqual([20, 21]);
+      expect(seen.resyncs).toEqual([]);
+      expect(hub.calls('Subscribe')).toHaveLength(2);
+    });
+
+    it('UIC-U-063 a delta the snapshot already holds is normal and asks for nothing', async () => {
+      const { hub, client } = await outOfOrder();
+
+      hub.delta('s1', 9, [['held']]);
+      hub.delta('s1', 10, [['held']]);
+      await vi.advanceTimersByTimeAsync(300_000);
+
+      expect(hub.calls('Subscribe')).toHaveLength(1);
+      expect(client.outOfOrderResyncs).toBe(0);
+    });
+
+    it('UIC-U-063 a server that keeps breaking the order is asked at growing intervals, per subscription', async () => {
+      const { hub, client } = await outOfOrder();
+      client.subscribe('aggregates', {}, recorder().handlers);
+      await vi.advanceTimersByTimeAsync(0);
+      const asked = () => hub.calls('Subscribe').filter((c) => (c[0] as { Topic: string }).Topic === 'devices').length - 1;
+
+      // One fault every 500 ms for a minute: at 0, 2, 7, 17 and 47 s, not 120 times.
+      let sequence = 100;
+      for (let elapsed = 0; elapsed < 60_000; elapsed += 500) {
+        breakOrder(hub, (sequence += 10));
+        await vi.advanceTimersByTimeAsync(0);
+        hub.snapshot('s1', (sequence += 10), [['fresh']], 0, 1);
+        await vi.advanceTimersByTimeAsync(500);
+      }
+      expect(asked()).toBe(5);
+
+      // Another subscription has its own back-off, and a quiet minute ends this one's.
+      hub.snapshot('s2', 1, [], 0, 1);
+      hub.delta('s2', 3, [['late']]);
+      hub.delta('s2', 2, [['overtaken']]);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hub.calls('Subscribe').at(-1)?.[0]).toMatchObject({ Topic: 'aggregates', ResumeFrom: null });
+      await vi.advanceTimersByTimeAsync(120_000);
+      const before = asked();
+      breakOrder(hub, 100_000);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(asked()).toBe(before + 1);
+    });
+
+    it('UIC-U-063 a failed request is repeated after the back-off', async () => {
+      const { hub, seen } = await outOfOrder();
+      hub.answers.set('Subscribe', () => ({
+        SubscriptionId: 's1',
+        Resumed: false,
+        Sequence: 0,
+        Error: { Code: 'common.unavailable' },
+      }));
+      breakOrder(hub, 20);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hub.calls('Subscribe')).toHaveLength(2);
+      expect(seen.errors).toHaveLength(1);
+
+      hub.answers.delete('Subscribe');
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(hub.calls('Subscribe')).toHaveLength(3);
+      hub.snapshot('s1', 30, [['fresh']], 0, 1);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(hub.calls('Subscribe')).toHaveLength(3);
+    });
+
+    it('UIC-U-063 a fault between the fresh snapshot and the answer is not forgotten', async () => {
+      const { hub } = await outOfOrder();
+      hub.answers.set('Subscribe', () => {
+        hub.answers.delete('Subscribe');
+        hub.snapshot('s1', 30, [['fresh']], 0, 1);
+        breakOrder(hub, 40);
+        return { SubscriptionId: 's1', Resumed: false, Sequence: 30, Error: null };
+      });
+      breakOrder(hub, 20);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hub.calls('Subscribe')).toHaveLength(2);
+
+      await vi.advanceTimersByTimeAsync(2_000);
+      expect(hub.calls('Subscribe')).toHaveLength(3);
+    });
+
+    it('UIC-U-063 a fault still waiting when the connection drops is answered with a snapshot, not a resume', async () => {
+      const { hub } = await outOfOrder();
+      breakOrder(hub, 20);
+      await vi.advanceTimersByTimeAsync(0);
+      hub.snapshot('s1', 30, [['fresh']], 0, 1);
+      breakOrder(hub, 40); // waits for its 2 s
+
+      hub.dropAndReconnect();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(hub.calls('Subscribe').at(-1)?.[0]).toMatchObject({ ResumeFrom: null });
+      hub.snapshot('s1', 50, [['fresh']], 0, 1);
+      await vi.advanceTimersByTimeAsync(300_000);
+      expect(hub.calls('Subscribe')).toHaveLength(3);
+    });
   });
 
   it('UIC-U-014 a reconnect resubscribes every subscription with ResumeFrom = lastSequence', async () => {

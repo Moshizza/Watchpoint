@@ -154,6 +154,26 @@ public sealed class LiveTopicTests
     }
 
     [Fact]
+    public async Task API_U_041_A_change_made_while_resuming_is_sent_once()
+    {
+        // It is in the ring and in the queue of the new listener: sent twice, the second one would look out of order.
+        using var f = Create();
+        var door = f.AddDoor("A");
+        var seen = f.Fanout.LastSequence;
+        using var feed = new HeldFeed(f.Fanout) { Subscribed = () => f.Apply(door, "open") };
+        var topic = new DevicesTopic(f.Registry, f.Store, feed);
+        var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"ids":["{{{door.Id.Value}}}"]}"""), seen, f.Sink, Ct)).Value;
+
+        (await subscription.StartAsync(Ct)).Resumed.ShouldBeTrue();
+        f.Apply(door, "closed");
+        feed.Release();
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Any(d => d.Sequence == seen + 2), because: "the change after the resume", ct: Ct);
+
+        f.Sink.Deltas.Select(d => d.Sequence).ShouldBe([seen + 1, seen + 2]);
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
     public async Task API_U_042_Resume_outside_the_ring_falls_back_to_a_snapshot()
     {
         using var f = Create(ring: 10);
@@ -485,13 +505,21 @@ public sealed class LiveTopicTests
 
         public long LastSequence => inner.LastSequence;
 
+        /// <summary>Runs right after a listener registered, before the topic reads its snapshot or resumes.</summary>
+        public Action? Subscribed { get; init; }
+
         public void Release() => _listener!.Next();
 
         public void Dispose() => _listener?.Dispose();
 
         public IReadOnlyList<StateChange>? GetChangesSince(long sequence, int max) => inner.GetChangesSince(sequence, max);
 
-        public IStateChangeListener Subscribe(string name, int capacity) => _listener = new Listener(inner.Subscribe(name, capacity));
+        public IStateChangeListener Subscribe(string name, int capacity)
+        {
+            _listener = new Listener(inner.Subscribe(name, capacity));
+            Subscribed?.Invoke();
+            return _listener;
+        }
 
         private sealed class Listener(IStateChangeListener inner) : IStateChangeListener
         {

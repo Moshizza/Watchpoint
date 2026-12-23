@@ -325,6 +325,7 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 | UIC-U-060 | ui | Accessibility: axe-core checks on component stories (no serious violations) |
 | UIC-U-061 | i18n | Server `types` bundle loaded at start (and `en` as fallback) and on culture change, once per culture (T1.25) |
 | UIC-U-062 | model | `unitSymbol`: UCUM codes of MOD §5.3 as symbols (`Cel` → °C), free text kept (T1.25) |
+| UIC-U-063 | live | Deltas out of order: a burst gives one Subscribe without ResumeFrom, the shown state stays until the snapshot; growing intervals per subscription; repeated when it fails; a delta the snapshot holds asks for nothing (T1.25d) |
 
 ## 12. Tasks
 
@@ -334,3 +335,4 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 | T1.21 | §4, §5, §6, §7 | UIC-U-004…UIC-U-030 |
 | T1.22 | §8, §9, §10 | UIC-U-031…UIC-U-060 |
 | T1.25 | §8 (types bundle on culture change), units | UIC-U-061, UIC-U-062 |
+| T1.25d | §5 (out-of-order deltas, API §8.4) | UIC-U-063 |

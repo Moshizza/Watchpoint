@@ -379,7 +379,14 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
         {
             lock (_send)
             {
-                _delivered = Math.Max(_delivered, change.Sequence);
+                if (change.Sequence <= _delivered)
+                {
+                    // Already in the snapshot or among the resumed changes. Sent again it would look out of order to the client,
+                    // which then asks for a fresh snapshot (API §8.4).
+                    return;
+                }
+
+                _delivered = change.Sequence;
                 SendDelta(change);
             }
         }

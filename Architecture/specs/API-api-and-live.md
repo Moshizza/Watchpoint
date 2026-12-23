@@ -304,7 +304,15 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
   - The client takes the sequence of a snapshot as its position, also for the snapshot of the items a new filter added.
     For `devices` and `aggregates` that snapshot carries the sequence of the last change the subscription delivered, not
     the last one of the feed: a change of another item may be numbered but still on its way.
+  - A change is sent once per subscription, also when it happens while the subscription resumes or reads its snapshot.
   - A snapshot and a delta are queued in the order their states were read, so an older state never replaces a newer one.
+- **Out-of-order deltas** (T1.25d): a delta at or below the sequence of the last **snapshot** is normal and ignored. A
+  delta at or below the last applied **delta** was overtaken on its way: its content is lost, so the client subscribes
+  again with the same id and no `ResumeFrom` and gets a fresh snapshot. What is shown stays until that snapshot replaces it.
+  One request at a time per subscription, with the back-off of the reconnect policy (0, 2, 5, 10, 30 s; starts again after
+  60 s without a fault); a failed request is repeated the same way. When the connection drops first, the reconnect asks for
+  a snapshot instead of resuming. Each request is logged to the console and counted in `LiveClient.outOfOrderResyncs`.
+  This protects the client from a server fault; a topic must still keep its deltas in order.
 
 ### 8.5 Topics (M1)
 
