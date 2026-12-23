@@ -405,6 +405,9 @@ connector never delays the others:
     counted unknown at once until a rebuild contains it. Reports of known devices never wait for held ones.
   - When the connection stops, what is still held after the first rebuild is counted **unknown** and logged with its
     number (1849).
+  - A held report keeps its source time. Without one, its only time is the received time, which the ingest sets at the
+    replay: up to 30 s after the report ([#349](https://github.com/Moshizza/Watchpoint/issues/349) decides whether to
+    stamp it at report time).
 
 ### 7.5 Command execution (`IConnectionCommandChannel`)
 
