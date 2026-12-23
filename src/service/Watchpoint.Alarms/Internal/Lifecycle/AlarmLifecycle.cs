@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -45,8 +46,9 @@ internal sealed record RaiseSpec(AlarmRule Rule, ProcedureId? Procedure = null, 
 }
 
 /// <summary>
-/// The alarms of one partition and their transitions (spec ALM §7.2). Not thread-safe: a partition is processed by one worker at a
-/// time, and operator actions are posted to it (<c>IPartitionDispatcher</c>).
+/// The alarms of one partition and their transitions (spec ALM §7.2). One writer: a partition is processed by one worker at a time, and
+/// operator actions are posted to it (<c>IPartitionDispatcher</c>). <see cref="All"/> and <see cref="Find"/> may be read from any thread without
+/// waiting: every change publishes a new immutable map. Everything else belongs to the worker.
 /// </summary>
 internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog? procedures = null)
 {
@@ -56,7 +58,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     /// <summary>The longest shelving when the rule has no limit.</summary>
     public static readonly TimeSpan DefaultMaxShelve = TimeSpan.FromHours(24);
 
-    private readonly Dictionary<AlarmId, Alarm> _alarms = [];
+    private volatile ImmutableDictionary<AlarmId, Alarm> _alarms = ImmutableDictionary<AlarmId, Alarm>.Empty;
     private readonly Dictionary<(AlarmRuleId, DeviceId?), List<AlarmId>> _open = [];
     private readonly HashSet<AlarmId> _changed = [];
     private readonly HashSet<AlarmId> _removed = [];
@@ -64,10 +66,10 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     /// <summary>Gets the partition.</summary>
     public int Partition => partition;
 
-    /// <summary>Gets every alarm, open and closed (closed ones until <see cref="TakeChanges"/> reports their removal).</summary>
+    /// <summary>Gets every alarm, open and closed (closed ones until <see cref="PurgeClosed"/>), as they are at this moment. Any thread.</summary>
     public IEnumerable<Alarm> All => _alarms.Values;
 
-    /// <summary>Gets an alarm.</summary>
+    /// <summary>Gets an alarm. Any thread.</summary>
     /// <param name="id">The id.</param>
     /// <returns>The alarm, or <see langword="null"/>.</returns>
     public Alarm? Find(AlarmId id) => _alarms.GetValueOrDefault(id);
@@ -77,7 +79,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     public void Load(Alarm alarm)
     {
         ArgumentNullException.ThrowIfNull(alarm);
-        _alarms[alarm.Id] = alarm;
+        _alarms = _alarms.SetItem(alarm.Id, alarm);
         if (alarm.IsOpen)
         {
             Index(alarm);
@@ -151,7 +153,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
             };
         }
 
-        _alarms[id] = alarm;
+        _alarms = _alarms.SetItem(id, alarm);
         if (alarm.IsOpen)
         {
             Index(alarm);
@@ -232,7 +234,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
             switch (alarm.State)
             {
                 case AlarmState.Shelved:
-                    _alarms[id] = alarm with { ConditionActive = false };
+                    _alarms = _alarms.SetItem(id, alarm with { ConditionActive = false });
                     _changed.Add(id);
                     break;
                 case AlarmState.Active or AlarmState.Acknowledged:
@@ -536,9 +538,10 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     /// <param name="olderThan">Closed before this time.</param>
     public void PurgeClosed(DateTimeOffset olderThan)
     {
-        foreach (var id in _alarms.Where(p => p.Value is { State: AlarmState.Closed, ClosedAt: { } closed } && closed < olderThan).Select(p => p.Key).ToList())
+        var old = _alarms.Where(p => p.Value is { State: AlarmState.Closed, ClosedAt: { } closed } && closed < olderThan).Select(p => p.Key).ToList();
+        if (old.Count > 0)
         {
-            _alarms.Remove(id);
+            _alarms = _alarms.RemoveRange(old);
         }
     }
 
@@ -698,7 +701,7 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     private AlarmTransition Store(AlarmTransition t)
     {
         var alarm = t.Alarm;
-        _alarms[alarm.Id] = alarm;
+        _alarms = _alarms.SetItem(alarm.Id, alarm);
         _changed.Add(alarm.Id);
         if (alarm.IsOpen)
         {
