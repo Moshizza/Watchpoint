@@ -41,6 +41,9 @@ internal static partial class AlarmsLog
     [LoggerMessage(EventId = 2634, Level = LogLevel.Warning, Message = "The alarm action identity could not be created; the first command action tries again")]
     public static partial void ActionIdentityFailed(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 2635, Level = LogLevel.Warning, Message = "The popup of alarm {AlarmId} could not be sent")]
+    public static partial void PopupFailed(ILogger logger, Guid alarmId, Exception exception);
+
     [LoggerMessage(EventId = 2642, Level = LogLevel.Warning, Message = "The system alarm worker stopped and will retry")]
     public static partial void SystemStreamStopped(ILogger logger, Exception exception);
 }

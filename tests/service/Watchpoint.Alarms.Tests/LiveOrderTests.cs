@@ -100,6 +100,28 @@ public sealed class LiveOrderTests : AlarmRig
         client.DeltaSizes.ShouldBe([1, 1, 2]);
     }
 
+    [Fact]
+    public async Task API_U_066_A_wider_filter_keeps_the_alarms_already_shown()
+    {
+        var rule = Load();
+        var first = Raise(rule, Ids.D1);
+        Raise(rule, Ids.D2);
+        await _service.AcknowledgeAsync(first.Id, _op, Ct);
+        var client = Client();
+        await using var subscription = await StartAsync(client);
+        async Task Filter(string filter)
+        {
+            (await subscription.UpdateFilterAsync(JsonDocument.Parse(filter).RootElement, Ct)).IsSuccess.ShouldBeTrue();
+            await subscription.SettledAsync();
+        }
+
+        await Filter("""{"states":["acknowledged"]}""");
+        client.View.Keys.ShouldBe([first.Id.Value.ToString()]);
+        await Filter("{}");
+
+        client.View.Count.ShouldBe(2);
+    }
+
     private async Task<ILiveSubscription> StartAsync(LiveClientModel client)
     {
         var subscription = (await _topic.CreateAsync(new User(), JsonDocument.Parse("{}").RootElement, null, client, Ct)).Value;

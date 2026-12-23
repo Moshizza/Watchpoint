@@ -402,9 +402,10 @@ filter (live) — see §13.
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =
 false`), plus `removed` marker when an alarm no longer matches (closed or out of filter; a new filter removes all of them in one delta).
-The partition worker only numbers and queues a transition; matching, deltas and the popup of a raised alarm
-are the subscription's own task (API §8.4), so a slow subscriber never delays an alarm. Popup
-actions are delivered as `Notice` messages (`alarm.popup`) to targeted sessions.
+The partition worker only numbers and queues a transition; matching and deltas are the
+subscription's own task (API §8.4), so a slow subscriber never delays an alarm. The popup of a raised alarm goes out on a path
+of its own, once per session: a subscription that gets a fresh snapshot instead of its deltas loses none and repeats none.
+Popup actions are delivered as `Notice` messages (`alarm.popup`) to targeted sessions.
 
 ## 9. Persistence of active state
 
@@ -568,6 +569,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2632 | Error | Alarm action {Kind} for {AlarmId} threw |
 | 2633 | Information | Created the alarm action identity {UserId} (Script user "Alarm actions") |
 | 2634 | Warning | The alarm action identity could not be created; the first command action tries again |
+| 2635 | Warning | The popup of alarm {AlarmId} could not be sent |
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
@@ -723,6 +725,8 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-140 | A read that started sees the alarms of the partition as they were, whatever changes meanwhile (T2.10e) |
 | ALM-U-141 | Live topic: subscribe, resync and filter change while alarms are changed (T2.10e) |
 | ALM-U-142 | Rules and overrides listed, read and resolved while they are saved and deleted (T2.10e) |
+| ALM-U-143 | Popups: a subscriber more than 10,000 changes behind and one that resyncs → each popup once per session; the fresh snapshot holds the alarms the deltas did not bring (T1.25e) |
+| ALM-U-144 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Crash during alarm actions → no duplicate actions |

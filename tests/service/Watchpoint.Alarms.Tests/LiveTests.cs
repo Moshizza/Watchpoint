@@ -8,6 +8,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Live;
 using Xunit;
 
@@ -50,7 +51,7 @@ public sealed class LiveTests : AlarmRig
         public AlarmViewer Viewer(UserId user) => new(user == _member ? new HashSet<UserGroupId> { _operators } : []);
     }
 
-    private sealed class User(SessionId session, IVisibleScope? scope = null, UserId? user = null) : ICurrentUser
+    private sealed class User(SessionId session, IVisibleScope? scope = null, UserId? user = null, ChangingScope? changing = null) : ICurrentUser
     {
         public bool IsAuthenticated => true;
 
@@ -66,7 +67,12 @@ public sealed class LiveTests : AlarmRig
 
         public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
 
-        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(scope ?? EverythingScope.Instance);
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(changing?.Current ?? scope ?? EverythingScope.Instance);
+    }
+
+    private sealed class ChangingScope
+    {
+        public required IVisibleScope Current { get; set; }
     }
 
     private sealed class Sink : ILiveSink
@@ -180,19 +186,78 @@ public sealed class LiveTests : AlarmRig
         _rules.Replace(Internal.Rules.RuleIndex.Build(_h.IndexRules));
         var quiet = Load("quiet");
         var mine = SessionId.New();
-        var (seeing, _) = await Subscribe("{}", session: mine);
-        var (elsewhere, _) = await Subscribe("{}", new Scope(Ids.D3));
+        await Subscribe("{}", session: mine);
+        await Subscribe("{}", new Scope(Ids.D3));
 
         Raise(quiet, Ids.D1);
-        await Task.WhenAll(seeing.SettledAsync(), elsewhere.SettledAsync());
+        await Eventually.UntilAsync(() => _topic.PopupsSent, ct: TestContext.Current.CancellationToken);
         _notices.Sent.ShouldBeEmpty();
         var alarm = Raise(popup, Ids.D1);
-        await Task.WhenAll(seeing.SettledAsync(), elsewhere.SettledAsync());
+        await Eventually.UntilAsync(() => _topic.PopupsSent, ct: TestContext.Current.CancellationToken);
 
         var (session, notice) = _notices.Sent.Single();
         session.ShouldBe(mine);
         notice.Code.ShouldBe("alarm.popup");
         notice.Args["alarmId"].ShouldBe(alarm.Id.Value.ToString("N"));
+    }
+
+    [Fact]
+    public async Task ALM_U_143_Each_popup_goes_out_once_when_a_subscriber_falls_behind_or_resyncs()
+    {
+        const int Alarms = 11_000; // More than a subscription may be behind (API §8.4): it gets a fresh snapshot instead of the deltas.
+        var ct = TestContext.Current.CancellationToken;
+        var popup = Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate()), key: "popup") with { Display = new AlarmDisplay(Popup: true) };
+        _h.Load(popup);
+        _rules.Replace(Internal.Rules.RuleIndex.Build(_h.IndexRules));
+        var template = Raise(popup, Ids.D1);
+        var session = SessionId.New();
+        var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
+        var slow = (await _topic.CreateAsync(new User(session), JsonDocument.Parse("{}").RootElement, null, client, ct)).Value;
+        await slow.StartAsync(ct);
+        var (second, _) = await Subscribe("{}", session: session); // The same session twice: still one popup.
+
+        using var held = client.HoldNextDelta();
+        var raised = new List<Guid>();
+        for (var i = 0; i < Alarms; i++)
+        {
+            var alarm = template with { Id = AlarmId.New() };
+            raised.Add(alarm.Id.Value);
+            _runtime.Partition(alarm.Partition).Load(alarm);
+            _runtime.Publish(new FakeEmitter(alarm.Partition, _t0, []), [new AlarmTransition("alarm.raised", alarm, AlarmActor.System, _t0)]);
+        }
+
+        await second.ResyncAsync("test", ct);
+        held.Release();
+        await slow.SettledAsync();
+        await Eventually.UntilAsync(() => _topic.PopupsSent, ct: ct);
+
+        _notices.Sent.Select(n => Guid.Parse(n.Notice.Args["alarmId"])).ShouldBe(raised);
+        client.View.Count.ShouldBe(Alarms + 1, "the fresh snapshot holds what the deltas did not bring");
+        await slow.DisposeAsync();
+        await second.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ALM_U_144_A_right_taken_away_stops_the_changes_already_queued()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var rule = Load();
+        var scope = new ChangingScope { Current = new Scope(Ids.D1, Ids.D2) };
+        var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
+        await using var subscription = (await _topic.CreateAsync(new User(SessionId.New(), changing: scope), JsonDocument.Parse("{}").RootElement, null, client, ct)).Value;
+        await subscription.StartAsync(ct);
+
+        using var held = client.HoldNextDelta();
+        var seen = Raise(rule, Ids.D1);
+        await held.ReachedAsync();
+        Raise(rule, Ids.D2);
+        scope.Current = new Scope(Ids.D1);
+        held.Release();
+
+        await subscription.SettledAsync();
+        client.View.Keys.ShouldBe([seen.Id.Value.ToString()]);
+        await subscription.ResyncAsync("rightsChanged", ct);
+        client.View.Keys.ShouldBe([seen.Id.Value.ToString()]);
     }
 
     [Fact]
@@ -207,6 +272,7 @@ public sealed class LiveTests : AlarmRig
         var (third, _) = await Subscribe("{}", new Scope(Ids.D3), session: elsewhere);
         var alarm = Raise(rule, Ids.D1);
         await Task.WhenAll(first.SettledAsync(), second.SettledAsync(), third.SettledAsync());
+        await Eventually.UntilAsync(() => _topic.PopupsSent, ct: TestContext.Current.CancellationToken);
         _notices.Sent.ShouldBeEmpty("the rule's display asks for no popup");
         var handler = new Internal.Actions.PopupActionHandler(_popups);
 
