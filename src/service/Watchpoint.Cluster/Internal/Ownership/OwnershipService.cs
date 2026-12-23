@@ -13,8 +13,10 @@ namespace Watchpoint.Cluster.Internal.Ownership;
 /// What this node owns (spec CLU §6): pipeline partitions on nodes with the <see cref="NodeRole.Pipeline"/> role,
 /// declared connections on nodes with the <see cref="NodeRole.Integration"/> role, and singletons acquired through the
 /// <see cref="ClusterLeaseGate"/>. A free partition or connection lease is acquired at once by its preferred node
-/// (<see cref="IPlacementProposal"/>), by any other eligible node after <see cref="ClusterSettings.TakeoverGrace"/>; nothing is
-/// acquired before <see cref="ClusterSettings.SettleDelay"/> after start (the members are known by then), without quorum
+/// (<see cref="IPlacementProposal"/>), by any other eligible node after <see cref="ClusterSettings.TakeoverGrace"/> (counted from
+/// the end of the preferred node's own settle delay when that one has just joined); nothing is
+/// acquired before <see cref="ClusterSettings.SettleDelay"/> after this node joined and read the members (the nodes that start
+/// with it appear meanwhile; the time of the process start says nothing, opening the buckets can take longer), without quorum
 /// or while the node is not <see cref="NodeState.Active"/>. A lease of another node that expired beyond the clock skew
 /// allowance is free (failover, spec CLU §7): an unreachable owner is not a candidate, so the proposal goes to a live node.
 /// Moving held leases (rebalance, drain) is T9.03.
@@ -31,7 +33,6 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     private readonly FailoverMonitor? _failover;
     private readonly Lock _gate = new();
     private readonly Dictionary<string, DateTimeOffset> _freeSince = new(StringComparer.Ordinal);
-    private readonly DateTimeOffset _startedAt;
     private HashSet<ConnectionId> _connections = [];
     private Action<WorkOwnershipChange>? _workChanged;
 
@@ -54,7 +55,6 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
         _settings = settings;
         _time = time;
         _logger = logger;
-        _startedAt = time.GetUtcNow();
         renewer.Lost += handle => Raise(handle.Key, gained: false, token: null);
         quorum.Changed += hasQuorum =>
         {
@@ -122,7 +122,8 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
     /// <returns>A task that completes when the round is done.</returns>
     public async Task ReconcileAsync(CancellationToken ct)
     {
-        if (!_membership.HasQuorum || _membership.State != NodeState.Active || _time.GetUtcNow() - _startedAt < _settings.SettleDelay)
+        if (!_membership.HasQuorum || _membership.State != NodeState.Active
+            || _membership.MembersReadAt is not { } readAt || _time.GetUtcNow() - readAt < _settings.SettleDelay)
         {
             return;
         }
@@ -212,8 +213,11 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
             return;
         }
 
-        if (_placement.Propose(key, candidates) != _membership.Self)
+        var proposed = _placement.Propose(key, candidates);
+        if (proposed != _membership.Self)
         {
+            // A node that has just joined acquires nothing during its own settle delay: its grace starts after it.
+            var ready = proposed is { } node && _membership.AppearedAt(node) is { } appeared ? appeared + _settings.SettleDelay : DateTimeOffset.MinValue;
             lock (_gate)
             {
                 if (!_freeSince.TryGetValue(key.Value, out var since))
@@ -222,7 +226,7 @@ internal sealed class OwnershipService : IOwnership, IWorkOwnership
                     return;
                 }
 
-                if (now - since < _settings.TakeoverGrace)
+                if (now - (since > ready ? since : ready) < _settings.TakeoverGrace)
                 {
                     return;
                 }
