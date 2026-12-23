@@ -56,6 +56,18 @@ internal sealed class TestAgent : IAsyncDisposable
     /// <summary>Gets or sets a value indicating whether the next SET is ignored (a slow or lost answer).</summary>
     public bool DropNextSet { get; set; }
 
+    /// <summary>Gets or sets how many of the next requests are lost: received, never answered.</summary>
+    public int DropNext { get; set; }
+
+    /// <summary>Gets or sets what the agent sends instead of its answer to a request datagram (<see langword="null"/>, also as its result, answers normally).</summary>
+    public Func<byte[], byte[]?>? OddAnswer { get; set; }
+
+    /// <summary>Gets or sets datagrams sent before each answer.</summary>
+    public IReadOnlyList<byte[]> BeforeAnswer { get; set; } = [];
+
+    /// <summary>Gets the last request received and where it came from.</summary>
+    public UdpReceiveResult LastRequest { get; private set; }
+
     public int Requests => Volatile.Read(ref _requests);
 
     public List<(SnmpType Kind, IReadOnlyList<string> Oids)> Log { get; } = [];
@@ -103,16 +115,10 @@ internal sealed class TestAgent : IAsyncDisposable
 
     public async ValueTask DisposeAsync()
     {
+        // The socket goes last: disposing it under a running send makes that send throw NullReferenceException.
         await _stop.CancelAsync().ConfigureAwait(false);
+        await _loop.ConfigureAwait(false);
         _udp.Dispose();
-        try
-        {
-            await _loop.ConfigureAwait(false);
-        }
-        catch (OperationCanceledException)
-        {
-        }
-
         _stop.Dispose();
     }
 
@@ -134,16 +140,23 @@ internal sealed class TestAgent : IAsyncDisposable
                 continue;
             }
 
+            LastRequest = received;
             Interlocked.Increment(ref _requests);
             if (Silent)
             {
                 continue;
             }
 
+            if (DropNext > 0)
+            {
+                DropNext--;
+                continue;
+            }
+
             byte[]? reply;
             try
             {
-                reply = Handle(received.Buffer);
+                reply = OddAnswer?.Invoke(received.Buffer) ?? Handle(received.Buffer);
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
@@ -154,6 +167,11 @@ internal sealed class TestAgent : IAsyncDisposable
             {
                 try
                 {
+                    foreach (var datagram in BeforeAnswer)
+                    {
+                        await _udp.SendAsync(datagram, received.RemoteEndPoint, _stop.Token).ConfigureAwait(false);
+                    }
+
                     await _udp.SendAsync(reply, received.RemoteEndPoint, _stop.Token).ConfigureAwait(false);
                 }
                 catch (Exception ex) when (ex is OperationCanceledException or ObjectDisposedException or SocketException)

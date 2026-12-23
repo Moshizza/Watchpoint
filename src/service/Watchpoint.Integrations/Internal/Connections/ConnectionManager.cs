@@ -1240,12 +1240,27 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }
     }
 
-    /// <summary>A host went away or a backup connected: the connections that can fail over do so when it is due (IHO §9).</summary>
+    /// <summary>
+    /// A host went away or a backup connected: the connections that can fail over do so when it is due. A host is connected: the
+    /// connections on it that wait because it was away start, one <c>Connections:StartStagger</c> apart as at start-up (IHO §9).
+    /// </summary>
     private void OnHostChanged(HostInfo host)
     {
         foreach (var runtime in _runtimes.Values.Where(r => _host.FailoverDue(r.Connection) is not null))
         {
             runtime.CheckFailover();
+        }
+
+        if (host.State != HostState.Ready)
+        {
+            return;
+        }
+
+        var index = 0;
+        foreach (var runtime in _runtimes.Values.Where(r => r.WaitsForHost && _host.ReadyHost(r.Connection) == host.Id)
+            .OrderBy(r => r.Connection.Name.Default, StringComparer.Ordinal).ThenBy(r => r.Connection.Id.Value))
+        {
+            runtime.StartOnHostReturn(_options.StartStagger * index++);
         }
     }
 
