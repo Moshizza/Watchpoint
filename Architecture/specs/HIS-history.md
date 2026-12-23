@@ -319,7 +319,9 @@ Settings (`wp_historyconfig.settings`, published as `history.settings`, CFG §4;
 | aggregates | 1,095 days | 30–3,650 |
 | personal fields (§12) | 90 days | 1–3,650 (≤ category retention) |
 
-TimescaleDB: `add_retention_policy(table, INTERVAL)`, updated when settings change. Without it:
+TimescaleDB: `add_retention_policy(table, INTERVAL)`, replaced only when the limit changed (removing a
+policy stops its running job and erases its run statistics) and one node at a time (advisory lock). A
+failed pass is retried with back-off (1 s to 60 s), not at the next interval. Without TimescaleDB:
 `RetentionManager` drops monthly partitions entirely older than retention and creates future
 partitions, on a fixed daily interval (`History:RetentionInterval` is not in `appsettings`, only
 test-overridable; it does not pin to a time of day).
@@ -328,7 +330,12 @@ test-overridable; it does not pin to a time of day).
 
 TimescaleDB: `ALTER TABLE … SET (timescaledb.compress, timescaledb.compress_segmentby =
 '<entity col>', timescaledb.compress_orderby = 'time DESC')` with `add_compression_policy` after
-7 days (alarms/commands after 30 days, as rows can still be updated). Without TimescaleDB: no
+7 days (alarms/commands after 30 days, as rows can still be updated). The `ALTER TABLE` runs only when
+the parameters differ: it takes an exclusive lock, so it would wait for a running compression job and
+block the table meanwhile. Nothing may run a policy job by hand (`run_job`) while the TimescaleDB
+scheduler is active: both runs pick the same chunk and the slower one fails (`22000: columnstore policy
+failure`). Policy jobs that keep failing are not reported yet: they show only in the PostgreSQL log and
+in `timescaledb_information.job_stats` / `job_errors`. Without TimescaleDB: no
 compression (warning shown in *System → Storage*).
 
 ## 10. Aggregates (T5.01)
@@ -457,8 +464,11 @@ by table; T5.01). The error text of a database failure is never logged (it can c
 | HIS-I-018 | I | Retention change updates policies |
 | HIS-I-019 | I | Size metrics reported |
 | HIS-I-020 | I | Statement timeout enforced |
+| HIS-I-021 | I | Several nodes apply retention together without a failure; an unchanged policy keeps its job |
+| HIS-I-022 | I | A node start does not wait for a running compression job |
 | HIS-U-041…048 | U | Archive: file layout, row count verification, failure blocks drop, personal fields excluded/included |
 | HIS-U-049…055 | U | Privacy: purge after retention, HMAC pseudonymisation stable per site, subject search/export/erase, audit hooks |
+| HIS-U-056 | U | A failed retention pass is retried with back-off |
 
 (Ranges `…` group individually numbered cases in code.)
 

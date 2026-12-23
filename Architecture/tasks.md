@@ -295,7 +295,7 @@ spec that must exist and pass.
 | ID | Task | Spec | Deps | Tests | Issue | Owner | Status |
 |---|---|---|---|---|---|---|---|
 | T5.01 | History part 2: retention policies, compression, continuous aggregates / aggregation jobs | HIS §8–§10 | T2.13 | HIS-U-021…HIS-U-040, HIS-I-011…HIS-I-020 | [#79](https://github.com/Moshizza/Watchpoint/issues/79) | claude-procyon/T5.01-history-retention-aggregates | done |
-| T5.01b | (fix) Priority: HIS_I_013/HIS_I_014 fail with 'columnstore policy failure' | HIS | T5.01 | HIS-I-013, HIS-I-014 | [#368](https://github.com/Moshizza/Watchpoint/issues/368) | claude-talitha/T5.01b-columnstore-policy-failure | in progress |
+| T5.01b | (fix) Priority: HIS_I_013/HIS_I_014 fail with 'columnstore policy failure' | HIS | T5.01 | HIS-I-013, HIS-I-014, HIS-I-021, HIS-I-022, HIS-U-056 | [#368](https://github.com/Moshizza/Watchpoint/issues/368) | claude-talitha/T5.01b-columnstore-policy-failure | in progress |
 | T5.02 | History: archive export (Parquet), privacy purge and pseudonymisation | HIS §11–§12 | T5.01 | HIS-U-041…HIS-U-055 | [#80](https://github.com/Moshizza/Watchpoint/issues/80) | — | todo |
 | T5.03 | File store (local + replication interface), file references, quotas | FIL | T1.04, T1.19 | FIL-U-001…FIL-U-020, FIL-I-001…FIL-I-005 | [#81](https://github.com/Moshizza/Watchpoint/issues/81) | — | todo |
 | T5.04 | Notifications core: router, recipients, templates, delivery queue, e-mail and webhook channels | NOT §4–§8 | T2.12, T3.02, T3.04 | NOT-U-001…NOT-U-040, NOT-I-001…NOT-I-006 | [#82](https://github.com/Moshizza/Watchpoint/issues/82) | claude-arcturus/T5.04-notifications-core | done |
