@@ -280,7 +280,7 @@ Sign-in algorithm:
   key), signature, `iss`, `aud`, `exp` required, lifetime (clock skew 30 s), `ck` must be a known
   client kind, and the session is **not revoked** (in-memory revocation set fed by
   `session.revoked` records, checked per request — O(1)). The set is **loaded from the `sessions`
-  table at first use** (sessions not yet ended), so a revocation survives a restart.
+  table at start-up** (sessions not yet ended; no token is checked before, §4), so a revocation survives a restart.
 - A refused token gives `identity.token.invalid` (or `expired` / `revoked`) **without detail**:
   the reason is not returned to the caller.
 - Rights are **not** in the token (they can change at any time); RGT evaluates per request.
