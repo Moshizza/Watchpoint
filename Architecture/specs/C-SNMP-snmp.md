@@ -166,7 +166,9 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
   trap, the request echoed back) all end in the timeout and then the retries. Such datagrams are counted, dropped and logged
   (5406, at most every 10 min per connection); none of them stops the socket shared by the connection's agents.
 - Before SharpSnmpLib decodes a datagram (answers and traps), its BER lengths are checked: the library reserves the length an
-  element claims, so a few bytes could make it allocate gigabytes. The content of an encrypted v3 PDU cannot be checked.
+  element claims, so a few bytes could make it allocate gigabytes (still so in 12.5.11). The content of an encrypted v3 PDU
+  is checked by our privacy provider between decryption and decoding. This matters without any key: the library decrypts and
+  decodes before it verifies the digest, so a sender needs only a configured user name, which travels in clear.
 - An answer is a response, or a v3 report, from the agent's address and port with the request's version and id; a v3 response
   also has its message id, engine, user, valid digest and at least the user's security level. Not checked: the community of a
   v1/v2c response, and of a v3 report anything but the version, the message id and a digest it carries (reports may be
