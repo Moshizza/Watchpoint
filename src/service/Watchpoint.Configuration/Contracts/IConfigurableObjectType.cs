@@ -24,6 +24,9 @@ public sealed record ConfigListQuery(int? Take = null);
 /// <summary>What the draft looks like to a type's validator: the other entries of the draft and the live objects.</summary>
 public interface IDraftView
 {
+    /// <summary>Gets the entries of the draft.</summary>
+    IReadOnlyCollection<DraftEntry> Entries => [];
+
     /// <summary>Gets an object as the draft would leave it: the entry's content, or the live document.</summary>
     /// <param name="reference">The object.</param>
     /// <param name="ct">The cancellation token.</param>
