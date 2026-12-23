@@ -174,7 +174,7 @@ Opened in the context panel or as a dialog/window (pop-up rules §9).
 | Section | Content |
 |---|---|
 | Summary | Priority band, title, source with live state, location breadcrumb, times (raised, acknowledged, resolved), owner, counter with first/last occurrence, rule name |
-| Procedure | `ProcedureRunner`: steps in order — instruction (text), checklist (checkboxes), question (choices; branching), input (text/number/choice/photo upload), call (contact with phone/intercom action), action button (command/automation with rights), wait (timer). Answers saved immediately (API) and shown in the timeline; mandatory steps block closing; progress indicator |
+| Procedure | `ProcedureRunner`: steps in order — instruction (text), checklist (checkboxes), question (choices; branching), input (text/number/choice/photo upload), call (contact with phone/intercom action), action button (command/automation with rights), wait (timer). Answers saved immediately (API) and shown in the timeline; mandatory steps block closing; progress indicator. Exported for the configuration side's procedure editor, with a read-only **test mode** (answers stay local, action steps send nothing; UIF §9) |
 | Timeline | Transitions, comments, procedure answers, escalations, actions results, notifications sent — chronological |
 | Comment box | Text (≤ 2,000 chars), attach photo (M5 files) |
 | Linked devices | Linked cameras (M6 video tiles), linked devices states |

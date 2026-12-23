@@ -97,6 +97,9 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1842, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: observation rejected: {Code} ({Target})")]
     public static partial void ObservationRejected(ILogger logger, Guid connectionId, string code, string target);
 
+    [LoggerMessage(EventId = 1849, Level = LogLevel.Warning, Message = "Connection {ConnectionId} stopped with {Count} held reports of devices not imported; counted unknown")]
+    public static partial void HeldReportsDropped(ILogger logger, Guid connectionId, int count);
+
     [LoggerMessage(EventId = 1843, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: {Count} buffered observations dropped at stop")]
     public static partial void SinkDropped(ILogger logger, Guid connectionId, int count);
 

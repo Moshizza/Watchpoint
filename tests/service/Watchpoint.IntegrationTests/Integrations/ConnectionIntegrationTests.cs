@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
+using Watchpoint.Host.Modules;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
@@ -12,13 +13,14 @@ using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
+using Watchpoint.State.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Integrations;
 
-/// <summary>Connections end to end (spec IRT §15, IRT-I-005…012): real PostgreSQL, NATS, the simulator and a test connector.</summary>
+/// <summary>Connections end to end (spec IRT §15, IRT-I-005…013): real PostgreSQL, NATS, the simulator and a test connector.</summary>
 [Trait("layer", "I")]
 [Trait("spec", "IRT")]
 public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres)
@@ -212,6 +214,42 @@ public sealed class ConnectionIntegrationTests(PostgresContainerFixture postgres
         faulted["args"]!["exception"]!.GetValue<string>().ShouldBe("InvalidOperationException");
         timeline.Select(e => DateTimeOffset.Parse(e!["at"]!.GetValue<string>(), System.Globalization.CultureInfo.InvariantCulture)).ShouldBeInOrder();
         node.Connections.GetStatus(id).RestartCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task IRT_I_013_First_report_of_a_device_created_after_connect_reaches_the_state()
+    {
+        var options = new NodeOptions([new StateModule()], new Dictionary<string, string?>(), null);
+        await using var node = await ConnectionNode.StartAsync(postgres, "i013", options, Ct);
+        await Diagnosed(node, () => I013(node));
+    }
+
+    private static async Task I013(ConnectionNode node)
+    {
+        const string password = "Relay-Pa55word-2026";
+        var id = (await node.Connections.CreateAsync(Relay(node, password), Context, Ct)).Value;
+
+        // Well past connect: the first reconcile and map rebuild are done (the connector saw door-1 in its map).
+        await PollAsync(async () => Cursor(await node.StoreValueAsync(id, "cursor", Ct)) == 5, _wait, "connected and imported", Ct);
+        using var http = node.Http();
+        using var discover = new HttpRequestMessage(HttpMethod.Post, $"integrations/{id.Value:D}/discover") { Content = new StringContent("{}") };
+        discover.Headers.Add("X-Webhook-Token", password);
+
+        (await http.SendAsync(discover, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+
+        // The connector reported each of them once, before the inventory that creates the door.
+        var door = await Eventually.UntilAsync(() => node.Registry.QueryDevices(new DeviceQuery(), new PageRequest(10)).Items.FirstOrDefault(d => d.NativeId == "door-2"),
+            _wait, "door-2 imported", ct: Ct);
+        var states = node.Services.GetRequiredService<IStateReader>();
+        await Eventually.UntilAsync(() => states.Get(door.Id.Value) is { IsSuccess: true } state
+            && state.Value.Properties.TryGetValue(PropertyPath.FromTrusted("doorPosition.position"), out var position) && position.Value == WpValue.Enum("open"),
+            _wait, "the first property report reaches STA", ct: Ct);
+        await PollAsync(async () =>
+        {
+            var kinds = (await node.ReadLogAsync(Ct)).Where(r => r.Envelope.Dev == door.Id).Select(r => r.Envelope.Kind).ToHashSet();
+            return kinds.Contains(RecordKinds.Event) && kinds.Contains(RecordKinds.Health);
+        }, _wait, "the first event and health reports are logged", Ct);
+        node.Connections.GetStatus(id).Counters.UnknownDevices.ShouldBe(0);
     }
 
     private static ChangeContext Context { get; } = new(null, "test");
