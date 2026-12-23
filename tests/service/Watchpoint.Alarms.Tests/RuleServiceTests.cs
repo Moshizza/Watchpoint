@@ -9,6 +9,7 @@ using Xunit;
 namespace Watchpoint.Alarms.Tests;
 
 /// <summary>Rule persistence and the rule service (spec ALM §4, §8; ALM-U-128…133).</summary>
+[Collection(BusyThreads.Name)]
 public sealed class RuleServiceTests : IDisposable
 {
     private static readonly RuleTrigger _forced = new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate());
@@ -40,6 +41,54 @@ public sealed class RuleServiceTests : IDisposable
         _set.Index.Rules.ShouldBeEmpty();
         (await _service.DeleteAsync(created.Id, Ct)).Error.Code.Value.ShouldBe(AlarmErrors.RuleNotFound);
         (await _service.SaveAsync(created, create: false, Ct)).Error.Code.Value.ShouldBe(AlarmErrors.RuleNotFound);
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public async Task ALM_U_142_Rules_and_overrides_are_read_while_they_change()
+    {
+        var rule = (await _service.SaveAsync(Harness.Rule(_forced, key: "a.rule"), create: true, Ct)).Value;
+        using var done = new CancellationTokenSource();
+        Task[] readers =
+        [
+            Read(() => _service.List().Count(r => r.Id == rule.Id).ShouldBe(1)),
+            Read(() => _service.Get(rule.Id).IsSuccess.ShouldBeTrue()),
+            Read(() => _service.Overrides().ShouldAllBe(o => o.Rule == rule.Id)),
+            Read(() =>
+            {
+                // The engine resolves overrides on the partition workers.
+                _h.Overrides.Invalidate();
+                _h.Overrides.Resolve(rule, Ids.D1).ShouldNotBeNull();
+            }),
+        ];
+
+        for (var round = 0; round < 100 && !readers.Any(r => r.IsCompleted); round++)
+        {
+            var added = new List<Guid>();
+            for (var i = 0; i < 10; i++)
+            {
+                var over = new RuleOverride(Guid.Empty, rule.Id, new RuleScope(Devices: [Ids.D1]), null, 50 + i, null, null, null, 0);
+                added.Add((await _service.SaveOverrideAsync(over, create: true, Ct)).Value.Id);
+            }
+
+            var other = (await _service.SaveAsync(Harness.Rule(_forced, key: "b.rule"), create: true, Ct)).Value;
+            (await _service.DeleteAsync(other.Id, Ct)).IsSuccess.ShouldBeTrue();
+            foreach (var id in added)
+            {
+                (await _service.DeleteOverrideAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+            }
+        }
+
+        await done.CancelAsync();
+        await Task.WhenAll(readers);
+
+        Task Read(Action read) => Task.Factory.StartNew(() =>
+        {
+            while (!done.IsCancellationRequested)
+            {
+                read();
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
     }
 
     [Fact]

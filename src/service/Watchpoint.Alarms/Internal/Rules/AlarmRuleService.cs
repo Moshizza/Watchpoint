@@ -1,3 +1,4 @@
+using System.Collections.Immutable;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -25,8 +26,10 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
-    private readonly Dictionary<AlarmRuleId, AlarmRule> _all = [];
-    private List<RuleOverride> _overrides = [];
+
+    // Written under the gate, read by requests and the engine without it: immutable, replaced at every change.
+    private volatile ImmutableDictionary<AlarmRuleId, AlarmRule> _all = ImmutableDictionary<AlarmRuleId, AlarmRule>.Empty;
+    private volatile IReadOnlyList<RuleOverride> _overrides = [];
 
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
@@ -39,12 +42,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            _all.Clear();
-            foreach (var rule in await store.ListRulesAsync(ct).ConfigureAwait(false))
-            {
-                _all[rule.Id] = rule;
-            }
-
+            _all = (await store.ListRulesAsync(ct).ConfigureAwait(false)).ToImmutableDictionary(r => r.Id);
             _overrides = [.. await store.ListOverridesAsync(ct).ConfigureAwait(false)];
             return Rebuild();
         }
@@ -65,7 +63,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
 
     /// <summary>Gets the overrides.</summary>
     /// <returns>The overrides.</returns>
-    public IReadOnlyList<RuleOverride> Overrides() => [.. _overrides];
+    public IReadOnlyList<RuleOverride> Overrides() => _overrides;
 
     /// <summary>The keys of the rules (and overrides, as <c>override:&lt;id&gt;</c>) that use a procedure.</summary>
     /// <param name="procedure">The procedure.</param>
@@ -115,7 +113,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
             }
 
             await store.SaveRuleAsync(stored, ct).ConfigureAwait(false);
-            _all[stored.Id] = stored;
+            _all = _all.SetItem(stored.Id, stored);
             Rebuild();
             return stored;
         }
@@ -137,18 +135,19 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (!_all.Remove(id, out var removed))
+            if (!_all.TryGetValue(id, out var removed))
             {
                 return Error.NotFound(AlarmErrors.RuleNotFound, ("id", id.ToString()));
             }
 
+            _all = _all.Remove(id);
             await store.DeleteRuleAsync(id, ct).ConfigureAwait(false);
             if (removed.TemplateKey is { } template && templates is not null)
             {
                 await templates.DismissAsync(template, ct).ConfigureAwait(false);
             }
 
-            _overrides.RemoveAll(o => o.Rule == id);
+            _overrides = [.. _overrides.Where(o => o.Rule != id)];
             Rebuild();
             return Result.Success();
         }
@@ -188,8 +187,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
 
             var stored = create ? value with { Id = Guid.CreateVersion7(), Version = 1 } : value with { Version = existing!.Version + 1 };
             await store.SaveOverrideAsync(stored, ct).ConfigureAwait(false);
-            _overrides.RemoveAll(o => o.Id == stored.Id);
-            _overrides.Add(stored);
+            _overrides = [.. _overrides.Where(o => o.Id != stored.Id), stored];
             Rebuild();
             return stored;
         }
@@ -208,11 +206,12 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         await _gate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            if (_overrides.RemoveAll(o => o.Id == id) == 0)
+            if (!_overrides.Any(o => o.Id == id))
             {
                 return Error.NotFound(AlarmErrors.OverrideNotFound, ("id", id.ToString()));
             }
 
+            _overrides = [.. _overrides.Where(o => o.Id != id)];
             await store.DeleteOverrideAsync(id, ct).ConfigureAwait(false);
             Rebuild();
             return Result.Success();
@@ -248,19 +247,10 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         ArgumentNullException.ThrowIfNull(deleted);
         ArgumentNullException.ThrowIfNull(savedOverrides);
         ArgumentNullException.ThrowIfNull(deletedOverrides);
-        foreach (var id in deleted)
-        {
-            _all.Remove(id);
-        }
-
-        foreach (var rule in saved)
-        {
-            _all[rule.Id] = rule;
-        }
+        _all = _all.RemoveRange(deleted).SetItems(saved.Select(r => KeyValuePair.Create(r.Id, r)));
 
         var replaced = savedOverrides.Select(o => o.Id).ToHashSet();
-        _overrides.RemoveAll(o => deleted.Contains(o.Rule) || deletedOverrides.Contains(o.Id) || replaced.Contains(o.Id));
-        _overrides.AddRange(savedOverrides);
+        _overrides = [.. _overrides.Where(o => !deleted.Contains(o.Rule) && !deletedOverrides.Contains(o.Id) && !replaced.Contains(o.Id)), .. savedOverrides];
         Rebuild();
     }
 
@@ -273,7 +263,9 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     {
         var compiled = new List<CompiledRule>();
         var failed = new List<(AlarmRuleId, IReadOnlyList<AlarmRuleProblem>)>();
-        foreach (var rule in _all.Values)
+
+        // By key: the map has no order, and the order of the rules is the order in which one record raises their alarms.
+        foreach (var rule in List())
         {
             var result = compiler.Compile(rule, OtherKeys(rule));
             if (result.Compiled is { } c && result.Problems.Count == 0)
