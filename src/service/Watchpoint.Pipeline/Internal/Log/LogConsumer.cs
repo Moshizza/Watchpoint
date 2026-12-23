@@ -185,10 +185,12 @@ internal sealed class LogConsumer(
             catch (BrokerUnavailableException ex)
             {
                 BrokerRetry.LogThrottled(logger, timeProvider, ref _lastLog, ex.Message);
-                if (Interlocked.Exchange(ref _consumer, null) is { } broken)
-                {
-                    await broken.DisposeAsync().ConfigureAwait(false);
-                }
+                await DisposeAsync().ConfigureAwait(false);
+            }
+            catch (BrokerDeliveriesLostException ex)
+            {
+                PipelineLog.ConsumerRewound(logger, settings.Name, Math.Max(_lastAcked, ex.AckFloor), ex.LastSequence);
+                await DisposeAsync().ConfigureAwait(false);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {

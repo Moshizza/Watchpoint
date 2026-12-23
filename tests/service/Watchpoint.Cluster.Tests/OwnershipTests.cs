@@ -148,7 +148,7 @@ public sealed class OwnershipTests
         // A cluster of one node also owns all partitions once settled.
         var clock = new TestClock();
         var node = new TestNode(new TestCluster(), clock);
-        await TestNodes.RunAsync(clock, [node], rounds: 2, _step, Ct);
+        await TestNodes.RunAsync(clock, [node], rounds: 3, _step, Ct); // joined at the first, settled 4 s later
         node.Ownership.OwnedPartitions.Count.ShouldBe(64);
     }
 }

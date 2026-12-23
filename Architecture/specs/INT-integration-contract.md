@@ -240,6 +240,9 @@ public interface IObservationSink
 
     // Completes when everything reported before the call is durable (in the event log) or rejected.
     ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct);
+
+    // The same, and waits until no report of these devices made before the call is held (S3). Default: FlushAsync(ct).
+    ValueTask<SinkFlushResult> FlushAsync(IReadOnlyCollection<DeviceKey> devices, CancellationToken ct);
 }
 public sealed record SinkFlushResult(int Accepted, int Rejected, int UnknownDevices);
 ```
@@ -251,7 +254,7 @@ Rules:
 | S1 | `Report*` methods are non-blocking and thread-safe; they buffer. The runtime flushes automatically every 50 ms or 500 items |
 | S2 | When buffers are full (back-pressure), `Report*` **does not block**: it records into the bounded buffer and `FlushAsync` waits; connectors that loop must `await FlushAsync` at least once per loop iteration (the SDK polling loop does it) |
 | S3 | Reports for native ids not imported in the registry are held for at most 30 s (IRT §7.4): delivered in order if a reconciliation imports the device or server meanwhile, else dropped (counted as `UnknownDevices`, not errors) |
-| S4 | A connector must call `FlushAsync` **before** persisting an event cursor (`IConnectionStore`), so no event is lost if the node crashes. Known limit ([#349](https://github.com/Moshizza/Watchpoint/issues/349)): `FlushAsync` does not wait for the reports held under S3, so those can be lost by a crash or a connection stop during the hold although the cursor moved |
+| S4 | A connector must call `FlushAsync` **before** persisting an event cursor (`IConnectionStore`), so no event is lost if the node crashes. `FlushAsync(ct)` does not wait for the reports held under S3. A connector that acknowledges its source or moves a cursor therefore uses `FlushAsync(devices, ct)` for the devices concerned, awaited apart from its receive loop (up to 30 s) so that one unknown device delays no other. It completes when each report is durable, rejected **or dropped as unknown because the hold ended**: then the source is acknowledged, else it would send the reports of an unknown device for ever. It throws `OperationCanceledException` when the sink closes first: only then, or when the flush fails, the source is **not** acknowledged |
 | S5 | Values must match the property type; unit may be given for numeric properties (converted by MOD) |
 | S6 | Rejections (invalid values) are logged by the runtime with the connection id; the connector is not stopped |
 

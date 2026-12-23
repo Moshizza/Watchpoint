@@ -183,6 +183,85 @@ public sealed class ObservationBufferTests : IDisposable
     }
 
     [Fact]
+    public async Task IHO_U_054_Rows_the_node_holds_stay_buffered_until_settled_and_go_to_the_next_instance_with_the_same_id()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        using var buffer = new ObservationBuffer(DbPath, BufferLimits.Default, _time);
+        var instances = new Dictionary<string, string>(StringComparer.Ordinal) { ["i1"] = "c1" };
+        var sent = new List<ObservationBatch>();
+        using var batcher = new ObservationBatcher(m => sent.Add(m.Observations), maxBatchItems: 500, maxBuffered: 100,
+            new ObservationDurability(buffer, i => instances.GetValueOrDefault(i), c => instances.FirstOrDefault(p => p.Value == c).Key,
+                () => [.. instances.Values]), _time);
+        batcher.Enqueue(Event("new", "a.held", 1));
+        batcher.Enqueue(Event("known", "a.b", 2));
+        batcher.Enqueue(Event("new2", "a.held", 3));
+        batcher.SetOnline(true);
+        sent.Single().Items.Count.ShouldBe(3);
+        var ids = sent[0].Items.Select(i => i.Id).ToArray();
+        ids.Distinct().Count().ShouldBe(3);
+
+        batcher.OnAck(new ObservationAck { Batch = 1, Held = { 0, 2 } });
+        buffer.Count.ShouldBe(2, "the node could still lose the two it holds");
+        await batcher.FlushAsync("i1", [new("srv", "new")], ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), ct);
+
+        // Later reports go on, and the held rows are not sent again meanwhile, not even after a resumed link.
+        batcher.Enqueue(Event("known", "a.b", 4));
+        sent[^1].Items.Single().Event.Path.ShouldBe("a.b");
+        batcher.OnAck(new ObservationAck { Batch = 2 });
+        batcher.SetOnline(false);
+        batcher.SetOnline(true);
+        batcher.Resend();
+        sent.Count.ShouldBe(2);
+
+        batcher.OnSettled(new ObservationSettled { Batch = 1, Items = { 2 } });
+        buffer.Count.ShouldBe(1);
+
+        // The connection stops within the hold: its next instance gets the row again, under the same id.
+        instances.Clear();
+        instances["i2"] = "c1";
+        batcher.Enqueue(new Observation { InstanceId = "i2", Event = Event("known", "a.b", 5).Event });
+        sent[^1].Items.Select(i => (i.InstanceId, i.Event.Path)).ShouldBe([("i2", "a.held"), ("i2", "a.b")]);
+        sent[^1].Items[0].Id.ShouldBe(ids[0]);
+        batcher.OnSettled(new ObservationSettled { Batch = 1, Items = { 0 } });
+        buffer.Count.ShouldBe(2, "a settlement of before is ignored");
+
+        // The node restarts while it holds them again.
+        batcher.OnAck(new ObservationAck { Batch = sent[^1].Batch, Held = { 0 } });
+        batcher.SetOnline(false);
+        batcher.Reset();
+        batcher.SetOnline(true);
+        sent[^1].Items.Single().Id.ShouldBe(ids[0]);
+        batcher.OnAck(new ObservationAck { Batch = sent[^1].Batch });
+        buffer.Count.ShouldBe(0);
+    }
+
+    [Fact]
+    public void IHO_U_055_Held_rows_count_towards_the_buffer_limit_and_are_dropped_as_the_oldest()
+    {
+        var limits = new BufferLimits(20_000, TimeSpan.FromDays(7));
+        using var buffer = new ObservationBuffer(DbPath, limits, _time);
+        var sent = new List<ObservationBatch>();
+        using var batcher = new ObservationBatcher(m => sent.Add(m.Observations), maxBatchItems: 500, maxBuffered: 100,
+            new ObservationDurability(buffer, _ => "c1", _ => "i1", () => ["c1"]), _time);
+        batcher.SetOnline(true);
+        batcher.Enqueue(Event("new", "a.held", 0));
+        batcher.OnAck(new ObservationAck { Batch = 1, Held = { 0 } });
+        buffer.Count.ShouldBe(1);
+        buffer.Bytes.ShouldBeGreaterThan(0);
+
+        batcher.SetOnline(false);
+        for (var i = 0; i < 1000; i++)
+        {
+            batcher.Enqueue(Event("known", "a.b", i));
+        }
+
+        batcher.Persist();
+        buffer.Bytes.ShouldBeLessThanOrEqualTo(20_000);
+        buffer.Read(0, 1000).ShouldAllBe(r => r.Item.Event.Path == "a.b", "the oldest go first, held or not");
+        batcher.OnSettled(new ObservationSettled { Batch = 1, Items = { 0 } });
+    }
+
+    [Fact]
     public void IHO_U_044_Buffer_holds_reports_only_never_a_secret()
     {
         // The secret bridge hands values to the connector in memory (IHO §5.3); only what the connector reports reaches the

@@ -48,7 +48,7 @@ internal sealed partial class HostSession : IAsyncDisposable
             buffer,
             instance => _instances.TryGetValue(instance, out var hosted) ? hosted.ConnectionId : null,
             connection => _instances.Values.FirstOrDefault(i => string.Equals(i.ConnectionId, connection, StringComparison.Ordinal))?.Id,
-            () => [.. _instances.Values.Select(i => i.ConnectionId).OfType<string>()]), time);
+            () => [.. _instances.Values.Select(i => i.ConnectionId).OfType<string>()]), time, serves: _instances.ContainsKey);
         Logs = new LogShipper(Send, options.LogEventsPerSecond, time);
     }
 
@@ -442,6 +442,9 @@ internal sealed partial class HostSession : IAsyncDisposable
             case NodeToHost.BodyOneofCase.Ack:
                 Observations.OnAck(message.Ack);
                 break;
+            case NodeToHost.BodyOneofCase.Settled:
+                Observations.OnSettled(message.Settled);
+                break;
             case NodeToHost.BodyOneofCase.DeviceMap:
                 if (_instances.TryGetValue(message.DeviceMap.InstanceId, out var instance))
                 {
@@ -552,6 +555,7 @@ internal sealed partial class HostSession : IAsyncDisposable
             catch
             {
                 _instances.TryRemove(request.InstanceId, out _);
+                Observations.Forget(request.InstanceId);
                 await created.DisposeAsync().ConfigureAwait(false);
                 throw;
             }
@@ -565,6 +569,7 @@ internal sealed partial class HostSession : IAsyncDisposable
         if (request.KindCase == Request.KindOneofCase.Dispose)
         {
             _instances.TryRemove(request.InstanceId, out _);
+            Observations.Forget(request.InstanceId);
             await instance.DisposeAsync().ConfigureAwait(false);
             return new Reply { Ok = new Empty() };
         }

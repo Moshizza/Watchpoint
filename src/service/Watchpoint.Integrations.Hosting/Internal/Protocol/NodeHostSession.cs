@@ -377,14 +377,29 @@ internal sealed class NodeHostSession
 
             _lastIngestedBatch = batch.Batch;
             List<RemoteConnector> touched = [];
-            foreach (var item in batch.Items)
+            Dictionary<(RemoteConnector Instance, string Server, string? Device), List<uint>>? held = null;
+            for (var i = 0; i < batch.Items.Count; i++)
             {
+                var item = batch.Items[i];
                 if (Find(item.InstanceId) is { } instance)
                 {
+                    var before = instance.HeldTotal;
                     instance.OnObservation(item, IsLateReplay(item, _time.GetUtcNow(), _options.ReplayAlarmCutoff));
                     if (!touched.Contains(instance))
                     {
                         touched.Add(instance);
+                    }
+
+                    if (instance.HeldTotal != before && item.Target() is { } target)
+                    {
+                        var key = (instance, target.Server, target.Device);
+                        held ??= [];
+                        if (!held.TryGetValue(key, out var items))
+                        {
+                            held[key] = items = [];
+                        }
+
+                        items.Add((uint)i);
                     }
                 }
             }
@@ -396,8 +411,33 @@ internal sealed class NodeHostSession
                 ack.Counts.Add(new SinkCounts { InstanceId = instance.InstanceId, Accepted = counts.Accepted, Rejected = counts.Rejected, UnknownDevices = counts.UnknownDevices });
             }
 
+            foreach (var items in held?.Values ?? Enumerable.Empty<List<uint>>())
+            {
+                ack.Held.Add(items);
+            }
+
+            // The ack never waits for held items: they would delay every other device and connection of the host.
             Send(new NodeToHost { Ack = ack });
+            foreach (var ((instance, server, device), items) in held ?? [])
+            {
+                _ = SettleAsync(batch.Batch, instance, server, device, items);
+            }
         }
+    }
+
+    /// <summary>Tells the host once held items of a batch are settled; never when their connection stopped first (they are lost here).</summary>
+    private async Task SettleAsync(ulong batch, RemoteConnector instance, string server, string? device, List<uint> items)
+    {
+        try
+        {
+            await instance.SettleAsync(server, device).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+
+        Send(new NodeToHost { Settled = new ObservationSettled { Batch = batch, Items = { items } } });
     }
 
     /// <summary>
