@@ -85,7 +85,7 @@ internal sealed class DraftPublisher(
         }
 
         _comments.TryRemove(id, out var comment);
-        return await PublishOrScheduleAsync(open, draft.Owner, comment, draft.PublishAt, ct).ConfigureAwait(false);
+        return await PublishOrScheduleAsync(open, request.RequestedBy, comment, draft.PublishAt, ct).ConfigureAwait(false);
     }
 
     public async Task<Result> RejectAsync(DraftId id, UserId approver, string reason, CancellationToken ct)
@@ -171,7 +171,7 @@ internal sealed class DraftPublisher(
         }
     }
 
-    /// <summary>Publishes the scheduled draft (as its owner); a refusal leaves it open with its problems.</summary>
+    /// <summary>Publishes the scheduled draft as the user who scheduled it, never with the owner's rights; a refusal leaves it open with its problems.</summary>
     internal async ValueTask FireAsync(DraftId id, CancellationToken ct)
     {
         _schedules.TryRemove(id, out _);
@@ -187,7 +187,7 @@ internal sealed class DraftPublisher(
         }
 
         _comments.TryRemove(id, out var comment);
-        if (!(await PublishNowAsync(open, draft.Owner, comment, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused))
+        if (!(await PublishNowAsync(open, draft.Approval?.RequestedBy ?? draft.Owner, comment, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused))
         {
             ConfigurationLog.ScheduledFailed(logger, id.Value, refused.Code.Value);
         }
@@ -202,7 +202,7 @@ internal sealed class DraftPublisher(
                 return Error.Create(ErrorKind.Unavailable, CommonErrorCodes.Unavailable.Value, ("service", "scheduling"));
             }
 
-            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, null, null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
+            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
             {
                 return error;
             }
@@ -217,7 +217,7 @@ internal sealed class DraftPublisher(
 
     private async Task<Result<PublishOutcome>> PublishNowAsync(Draft draft, UserId actor, string? comment, CancellationToken ct)
     {
-        if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, ct).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
+        if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, actor, ct).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
         {
             return invalid;
         }

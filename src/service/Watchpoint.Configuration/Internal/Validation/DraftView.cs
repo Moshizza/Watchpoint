@@ -1,4 +1,5 @@
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Ids;
 
 namespace Watchpoint.Configuration.Internal.Validation;
 
@@ -6,11 +7,13 @@ namespace Watchpoint.Configuration.Internal.Validation;
 /// A draft as its validators see it: entries over the live configuration. Live reads are cached for the life of the view (one
 /// validation pass), so a pass sees one consistent live state and asks each module once per object.
 /// </summary>
-internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<DraftEntry> entries) : IDraftView
+internal sealed class DraftView(IConfigObjectTypeRegistry types, IReadOnlyList<DraftEntry> entries, UserId? actor = null) : IDraftView
 {
     private readonly Dictionary<ConfigObjectRef, DraftEntry> _entries = entries.ToDictionary(e => e.Ref);
     private readonly Dictionary<ConfigObjectRef, ConfigDocument?> _live = [];
     private List<(ConfigObjectRef Ref, IReadOnlyList<ConfigObjectRef> References)>? _liveReferences;
+
+    public UserId? Actor => actor;
 
     public IReadOnlyCollection<DraftEntry> Entries => _entries.Values;
 

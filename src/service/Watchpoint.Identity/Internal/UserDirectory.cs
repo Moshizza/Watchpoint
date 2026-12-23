@@ -3,6 +3,7 @@ using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Identity.Internal.Configuration;
 using Watchpoint.Identity.Internal.Lockout;
 using Watchpoint.Identity.Internal.Passwords;
 using Watchpoint.Identity.Internal.Storage;
@@ -30,6 +31,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     private readonly Audit.IdentityAuditor _auditor;
     private readonly ILogger<UserDirectory>? _logger;
     private readonly UserCache? _cache;
+    private readonly UserWriteGate _gate;
 
     public UserDirectory(
         IDbContextFactory<IdentityDbContext> dbFactory,
@@ -41,9 +43,11 @@ internal sealed partial class UserDirectory : IUserDirectory
         PasswordPolicyOptions? policyOptions = null,
         Audit.IdentityAuditor? auditor = null,
         ILogger<UserDirectory>? logger = null,
-        UserCache? cache = null)
+        UserCache? cache = null,
+        UserWriteGate? gate = null)
     {
         _cache = cache;
+        _gate = gate ?? new UserWriteGate();
         _auditor = auditor ?? new Audit.IdentityAuditor(clock ?? throw new ArgumentNullException(nameof(clock)));
         _logger = logger;
         _lockout = lockout;
@@ -178,6 +182,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         var loginNorm = login.ToLowerInvariant();
         var now = _clock.GetUtcNow();
 
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
 
         // Check login uniqueness (U1 / U7: reusable after 30 days if soft deleted)
@@ -347,6 +352,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         ArgumentNullException.ThrowIfNull(update);
         ArgumentNullException.ThrowIfNull(ctx);
 
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         // Storage queries do not track by default: this entity is edited and saved below.
         var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
@@ -493,6 +499,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     {
         ArgumentNullException.ThrowIfNull(ctx);
 
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
         if (entity is null || entity.DeletedAt is not null)
@@ -544,6 +551,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     {
         ArgumentNullException.ThrowIfNull(ctx);
 
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.Users.AsTracking().FirstOrDefaultAsync(u => u.Id == id, ct).ConfigureAwait(false);
         if (entity is null || entity.DeletedAt is not null)
