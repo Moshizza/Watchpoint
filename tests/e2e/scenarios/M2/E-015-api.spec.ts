@@ -12,8 +12,6 @@ import {
   adminPassword,
   ApiDriver,
   grantOperator,
-  issues,
-  knownIssue,
   operatorLogin,
   operatorPassword,
   startNode,
@@ -115,15 +113,8 @@ test('E-015 restart with active alarms and pending commands', async () => {
   await node.start();
   admin = await ApiDriver.signIn(adminLogin, adminPassword);
 
-  // Alarms identical: states, counts, owners. The pipeline's recovery replays the partitions from their last checkpoint
-  // and the alarm engine counts the replayed raise requests as new occurrences: counts checked with E2E_STRICT=1.
-  const strictCounts = knownIssue(issues.alarmReplay);
-  const comparable = (alarm: Alarm) => {
-    const { count, ...rest } = essentials(alarm);
-    return strictCounts ? { count, ...rest } : rest;
-  };
-  const expected = before.map(({ count, ...rest }) => (strictCounts ? { count, ...rest } : rest));
-  await expect.poll(async () => (await forced()).map(comparable), { timeout: 30_000 }).toEqual(expected);
+  // Alarms identical: states, counts, owners.
+  await expect.poll(async () => (await forced()).map(essentials), { timeout: 30_000 }).toEqual(before);
   // The queued command is still queued while its connection is down…
   expect((await admin.command(queued)).state).toBe('queued');
   expect(Date.parse(expiresAt!)).toBeGreaterThan(Date.now());
@@ -136,9 +127,7 @@ test('E-015 restart with active alarms and pending commands', async () => {
 
   // No duplicate alarm actions: the timelines did not grow, the alarms are unchanged after a settle wait.
   await new Promise((resolve) => setTimeout(resolve, 3_000));
-  expect((await forced()).map(comparable)).toEqual(expected);
-  if (strictCounts) {
-    const timelinesAfter = await Promise.all(before.map(async (alarm) => (await admin.alarm(alarm.id)).timeline));
-    expect(timelinesAfter).toEqual(timelinesBefore);
-  }
+  expect((await forced()).map(essentials)).toEqual(before);
+  const timelinesAfter = await Promise.all(before.map(async (alarm) => (await admin.alarm(alarm.id)).timeline));
+  expect(timelinesAfter).toEqual(timelinesBefore);
 });
