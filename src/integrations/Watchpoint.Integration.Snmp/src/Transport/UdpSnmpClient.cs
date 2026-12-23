@@ -27,8 +27,8 @@ internal sealed class SnmpClientStats
 }
 
 /// <summary>
-/// One UDP socket for every agent of a connection: requests are encoded with SharpSnmpLib, responses are matched by source endpoint and
-/// request id (message id for v3). Timeouts and retries use the connector's time provider. v3 engine discovery and time-window
+/// One UDP socket for every agent of a connection: requests are encoded with SharpSnmpLib, responses are matched by source endpoint,
+/// version and request id (v3: also message id, engine and user). Timeouts and retries use the connector's time provider. v3 engine discovery and time-window
 /// re-synchronisation (RFC 3414 §4) are handled here; security reports become <see cref="SnmpFailure.Authentication"/> failures.
 /// </summary>
 internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
@@ -40,17 +40,30 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
     private readonly TimeProvider _time;
     private readonly Func<string, CancellationToken, ValueTask<IPAddress[]>> _resolve;
     private readonly ConcurrentDictionary<string, AgentSession> _byEndpoint = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<(string Endpoint, int Id), TaskCompletionSource<ISnmpMessage>> _pending = new();
+    private readonly ConcurrentDictionary<(string Endpoint, int Id), PendingRequest> _pending = new();
+    private readonly Action<string, long>? _dropped;
     private readonly CancellationTokenSource _stop = new();
     private readonly Task _receive;
 
-    public UdpSnmpClient(TimeProvider time, Func<string, CancellationToken, ValueTask<IPAddress[]>>? resolve = null)
+    // Used by the receive loop only.
+    private long _unreported;
+    private long? _reportedAt;
+
+    /// <summary>Opens the socket.</summary>
+    /// <param name="time">The clock of timeouts and retries.</param>
+    /// <param name="resolve">Resolves host names; DNS when <see langword="null"/>.</param>
+    /// <param name="dropped">Told the last source and the number of dropped datagrams, at most once per <see cref="DropReportInterval"/>.</param>
+    public UdpSnmpClient(TimeProvider time, Func<string, CancellationToken, ValueTask<IPAddress[]>>? resolve = null, Action<string, long>? dropped = null)
     {
+        _dropped = dropped;
         _time = time;
         _resolve = resolve ?? ((host, ct) => new ValueTask<IPAddress[]>(Dns.GetHostAddressesAsync(host, ct)));
         _socket = CreateSocket();
         _receive = Task.Run(ReceiveLoopAsync);
     }
+
+    /// <summary>How often dropped datagrams are reported, so a flood cannot fill the log.</summary>
+    internal static TimeSpan DropReportInterval { get; } = TimeSpan.FromMinutes(10);
 
     public SnmpClientStats Stats { get; } = new();
 
@@ -133,7 +146,7 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
 
         foreach (var pending in _pending.Values)
         {
-            pending.TrySetCanceled();
+            pending.Answer.TrySetCanceled();
         }
 
         _stop.Dispose();
@@ -237,7 +250,7 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
         {
             var messageId = Messenger.NextMessageId;
             var discovery = new Discovery(messageId, Messenger.NextRequestId, Messenger.MaxMessageSize);
-            var reply = await ExchangeAsync(session, endpoint, discovery.ToBytes(), messageId, ct).ConfigureAwait(false);
+            var reply = await ExchangeAsync(session, endpoint, discovery.ToBytes(), messageId, null, ct).ConfigureAwait(false);
             if (reply is ReportMessage report)
             {
                 session.Report = report;
@@ -251,13 +264,15 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
     }
 
     private ValueTask<ISnmpMessage?> ExchangeAsync(AgentSession session, IPEndPoint endpoint, ISnmpMessage message, CancellationToken ct) =>
-        ExchangeAsync(session, endpoint, message.ToBytes(), message.Version == VersionCode.V3 ? message.MessageId() : message.RequestId(), ct);
+        ExchangeAsync(session, endpoint, message.ToBytes(), message.Version == VersionCode.V3 ? message.MessageId() : message.RequestId(),
+            message.RequestId(), ct);
 
-    private async ValueTask<ISnmpMessage?> ExchangeAsync(AgentSession session, IPEndPoint endpoint, byte[] bytes, int id, CancellationToken ct)
+    private async ValueTask<ISnmpMessage?> ExchangeAsync(AgentSession session, IPEndPoint endpoint, byte[] bytes, int id, int? requestId,
+        CancellationToken ct)
     {
         var key = (Key(endpoint), id);
         var completion = new TaskCompletionSource<ISnmpMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
-        _pending[key] = completion;
+        _pending[key] = new PendingRequest(session, session.EngineId, requestId, completion);
         Stats.Request();
         try
         {
@@ -308,7 +323,7 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
             var key = Key((IPEndPoint)received.RemoteEndPoint);
             if (!_byEndpoint.TryGetValue(key, out var session))
             {
-                Stats.BadDatagram();
+                Drop(key);
                 continue;
             }
 
@@ -323,7 +338,7 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
             {
                 // Undecodable, or not decryptable with this agent's keys: a wrong key surfaces as a timeout or a report.
                 // Nothing a datagram holds may end this loop: every agent of the connection depends on it.
-                Stats.BadDatagram();
+                Drop(key);
             }
         }
     }
@@ -335,14 +350,57 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
         // security level than the user's is not from the agent we talk to.
         if (message.TypeCode() is not (SnmpType.ResponsePdu or SnmpType.ReportPdu) || !UsmChecks.Accept(message, session.Privacy))
         {
-            Stats.BadDatagram();
+            Drop(endpoint);
             return;
         }
 
-        var id = message.Version == VersionCode.V3 ? message.MessageId() : message.RequestId();
-        if (_pending.TryRemove((endpoint, id), out var completion))
+        var key = (endpoint, message.Version == VersionCode.V3 ? message.MessageId() : message.RequestId());
+        if (!_pending.TryGetValue(key, out var pending))
         {
-            completion.TrySetResult(message);
+            return;   // usually the late answer to a request that already timed out
         }
+
+        if (!pending.IsAnsweredBy(message))
+        {
+            Drop(endpoint);
+        }
+        else if (_pending.TryRemove(key, out _))
+        {
+            pending.Answer.TrySetResult(message);
+        }
+    }
+
+    /// <summary>Counts a dropped datagram and reports the count now and then.</summary>
+    private void Drop(string source)
+    {
+        Stats.BadDatagram();
+        _unreported++;
+        if (_dropped is null || (_reportedAt is { } last && _time.GetElapsedTime(last) < DropReportInterval))
+        {
+            return;
+        }
+
+        _reportedAt = _time.GetTimestamp();
+        _dropped(source, _unreported);
+        _unreported = 0;
+    }
+
+    /// <summary>A datagram waiting for its answer.</summary>
+    /// <param name="Session">The agent it was sent to.</param>
+    /// <param name="EngineId">The agent's v3 engine when it was sent, once discovered.</param>
+    /// <param name="RequestId">The PDU's request id; none for an engine discovery, which only a report answers.</param>
+    /// <param name="Answer">Completed by the answer.</param>
+    private sealed record PendingRequest(AgentSession Session, string? EngineId, int? RequestId, TaskCompletionSource<ISnmpMessage> Answer)
+    {
+        /// <summary>
+        /// Whether a message whose source and id match also has the request's version and, for a v3 response, its request id, engine and
+        /// user. A v3 report names the agent's real engine and often no user or request id, so those are not compared.
+        /// </summary>
+        public bool IsAnsweredBy(ISnmpMessage message) =>
+            message.Version == Session.Version
+            && (message.Version != VersionCode.V3 || message.TypeCode() == SnmpType.ReportPdu
+                || (message.RequestId() == RequestId
+                    && message.Parameters.UserName.Equals(Session.User)
+                    && message.Parameters.EngineId is { } engine && Convert.ToHexString(engine.GetRaw()) == EngineId));
     }
 }

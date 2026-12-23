@@ -67,9 +67,9 @@ internal sealed class TrapReceiver(UserRegistry users, OctetString engineId, int
 
             message = messages[0];
         }
-        catch (Exception ex) when (ex is SnmpException or ArgumentException or InvalidOperationException or FormatException or OverflowException
-            or IndexOutOfRangeException or System.Security.Cryptography.CryptographicException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
+            // Anyone can send to the trap port: whatever the library throws on it is a bad datagram, not a failure of this handler.
             return new TrapDecodeResult(null, null, "undecodable: " + ex.Message);
         }
 
@@ -77,7 +77,7 @@ internal sealed class TrapReceiver(UserRegistry users, OctetString engineId, int
         {
             return message.Version == VersionCode.V3 ? DecodeV3(message) : DecodeCommunity(message);
         }
-        catch (Exception ex) when (ex is SnmpException or ArgumentException or InvalidOperationException or InvalidCastException or NullReferenceException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             return new TrapDecodeResult(null, null, "invalid notification: " + ex.Message);
         }

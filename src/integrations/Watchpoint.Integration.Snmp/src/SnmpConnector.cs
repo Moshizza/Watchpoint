@@ -82,11 +82,17 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
 
     /// <summary>Creates a connector that talks to agents over UDP.</summary>
     public SnmpConnector()
-        : this(context => new UdpSnmpClient(context.Time))
+        : this(CreateClient)
     {
     }
 
     internal SnmpConnector(Func<IConnectorContext, ISnmpClient> clientFactory) => _clientFactory = clientFactory;
+
+    private static UdpSnmpClient CreateClient(IConnectorContext context)
+    {
+        var logger = context.Logging.CreateLogger<SnmpConnector>();
+        return new UdpSnmpClient(context.Time, dropped: (source, count) => SnmpLog.DatagramsDropped(logger, count, source));
+    }
 
     internal SnmpSettings Settings => _settings;
 

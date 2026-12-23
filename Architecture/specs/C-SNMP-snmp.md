@@ -163,8 +163,12 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
   timeouts after retries → agent offline (devices unknown with reason `agentUnreachable`);
   authentication errors (v3 `usmStats*` reports) → agent fault `configError` with plain message.
 - Every request ends: a lost datagram, a silent agent and an answer that is not one (undecodable, another request id, a
-  trap, the request echoed back) all end in the timeout and then the retries. Such datagrams are counted and dropped; none
-  of them stops the socket shared by the connection's agents.
+  trap, the request echoed back) all end in the timeout and then the retries. Such datagrams are counted, dropped and logged
+  (5406, at most every 10 min per connection); none of them stops the socket shared by the connection's agents.
+- An answer is a response, or a v3 report, from the agent's address and port with the request's version and id; a v3 response
+  also has its message id, engine, user, valid digest and at least the user's security level. Not checked: the community of a
+  v1/v2c response, and of a v3 report anything but the version, the message id and a digest it carries (reports may be
+  unauthenticated, RFC 3414).
 - One poll per agent at a time. A scheduled poll that finds one running is skipped (5405); a refresh waits for it and then
   polls once more, because the running poll may have read a value before it changed (refreshes waiting together share that
   poll). Stopping ends the 2 s inventory debounce, also when a refresh polled before the connection was up.
@@ -235,6 +239,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5403 | Information | Agent {AgentId} reachable again |
 | 5404 | Debug | Agent {AgentId} mapping problem: {Problem} |
 | 5405 | Warning | Poll of agent {AgentId} skipped (previous still running) |
+| 5406 | Warning | {Count} datagrams that answer no request dropped, the last from {Source} |
 | 5410 | Information | MIB {Module} imported ({Objects} objects, {Problems} problems) |
 | 5420 | Debug | Trap {Oid} from {Source} mapped to {Device} |
 | 5421 | Warning | Trap from unknown source {Source} |
@@ -258,7 +263,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | SNMP-U-011 | U | v3: engine discovery, time window, auth/priv combinations (SHA-2, AES) with RFC test vectors for key localisation |
 | SNMP-U-012 | U | v3 auth error reports → plain message |
 | SNMP-U-013 | U | Credential sets and dynamic secret field patterns |
-| SNMP-U-014 | U | Trap decoding v1/v2c/v3; source matching; unknown sources policy |
+| SNMP-U-014 | U | Trap decoding v1/v2c/v3; source matching; unknown sources policy; random and damaged datagrams never throw |
 | SNMP-U-015 | U | Trap mapping to device events; generic trapReceived fallback |
 | SNMP-U-016 | U | Inform acknowledgement after sink acceptance; duplicate informs |
 | SNMP-U-017 | U | Shared UDP port fan-out between two connections (IRT dispatcher) |
@@ -267,8 +272,8 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | SNMP-U-020 | U | Diagnostics get/walk/set/importMib/lookup/traps/stats; set audited |
 | SNMP-U-021 | U | Settings validation errors with paths |
 | SNMP-U-022 | U | Translations coverage; manifest validates (incl. secret patterns) |
-| SNMP-U-023 | U | Lost datagram → sent again after the timeout; odd answers (empty, garbage, cut off, echo, other request id, v1/v2c trap, v3 message) → timeout, and the client goes on working |
-| SNMP-U-024 | U | Stopping ends although a refresh polled before the connection was up; a refresh during a poll reads the agent again |
+| SNMP-U-023 | U | Lost datagram → sent again after the timeout; odd answers (empty, garbage, cut off, echo, other request id, version, engine, user or port, v1/v2c trap, random bytes) → timeout, and the client goes on working; dropped datagrams reported at most every 10 min |
+| SNMP-U-024 | U | Stopping ends although a refresh polled before the connection was up; refreshes during a poll share one more poll |
 | SNMP-I-001 | I | net-snmp `snmpd` container: v2c and v3 authPriv polling of IF-MIB ports and HOST-RESOURCES |
 | SNMP-I-002 | I | `snmptrap` linkDown/linkUp → events on the right port devices |
 | SNMP-I-003 | I | Informs v2c/v3 acknowledged |

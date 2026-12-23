@@ -276,10 +276,11 @@ public sealed class SnmpConnectorTests
         await SnmpHarness.Eventually(() => h.Client.Answered == 1);
 
         agent.Set("1.3.6.1.2.1.1.5.0", SnmpValue.String("renamed"));
-        var refresh = h.Connector.RefreshAsync(RefreshScope.All, CancellationToken.None).AsTask();
+        var refreshes = Enumerable.Range(0, 20).Select(_ => h.Connector.RefreshAsync(RefreshScope.All, CancellationToken.None).AsTask()).ToArray();
         hold.SetResult();
-        await refresh.WaitAsync(TestTimeouts.Default, TimeProvider.System, TestContext.Current.CancellationToken);
+        await Task.WhenAll(refreshes).WaitAsync(TestTimeouts.Default, TimeProvider.System, TestContext.Current.CancellationToken);
 
         h.Connector.Describe().Servers[0].VendorAttributes["sysName"].ShouldBe(WpValue.String("renamed"), "the running poll had read the old name");
+        h.Connector.Agents["sw1"].Polls.ShouldBe(2, "all the waiting refreshes share one poll");
     }
 }

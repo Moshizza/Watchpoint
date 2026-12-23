@@ -110,6 +110,11 @@ public sealed class SnmpTransportTests
             GenericCode.ColdStart, 0, 5, []).ToBytes(),
         ["a v2c trap"] = _ => new TrapV2Message(7, VersionCode.V2, new OctetString("public"), new ObjectIdentifier("1.3.6.1.6.3.1.1.5.1"), 5, []).ToBytes(),
         ["a v3 message"] = _ => new Discovery(1, 2, Messenger.MaxMessageSize).ToBytes(),
+        ["another version"] = request => new ResponseMessage(MessageFactory.ParseMessages(request, new UserRegistry())[0].RequestId(), VersionCode.V1,
+            new OctetString("public"), ErrorCode.NoError, 0, []).ToBytes(),
+        ["a huge length"] = _ => [0x30, 0x84, 0x7f, 0xff, 0xff, 0xff, 2, 1, 1],
+        ["an unknown version"] = _ => [0x30, 0x0b, 2, 1, 9, 4, 6, .. "public"u8],
+        ["65,000 bytes"] = _ => new byte[65_000],
     };
 
     [Theory]
@@ -133,6 +138,112 @@ public sealed class SnmpTransportTests
 
         agent.OddAnswer = null;
         (await Within(client.SendAsync(session, SnmpRequest.Get([SysDescr]), ct).AsTask())).Varbinds.ShouldHaveSingleItem().Value.Text.ShouldBe("Test switch");
+    }
+
+    [Fact]
+    public async Task SNMP_U_023_No_datagram_ends_the_receive_loop_and_a_flood_is_reported_once()
+    {
+        // Before each of its answers the agent sends everything that is not one, and random bytes (fixed seed); little enough at a time
+        // for the socket buffer, or the answer itself would be lost.
+        var random = new Random(370);
+        var noise = Enumerable.Range(0, 40).Select(_ =>
+        {
+            var bytes = new byte[random.Next(1, 300)];
+            random.NextBytes(bytes);
+            return bytes;
+        });
+        var valid = new GetRequestMessage(1, VersionCode.V2, new OctetString("public"), [new Variable(new ObjectIdentifier(SysDescr))]).ToBytes();
+        await using var agent = new TestAgent { BeforeAnswer = [.. _oddAnswers.Where(o => o.Key is not ("another request id" or "65,000 bytes")).Select(o => o.Value(valid)), .. noise] };
+        SnmpPollingTests.Switch(agent, (1, 6));
+        var clock = new TestClock();
+        var reports = new List<(string Source, long Count)>();
+        await using var client = new UdpSnmpClient(clock, dropped: (source, count) => reports.Add((source, count)));
+        var session = new AgentSession(Agent(agent.Port, SnmpVersionCode.V2c), new OctetString("public"), null, null, null);
+        var ct = TestContext.Current.CancellationToken;
+
+        for (var i = 0; i < 25; i++)
+        {
+            (await Within(client.SendAsync(session, SnmpRequest.Get([SysDescr]), ct).AsTask())).Varbinds.ShouldHaveSingleItem().Value.Text.ShouldBe("Test switch");
+        }
+
+        var dropped = client.Stats.Undecodable;
+        dropped.ShouldBeGreaterThanOrEqualTo(25 * 40);
+        reports.ShouldHaveSingleItem().ShouldBe(("127.0.0.1|" + agent.Port, 1L));
+
+        clock.Advance(UdpSnmpClient.DropReportInterval);
+        await Within(client.SendAsync(session, SnmpRequest.Get([SysDescr]), ct).AsTask());
+        reports.Count.ShouldBe(2);
+        reports[1].Count.ShouldBe(dropped, "what was dropped since the first report, and the datagram that made the second");
+    }
+
+    [Fact]
+    public async Task SNMP_U_023_An_answer_from_another_port_is_dropped()
+    {
+        await using var agent = new TestAgent { Silent = true };
+        await using var stranger = new TestAgent();
+        var clock = new TestClock();
+        await using var client = new UdpSnmpClient(clock);
+        var session = new AgentSession(Agent(agent.Port, SnmpVersionCode.V2c, retries: 0), new OctetString("public"), null, null, null);
+        var request = client.SendAsync(session, SnmpRequest.Get([SysDescr]), TestContext.Current.CancellationToken).AsTask();
+        await SnmpHarness.Eventually(() => agent.Requests == 1);
+
+        var id = MessageFactory.ParseMessages(agent.LastRequest.Buffer, new UserRegistry())[0].RequestId();
+        var forged = new ResponseMessage(id, VersionCode.V2, new OctetString("public"), ErrorCode.NoError, 0, []).ToBytes();
+        await TestAgent.SendAsync(forged, agent.LastRequest.RemoteEndPoint, TestContext.Current.CancellationToken);
+        await SnmpHarness.Eventually(() => client.Stats.Undecodable == 1);
+        await ExpireAsync(clock, attempt: 1, session.Agent.Timeout);
+
+        (await Should.ThrowAsync<SnmpRequestException>(() => Within(request))).Failure.ShouldBe(SnmpFailure.Timeout);
+    }
+
+    [Theory]
+    [InlineData("engine")]
+    [InlineData("user")]
+    [InlineData("request id")]
+    public async Task SNMP_U_023_A_v3_response_with_another_engine_user_or_request_id_is_dropped(string wrong)
+    {
+        await using var agent = new TestAgent();
+        agent.Set(SysDescr, SnmpValue.String("Test switch"));
+        agent.AddUser("monitor", DefaultPrivacyProvider.DefaultPair);
+        var users = new UserRegistry();
+        users.Add(new OctetString("monitor"), DefaultPrivacyProvider.DefaultPair);
+        agent.OddAnswer = bytes =>
+        {
+            var request = MessageFactory.ParseMessages(bytes, users)[0];
+            if (request.Parameters!.EngineId!.GetRaw().Length == 0)
+            {
+                return null;   // the engine discovery
+            }
+
+            var engine = wrong == "engine" ? new OctetString([0x80, 0, 0, 1, 5, 1, 2, 3]) : agent.EngineId;
+            var user = new OctetString(wrong == "user" ? "somebody" : "monitor");
+            var parameters = new SecurityParameters(engine, new Integer32(agent.EngineBoots), new Integer32(agent.EngineTime), user, OctetString.Empty, OctetString.Empty);
+            var pdu = new ResponsePdu(wrong == "request id" ? request.RequestId() + 1 : request.RequestId(), ErrorCode.NoError, 0, []);
+            return new ResponseMessage(VersionCode.V3, new Header(new Integer32(request.MessageId()), new Integer32(Messenger.MaxMessageSize), 0), parameters,
+                new Scope(engine, OctetString.Empty, pdu), DefaultPrivacyProvider.DefaultPair, false, null).ToBytes();
+        };
+        var clock = new TestClock();
+        await using var client = new UdpSnmpClient(clock);
+        var session = new AgentSession(Agent(agent.Port, SnmpVersionCode.V3, retries: 0), null, new OctetString("monitor"), null, DefaultPrivacyProvider.DefaultPair);
+        var ct = TestContext.Current.CancellationToken;
+
+        var request = client.SendAsync(session, SnmpRequest.Get([SysDescr]), ct).AsTask();
+        await SnmpHarness.Eventually(() => client.Stats.Undecodable == 1);
+        await ExpireUntilEndedAsync(clock, request, session.Agent.Timeout);
+        (await Should.ThrowAsync<SnmpRequestException>(() => request)).Failure.ShouldBe(SnmpFailure.Timeout);
+
+        agent.OddAnswer = null;
+        (await Within(client.SendAsync(session, SnmpRequest.Get([SysDescr]), ct).AsTask())).Varbinds.ShouldHaveSingleItem().Value.Text.ShouldBe("Test switch");
+    }
+
+    /// <summary>Lets the timeout of a request elapse whose only answer was dropped, whenever its timer gets armed.</summary>
+    private static async Task ExpireUntilEndedAsync(TestClock clock, Task request, TimeSpan timeout)
+    {
+        while (!request.IsCompleted)
+        {
+            clock.Advance(timeout);
+            await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
+        }
     }
 
     /// <summary>
@@ -241,13 +352,7 @@ public sealed class SnmpTransportTests
 
         var request = client.SendAsync(session, SnmpRequest.Get([SysDescr]), TestContext.Current.CancellationToken).AsTask();
         await SnmpHarness.Eventually(() => client.Stats.Undecodable > 0);
-
-        // The engine is discovered and the only answer dropped: nothing but the timeout is left, whenever its timer gets armed.
-        while (!request.IsCompleted)
-        {
-            clock.Advance(session.Agent.Timeout);
-            await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
-        }
+        await ExpireUntilEndedAsync(clock, request, session.Agent.Timeout);
 
         var failure = await Should.ThrowAsync<SnmpRequestException>(() => Within(request));
         failure.Failure.ShouldBe(SnmpFailure.Timeout, "a response failing the digest is not the agent's");
