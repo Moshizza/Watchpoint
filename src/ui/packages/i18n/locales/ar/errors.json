@@ -460,7 +460,8 @@
       "too_large": "السجل {recordId} كبير جدًا ({size} بايت، {max} كحد أقصى)."
     },
     "stream": {
-      "incompatible": "تدفق البيانات {stream} غير متوافق مع هذا الإصدار."
+      "incompatible": "تدفق البيانات {stream} غير متوافق مع هذا الإصدار.",
+      "too_few_peers": "لا يحتوي عنقود NATS على عدد كافٍ من الخوادم للاحتفاظ بـ {replicas} نسخ من تدفق البيانات {stream}."
     },
     "target": {
       "foreign": "الهدف {target} لا ينتمي إلى هذا الاتصال.",

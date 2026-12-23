@@ -16,6 +16,7 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     private const int ConsumerNotFound = 10014;
     private const int InsufficientStorage = 10047;
     private const int MessageTooLarge = 10054;
+    private const int NoSuitablePeers = 10005;
     private const int WrongLastSequence = 10071;
     private const int WrongLastSequenceConstant = 10164;
     private const int NoMessageFound = 10037;
@@ -317,6 +318,17 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         DenyPurge = settings.DenyPurge,
     };
 
+    /// <summary>What a refused stream creation or update means.</summary>
+    internal static Exception ManagementError(NatsJSApiException ex) => ex.Error.ErrCode switch
+    {
+        InsufficientStorage => new BrokerStorageException(Describe(ex), ex),
+
+        // A cluster also reports peers without storage as 10005: waiting does not help there.
+        NoSuitablePeers when ex.Error.Description?.Contains("insufficient storage", StringComparison.OrdinalIgnoreCase) != true
+            => new BrokerPlacementException(Describe(ex), ex),
+        _ => new BrokerRejectedException(Describe(ex), innerException: ex),
+    };
+
     private static BrokerDelivery ToDelivery(INatsJSMsg<byte[]> message)
     {
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -378,13 +390,9 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         {
             await operation(connections.ReaderContext()).ConfigureAwait(false);
         }
-        catch (NatsJSApiException ex) when (ex.Error.ErrCode == InsufficientStorage)
-        {
-            throw new BrokerStorageException(Describe(ex), ex);
-        }
         catch (NatsJSApiException ex)
         {
-            throw new BrokerRejectedException(Describe(ex), innerException: ex);
+            throw ManagementError(ex);
         }
         catch (NatsException ex)
         {

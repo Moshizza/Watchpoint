@@ -460,7 +460,8 @@
       "too_large": "L'enregistrement {recordId} est trop grand ({size} octets, {max} au plus)."
     },
     "stream": {
-      "incompatible": "Le flux de données {stream} n'est pas compatible avec cette version."
+      "incompatible": "Le flux de données {stream} n'est pas compatible avec cette version.",
+      "too_few_peers": "Le cluster NATS n'a pas assez de serveurs pour conserver {replicas} copies du flux de données {stream}."
     },
     "target": {
       "foreign": "La cible {target} n'appartient pas à cette connexion.",
