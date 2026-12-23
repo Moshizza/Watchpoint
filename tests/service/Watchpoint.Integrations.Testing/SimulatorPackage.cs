@@ -17,6 +17,17 @@ public static class SimulatorPackage
     /// <param name="target">The folder to write (created).</param>
     /// <param name="key">The signing key.</param>
     /// <returns><paramref name="target"/>.</returns>
+    /// <remarks>Only for a build output that holds no other connector: every connector copies a <c>manifest.json</c> there,
+    /// and the last one wins. Otherwise use <see cref="Stage(string, string, string, TestKey)"/>.</remarks>
     public static string Stage(string buildOutput, string target, TestKey key) =>
-        ConnectorPackage.Stage(buildOutput, buildOutput, target, key, _privateAssemblies);
+        Stage(buildOutput, buildOutput, target, key);
+
+    /// <summary>Writes the package as an unpacked folder, from a build output that may be shared with other connectors.</summary>
+    /// <param name="contentSource">The simulator's own project source directory (its <c>manifest.json</c>, content folders).</param>
+    /// <param name="assemblyDir">Folder holding the built assemblies (may be shared with other connectors).</param>
+    /// <param name="target">The folder to write (created).</param>
+    /// <param name="key">The signing key.</param>
+    /// <returns><paramref name="target"/>.</returns>
+    public static string Stage(string contentSource, string assemblyDir, string target, TestKey key) =>
+        ConnectorPackage.Stage(contentSource, assemblyDir, target, key, _privateAssemblies);
 }
