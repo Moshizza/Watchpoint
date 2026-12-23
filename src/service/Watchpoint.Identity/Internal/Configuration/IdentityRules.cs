@@ -103,7 +103,7 @@ internal sealed partial class IdentityRules
         return rules._findings;
     }
 
-    /// <summary>The account as it is stored: trimmed, without empty texts, UTC to the microsecond, and no authentication for templates and scripts (U2).</summary>
+    /// <summary>The account as it is stored: trimmed, without empty texts, UTC to the millisecond, and no authentication for templates and scripts (U2).</summary>
     /// <param name="user">The account.</param>
     /// <returns>The account to store.</returns>
     public static NewUser Normalize(NewUser user) => user with

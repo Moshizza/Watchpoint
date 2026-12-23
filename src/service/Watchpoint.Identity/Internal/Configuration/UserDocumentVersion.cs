@@ -25,11 +25,11 @@ internal static class UserDocumentVersion
         return Math.Max(1, BinaryPrimitives.ReadInt64BigEndian(hash) & 0xF_FFFF_FFFF_FFFF);
     }
 
-    /// <summary>An instant as PostgreSQL keeps it: UTC, whole microseconds.</summary>
+    /// <summary>An instant as the database keeps it: UTC, whole milliseconds (spec STO §6.2).</summary>
     /// <param name="value">The instant.</param>
     /// <returns>The stored instant.</returns>
     public static DateTimeOffset? Stored(DateTimeOffset? value) =>
-        value is { } v ? new DateTimeOffset(v.UtcTicks - (v.UtcTicks % TimeSpan.TicksPerMicrosecond), TimeSpan.Zero) : null;
+        value is { } v ? new DateTimeOffset(v.UtcTicks - (v.UtcTicks % TimeSpan.TicksPerMillisecond), TimeSpan.Zero) : null;
 
     private static string? Text(DateTimeOffset? value) => Stored(value) is { } v ? Text(v.UtcTicks) : null;
 

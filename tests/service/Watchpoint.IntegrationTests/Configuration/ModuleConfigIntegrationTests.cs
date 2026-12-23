@@ -324,6 +324,10 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         // Rollback, after a sign-in, and after a restart read the stored instant back: the version is still the published one.
         (await SignInAsync(node, "guard")).IsSuccess.ShouldBeTrue();
         await node.RestartAsync(Ct);
+        var live = (await node.Services.GetRequiredService<IConfigObjectTypeRegistry>().Find("identity.user")!.LoadAsync(guard.Value, Ct))!;
+        var published = (await node.Services.GetRequiredService<IVersionService>().GetAsync(2, Ct)).Value.Entries.Single();
+        JsonElement.DeepEquals(live.Content, published.After!.Value).ShouldBeTrue(live.Content.GetRawText());
+        live.Version.ShouldBe(published.NewVersion);
         await RollbackAsync(node, admin, 2);
         Users().Get(guard).Value.DisplayName.ShouldBe("Guard");
         Users().Get(guard).Value.ValidFrom.ShouldBeNull();
@@ -334,8 +338,8 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         var both = await DraftAsync(node, editor, ("identity.user", admin.Value, EntryOperation.Update, Admin("chief", false)), ("identity.user", second.Value, EntryOperation.Delete, null));
         both.Problems.Select(p => p.Code).Order().ShouldBe(["identity.user.admin_required", "identity.user.admin_required", "identity.user.last_administrator"]);
 
-        // A later module refuses: nothing changes, sessions go on and direct changes too. Then the user is disabled: the session ends.
-        (await SignInAsync(node, "guard")).IsSuccess.ShouldBeTrue();
+        // A later module refuses: nothing changes, the sessions from before the restart go on, and direct changes too. Then the user is
+        // disabled: the sessions end. (No sign-in here: the token library caches the signer of the node's previous start in this process.)
         await RefuseLaterAsync(node, admin, ("identity.user", guard.Value, EntryOperation.Update, User("Guard", ",\"enabled\":false")), ("identity.user", second.Value, EntryOperation.Update, Admin("deputy", false)));
         Users().Get(second).Value.Administrator.ShouldBeTrue();
         node.Services.GetRequiredService<ISessionRegistry>().ListActive(new SessionQuery(guard)).ShouldNotBeEmpty();
@@ -455,6 +459,14 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
             services.TryAddSingleton<IConfigurationAuthorizer, AllowAll>();
             services.AddSingleton<IConfigApplier, RefusingApplier>();
             configure?.Invoke(services);
+        }, services =>
+        {
+            if (modules.Any(m => m is IdentityModule))
+            {
+                // The test API's stand-ins have no sessions: these nodes sign users in and end their sessions.
+                services.AddSingleton<ISessionRegistry>(sp => sp.GetRequiredService<Watchpoint.Identity.Internal.Sessions.SessionRegistry>());
+                services.AddSingleton<ITokenService, Watchpoint.Identity.Internal.Tokens.JwtTokenService>();
+            }
         }), Ct);
 
     private static Task<Draft> DraftAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
