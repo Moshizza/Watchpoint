@@ -126,9 +126,17 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 2. Builds a zip: manifest (site id hash, versions, nodes), logs (filtered by time, all nodes via
    cluster request), health history, metrics snapshot, configuration **export without secrets**
    (CFG bundle with secret refs removed), connection diagnostics, cluster state.
-3. **Redaction** pass: HST redaction policy names, `rtsp://user:pass@`, `Authorization:` headers,
-   e-mail addresses and phone numbers replaced by hashes, IP addresses kept (needed for support)
-   unless `redactIps`.
+3. **Redaction** pass: values of secret names masked, from **one list** shared by the log redaction and
+   the configuration export (compared ignoring case and `_`/`-`/`.`): fragments `password`, `passwd`,
+   `pwd`, `passphrase`, `secret`, `token`, `apikey`, `authorization`, `authkey`, `privkey`, `privatekey`,
+   `credential`, `cookie`, `community` (SNMP), `connectionstring`, `bearer`, `sessionid`, `sessionkey`;
+   whole words `pin` and `sid` (so `spinning` stays readable). JSON members are masked quoted or not
+   (`"pin": 1234`), `name=value` / `name: value` pairs too (so connection strings in messages and stack
+   traces), PEM private key blocks over several lines, bearer tokens, `Authorization:` headers and
+   `rtsp://user:pass@`; strings of the configuration export get the same secret masking. E-mail
+   addresses and phone numbers are replaced by keyed hashes; IP addresses kept (needed for support)
+   unless `redactIps`. The writer redacts whole lines only: a flush never writes an unfinished line,
+   so a secret is never split in two halves.
 4. Stored in FIL `diagnostics.bundle` (7 days), download link; audit `health.bundleExported`.
    Until FIL exists, an `IDiagnosticBundleStore` keeps them in the node data directory
    (`diagnostics/`, purged hourly after 7 days); FIL replaces the implementation, not the interface.

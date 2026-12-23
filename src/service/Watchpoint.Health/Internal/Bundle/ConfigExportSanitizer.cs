@@ -1,14 +1,14 @@
 using System.Text.Json.Nodes;
-using System.Text.RegularExpressions;
 
 namespace Watchpoint.Health.Internal.Bundle;
 
 /// <summary>
 /// Makes a configuration export safe for a support bundle (spec HLT §8, HLT-U-026): every secret field (an object with a
 /// <c>$secret…</c> member, whether a live reference or the export's <c>$secretRequired</c> marker) and every property named
-/// like a secret becomes <c>"***"</c>, so neither secrets nor secret references leave the site.
+/// like a secret (<see cref="SecretNames"/>) becomes <c>"***"</c>, and secrets inside other strings (connection strings,
+/// private keys, URL credentials) are masked, so neither secrets nor secret references leave the site.
 /// </summary>
-internal static partial class ConfigExportSanitizer
+internal static class ConfigExportSanitizer
 {
     /// <summary>Sanitises a configuration bundle in place and returns it.</summary>
     /// <param name="node">The JSON of the export.</param>
@@ -20,13 +20,17 @@ internal static partial class ConfigExportSanitizer
             case JsonObject obj:
                 foreach (var (name, value) in obj.ToList())
                 {
-                    if (IsSecretField(value) || SecretName().IsMatch(name))
+                    if (IsSecretField(value) || SecretNames.IsSecret(name))
                     {
                         obj[name] = Redactor.Mask;
                     }
                     else if (name.StartsWith("$secret", StringComparison.Ordinal))
                     {
                         obj.Remove(name);
+                    }
+                    else if (value is JsonValue text && text.TryGetValue<string>(out var s))
+                    {
+                        obj[name] = Redactor.MaskSecrets(s);
                     }
                     else
                     {
@@ -42,6 +46,10 @@ internal static partial class ConfigExportSanitizer
                     {
                         array[i] = Redactor.Mask;
                     }
+                    else if (array[i] is JsonValue text && text.TryGetValue<string>(out var s))
+                    {
+                        array[i] = Redactor.MaskSecrets(s);
+                    }
                     else
                     {
                         Sanitize(array[i]);
@@ -55,7 +63,4 @@ internal static partial class ConfigExportSanitizer
     }
 
     private static bool IsSecretField(JsonNode? value) => value is JsonObject o && o.Any(p => p.Key.StartsWith("$secret", StringComparison.Ordinal));
-
-    [GeneratedRegex("(password|secret|token|apikey|authorization|cookie)", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
-    private static partial Regex SecretName();
 }
