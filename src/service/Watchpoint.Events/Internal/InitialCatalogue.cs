@@ -1,11 +1,12 @@
-using System.Text.Json;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Model.Contracts;
-using Watchpoint.Model.Documents;
 
 namespace Watchpoint.Events.Internal;
 
-/// <summary>The system events of the modules that exist in M2 (spec EVT §6); later modules register their own.</summary>
+/// <summary>
+/// The system events of the modules that do not reference EVT (spec EVT §6); the others declare theirs with
+/// <see cref="SystemEventServiceCollectionExtensions.AddSystemEvents"/>.
+/// </summary>
 internal static class InitialCatalogue
 {
     /// <summary>Registers the initial definitions.</summary>
@@ -23,18 +24,13 @@ internal static class InitialCatalogue
         Add(catalogue, "integrations.packageInstalled", Severity.Normal, ("package", "string"), ("version", "string"));
         Add(catalogue, "pipeline.flooding", Severity.Warning, ("connection", "string"), ("pending", "integer"));
         Add(catalogue, "host.childProcessFailed", Severity.Fault, ("process", "string"), ("exitCode", "integer"));
+        Add(catalogue, "history.lagWarning", Severity.Warning, ("consumer", "string"), ("lagSeconds", "integer"));
+        Add(catalogue, "rights.changed", Severity.Normal, ("userIds", "string"));
     }
 
     private static void Add(ISystemEventCatalogue catalogue, string kind, Severity severity, params (string Name, string Type)[] fields) =>
-        Add(catalogue, kind, severity, fields, []);
+        catalogue.Register(SystemEventDefinition.Create(kind, severity, [], fields));
 
     private static void Add(ISystemEventCatalogue catalogue, string kind, Severity severity, (string Name, string Type) field, string[] personal) =>
-        Add(catalogue, kind, severity, [field], personal);
-
-    private static void Add(ISystemEventCatalogue catalogue, string kind, Severity severity, (string Name, string Type)[] fields, string[] personal)
-    {
-        var properties = fields.ToDictionary(f => f.Name, f => new { type = f.Type });
-        var schema = JsonSerializer.SerializeToElement(new { type = "object", properties });
-        catalogue.Register(new SystemEventDefinition(kind, severity, new ParameterSchema(schema), $"events.{kind}.title", personal, DeviceBound: false));
-    }
+        catalogue.Register(SystemEventDefinition.Create(kind, severity, personal, field));
 }

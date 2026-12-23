@@ -29,6 +29,7 @@ public sealed class HealthModule : IWatchpointModule
         Watchpoint.Health.HealthModule.AddWatchpointHealth(services, Path.Combine(context.Paths.Data, "diagnostics"),
             [.. new[] { context.Paths.Data, context.Paths.Logs }.Distinct(StringComparer.Ordinal)]);
         services.AddStartupTask<HealthStartupTask>();
+        services.AddStartupTask<HealthStartTask>();
     }
 
     /// <inheritdoc />
@@ -36,14 +37,30 @@ public sealed class HealthModule : IWatchpointModule
 
     internal static string Camel(string role) => role.Length == 0 ? role : char.ToLowerInvariant(role[0]) + role[1..];
 
-    /// <summary>Phase <c>Configuration</c>: registers the health system events and loads the thresholds once the schema migrations have run.</summary>
+    /// <summary>Phase <c>Configuration</c>: loads the health thresholds once the schema migrations have run.</summary>
     private sealed class HealthStartupTask(IServiceProvider services) : IStartupTask
     {
         public StartupPhase Phase => StartupPhase.Configuration;
 
-        public string Name => "Health: register events and load thresholds";
+        public string Name => "Health: load thresholds";
 
         public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Health.HealthModule.LoadAsync(services, ct);
+    }
+
+    /// <summary>End of phase <c>Edge</c>: starts the health loops, after the licence's first validation in the same phase.</summary>
+    private sealed class HealthStartTask(IServiceProvider services) : IStartupTask
+    {
+        public StartupPhase Phase => StartupPhase.Edge;
+
+        public int Order => 100;
+
+        public string Name => "Health: start the loops";
+
+        public Task ExecuteAsync(CancellationToken ct)
+        {
+            Watchpoint.Health.HealthModule.Start(services);
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>This node and the cluster members (only this node without <c>Cluster:Enabled</c>).</summary>
