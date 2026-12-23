@@ -250,8 +250,8 @@ Rules:
 |---|---|
 | S1 | `Report*` methods are non-blocking and thread-safe; they buffer. The runtime flushes automatically every 50 ms or 500 items |
 | S2 | When buffers are full (back-pressure), `Report*` **does not block**: it records into the bounded buffer and `FlushAsync` waits; connectors that loop must `await FlushAsync` at least once per loop iteration (the SDK polling loop does it) |
-| S3 | Reports for native ids not imported in the registry are dropped (counted as `UnknownDevices`, not errors) |
-| S4 | A connector must call `FlushAsync` **before** persisting an event cursor (`IConnectionStore`), so no event is lost if the node crashes |
+| S3 | Reports for native ids not imported in the registry are held for at most 30 s (IRT §7.4): delivered in order if a reconciliation imports the device or server meanwhile, else dropped (counted as `UnknownDevices`, not errors) |
+| S4 | A connector must call `FlushAsync` **before** persisting an event cursor (`IConnectionStore`), so no event is lost if the node crashes. Known limit ([#349](https://github.com/Moshizza/Watchpoint/issues/349)): `FlushAsync` does not wait for the reports held under S3, so those can be lost by a crash or a connection stop during the hold although the cursor moved |
 | S5 | Values must match the property type; unit may be given for numeric properties (converted by MOD) |
 | S6 | Rejections (invalid values) are logged by the runtime with the connection id; the connector is not stopped |
 

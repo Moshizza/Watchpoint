@@ -61,6 +61,8 @@ export interface EditorParts {
   setValue(next: Doc): void;
   /** Messages of the field at a JSON pointer. */
   messagesAt(pointer: string): string[];
+  /** Messages of the fields at or under a JSON pointer (e.g. every problem of `/trigger`). */
+  messagesUnder(pointer: string): string[];
   readOnly: boolean;
 }
 
@@ -249,6 +251,10 @@ export function ObjectEditor(props: {
     value,
     setValue,
     messagesAt: (pointer) => (fieldErrors[pointer] === undefined ? [] : [fieldErrors[pointer]]),
+    messagesUnder: (pointer) =>
+      Object.entries(fieldErrors)
+        .filter(([path]) => path === pointer || path.startsWith(`${pointer}/`))
+        .map(([, message]) => message),
     readOnly,
   };
   const operation = props.isNew === true || loaded.data?.source === 'missing' ? 'create' : 'update';
