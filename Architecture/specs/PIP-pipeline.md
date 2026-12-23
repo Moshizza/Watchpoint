@@ -115,10 +115,14 @@ phase `Infrastructure`, order 20) creates or updates the streams idempotently, `
   `pipeline.stream.too_few_peers`. A shutdown ends the wait (HST §5.3). Five minutes is the default
   of `Database:StartupWait` (STO §8): the other wait of start-up for a dependency that another
   machine provides, long enough to start the other servers by hand. It is fixed, not a setting. A
-  cluster too small for `Log:Replicas` answers the same and fails after the same time. 10005 with
-  `insufficient storage` is not waited for (waiting cannot help), and every other refusal fails at
-  once (`pipeline.stream.incompatible`). A cluster reports lack of storage on **creation** as 10005,
-  not 10047, so the size is halved there only for an update;
+  cluster too small for `Log:Replicas` answers the same and fails after the same time. Every other
+  refusal fails at once (`pipeline.stream.incompatible`);
+- **lack of storage in a cluster**: an update answers 10047, a creation 10005. 10005 is treated like
+  10047 (size halved down to the floor, then `pipeline.stream.incompatible`) only when its
+  description names `insufficient storage` and neither `peer offline` nor `miscellaneous issue`
+  (compared ignoring case). A server counts a peer it has not heard from under one of those two,
+  never as short of storage, so a forming cluster never reduces the size. Any other text is waited
+  for. PIP-I-021 pins the wording of the pinned `nats-server`;
 
 Tests use small streams for the same reason (many scopes share one server).
 
@@ -902,7 +906,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-062 | U | Number converted to the device unit | A `decimal` property without unit in its type takes the device's `unit` attribute (SCM §5, `measurement`): 212 `[degF]` for a `Cel` device → 100; incompatible unit rejected; no attribute → kept as reported |
 | PIP-U-063 | U | Placement refused while the cluster forms is retried | 10005 on creation (three times) and on update (once) → streams created / updated; log 1616 once per 5 s |
 | PIP-U-064 | U | Too few peers after the placement timeout | 10005 for ever → `pipeline.stream.too_few_peers` after 5 min (fake time), not ready; a cancellation ends the wait at once |
-| PIP-U-065 | U | Other refusals fail at once | Only 10005 without `insufficient storage` counts as placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
+| PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |
@@ -923,6 +927,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-I-018 | I | Node restart with unsent records resumes from the oldest | Node without pipeline commits 3 batches; next node with the pipeline publishes them, then a 4th → consumer receives 1…4 in order; no unsent row |
 | PIP-I-019 | I | Duplicate publish after a crash between publish and mark deduplicated | Revision 1 published; `sent_at` reset (crash before the mark); new node publishes again → `WP_CFG` holds one message, row sent |
 | PIP-I-020 | I | Start-up waits while the cluster is forming | Three `nats-server` processes, two back after a stop: provisioning with 3 replicas waits (log 1616); third server starts → streams ready |
+| PIP-I-021 | I | Lack of storage in a cluster | All three up: a size that fits not even at the floor → `pipeline.stream.incompatible` at once; two up: waits, size kept; third up → size halved (log 1604), streams ready |
 
 ## 15. Tasks
 
@@ -933,4 +938,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T1.09b | §5.3 (`registry.changed`), §5.5, §12 (outbox events and metrics) | PIP-U-051…PIP-U-056, PIP-I-017…PIP-I-019 |
 | T1.09c | §5.5 (refused record as defence in depth; `RegistryRecordLimit`; `ILeaseGate` in the publisher, always held in M1), §12 (1615) | PIP-U-055 (adjusted), PIP-U-059, PIP-U-060 |
 | T1.10b | §7.2 (purge of deleted targets), §7.3 (subscriber budget), §10 (`Log:Retention` ≤ P30D, `Ingest:SubscriberBudget`), §12 (1646, 1647) | PIP-U-057, PIP-U-058, PIP-U-061 |
-| T9.02d | §5.1 (cluster still forming), §11 (`pipeline.stream.too_few_peers`), §12 (1616) | PIP-U-063…PIP-U-065, PIP-I-020 |
+| T9.02d | §5.1 (cluster still forming), §11 (`pipeline.stream.too_few_peers`), §12 (1616) | PIP-U-063…PIP-U-065, PIP-I-020, PIP-I-021 |

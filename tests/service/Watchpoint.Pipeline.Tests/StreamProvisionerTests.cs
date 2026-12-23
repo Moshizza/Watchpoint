@@ -207,10 +207,21 @@ public sealed class StreamProvisionerTests : IDisposable
     [Fact]
     public async Task PIP_U_065_Other_refusals_fail_at_once()
     {
-        // What JetStream answers: only a placement refusal that waiting can cure is one.
-        NatsLogBroker.ManagementError(ApiError(10005, "no suitable peers for placement, peer offline")).ShouldBeOfType<BrokerPlacementException>();
-        NatsLogBroker.ManagementError(ApiError(10005, "no suitable peers for placement, insufficient storage")).ShouldBeOfType<BrokerRejectedException>();
+        // What JetStream answers. Lack of storage is halved (as 10047) only when no peer may still be missing.
         NatsLogBroker.ManagementError(ApiError(10047, "insufficient storage resources available")).ShouldBeOfType<BrokerStorageException>();
+        NatsLogBroker.ManagementError(ApiError(10005, "no suitable peers for placement, Insufficient Storage")).ShouldBeOfType<BrokerStorageException>();
+        foreach (var temporary in new[]
+        {
+            "no suitable peers for placement, peer offline",
+            "no suitable peers for placement, peer offline, insufficient storage",
+            "no suitable peers for placement, insufficient storage, miscellaneous issue",
+            "no suitable peers for placement",
+            "a wording this version does not know",
+        })
+        {
+            NatsLogBroker.ManagementError(ApiError(10005, temporary)).ShouldBeOfType<BrokerPlacementException>(temporary);
+        }
+
         NatsLogBroker.ManagementError(ApiError(10074, "replicas > 1 not supported in non-clustered mode")).ShouldBeOfType<BrokerRejectedException>();
 
         _harness.Broker.ManagementFault = _ => new BrokerRejectedException("invalid configuration (10052)");
