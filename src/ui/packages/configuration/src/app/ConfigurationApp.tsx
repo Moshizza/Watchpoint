@@ -13,6 +13,7 @@ import { DevicesPage } from '../registry/DevicesGrid.tsx';
 import { LocationEditor, LocationsPage } from '../registry/LocationsEditor.tsx';
 import { registryObjectTypes } from '../registry/registryTypes.ts';
 import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
+import { HealthPage } from '../system/health/HealthPage.tsx';
 import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
 
@@ -51,8 +52,9 @@ const builtSections: RouteObject[] = [
   { path: 'config/locations/:id', element: <LocationEditor /> },
   { path: 'config/tags', element: <TagsPage /> },
   { path: 'config/tags/:id', element: <TagEditor /> },
+  { path: 'config/health', element: <HealthPage /> },
 ];
-const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags']);
+const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags', 'health']);
 
 /** Route tree under `/config` (UIF §3): one route per navigator section, editors replace the placeholders. */
 export const configRoutes: RouteObject[] = [

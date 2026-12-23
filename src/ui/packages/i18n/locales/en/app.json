@@ -1491,10 +1491,10 @@
         "addNode": "Add a front node: {node} is near its session capacity."
       },
       "video": {
-        "subStreams": "Use sub-streams on {item}: the video gateway is busy."
+        "subStreams": "Use sub-streams for the cameras of {item}: the gateway is busy."
       },
       "storage": {
-        "extend": "Extend volume {item}: it will be nearly full soon."
+        "extend": "Extend {item}: it will be nearly full soon."
       }
     },
     "metrics": {

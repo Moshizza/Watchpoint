@@ -1491,10 +1491,10 @@
         "addNode": "Ajoutez un nœud frontal : {node} approche de sa capacité en sessions."
       },
       "video": {
-        "subStreams": "Utilisez les flux secondaires sur {item} : la passerelle vidéo est chargée."
+        "subStreams": "Utilisez les flux secondaires pour les caméras de {item} : la passerelle est chargée."
       },
       "storage": {
-        "extend": "Agrandissez le volume {item} : il sera bientôt presque plein."
+        "extend": "Agrandissez {item} : il sera bientôt presque plein."
       }
     },
     "metrics": {
