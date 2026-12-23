@@ -13,13 +13,18 @@ namespace Watchpoint.Identity.Internal;
 /// Loaded and refreshed asynchronously (<see cref="UserCacheRefresher"/>); local writes update it at once; a refresh picks
 /// up the writes of other nodes.
 /// </summary>
-internal sealed class UserCache
+internal sealed class UserCache : IDisposable
 {
     private readonly IDbContextFactory<IdentityDbContext> _dbFactory;
     private readonly Lock _gate = new();
 
-    // Local writes (null entry: deleted) since the start of a refresh win over what that refresh read (it may predate them).
-    private readonly Dictionary<UserId, (long At, Entry? Entry)> _written = [];
+    private readonly SemaphoreSlim _refreshing = new(1, 1);
+
+    // Local writes since the start of a refresh: it may have read the rows before them. The higher row version wins.
+    private readonly Dictionary<UserId, (long At, Entry Entry)> _written = [];
+
+    // Deletion is final and ids are never used again: a write or a read from before the deletion never brings the user back.
+    private readonly HashSet<UserId> _deleted = [];
     private long _sequence;
     private Snapshot? _snapshot;
     private int _refreshRequested;
@@ -40,19 +45,36 @@ internal sealed class UserCache
     public Snapshot Loaded => Current
         ?? throw new InvalidOperationException("The users are not loaded yet: they are read after the start-up task that loads them (IDN §4).");
 
-    /// <summary>Records a user just written by this node (deleted users leave the cache).</summary>
+    /// <inheritdoc />
+    public void Dispose() => _refreshing.Dispose();
+
+    /// <summary>
+    /// Records a user just written by this node (deleted users leave the cache). Two writers can arrive here in the other order
+    /// than they saved: an older row version never replaces a newer one, nor a deletion.
+    /// </summary>
     /// <param name="entity">The saved row.</param>
     public void Put(UserEntity entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
         lock (_gate)
         {
-            var entry = entity.DeletedAt is null ? Entry.Of(entity) : null;
-            _written[entity.Id] = (++_sequence, entry);
-            if (_snapshot is { } current)
+            if (entity.DeletedAt is not null)
             {
-                _snapshot = entry is not null ? current.With(entry) : current.Without(entity.Id);
+                _deleted.Add(entity.Id);
+                _written.Remove(entity.Id);
+                _snapshot = _snapshot?.Without(entity.Id);
+                return;
             }
+
+            var known = _snapshot?.ById.GetValueOrDefault(entity.Id) ?? _written.GetValueOrDefault(entity.Id).Entry;
+            if (_deleted.Contains(entity.Id) || known?.User.Version > entity.RowVersion)
+            {
+                return;
+            }
+
+            var entry = Entry.Of(entity);
+            _written[entity.Id] = (++_sequence, entry);
+            _snapshot = _snapshot?.With(entry);
         }
     }
 
@@ -69,6 +91,20 @@ internal sealed class UserCache
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The users added, changed or removed compared to the previous cache (none on the first load).</returns>
     public async Task<IReadOnlyList<UserChangedEventArgs>> RefreshAsync(CancellationToken ct)
+    {
+        // One at a time: a read that started earlier never replaces the result of a later one.
+        await _refreshing.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await RefreshCoreAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _refreshing.Release();
+        }
+    }
+
+    private async Task<IReadOnlyList<UserChangedEventArgs>> RefreshCoreAsync(CancellationToken ct)
     {
         Interlocked.Exchange(ref _refreshRequested, 0);
         long start;
@@ -87,21 +123,13 @@ internal sealed class UserCache
         lock (_gate)
         {
             var previous = _snapshot;
-            var byId = loaded.ToImmutableDictionary().ToBuilder();
+            var byId = loaded.Where(u => !_deleted.Contains(u.Key)).ToImmutableDictionary().ToBuilder();
 
-            // What this node wrote during the read stays as written (including users it created or deleted).
+            // What this node wrote during the read stays, unless the read found a newer version or this node created the user
+            // before the read and the row is gone.
             foreach (var (id, (at, local)) in _written)
             {
-                if (at <= start)
-                {
-                    continue;
-                }
-
-                if (local is null)
-                {
-                    byId.Remove(id);
-                }
-                else
+                if (byId.TryGetValue(id, out var read) ? local.User.Version > read.User.Version : at > start)
                 {
                     byId[id] = local;
                 }
@@ -114,7 +142,13 @@ internal sealed class UserCache
                 _written.Remove(id);
             }
 
-            return previous is null ? [] : Differences(previous, next);
+            if (previous is null)
+            {
+                return [];
+            }
+
+            _deleted.UnionWith(previous.ById.Keys.Where(id => !next.ById.ContainsKey(id)));
+            return Differences(previous, next);
         }
     }
 

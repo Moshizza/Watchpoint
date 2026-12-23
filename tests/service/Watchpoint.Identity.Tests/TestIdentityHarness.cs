@@ -121,6 +121,7 @@ internal sealed class TestIdentityHarness : IDisposable
     public void Dispose()
     {
         Mfa.Dispose();
+        UserCache.Dispose();
         KeyRing.Dispose();
         _keepAlive.Dispose();
     }
