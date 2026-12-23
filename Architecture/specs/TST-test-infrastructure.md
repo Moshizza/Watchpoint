@@ -134,6 +134,7 @@ public static class Eventually
     public static Task UntilAsync(Func<bool> condition, TimeSpan? timeout = null,
                                   string? because = null, TimeSpan? pollInterval = null,
                                   CancellationToken ct = default);
+    public static Task UntilAsync(Func<Task<bool>> condition, TimeSpan? timeout = null, ...);   // awaits the condition
     public static Task<T> UntilAsync<T>(Func<T?> probe, TimeSpan? timeout = null, ...) where T : class;
 }
 ```
@@ -312,6 +313,7 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | TST-U-013 | U | WP0005 reports `Thread.Sleep` in a test project | diagnostic |
 | TST-U-014 | U | `TimingLimits` picks the strict limit except on shared CI | `CI` unset/`false` → strict; `CI=true` → ceiling; `CI=true` + `WATCHPOINT_STRICT_TIMING=1` → strict; ceiling below strict → `ArgumentOutOfRangeException` |
 | TST-U-015 | U | WP0006 reports synchronous database access | `SaveChanges`, `Find`, `Migrate`, `ToList`/`FirstOrDefault`/`foreach` on a query, `Open`, `ExecuteReader` → diagnostic; async calls, expression trees, in-memory LINQ, SQLite and test projects → none |
+| TST-U-016 | U | `Eventually` awaits an asynchronous condition | `async () => …` true after 3 polls → completes then, not at once; a probe returning a plain task → `ArgumentException` |
 | TST-I-001 | I | PostgreSQL container starts with TimescaleDB | `SELECT extname FROM pg_extension` contains `timescaledb` |
 | TST-I-002 | I | Per-class databases are isolated | Two databases; table created in one not visible in the other |
 | TST-I-003 | I | Database creation from template under 500 ms | One warm-up creation, then measure 20 creations → p95 < 500 ms on a developer machine or with `WATCHPOINT_STRICT_TIMING=1` (benchmark run); on shared CI runners (`CI=true`) p95 < 2 s (§4.7), and the measured p95 is written to the test output. Shared-runner disk I/O noise alone exceeds 500 ms (seen 557 ms); 2 s still catches a broken template copy |
@@ -332,3 +334,4 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | T0.17 | §6 (ARCH-9, ARCH-10, ARCH-11) | ARCH-9…ARCH-11 |
 | T0.21 | §6 (ARCH-12) | ARCH-12 (TST-I-008, and its violation test with TST-I-009) |
 | T1.10c | §7 (WP0006) | TST-U-015 |
+| T0.20f | §4.5 (asynchronous conditions) | TST-U-016 |
