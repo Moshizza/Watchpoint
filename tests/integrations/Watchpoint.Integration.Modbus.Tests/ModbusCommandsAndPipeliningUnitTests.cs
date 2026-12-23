@@ -96,7 +96,7 @@ public sealed class ModbusCommandsAndPipeliningUnitTests
     }
 
     [Fact]
-    public async Task MODB_U_031_A_request_over_TCP_times_out_although_the_connector_clock_stands_still()
+    public async Task MODB_U_032_A_request_over_TCP_times_out_although_the_connector_clock_stands_still()
     {
         await using var server = new ModbusTestServer();
         server.InjectedDelay = TimeSpan.FromSeconds(30);

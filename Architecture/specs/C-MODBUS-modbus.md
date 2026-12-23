@@ -273,7 +273,7 @@ while the trace is off. It is the reference for the other connectors (T1.16g).
 | MODB-I-005 | I | Interoperability smoke test against an independent implementation (`pymodbus` server container, BSD licence, test-only) |
 | MODB-I-006 | I | Load: 50 units × 100 registers at 1 s with maxInFlight 4 — no backlog (benchmark) |
 | MODB-U-031 | U | Protocol trace (T1.16e): off → nothing; request, response and exception lines; bounded excerpt |
-| MODB-U-031 | U | A request over TCP times out although the connector's clock stands still |
+| MODB-U-032 | U | A request over TCP times out although the connector's clock stands still |
 | MODB-I-007 | I | Protocol trace download end-to-end (T1.16e): started on a polling connection → requests and responses in the file, no restart |
 | MODB-C | C | Conformance suite with `ModbusTestServer` as `IVendorSimulator` |
 
