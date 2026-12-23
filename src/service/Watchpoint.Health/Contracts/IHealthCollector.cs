@@ -1,0 +1,50 @@
+using Watchpoint.Kernel.Text;
+
+namespace Watchpoint.Health.Contracts;
+
+/// <summary>A raw measurement of a metric, before thresholds are applied.</summary>
+/// <param name="Metric">The metric key, also the key of its threshold rule.</param>
+/// <param name="Value">The value.</param>
+/// <param name="Unit">The unit, or null.</param>
+/// <param name="Warning">
+/// A warning threshold that depends on the configuration (e.g. <c>log.effectiveRetention</c> warns below <c>Log:Retention</c>);
+/// used when no rule names the metric's threshold. Null for metrics with static defaults.
+/// </param>
+/// <param name="Error">The configuration-dependent error threshold, as <paramref name="Warning"/>.</param>
+public sealed record MetricReading(string Metric, decimal Value, string? Unit, decimal? Warning = null, decimal? Error = null);
+
+/// <summary>What a collector measured for one item, before thresholds and hysteresis.</summary>
+/// <param name="ItemId">The stable item id.</param>
+/// <param name="Category">One of <see cref="HealthCategories"/>.</param>
+/// <param name="Label">The translatable label.</param>
+/// <param name="Metrics">The raw metrics.</param>
+/// <param name="State">
+/// A status the item reports by itself, independent of thresholds (a Faulted connection is an error, a licence in grace a
+/// warning); null when only the thresholds decide.
+/// </param>
+/// <param name="Message">A translatable explanation of <paramref name="State"/>, or null.</param>
+/// <param name="HelpKey">The documentation key, or null.</param>
+public sealed record HealthReading(
+    string ItemId,
+    string Category,
+    Message Label,
+    IReadOnlyList<MetricReading> Metrics,
+    HealthStatus? State = null,
+    Message? Message = null,
+    string? HelpKey = null);
+
+/// <summary>Measures one area of the node or the site every snapshot (spec HLT §5).</summary>
+public interface IHealthCollector
+{
+    /// <summary>Gets the collector name, used in logs when it fails.</summary>
+    string Name { get; }
+
+    /// <summary>Gets the category of the items it produces; a failure turns them <see cref="HealthStatus.Unknown"/>.</summary>
+    string Category { get; }
+
+    /// <summary>Measures now.</summary>
+    /// <param name="at">The snapshot time.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The readings; empty when the area has nothing to report (e.g. no connection).</returns>
+    ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct);
+}

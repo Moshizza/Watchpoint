@@ -25,6 +25,7 @@ public static class ProblemCodes
     public const string ManifestFileUnlisted = "scm.manifest.file_unlisted";
     public const string ManifestFileMissing = "scm.manifest.file_missing";
     public const string ManifestNativeRequiresIsolation = "scm.manifest.native_requires_isolation";
+    public const string ManifestActionsRequireDiagnostics = "scm.manifest.actions_require_diagnostics";
     public const string ManifestConnectorAssemblyUnlisted = "scm.manifest.connector_assembly_unlisted";
     public const string RuleTemplateUnresolved = "scm.rule.template_unresolved";
     public const string DocumentInvalid = "scm.document.invalid";

@@ -47,6 +47,29 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
         await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await WriteGroupAsync(db, group, ct).ConfigureAwait(false);
+        await tx.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task SaveGroupsAsync(IReadOnlyList<UserGroup> groups, IReadOnlyList<UserGroupId> deleted, System.Data.Common.DbConnection connection,
+        System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        db.Database.SetDbConnection(connection, contextOwnsConnection: false);
+        await db.Database.UseTransactionAsync(transaction, ct).ConfigureAwait(false);
+        foreach (var id in deleted)
+        {
+            await DeleteGroupAsync(db, id, ct).ConfigureAwait(false);
+        }
+
+        foreach (var group in groups)
+        {
+            await WriteGroupAsync(db, group, ct).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task WriteGroupAsync(RightsDbContext db, UserGroup group, CancellationToken ct)
+    {
         var row = await db.UserGroups.AsTracking().FirstOrDefaultAsync(g => g.Id == group.Id.Value, ct).ConfigureAwait(false); // the contexts default to no tracking
         if (row is null)
         {
@@ -62,12 +85,16 @@ internal sealed class EfRightsPersistence(IDbContextFactory<RightsDbContext> fac
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
         db.UserGroupMembers.AddRange(group.Members.Select(m => new UserGroupMemberRecord { GroupId = group.Id.Value, UserId = m.Value }));
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        await tx.CommitAsync(ct).ConfigureAwait(false);
     }
 
     public async Task DeleteGroupAsync(UserGroupId id, CancellationToken ct)
     {
         await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await DeleteGroupAsync(db, id, ct).ConfigureAwait(false);
+    }
+
+    private static async Task DeleteGroupAsync(RightsDbContext db, UserGroupId id, CancellationToken ct)
+    {
         await db.UserGroupMembers.Where(m => m.GroupId == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.UserGroups.Where(g => g.Id == id.Value).ExecuteDeleteAsync(ct).ConfigureAwait(false);
     }

@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using NodaTime;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Scheduling.Internal.Storage;
 
 namespace Watchpoint.Scheduling;
 
@@ -40,6 +41,89 @@ public sealed class CalendarService : ICalendarService
     /// <inheritdoc/>
     public event EventHandler<CalendarChangedEventArgs>? Changed;
 
+    /// <summary>Gets every calendar.</summary>
+    internal IReadOnlyCollection<Calendar> Calendars => [.. _calendarsById.Values];
+
+    /// <summary>Gets every holiday set.</summary>
+    internal IReadOnlyCollection<HolidaySet> HolidaySets => [.. _holidaySets.Values];
+
+    /// <summary>Finds a calendar.</summary>
+    /// <param name="id">The calendar.</param>
+    /// <returns>The calendar, or <see langword="null"/>.</returns>
+    internal Calendar? Find(CalendarId id) => _calendarsById.GetValueOrDefault(id);
+
+    /// <summary>Finds a holiday set.</summary>
+    /// <param name="id">The holiday set.</param>
+    /// <returns>The holiday set, or <see langword="null"/>.</returns>
+    internal HolidaySet? FindHolidaySet(HolidaySetId id) => _holidaySets.GetValueOrDefault(id);
+
+    /// <summary>Replaces everything by what is stored (start-up, reload after a publish of another node) and announces every calendar that is new, different or gone.</summary>
+    /// <param name="calendars">The stored calendars.</param>
+    /// <param name="holidaySets">The stored holiday sets.</param>
+    internal void Load(IReadOnlyList<Calendar> calendars, IReadOnlyList<HolidaySet> holidaySets)
+    {
+        var keptSets = holidaySets.Select(h => h.Id).ToHashSet();
+        var kept = calendars.Select(c => c.Id).ToHashSet();
+        ApplyCommitted(new SchedulingWrite(
+            [.. holidaySets.Where(h => FindHolidaySet(h.Id)?.Version != h.Version)],
+            [.. _holidaySets.Keys.Where(id => !keptSets.Contains(id))],
+            [.. calendars.Where(c => Find(c.Id)?.Version != c.Version)],
+            [.. _calendarsById.Keys.Where(id => !kept.Contains(id))]));
+    }
+
+    /// <summary>
+    /// Puts committed changes in force, then announces every calendar whose evaluation may differ: those written or deleted, a key a calendar
+    /// gave up, and the calendars that use a changed holiday set.
+    /// </summary>
+    /// <param name="write">The changes.</param>
+    internal void ApplyCommitted(SchedulingWrite write)
+    {
+        ArgumentNullException.ThrowIfNull(write);
+        var changed = new Dictionary<string, CalendarId>(StringComparer.Ordinal);
+        foreach (var set in write.HolidaySets)
+        {
+            _holidaySets[set.Id] = set;
+        }
+
+        // Every old key goes before a new one comes: calendars may exchange keys.
+        foreach (var id in write.DeletedCalendars.Concat(write.Calendars.Select(c => c.Id)))
+        {
+            if (_calendarsById.TryGetValue(id, out var old) && write.Calendars.All(c => c.Key != old.Key))
+            {
+                _calendarsByKey.TryRemove(old.Key, out _);
+                changed[old.Key] = id;
+            }
+        }
+
+        foreach (var id in write.DeletedCalendars)
+        {
+            _calendarsById.TryRemove(id, out _);
+        }
+
+        foreach (var calendar in write.Calendars)
+        {
+            _calendarsById[calendar.Id] = calendar;
+            _calendarsByKey[calendar.Key] = calendar;
+            changed[calendar.Key] = calendar.Id;
+        }
+
+        foreach (var id in write.DeletedHolidaySets)
+        {
+            _holidaySets.TryRemove(id, out _);
+        }
+
+        var sets = write.HolidaySets.Select(h => h.Id).Concat(write.DeletedHolidaySets).ToHashSet();
+        foreach (var calendar in _calendarsById.Values.Where(c => c.HolidaySets.Any(h => sets.Contains(h.Set))))
+        {
+            changed[calendar.Key] = calendar.Id;
+        }
+
+        foreach (var (key, id) in changed)
+        {
+            Changed?.Invoke(this, new CalendarChangedEventArgs(key, id));
+        }
+    }
+
     /// <summary>Adds or updates a calendar in memory and raises Changed event.</summary>
     public Result<bool> Upsert(Calendar calendar)
     {
@@ -54,6 +138,11 @@ public sealed class CalendarService : ICalendarService
         if (_calendarsByKey.TryGetValue(calendar.Key, out var existing) && existing.Id != calendar.Id)
         {
             return SchedulingErrors.CalendarKeyTaken(calendar.Key);
+        }
+
+        if (_calendarsById.TryGetValue(calendar.Id, out var previous) && previous.Key != calendar.Key)
+        {
+            _calendarsByKey.TryRemove(previous.Key, out _);
         }
 
         _calendarsByKey[calendar.Key] = calendar;

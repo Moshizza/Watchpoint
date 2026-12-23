@@ -48,7 +48,7 @@ internal static class CatalogueV1
         {
             "config.integrations.view", "config.integrations.edit", "config.integrations.install", "config.integrations.operate",
             "config.calendars.edit", "config.users.view", "config.users.edit", "config.rights.view", "config.rights.edit",
-            "config.publish", "config.approve", "config.locks.break", "config.maintenance", "config.notifications.view", "config.notifications.edit",
+            "config.publish", "config.approve", "config.locks.break", "config.maintenance", "config.notifications.view", "config.notifications.edit", "config.system.health",
         })
         {
             yield return Def(code, "configuration", "configuration", PermissionScopeKind.None, sensitive: code is "config.rights.edit" or "config.users.edit");

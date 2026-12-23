@@ -21,6 +21,10 @@ internal interface IRightsPersistence
 
     Task DeleteGroupAsync(UserGroupId id, CancellationToken ct);
 
+    /// <summary>Writes and deletes groups in a transaction of the configuration database owned by the caller (CFG publish).</summary>
+    Task SaveGroupsAsync(IReadOnlyList<UserGroup> groups, IReadOnlyList<UserGroupId> deleted, System.Data.Common.DbConnection connection,
+        System.Data.Common.DbTransaction transaction, CancellationToken ct);
+
     Task<IReadOnlyList<StoredOperation>> LoadOperationsAsync(CancellationToken ct);
 
     Task SaveOperationAsync(StoredOperation operation, CancellationToken ct);
@@ -55,6 +59,22 @@ internal sealed class InMemoryRightsPersistence : IRightsPersistence
     public Task DeleteGroupAsync(UserGroupId id, CancellationToken ct)
     {
         _groups.Remove(id);
+        return Task.CompletedTask;
+    }
+
+    public Task SaveGroupsAsync(IReadOnlyList<UserGroup> groups, IReadOnlyList<UserGroupId> deleted, System.Data.Common.DbConnection connection,
+        System.Data.Common.DbTransaction transaction, CancellationToken ct)
+    {
+        foreach (var group in groups)
+        {
+            _groups[group.Id] = group;
+        }
+
+        foreach (var id in deleted)
+        {
+            _groups.Remove(id);
+        }
+
         return Task.CompletedTask;
     }
 

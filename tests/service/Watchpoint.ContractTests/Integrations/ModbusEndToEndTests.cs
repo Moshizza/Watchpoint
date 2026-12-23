@@ -1,6 +1,8 @@
+using System.Net.Http.Json;
 using Shouldly;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.ContractTests.Commands;
+using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
@@ -50,6 +52,34 @@ public sealed class ModbusEndToEndTests(PostgresContainerFixture postgres)
         off.State.ShouldBe(CommandState.Verified, off.Failure is { } f2 ? $"{f2.Category} {f2.MessageKey}" : node.Problems());
         server.Coil(0).ShouldBeFalse();
         On(states, relay).ShouldBe(WpValue.Bool(false));
+    }
+
+    [Fact]
+    public async Task MODB_I_007_Protocol_trace_download_shows_the_exchanges_of_a_running_connection()
+    {
+        await using var server = new RelayModbusServer();
+        await using var node = await ContractNode.StartAsync(postgres, nameof(MODB_I_007_Protocol_trace_download_shows_the_exchanges_of_a_running_connection), Ct,
+            new ContractNodeOptions
+            {
+                Stage = (builtinPath, key) => ModbusPackage.Stage(Modbus.ContentSource, AppContext.BaseDirectory, Path.Combine(builtinPath, "modbus"), key),
+            });
+        using var admin = await node.AdminAsync(Ct);
+        var connection = await Modbus.ConnectAsync(node, server);
+        var url = $"api/v1/connections/{connection.Value:D}/protocol-trace";
+        (await admin.GetStringAsync(url, Ct)).ShouldNotContain("PROTOCOL ", Case.Sensitive);
+
+        // Started while the connection polls: its next polls are in the file, request and response, without a restart.
+        (await admin.PostAsJsonAsync(url, new { duration = "PT5M" }, Ct)).IsSuccessStatusCode.ShouldBeTrue();
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TestTimeouts.Container);
+        string text;
+        while (!(text = await admin.GetStringAsync(url, timeout.Token)).Contains("PROTOCOL RECEIVED: unit 1 function ", StringComparison.Ordinal))
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, timeout.Token);
+        }
+
+        text.ShouldContain("Trace ProtocolTrace: PROTOCOL SENT: unit 1 function ");
+        node.Get<IConnectionManager>().GetStatus(connection).RestartCount.ShouldBe(0);
     }
 
     private static WpValue? On(IStateReader states, DeviceId relay) =>

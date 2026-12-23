@@ -126,27 +126,28 @@ public static class ConfigurationModule
         };
     }
 
-    /// <summary>Registers the object types whose module can publish today (REG and IRT, CFG §4; SCH, IDN and HIS follow with T3.02b2).</summary>
+    /// <summary>
+    /// Registers the object types of the modules that can publish (CFG §4), in catalogue order: REG and IRT, and the described types of every
+    /// module that brings its documents (<see cref="IConfigModuleDocuments"/>). ALM and RGT register their types themselves.
+    /// </summary>
     /// <param name="provider">The services.</param>
     public static void RegisterPublishableTypes(IServiceProvider provider)
     {
         ArgumentNullException.ThrowIfNull(provider);
         var registry = provider.GetRequiredService<IConfigObjectTypeRegistry>();
-        var source = provider.GetRequiredService<RegistryConfigSource>();
-        foreach (var definition in ModuleObjectTypes.Registry)
+        var modules = provider.GetServices<IConfigModuleDocuments>().ToDictionary(m => m.Module, StringComparer.Ordinal);
+        foreach (var definition in ModuleObjectTypes.All.Where(d => registry.Find(d.Type) is null))
         {
-            if (registry.Find(definition.Type) is null)
+            if (modules.TryGetValue(definition.Module, out var documents))
             {
-                registry.Register(new DocumentObjectType(definition, source));
+                registry.Register(new DocumentObjectType(definition with { Rule = documents.ValidateAsync }, documents));
             }
-        }
-
-        var integrations = provider.GetRequiredService<IntegrationsConfigSource>();
-        foreach (var definition in ModuleObjectTypes.Integrations)
-        {
-            if (registry.Find(definition.Type) is null)
+            else if (definition.Module is "Registry" or "Integrations")
             {
-                registry.Register(new DocumentObjectType(definition, integrations));
+                IConfigDocumentSource source = definition.Module == "Registry"
+                    ? provider.GetRequiredService<RegistryConfigSource>()
+                    : provider.GetRequiredService<IntegrationsConfigSource>();
+                registry.Register(new DocumentObjectType(definition, source));
             }
         }
     }

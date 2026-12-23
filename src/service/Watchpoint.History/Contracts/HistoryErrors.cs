@@ -20,6 +20,9 @@ public static class HistoryErrors
     /// <summary><c>history.retention.invalid</c>.</summary>
     public const string InvalidRetentionCode = "history.retention.invalid";
 
+    /// <summary><c>history.retention.shortened</c>: a warning, a publish deletes history that a rollback does not bring back.</summary>
+    public const string RetentionShortenedCode = "history.retention.shortened";
+
     /// <summary>A raw series has more points than allowed: ask for a bucket.</summary>
     /// <param name="max">The most raw points.</param>
     /// <returns>The error.</returns>
@@ -45,4 +48,12 @@ public static class HistoryErrors
     /// <param name="reason">A short machine-readable reason: <c>unknown_category</c>, <c>out_of_range</c>, <c>exceeds_category</c>.</param>
     /// <returns>The error.</returns>
     public static Error InvalidRetention(string category, string reason) => Error.Create(ErrorKind.Validation, InvalidRetentionCode, ("category", category), ("reason", reason));
+
+    /// <summary>The warning that a shorter retention deletes history for good.</summary>
+    /// <param name="category">The retention category.</param>
+    /// <param name="currentDays">The retention now.</param>
+    /// <param name="newDays">The new retention: what is older is deleted.</param>
+    /// <returns>The error (reported as a warning).</returns>
+    public static Error RetentionShortened(string category, int currentDays, int newDays) => Error.Create(ErrorKind.Validation, RetentionShortenedCode,
+        ("category", category), ("currentDays", currentDays), ("newDays", newDays));
 }

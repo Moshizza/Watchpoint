@@ -19,6 +19,8 @@ internal static class HistoryJson
     public static string Serialize(IReadOnlyDictionary<string, WpValue> fields) =>
         JsonSerializer.Serialize(fields as Dictionary<string, WpValue> ?? new Dictionary<string, WpValue>(fields, StringComparer.Ordinal), Info<Dictionary<string, WpValue>>());
 
+    public static string Serialize(HistoryPolicyDocument policy) => JsonSerializer.Serialize(policy, Info<HistoryPolicyDocument>());
+
     public static string Serialize(WpValue value) => JsonSerializer.Serialize(value, Info<WpValue>());
 
     /// <summary>The JSON text of an optional element; <paramref name="fallback"/> when absent or JSON null.</summary>

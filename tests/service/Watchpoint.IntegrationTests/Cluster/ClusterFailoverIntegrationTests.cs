@@ -1,4 +1,6 @@
 using Microsoft.Extensions.DependencyInjection;
+using NATS.Client.Core;
+using NATS.Client.JetStream;
 using Shouldly;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.IntegrationTests.Storage;
@@ -32,6 +34,10 @@ public sealed class ClusterFailoverIntegrationTests
         await using var b = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct);
         await Eventually.UntilAsync(() => a.OwnedPartitions.Count + b.OwnedPartitions.Count == Partitioning.PartitionCount,
             timeout: TimeSpan.FromSeconds(30), because: "every partition gets an owner", ct: Ct);
+
+        // The worst case, every time instead of one run in three: the leader of wp_leases is cut off with A and answers its
+        // writes with conflicts for longer than the quorum loss timeout (T9.02c).
+        await MoveLeaderAsync(nats.ClientUrl(0), "KV_" + settings["Cluster:BucketPrefix"] + "leases", "n0");
         var ofA = a.OwnedPartitions.ToList();
         ofA.ShouldNotBeEmpty();
         var leasesOfB = b.Services.GetRequiredService<ILeaseManager>();
@@ -85,6 +91,37 @@ public sealed class ClusterFailoverIntegrationTests
         await SampleUntilAsync(a, b, () => a.OwnedPartitions.Count + b.OwnedPartitions.Count == Partitioning.PartitionCount && a.Membership.HasQuorum && b.Membership.HasQuorum,
             TimeSpan.FromSeconds(60), "every partition has an owner again");
         a.OwnedPartitions.Overlaps(b.OwnedPartitions).ShouldBeFalse();
+    }
+
+    /// <summary>Makes a server the Raft leader of a stream.</summary>
+    private static async Task MoveLeaderAsync(string url, string stream, string server)
+    {
+        await using var connection = new NatsConnection(NatsOpts.Default with { Url = url });
+        var js = new NatsJSContext(connection);
+        var request = $$$"""{"placement":{"preferred":"{{{server}}}"}}""";
+        var deadline = DateTime.UtcNow.AddSeconds(30);
+        string? leader = null;
+        while (DateTime.UtcNow < deadline)
+        {
+            try
+            {
+                leader = (await js.GetStreamAsync(stream, cancellationToken: Ct)).Info.Cluster?.Leader;
+                if (leader == server)
+                {
+                    return;
+                }
+
+                await connection.RequestAsync<string, string>($"$JS.API.STREAM.LEADER.STEPDOWN.{stream}", request, cancellationToken: Ct);
+            }
+            catch (NatsException)
+            {
+                // No leader during the election: asked again.
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, Ct);
+        }
+
+        throw new TimeoutException($"{stream} is led by {leader ?? "nobody"}, not by {server}.");
     }
 
     /// <summary>Samples both nodes every 100 ms until the condition holds: at no sample does a partition have two owners.</summary>

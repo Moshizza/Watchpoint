@@ -112,6 +112,27 @@ async function loadTypesBundle(instance: i18n, culture: string): Promise<void> {
   }
 }
 
+/**
+ * Fetches the server's `types` bundle again for the current culture (and `en`), after a package was installed: its
+ * texts then show without a restart. A failed fetch keeps the texts there are.
+ */
+export async function reloadTypesBundle(): Promise<void> {
+  const instance = i18nInstance;
+  if (instance === null || typesFetcher === undefined) {
+    return;
+  }
+  const fetcher = typesFetcher;
+  await Promise.all(
+    [...new Set([instance.language, 'en'])].map(async (culture) => {
+      try {
+        instance.addResourceBundle(culture, 'types', await fetcher(culture), true, true);
+      } catch {
+        // Keep the bundle there is.
+      }
+    }),
+  );
+}
+
 function notify() {
   for (const cb of listeners) {
     cb();

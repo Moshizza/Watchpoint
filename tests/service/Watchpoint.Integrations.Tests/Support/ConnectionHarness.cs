@@ -79,6 +79,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     public InMemoryConnectionRepository Repository { get; } = new();
 
+    public RecordingAuditSink Audit { get; } = new();
+
     public InboundRouter Router { get; }
 
     public ConnectorMeter Meter { get; }
@@ -194,7 +196,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var recorder = new ConnectionStateRecorder(Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
         var manager = new ConnectionManager(Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
-            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership);
+            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
@@ -226,6 +228,11 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
 
     /// <summary>Plays the host of an isolated instance reporting that it cannot run it (crash loop).</summary>
     public void RaiseHostFaulted(string code) => HostFaulted?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.HostFaultedEventArgs(code));
+
+    /// <summary>Gets what the runtime told the instance's host about the protocol trace, in order.</summary>
+    public ConcurrentQueue<DateTimeOffset?> Traces { get; } = new();
+
+    public void SetProtocolTrace(DateTimeOffset? until) => Traces.Enqueue(until);
 
     public FakeConnector() => Number = Interlocked.Increment(ref _count);
 
@@ -361,10 +368,12 @@ internal sealed class FakePackages : IPackageCatalog
 
     public PackageState State { get; set; } = PackageState.Active;
 
+    public IReadOnlyList<ConnectorDiagnosticAction> Actions { get; set; } = [];
+
     public event EventHandler<PackageChangedEventArgs>? Changed;
 
     public PackageInfo Info => new(ConnectionHarness.Package, ConnectionHarness.Version, State, "Acme", "generic", PackageInfo.UserSource, null,
-        [new ConnectorInfo(ConnectionHarness.ServerType, [], "*", false)], new LicenceRequirement("included", null), ["linux-x64"], Isolation, [], SignedByDevelopmentKey,
+        [new ConnectorInfo(ConnectionHarness.ServerType, [], "*", false) { DiagnosticActions = Actions }], new LicenceRequirement("included", null), ["linux-x64"], Isolation, [], SignedByDevelopmentKey,
         DateTimeOffset.UnixEpoch);
 
     public static ConnectionSettingsSchema Schema { get; } = new(ConnectionHarness.ServerType, ConnectionHarness.Json("""
