@@ -253,7 +253,8 @@ function DiscoveryStep(props: { connection: ConnectionRecord; onDone(found: Disc
             aria-labelledby="discovery-progress"
             data-testid="discovery-progress"
             max={100}
-            value={phase === 'comparing' ? 100 : (job?.progress ?? 0)}
+            // Without a value the bar is indeterminate: isolated and remote hosts report no progress.
+            {...(phase === 'comparing' ? { value: 100 } : (job?.progress ?? 0) > 0 ? { value: job?.progress } : {})}
           />
         </div>
       )}

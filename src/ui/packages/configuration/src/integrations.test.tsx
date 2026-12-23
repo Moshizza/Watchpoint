@@ -545,6 +545,8 @@ describe('connection wizard', () => {
       expect(sent(h, 'GET', '/api/v1/jobs/job-1').length).toBeGreaterThan(0);
     });
     const job = { id: 'job-1', status: 'running', progress: 0, progressMessageKey: null, errorCode: null };
+    // No progress reported yet: an indeterminate bar, not 0 %.
+    expect(screen.getByTestId('discovery-progress').hasAttribute('value')).toBe(false);
     act(() => {
       h.live.emitSnapshot('jobs', [job], 1);
       h.live.emitDelta('jobs', { ...job, progress: 35, progressMessageKey: 'jobs.irt.discovery.running' }, 2);
