@@ -86,6 +86,10 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private KernelMessage? _stopReason;
     private ITimer? _restartTimer;
     private int _restartToken;
+    private DateTimeOffset _restartDue;
+    private bool _startForHostReturn;
+    private int _hostReturnStarts;
+    private DateTimeOffset _lastHostReturnStart;
     private ITimer? _failoverTimer;
     private int _backoffAttempt;
     private ITimer? _faultAfterTimer;
@@ -96,6 +100,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _rootsUnavailable;
 
     // Read from any thread.
+    private volatile bool _waitsForHost;
     private ConnectionStatus _status;
     private Instance? _running;
     private int _restartCount;
@@ -328,6 +333,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     /// <summary>A host changed (it went away, a backup connected): the connection fails over when that is due (IHO §9).</summary>
     public void CheckFailover() => Post("failover", FailOverWhenDue);
+
+    /// <summary>Gets whether the connection waits for a restart because its last start found its host unavailable.</summary>
+    internal bool WaitsForHost => _waitsForHost;
+
+    /// <summary>Its host is connected: a connection waiting for it starts after <paramref name="delay"/> (IHO §9).</summary>
+    public void StartOnHostReturn(TimeSpan delay) => Post("host return", () => HostReturned(delay));
 
     /// <summary>The periodic watchdog check (spec IRT §7.3): hung commands, silence, describe interval.</summary>
     public void Check() => Post("watchdog", () =>
@@ -648,6 +659,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     var firstConnect = _state is ConnectionState.Starting or ConnectionState.Reconnecting or ConnectionState.Faulted;
                     CancelFaultAfter();
                     _backoffAttempt = 0;
+                    _hostReturnStarts = 0;
                     Interlocked.Exchange(ref _lastConnectedTicks, _time.GetUtcNow().UtcTicks);
 
                     // Resume the polling loops before the state is published, as the disconnect path pauses them before
@@ -713,9 +725,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         if (relaunch)
         {
             BeginTeardown(stopping: false);
-            var token = ++_restartToken;
-            _restartTimer?.Dispose();
-            _restartTimer = _time.CreateTimer(_ => Post("restart timer", () => OnRestartTimer(token)), null, TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+            ScheduleRestart(TimeSpan.Zero);
         }
 
         Transition(ConnectionState.Faulted, KernelMessage.Of(code));
@@ -761,13 +771,71 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         BeginTeardown(stopping: false);
         var attempt = ++_backoffAttempt;
         var delay = Backoff(attempt);
-        var token = ++_restartToken;
-        _restartTimer?.Dispose();
-        _restartTimer = _time.CreateTimer(_ => Post("restart timer", () => OnRestartTimer(token)), null, delay, Timeout.InfiniteTimeSpan);
+        ScheduleRestart(delay);
+        _waitsForHost = HostingErrors.IsHostUnavailable(exception);
         IntegrationLog.RestartScheduled(_logger, _connection.Id.Value, delay, attempt);
         Transition(ConnectionState.Faulted, KernelMessage.Of("irt.connection.faulted", ("operation", operation), ("exception", HostingErrors.ExceptionTypeOf(exception))));
         FailOverWhenDue();
+
+        // The host may be back already: it connected while this start was failing.
+        if (_services.Host.ReadyHost(_connection) is not null)
+        {
+            HostReturned(TimeSpan.Zero);
+        }
     });
+
+    private void ScheduleRestart(TimeSpan delay)
+    {
+        _waitsForHost = false;
+        _startForHostReturn = false;
+        var token = ++_restartToken;
+        _restartDue = _time.GetUtcNow() + delay;
+        _restartTimer?.Dispose();
+        _restartTimer = _time.CreateTimer(_ => Post("restart timer", () => OnRestartTimer(token)), null, delay, Timeout.InfiniteTimeSpan);
+    }
+
+    /// <summary>
+    /// Brings the restart of a connection that waits for its host forward (IHO §9). The back-off is kept for a later failure of
+    /// its own. Until the connection connects, each such start comes later after the previous one (1, 2, 4… s), so that a host
+    /// that connects and drops again and again causes no storm of starts.
+    /// </summary>
+    private void HostReturned(TimeSpan stagger)
+    {
+        if (!_waitsForHost || _restartTimer is null)
+        {
+            return;
+        }
+
+        var now = _time.GetUtcNow();
+        var delay = stagger;
+        if (_hostReturnStarts > 0 && _lastHostReturnStart + Backoff(_hostReturnStarts) - now is var spacing && spacing > delay)
+        {
+            delay = spacing;
+        }
+
+        if (now + delay >= _restartDue)
+        {
+            return;
+        }
+
+        if (delay > TimeSpan.Zero)
+        {
+            ScheduleRestart(delay);
+            _startForHostReturn = true;
+            return;
+        }
+
+        CancelRestartTimer();
+        CountHostReturnStart();
+        Interlocked.Increment(ref _restartCount);
+        Converge();
+    }
+
+    private void CountHostReturnStart()
+    {
+        _hostReturnStarts++;
+        _lastHostReturnStart = _time.GetUtcNow();
+    }
 
     internal TimeSpan Backoff(int attempt)
     {
@@ -788,6 +856,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         _restartTimer.Dispose();
         _restartTimer = null;
+        _waitsForHost = false;
+        if (_startForHostReturn)
+        {
+            CountHostReturnStart();
+        }
+
         Interlocked.Increment(ref _restartCount);
         Converge();
     }
@@ -825,6 +899,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private void CancelRestartTimer()
     {
+        _waitsForHost = false;
         _restartToken++;
         _restartTimer?.Dispose();
         _restartTimer = null;

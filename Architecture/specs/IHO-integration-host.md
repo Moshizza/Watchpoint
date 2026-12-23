@@ -439,6 +439,13 @@ runs without remote hosts.
   `(id, version, sha256)`, it calls `FetchPackage` and verifies the signature **again** locally
   with the same trusted keys (embedded at build time + site keys sent in `Welcome`). Cache keeps
   the last 3 versions per package.
+- **Host back**: when a remote host is `Ready`, the connections placed on it (the backup for a connection that failed
+  over) that wait in their restart backoff **because their host was unavailable** (the last start ended in
+  `iho.host.unavailable` or `iho.link.lost`) start at once, `Connections:StartStagger` apart in the order of the node's
+  start (by name). A connection that fails for its own reasons (wrong password, device off) waits for its retry. The
+  backoff attempt is not reset. Until the connection connects, each further start caused by the host comes at least
+  1, 2, 4 … s (the backoff delays) after the previous one, so a host that connects and drops again and again causes no
+  storm of starts. A connection that is running or starting is not touched.
 - A connection with `HostMode = Remote` names `HostId`; optional **backup host**: if the primary is `Unavailable` for
   `Hosts:FailoverDelay` (default 2 min) the connection starts on the backup host; it moves back only manually (avoids
   flapping). Store state is node-side so cursors survive the move. The placement is chosen each time the connection
@@ -652,6 +659,8 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-I-010 | I | Remote host receives package push and runs C-SIM |
 | IHO-I-011 | I | Network cut 10 min (70 s on shared CI, past the 60 s reconnect cap; 10 min with `WATCHPOINT_STRICT_TIMING=1`) through a Toxiproxy container (`ghcr.io/shopify/toxiproxy`, `ToxiproxyFixture` in `Watchpoint.Testing.Containers`): host buffers, replays on reconnect; event count equal |
 | IHO-I-012 | I | Buffer overflow behaviour with small limit |
+| IHO-U-051 | U | A host that is ready again starts its waiting connections, staggered; own failures and stopped connections are not started; a flapping host causes no storm |
+| IHO-I-015 | I | A remote host goes away and comes back: a connection waiting in a 5 min backoff connects at once |
 | IHO-I-013 | I | Backup host failover: a primary that goes down, one that never connects, a backup given while running, and none for a primary that connects after its backup |
 | IHO-I-014 | I | Revoked host cannot reconnect |
 

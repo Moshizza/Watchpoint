@@ -332,6 +332,8 @@ Implementation rules (T1.16):
   `FaultAfter` timer runs). `Degraded` is reached from `Starting`/`Reconnecting` like `Connected`.
 - A host refusal (package not active, server type gone) is like an `InitializeAsync` failure: `Faulted`, no automatic
   restart; start, restart or a settings update clears it.
+- A connection waiting in its back-off because its remote host was unavailable starts when the host is back
+  ([IHO §9](IHO-integration-host.md#9-remote-hosts-packages-and-placement-t402), "Host back"); the attempt is not reset.
 - The back-off attempt resets when the connector reports `Connected`; `RestartCount` counts the restarts after faults.
   `Faulted` reached through `FaultAfter` keeps the instance (display only); its next `Connected` report clears it.
 - "First connect of this runtime instance": the first connect after the node started or after a settings change.
