@@ -184,13 +184,18 @@ internal sealed partial class PostgresHistoryStore
         const string Jobs = """
             SELECT j.proc_name::text, j.hypertable_name::text, j.scheduled, extract(epoch FROM j.schedule_interval)::float8,
                    extract(epoch FROM now() - coalesce(nullif(s.last_successful_finish, '-infinity'), e.first_start))::float8,
-                   greatest(coalesce(s.consecutive_failures, 0), coalesce(s.consecutive_crashes, 0)), e.code
+                   greatest(coalesce(s.consecutive_failures, 0), coalesce(s.consecutive_crashes, 0)), e.code,
+                   CASE WHEN r.due IS NOT NULL THEN greatest(0, extract(epoch FROM now() - greatest(r.due, pg_postmaster_start_time())))::float8 END
             FROM timescaledb_information.jobs j
             LEFT JOIN _timescaledb_internal.bgw_job_stat s ON s.job_id = j.job_id
             LEFT JOIN LATERAL (
                 SELECT min(start_time) AS first_start, (array_agg(sqlerrcode ORDER BY start_time DESC))[1] AS code
                 FROM timescaledb_information.job_errors
                 WHERE job_id = j.job_id AND s.consecutive_failures > 0) e ON true
+            CROSS JOIN LATERAL (
+                SELECT CASE WHEN coalesce(s.consecutive_failures, 0) > 0
+                            THEN coalesce(nullif(s.last_successful_finish, '-infinity'), e.first_start)
+                            ELSE nullif(s.next_start, '-infinity') END AS due) r
             WHERE j.hypertable_schema = 'wp_history'
               AND j.proc_name IN ('policy_retention', 'policy_compression', 'policy_refresh_continuous_aggregate')
             """;
@@ -213,7 +218,8 @@ internal sealed partial class PostgresHistoryStore
                 TimeSpan.FromSeconds(reader.GetDouble(3)),
                 reader.IsDBNull(4) ? null : TimeSpan.FromSeconds(reader.GetDouble(4)),
                 failures,
-                failures == 0 || reader.IsDBNull(6) ? null : reader.GetString(6)));
+                failures == 0 || reader.IsDBNull(6) ? null : reader.GetString(6),
+                reader.IsDBNull(7) ? null : TimeSpan.FromSeconds(reader.GetDouble(7))));
         }
 
         return jobs;

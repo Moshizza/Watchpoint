@@ -31,7 +31,7 @@ public sealed class HistoryJobsTests
 
     private static HistoryJobSample Job(int failures = 0, double since = 0.5, string? table = "events", HistoryJobGroup group = HistoryJobGroup.Retention,
         bool scheduled = true, TimeSpan? interval = null) =>
-        new(group, table, scheduled, interval ?? _day, _day * since, failures, failures > 0 ? "2BP01" : null);
+        new(group, table, scheduled, interval ?? _day, _day * since, failures, failures > 0 ? "2BP01" : null, _day * since);
 
     [Theory]
     [InlineData(0, 1.0, HealthStatus.Ok)]
@@ -45,6 +45,20 @@ public sealed class HistoryJobsTests
         _source.Sample = new(true, [Job(failures, intervals)]);
 
         (await RunAsync(0, 120))["history.retention"].Status.ShouldBe(expected);
+    }
+
+    [Fact]
+    public async Task HLT_U_043_a_job_not_due_yet_and_a_job_catching_up_after_an_outage_are_fine()
+    {
+        // A new installation: never ran, not due.
+        _source.Sample = new(true, [new(HistoryJobGroup.Retention, "events", true, _day, null, 0, null, null)]);
+        (await RunAsync(0, 120))["history.retention"].Status.ShouldBe(HealthStatus.Ok);
+
+        // Five days without a run, behind only since the database is back.
+        _source.Sample = new(true, [new(HistoryJobGroup.Retention, "events", true, _day, 5 * _day, 0, null, TimeSpan.FromMinutes(3))]);
+        var item = (await RunAsync(240, 360))["history.retention"];
+        item.Status.ShouldBe(HealthStatus.Ok);
+        item.Metrics.Single(m => m.Name == HealthMetrics.HistoryJobHoursSinceSuccess).Value.ShouldBe(120m);
     }
 
     [Fact]

@@ -322,6 +322,7 @@ public enum HistoryJobGroup
 /// <param name="SinceSuccess">The time since the last success (or since the first failure without one), or null.</param>
 /// <param name="ConsecutiveFailures">The failures since the last success.</param>
 /// <param name="Error">The code of the last failure, never a message, or null.</param>
+/// <param name="Late">How long the job has been behind its schedule, or null when it has not been due yet.</param>
 public sealed record HistoryJobSample(
     HistoryJobGroup Group,
     string? Table,
@@ -329,7 +330,8 @@ public sealed record HistoryJobSample(
     TimeSpan? Interval,
     TimeSpan? SinceSuccess,
     int ConsecutiveFailures,
-    string? Error);
+    string? Error,
+    TimeSpan? Late);
 
 /// <summary>The history jobs now.</summary>
 /// <param name="DatabaseJobs">True when the database runs policy jobs, false without them, null when they cannot be read.</param>

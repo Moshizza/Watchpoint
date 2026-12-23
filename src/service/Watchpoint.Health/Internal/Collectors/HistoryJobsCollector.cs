@@ -5,7 +5,7 @@ namespace Watchpoint.Health.Internal.Collectors;
 
 /// <summary>
 /// History jobs (HLT §5): one item each for retention, compression and the aggregates, with the figures of its worst job.
-/// <c>history.jobMissedRuns</c> is the time without success in units of the job's own schedule.
+/// <c>history.jobMissedRuns</c> is how long the job is behind (<see cref="HistoryJobSample.Late"/>) in units of its own schedule.
 /// </summary>
 internal sealed class HistoryJobsCollector(IHistoryJobsHealthSource? source) : IHealthCollector
 {
@@ -50,7 +50,7 @@ internal sealed class HistoryJobsCollector(IHistoryJobsHealthSource? source) : I
 
         var failures = jobs.Count == 0 ? 0 : jobs.Max(j => j.ConsecutiveFailures);
         var missed = jobs.Count == 0 ? 0m : jobs.Max(Missed);
-        var worst = jobs.OrderByDescending(j => !j.Scheduled).ThenByDescending(j => j.ConsecutiveFailures).ThenByDescending(Missed).FirstOrDefault();
+        var worst = jobs.OrderByDescending(j => !j.Scheduled).ThenByDescending(j => j.ConsecutiveFailures).ThenByDescending(Missed).ThenByDescending(j => j.SinceSuccess).FirstOrDefault();
         var (state, message) = (HealthStatus.Ok, (Kernel.Text.Message?)null);
         if (databaseJobs is null)
         {
@@ -92,5 +92,5 @@ internal sealed class HistoryJobsCollector(IHistoryJobsHealthSource? source) : I
     }
 
     private static decimal Missed(HistoryJobSample job) =>
-        job is { SinceSuccess: { } since, Interval: { Ticks: > 0 } interval } ? Math.Round((decimal)(since / interval), 1) : 0m;
+        job is { Late: { } late, Interval: { Ticks: > 0 } interval } ? Math.Round((decimal)(late / interval), 1) : 0m;
 }

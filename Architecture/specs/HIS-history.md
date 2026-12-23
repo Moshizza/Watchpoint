@@ -475,6 +475,7 @@ by table; T5.01). The error text of a database failure is never logged (it can c
 | HIS-I-023 | I | A node that starts with changed compression parameters records while a compression job runs, and applies them afterwards |
 | HIS-I-024 | I | A node starts and records while another node holds the locks of the compression and retention passes, and applies both afterwards |
 | HIS-I-025 | I | A retention job that really fails is reported by the health item; unreadable job statistics are unknown, not an error |
+| HIS-I-026 | I | A job is not late before it is due, nor for the time the database server was off |
 | HIS-U-057 | U | Failing passes are counted; unreadable job statistics are part of the status |
 | HIS-U-041…048 | U | Archive: file layout, row count verification, failure blocks drop, personal fields excluded/included |
 | HIS-U-049…055 | U | Privacy: purge after retention, HMAC pseudonymisation stable per site, subject search/export/erase, audit hooks |

@@ -748,6 +748,37 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
     }
 
     [Fact]
+    public async Task HIS_I_026_A_job_is_not_late_before_it_is_due_nor_for_the_time_the_database_was_off()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync("his_i_026", Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await StopSchedulerAsync(db.ConnectionString);
+        await store.EnsureSchemaAsync(now, Ct);
+        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, Ct);
+
+        var fresh = (await store.GetPolicyJobsAsync(Ct))!.Single(j => j is { Kind: HistoryJobKind.Retention, Table: "events" });
+        (fresh.SinceSuccess, fresh.Late, fresh.ConsecutiveFailures).ShouldBe((null, null, 0));
+
+        // As after an outage of days: the last success and the next start lie before the server started.
+        await ExecuteSqlAsync(db.ConnectionString, """
+            SELECT alter_job(job_id, next_start => now() - INTERVAL '400 days')
+            FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND hypertable_name = 'events';
+            UPDATE _timescaledb_internal.bgw_job_stat SET last_successful_finish = now() - INTERVAL '401 days'
+            WHERE job_id IN (SELECT job_id FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND hypertable_name = 'events')
+            """);
+
+        var back = (await store.GetPolicyJobsAsync(Ct))!.Single(j => j is { Kind: HistoryJobKind.Retention, Table: "events" });
+        back.SinceSuccess!.Value.ShouldBeGreaterThan(TimeSpan.FromDays(400));
+        var uptime = TimeSpan.FromSeconds((double)await ScalarAsync<decimal>(db.ConnectionString, "SELECT extract(epoch FROM now() - pg_postmaster_start_time())"));
+        back.Late!.Value.ShouldBeLessThanOrEqualTo(uptime);
+    }
+
+    [Fact]
     public async Task HIS_I_011_Timescale_retention_policy_is_applied_and_drops_old_chunks()
     {
         await postgres.StartAsync(Ct);

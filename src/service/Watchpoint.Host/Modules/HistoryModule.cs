@@ -49,7 +49,7 @@ public sealed class HistoryModule : IWatchpointModule
             };
             return new HistoryJobsSample(databaseJobs,
             [
-                .. status.Jobs.Select(j => new HistoryJobSample(Map(j.Kind), j.Table, j.Scheduled, j.Interval, j.SinceSuccess, j.ConsecutiveFailures, j.Error)),
+                .. status.Jobs.Select(j => new HistoryJobSample(Map(j.Kind), j.Table, j.Scheduled, j.Interval, j.SinceSuccess, j.ConsecutiveFailures, j.Error, j.Late)),
             ]);
         }
 

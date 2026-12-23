@@ -21,6 +21,11 @@ public enum HistoryJobKind
 /// <param name="SinceSuccess">
 /// The time since the last successful run, or since the first failure of a job that never succeeded; null when there is neither.
 /// </param>
+/// <param name="Late">
+/// How long the job has been behind: past its next start while it does not fail, without a success while it does. For a
+/// database job never counted from before the database server started, so that one that was off is not late the moment it
+/// is back. Null when the job has not been due yet.
+/// </param>
 /// <param name="ConsecutiveFailures">The runs that failed since the last success.</param>
 /// <param name="Error">The code of the last failure (SQLSTATE or exception type), never its message; null when none or not readable.</param>
 public sealed record HistoryJob(
@@ -30,4 +35,5 @@ public sealed record HistoryJob(
     TimeSpan? Interval,
     TimeSpan? SinceSuccess,
     int ConsecutiveFailures,
-    string? Error);
+    string? Error,
+    TimeSpan? Late);

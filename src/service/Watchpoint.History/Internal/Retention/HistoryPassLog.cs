@@ -42,7 +42,8 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
                 Interval(p.Key),
                 p.Value.Failures > 0 ? now - p.Value.Since : null,
                 p.Value.Failures,
-                p.Value.Error))];
+                p.Value.Error,
+                p.Value.Failures > 0 ? now - p.Value.Since : null))];
         }
     }
 
