@@ -26,14 +26,22 @@ TIMINGS = pathlib.Path(__file__).with_name("test-timings.json")
 SHARDED = {"Watchpoint.IntegrationTests": "integration", "Watchpoint.ContractTests": "contract"}  # Assembly → key in the timings.
 
 
+# Classes that only prove something when they run at the same time: names with one of these prefixes stay in one shard.
+TOGETHER = ("Watchpoint.IntegrationTests.Testing.ParallelIsolation",)  # TST-I-010
+
+
 def plan(times, shards):
     """Longest first, each to the shard with the least work: deterministic, within 4/3 of the best plan."""
+    units = collections.defaultdict(list)
+    for name in sorted(times):
+        units[next((prefix for prefix in TOGETHER if name.startswith(prefix)), name)].append(name)
+    seconds = {unit: sum(times[name] for name in names) for unit, names in units.items()}
     loads = [0.0] * shards
     assigned = [[] for _ in range(shards)]
-    for name in sorted(times, key=lambda n: (-times[n], n)):
+    for unit in sorted(units, key=lambda u: (-seconds[u], u)):
         target = min(range(shards), key=lambda i: (loads[i], i))
-        loads[target] += times[name]
-        assigned[target].append(name)
+        loads[target] += seconds[unit]
+        assigned[target] += units[unit]
     return assigned, loads
 
 

@@ -299,6 +299,7 @@ CI runs `Watchpoint.IntegrationTests`, `Watchpoint.ContractTests` and the E2E sc
 - The unit of a shard is a **test class** (E2E: a scenario file; the UI contract tests count as one file). Classes go, longest first, to the shard with
   the least measured time (`tools/ci/test-timings.json`). Every shard computes the same plan from the list of tests that the build
   job wrote.
+- Classes that only prove something when they run **at the same time** (`TOGETHER` in `shards.py`: the eight of TST-I-010) stay in one shard.
 - A **new or renamed class** needs no change: without a measured time it is planned with the average, and it always lands in a shard.
 - `ci-ok` compares the reports with the list of all tests of all test assemblies: a test that ran in no job or in two jobs, or a
   theory with missing cases, fails CI.

@@ -27,6 +27,14 @@ class Plan(unittest.TestCase):
         self.assertEqual(sorted(n for shard in assigned for n in shard), sorted(times))
         self.assertLess(max(loads) - min(loads), 7.1)
 
+    def test_classes_that_test_running_in_parallel_stay_together(self):
+        prefix = shards.TOGETHER[0]
+        times = {f"{prefix}{i}": 5.0 for i in range(1, 9)} | {f"Other{i}": 7.0 for i in range(20)}
+        assigned, loads = shards.plan(times, 5)
+        self.assertEqual([8], [n for n in (sum(name.startswith(prefix) for name in shard) for shard in assigned) if n])
+        self.assertEqual(sorted(times), sorted(name for shard in assigned for name in shard))
+        self.assertEqual(sum(times.values()), sum(loads))
+
     def test_unmeasured_name_gets_the_average(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(shards.times_for({"new", "a"}, {"a": 4.0, "gone": 8.0}), {"a": 4.0, "new": 6.0})
