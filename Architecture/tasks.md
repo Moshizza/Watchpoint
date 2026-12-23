@@ -127,6 +127,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-phecda` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-algol` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-markab` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-albireo` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -292,6 +293,7 @@ spec that must exist and pass.
 | T4.01b | Isolated hosts: process supervisor (ready/liveness, restart delays, crash loop, stderr tail, shutdown), session resume, idle stop, resource limiters (Job Object, cgroup v2, managed heap limit fallback), x86 hosts | IHO §5.4, §6.2–§6.4 | T4.01 | IHO-U-015, IHO-U-017…IHO-U-025, IHO-I-002…IHO-I-004, IHO-I-008 | — | claude-ezza4/T4.01b-isolated-host-supervision | done |
 | T4.01c | Host registry and API: `IHostRegistry`, `wp_integrations.hosts`/`host_events`, `/api/v1/hosts`, live topic, timeline, inbound HTTP forwarding; development-signed packages default to `Isolated` (IHO §4, moved from T4.01b) | IHO §5.3 (inbound HTTP), §7 | T4.01b | IHO-U-012, IHO-U-028, IHO-U-029, IHO-I-005…IHO-I-007 | [#242](https://github.com/Moshizza/Watchpoint/issues/242) | claude-ezza5/T4.01c-host-registry-api | done |
 | T4.01d | (fix) A connection moves to its backup host only once its host has been unavailable for the failover delay, also when the node has not seen that host since it started | IHO §9 | T4.02 | IHO-U-039, IHO-I-013 | [#366](https://github.com/Moshizza/Watchpoint/issues/366) | claude-markab/T4.01d-backup-host-failover | done |
+| T4.01e | (fix) Connections that failed because their remote host was away start when it is back, staggered, not at their next retry | IHO §9, IRT §7 | T4.01d | IHO-U-051, IHO-I-015 | [#387](https://github.com/Moshizza/Watchpoint/issues/387) | claude-albireo/T4.01e-start-when-host-returns | done |
 | T4.02 | Remote integration host: pairing, mTLS, outbound connection, package push, buffering | IHO §8–§10 | T4.01c, T1.05 | IHO-U-031…IHO-U-050, IHO-I-009…IHO-I-014, ALM-U-126 | [#71](https://github.com/Moshizza/Watchpoint/issues/71) | claude-ezza5/T4.02-remote-integration-host | done |
 | T4.03 | Connector conformance suite (`Watchpoint.Integration.Testing`) applied to C-SIM | INT §12 | T1.17 | INT-C-001…INT-C-040 | [#72](https://github.com/Moshizza/Watchpoint/issues/72) | jules-1/T4.03-connector-conformance-suite-4547813729490188497 | done |
 | T4.04 | Ping / HTTP check connector | C-PING | T4.03 | PING-U-001…PING-U-020, PING-I-001…PING-I-004, conformance | [#73](https://github.com/Moshizza/Watchpoint/issues/73) | claude-ezza5/T4.04-ping-http-connector | done |

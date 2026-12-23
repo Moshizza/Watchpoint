@@ -249,6 +249,13 @@ public sealed class RemoteHostRegistryTests : IAsyncDisposable
         _remote.Set(primary, HostState.Ready);
         placement.Placement(connection).ShouldBe(backup);
 
+        // It waits for the host it is on: the backup, not its own host (IHO-U-051).
+        router.ReadyHost(connection).ShouldBe(HostId.From(primary), "this one did not move it");
+        placement.ReadyHost(connection).ShouldBe(HostId.From(backup));
+        _remote.Set(backup, HostState.Unavailable, since: _time.GetUtcNow());
+        placement.ReadyHost(connection).ShouldBeNull("the backup is away, whatever its own host does");
+        _remote.Set(backup, HostState.Ready);
+
         // Given another host by hand, the connection goes there.
         placement.Placement(connection with { HostId = HostId.From(other) }).ShouldBe(other);
     }
