@@ -11,6 +11,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Npgsql;
 using Watchpoint.Api.Contracts;
+using Watchpoint.ContractTests.Integrations;
 using Watchpoint.Host;
 using Watchpoint.Host.Dev;
 using Watchpoint.Hosting;
@@ -89,7 +90,7 @@ internal sealed class ContractNode : IAsyncDisposable
         var data = Directory.CreateTempSubdirectory("wp-contract-").FullName;
         var key = new TestKey("dev-contract");
         key.WriteDevelopmentKey(Path.Combine(data, "integrations", "dev-keys"));
-        SimulatorPackage.Stage(AppContext.BaseDirectory, Path.Combine(data, "builtin", "simulator"), key);
+        SimulatorPackage.Stage(Simulators.ContentSource, AppContext.BaseDirectory, Path.Combine(data, "builtin", "simulator"), key);
         options?.Stage?.Invoke(Path.Combine(data, "builtin"), key);
 
         var node = new ContractNode(database, nats, data, key, options ?? new ContractNodeOptions());
