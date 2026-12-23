@@ -11,7 +11,8 @@ namespace Watchpoint.IntegrationTests.Host;
 /// <summary>
 /// The real <c>nats-server</c> binary for the bundled-NATS tests: the official release archive, pinned by version
 /// and SHA-256 (values from the release's <c>SHA256SUMS</c>; the same pins are in <c>deploy/versions.env</c>),
-/// downloaded once per machine into the temp folder. nats-server is licensed under Apache-2.0.
+/// downloaded once per machine into the temp folder. CI puts the archive there first (<c>tools/ci/fetch-nats-server.sh</c>, from
+/// its cache); its checksum is verified all the same. nats-server is licensed under Apache-2.0.
 /// </summary>
 internal static class NatsServerBinary
 {
@@ -26,6 +27,8 @@ internal static class NatsServerBinary
         ["osx-x64"] = ("darwin-amd64.tar.gz", "9c45b23c19498692e81cd39c75e8382f0e6ff59c0d5b9470e32fe6640afa4446"),
         ["osx-arm64"] = ("darwin-arm64.tar.gz", "cbd2219d01502c38733485ac684269da585ee479fa3b1377264beecdefdf9e9d"),
     };
+
+    private static string CacheFolder => Path.Combine(Path.GetTempPath(), "watchpoint-test-binaries");
 
     private static readonly SemaphoreSlim _gate = new(1, 1);
 
@@ -46,7 +49,7 @@ internal static class NatsServerBinary
             Assert.Skip($"No pinned nats-server {Version} archive for {rid}.");
         }
 
-        var folder = Path.Combine(Path.GetTempPath(), "watchpoint-test-binaries", $"nats-server-v{Version}-{rid}");
+        var folder = Path.Combine(CacheFolder, $"nats-server-v{Version}-{rid}");
         var binary = Path.Combine(folder, FileName);
         await _gate.WaitAsync(ct);
         try
@@ -56,24 +59,8 @@ internal static class NatsServerBinary
                 return binary;
             }
 
-            byte[] content;
-            var url = $"https://github.com/nats-io/nats-server/releases/download/v{Version}/nats-server-v{Version}-{archive.Asset}";
-            try
-            {
-                using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
-                content = await http.GetByteArrayAsync(url, ct);
-            }
-            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested && !TestTimeouts.IsCi)
-            {
-                Assert.Skip($"nats-server {Version} could not be downloaded ({ex.Message}).");
-                throw;
-            }
-
-            var actual = Convert.ToHexStringLower(SHA256.HashData(content));
-            if (actual != archive.Sha256)
-            {
-                throw new InvalidOperationException($"Checksum mismatch for {url}: expected {archive.Sha256}, got {actual}.");
-            }
+            var archiveName = $"nats-server-v{Version}-{archive.Asset}";
+            var content = await ReadCachedAsync(archiveName, archive.Sha256, ct) ?? await DownloadAsync(archiveName, archive.Sha256, ct);
 
             // Extract only the server binary, to a temporary name first: another test process may do the same.
             Directory.CreateDirectory(folder);
@@ -128,6 +115,40 @@ internal static class NatsServerBinary
         }
 
         return target;
+    }
+
+    /// <summary>The archive from the temp folder, or null when it is not there or is not the pinned one.</summary>
+    private static async Task<byte[]?> ReadCachedAsync(string archiveName, string sha256, CancellationToken ct)
+    {
+        var path = Path.Combine(CacheFolder, archiveName);
+        if (!File.Exists(path))
+        {
+            return null;
+        }
+
+        var content = await File.ReadAllBytesAsync(path, ct);
+        return Convert.ToHexStringLower(SHA256.HashData(content)) == sha256 ? content : null;
+    }
+
+    private static async Task<byte[]> DownloadAsync(string archiveName, string sha256, CancellationToken ct)
+    {
+        byte[] content;
+        var url = $"https://github.com/nats-io/nats-server/releases/download/v{Version}/{archiveName}";
+        try
+        {
+            using var http = new HttpClient { Timeout = TimeSpan.FromMinutes(2) };
+            content = await http.GetByteArrayAsync(url, ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested && !TestTimeouts.IsCi)
+        {
+            Assert.Skip($"nats-server {Version} could not be downloaded ({ex.Message}).");
+            throw;
+        }
+
+        var actual = Convert.ToHexStringLower(SHA256.HashData(content));
+        return actual == sha256
+            ? content
+            : throw new InvalidOperationException($"Checksum mismatch for {url}: expected {sha256}, got {actual}.");
     }
 
     private static async Task ExtractAsync(byte[] archive, string asset, string target, CancellationToken ct)
