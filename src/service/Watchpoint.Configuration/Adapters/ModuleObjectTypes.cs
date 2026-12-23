@@ -14,6 +14,10 @@ public static class ModuleObjectTypes
     private const string Name = """{"type":"object","required":["default"],"properties":{"default":{"type":"string","minLength":1,"maxLength":200}}}""";
     private const string Uuid = """{"type":"string","format":"uuid"}""";
 
+    private const string Date = """{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$"}""";
+    private const string DayMode = """{"type":"string","enum":["closed","open","custom"]}""";
+    private const string Ranges = """{"type":"array","items":{"type":"object","required":["start","end"],"additionalProperties":false,"properties":{"start":{"type":"string","pattern":"^([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?$"},"end":{"type":"string","pattern":"^(([01]\\d|2[0-3]):[0-5]\\d(:[0-5]\\d)?|24:00)$"}}}}""";
+
     private static readonly TabularColumn _nameColumn = Column("/name/default", "Name", "Nom", "الاسم");
 
     private static LocalizedName Header(string en, string fr, string ar) =>
@@ -21,7 +25,8 @@ public static class ModuleObjectTypes
 
     private static TabularColumn Column(string field, string en, string fr, string ar, TabularValueKind kind = TabularValueKind.Text) => new(field, Header(en, fr, ar), kind);
 
-    private static string S(string schema) => schema.Replace("@NAME", Name, StringComparison.Ordinal).Replace("@UUID", Uuid, StringComparison.Ordinal);
+    private static string S(string schema) => schema.Replace("@NAME", Name, StringComparison.Ordinal).Replace("@UUID", Uuid, StringComparison.Ordinal)
+        .Replace("@DAYS", """{"type":"integer"}""", StringComparison.Ordinal).Replace("@DATE", Date, StringComparison.Ordinal).Replace("@DAYMODE", DayMode, StringComparison.Ordinal).Replace("@RANGES", Ranges, StringComparison.Ordinal);
 
     /// <summary>The registry types (REG): site, location, tag family, tag, server, device, link, custom field.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Registry { get; } =
@@ -66,8 +71,10 @@ public static class ModuleObjectTypes
     /// <summary>The scheduling types (SCH).</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Scheduling { get; } =
     [
-        new("scheduling.holidaySet", "Scheduling", "config.scheduling", S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"country":{"type":"string","pattern":"^[A-Z]{2}$"},"days":{"type":"array","items":{"type":"object","required":["date"],"properties":{"date":{"type":"string","pattern":"^\\d{4}-\\d{2}-\\d{2}$"},"name":{"type":"string","maxLength":200}}}}}}"""), []),
-        new("scheduling.calendar", "Scheduling", "config.scheduling", S("""{"type":"object","required":["key","name"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"name":@NAME,"timeZone":{"type":"string","maxLength":64},"holidaySets":{"type":"array","items":@UUID},"weekly":{"type":"object"}}}"""), [new("/holidaySets", "scheduling.holidaySet")]) { MatchKey = "/key" },
+        new("scheduling.holidaySet", "Scheduling", "config.scheduling", S("""{"type":"object","required":["name"],"additionalProperties":false,"properties":{"name":@NAME,"country":{"type":"string","pattern":"^[A-Z]{2}$"},"days":{"type":"array","items":{"type":"object","required":["date"],"additionalProperties":false,"properties":{"date":@DATE,"name":@NAME,"yearly":{"type":"boolean","default":false}}}}}}"""), []),
+        new("scheduling.calendar", "Scheduling", "config.scheduling", S("""{"type":"object","required":["key","name"],"additionalProperties":false,"properties":{"key":{"type":"string","pattern":"^[a-z][a-z0-9-]{1,63}$"},"name":@NAME,"timeZone":{"type":"string","maxLength":64},"weekly":{"type":"object","additionalProperties":false,"properties":{"monday":@RANGES,"tuesday":@RANGES,"wednesday":@RANGES,"thursday":@RANGES,"friday":@RANGES,"saturday":@RANGES,"sunday":@RANGES}},"exceptions":{"type":"array","items":{"type":"object","required":["date","mode"],"additionalProperties":false,"properties":{"date":@DATE,"mode":@DAYMODE,"ranges":@RANGES,"note":{"type":"string","maxLength":500}}}},"holidaySets":{"type":"array","items":{"type":"object","required":["set","mode"],"additionalProperties":false,"properties":{"set":@UUID,"mode":@DAYMODE,"ranges":@RANGES}}},"validFrom":@DATE,"validUntil":@DATE}}"""),
+            [new("/holidaySets/*/set", "scheduling.holidaySet")])
+        { MatchKey = "/key" },
     ];
 
     /// <summary>The identity types (IDN).</summary>
@@ -82,9 +89,10 @@ public static class ModuleObjectTypes
         },
     ];
 
-    /// <summary>The history types (HIS): per-device or per-type property history policy overrides.</summary>
+    /// <summary>The history types (HIS): the retention (one document of the site) and the property history policies per device or type.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> History { get; } =
     [
+        new("history.settings", "History", "config.history", S("""{"type":"object","required":["retentionDays"],"additionalProperties":false,"properties":{"retentionDays":{"type":"object","required":["events","alarms","commands","propertyChanges","aggregates","personalFields"],"additionalProperties":false,"properties":{"events":@DAYS,"alarms":@DAYS,"commands":@DAYS,"propertyChanges":@DAYS,"aggregates":@DAYS,"personalFields":@DAYS}}}}"""), []),
         new("history.policyOverride", "History", "config.history", S("""{"type":"object","required":["scope","path","mode"],"additionalProperties":false,"properties":{"scope":{"type":"string","enum":["device","type"]},"deviceId":@UUID,"typeId":{"type":"string","minLength":1},"path":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*\\.[a-z][a-zA-Z0-9]*$"},"mode":{"type":"string","enum":["everyChange","deadband","periodic","none"]},"kind":{"type":"string","enum":["absolute","percent"]},"threshold":{"type":"number","minimum":0},"interval":{"type":"string"}}}"""), [new("/deviceId", "registry.device")]),
     ];
 

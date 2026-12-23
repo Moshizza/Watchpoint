@@ -3,11 +3,14 @@ using System.Xml;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal;
+using Watchpoint.History.Internal.Configuration;
 using Watchpoint.History.Internal.Lag;
 using Watchpoint.History.Internal.Policies;
 using Watchpoint.History.Internal.Queries;
+using Watchpoint.History.Internal.Storage;
 using Watchpoint.History.Internal.Writers;
 using Watchpoint.Storage.Contracts;
 
@@ -41,17 +44,37 @@ public static class HistoryModule
         {
             var connections = sp.GetRequiredService<IStoreConnectionFactory>();
             return connections.GetProvider(StoreKind.History).CreateHistoryStore(connections.GetDatabase(StoreKind.History));
-        }));
+        }, sp.GetRequiredService<HistoryConfigStore>()));
         services.AddSingleton<IHistoryEnrichment, RegistryHistoryEnrichment>();
         services.AddSingleton<IHistoryTagKeys, RegistryHistoryTagKeys>();
         services.AddSingleton(_ => new LastStoredCache(settings.LastStoredCacheSize));
+        services.AddSingleton<HistoryConfigSignal>();
         services.AddSingleton<PolicyResolver>();
         services.AddSingleton<LagMonitor>();
         services.AddSingleton<ConsumerRunner>();
         services.AddSingleton<HistoryWriters>();
         services.AddSingleton<IHistoryQueries, HistoryQueries>();
         services.AddHostedService<HistoryService>();
+
+        // Configuration (CFG §4, §7.1): the history.* documents and their applier, in the configuration database.
+        services.AddModuleStorage<HistoryConfigDbContext>(HistoryConfigDbContext.ModuleName, p => p.Add<HistoryConfigPostgresDbContext>("postgres"));
+        services.AddSingleton<HistorySchemaGate>();
+        services.AddSingleton<HistoryConfigStore>();
+        services.AddSingleton<HistoryConfigDocuments>();
+        services.AddSingleton<IConfigModuleDocuments>(sp => sp.GetRequiredService<HistoryConfigDocuments>());
+        services.AddSingleton<IConfigApplier, HistoryConfigApplier>();
         return services;
+    }
+
+    /// <summary>
+    /// Lets the history service start. The host calls it once the schema migrations have run: the retention and the policy overrides are
+    /// read from tables they create, and the next retention pass would be a day later.
+    /// </summary>
+    /// <param name="services">The service provider.</param>
+    public static void SchemaMigrated(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<HistorySchemaGate>().Open();
     }
 
     internal static HistorySettings ReadSettings(IConfiguration configuration)

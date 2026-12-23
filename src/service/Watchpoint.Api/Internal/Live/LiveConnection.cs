@@ -388,7 +388,8 @@ internal sealed class LiveConnection : IAsyncDisposable
                 await _client.Snapshot(new SnapshotMessage(message.SubscriptionId!, message.Sequence, message.Chunk, message.ChunkCount, message.Bytes)).ConfigureAwait(false);
                 break;
             case OutKind.Delta:
-                await _client.Delta(new DeltaMessage(message.SubscriptionId!, message.Sequence, LiveSerializer.SerializeItems([message.Item!]))).ConfigureAwait(false);
+                var items = message.Item is ILiveDeltaBatch batch ? batch.Items : [message.Item!];
+                await _client.Delta(new DeltaMessage(message.SubscriptionId!, message.Sequence, LiveSerializer.SerializeItems(items))).ConfigureAwait(false);
                 break;
             case OutKind.Resync:
                 await _client.Resync(new ResyncMessage(message.SubscriptionId!, message.Reason!)).ConfigureAwait(false);

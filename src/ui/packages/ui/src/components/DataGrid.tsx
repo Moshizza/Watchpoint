@@ -237,7 +237,11 @@ export function DataGrid<TData>({
                   >
                     {row.getVisibleCells().map((cell) => (
                       <td key={cell.id} className="py-1 px-3 truncate">
-                        {flexRender(cell.column.columnDef.cell, cell.getContext())}
+                        {/* Called, not rendered as a component: callers rebuild their columns when data or a selection
+                            changes, and a new function type would remount every control in the cell. */}
+                        {typeof cell.column.columnDef.cell === 'function'
+                          ? cell.column.columnDef.cell(cell.getContext())
+                          : cell.column.columnDef.cell}
                       </td>
                     ))}
                   </tr>

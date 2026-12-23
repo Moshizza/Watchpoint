@@ -4,7 +4,7 @@ using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History.Contracts;
 
-/// <summary>The retention categories of <c>wp_history.settings</c> (spec HIS §8).</summary>
+/// <summary>The retention categories of <c>wp_historyconfig.settings</c> (spec HIS §8).</summary>
 public static class HistoryRetentionCategories
 {
     /// <summary>The <c>events</c> table.</summary>
@@ -30,7 +30,7 @@ public static class HistoryRetentionCategories
 }
 
 /// <summary>
-/// The effective retention of every category (spec HIS §8), resolved from the overrides stored in <c>wp_history.settings</c>
+/// The effective retention of every category (spec HIS §8), resolved from the overrides stored in <c>wp_historyconfig.settings</c>
 /// over the spec defaults. An invalid override (out of range, or personal fields longer than events) is ignored: the default
 /// applies, the same way a malformed property history policy override is ignored (spec HIS §6).
 /// </summary>
@@ -95,7 +95,7 @@ public sealed record HistoryRetentionSettings(TimeSpan Events, TimeSpan Alarms, 
         TryValidate(category, days, eventsDays, out var reason) ? days : HistoryErrors.InvalidRetention(category, reason);
 
     /// <summary>
-    /// Merges the overrides (days by category, as stored in <c>wp_history.settings</c>) over <see cref="Default"/>. The events
+    /// Merges the overrides (days by category, as stored in <c>wp_historyconfig.settings</c>) over <see cref="Default"/>. The events
     /// override, if valid on its own, is resolved first so that a personal-fields override can be checked against it.
     /// </summary>
     /// <param name="overrides">The stored overrides.</param>

@@ -148,6 +148,8 @@ public sealed class IcsAndPresetsTests
     {
         private readonly Dictionary<CalendarId, IReadOnlyList<string>> _refs = [];
 
+        public string ModuleName => "Test";
+
         public void SetReferences(CalendarId id, IReadOnlyList<string> references) => _refs[id] = references;
 
         public ValueTask<IReadOnlyList<string>> GetReferencesAsync(CalendarId calendarId, CancellationToken ct)

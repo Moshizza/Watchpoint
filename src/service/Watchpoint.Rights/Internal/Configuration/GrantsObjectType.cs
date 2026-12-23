@@ -5,6 +5,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Catalogue;
 using Watchpoint.Rights.Internal.Evaluation;
+using Watchpoint.Rights.Internal.Storage;
 
 namespace Watchpoint.Rights.Internal.Configuration;
 
@@ -13,7 +14,7 @@ namespace Watchpoint.Rights.Internal.Configuration;
 /// <see cref="ValidateAsync"/> reports problems in plain language keys; <see cref="ApplyAsync"/> is what the CFG module adapter
 /// calls on publish (after T3.02: <c>PrepareApply</c>/<c>CompleteApply</c>).
 /// </summary>
-internal sealed class GrantsObjectType(IGrantStore store, IPermissionCatalogue catalogue, Func<string, bool> calendarExists, Func<Guid, bool> isGroup) : IConfigurableObjectType
+internal sealed class GrantsObjectType(GrantStore store, IPermissionCatalogue catalogue, Func<string, bool> calendarExists, Func<Guid, bool> isGroup) : IConfigurableObjectType
 {
     public const string TypeName = "rights.grants";
 
@@ -37,18 +38,27 @@ internal sealed class GrantsObjectType(IGrantStore store, IPermissionCatalogue c
     public Task<ConfigDocument?> LoadAsync(Guid id, CancellationToken ct)
     {
         var grants = store.GetGrants(UserId.From(id));
-        return Task.FromResult<ConfigDocument?>(grants.Count == 0 ? null : new ConfigDocument(new ConfigObjectRef(TypeName, id), grants.Count, ToContent(grants)));
+        return Task.FromResult<ConfigDocument?>(grants.Count == 0 ? null : Document(UserId.From(id), grants));
     }
 
     public async IAsyncEnumerable<ConfigDocument> ListAsync(ConfigListQuery query, [EnumeratorCancellation] CancellationToken ct)
     {
         await Task.CompletedTask.ConfigureAwait(false);
-        yield break;
+        foreach (var (user, grants) in store.All().OrderBy(g => g.User.Value).Take(query?.Take ?? int.MaxValue))
+        {
+            ct.ThrowIfCancellationRequested();
+            yield return Document(user, grants);
+        }
     }
 
     public ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);
+        if (entry.Operation == EntryOperation.Delete)
+        {
+            return ValueTask.FromResult<IReadOnlyList<Problem>>([]);
+        }
+
         var problems = new List<Problem>();
         if (isGroup(entry.Ref.Id))
         {
@@ -91,6 +101,24 @@ internal sealed class GrantsObjectType(IGrantStore store, IPermissionCatalogue c
         }
     }
 
+    /// <summary>
+    /// The version of a user's grants: the same grants have the same version, any other set another one (a hash of the ids and identities, in
+    /// any order; 52 bits, so that a JSON number holds it). Grants have no row of their own per user to count changes in.
+    /// </summary>
+    /// <param name="grants">The grants.</param>
+    /// <returns>The version; 0 for none.</returns>
+    internal static long VersionOf(IReadOnlyList<RightGrant> grants)
+    {
+        if (grants.Count == 0)
+        {
+            return 0;
+        }
+
+        var text = string.Join('\n', grants.Select(g => $"{g.Id.Value:N} {GrantIdentity.Canonical(g)}").Order(StringComparer.Ordinal));
+        var hash = System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(text));
+        return Math.Max(1, System.Buffers.Binary.BinaryPrimitives.ReadInt64BigEndian(hash) & 0xF_FFFF_FFFF_FFFF);
+    }
+
     internal static JsonElement ToContent(IReadOnlyList<RightGrant> grants)
     {
         var dto = new GrantsDocument([.. grants.Select(GrantDto.Of)]);
@@ -119,6 +147,9 @@ internal sealed class GrantsObjectType(IGrantStore store, IPermissionCatalogue c
             return false;
         }
     }
+
+    private static ConfigDocument Document(UserId user, IReadOnlyList<RightGrant> grants) =>
+        new(new ConfigObjectRef(TypeName, user.Value), VersionOf(grants), ToContent(grants));
 
     private static Problem Fail(string code, DraftEntry entry, params (string Key, object? Value)[] args) =>
         new(ProblemSeverity.Error, code, args.ToDictionary(a => a.Key, a => a.Value), entry.Ref, null, []);

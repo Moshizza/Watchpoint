@@ -5,9 +5,10 @@ using Watchpoint.Rights.Contracts;
 namespace Watchpoint.Rights.Internal.Storage;
 
 /// <summary>Holds the grants of all users in memory, loaded once at start and written through to persistence.</summary>
-internal sealed class GrantStore(IRightsPersistence persistence) : IGrantStore
+internal sealed class GrantStore(IRightsPersistence persistence) : IGrantStore, IDisposable
 {
     private readonly ConcurrentDictionary<UserId, IReadOnlyList<RightGrant>> _byUser = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
 
     public event EventHandler<GrantsChangedEventArgs>? Changed;
 
@@ -22,11 +23,24 @@ internal sealed class GrantStore(IRightsPersistence persistence) : IGrantStore
 
     public IReadOnlyList<RightGrant> GetGrants(UserId user) => _byUser.TryGetValue(user, out var g) ? g : [];
 
+    /// <summary>The users with grants, with their grants.</summary>
+    /// <returns>The grants by user.</returns>
+    public IReadOnlyList<(UserId User, IReadOnlyList<RightGrant> Grants)> All() => [.. _byUser.Where(g => g.Value.Count > 0).Select(g => (g.Key, g.Value))];
+
+    /// <summary>Holds the direct writes back until the lease is disposed: a publish keeps it from its prepare to its complete or abort (CFG §7.1).</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The lease.</returns>
+    public Task<IDisposable> LockAsync(CancellationToken ct) => WriteLease.EnterAsync(_gate, ct);
+
     public async Task ReplaceAsync(UserId user, IReadOnlyList<RightGrant> grants, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(grants);
-        await persistence.SaveGrantsAsync(user, grants, ct).ConfigureAwait(false);
-        _byUser[user] = grants;
+        using (await LockAsync(ct).ConfigureAwait(false))
+        {
+            await persistence.SaveGrantsAsync(user, grants, ct).ConfigureAwait(false);
+            _byUser[user] = grants;
+        }
+
         Changed?.Invoke(this, new GrantsChangedEventArgs([user]));
     }
 
@@ -56,4 +70,6 @@ internal sealed class GrantStore(IRightsPersistence persistence) : IGrantStore
         var all = (await persistence.LoadGrantsAsync(ct).ConfigureAwait(false)).ToLookup(g => g.User);
         SetCommitted([.. users.Select(u => (u, (IReadOnlyList<RightGrant>)[.. all[u]]))]);
     }
+
+    public void Dispose() => _gate.Dispose();
 }

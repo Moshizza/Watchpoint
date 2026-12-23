@@ -117,6 +117,17 @@ describe('api client', () => {
     });
   });
 
+  it('UIC-U-008 a failure that answers something else than problem details keeps its body', async () => {
+    const answer = { id: 'acme.pkg', state: 'invalid', problems: [{ code: 'irt.package.unsigned' }] };
+    const refused = new Response(JSON.stringify(answer), { status: 422 });
+    const transport = scriptedTransport(refused);
+    const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });
+
+    const error = await api.POST('/api/v1/user-groups', { body: {} as never }).catch((e: unknown) => e);
+
+    expect(error).toMatchObject({ status: 422, body: answer });
+  });
+
   it('UIC-U-009 a network failure becomes a NetworkError', async () => {
     const transport = scriptedTransport(new TypeError('Failed to fetch'));
     const api = createApiClient({ baseUrl, auth: fakeAuth(), language: () => 'en', fetch: transport.fetch });

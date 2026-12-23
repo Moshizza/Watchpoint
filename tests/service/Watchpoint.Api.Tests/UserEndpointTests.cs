@@ -168,7 +168,7 @@ public sealed class UserEndpointTests
     }
 
     [Fact]
-    public async Task API_U_061_Admin_target_refusals_are_403_and_session_policy_values_of_the_wrong_type_are_field_errors()
+    public async Task API_U_064_Admin_target_refusals_are_403_and_session_policy_values_of_the_wrong_type_are_field_errors()
     {
         var fake = new Fakes();
         await using var host = await StartAsync(fake);

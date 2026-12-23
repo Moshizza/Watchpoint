@@ -63,6 +63,9 @@ the common names; `info` maps to `normal`.
 | Package display name | `packages.<packageId>.name` |
 | Connector settings field | `packages.<packageId>.connectors.<serverType>.settings.<fieldPath>.name` / `.help` |
 
+The packages shipped so far use `packages.<packageId>.settings.<field>.label` / `.description` for their
+settings (one text per field name); clients accept both forms, the table's first (UIF §7).
+
 Bundles: `types/i18n/<culture>.json` for the standard library; `i18n/<culture>.json` in each
 package. Nested JSON objects (i18next format): key segments are object levels.
 

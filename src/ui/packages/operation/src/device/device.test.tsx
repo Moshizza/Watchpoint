@@ -1,6 +1,7 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { focusManager } from '@tanstack/react-query';
+import { afterEach, describe, expect, it } from 'vitest';
 import { device, liveState, loc } from '../test-support/fixtures.ts';
 import { problem, renderOperation } from '../test-support/harness.tsx';
 
@@ -227,6 +228,126 @@ describe('device page', () => {
       routes: { ...routes, 'GET /api/v1/devices/{id}': () => problem(404, 'registry.device.not_found') },
     });
     expect((await screen.findByTestId('not-found')).textContent).toContain('Device not found');
+  });
+
+  describe('a refetch that fails', () => {
+    const title = { level: 1, name: 'Front door' } as const;
+    const position = () => screen.getByTestId('property-door.position');
+    // The device answers until `fail` is set; `refetch` is what the window focus does.
+    const openFailing = async () => {
+      const answer: { fail?: () => Response } = {};
+      const h = await openDevice({ 'GET /api/v1/devices/{id}': () => answer.fail?.() ?? detail });
+      live(h, liveState('d1', 'normal', { properties: { 'door.position': prop({ k: 'enum', v: 'open' }) } }));
+      await screen.findByTestId('property-door.position');
+      const refetch = () => {
+        act(() => {
+          focusManager.setFocused(false);
+          focusManager.setFocused(true);
+        });
+      };
+      const requests = () => h.server.requests.filter((r) => r.url.pathname === '/api/v1/devices/d1').length;
+      return { h, answer, refetch, requests };
+    };
+    afterEach(() => {
+      focusManager.setFocused(undefined);
+    });
+
+    it.each([
+      ['a server that is starting', () => problem(503, 'http.503')],
+      ['a network error', () => Promise.reject(new TypeError('failed to fetch')) as unknown as Response],
+    ])('UIO-U-097 keeps the device on screen, marked stale: %s', async (_name, fail) => {
+      const { answer, refetch } = await openFailing();
+      expect(position().getAttribute('data-quality')).toBe('good');
+
+      answer.fail = fail;
+      refetch();
+
+      await waitFor(() => {
+        expect(position().getAttribute('data-quality')).toBe('stale');
+      });
+      expect(screen.getByRole('heading', title)).not.toBeNull();
+      expect(within(position()).getByTestId('stale-marker')).not.toBeNull();
+      expect(within(screen.getByRole('list', { name: 'Flags' })).getByText('Stale data')).not.toBeNull();
+    });
+
+    it.each([
+      [401, 'identity.token.invalid'],
+      [403, 'common.forbidden'],
+      [404, 'registry.device.not_found'],
+    ])('UIO-U-098 takes the device off the screen when the answer is %i', async (status, code) => {
+      const { answer, refetch } = await openFailing();
+
+      answer.fail = () => problem(status, code);
+      refetch();
+
+      await waitFor(() => {
+        expect(screen.queryByRole('heading', title)).toBeNull();
+      });
+      // Nor in the context panel, which shows the same device.
+      expect(screen.queryByText('Front door')).toBeNull();
+      expect(screen.queryByTestId('property-door.position')).toBeNull();
+    });
+
+    it('UIO-U-099 is repeated once when the live connection returns, and only what failed', async () => {
+      const { h, answer, refetch, requests } = await openFailing();
+      answer.fail = () => problem(503, 'http.503');
+      refetch();
+      await waitFor(() => {
+        expect(position().getAttribute('data-quality')).toBe('stale');
+      });
+      act(() => {
+        h.liveStatus.set('reconnecting');
+      });
+      delete answer.fail;
+      const before = { device: requests(), all: h.server.requests.length };
+
+      act(() => {
+        h.liveStatus.set('connected');
+      });
+      await waitFor(() => {
+        expect(position().getAttribute('data-quality')).toBe('good');
+      });
+      await new Promise((resolve) => setTimeout(resolve, 50));
+
+      expect(requests() - before.device).toBe(1);
+      expect(h.server.requests.length - before.all).toBe(1);
+    });
+
+    it('UIO-U-099 a request still running when the connection returns is repeated if it then fails', async () => {
+      const { h, answer, refetch, requests } = await openFailing();
+      let finish: (response: Response) => void = () => undefined;
+      answer.fail = () => new Promise<Response>((resolve) => (finish = resolve)) as unknown as Response;
+      const before = requests();
+      refetch();
+      await waitFor(() => {
+        expect(requests()).toBe(before + 1);
+      });
+      act(() => {
+        h.liveStatus.set('reconnecting');
+        h.liveStatus.set('connected');
+      });
+      delete answer.fail;
+      finish(problem(503, 'http.503'));
+
+      await waitFor(() => {
+        expect(requests()).toBe(before + 2);
+      });
+      await waitFor(() => {
+        expect(position().getAttribute('data-quality')).toBe('good');
+      });
+    });
+
+    it('UIO-U-011 the values of the device page are stale while the live connection is lost', async () => {
+      const { h } = await openFailing();
+      act(() => {
+        h.liveStatus.set('reconnecting');
+      });
+      expect(position().getAttribute('data-quality')).toBe('stale');
+      act(() => {
+        h.liveStatus.set('connected');
+      });
+      expect(position().getAttribute('data-quality')).toBe('good');
+    });
   });
 
   it('UIO-U-030 pseudo-locale render of explorer and device page has no untranslated text', async () => {

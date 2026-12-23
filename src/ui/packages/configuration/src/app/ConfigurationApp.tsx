@@ -12,6 +12,8 @@ import { ProcedureEditor, ProceduresPage } from '../alarms/ProcedureEditor.tsx';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import type { ConfigObjectType } from '../shared/objectTypes.ts';
 import { configRoot, configSections, isConfigEditPermission, sectionOf } from '../shared/routes.ts';
+import { connectionObjectType } from '../integrations/connectionType.ts';
+import { integrationRoutes } from '../integrations/routes.tsx';
 import { DeviceEditor } from '../registry/DeviceEditor.tsx';
 import { DevicesPage } from '../registry/DevicesGrid.tsx';
 import { LocationEditor, LocationsPage } from '../registry/LocationsEditor.tsx';
@@ -51,9 +53,8 @@ export function PendingSection(props: { id: string; path: string }) {
 }
 
 /**
- * Pages of the navigator sections that are built (drafts and history, T3.10; registry editors, T3.12; alarm
- * rules and procedures, T3.13; users, rights and system pages, T3.14); the others are
- * placeholders.
+ * Pages of the navigator sections that are built (drafts and history, T3.10; integrations, T3.11; registry editors,
+ * T3.12; alarm rules and procedures, T3.13; users, rights and system pages, T3.14); the others are placeholders.
  */
 const builtSections: RouteObject[] = [
   { path: 'config/drafts', element: <DraftsPage /> },
@@ -66,6 +67,7 @@ const builtSections: RouteObject[] = [
   { path: 'config/locations/:id', element: <LocationEditor /> },
   { path: 'config/tags', element: <TagsPage /> },
   { path: 'config/tags/:id', element: <TagEditor /> },
+  ...integrationRoutes,
   { path: 'config/alarm-rules', element: <AlarmRulesPage /> },
   { path: 'config/alarm-rules/:id', element: <AlarmRuleEditor /> },
   { path: 'config/procedures', element: <ProceduresPage /> },
@@ -86,6 +88,7 @@ const built = new Set([
   'devices',
   'locations',
   'tags',
+  'integrations',
   'alarmRules',
   'procedures',
   'workstations',
@@ -132,7 +135,7 @@ export interface ConfigurationOptions {
  */
 export function createConfigurationExtension(options: ConfigurationOptions = {}): OperationExtension {
   const extra = options.objectTypes ?? [];
-  const builtIn = [...registryObjectTypes, ...alarmObjectTypes, grantsObjectType];
+  const builtIn = [...registryObjectTypes, connectionObjectType, ...alarmObjectTypes, grantsObjectType];
   const objectTypes = [...builtIn.filter((own) => !extra.some((other) => other.type === own.type)), ...extra];
   return {
     id: 'configuration',
