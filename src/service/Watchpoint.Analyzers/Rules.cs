@@ -42,6 +42,12 @@ public static class Rules
         "Do not sleep in tests",
         "'{0}' waits in real time; use TestClock, a TimeProvider overload or a signal");
 
+    /// <summary>WP0006: synchronous database access.</summary>
+    public static readonly DiagnosticDescriptor SyncDatabaseAccess = Create(
+        "WP0006",
+        "Access the database asynchronously",
+        "'{0}' accesses the database synchronously; use the asynchronous method (connections open asynchronously only)");
+
     /// <summary>Returns whether the analysed project is test code (under <c>tests/</c>).</summary>
     /// <param name="options">The analyzer options.</param>
     /// <returns><see langword="true"/> for test code.</returns>
