@@ -55,6 +55,10 @@ public sealed class TestObservationSink : IObservationSink
     private readonly ConcurrentQueue<RecordedServerHealth> _serverHealths = new();
     private readonly ConcurrentQueue<InventorySnapshot> _inventoryChanges = new();
 
+    private readonly Lock _holdLock = new();
+    private readonly Dictionary<DeviceKey, TaskCompletionSource> _held = [];
+    private bool _closed;
+
     /// <summary>List of recorded property updates.</summary>
     public IReadOnlyList<RecordedProperty> Properties => _properties.ToArray();
 
@@ -151,6 +155,66 @@ public sealed class TestObservationSink : IObservationSink
 
         FlushCount++;
         return new SinkFlushResult(_properties.Count + _events.Count, 0, 0);
+    }
+
+    /// <summary>
+    /// Like the runtime's sink with a device that is not imported yet: waits until <see cref="Settle"/> is called for each of the
+    /// devices given to <see cref="Hold"/>, and is cancelled by <see cref="Close"/>.
+    /// </summary>
+    /// <inheritdoc />
+    public async ValueTask<SinkFlushResult> FlushAsync(IReadOnlyCollection<DeviceKey> devices, CancellationToken ct)
+    {
+        Task[] waits;
+        lock (_holdLock)
+        {
+            if (_closed)
+            {
+                throw new OperationCanceledException("The sink is closed.");
+            }
+
+            waits = [.. devices.Where(_held.ContainsKey).Select(d => _held[d].Task)];
+        }
+
+        await Task.WhenAll(waits).WaitAsync(ct);
+        return await FlushAsync(ct);
+    }
+
+    /// <summary>Holds the reports of a device from now on, as if it were not imported yet (IRT §7.4).</summary>
+    /// <param name="device">The device.</param>
+    public void Hold(DeviceKey device)
+    {
+        lock (_holdLock)
+        {
+            _held.TryAdd(device, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
+        }
+    }
+
+    /// <summary>Ends the hold of a device: its reports are delivered, or dropped as unknown.</summary>
+    /// <param name="device">The device.</param>
+    public void Settle(DeviceKey device)
+    {
+        lock (_holdLock)
+        {
+            if (_held.Remove(device, out var held))
+            {
+                held.TrySetResult();
+            }
+        }
+    }
+
+    /// <summary>Closes the sink as a connection that stops: flushes of held devices are cancelled.</summary>
+    public void Close()
+    {
+        lock (_holdLock)
+        {
+            _closed = true;
+            foreach (var held in _held.Values)
+            {
+                held.TrySetCanceled();
+            }
+
+            _held.Clear();
+        }
     }
 
     /// <summary>Clears recorded observations.</summary>

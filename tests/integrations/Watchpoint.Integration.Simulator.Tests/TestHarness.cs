@@ -73,6 +73,34 @@ internal sealed class TestObservationSink : IObservationSink
         FlushCount++;
         return ValueTask.FromResult(new SinkFlushResult(Properties.Count + Events.Count, 0, 0));
     }
+
+    private readonly Dictionary<DeviceKey, TaskCompletionSource> _held = [];
+
+    public async ValueTask<SinkFlushResult> FlushAsync(IReadOnlyCollection<DeviceKey> devices, CancellationToken ct)
+    {
+        await Task.WhenAll(devices.Where(_held.ContainsKey).Select(d => _held[d].Task));
+        return await FlushAsync(ct);
+    }
+
+    /// <summary>Holds the device's reports as if it were not imported yet.</summary>
+    public void Hold(DeviceKey device) => _held[device] = new TaskCompletionSource();
+
+    public void Settle(DeviceKey device)
+    {
+        _held.Remove(device, out var held);
+        held!.SetResult();
+    }
+
+    /// <summary>The connection stops: what is held is lost.</summary>
+    public void Close()
+    {
+        foreach (var held in _held.Values.ToList())
+        {
+            held.SetCanceled();
+        }
+
+        _held.Clear();
+    }
 }
 
 internal sealed class TestConnectionStore : IConnectionStore

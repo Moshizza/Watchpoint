@@ -15,4 +15,10 @@ internal static partial class SimLog
 
     [LoggerMessage(EventId = 5010, EventName = "SimulatorCommandExecuted", Level = LogLevel.Debug, Message = "Command {Command} on {Device} → {Outcome}")]
     public static partial void SimulatorCommandExecuted(ILogger logger, string command, string device, string outcome);
+
+    [LoggerMessage(EventId = 5011, EventName = "SimulatorHeldEventsKept", Level = LogLevel.Debug, Message = "{Count} events of devices not imported yet are caught up again at the next start")]
+    public static partial void SimulatorHeldEventsKept(ILogger logger, Exception exception, int count);
+
+    [LoggerMessage(EventId = 5012, EventName = "SimulatorHeldEventsUnprotected", Level = LogLevel.Warning, Message = "{Count} more events of devices not imported yet than can be remembered: a crash or stop within the next seconds loses them")]
+    public static partial void SimulatorHeldEventsUnprotected(ILogger logger, int count);
 }
