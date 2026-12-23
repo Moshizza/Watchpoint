@@ -8,6 +8,8 @@ import { DraftPage, DraftsPage, VersionPage, VersionsPage } from '../drafts/page
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import type { ConfigObjectType } from '../shared/objectTypes.ts';
 import { configRoot, configSections, isConfigEditPermission, sectionOf } from '../shared/routes.ts';
+import { connectionObjectType } from '../integrations/connectionType.ts';
+import { integrationRoutes } from '../integrations/routes.tsx';
 import { DeviceEditor } from '../registry/DeviceEditor.tsx';
 import { DevicesPage } from '../registry/DevicesGrid.tsx';
 import { LocationEditor, LocationsPage } from '../registry/LocationsEditor.tsx';
@@ -37,8 +39,8 @@ export function PendingSection(props: { id: string; path: string }) {
 }
 
 /**
- * Pages of the navigator sections that are built (drafts and history, T3.10; registry editors, T3.12); the others are
- * placeholders.
+ * Pages of the navigator sections that are built (drafts and history, T3.10; integrations, T3.11; registry editors,
+ * T3.12); the others are placeholders.
  */
 const builtSections: RouteObject[] = [
   { path: 'config/drafts', element: <DraftsPage /> },
@@ -51,8 +53,9 @@ const builtSections: RouteObject[] = [
   { path: 'config/locations/:id', element: <LocationEditor /> },
   { path: 'config/tags', element: <TagsPage /> },
   { path: 'config/tags/:id', element: <TagEditor /> },
+  ...integrationRoutes,
 ];
-const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags']);
+const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags', 'integrations']);
 
 /** Route tree under `/config` (UIF §3): one route per navigator section, editors replace the placeholders. */
 export const configRoutes: RouteObject[] = [
@@ -92,7 +95,9 @@ export interface ConfigurationOptions {
 export function createConfigurationExtension(options: ConfigurationOptions = {}): OperationExtension {
   const extra = options.objectTypes ?? [];
   const objectTypes = [
-    ...registryObjectTypes.filter((registry) => !extra.some((other) => other.type === registry.type)),
+    ...[...registryObjectTypes, connectionObjectType].filter(
+      (known) => !extra.some((other) => other.type === known.type),
+    ),
     ...extra,
   ];
   return {

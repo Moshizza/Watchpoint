@@ -61,6 +61,8 @@ export interface EditorParts {
   setValue(next: Doc): void;
   /** Messages of the field at a JSON pointer. */
   messagesAt(pointer: string): string[];
+  /** Every message by JSON pointer, for parts that draw a form of their own (connector settings). */
+  errors: Readonly<Record<string, string>>;
   readOnly: boolean;
 }
 
@@ -249,6 +251,7 @@ export function ObjectEditor(props: {
     value,
     setValue,
     messagesAt: (pointer) => (fieldErrors[pointer] === undefined ? [] : [fieldErrors[pointer]]),
+    errors: fieldErrors,
     readOnly,
   };
   const operation = props.isNew === true || loaded.data?.source === 'missing' ? 'create' : 'update';

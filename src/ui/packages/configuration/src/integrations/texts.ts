@@ -46,10 +46,12 @@ export function useIntegrationTexts() {
   return useMemo(() => {
     const settingsKeys = (packageId: string, serverType: string, key: string) => {
       const path = key.replaceAll('/', '.');
-      // SCM §3.2 names the first form; the packages shipped so far use the second.
+      const field = path.split('.').at(-1) ?? path;
+      // SCM §3.2 names the first form; the packages shipped so far use the others (one text per field name).
       return [
         [`packages.${packageId}.connectors.${serverType}.settings.${path}`, 'name', 'help'],
         [`packages.${packageId}.settings.${path}`, 'label', 'description'],
+        [`packages.${packageId}.settings.${field}`, 'label', 'description'],
       ] as const;
     };
     return {
@@ -57,6 +59,12 @@ export function useIntegrationTexts() {
       packageDescription: (packageId: string) => first([`packages.${packageId}.description`]),
       /** Name of a server or device type. */
       typeName: (typeId: string) => first([`types.${typeId}.name`]) ?? typeId,
+      /** A package category: the application's text, else the word itself. */
+      category: (id: string) => {
+        const key = `config.integrations.categories.${id}`;
+        const text = t(key);
+        return missing(text, key) ? readable(id) : text;
+      },
       settingLabel: (packageId: string, serverType: string, key: string) =>
         first(settingsKeys(packageId, serverType, key).map(([base, label]) => `${base}.${label}`)) ?? readable(key),
       settingHelp: (packageId: string, serverType: string, key: string) =>
@@ -70,22 +78,26 @@ export function useIntegrationTexts() {
         first([
           `packages.${packageId}.connectors.${serverType}.secrets.${id}.name`,
           `packages.${packageId}.secrets.${id}.label`,
+          `packages.${packageId}.settings.${id}.label`,
         ]) ?? readable(id),
       actionLabel: (packageId: string, id: string) =>
-        first([`packages.${packageId}.diagnostics.actions.${id}.name`, `packages.${packageId}.actions.${id}.name`]) ??
-        readable(id),
+        first([`packages.${packageId}.diagnostics.actions.${id}`, `packages.${packageId}.diag.${id}`]) ?? readable(id),
       /**
        * A message of the server: a package's text, a connection reason or test message of the runtime, or an error
        * code. Without any text the key's last part is shown, never a raw placeholder.
        */
-      message: (message: Message | null | undefined): string => {
+      message: (message: Message | null | undefined, packageId?: string): string => {
         if (message == null) {
           return '';
         }
         const args = icuArgs(message.args);
-        const own = types(message.key, args);
-        if (!missing(own, message.key)) {
-          return own;
+        // Connectors send keys relative to their package (`messages.test.summary`).
+        const own = [message.key, ...(packageId === undefined ? [] : [`packages.${packageId}.${message.key}`])];
+        for (const key of own) {
+          const text = types(key, args);
+          if (!missing(text, key)) {
+            return text;
+          }
         }
         const last = message.key.split('.').at(-1) ?? message.key;
         for (const key of [`config.integrations.reasons.${last}`, message.key]) {
@@ -97,6 +109,16 @@ export function useIntegrationTexts() {
         const code = message.key.replace(/^errors\./, '');
         const text = errors(code, args);
         return missing(text, code) ? readable(last) : text;
+      },
+      /** The text of a validation code: the connector's own (`packages.<id>.errors.<code>`), else the server's. */
+      problem: (packageId: string, code: string, args: Readonly<Record<string, unknown>>): string => {
+        const key = `packages.${packageId}.errors.${code}`;
+        const own = types(key, { ...args });
+        if (!missing(own, key)) {
+          return own;
+        }
+        const text = errors(code, { ...args });
+        return missing(text, code) ? code : text;
       },
     };
   }, [t, types, errors, first]);
