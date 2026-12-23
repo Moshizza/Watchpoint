@@ -128,7 +128,9 @@ public abstract record GrantSource
 - Grants of a user are edited as one configuration document `rights.grants` (CFG object type, id =
   user id): `{ "grants": [ … ] }`. Validation: permission exists (or valid pattern), constraints
   allowed by the definition, scope kind compatible (a `None` permission must have
-  `Everything=true`), calendar exists, referenced locations/devices exist; escalation guard (§10).
+  `Everything=true`), calendar exists once the draft is published (`rights.grant.calendar_unknown`), referenced locations/devices exist; escalation
+  guard (§10). `PUT /users/{id}/grants` checks the calendars too (T3.02f). The grants report their calendars by user (SCH §7.1): a calendar that
+  schedules a grant is not deleted, and a grant whose calendar is missing does not apply and is reported as faulty (HLT `configuration.calendars`).
 - `GrantIdentity`: canonical form `(permission, normalised scope, schedule, normalised constraints)`
   — two grants with the same identity are duplicates (validation error).
 
@@ -404,7 +406,7 @@ Previews are not persisted (in memory, 15 minutes): a restart only expires open 
 ## 13. Errors
 
 `rights.permission.unknown`, `rights.grant.invalid_scope`, `rights.grant.constraint_not_allowed`,
-`rights.grant.duplicate`, `rights.grant.invalid_document` (arg `reason`: `missing` or `unreadable`),
+`rights.grant.duplicate`, `rights.grant.calendar_unknown` (arg `calendar`), `rights.grant.invalid_document` (arg `reason`: `missing` or `unreadable`),
 `rights.outside_schedule`, `rights.client_kind`,
 `rights.self_change_forbidden`, `rights.escalation.denied` (args `permission`, `reason`),
 `rights.copy.too_many_targets` (args `count`, `max`), `rights.copy.stale_preview` (`users`),
@@ -510,6 +512,8 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-U-091 | `PUT /users/{id}/grants` by a non-administrator: a permission the actor does not hold → `403 rights.escalation.denied`, nothing stored; one the actor holds is given |
 | RGT-U-092 | A CFG publish of `rights.grants` (`RightsConfigApplier`) by a non-administrator: a permission the actor does not hold → `rights.escalation.denied` (`permission_not_held`), nothing applied; one the actor holds is applied |
 | RGT-U-093 | Rights copy by a non-administrator skips administrators (`rights.copy.target_administrator`) even with `skipAdministrators: false`; an administrator's copy includes them |
+| RGT-U-094 | `PUT /users/{id}/grants` with a calendar that does not exist → `400 rights.grant.calendar_unknown`, nothing stored (T3.02f) |
+| RGT-U-095 | Grants report their calendars by user, without those of deleted accounts, and hold them while they are published; refused when one went meanwhile (T3.02f) |
 | RGT-I-001 | Operator with Building A grants: device lists, states, alarms, events filtered end-to-end |
 | RGT-I-002 | Rights reduced while connected → live resync and 403 on next REST call |
 | RGT-I-003 | Command denied outside schedule end-to-end |
@@ -526,3 +530,4 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | T3.04 | §4–§7, §11–§14 | RGT-U-001…RGT-U-050, RGT-I-001…RGT-I-004, RGT-I-008 |
 | T3.05 | §8–§10 | RGT-U-051…RGT-U-090, RGT-I-005…RGT-I-007 |
 | T3.14 | §8 copy targets of a non-administrator, §10 call sites (review of the configuration UI) | RGT-U-091…RGT-U-093 |
+| T3.02f | §5 (calendars of grants) | RGT-U-094, RGT-U-095 |

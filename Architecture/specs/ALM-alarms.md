@@ -133,8 +133,13 @@ public sealed record RuleOverride(Guid Id, AlarmRuleId Rule, RuleScope AppliesTo
 of device types the scope can match (types listed, or all types present in REG within the scope);
 plain-language diagnostics are returned with paths (`/trigger/condition`). Other checks: priority
 range, delays range, event kinds exist (MOD event paths or registered system kinds), calendars
-exist, procedure exists, actions parameters valid (per kind schema), escalation steps ordered by
+exist, also those of `inSchedule` in a condition (`alarms.rule.calendar_unknown`, arg `calendar`; T3.02f), procedure exists, actions parameters valid (per kind schema), escalation steps ordered by
 `After`, `Count` 2–1000, sequence steps 2–5 with at most one `Absent` step not first.
+
+**Calendars (T3.02f).** The rules report every calendar they name (SCH §7.1), and a calendar is not deleted while a rule that names it is saved; the rule
+is refused when the calendar is being deleted (conflict). A **stored** rule whose `activeCalendar` or `priorityByCalendar` does not exist does not
+run (2640); one that names it only in a condition still runs, with `inSchedule` false. Both are reported as faulty (SCH §8, HLT
+`configuration.calendars`), and the rules are compiled again as soon as the calendar exists.
 
 ### 4.3 Rule index
 
@@ -548,7 +553,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 ## 16. Errors
 
 `alarms.rule.not_found`, `alarms.override.not_found`, `alarms.rule.key_taken`, `alarms.rule.invalid` (with diagnostics),
-`alarms.rule.scope_empty`, `alarms.not_found`, `alarms.already_acknowledged`, `alarms.not_open`,
+`alarms.rule.scope_empty`, `alarms.rule.calendar_unknown` (arg `calendar`), `alarms.not_found`, `alarms.already_acknowledged`, `alarms.not_open`,
 `alarms.close.report_required`, `alarms.close.condition_active`, `alarms.procedure.incomplete`,
 `alarms.procedure.step_unknown`, `alarms.procedure.answer_invalid`, `alarms.shelve.too_long`,
 `alarms.transfer.target_invalid`, `alarms.batch.too_large`, `alarms.forbidden`, `alarms.shelve.duration_invalid`,
@@ -578,6 +583,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2633 | Information | Created the alarm action identity {UserId} (Script user "Alarm actions") |
 | 2634 | Warning | The alarm action identity could not be created; the first command action tries again |
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
+| 2644 | Error | The rules could not be compiled again after a change of the calendars; the next change tries again |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
@@ -738,6 +744,9 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-146 | A transition the log lost is applied exactly once after the replay (T2.10d) |
 | ALM-U-147 | Alarms restored from the log are in the next snapshot: a second kill keeps them (T2.10d) |
 | ALM-U-148 | A transition applied after the replay runs no actions (T2.10d) |
+| ALM-U-160 | A rule reports every calendar it names, in force and in a draft, holds them while it is saved, and is refused when one is being deleted (T3.02f) |
+| ALM-U-161 | A calendar that does not exist is refused in a condition too (T3.02f) |
+| ALM-U-162 | A stored rule whose calendar is missing is reported; it runs again when the calendar is back (T3.02f) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -770,3 +779,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10b | §3, §4, §8 | ALM-U-127…134 (persistence, rule service, templates, REST), ALM-I-001…ALM-I-010 |
 | T2.10e | §7.2, §8 (concurrent readers) | ALM-U-139…ALM-U-142 |
 | T2.10d | §9 (replay after a kill) | ALM-U-143…ALM-U-148, ALM-I-003 |
+| T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |

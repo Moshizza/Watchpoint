@@ -69,6 +69,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, failed sign-ins rate | cert 30/7 days; chain failure → Error |
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
+| Configuration (T3.02f) | `configuration.calendars`: calendars that are used and do not exist, with how many alarm rules, users with scheduled grants and quiet hours use them (SCH §8; which ones: log 2356) | any → Error |
 
 Labels and messages are K `Message` values (key + arguments, translated by the clients). Each
 collector reads a narrow source interface declared in `Watchpoint.Health` (`INodeResourceSource`,
@@ -213,6 +214,7 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-034 | A failing sink or observer stops neither the others nor the snapshot |
 | HLT-U-035 | Events wait in order while the event log is unavailable; a refused event is dropped; limit of 1,000 |
 | HLT-U-036 | Log 3700 without unit or threshold |
+| HLT-U-045 | Objects whose calendar does not exist (T3.02f) |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks
@@ -221,3 +223,4 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 |---|---|---|
 | T9.05 | all | HLT-U-001…HLT-U-031 |
 | T9.05b | §5, §6, §10 | HLT-U-032…HLT-U-036, EVT-U-030, X-EVT-ALL-C-001, X-HLT-EVT-C-001 |
+| T3.02f | §5 (Configuration) | HLT-U-045 |

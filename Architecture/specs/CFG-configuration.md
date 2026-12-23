@@ -94,7 +94,7 @@ public interface IConfigApplier
     // Other nodes (M9) and self-healing: reload the listed objects from the database into memory.
     ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct);
 }
-public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, long Version, string? Comment);   // Origin "publish:<changeSetId>"
+public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, long Version, string? Comment);   // + Entries: the whole change set;   // Origin "publish:<changeSetId>"
 ```
 
 **Registry (T3.02).** `RegistryConfigApplier` turns the `registry.*` entries into one registry batch written through
@@ -117,10 +117,9 @@ In a reference pointer, `*` stands for every item of an array (`/holidaySets/*/s
 which needs `ranges`; times `HH:mm` or `HH:mm:ss`, `end` also `24:00`); `scheduling.holidaySet` is `{ name, country?, days: [{ date, name?,
 yearly }] }` (a day without a name is named by its date). They hold the whole object, so a rollback loses nothing. Rules beyond the schema:
 readable dates, known time zone, `scheduling.range.invalid` / `scheduling.range.overlap` at the range, one exception per date, a unique key
-(`scheduling.calendar.key_taken`), and a calendar in use (`ICalendarReferenceProvider`) is neither deleted nor renamed
-(`scheduling.calendar.in_use`); while a module that uses calendars has no provider, deleting or renaming one is a warning that names the
-module (`scheduling.calendar.references_unknown`). `SchedulingConfigApplier` writes `wp_scheduling` in the publish transaction; publishing is the only writer of
-these tables, so nothing is locked. A row version that differs from the live one fails the publish (`storage.concurrency.conflict`).
+(`scheduling.calendar.key_taken`), and a calendar in use after the draft (SCH §7.1) is neither deleted nor renamed
+(`scheduling.calendar.in_use`, with the objects that use it, §5). `SchedulingConfigApplier` writes `wp_scheduling` in the publish transaction; publishing is the only writer of
+these tables, so nothing is locked; from its prepare to the complete or abort nobody starts to use a calendar that goes (SCH §7.1). A row version that differs from the live one fails the publish (`storage.concurrency.conflict`).
 
 **History (T3.02b2).** `history.settings` is one document of the site (fixed id `b157b157-5e77-4000-8000-000000000001`),
 `{ retentionDays: { events, alarms, commands, propertyChanges, aggregates, personalFields } }` with the days in force, defaults included;
@@ -258,6 +257,9 @@ public sealed record FixSuggestion(string Code, IReadOnlyDictionary<string, obje
   this object type and object scope (RGT, e.g. can edit devices of Building A only), references to
   objects deleted in the draft or missing → `config.reference.missing`, deleted objects still
   referenced by live objects not in the draft → `config.reference.in_use` (lists referrers).
+- An object that cannot go because others use it, as its module knows (`ObjectsInUse`, T3.02f; calendars so far): the problem has the args `count` (all)
+  and `references` (`[{ kind, id, name }]`, at most 100). A draft has several readers, so it keeps the permission each object needs, and the API
+  answers each reader with the objects they may see and `more`, how many are missing from the list; never which.
 - Licence check hook (LIC, M7): projected device units after publish → error if over quota.
 
 ## 6. Editing paths (T3.01)
@@ -348,7 +350,8 @@ its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` d
 1. Lock the draft (status `Publishing`); take the **publish lock** (one publish at a time per
    site: `pg_advisory_xact_lock` in the configuration database).
 2. Re-validate the whole draft against current live state; any error → status back to `Open`,
-   return problems (`config.publish.invalid`).
+   return problems (`422 config.publish.invalid`), or, when an object cannot go because others use it (§5), `409` with the code of that
+   problem and the member `problems`: those problems, for the caller (also for an approval).
 3. Concurrency check: each `Update`/`Delete` entry's `BaseVersion` equals the live version; else
    `config.publish.conflict` with the list of conflicting objects (UI offers merge §8).
 4. Open one connection + transaction on the configuration database; for each module in
@@ -363,7 +366,9 @@ its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` d
 
 Details (T3.02): a type without applier refuses the publish before anything is locked (`config.publish.not_supported`).
 A draft already `Publishing` → `config.publish.in_progress`; the change set must have been built from the draft's current
-version (`common.version.conflict`). Steps 2–3 put the draft back to `Open` (with the new problems). A module refusing in
+version (`common.version.conflict`). Steps 2–3 put the draft back to `Open` (with the new problems). A module that refuses in step 4 with a
+**conflict** (something changed since step 2, T3.02f) does the same: the modules that prepared are aborted, the transaction is rolled back, the draft
+is `Open` with its problems as they are now, and the caller gets the module's error. A module refusing otherwise in
 step 4 (its error code) or an exception → the modules that prepared are aborted (`AbortApplyAsync`), the transaction is
 rolled back, the draft is `Failed` with one problem `config.publish.failed` (arg `reason`), log 1303. In step 6 a failing
 `CompleteApplyAsync` is logged (1304) and followed by `ReloadAsync` of the affected objects (1305 if that fails too); the
@@ -658,6 +663,8 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-089 | U | RGT applier: groups and grants after the commit, direct writes wait; a refused escalation and an abort leave nothing |
 | CFG-U-090 | U | RGT grants version changes with every edit, whatever the number and order of grants; documents listed; delete allowed |
 | CFG-U-091 | U | RGT: a publisher cannot name someone else as the creator of a grant; a rollback keeps the original one |
+| CFG-U-100 | U | Objects in use: each reader of a draft sees those they may see and how many more; 409 at publish with the same list; one nobody checked shows none (T3.02f) |
+| CFG-U-101 | U | A conflict while applying rolls back and opens the draft again; the appliers see the whole change set (T3.02f) |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -671,6 +678,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-I-011 | I | HIS: the same, also with the history store in its own database |
 | CFG-I-012 | I | RGT: the same for user groups and grants |
 | CFG-I-013 | I | Upgrade: a database from before T3.02b2 keeps its history, and its retention and policy overrides become documents |
+| CFG-I-016 | I | A calendar used by an alarm rule and a grant goes only with both, which keep working until then; the rollback brings all three back (T3.02f) |
 
 ## 14. Tasks
 
@@ -680,6 +688,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.02 | §7–§8 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 |
 | T3.02b | §4, §6.4 (IRT applier; quick edit through `PATCH /devices/{id}`) | CFG-I-007, CFG-I-001 (IRT part) |
 | T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
+| T3.02f | §5, §7.1 (objects in use, conflicts while applying) | CFG-U-081, CFG-U-100, CFG-U-101, CFG-I-016 |
 | T3.02e | §4 (IDN documents and applier) | — |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |

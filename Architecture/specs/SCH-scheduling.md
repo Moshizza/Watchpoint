@@ -123,7 +123,7 @@ calendars that use a changed holiday set.
 |---|---|---|
 | `GET /api/v1/calendars`, `GET /api/v1/calendars/{id}` | authenticated | |
 | `GET /api/v1/calendars/{id}/periods?from=&to=` | authenticated | Preview (≤ 62 days) |
-| `POST/PATCH/DELETE /api/v1/calendars…` | `config.calendars.edit` (M3 via drafts) | Delete refused if referenced (`scheduling.calendar.in_use` with referencing objects listed by modules through `ICalendarReferenceProvider`) |
+| `POST/PATCH/DELETE /api/v1/calendars…` | `config.calendars.edit` (M3 via drafts) | Delete and rename refused with `409 scheduling.calendar.in_use` while the calendar is used (§7.1) |
 | `GET/POST/PATCH/DELETE /api/v1/holiday-sets…` | `config.calendars.edit` | |
 | `POST /api/v1/holiday-sets/import` | `config.calendars.edit` | ICS upload (≤ 1 MB): `VEVENT` with all-day `DTSTART;VALUE=DATE`, optional `RRULE:FREQ=YEARLY`; other content ignored with warnings |
 | `GET /api/v1/holiday-sets/{id}/export` | authenticated | ICS |
@@ -132,16 +132,37 @@ Shipped presets (data files, imported on demand from the UI): public holidays fo
 AE, SA, QA, US, GB, DE, ES, TR for the current and next year (Islamic holidays marked
 "date to confirm" because they depend on moon sighting; administrators adjust).
 
+### 7.1 Calendars in use (T3.02f)
+
+Other modules store the **key** of a calendar: alarm rules (`activeCalendar`, `priorityByCalendar`, `inSchedule("…")` in any condition), grants
+(`schedule`) and quiet hours (subscriptions, user settings). Contracts, in `Watchpoint.Scheduling.Contracts`:
+
+- `ICalendarReferenceProvider`: implemented and registered by **every module that stores a calendar key** (ARCH-13). `GetReferencesAsync` gives the
+  uses in force, from memory, those of missing calendars included; `ReferencesIn(entry)` those of a draft document. A `CalendarReference` is
+  `(Calendar, Kind, Id, Name, Permission)`; `Kind` is the configuration object type when there is one (`alarms.rule`, `rights.grants` with the user's id
+  and name, `notifications.subscription`, `notifications.userSettings`); `Permission` shows such an object (CFG §5). What a deleted account left behind
+  does not count: nobody could change it.
+- `ICalendarUsage`: `Exists(key, draft)` (the calendar exists once the draft is published) and `Begin(keys, draft)`, which a module calls before it
+  saves an object that uses calendars and holds until the object is in force or given up (a publish: from the prepare to the complete or abort).
+- `ICalendarFaults`: the uses of calendars that do not exist (§8).
+
+A calendar that is used is neither deleted nor renamed. The check sees the draft: a draft may delete the calendar together with its last user, or
+make that user take another calendar; one that adds a user is refused; a calendar and its first user may be created in one draft (so a rollback
+brings both back). **Race:** a deletion announces its keys, then looks at what is being saved and at the uses in force; a change announces its
+keys and is refused when one is going (`scheduling.calendar.not_found`, which the modules answer as their own "calendar unknown"). Whichever comes
+second is refused; nobody waits for a lock of another module. The guard is per node, like the write gates of the modules (CFG §7.1).
+
 ## 8. Errors, observability
 
 Errors: `scheduling.calendar.not_found`, `scheduling.calendar.key_taken`, `scheduling.holiday_set.not_found`,
-`scheduling.range.overlap`, `scheduling.range.invalid` (start ≥ end), `scheduling.calendar.in_use`,
-`scheduling.calendar.references_unknown` (warning when a calendar is deleted or renamed: args `calendar`, `modules`, those of Alarms, Rights
-and Notifications without an `ICalendarReferenceProvider`),
+`scheduling.range.overlap`, `scheduling.range.invalid` (start ≥ end), `scheduling.calendar.in_use` (conflict; args `calendar`, `count`; as a
+problem of a draft also `references`, CFG §5),
 `scheduling.ics.invalid`, `scheduling.cron.invalid`, `scheduling.timezone.invalid`.
 
 Logs 2350–2399: trigger registered (debug), catch-up fired (info), clock jump detected (warning),
-polar day/night (info). Metrics: `watchpoint.scheduling.triggers` (gauge), `…fired` (counter by
+polar day/night (info), an object uses a calendar that does not exist (2356, warning, once per object until it is repaired). Such an object is
+never silently out of force: the health item `configuration.calendars` (HLT §5) is an error that names the calendars and counts the rules, users and
+quiet hours, and editing the object is refused until it names another calendar. Metrics: `watchpoint.scheduling.triggers` (gauge), `…fired` (counter by
 owner), `…lateness` (histogram ms between scheduled and fired).
 
 ## 9. Tests
@@ -176,9 +197,11 @@ owner), `…lateness` (histogram ms between scheduled and fired).
 | SCH-U-026 | Last fired persisted only after callback completion |
 | SCH-U-027 | Wall clock jump backwards recomputes without double firing |
 | SCH-U-028 | Callbacks run on side-effect queue unless dispatcher provided |
-| SCH-U-029 | Calendar in use cannot be deleted (reference provider) |
+| SCH-U-029 | Calendar in use cannot be deleted (reference provider; with CFG-U-081) |
 | SCH-U-030 | Presets import produce valid holiday sets |
 | SCH-U-031 | The database trigger-state store overwrites the last fire time of an existing row (contexts do not track by default, T0.21) |
+| SCH-U-032 | A deletion and a new use of a calendar never both succeed, whichever is first; an abort gives the calendar back; both at once, many times (T3.02f) |
+| SCH-U-033 | Objects whose calendar does not exist are found, and logged once (T3.02f) |
 
 ## 10. Tasks
 
@@ -187,4 +210,5 @@ owner), `…lateness` (histogram ms between scheduled and fired).
 | T2.08 | All | SCH-U-001…SCH-U-030 |
 | T0.21 | §5, §6 (`trigger_state`) | SCH-U-031 |
 | T2.16b | Host composition (`SchedulingModule`, HST §5.2): `AddScheduling` with calendars and trigger state in memory, so ALM's `ICalendarProbe` and RGT's `IRightsCalendars` resolve over `ICalendarService`; the `wp_scheduling` tables (§6) and endpoints (§7) are not composed yet | X-ALM-SCH-C-001 |
-| T3.02b2 | §6 composed: `AddSchedulingStorage` (migration, load at start), configuration documents and applier (CFG §4). The trigger state stays in memory in the host; the endpoints (§7) and the modules' `ICalendarReferenceProvider`s are still to come | CFG-U-080…CFG-U-083, CFG-I-010 |
+| T3.02b2 | §6 composed: `AddSchedulingStorage` (migration, load at start), configuration documents and applier (CFG §4). The trigger state stays in memory in the host; the endpoints (§7) are still to come | CFG-U-080…CFG-U-083, CFG-I-010 |
+| T3.02f | §7.1, §8 (calendars in use, missing calendars) | SCH-U-032, SCH-U-033, CFG-U-081, CFG-U-100, CFG-U-101, CFG-I-016 |

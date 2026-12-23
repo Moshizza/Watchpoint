@@ -139,6 +139,10 @@ Per user: calendar key (SCH) during which only `Critical` priority is delivered 
 **dropped**, or **delayed** to the end of the quiet period if the user chose "deliver later";
 default drop for alarm kinds, delay for report kinds).
 
+The calendar must exist (`400`, field `/quietCalendar`, `notifications.calendar.unknown`). Subscriptions and user settings report theirs (SCH §7.1), so a
+calendar of quiet hours is not deleted. One that is missing is never active: everything is delivered, and it is reported as faulty (HLT
+`configuration.calendars`) (T3.02f).
+
 ## 5. Contacts, user addresses
 
 - `ExternalContact`: name, e-mail, phone (E.164), language, time zone, preferred channels, notes;
@@ -354,7 +358,7 @@ Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.channel.invalid` (args reason), `notifications.template.not_found`,
 `notifications.message.not_found`, `notifications.message.not_dead_letter`,
 `notifications.contact.not_found`, `notifications.contact.invalid`,
-`notifications.subscription.not_found`, `notifications.subscription.invalid`,
+`notifications.subscription.not_found`, `notifications.subscription.invalid`, `notifications.calendar.unknown` (arg `calendar`),
 `notifications.verification.expired`, `notifications.verification.invalid_code`,
 `notifications.verification.too_many_attempts`, `notifications.preview.no_sample`.
 
@@ -452,6 +456,7 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-059 | Per-recipient quota; Critical exceeds recipient quota only |
 | NOT-U-060 | Quota reached system event once per hour |
 | NOT-U-061…070 | Subscriptions API for self and for others, permission checks, filters UI contract (JSON schema), time-zone edge cases for quiet hours (DST), delayed delivery at end of quiet period |
+| NOT-U-071 | Quiet hours need a calendar that exists and report it, for subscriptions and user settings, without deleted accounts (T3.02f) |
 | NOT-I-001 | SMTP to a MailHog-compatible test server (Mailpit container, MIT): alarm e-mail content, attachments, RTL |
 | NOT-I-002 | Webhook to a test receiver: signature verified, retries on 503 |
 | NOT-I-003 | Node restart with queued messages: delivered once after restart |
@@ -465,3 +470,4 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 |---|---|---|
 | T5.04 | §4–§8, §12–§14 | NOT-U-001…NOT-U-040, NOT-I-001…NOT-I-006 |
 | T5.05 | §9–§11 | NOT-U-041…NOT-U-070 |
+| T3.02f | §4.2 (calendars of quiet hours) | NOT-U-071 |
