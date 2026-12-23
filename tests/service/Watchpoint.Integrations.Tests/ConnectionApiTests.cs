@@ -1,0 +1,252 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Shouldly;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Integration.Abstractions;
+using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Integration.Abstractions.Features;
+using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Tests.Support;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Values;
+using Watchpoint.Testing.Async;
+
+namespace Watchpoint.Integrations.Tests;
+
+/// <summary>The connection endpoints of the connection wizard and details (IRT §10, T3.11) over the fake connector harness.</summary>
+public sealed class ConnectionApiTests
+{
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public async Task IRT_U_071_Diagnostics_are_listed_and_actions_run_audited_with_their_result()
+    {
+        await using var h = new ConnectionHarness();
+        var connector = new WizardConnector();
+        h.Host.OtherFactory = () => connector;
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        using var user = api.Client(admin: false);
+        using var web = api.Client(admin: true, ClientKind.Web);
+        var id = await h.CreateAsync();
+        var path = $"/api/v1/connections/{id.Value:D}/diagnostics";
+
+        // Not running yet, unknown connection, missing permission, wrong client.
+        (await CodeAsync(await admin.GetAsync(path, Ct))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.ConnectionNotRunning));
+        (await CodeAsync(await RunAsync(admin, path + "/check", new { }))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.ConnectionNotRunning));
+        await h.Manager.ActivateAsync(Ct);
+        await h.WaitForAsync(id, ConnectionState.Connected);
+        var unknown = $"/api/v1/connections/{Guid.CreateVersion7():D}/diagnostics";
+        (await CodeAsync(await admin.GetAsync(unknown, Ct))).ShouldBe((HttpStatusCode.NotFound, IntegrationErrors.ConnectionNotFound));
+        (await CodeAsync(await RunAsync(admin, unknown + "/check", new { }))).ShouldBe((HttpStatusCode.NotFound, IntegrationErrors.ConnectionNotFound));
+        (await CodeAsync(await user.GetAsync(path, Ct))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await RunAsync(user, path + "/check", new { }))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
+        (await CodeAsync(await RunAsync(web, path + "/check", new { }))).ShouldBe((HttpStatusCode.Forbidden, "api.client_kind.not_allowed"));
+        (await CodeAsync(await RunAsync(admin, path + "/check", new { args = 3 }))).Status.ShouldBe(HttpStatusCode.BadRequest);
+        connector.Runs.ShouldBeEmpty();
+        h.Audit.Records.ShouldBeEmpty("nothing reached the connector");
+
+        var read = await admin.GetFromJsonAsync<JsonElement>(path, Ct);
+        var item = read.GetProperty("items").EnumerateArray().Single();
+        (item.GetProperty("id").GetString(), item.GetProperty("level").GetString(), item.GetProperty("label").GetProperty("key").GetString())
+            .ShouldBe(("down", "warning", "packages.vendor.acme.diag.down"));
+        (item.GetProperty("value").GetProperty("k").GetString(), item.GetProperty("value").GetProperty("v").GetInt32()).ShouldBe(("int", 2));
+
+        var ran = await RunAsync(admin, path + "/check", new { args = new { target = "d1" } });
+        ran.StatusCode.ShouldBe(HttpStatusCode.OK);
+        var message = (await ran.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("message");
+        (message.GetProperty("key").GetString(), message.GetProperty("args").GetProperty("target").GetString()).ShouldBe(("packages.vendor.acme.diag.checked", "d1"));
+        connector.Runs.ShouldBe([("check", """{"target":"d1"}""")]);
+        (await CodeAsync(await RunAsync(admin, path + "/nope", new { }))).ShouldBe((HttpStatusCode.UnprocessableEntity, "acme.unknown_action"));
+
+        // Each run is one audit record, with who, what and the outcome.
+        h.Audit.Records.Select(r => (r.Action.Value, r.Outcome, r.Details!.Value.GetProperty("action").GetString(), r.Details!.Value.GetProperty("error").GetString())).ShouldBe(
+        [
+            ("integrations.diagnosticActionRun", AuditOutcome.Success, "check", null),
+            ("integrations.diagnosticActionRun", AuditOutcome.Failure, "nope", "acme.unknown_action"),
+        ]);
+        h.Audit.Records.ShouldAllBe(r => r.Objects.Single() == new AuditObjectRef("integrations.connection", id.Value));
+        h.Audit.Records[0].Details!.Value.GetProperty("args").GetProperty("target").GetString().ShouldBe("d1");
+        h.Manager.GetStatus(id).State.ShouldBe(ConnectionState.Connected, "a refused action is not a fault");
+    }
+
+    [Fact]
+    public async Task IRT_U_072_Diagnostics_of_a_connector_without_them_are_not_supported()
+    {
+        await using var h = new ConnectionHarness();
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        var path = $"/api/v1/connections/{(await h.StartedAsync()).Value:D}/diagnostics";
+
+        (await CodeAsync(await admin.GetAsync(path, Ct))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.NotSupported));
+        (await CodeAsync(await RunAsync(admin, path + "/check", new { }))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.NotSupported));
+        h.Audit.Records.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task IRT_U_073_Connection_test_returns_the_identity_of_the_system()
+    {
+        await using var h = new ConnectionHarness();
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        var body = new { packageId = ConnectionHarness.Package.Value, serverType = ConnectionHarness.ServerType, settings = new { host = "acme.local", port = 443 }, secrets = new { password = "S3cret-value!" } };
+
+        h.Host.OtherFactory = () => new WizardConnector();
+        var known = await (await admin.PostAsJsonAsync("/api/v1/connections/test", body, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        known.GetProperty("success").GetBoolean().ShouldBeTrue(known.GetRawText());
+        var identity = known.GetProperty("identity");
+        (identity.GetProperty("model").GetString(), identity.GetProperty("version").GetString(), identity.GetProperty("serial").ValueKind).ShouldBe(("X1", "4.2", JsonValueKind.Null));
+
+        // A connector that reports none: null, not an empty identity.
+        h.Host.OtherFactory = null;
+        var anonymous = await (await admin.PostAsJsonAsync("/api/v1/connections/test", body, Ct)).Content.ReadFromJsonAsync<JsonElement>(Ct);
+        anonymous.GetProperty("success").GetBoolean().ShouldBeTrue(anonymous.GetRawText());
+        anonymous.GetProperty("identity").ValueKind.ShouldBe(JsonValueKind.Null);
+    }
+
+    [Fact]
+    public async Task IRT_U_074_Discovery_job_reports_the_connectors_progress_and_the_parent_of_each_device()
+    {
+        await using var h = new ConnectionHarness();
+        h.Host.OtherFactory = () => new WizardConnector();
+        await using var api = await ApiAsync(h);
+        using var admin = api.Client(admin: true);
+        var id = await h.StartedAsync();
+        List<(int Percent, string? Key)> seen = [];
+        using var observing = api.Jobs.Observe(job =>
+        {
+            lock (seen)
+            {
+                seen.Add((job.Progress, job.ProgressMessageKey));
+            }
+        });
+
+        var accepted = await admin.PostAsync($"/api/v1/connections/{id.Value:D}/discover", null, Ct);
+        accepted.StatusCode.ShouldBe(HttpStatusCode.Accepted);
+        var job = Guid.Parse((await accepted.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("jobId").GetString()!);
+        await Eventually.UntilAsync(() => api.Jobs.Find(job)?.FinishedAt is not null, because: "the job ends", ct: Ct);
+
+        var finished = await admin.GetFromJsonAsync<JsonElement>($"/api/v1/jobs/{job:D}", Ct);
+        finished.GetProperty("status").GetString().ShouldBe("succeeded", finished.GetRawText());
+        finished.GetProperty("result").GetProperty("devices").EnumerateArray()
+            .Select(d => (d.GetProperty("nativeId").GetString(), d.GetProperty("parentNativeId").GetString())).ShouldBe([("d1", null), ("d2", "d1")]);
+        (int, string?)[] reported;
+        lock (seen)
+        {
+            reported = [.. seen.Distinct()];
+        }
+
+        // Unknown total: the percentage stays; a stage with arguments has no text a key alone could give; 100 % is the job's end.
+        reported.ShouldContain((0, "packages.vendor.acme.stage.doors"));
+        reported.ShouldContain((25, "packages.vendor.acme.stage.doors"));
+        reported.ShouldContain((99, "jobs.irt.discovery.running"));
+        reported.Select(r => r.Item1).ShouldBeInOrder();
+    }
+
+    private static Task<HttpResponseMessage> RunAsync(HttpClient client, string path, object body) => client.PostAsJsonAsync(path, body, Ct);
+
+    private static async Task<(HttpStatusCode Status, string? Code)> CodeAsync(HttpResponseMessage response)
+    {
+        using (response)
+        {
+            var text = await response.Content.ReadAsStringAsync(Ct);
+            return (response.StatusCode, text.Length > 0 && JsonSerializer.Deserialize<JsonElement>(text).TryGetProperty("code", out var code) ? code.GetString() : null);
+        }
+    }
+
+    private static async Task<Api> ApiAsync(ConnectionHarness h)
+    {
+        var tokens = new FakeTokens();
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseTestServer();
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton<TimeProvider>(TestTime.CreateProvider());
+        builder.Services.AddSingleton<ITokenService>(tokens);
+        builder.Services.AddSingleton<ISessionRegistry>(new FakeSessions());
+        builder.Services.AddSingleton<IConnectionManager>(h.Manager);
+        builder.Services.AddSingleton(h.Router);
+        builder.Services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.2.3", [], ["https://node-1:8443"]), false);
+        var app = builder.Build();
+        app.UseWatchpointApi();
+        app.MapWatchpointApi();
+        app.MapConnectionEndpoints();
+        await app.StartAsync(Ct);
+        return new Api(app, tokens);
+    }
+
+    private sealed class Api(WebApplication app, FakeTokens tokens) : IAsyncDisposable
+    {
+        public IJobRegistry Jobs => app.Services.GetRequiredService<IJobRegistry>();
+
+        public HttpClient Client(bool admin, ClientKind kind = ClientKind.Desktop)
+        {
+            var client = app.GetTestServer().CreateClient();
+            client.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", tokens.Issue(admin, kind));
+            return client;
+        }
+
+        public ValueTask DisposeAsync() => app.DisposeAsync();
+    }
+
+    /// <summary>A connector with an identity, diagnostics and a discovery that reports progress.</summary>
+    private sealed class WizardConnector : IConnector, IDiagnostics, IDiscovery
+    {
+        private IConnectorContext _context = null!;
+
+        public List<(string Action, string Args)> Runs { get; } = [];
+
+        public ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
+        {
+            _context = context;
+            return ValueTask.FromResult(Result.Success());
+        }
+
+        public ValueTask<ConnectionTestResult> TestAsync(CancellationToken ct) =>
+            ValueTask.FromResult(ConnectionTestResult.Succeeded(new ServerIdentity("X1", "4.2", null, new Dictionary<string, string>())));
+
+        public ValueTask StartAsync(CancellationToken ct)
+        {
+            _context.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Connected);
+            return ValueTask.CompletedTask;
+        }
+
+        public ValueTask StopAsync(CancellationToken ct) => ValueTask.CompletedTask;
+
+        public ValueTask<InventorySnapshot> DescribeAsync(CancellationToken ct) => ValueTask.FromResult(FakeConnector.Inventory());
+
+        public ValueTask<IReadOnlyList<DiagnosticItem>> GetDiagnosticsAsync(CancellationToken ct) =>
+            ValueTask.FromResult<IReadOnlyList<DiagnosticItem>>([new("down", ConnectorMessage.Of("diag.down"), WpValue.Int(2), DiagnosticLevel.Warning)]);
+
+        public ValueTask<Result<ConnectorMessage>> RunActionAsync(string actionId, JsonElement args, CancellationToken ct)
+        {
+            Runs.Add((actionId, args.GetRawText()));
+            return ValueTask.FromResult<Result<ConnectorMessage>>(actionId == "check"
+                ? ConnectorMessage.Of("diag.checked", ("target", args.GetProperty("target").GetString()))
+                : Error.Unprocessable("acme.unknown_action"));
+        }
+
+        public ValueTask<InventorySnapshot> DiscoverAsync(IProgress<DiscoveryProgress> progress, CancellationToken ct)
+        {
+            progress.Report(new DiscoveryProgress(3, null, ConnectorMessage.Of("stage.doors")));
+            progress.Report(new DiscoveryProgress(1, 4, ConnectorMessage.Of("stage.doors")));
+            progress.Report(new DiscoveryProgress(4, 4, ConnectorMessage.Of("stage.links", ("count", 4))));
+            var inventory = FakeConnector.Inventory();
+            return ValueTask.FromResult(inventory with
+            {
+                Devices = [.. inventory.Devices, new InventoryDeviceItem("d2", "root", "d1", "ac.reader", "1.0", "Reader 1", new Dictionary<string, WpValue>(), [], [])],
+            });
+        }
+
+        public ValueTask DisposeAsync() => ValueTask.CompletedTask;
+    }
+}

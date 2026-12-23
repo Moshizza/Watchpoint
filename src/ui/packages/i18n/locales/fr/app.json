@@ -148,6 +148,7 @@
         "packageRemoved": "Paquet retiré",
         "connectionEnabled": "Connexion activée",
         "connectionDisabled": "Connexion désactivée",
+        "diagnosticActionRun": "Action de diagnostic exécutée",
         "hostPaired": "Hôte appairé",
         "hostPairingCodeCreated": "Code d'appairage d'hôte créé",
         "hostDeleted": "Hôte supprimé",
@@ -1024,6 +1025,13 @@
       "notification": "Alarme {band} : {title}"
     },
     "heading": "Alarmes"
+  },
+  "jobs": {
+    "irt": {
+      "discovery": {
+        "running": "Découverte des équipements…"
+      }
+    }
   },
   "hosts": {
     "state": {

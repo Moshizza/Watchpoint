@@ -148,6 +148,7 @@
         "packageRemoved": "Package removed",
         "connectionEnabled": "Connection enabled",
         "connectionDisabled": "Connection disabled",
+        "diagnosticActionRun": "Diagnostic action run",
         "hostPaired": "Host paired",
         "hostPairingCodeCreated": "Host pairing code created",
         "hostDeleted": "Host deleted",
@@ -1024,6 +1025,13 @@
       "notification": "{band} alarm: {title}"
     },
     "heading": "Alarms"
+  },
+  "jobs": {
+    "irt": {
+      "discovery": {
+        "running": "Discovering devices…"
+      }
+    }
   },
   "hosts": {
     "state": {

@@ -79,6 +79,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     public InMemoryConnectionRepository Repository { get; } = new();
 
+    public RecordingAuditSink Audit { get; } = new();
+
     public InboundRouter Router { get; }
 
     public ConnectorMeter Meter { get; }
@@ -194,7 +196,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
         var recorder = new ConnectionStateRecorder(Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
         var manager = new ConnectionManager(Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
-            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership);
+            _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit);
         manager.StatusChanged += (_, e) =>
         {
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];

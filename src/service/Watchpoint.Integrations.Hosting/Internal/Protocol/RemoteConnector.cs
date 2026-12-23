@@ -27,6 +27,9 @@ internal static class RequestTimeouts
     public static readonly TimeSpan Refresh = TimeSpan.FromSeconds(60);
     public static readonly TimeSpan Dispose = TimeSpan.FromSeconds(20);
 
+    /// <summary>Longer than the node's own limit of a diagnostic action (90 s), which decides first.</summary>
+    public static readonly TimeSpan RunDiagnostic = TimeSpan.FromSeconds(100);
+
     /// <summary>Margin after a command's deadline (cancellation is sent at the deadline).</summary>
     public static readonly TimeSpan CommandMargin = TimeSpan.FromSeconds(5);
 
@@ -39,6 +42,7 @@ internal static class RequestTimeouts
         Request.KindOneofCase.Dispose => Dispose,
         Request.KindOneofCase.Describe or Request.KindOneofCase.Discover => Describe,
         Request.KindOneofCase.Test => Test,
+        Request.KindOneofCase.RunDiagnostic => RunDiagnostic,
         _ => Refresh,
     };
 }

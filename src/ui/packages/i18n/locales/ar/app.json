@@ -148,6 +148,7 @@
         "packageRemoved": "إزالة حزمة",
         "connectionEnabled": "تفعيل اتصال",
         "connectionDisabled": "تعطيل اتصال",
+        "diagnosticActionRun": "تشغيل إجراء تشخيصي",
         "hostPaired": "إقران مضيف",
         "hostPairingCodeCreated": "إنشاء رمز إقران مضيف",
         "hostDeleted": "حذف مضيف",
@@ -1024,6 +1025,13 @@
       "notification": "إنذار {band}: {title}"
     },
     "heading": "الإنذارات"
+  },
+  "jobs": {
+    "irt": {
+      "discovery": {
+        "running": "جارٍ اكتشاف الأجهزة…"
+      }
+    }
   },
   "hosts": {
     "state": {

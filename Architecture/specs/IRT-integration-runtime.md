@@ -435,6 +435,7 @@ connector never delays the others:
 | `Connections:SilenceTimeout` | `PT30M` |
 | `Connections:SinkBuffer` | 50000 |
 | `Connections:MaxRestartBackoff` | `PT5M` |
+| `Connections:DiagnosticActionTimeout` | `PT1M30S` |
 
 `Integrations:BuiltinPath` and `Integrations:RescanInterval` are bound by the host module
 (`Watchpoint.Host/Modules/IntegrationRuntimeModule.cs`). Not settings: the watcher debounce is fixed
@@ -452,6 +453,19 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `GET /api/v1/packages/{id}/versions/{version}/connectors/{serverType}/settings-schema` | same | Settings schema + secrets fields + UI hints |
 | `POST /api/v1/packages` (multipart, ≤ 500 MB) | `config.integrations.install` | Install `.wpkg` → verification result |
 | `POST /api/v1/packages/{id}/versions/{version}/enable` / `disable` | `config.integrations.install` | |
+| `GET /api/v1/connections` | `config.integrations.view` (operators see status via HLT later) | List with status |
+| `GET /api/v1/connections/{id}` | same | Connection + status (secrets shown as `{ "fieldId": "set" }`) |
+| `POST /api/v1/connections` | `config.integrations.edit` | Create (`NewConnection`) |
+| `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
+| `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | |
+| `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
+| `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) → `{ success, failure, message, identity }`; `identity` is `{ model, version, serial }` (each may be null) as the connector reports it, else null (T3.11) |
+| `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs`: the connector's `DiscoveryProgress` as a percentage when it knows the total (100 % is the end of the job), with its stage text when that takes no arguments, else `jobs.irt.discovery.running`; an isolated or remote connector reports none (the host link carries no progress). The result lists servers and devices, each device with its `serverNativeId` and `parentNativeId` (T3.11) |
+| `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
+| `GET /api/v1/connections/{id}/events?from=&to=` | `config.integrations.view` | State timeline |
+| `GET /api/v1/connections/{id}/diagnostics` | `config.integrations.operate` | `IDiagnostics` items of the running connector: `{ items: [{ id, label { key, args }, value (`WpValue`), level (info, warning, error) }] }`; `irt.connection.not_running`, `irt.connection.not_supported` (T3.11) |
+| `POST /api/v1/connections/{id}/diagnostics/{actionId}` | same | Runs an action: body `{ "args": { … } }` → `{ message { key, args } }`, or the connector's refusal; at most `Connections:DiagnosticActionTimeout`; every run that reached the connector is audited (`integrations.diagnosticActionRun`: action, arguments, error) (T3.11) |
+| `POST /api/v1/connections/{id}/protocol-trace` | `config.integrations.operate` | `{ "duration": "PT10M" }` |
 
 Since T1.19 the endpoints run on the API framework: the permissions above (M1 fallback: `config.*` needs an
 administrator), changes from the desktop client only (API §5.3), `If-Match` on `PATCH`, the 500 MB upload limit (413
@@ -460,18 +474,6 @@ administrator), changes from the desktop client only (API §5.3), `If-Match` on 
 `/integrations/{connectionId}/{**path}` is always mapped (§8).
 Package rows (§6) hold only verified packages; invalid ones are not persisted (the file is the source
 of truth and is verified again at the next scan).
-| `GET /api/v1/connections` | `config.integrations.view` (operators see status via HLT later) | List with status |
-| `GET /api/v1/connections/{id}` | same | Connection + status (secrets shown as `{ "fieldId": "set" }`) |
-| `POST /api/v1/connections` | `config.integrations.edit` | Create (`NewConnection`) |
-| `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
-| `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | |
-| `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
-| `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) |
-| `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs` |
-| `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
-| `GET /api/v1/connections/{id}/events?from=&to=` | `config.integrations.view` | State timeline |
-| `GET /api/v1/connections/{id}/diagnostics`, `POST …/diagnostics/{actionId}` | `config.integrations.operate` | `IDiagnostics` |
-| `POST /api/v1/connections/{id}/protocol-trace` | `config.integrations.operate` | `{ "duration": "PT10M" }` |
 
 Live stream topic `connections` (API §8): status changes.
 
@@ -650,6 +652,10 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-U-065 | U | Manifest `limits.silenceTimeout` overrides the node setting (T1.16b) | Limit 2 min, node 30 min → warning 1862 at about 2 min; limit 3 h → no warning after 35 min |
 | IRT-U-066 | U | Gate size precedence (T1.16b) | Settings `maxConcurrency` 2 > manifest `limits.maxConcurrency` 7 > default 4; a setting of 0 or of the wrong type is ignored |
 | IRT-U-070 | U | A device created after `DeviceMap.Ready` is already true (T1.16d) | Report for a device not yet in the map, with `Ready` already true from an earlier rebuild → deferred, not counted unknown, until a rebuild that could contain it has run |
+| IRT-U-071 | U | Diagnostics listed; actions run and audited with their result (T3.11) | Not running / unknown / forbidden / web client refused and not audited; a run and a refused action → one audit record each |
+| IRT-U-072 | U | Diagnostics of a connector without `IDiagnostics` (T3.11) | GET and POST → `irt.connection.not_supported` |
+| IRT-U-073 | U | Connection test returns the system's identity (T3.11) | Model and version given, serial null; a connector that reports none → `identity: null` |
+| IRT-U-074 | U | Discovery job progress and parents (T3.11) | 1 of 4 → 25 %; unknown total keeps the percentage; the end of the count is 99 %; `parentNativeId` in the result |
 | IRT-I-001 | I | Builtin simulator package verified and active at start | |
 | IRT-I-002 | I | Package rows persisted | `wp_integrations.packages` has state |
 | IRT-I-003 | I | Upload `.wpkg` through API | 201 + Verified; invalid package → 422 with problems |
@@ -676,3 +682,4 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | T4.09 | §11 | IRT-U-061…IRT-U-063 |
 | T1.16b | §3 (gate, silence, inbound permission) | IRT-U-064…IRT-U-066 (with INT-U-041, MOD-U-036, MOD-U-037) |
 | T1.16d | §7.4, §8 dynamic device created after connect never loses its first report | IRT-U-070, IRT-I-013 |
+| T3.11 | §10 diagnostics, test identity, discovery progress | IRT-U-071…IRT-U-074 |

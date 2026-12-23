@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Kernel.Ids;
@@ -106,8 +107,20 @@ public interface IConnectionManager
     /// <summary>Gets the diagnostics of a running connector that implements <see cref="IDiagnostics"/>.</summary>
     /// <param name="id">The connection.</param>
     /// <param name="ct">Cancels the call.</param>
-    /// <returns>The items, <c>irt.connection.not_running</c>, or <c>common.not_supported</c>.</returns>
+    /// <returns>The items, <c>irt.connection.not_running</c>, or <c>irt.connection.not_supported</c>.</returns>
     Task<Result<IReadOnlyList<DiagnosticItem>>> GetDiagnosticsAsync(ConnectionId id, CancellationToken ct);
+
+    /// <summary>
+    /// Runs a diagnostic action of a running connector that implements <see cref="IDiagnostics"/>, within
+    /// <see cref="ConnectionsOptions.DiagnosticActionTimeout"/>. Every run is audited (<c>integrations.diagnosticActionRun</c>).
+    /// </summary>
+    /// <param name="id">The connection.</param>
+    /// <param name="actionId">The action id of the connector.</param>
+    /// <param name="args">The action arguments (a JSON object).</param>
+    /// <param name="context">Who runs it.</param>
+    /// <param name="ct">Cancels the call.</param>
+    /// <returns>The connector's message, its refusal, <c>irt.connection.not_running</c>, or <c>irt.connection.not_supported</c>.</returns>
+    Task<Result<ConnectorMessage>> RunDiagnosticActionAsync(ConnectionId id, string actionId, JsonElement args, ChangeContext context, CancellationToken ct);
 
     /// <summary>Raised after every state change, in order per connection.</summary>
     event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;
