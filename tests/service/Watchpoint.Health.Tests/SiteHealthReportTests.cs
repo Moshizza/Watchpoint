@@ -1,6 +1,8 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using NATS.Client.Core;
 using Shouldly;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Health.Contracts;
@@ -220,6 +222,20 @@ public sealed class SiteHealthReportTests : IDisposable
     }
 
     [Fact]
+    public async Task HLT_U_042_A_snapshot_does_not_wait_for_a_lost_NATS_connection()
+    {
+        // Nothing listens on the port: the client keeps connecting.
+        using var channel = new NatsHealthSnapshotChannel(() => NatsOpts.Default with { Url = "nats://127.0.0.1:1", RetryOnInitialConnect = true },
+            Guid.CreateVersion7(), NullLogger<NatsHealthSnapshotChannel>.Instance);
+        var received = 0;
+        using var subscription = channel.Subscribe(_ => received++);
+        await channel.StartAsync(Ct);
+        await channel.PublishAsync(new NodeHealthSnapshot(new HealthNode(Guid.CreateVersion7(), "a", []), At(0), []), Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        received.ShouldBe(1, "this node's own dashboard");
+        await channel.StopAsync(Ct);
+    }
+
+    [Fact]
     public async Task HLT_U_041_The_report_survives_the_snapshot_channel_and_the_site_wide_collectors_are_known()
     {
         var a = _site.Node("a");
@@ -375,6 +391,7 @@ public sealed class SiteHealthReportTests : IDisposable
             _subscription.Dispose();
             _reporter.Dispose();
             _monitor.Dispose();
+            Lease.Dispose();
             _loggers.Dispose();
             Logs.Dispose();
             _stop.Dispose();
@@ -393,11 +410,13 @@ public sealed class SiteHealthReportTests : IDisposable
     }
 
     /// <summary>A lease given and taken by the test.</summary>
-    private sealed class ManualLease : ILeaseGate
+    private sealed class ManualLease : ILeaseGate, IDisposable
     {
         private readonly Lock _gate = new();
         private TaskCompletionSource<CancellationToken> _granted = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private CancellationTokenSource? _lost;
+
+        public void Dispose() => _lost?.Dispose();
 
         public bool IsGranted => Volatile.Read(ref _lost) is not null;
 
@@ -426,6 +445,7 @@ public sealed class SiteHealthReportTests : IDisposable
             }
 
             lost.Cancel();
+            lost.Dispose();
         }
 
         public async ValueTask<CancellationToken> WaitUntilHeldAsync(string lease, CancellationToken ct)
