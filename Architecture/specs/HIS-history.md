@@ -332,9 +332,9 @@ TimescaleDB: `ALTER TABLE … SET (timescaledb.compress, timescaledb.compress_se
 '<entity col>', timescaledb.compress_orderby = 'time DESC')` with `add_compression_policy` after
 7 days (alarms/commands after 30 days, as rows can still be updated). The `ALTER TABLE` runs only when
 the parameters differ: it takes an exclusive lock, so it would wait for a running compression job and
-block the table meanwhile. An upgrade that changes the parameters runs it next to the writers with a
-`lock_timeout` of 2 s: a busy table is skipped (event 3211) and retried with back-off (1 s to 60 s), so
-recording goes on. The new parameters apply to chunks compressed afterwards; chunks already compressed
+block the table meanwhile. One pass runs before the writers start. An upgrade that changes the parameters
+uses a `lock_timeout` of 2 s: a busy table is skipped (event 3211) and the pass is retried with back-off
+(1 s to 60 s) next to the writers, so a start waits 2 s per busy table at most and recording goes on. The new parameters apply to chunks compressed afterwards; chunks already compressed
 keep the old ones and stay readable. An existing policy keeps its age (7 or 30 days): a version that
 changes the age must replace the policy itself. Nothing may run a policy job by hand (`run_job`) while the TimescaleDB
 scheduler is active: both runs pick the same chunk and the slower one fails (`22000: columnstore policy

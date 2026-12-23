@@ -1119,7 +1119,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
 
             await node.StartServiceAsync(ct: Ct);
             await node.Pipeline.Writer.AppendAsync([Envelope(node, "event", Forced(1), node.AddDevice(1))], Ct);
-            (await node.WaitForCountAsync("SELECT count(*) FROM wp_history.events", 1, Wait, Ct)).ShouldBe(1);
+            (await node.WaitForCountAsync("SELECT count(*) FROM wp_history.events WHERE kind = 'doorPosition.forced'", 1, Wait, Ct)).ShouldBe(1);
             (await node.CountAsync(SegmentBy, Ct)).ShouldBe(0, "the job still holds the table");
         }
 
