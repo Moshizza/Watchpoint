@@ -13,7 +13,7 @@ internal sealed record HistoryConfigWrite(
     IReadOnlyList<(Guid Id, long Version)> Replaced,
     (IReadOnlyDictionary<string, int> Days, long Version)? Retention);
 
-/// <summary>Reads and writes the history configuration (<c>wp_history.policy_overrides</c>, <c>wp_history.settings</c>).</summary>
+/// <summary>Reads and writes the history configuration (schema <c>wp_historyconfig</c>).</summary>
 /// <param name="factory">The context factory.</param>
 internal sealed class HistoryConfigStore(IDbContextFactory<HistoryConfigDbContext> factory)
 {

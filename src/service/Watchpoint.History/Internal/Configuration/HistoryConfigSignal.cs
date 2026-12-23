@@ -35,7 +35,7 @@ internal sealed class HistoryConfigSignal : IDisposable
     public void Dispose() => _retention.Dispose();
 }
 
-/// <summary>Opens when the node's schema migrations have run: the history service creates its tables after them, not at the same time.</summary>
+/// <summary>Opens when the node's schema migrations have run: the history service reads its configuration from their tables.</summary>
 internal sealed class HistorySchemaGate
 {
     private readonly TaskCompletionSource _opened = new(TaskCreationOptions.RunContinuationsAsynchronously);

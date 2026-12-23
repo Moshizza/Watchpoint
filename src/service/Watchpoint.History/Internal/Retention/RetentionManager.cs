@@ -6,7 +6,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.History.Internal.Retention;
 
 /// <summary>
-/// Applies retention (spec HIS §8) on a periodic tick: resolves the effective settings from <c>wp_history.settings</c> over
+/// Applies retention (spec HIS §8) on a periodic tick: resolves the effective settings from <c>wp_historyconfig.settings</c> over
 /// the spec defaults, applies them (TimescaleDB retention policies, or dropping/creating partitions), and reports the table
 /// sizes (<c>watchpoint.history.size</c>).
 /// </summary>

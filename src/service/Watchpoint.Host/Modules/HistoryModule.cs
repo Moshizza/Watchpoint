@@ -31,7 +31,7 @@ public sealed class HistoryModule : IWatchpointModule
         services.AddStartupTask<HistorySchemaStartupTask>();
     }
 
-    /// <summary>Phase <c>Schema</c>, after the migrations: the history service may create its tables.</summary>
+    /// <summary>Phase <c>Schema</c>, after the migrations: the history service may start.</summary>
     private sealed class HistorySchemaStartupTask(IServiceProvider services) : IStartupTask
     {
         public StartupPhase Phase => StartupPhase.Schema;

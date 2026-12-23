@@ -127,7 +127,7 @@ these tables, so nothing is locked. A row version that differs from the live one
 it is updated only (create and delete are `config.publish.not_supported`) and its problems are `history.retention.invalid` at the category.
 `history.policyOverride` is `{ scope: device | type, deviceId | typeId, path, mode, kind?, threshold?, interval? }`: `deadband` needs
 `threshold`, `periodic` needs `interval` (PT1S to P1D), and there is one override per device or type and property. The rows are in the
-**configuration database** (HIS §4), because the history store may be another database and a publish is one transaction. After the commit the
+**configuration store** (`wp_historyconfig`, HIS §4), because the history store may be another database and a publish is one transaction. After the commit the
 history service reads the overrides again with its next batch and applies the retention at once. A shorter retention deletes
 history that a rollback does not bring back: the draft has a warning per category (`history.retention.shortened`), which the publish dialog shows.
 

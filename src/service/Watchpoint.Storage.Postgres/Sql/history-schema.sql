@@ -131,7 +131,7 @@ CREATE TABLE IF NOT EXISTS wp_history.property_changes (
 ) /*PARTITION*/;
 CREATE INDEX IF NOT EXISTS property_changes_device_path_time ON wp_history.property_changes (device_id, path, time DESC);
 
--- Policy overrides per device or type (spec HIS §6); written by configuration (CFG, M3).
+-- Policy overrides per device or type (spec HIS §6). A node reads them from wp_historyconfig, where configuration publishes them.
 CREATE TABLE IF NOT EXISTS wp_history.policy_overrides (
   scope  text  NOT NULL,
   key    text  NOT NULL,
@@ -140,7 +140,7 @@ CREATE TABLE IF NOT EXISTS wp_history.policy_overrides (
   PRIMARY KEY (scope, key, path)
 );
 
--- Retention overrides per category (spec HIS §8); written by configuration (CFG). A missing category uses the spec default.
+-- Retention overrides per category (spec HIS §8); read from wp_historyconfig too. A missing category uses the spec default.
 CREATE TABLE IF NOT EXISTS wp_history.settings (
   category       text NOT NULL,
   retention_days int  NOT NULL,

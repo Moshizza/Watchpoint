@@ -1,3 +1,4 @@
+using Watchpoint.History.Internal.Storage;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History.Internal;
@@ -7,19 +8,12 @@ namespace Watchpoint.History.Internal;
 /// phases, while the history service starts with the host. A failure (storage not ready) is not remembered: the caller retries.
 /// </summary>
 /// <param name="create">Creates the store of the history database.</param>
-/// <param name="createConfiguration">
-/// Creates the store of the configuration database, which has the policy overrides and the retention settings: a publish writes them in its
-/// transaction (CFG §7.1). By default both are one database.
-/// </param>
-internal sealed class LazyHistoryStore(Func<IHistoryStore> create, Func<IHistoryStore> createConfiguration) : IHistoryStore
+/// <param name="configuration">The policy overrides and the retention settings: they are configuration, not in the history database (CFG §7.1).</param>
+internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfigStore configuration) : IHistoryStore
 {
     private IHistoryStore? _inner;
 
-    private IHistoryStore? _configuration;
-
     private IHistoryStore Inner => _inner ??= create();
-
-    private IHistoryStore Configuration => _configuration ??= createConfiguration();
 
     public Task EnsureSchemaAsync(DateTimeOffset now, CancellationToken ct) => Inner.EnsureSchemaAsync(now, ct);
 
@@ -37,7 +31,8 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, Func<IHistory
     public Task<IReadOnlyList<HistoryPropertyRow>> GetLastPropertyRowsAsync(IReadOnlyList<(Guid DeviceId, string Path)> keys, CancellationToken ct) =>
         Inner.GetLastPropertyRowsAsync(keys, ct);
 
-    public Task<IReadOnlyList<HistoryPolicyOverrideRow>> GetPolicyOverridesAsync(CancellationToken ct) => Configuration.GetPolicyOverridesAsync(ct);
+    public async Task<IReadOnlyList<HistoryPolicyOverrideRow>> GetPolicyOverridesAsync(CancellationToken ct) =>
+        [.. (await configuration.GetOverridesAsync(ct).ConfigureAwait(false)).Select(o => new HistoryPolicyOverrideRow(o.Scope, o.Key, o.Path, o.Policy))];
 
     public Task<IReadOnlyList<HistoryEventRow>> QueryEventsAsync(HistoryEventFilter filter, int limit, TimeSpan timeout, CancellationToken ct) =>
         Inner.QueryEventsAsync(filter, limit, timeout, ct);
@@ -57,7 +52,8 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, Func<IHistory
     public Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct) =>
         Inner.CountAsync(request, timeout, ct);
 
-    public Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct) => Configuration.GetRetentionOverridesAsync(ct);
+    public async Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct) =>
+        (await configuration.GetRetentionAsync(ct).ConfigureAwait(false)).Days;
 
     public Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct) =>
         Inner.ApplyRetentionAsync(retentionByTable, now, ct);

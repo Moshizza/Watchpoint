@@ -41,7 +41,10 @@ public static class HistoryModule
         services.AddSingleton(settings);
         services.AddSingleton<HistoryMetrics>();
         services.AddSingleton<IHistoryStore>(sp => new LazyHistoryStore(() =>
-            StoreOf(sp, StoreKind.History), () => StoreOf(sp, StoreKind.Configuration)));
+        {
+            var connections = sp.GetRequiredService<IStoreConnectionFactory>();
+            return connections.GetProvider(StoreKind.History).CreateHistoryStore(connections.GetDatabase(StoreKind.History));
+        }, sp.GetRequiredService<HistoryConfigStore>()));
         services.AddSingleton<IHistoryEnrichment, RegistryHistoryEnrichment>();
         services.AddSingleton<IHistoryTagKeys, RegistryHistoryTagKeys>();
         services.AddSingleton(_ => new LastStoredCache(settings.LastStoredCacheSize));
@@ -64,20 +67,14 @@ public static class HistoryModule
     }
 
     /// <summary>
-    /// Lets the history service create its tables and start. The host calls it once the schema migrations have run: both work in
-    /// <c>wp_history</c>, and creating a schema twice at the same time fails one of the two.
+    /// Lets the history service start. The host calls it once the schema migrations have run: the retention and the policy overrides are
+    /// read from tables they create, and the next retention pass would be a day later.
     /// </summary>
     /// <param name="services">The service provider.</param>
     public static void SchemaMigrated(IServiceProvider services)
     {
         ArgumentNullException.ThrowIfNull(services);
         services.GetRequiredService<HistorySchemaGate>().Open();
-    }
-
-    private static IHistoryStore StoreOf(IServiceProvider services, StoreKind store)
-    {
-        var connections = services.GetRequiredService<IStoreConnectionFactory>();
-        return connections.GetProvider(store).CreateHistoryStore(connections.GetDatabase(store));
     }
 
     internal static HistorySettings ReadSettings(IConfiguration configuration)

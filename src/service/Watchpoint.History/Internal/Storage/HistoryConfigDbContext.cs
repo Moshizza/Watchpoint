@@ -5,7 +5,7 @@ using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History.Internal.Storage;
 
-/// <summary>Row of <c>wp_history.policy_overrides</c> (spec HIS §4, §6).</summary>
+/// <summary>Row of <c>wp_historyconfig.policy_overrides</c> (spec HIS §4, §6).</summary>
 internal sealed class PolicyOverrideRecord
 {
     public Guid Id { get; set; }
@@ -21,7 +21,7 @@ internal sealed class PolicyOverrideRecord
     public long Version { get; set; }
 }
 
-/// <summary>Row of <c>wp_history.settings</c> (spec HIS §8). Every row has the version of the settings document that wrote it.</summary>
+/// <summary>Row of <c>wp_historyconfig.settings</c> (spec HIS §8). Every row has the version of the settings document that wrote it.</summary>
 internal sealed class RetentionRecord
 {
     public string Category { get; set; } = string.Empty;
@@ -32,12 +32,12 @@ internal sealed class RetentionRecord
 }
 
 /// <summary>
-/// The configuration of history (schema <c>wp_history</c>), in the <em>configuration</em> database so that a publish writes it in its
-/// transaction (CFG §7.1). With the default store mapping that is the database of the history tables too.
+/// The configuration of history, in the configuration store so that a publish writes it in its transaction (CFG §7.1). It has a schema of its
+/// own (<c>wp_historyconfig</c>): <c>wp_history</c> belongs to the history store, which may be another database.
 /// </summary>
 internal class HistoryConfigDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
 {
-    public const string ModuleName = "History";
+    public const string ModuleName = "HistoryConfig";
 
     public DbSet<PolicyOverrideRecord> PolicyOverrides => Set<PolicyOverrideRecord>();
 
@@ -64,38 +64,57 @@ internal class HistoryConfigDbContext(DbContextOptions options, StorageContextIn
 /// <summary>PostgreSQL context of the history configuration (owns the migrations).</summary>
 internal sealed class HistoryConfigPostgresDbContext(DbContextOptions options, StorageContextInfo info) : HistoryConfigDbContext(options, info);
 
-/// <summary>
-/// Gives the two configuration tables an id and a version. They exist already where the history schema (<c>history-schema.sql</c>) was created
-/// first, so everything is conditional; the lock is the one the history schema takes.
-/// </summary>
+/// <summary>Creates the tables, and takes over what an administrator wrote by hand in the tables of the history store (same database only).</summary>
 [DbContext(typeof(HistoryConfigPostgresDbContext))]
-[Migration("20261223010000_HistoryConfiguration")]
-internal sealed class HistoryConfigurationMigration : Migration
+[Migration("20261223010000_InitialHistoryConfig")]
+internal sealed class InitialHistoryConfigMigration : Migration
 {
-    protected override void Up(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
-        SELECT pg_advisory_xact_lock(hashtext('wp_history_schema'));
-        CREATE SCHEMA IF NOT EXISTS wp_history;
-        CREATE TABLE IF NOT EXISTS wp_history.policy_overrides (
-          scope  text  NOT NULL,
-          key    text  NOT NULL,
-          path   text  NOT NULL,
-          policy jsonb NOT NULL,
-          PRIMARY KEY (scope, key, path)
-        );
-        CREATE TABLE IF NOT EXISTS wp_history.settings (
-          category       text NOT NULL,
-          retention_days int  NOT NULL,
-          PRIMARY KEY (category)
-        );
-        ALTER TABLE wp_history.policy_overrides ADD COLUMN IF NOT EXISTS id uuid NOT NULL DEFAULT gen_random_uuid();
-        ALTER TABLE wp_history.policy_overrides ADD COLUMN IF NOT EXISTS version bigint NOT NULL DEFAULT 1;
-        ALTER TABLE wp_history.settings ADD COLUMN IF NOT EXISTS version bigint NOT NULL DEFAULT 1;
-        CREATE UNIQUE INDEX IF NOT EXISTS policy_overrides_id ON wp_history.policy_overrides (id);
-        """);
+    private const string Schema = "wp_historyconfig";
 
-    protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.Sql("""
-        DROP INDEX IF EXISTS wp_history.policy_overrides_id;
-        ALTER TABLE wp_history.policy_overrides DROP COLUMN IF EXISTS id, DROP COLUMN IF EXISTS version;
-        ALTER TABLE wp_history.settings DROP COLUMN IF EXISTS version;
-        """);
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.EnsureSchema(Schema);
+        migrationBuilder.CreateTable(
+            name: "policy_overrides",
+            schema: Schema,
+            columns: table => new
+            {
+                id = table.Column<Guid>(type: "uuid", nullable: false),
+                scope = table.Column<string>(type: "text", nullable: false),
+                key = table.Column<string>(type: "text", nullable: false),
+                path = table.Column<string>(type: "text", nullable: false),
+                policy = table.Column<string>(type: "jsonb", nullable: false),
+                version = table.Column<long>(type: "bigint", nullable: false),
+            },
+            constraints: table => table.PrimaryKey("pk_policy_overrides", x => x.id));
+        migrationBuilder.CreateIndex(name: "ix_policy_overrides_scope_key_path", schema: Schema, table: "policy_overrides", columns: ["scope", "key", "path"], unique: true);
+        migrationBuilder.CreateTable(
+            name: "settings",
+            schema: Schema,
+            columns: table => new
+            {
+                category = table.Column<string>(type: "text", nullable: false),
+                retention_days = table.Column<int>(type: "integer", nullable: false),
+                version = table.Column<long>(type: "bigint", nullable: false),
+            },
+            constraints: table => table.PrimaryKey("pk_settings", x => x.category));
+        migrationBuilder.Sql("""
+            DO $$
+            BEGIN
+              IF to_regclass('wp_history.policy_overrides') IS NOT NULL THEN
+                INSERT INTO wp_historyconfig.policy_overrides (id, scope, key, path, policy, version)
+                  SELECT gen_random_uuid(), scope, key, path, policy, 1 FROM wp_history.policy_overrides;
+              END IF;
+              IF to_regclass('wp_history.settings') IS NOT NULL THEN
+                INSERT INTO wp_historyconfig.settings (category, retention_days, version) SELECT category, retention_days, 1 FROM wp_history.settings;
+              END IF;
+            END $$;
+            """);
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropTable(name: "policy_overrides", schema: Schema);
+        migrationBuilder.DropTable(name: "settings", schema: Schema);
+    }
 }

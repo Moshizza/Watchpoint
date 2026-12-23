@@ -179,10 +179,10 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         // A later module refuses: nothing changes, and the next publish works.
         await RefuseLaterAsync(node, ("history.settings", settings, EntryOperation.Update, Retention(50)), ("history.policyOverride", policy, EntryOperation.Delete, null));
         (await ModeAsync()).ShouldBe(HistoryMode.Deadband);
-        (await node.ScalarAsync<int>("SELECT retention_days FROM wp_history.settings WHERE category = 'events'", Ct)).ShouldBe(200);
+        (await node.ScalarAsync<int>("SELECT retention_days FROM wp_historyconfig.settings WHERE category = 'events'", Ct)).ShouldBe(200);
         await PublishAsync(node, ("history.policyOverride", policy, EntryOperation.Delete, null));
         (await ModeAsync()).ShouldNotBe(HistoryMode.Deadband);
-        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_history.policy_overrides", Ct)).ShouldBe(0);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_historyconfig.policy_overrides", Ct)).ShouldBe(0);
     }
 
     [Fact]
