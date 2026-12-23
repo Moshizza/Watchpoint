@@ -34,6 +34,7 @@ public static class ModuleCatalog
         new MaintenanceModule(),
         new LicensingModule(),
         new NotificationsModule(),
+        new HealthModule(),
         new ApiModule(),
 
         // Other modules are added by their tasks, in this order (HST §5.2):

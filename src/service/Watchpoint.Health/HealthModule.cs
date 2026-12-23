@@ -1,0 +1,136 @@
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.Events.Contracts;
+using Watchpoint.Health.Contracts;
+using Watchpoint.Health.Internal;
+using Watchpoint.Health.Internal.Aggregation;
+using Watchpoint.Health.Internal.Api;
+using Watchpoint.Health.Internal.Bundle;
+using Watchpoint.Health.Internal.Capacity;
+using Watchpoint.Health.Internal.Collectors;
+using Watchpoint.Health.Internal.History;
+using Watchpoint.Health.Internal.Sources;
+using Watchpoint.Health.Internal.Thresholds;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Storage.Contracts;
+
+namespace Watchpoint.Health;
+
+/// <summary>Registration of the health module (spec HLT).</summary>
+public static class HealthModule
+{
+    /// <summary>
+    /// Registers storage, the collectors (each reads its optional source: a category whose module is absent has no
+    /// source and no items), the evaluator, the node monitor, the cluster aggregation, the history, the capacity
+    /// advisor, the diagnostic bundle, the live topic <c>health</c> and the background loops. Needs an
+    /// <see cref="IHealthEnvironment"/>, events, audit, identity, API and storage.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="bundleDirectory">Where built diagnostic bundles are kept (node data directory).</param>
+    /// <param name="volumes">The data volumes whose free space is watched (data, logs, event log).</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddWatchpointHealth(this IServiceCollection services, string bundleDirectory, IReadOnlyList<string>? volumes = null)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentException.ThrowIfNullOrEmpty(bundleDirectory);
+        services.AddModuleStorage<HealthDbContext>(HealthDbContext.ModuleName, providers => providers.Add<HealthPostgresDbContext>("postgres"));
+        services.TryAddSingleton(TimeProvider.System);
+        // Between nodes on core NATS when the event log is configured; in process otherwise (tests, tools).
+        services.TryAddSingleton<IHealthSnapshotChannel>(sp => sp.GetService<IEventLogConnectionOptions>() is { } nats
+            ? new NatsHealthSnapshotChannel(() => nats.Create("watchpoint-health"), Self(sp).Id, sp.GetRequiredService<ILogger<NatsHealthSnapshotChannel>>())
+            : new LocalHealthSnapshotChannel());
+        services.AddHostedService<SnapshotChannelService>();
+        services.TryAddSingleton<INodeResourceSource>(sp => new ProcessResourceSource(volumes ?? [bundleDirectory], sp.GetRequiredService<TimeProvider>()));
+        services.TryAddSingleton<IDatabaseHealthSource, DatabaseHealthSource>();
+
+        services.AddSingleton<IHealthCollector>(sp => new NodeResourcesCollector(Self(sp), sp.GetService<INodeResourceSource>(), sp.GetService<INodeLoadSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new ClockCollector(Self(sp), sp.GetService<IClockOffsetSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new DatabaseCollector(sp.GetService<IDatabaseHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new EventLogCollector(sp.GetService<IEventLogHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new PipelineCollector(Self(sp), sp.GetService<IPipelineHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new IntegrationsCollector(sp.GetService<IIntegrationHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new VideoCollector(sp.GetService<IVideoHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new ScriptsCollector(sp.GetService<IScriptHostHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new FilesCollector(sp.GetService<IFilesHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new SecurityCollector(sp.GetService<ISecurityHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new LicenceCollector(sp.GetService<ILicenceHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new BackupsCollector(sp.GetService<IBackupHealthSource>()));
+
+        services.TryAddSingleton<HealthThresholdsStore>();
+        services.TryAddSingleton(sp => new ThresholdEvaluator(() => sp.GetRequiredService<HealthThresholdsStore>().Current));
+        services.TryAddSingleton<IHealthHistoryStore, HealthHistoryStore>();
+        services.TryAddSingleton(sp => new HealthHistory(sp.GetRequiredService<IHealthHistoryStore>()));
+        services.AddSingleton<IHealthSnapshotObserver>(sp => sp.GetRequiredService<HealthHistory>());
+        services.AddSingleton<IHealthTransitionSink, SystemEventTransitionSink>();
+        services.TryAddSingleton(sp => new NodeHealthMonitor(Self(sp), sp.GetServices<IHealthCollector>(), sp.GetRequiredService<ThresholdEvaluator>(),
+            sp.GetRequiredService<IHealthSnapshotChannel>(), sp.GetServices<IHealthTransitionSink>(), sp.GetServices<IHealthSnapshotObserver>(),
+            sp.GetRequiredService<ILogger<NodeHealthMonitor>>()));
+        services.TryAddSingleton(sp => new ClusterHealthAggregator(sp.GetRequiredService<IHealthSnapshotChannel>(), () => sp.GetRequiredService<IHealthEnvironment>().Members));
+        services.TryAddSingleton(sp => new CapacityAdvisor(sp.GetRequiredService<IHealthHistoryStore>(), () => sp.GetRequiredService<IHealthEnvironment>().Members,
+            CapacityTable.Default, sp.GetRequiredService<ILogger<CapacityAdvisor>>()));
+
+        services.TryAddSingleton<IDiagnosticBundleStore>(new DirectoryBundleStore(bundleDirectory));
+        services.TryAddSingleton(sp => new DiagnosticBundleBuilder(sp.GetServices<IDiagnosticPartSource>(), sp.GetRequiredService<IDiagnosticBundleStore>(),
+            sp.GetRequiredService<IAuditSink>(), () => Context(sp.GetRequiredService<IHealthEnvironment>()), sp.GetRequiredService<TimeProvider>(),
+            sp.GetRequiredService<ILogger<DiagnosticBundleBuilder>>()));
+
+        services.TryAddSingleton<HealthService>();
+        services.TryAddSingleton<HealthLiveState>();
+        services.AddLiveTopic<HealthTopic>();
+        services.AddHostedService<HealthLoops>();
+        return services;
+    }
+
+    /// <summary>
+    /// Registers the <c>health.*</c> system events into the catalogue and loads the thresholds document; the host calls it
+    /// after the schema migrations.
+    /// </summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        if (services.GetService<ISystemEventCatalogue>() is { } catalogue)
+        {
+            Register(catalogue);
+        }
+
+        await services.GetRequiredService<HealthThresholdsStore>().LoadAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    internal static void Register(ISystemEventCatalogue catalogue)
+    {
+        (string Name, string Type)[] fields = [("item", "string"), ("metric", "string"), ("value", "number"), ("from", "string"), ("to", "string"), ("threshold", "number"), ("unit", "string")];
+        Add(catalogue, HealthEventKinds.Warning, Severity.Warning, fields);
+        Add(catalogue, HealthEventKinds.Error, Severity.Fault, fields);
+        Add(catalogue, HealthEventKinds.Recovered, Severity.Normal, fields);
+    }
+
+    private static void Add(ISystemEventCatalogue catalogue, string kind, Severity severity, (string Name, string Type)[] fields)
+    {
+        var properties = fields.ToDictionary(f => f.Name, f => new { type = f.Type });
+        var schema = JsonSerializer.SerializeToElement(new { type = "object", properties });
+        catalogue.Register(new SystemEventDefinition(kind, severity, new ParameterSchema(schema), kind + ".title", [], DeviceBound: false));
+    }
+
+    /// <summary>Starts and stops the snapshot channel when it runs in the background (NATS).</summary>
+    private sealed class SnapshotChannelService(IHealthSnapshotChannel channel) : IHostedService
+    {
+        public Task StartAsync(CancellationToken cancellationToken) => channel is IHostedService hosted ? hosted.StartAsync(cancellationToken) : Task.CompletedTask;
+
+        public Task StopAsync(CancellationToken cancellationToken) => channel is IHostedService hosted ? hosted.StopAsync(cancellationToken) : Task.CompletedTask;
+    }
+
+    private static HealthNode Self(IServiceProvider sp) => sp.GetRequiredService<IHealthEnvironment>().Self;
+
+    private static DiagnosticContext Context(IHealthEnvironment environment) => new(environment.SiteId, environment.Version, environment.Members);
+}
