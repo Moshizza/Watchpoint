@@ -76,6 +76,23 @@ internal sealed class TestNode
         }
     }
 
+    /// <summary>
+    /// Sets whether this node is cut from the JetStream majority together with the server that leads <c>wp_leases</c>: its
+    /// heartbeats fail, but that server keeps answering conflicts to its lease writes (CLU-U-083, CLU-U-084).
+    /// </summary>
+    public bool IsolatedWithLeader
+    {
+        get => _leases.IsolatedLeader;
+        set
+        {
+            _members.Unavailable = value;
+            _leases.IsolatedLeader = value;
+        }
+    }
+
+    /// <summary>Gets this node's view of <c>wp_leases</c>.</summary>
+    public SwitchableKv LeaseStore => _leases;
+
     /// <summary>Gets or sets a value indicating whether membership writes hang instead of failing (an isolated server that does not answer).</summary>
     public bool HeartbeatsHang
     {
@@ -106,7 +123,7 @@ internal sealed class TestNode
     /// <summary>Applies the watched changes of both buckets made since the last sync.</summary>
     public void Sync()
     {
-        if (Isolated)
+        if (Isolated || IsolatedWithLeader)
         {
             return;
         }
