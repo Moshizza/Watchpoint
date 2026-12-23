@@ -431,6 +431,16 @@
           }
         }
       }
+    },
+    "family": {
+      "operation": {
+        "alarms": "Alarms",
+        "commands": "Commands",
+        "devices": "Devices",
+        "workspace": "Workspace"
+      },
+      "configuration": "Configuration",
+      "administration": "Administration"
     }
   },
   "commands": {
@@ -1146,6 +1156,7 @@
       "audit": "Audit",
       "drafts": "Drafts",
       "versions": "Versions",
+      "workstations": "Workstations",
       "health": "System health"
     },
     "groups": {
@@ -1158,6 +1169,7 @@
       "sessions": "Sessions",
       "audit": "Audit",
       "history": "Drafts and history",
+      "workstations": "Workstations",
       "system": "System"
     },
     "home": {
@@ -1483,6 +1495,549 @@
         "key": "Key",
         "familyId": "Family",
         "color": "Colour"
+      }
+    },
+    "workstations": {
+      "name": "Name",
+      "os": "Operating system",
+      "shell": "Shell version",
+      "enrolled": "Enrolled",
+      "enrolledBy": "{at} by {by}",
+      "lastSeen": "Last seen",
+      "never": "Never",
+      "certificate": "Certificate expiry",
+      "state": "State",
+      "actions": "Actions",
+      "states": {
+        "active": "Active",
+        "revoked": "Revoked",
+        "expired": "Certificate expired"
+      },
+      "none": "No workstation is enrolled.",
+      "newCode": "New enrolment code",
+      "create": "Create code",
+      "codeName": "Workstation name (optional)",
+      "codeValidity": "Valid for (minutes)",
+      "codeOnce": "Enter this code on the workstation. It is shown only once.",
+      "codeExpires": "Expires {at}",
+      "copy": "Copy",
+      "copied": "Copied",
+      "revoke": "Revoke",
+      "revokeNamed": "Revoke {name}",
+      "revokeTitle": "Revoke {name}?",
+      "revokeText": "The workstation's certificate is refused from now on and its sessions are signed out."
+    },
+    "users": {
+      "template": "Template",
+      "clientKinds": {
+        "desktop": "Desktop",
+        "web": "Web",
+        "mobile": "Mobile",
+        "api": "API"
+      },
+      "editor": {
+        "tabs": "User sections",
+        "noGroup": "This user is in no group.",
+        "tab": {
+          "identity": "Identity",
+          "security": "Security",
+          "groups": "Groups",
+          "rights": "Rights",
+          "sessions": "Sessions",
+          "audit": "Audit"
+        }
+      },
+      "rights": {
+        "title": "Rights",
+        "add": "Add a permission",
+        "discard": "Discard changes",
+        "none": "No permission is granted.",
+        "otherFamily": "Other",
+        "edit": "Edit",
+        "remove": "Remove",
+        "editNamed": "Edit {permission}",
+        "removeNamed": "Remove {permission}",
+        "scheduled": "Calendar {calendar}",
+        "manual": "Manual",
+        "copiedFrom": "Copied from {user}",
+        "directoryMapping": "Directory group {group}",
+        "ownReadOnly": "You cannot change your own rights: another administrator must do it."
+      },
+      "grant": {
+        "addTitle": "Add a permission",
+        "editTitle": "Edit the permission",
+        "apply": "Apply",
+        "permission": "Permission",
+        "sensitive": "Sensitive",
+        "sensitiveWarning": "This permission is sensitive: it gives access to security or personal data. Grant it with care.",
+        "scope": "Scope",
+        "everything": "Everything",
+        "scopeEverythingOnly": "This permission applies to the whole system.",
+        "scopeKinds": {
+          "locations": "Locations",
+          "sites": "Sites",
+          "servers": "Servers",
+          "devices": "Devices",
+          "categories": "Categories",
+          "types": "Device types",
+          "tagsAny": "With any of these tags",
+          "tagsExclude": "Except with these tags"
+        },
+        "schedule": "Schedule calendar",
+        "always": "Always",
+        "constraintsTitle": "Constraints",
+        "constraints": {
+          "requireReason": "Reason required",
+          "requireFourEyes": "Second person required",
+          "requireStepUp": "Re-authentication required",
+          "maxDurationSeconds": "Maximum duration (seconds)",
+          "priorityMin": "Lowest priority",
+          "priorityMax": "Highest priority",
+          "clientKinds": "Only from",
+          "maxLookbackSeconds": "Maximum history (seconds)"
+        },
+        "chips": {
+          "maxDuration": "At most {seconds} s",
+          "priority": "Priority {min}–{max}",
+          "maxLookback": "History up to {seconds} s"
+        }
+      },
+      "inspector": {
+        "title": "Effective rights",
+        "permission": "Permission",
+        "pick": "Choose a permission",
+        "searchDevice": "Search devices",
+        "device": "Device",
+        "anyDevice": "No device (system)",
+        "allowed": "Allowed",
+        "denied": "Denied",
+        "noGrant": "No grant gives this permission.",
+        "reasons": {
+          "matched": "matches",
+          "permission": "is another permission",
+          "scope": "does not cover this device",
+          "schedule": "is outside its calendar"
+        }
+      },
+      "groups": {
+        "new": "New group",
+        "none": "There is no user group.",
+        "name": "Name",
+        "description": "Description",
+        "members": "Members",
+        "managers": "Managers",
+        "memberCount": "{count, plural, =0 {No members} one {# member} other {# members}}",
+        "remove": "Remove",
+        "removeNamed": "Remove {name}",
+        "pick": "Add to {list}",
+        "pickUser": "Choose a user",
+        "add": "Add",
+        "save": "Save",
+        "saved": "Group saved.",
+        "delete": "Delete"
+      },
+      "copy": {
+        "tabs": "Rights copy views",
+        "tab": {
+          "copy": "Copy",
+          "history": "History",
+          "compare": "Compare users"
+        },
+        "steps": "Steps",
+        "stepLabel": "{n}. {name}",
+        "step": {
+          "source": "Source",
+          "targets": "Targets",
+          "what": "What to copy",
+          "scope": "Scope translation",
+          "preview": "Preview",
+          "apply": "Apply"
+        },
+        "source": "Source user",
+        "pickSource": "Choose the source",
+        "templateOption": "{name} (template)",
+        "targetGroups": "Groups",
+        "groupOption": "{name} ({count, plural, =0 {no members} one {# member} other {# members}})",
+        "targetUsers": "Users",
+        "searchUsers": "Search users",
+        "exclusions": "Exclusions",
+        "skipAdministrators": "Leave administrators unchanged",
+        "skipDisabled": "Leave disabled users unchanged",
+        "targetCount": "{users, plural, =0 {No user} one {# user} other {# users}} and {groups, plural, =0 {no group} one {# group} other {# groups}} ({members, plural, one {# member} other {# members}})",
+        "what": "What to copy",
+        "whatItems": {
+          "grants": "Permissions",
+          "clientAccess": "Client access",
+          "workstations": "Workstation restrictions",
+          "sessionPolicy": "Session policy",
+          "groupMemberships": "Group memberships",
+          "notificationSubscriptions": "Notification subscriptions",
+          "language": "Language",
+          "mfaPolicy": "Two-step verification policy"
+        },
+        "mode": "Mode",
+        "modes": {
+          "replace": "Replace",
+          "merge": "Merge",
+          "remove": "Remove"
+        },
+        "modeExplanations": {
+          "replace": "The targets get exactly what the source has: what they have and the source has not is removed.",
+          "merge": "What the source has is added to what the targets have; nothing is removed.",
+          "remove": "What the source has is taken away from the targets."
+        },
+        "noReferences": "The source's permissions refer to no location, server, device or tag: there is nothing to translate.",
+        "referenceKind": "Kind",
+        "reference": "Refers to",
+        "mapTo": "In the copy",
+        "kinds": {
+          "location": "Location",
+          "server": "Server",
+          "device": "Device",
+          "tag": "Tag"
+        },
+        "keep": "Keep",
+        "mapNamed": "Map {name} to",
+        "allMapped": "Every reference is mapped.",
+        "unmapped": "{count, plural, one {# reference is kept as is:} other {# references are kept as is:}}",
+        "preview": "Preview",
+        "next": "Next",
+        "back": "Back",
+        "totals": "{users, plural, one {# user} other {# users}} change: {added} added, {removed} removed, {changed} changed.",
+        "validFor": "This preview is valid for {time}.",
+        "expired": "The preview has expired: preview again.",
+        "previewAgain": "Preview again",
+        "warnings": "Warnings",
+        "targetSummary": "{added} added, {removed} removed, {changed} changed",
+        "diff": {
+          "Added": "Added",
+          "Removed": "Removed",
+          "Changed": "Changed"
+        },
+        "fieldChange": "{field}: {before} → {after}",
+        "fields": {
+          "clientAccess": "Client access",
+          "workstations": "Workstations",
+          "sessionPolicy": "Session policy",
+          "groupMemberships": "Groups",
+          "notificationSubscriptions": "Notification subscriptions",
+          "language": "Language",
+          "mfaPolicy": "Two-step verification",
+          "groups": "Groups"
+        },
+        "skippedGrant": "{permission} is not copied: {reason}",
+        "skippedTargets": "Users left unchanged",
+        "reason": "Reason",
+        "apply": "Apply the copy",
+        "applied": "The rights of {count, plural, one {# user} other {# users}} were copied.",
+        "awaitingApproval": "The copy waits for approval.",
+        "openDraft": "Open the draft",
+        "openOperation": "See it in the history",
+        "newCopy": "New copy",
+        "noHistory": "No rights copy yet.",
+        "when": "When",
+        "targets": "Users",
+        "actions": "Actions",
+        "undo": "Undo",
+        "reapply": "Re-apply",
+        "undone": "Undone",
+        "isUndo": "Undo of a copy",
+        "loadingPreview": "Preparing a new preview…",
+        "administratorsHidden": "Administrators and break-glass accounts are left out: only an administrator changes them."
+      },
+      "compare": {
+        "a": "User A",
+        "b": "User B",
+        "pick": "Choose a user",
+        "kinds": {
+          "OnlyInA": "Only user A ({count})",
+          "OnlyInB": "Only user B ({count})",
+          "Different": "Different ({count})",
+          "Identical": "Identical ({count})"
+        }
+      },
+      "save": "Save",
+      "discard": "Discard changes",
+      "kind": {
+        "person": "Person",
+        "template": "Template",
+        "script": "Script",
+        "federation": "Federation",
+        "breakGlass": "Break-glass"
+      },
+      "authSource": {
+        "local": "Local account",
+        "directory": "Directory (LDAP)",
+        "oidc": "Single sign-on (OIDC)",
+        "none": "No sign-in"
+      },
+      "mfa": {
+        "inherit": "Site default",
+        "required": "Required",
+        "notRequired": "Not required"
+      },
+      "languages": {
+        "en": "English",
+        "fr": "Français",
+        "ar": "العربية"
+      },
+      "validity": {
+        "always": "Always",
+        "until": "Until {at}",
+        "expired": "Expired {at}",
+        "from": "From {at}"
+      },
+      "grid": {
+        "search": "Search",
+        "group": "Group",
+        "kind": "Kind",
+        "drift": "Template drift",
+        "any": "Any",
+        "selectAll": "Select all shown users",
+        "select": "Select {name}",
+        "selected": "{count, plural, =0 {No user selected} one {# user selected} other {# users selected}}",
+        "yes": "Yes",
+        "no": "No",
+        "never": "Never",
+        "none": "No user matches these filters.",
+        "columns": {
+          "name": "Name",
+          "login": "Login",
+          "kind": "Kind",
+          "groups": "Groups",
+          "enabled": "Enabled",
+          "validity": "Validity",
+          "lastSignIn": "Last sign-in",
+          "mfa": "MFA",
+          "drift": "Template"
+        }
+      },
+      "drift": {
+        "status": {
+          "NotFromTemplate": "Not from a template",
+          "InSync": "In sync",
+          "TemplateChanged": "Template changed",
+          "ModifiedManually": "Modified manually",
+          "TemplateChangedAndModified": "Template changed and modified"
+        },
+        "tooltip": "From template {template}: {added} added manually, {missing} missing, {changed} changed",
+        "reapply": "Re-apply"
+      },
+      "bulk": {
+        "title": "Bulk action",
+        "onSelection": "Action on selection…",
+        "onGroup": "Action on a group…",
+        "group": "Group",
+        "pickGroup": "Choose a group",
+        "action": "Action",
+        "validUntil": "New end of validity",
+        "confirm": "Confirm",
+        "actions": {
+          "disable": "Disable",
+          "extendValidity": "Extend validity",
+          "signOut": "Sign out",
+          "forcePasswordChange": "Force password change",
+          "resetMfa": "Reset MFA"
+        },
+        "summary": {
+          "disable": "{count, plural, =0 {No user will be disabled.} one {# user will be disabled.} other {# users will be disabled.}}",
+          "extendValidity": "{count, plural, =0 {No user's validity will change.} one {The validity of # user will be extended.} other {The validity of # users will be extended.}}",
+          "signOut": "{count, plural, =0 {No user will be signed out.} one {# user will be signed out of every session.} other {# users will be signed out of every session.}}",
+          "forcePasswordChange": "{count, plural, =0 {No user will have to change password.} one {# user will have to change password at next sign-in.} other {# users will have to change password at next sign-in.}}",
+          "resetMfa": "{count, plural, =0 {No user's MFA will be reset.} one {The MFA of # user will be reset.} other {The MFA of # users will be reset.}}"
+        },
+        "done": "Done.",
+        "failed": "{count, plural, one {Failed for # user: {users}} other {Failed for # users: {users}}}",
+        "skippedProtected": "{count, plural, one {# administrator or break-glass account is left out: only an administrator can change it.} other {# administrator or break-glass accounts are left out: only an administrator can change them.}}"
+      },
+      "identity": {
+        "source": "Account: {source} {provider}",
+        "fromDirectory": "Comes from the directory: change it there.",
+        "displayName": "Name",
+        "login": "Login",
+        "email": "E-mail",
+        "phone": "Phone",
+        "language": "Language",
+        "timeZone": "Time zone",
+        "timeZoneHint": "IANA name, e.g. Europe/Paris; empty uses the site's.",
+        "validFrom": "Valid from",
+        "validUntil": "Valid until",
+        "enabled": "Enabled"
+      },
+      "security": {
+        "password": "Password",
+        "newPassword": "New password",
+        "mustChange": "Must change it at next sign-in",
+        "resetPassword": "Reset password",
+        "passwordReset": "The password was reset.",
+        "noLocalPassword": "This account signs in through its directory or identity provider: it has no local password.",
+        "lockedUntil": "Locked until {at}",
+        "notLocked": "{count, plural, =0 {Not locked} one {Not locked (# recent failure)} other {Not locked (# recent failures)}}",
+        "unlock": "Unlock",
+        "mfa": "Multi-factor authentication",
+        "mfaEnrolled": "Enrolled",
+        "mfaNotEnrolled": "Not enrolled",
+        "mfaPolicy": "MFA policy",
+        "resetMfa": "Reset MFA",
+        "mfaReset": "MFA was reset: the user enrols again at next sign-in.",
+        "resetMfaTitle": "Reset the MFA of {name}?",
+        "resetMfaText": "Their authenticators and recovery codes are removed; they enrol again at next sign-in.",
+        "clients": "Allowed clients",
+        "clientsHint": "None checked allows every client.",
+        "workstations": "Allowed workstations",
+        "workstationsHint": "None allows every workstation.",
+        "sessionPolicy": "Session policy",
+        "maxSessions": "Concurrent sessions",
+        "maxSessionsHint": "0 means no limit.",
+        "idleLock": "Idle lock (minutes)",
+        "maxLength": "Longest session (minutes)",
+        "passwordAdminOnly": "Only an administrator sets another user's password."
+      },
+      "audit": {
+        "none": "No entry by this user in the last 30 days.",
+        "open": "Open in the audit viewer",
+        "noPermission": "Viewing the audit trail needs the audit permission."
+      },
+      "adminOnly": "Only an administrator can change an administrator or the break-glass account."
+    },
+    "maintenance": {
+      "open": "Maintenance",
+      "title": "Start maintenance",
+      "scope": "Scope",
+      "wholeSite": "Whole site",
+      "someLocations": "Some locations",
+      "locations": "Locations",
+      "scopeRequired": "Choose at least one location.",
+      "reason": "Reason",
+      "reasonShort": "Give a reason of at least 5 characters.",
+      "expectedEnd": "Expected end",
+      "endBounds": "Between 5 minutes and 30 days from now.",
+      "endTooSoon": "The expected end must be more than 5 minutes from now.",
+      "endTooLate": "The expected end must be at most 30 days from now.",
+      "quick": {
+        "plus1h": "+1 h",
+        "plus4h": "+4 h",
+        "endOfDay": "End of day"
+      },
+      "autoEnd": "End automatically at the expected end",
+      "notifications": "Notifications",
+      "notification": {
+        "continue": "Continue as usual",
+        "suppress": "Suppress",
+        "criticalOnly": "Critical only"
+      },
+      "pauseAutomations": "Pause non-safety automations",
+      "notifyGroup": "Notify group",
+      "noGroup": "Nobody",
+      "next": "Show impact",
+      "back": "Back",
+      "start": "Start maintenance",
+      "impact": {
+        "sessions": "{count, plural, =0 {No operation session will be closed} one {# operation session will be closed} other {# operation sessions will be closed}}",
+        "devices": "{count, plural, =0 {No device affected} one {# device affected} other {# devices affected}}",
+        "alarms": "{count, plural, =0 {No open alarm affected} one {# open alarm affected} other {# open alarms affected}}",
+        "lockedOut": "Locked out",
+        "keepingAccess": "Keeping access",
+        "stillRunning": "Still running",
+        "confirm": "{count, plural, =0 {I understand that no operator will be signed out} one {I understand that # operator will be signed out} other {I understand that # operators will be signed out}}"
+      },
+      "banner": "Maintenance in progress ({scope}) until {end}: {reason}",
+      "extend": "Extend",
+      "extendTitle": "Extend maintenance",
+      "end": "End maintenance",
+      "endTitle": "End maintenance?",
+      "endConfirm": "Operators get access again and notifications resume."
+    },
+    "audit": {
+      "export": "Export CSV",
+      "filters": {
+        "from": "From",
+        "to": "To",
+        "actor": "Actor",
+        "actions": "Actions",
+        "objectType": "Object type",
+        "objectId": "Object id",
+        "outcome": "Outcome",
+        "minSeverity": "Minimum severity",
+        "text": "Text",
+        "correlationId": "Correlation id",
+        "any": "Any",
+        "apply": "Search"
+      },
+      "family": {
+        "identity": "Identity",
+        "config": "Configuration",
+        "rights": "Rights",
+        "commands": "Commands",
+        "alarms": "Alarms",
+        "secrets": "Secrets",
+        "maintenance": "Maintenance",
+        "integrations": "Integrations",
+        "privacy": "Privacy",
+        "audit": "Audit"
+      },
+      "columns": {
+        "occurredAt": "When",
+        "action": "Action",
+        "actor": "Actor",
+        "objects": "Objects",
+        "outcome": "Outcome",
+        "severity": "Severity"
+      },
+      "outcome": {
+        "success": "Success",
+        "failure": "Failure",
+        "denied": "Denied"
+      },
+      "severity": {
+        "normal": "Normal",
+        "sensitive": "Sensitive",
+        "critical": "Critical"
+      },
+      "detail": {
+        "title": "Audit entry",
+        "actor": "Actor",
+        "via": "via {via}",
+        "reason": "Reason",
+        "objects": "Objects",
+        "changes": "Changes",
+        "details": "Details"
+      },
+      "verification": {
+        "valid": "Chain verified",
+        "unknown": "Not verified yet",
+        "broken": "{count, plural, one {# chain broken} other {# chains broken}}",
+        "verifyNow": "Verify now",
+        "job": {
+          "running": "Verifying…",
+          "succeeded": "Verification finished",
+          "failed": "Verification failed",
+          "cancelled": "Verification cancelled"
+        }
+      }
+    },
+    "sessions": {
+      "none": "There is no active session.",
+      "select": "Select",
+      "actions": "Actions",
+      "selectOne": "Select the session of {user}",
+      "signOut": "Sign out",
+      "signOutOne": "Sign out {user}",
+      "signOutSelected": "{count, plural, =0 {Sign out selected} one {Sign out # session} other {Sign out # sessions}}",
+      "signOutTitle": "{count, plural, one {Sign out # session} other {Sign out # sessions}}",
+      "reason": "Reason (audited)",
+      "side": {
+        "operation": "Operation",
+        "configuration": "Configuration"
+      },
+      "columns": {
+        "user": "User",
+        "client": "Client",
+        "workstation": "Workstation",
+        "ip": "IP address",
+        "started": "Started",
+        "lastActivity": "Last activity",
+        "side": "Side"
       }
     },
     "alarms": {
@@ -2149,6 +2704,14 @@
       "discovery": {
         "running": "Discovering devices…"
       }
+    }
+  },
+  "maintenance": {
+    "stillRunning": {
+      "alarms": "Alarm processing and safety alarms",
+      "connections": "Device connections and state collection",
+      "events": "Event recording",
+      "history": "History recording"
     }
   },
   "health": {

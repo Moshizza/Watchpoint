@@ -372,13 +372,16 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
         var targets = new List<TargetPreview>();
         var plans = new Dictionary<UserId, TargetPlan>();
         var fingerprints = new Dictionary<UserId, string>();
+        // U8 (spec IDN §3): only an administrator changes an administrator (break-glass is one), so a non-administrator's
+        // copy always leaves them out, whatever the exclusion says.
+        var skipAdministrators = request.Exclusions.SkipAdministrators || _users.Find(actor) is not { Administrator: true };
         foreach (var id in ids)
         {
             var user = _users.Find(id);
             var skip = user is null ? RightsErrors.CopyTargetUnknownCode
                 : id == source.Id ? RightsErrors.CopyTargetIsSourceCode
                 : id == actor ? RightsErrors.SelfChangeForbiddenCode
-                : user.Administrator && request.Exclusions.SkipAdministrators ? RightsErrors.CopyTargetAdministratorCode
+                : user.Administrator && skipAdministrators ? RightsErrors.CopyTargetAdministratorCode
                 : !user.Enabled && request.Exclusions.SkipDisabled ? RightsErrors.CopyTargetDisabledCode
                 : null;
             if (skip is not null)
