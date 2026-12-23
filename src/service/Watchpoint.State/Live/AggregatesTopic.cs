@@ -100,6 +100,12 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
     private sealed class Subscription(AggregatesTopic topic, AggregateScope[] initial, ILiveSink sink) : ILiveSubscription
     {
         private readonly Lock _lock = new();
+
+        /// <summary>Held while counts are read and queued, so older counts never replace newer ones at the client.</summary>
+        private readonly Lock _send = new();
+
+        /// <summary>The last change the subscription has gone past: every delta still to come has a greater sequence.</summary>
+        private long _delivered;
         private readonly CancellationTokenSource _stop = new();
         private readonly Dictionary<AggregateScope, AggregateItem> _sent = [];
         private AggregateScope[] _scopes = initial;
@@ -109,7 +115,7 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
         public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
         {
             _listener = topic._feed.Subscribe("live:aggregates", ListenerCapacity);
-            var sequence = SendSnapshot(_scopes);
+            var sequence = SendSnapshot();
             _pump = Task.Run(() => PumpAsync(_listener, _stop.Token), CancellationToken.None);
             return ValueTask.FromResult(new SubscribeOutcome(false, sequence));
         }
@@ -136,7 +142,12 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
 
             if (added.Length > 0)
             {
-                SendSnapshot(added);
+                // Stamped with the last delivered change: the client takes the stamp as the position of the whole
+                // subscription, and changes of the other scopes may be numbered but not delivered yet (API §8.4).
+                lock (_send)
+                {
+                    sink.SendSnapshot(_delivered, Count(added));
+                }
             }
 
             return ValueTask.FromResult(Result.Success());
@@ -144,13 +155,17 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
 
         public ValueTask ResyncAsync(string reason, CancellationToken ct)
         {
-            sink.Resync(reason);
-            lock (_lock)
+            lock (_send)
             {
-                _sent.Clear();
+                sink.Resync(reason);
+                lock (_lock)
+                {
+                    _sent.Clear();
+                }
+
+                SendSnapshot();
             }
 
-            SendSnapshot(_scopes);
             return ValueTask.CompletedTask;
         }
 
@@ -173,10 +188,20 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
             _stop.Dispose();
         }
 
-        private long SendSnapshot(AggregateScope[] scopes)
+        private long SendSnapshot()
         {
-            // The change-feed sequence before the counts are read (STA §6.5): a later change arrives as a greater delta.
-            var sequence = topic._feed.LastSequence;
+            lock (_send)
+            {
+                // The change-feed sequence before the counts are read (STA §6.5): a later change arrives as a greater delta.
+                var sequence = topic._feed.LastSequence;
+                sink.SendSnapshot(sequence, Count(_scopes));
+                _delivered = Math.Max(_delivered, sequence);
+                return sequence;
+            }
+        }
+
+        private List<object> Count(AggregateScope[] scopes)
+        {
             var counts = topic._aggregates.GetMany(scopes);
             var items = new List<object>(scopes.Length);
             lock (_lock)
@@ -189,8 +214,7 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
                 }
             }
 
-            sink.SendSnapshot(sequence, items);
-            return sequence;
+            return items;
         }
 
         private static AggregateItem ToItem(AggregateScope scope, AggregateCounts? counts) =>
@@ -230,29 +254,34 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
 
         private void Publish(long sequence)
         {
-            AggregateScope[] scopes;
-            lock (_lock)
+            lock (_send)
             {
-                scopes = _scopes;
-            }
-
-            var counts = topic._aggregates.GetMany(scopes);
-            foreach (var scope in scopes)
-            {
-                var item = ToItem(scope, counts.TryGetValue(scope, out var c) ? c : null);
-                bool changed;
+                _delivered = Math.Max(_delivered, sequence);
+                AggregateScope[] scopes;
                 lock (_lock)
                 {
-                    changed = !_sent.TryGetValue(scope, out var previous) || previous.Total != item.Total || !previous.ByState.OrderBy(k => k.Key).SequenceEqual(item.ByState.OrderBy(k => k.Key));
-                    if (changed)
+                    scopes = _scopes;
+                }
+
+                var counts = topic._aggregates.GetMany(scopes);
+                var changed = new Dictionary<AggregateScope, AggregateItem>();
+                lock (_lock)
+                {
+                    foreach (var scope in scopes)
                     {
-                        _sent[scope] = item;
+                        var item = ToItem(scope, counts.TryGetValue(scope, out var c) ? c : null);
+                        if (!_sent.TryGetValue(scope, out var previous) || previous.Total != item.Total || !previous.ByState.OrderBy(k => k.Key).SequenceEqual(item.ByState.OrderBy(k => k.Key)))
+                        {
+                            _sent[scope] = item;
+                            changed[scope] = item;
+                        }
                     }
                 }
 
-                if (changed)
+                if (changed.Count > 0)
                 {
-                    sink.Delta(sequence, item, item.Kind + ":" + item.ScopeId.ToString("N"));
+                    // One delta for all of them: they share the sequence, and the client applies one delta per sequence.
+                    sink.Delta(sequence, new AggregateDelta(changed), "scopes");
                 }
             }
         }

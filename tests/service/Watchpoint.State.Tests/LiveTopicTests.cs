@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Threading.Channels;
 using MessagePack;
 using Shouldly;
 using Watchpoint.Api.Contracts;
@@ -244,11 +245,123 @@ public sealed class LiveTopicTests
         snapshot.Select(s => (s.Kind, s.Total)).ShouldBe([("location", 1), ("location", 1)]);
         snapshot.Single(s => s.ScopeId == floorA.Id.Value).ByState["normal"].ShouldBe(1);
         await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 1, because: "one changed scope", ct: Ct);
-        var delta = (AggregateItem)f.Sink.Deltas.Single().Item;
+        var delta = (AggregateItem)((AggregateDelta)f.Sink.Deltas.Single().Item).Items.ShouldHaveSingleItem();
         delta.ScopeId.ShouldBe(floorA.Id.Value);
         delta.ByState["alarm"].ShouldBe(1);
         delta.ByState.ContainsKey("normal").ShouldBeFalse();
         (await topic.CreateAsync(new User(null), Json("""{"scopes":[{"kind":"nope","id":"x"}]}"""), null, f.Sink, Ct)).IsSuccess.ShouldBeFalse();
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task API_U_061_Devices_topic_reports_server_availability_when_the_overall_state_does_not_change()
+    {
+        // A device in maintenance keeps its overall state when its server is lost: its values must still turn stale on
+        // an open page, and be current again afterwards (STA §4).
+        using var f = Create();
+        var server = f.AddServer();
+        var door = f.AddDoor("A", server, maintenance: true);
+        f.Health(server, Connectivity.Online);
+        var subscription = await f.SubscribeAsync($$$"""{"ids":["{{{door.Id.Value}}}"]}""");
+        await subscription.StartAsync(Ct);
+
+        f.Health(server, Connectivity.Unknown);
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 1, because: "the device became unavailable", ct: Ct);
+        f.Health(server, Connectivity.Online);
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 2, because: "the device is available again", ct: Ct);
+
+        var deltas = f.Sink.Deltas.Select(d => (DeviceStateDeltaItem)d.Item).ToList();
+        deltas.ShouldAllBe(d => d.Overall == null);
+        deltas.Select(d => d.ServerUnavailable).ShouldBe([true, false]);
+        deltas[1].Changed["doorPosition.position"].Quality.ShouldBe("good");
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task API_U_062_A_snapshot_of_added_items_does_not_outrank_deltas_still_on_their_way()
+    {
+        // The client takes the sequence of a snapshot as its position, also when it holds the added items only (API
+        // §8.4): a change of another item that is numbered but not sent yet must keep a greater sequence.
+        using var f = Create();
+        var a = f.AddDoor("A");
+        var b = f.AddDoor("B");
+        var feed = new HeldFeed(f.Fanout);
+        var topic = new DevicesTopic(f.Registry, f.Store, feed);
+        var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"ids":["{{{a.Id.Value}}}"]}"""), null, f.Sink, Ct)).Value;
+        await subscription.StartAsync(Ct);
+
+        f.Apply(a, "open");
+        await subscription.UpdateFilterAsync(Json($$$"""{"ids":["{{{a.Id.Value}}}","{{{b.Id.Value}}}"]}"""), Ct);
+        feed.Release();
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 1, because: "the change of the first device", ct: Ct);
+
+        f.Sink.Snapshots.Count.ShouldBe(2);
+        f.Sink.Snapshots[1].Items.Cast<DeviceStateItem>().Select(i => i.Id).ShouldBe([b.Id.Value]);
+        f.Sink.Deltas.Single().Sequence.ShouldBeGreaterThan(f.Sink.Snapshots[1].Sequence);
+        await subscription.DisposeAsync();
+
+        // The same after a resume that missed nothing: its position is where it resumed.
+        var resumedAt = f.Fanout.LastSequence;
+        var resumed = (await topic.CreateAsync(new User(null), Json($$$"""{"ids":["{{{a.Id.Value}}}"]}"""), resumedAt, f.Sink, Ct)).Value;
+        (await resumed.StartAsync(Ct)).Resumed.ShouldBeTrue();
+        await resumed.UpdateFilterAsync(Json($$$"""{"ids":["{{{b.Id.Value}}}"]}"""), Ct);
+        f.Sink.Snapshots[2].Sequence.ShouldBe(resumedAt);
+        await resumed.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task API_U_062_An_aggregates_snapshot_of_added_scopes_does_not_outrank_deltas_still_on_their_way()
+    {
+        using var f = Create();
+        var floorA = TestEntities.Location(path: "/a/");
+        var floorB = TestEntities.Location(path: "/b/");
+        f.Registry.SeedLocation(floorA);
+        f.Registry.SeedLocation(floorB);
+        var inA = f.AddDoor("A", location: floorA.Id);
+        var feed = new HeldFeed(f.Fanout);
+        var topic = new AggregatesTopic(f.Store, f.Store, feed);
+        var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"scopes":[{"kind":"location","id":"{{{floorA.Id.Value}}}"}]}"""), null, f.Sink, Ct)).Value;
+        await subscription.StartAsync(Ct);
+
+        f.Apply(inA, "forced");
+        await subscription.UpdateFilterAsync(Json($$$"""{"scopes":[{"kind":"location","id":"{{{floorA.Id.Value}}}"},{"kind":"location","id":"{{{floorB.Id.Value}}}"}]}"""), Ct);
+        feed.Release();
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count == 1, because: "the count of the first location", ct: Ct);
+
+        f.Sink.Deltas.Single().Sequence.ShouldBeGreaterThan(f.Sink.Snapshots[1].Sequence);
+        await subscription.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task API_U_063_Aggregates_topic_sends_every_scope_of_one_change_in_one_delta()
+    {
+        // A location and its parents change together, under one sequence: separate deltas would share it, and the
+        // client keeps only the first delta of a sequence (API §8.4).
+        using var f = Create();
+        var building = TestEntities.Location(path: "/b/");
+        var floor = TestEntities.Location(path: "/b/f/", parentId: building.Id);
+        f.Registry.SeedLocation(building);
+        f.Registry.SeedLocation(floor);
+        var door = f.AddDoor("A", location: floor.Id);
+        var topic = new AggregatesTopic(f.Store, f.Store, f.Fanout);
+        var subscription = (await topic.CreateAsync(new User(null), Json($$$"""{"scopes":[{"kind":"location","id":"{{{building.Id.Value}}}"},{"kind":"location","id":"{{{floor.Id.Value}}}"}]}"""), null, f.Sink, Ct)).Value;
+        await subscription.StartAsync(Ct);
+
+        f.Apply(door, "forced");
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count > 0, because: "the changed counts", ct: Ct);
+        f.Apply(door, "closed");
+        await Eventually.UntilAsync(() => f.Sink.Deltas.Count > 1, because: "the changed counts", ct: Ct);
+
+        f.Sink.Deltas.Select(d => d.Sequence).ShouldBeUnique();
+        f.Sink.Deltas.Count.ShouldBe(2);
+        var first = f.Sink.Deltas[0].Item.ShouldBeAssignableTo<ILiveDeltaBatch>().ShouldNotBeNull();
+        first.Items.Cast<AggregateItem>().Select(i => i.ScopeId).Order().ShouldBe(new[] { building.Id.Value, floor.Id.Value }.Order());
+        first.Items.Cast<AggregateItem>().ShouldAllBe(i => i.ByState["alarm"] == 1);
+
+        // Pending deltas still merge: the latest counts of every scope.
+        var merged = ((ILiveDeltaBatch)((ILiveDeltaItem)first).Merge(f.Sink.Deltas[1].Item)).Items.Cast<AggregateItem>().ToList();
+        merged.Count.ShouldBe(2);
+        merged.ShouldAllBe(i => i.ByState["normal"] == 1);
         await subscription.DisposeAsync();
     }
 
@@ -305,9 +418,19 @@ public sealed class LiveTopicTests
 
         public RecordingSink Sink { get; }
 
-        public Watchpoint.Registry.Contracts.Device AddDoor(string name, ServerId? server = null, LocationId? location = null)
+        public ServerId AddServer()
         {
-            var device = TestEntities.Door(serverId: server, locationId: location) with { VendorName = name };
+            _state.Types.Add(TestTypes.Server());
+            var server = TestEntities.Server();
+            _state.Registry.CreateServer(server);
+            return server.Id;
+        }
+
+        public void Health(ServerId server, Connectivity connectivity) => _state.Apply(_state.Records.Health(null, server, connectivity));
+
+        public Watchpoint.Registry.Contracts.Device AddDoor(string name, ServerId? server = null, LocationId? location = null, bool maintenance = false)
+        {
+            var device = TestEntities.Door(serverId: server, locationId: location) with { VendorName = name, Maintenance = maintenance };
             _state.Registry.CreateDevice(device);
             _state.Apply(_state.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("closed")));
             return device;
@@ -324,6 +447,45 @@ public sealed class LiveTopicTests
 
         public void Dispose()
         {
+        }
+    }
+
+    /// <summary>A change feed that numbers changes at once but holds their delivery until <see cref="Release"/>.</summary>
+    private sealed class HeldFeed(IStateChangeFeed inner) : IStateChangeFeed
+    {
+        private readonly TaskCompletionSource _released = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public long LastSequence => inner.LastSequence;
+
+        public void Release() => _released.TrySetResult();
+
+        public IReadOnlyList<StateChange>? GetChangesSince(long sequence, int max) => inner.GetChangesSince(sequence, max);
+
+        public IStateChangeListener Subscribe(string name, int capacity) => new Listener(inner.Subscribe(name, capacity), _released.Task);
+
+        private sealed class Listener : IStateChangeListener
+        {
+            private readonly IStateChangeListener _inner;
+            private readonly Channel<StateChange> _out = Channel.CreateUnbounded<StateChange>();
+
+            public Listener(IStateChangeListener inner, Task released)
+            {
+                _inner = inner;
+                _ = Task.Run(async () =>
+                {
+                    await released;
+                    await foreach (var change in inner.Changes.ReadAllAsync(Ct))
+                    {
+                        _out.Writer.TryWrite(change);
+                    }
+                });
+            }
+
+            public ChannelReader<StateChange> Changes => _out.Reader;
+
+            public bool Overflowed => _inner.Overflowed;
+
+            public void Dispose() => _inner.Dispose();
         }
     }
 
