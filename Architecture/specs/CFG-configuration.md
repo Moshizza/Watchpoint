@@ -104,7 +104,7 @@ public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, lon
 and servers are created by their integration, so configuration updates (name, location, tags, enabled, maintenance) and
 deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change); sites are
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
-kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups; IDN is a task of its own) and T3.02c
+kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups; IDN: T3.02e) and T3.02c
 (ALM).
 
 **Modules that bring their documents (T3.02b2).** SCH and HIS (later IDN) implement `IConfigModuleDocuments`: the live documents
@@ -670,6 +670,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-I-010 | I | SCH: apply, reload after a restart, conflict, version rollback, nothing left when a later applier refuses |
 | CFG-I-011 | I | HIS: the same, also with the history store in its own database |
 | CFG-I-012 | I | RGT: the same for user groups and grants |
+| CFG-I-013 | I | Upgrade: a database from before T3.02b2 keeps its history, and its retention and policy overrides become documents |
 
 ## 14. Tasks
 
@@ -678,7 +679,8 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.01 | §4–§6 | CFG-U-001…CFG-U-030 |
 | T3.02 | §7–§8 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 |
 | T3.02b | §4, §6.4 (IRT applier; quick edit through `PATCH /devices/{id}`) | CFG-I-007, CFG-I-001 (IRT part) |
-| T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-012 |
+| T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
+| T3.02e | §4 (IDN documents and applier) | — |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |

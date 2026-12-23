@@ -20,6 +20,7 @@ using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Scheduling;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
@@ -231,6 +232,73 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_rights.user_group_members", Ct)).ShouldBe(1);
         await node.Services.GetRequiredService<IGrantStore>().ReplaceAsync(guard, [], Ct);
         (await node.Services.GetRequiredService<IUserGroupService>().DeleteAsync(UserGroupId.From(group), publisher, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task CFG_I_013_An_existing_database_keeps_its_history_and_its_history_configuration()
+    {
+        await using var node = await StartAsync("i013", new StateModule(), new HistoryModule(), new SchedulingModule());
+        var store = node.Services.GetRequiredService<IHistoryStore>();
+        await HistoryReadyAsync(node);
+
+        // The database as the version before T3.02b2 leaves it: neither schema, and history with rows, some written by hand as HIS §6 and §8 said.
+        var device = Guid.CreateVersion7();
+        var row = new HistoryPropertyRow(DateTimeOffset.UtcNow.AddMinutes(-5), device, "temperature.value", 21.5m, null, null, null, 0, null, Guid.CreateVersion7());
+        (await store.WritePropertyChangesAsync([row], Ct)).ShouldBe(1);
+        await ExecuteAsync(node, """
+            DROP SCHEMA wp_historyconfig CASCADE;
+            DROP SCHEMA wp_scheduling CASCADE;
+            INSERT INTO wp_history.settings (category, retention_days) VALUES ('events', 200);
+            INSERT INTO wp_history.policy_overrides (scope, key, path, policy) VALUES ('type', 'ac.door', 'temperature.value', '{"mode":"deadband","type":"absolute","threshold":2}');
+            """);
+
+        await node.RestartAsync(Ct);
+        await HistoryReadyAsync(node);
+
+        // The history is where it was and still found; new rows go to the same table.
+        store = node.Services.GetRequiredService<IHistoryStore>();
+        (await store.GetLastPropertyRowsAsync([(device, "temperature.value")], Ct)).Single().RecordId.ShouldBe(row.RecordId);
+        (await store.WritePropertyChangesAsync([row, row with { RecordId = Guid.CreateVersion7(), Time = row.Time.AddMinutes(1) }], Ct)).ShouldBe(1, "the old row is known");
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_history.property_changes WHERE device_id = @d", Ct, ("d", device))).ShouldBe(2);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM information_schema.tables WHERE table_name IN ('events', 'alarms', 'alarm_timeline', 'commands', 'property_changes') AND table_schema <> 'wp_history'", Ct))
+            .ShouldBe(0);
+
+        // What was configured is in force, and is now a document that can be edited.
+        var types = node.Services.GetRequiredService<IConfigObjectTypeRegistry>();
+        var settings = (await types.Find("history.settings")!.LoadAsync(HistoryDocuments.SettingsId, Ct))!;
+        settings.Version.ShouldBe(1);
+        settings.Content.GetProperty("retentionDays").GetProperty("events").GetInt32().ShouldBe(200);
+        var overrides = new List<ConfigDocument>();
+        await foreach (var document in types.Find("history.policyOverride")!.ListAsync(new ConfigListQuery(), Ct))
+        {
+            overrides.Add(document);
+        }
+
+        overrides.Single().Content.GetProperty("mode").GetString().ShouldBe("deadband");
+        await PublishAsync(node, ("history.policyOverride", overrides[0].Ref.Id, EntryOperation.Update, """{"scope":"type","typeId":"ac.door","path":"temperature.value","mode":"none"}"""));
+
+        // Another restart does not take the old rows over a second time.
+        await node.RestartAsync(Ct);
+        (await node.ScalarAsync<string>("SELECT policy->>'mode' FROM wp_historyconfig.policy_overrides", Ct)).ShouldBe("none");
+    }
+
+    private static async Task HistoryReadyAsync(ConnectionNode node)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TestTimeouts.Container);
+        using var poll = new PeriodicTimer(TestTimeouts.PollInterval, TimeProvider.System);
+        while (await node.ScalarAsync<string>("SELECT to_regclass('wp_history.settings')::text", timeout.Token) is null)
+        {
+            await poll.WaitForNextTickAsync(timeout.Token);
+        }
+    }
+
+    private static async Task ExecuteAsync(ConnectionNode node, string sql)
+    {
+        await using var connection = new NpgsqlConnection(node.Database.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(Ct);
     }
 
     private static ICalendarService Calendars(ConnectionNode node) => node.Services.GetRequiredService<ICalendarService>();

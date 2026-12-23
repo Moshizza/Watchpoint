@@ -449,7 +449,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
     }
 
     /// <summary>
-    /// Writes the user fields and group memberships of an applied copy (outside the configuration version until the IDN documents publish). Each
+    /// Writes the user fields and group memberships of an applied copy (outside the configuration version until T3.02e). Each
     /// write is retried once on a version conflict, from a fresh read; what still fails is logged (2812) and returned.
     /// </summary>
     private async Task<List<FieldWriteFailure>> WriteFieldsAsync(PreviewRecord record, UserId actor, CancellationToken ct)

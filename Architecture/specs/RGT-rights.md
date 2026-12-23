@@ -300,7 +300,7 @@ Skip reasons of a target: `rights.copy.target_unknown`, `rights.copy.target_is_s
    since the preview → `rights.copy.stale_preview` (args `users`).
    **Other `What` fields** (client access, workstations, session policy, language, MFA policy via
    IDN `IUserDirectory.UpdateAsync`; group memberships via `IUserGroupService`) are written
-   directly after the version is published, **outside the configuration version, until the IDN documents publish (split off T3.02b2)**
+   directly after the version is published, **outside the configuration version, until T3.02e**
    adds `identity.user` / `rights.userGroup` object types: undo and the published-version audit
    trail do **not** cover these fields yet (the operation's `Fields` diff records them). Each write
    is retried once on a version conflict, from a fresh read; a write that still fails logs 2812 and
