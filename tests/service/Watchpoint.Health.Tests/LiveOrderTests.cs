@@ -18,7 +18,7 @@ public sealed class LiveOrderTests
     private static HealthSnapshot Snapshot(HealthStatus overall) => new(DateTimeOffset.UnixEpoch, overall, [], [], []);
 
     [Fact]
-    public async Task API_U_064_Health_changes_made_together_all_reach_the_client()
+    public async Task API_U_069_Health_changes_made_together_all_reach_the_client()
     {
         var state = new HealthLiveState();
         state.Publish(Snapshot(HealthStatus.Ok));

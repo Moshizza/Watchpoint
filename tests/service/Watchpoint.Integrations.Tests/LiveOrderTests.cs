@@ -25,7 +25,7 @@ public sealed class LiveOrderTests
     private static JsonElement Everything => JsonDocument.Parse("{}").RootElement;
 
     [Fact]
-    public async Task API_U_064_Connections_changing_together_all_reach_the_client()
+    public async Task API_U_069_Connections_changing_together_all_reach_the_client()
     {
         var feed = new Feed(ConnectionId.New(), ConnectionId.New());
         var client = new LiveClientModel(i => ((ConnectionStatusItem)i).Id.ToString());
@@ -61,7 +61,7 @@ public sealed class LiveOrderTests
     }
 
     [Fact]
-    public async Task API_U_064_Hosts_changing_together_all_reach_the_client()
+    public async Task API_U_069_Hosts_changing_together_all_reach_the_client()
     {
         await using var hosts = await Hosts.StartAsync();
         var client = new LiveClientModel(i => ((HostStatusItem)i).Id.ToString());

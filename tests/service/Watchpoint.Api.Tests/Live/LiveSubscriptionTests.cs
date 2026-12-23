@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Live;
 using Xunit;
 
@@ -49,6 +51,87 @@ public sealed class LiveSubscriptionTests
 
         await subscription.SettledAsync();
         subscription.Client.View.Keys.ShouldBe(["a", "b"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task API_U_067_A_read_that_times_out_does_not_end_the_subscription()
+    {
+        var data = new Data();
+        await using var subscription = new Subscription(data) { Failure = () => new TaskCanceledException("timeout") };
+        await subscription.StartAsync(Ct);
+
+        subscription.FailDeliveries = 1;
+        subscription.FailSnapshots = 1;
+        data.Set("a", 1);
+        await subscription.SettledAsync();
+        data.Set("b", 1);
+
+        await subscription.SettledAsync();
+        subscription.Client.View.Keys.ShouldBe(["a", "b"], ignoreOrder: true);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task API_U_067_A_snapshot_that_fails_is_asked_again_with_a_back_off_and_no_change(bool resync)
+    {
+        var time = new CountingTime();
+        var data = new Data(time);
+        await using var subscription = new Subscription(data);
+        await subscription.StartAsync(Ct);
+
+        subscription.FailSnapshots = 8;
+        if (resync)
+        {
+            data.Values["a"] = 1;
+            await Should.ThrowAsync<InvalidOperationException>(async () => await subscription.ResyncAsync("rightsChanged", Ct));
+        }
+        else
+        {
+            subscription.FailDeliveries = 1;
+            data.Set("a", 1);
+            await subscription.SettledAsync();
+        }
+
+        // One attempt failed already; the next ones come after 1, 2, 4, 8, 16, 32, 60 s and the last one works after 60 s more.
+        var attempts = subscription.Attempts;
+        var timers = 0;
+        foreach (var seconds in new[] { 1, 2, 4, 8, 16, 32, 60, 60 })
+        {
+            await Eventually.UntilAsync(() => time.Created == timers + 1, ct: Ct);
+            timers++;
+            time.Advance(TimeSpan.FromSeconds(seconds) - TimeSpan.FromMilliseconds(1));
+            subscription.Attempts.ShouldBe(attempts);
+            time.Advance(TimeSpan.FromMilliseconds(1));
+            attempts++;
+            await Eventually.UntilAsync(() => subscription.Attempts == attempts, ct: Ct);
+        }
+
+        await Eventually.UntilAsync(() => subscription.Client.View.Count == 1, ct: Ct);
+        time.Advance(TimeSpan.FromMinutes(10));
+        subscription.Attempts.ShouldBe(attempts);
+        data.Set("b", 1);
+        await subscription.SettledAsync();
+        subscription.Client.View.Keys.ShouldBe(["a", "b"], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task API_U_067_Closing_ends_the_back_off()
+    {
+        var time = new CountingTime();
+        var data = new Data(time);
+        var subscription = new Subscription(data);
+        await subscription.StartAsync(Ct);
+        subscription.FailDeliveries = 1;
+        subscription.FailSnapshots = 100;
+        data.Set("a", 1);
+        await subscription.SettledAsync();
+        var attempts = subscription.Attempts;
+
+        await subscription.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        time.Advance(TimeSpan.FromMinutes(10));
+        subscription.Attempts.ShouldBe(attempts);
     }
 
     [Fact]
@@ -181,13 +264,28 @@ public sealed class LiveSubscriptionTests
         }
     }
 
+    /// <summary>A fake clock that tells when a wait began.</summary>
+    private sealed class CountingTime : FakeTimeProvider
+    {
+        private int _created;
+
+        public int Created => Volatile.Read(ref _created);
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            var timer = base.CreateTimer(callback, state, dueTime, period);
+            Interlocked.Increment(ref _created);
+            return timer;
+        }
+    }
+
     private sealed record Item(string Id, int Value);
 
-    private sealed class Data
+    private sealed class Data(TimeProvider? time = null)
     {
         public ConcurrentDictionary<string, int> Values { get; } = new();
 
-        public LiveFeed<string> Feed { get; } = new("test");
+        public LiveFeed<string> Feed { get; } = new("test", time: time);
 
         public void Set(string id, int value)
         {
@@ -211,6 +309,12 @@ public sealed class LiveSubscriptionTests
 
         public Task Delivering => _delivering.Task;
 
+        private int _attempts;
+
+        public int Attempts => Volatile.Read(ref _attempts);
+
+        public Func<Exception> Failure { get; init; } = () => new InvalidOperationException("test");
+
         public int FailDeliveries { get; set; }
 
         public int FailSnapshots { get; set; }
@@ -221,9 +325,10 @@ public sealed class LiveSubscriptionTests
 
         protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct)
         {
+            Interlocked.Increment(ref _attempts);
             if (FailSnapshots-- > 0)
             {
-                throw new InvalidOperationException("snapshot");
+                throw Failure();
             }
 
             Snapshots++;
@@ -240,7 +345,7 @@ public sealed class LiveSubscriptionTests
 
             if (FailDeliveries-- > 0)
             {
-                throw new InvalidOperationException("deliver");
+                throw Failure();
             }
 
             Sink.Delta(sequence, new Item(change, data.Values[change]), change);

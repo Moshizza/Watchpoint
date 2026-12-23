@@ -43,7 +43,17 @@ public sealed class LiveTests : AlarmRig
 
         public void Clear() => _sent.Clear();
 
-        public void Send(SessionId session, NoticeMessage notice) => _sent.Enqueue((session, notice));
+        public SessionId? Unreachable { get; set; }
+
+        public void Send(SessionId session, NoticeMessage notice)
+        {
+            if (session == Unreachable)
+            {
+                throw new InvalidOperationException("closed");
+            }
+
+            _sent.Enqueue((session, notice));
+        }
     }
 
     private sealed class Viewers : IAlarmViewerDirectory
@@ -67,12 +77,14 @@ public sealed class LiveTests : AlarmRig
 
         public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
 
-        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(changing?.Current ?? scope ?? EverythingScope.Instance);
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => changing?.Failure is { } failure ? ValueTask.FromException<IVisibleScope>(failure) : ValueTask.FromResult(changing?.Current ?? scope ?? EverythingScope.Instance);
     }
 
     private sealed class ChangingScope
     {
         public required IVisibleScope Current { get; set; }
+
+        public Exception? Failure { get; set; }
     }
 
     private sealed class Sink : ILiveSink
@@ -235,6 +247,30 @@ public sealed class LiveTests : AlarmRig
         client.View.Count.ShouldBe(Alarms + 1, "the fresh snapshot holds what the deltas did not bring");
         await slow.DisposeAsync();
         await second.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task ALM_U_151_A_session_that_fails_does_not_keep_the_popup_from_the_others()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var popup = Harness.Rule(new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.Immediate()), key: "popup") with { Display = new AlarmDisplay(Popup: true) };
+        _h.Load(popup);
+        _rules.Replace(Internal.Rules.RuleIndex.Build(_h.IndexRules));
+        var scope = new ChangingScope { Current = EverythingScope.Instance };
+        var (unreadable, unreachable, healthy) = (SessionId.New(), SessionId.New(), SessionId.New());
+        var failing = (await _topic.CreateAsync(new User(unreadable, changing: scope), JsonDocument.Parse("{}").RootElement, null, new Sink(), ct)).Value;
+        await failing.StartAsync(ct);
+        await Subscribe("{}", session: unreachable);
+        await Subscribe("{}", session: healthy);
+        scope.Failure = new TaskCanceledException("timeout");
+        _notices.Unreachable = unreachable;
+
+        Raise(popup, Ids.D1);
+
+        await Eventually.UntilAsync(() => _topic.PopupsSent, ct: ct);
+        _notices.Sent.Select(n => n.Session).ShouldBe([unreadable, healthy], ignoreOrder: true);
+        scope.Failure = null;
+        await failing.DisposeAsync();
     }
 
     [Fact]

@@ -20,7 +20,7 @@ public sealed class LiveOrderTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task API_U_064_Jobs_changing_together_all_reach_the_client()
+    public async Task API_U_069_Jobs_changing_together_all_reach_the_client()
     {
         await using var h = new LiveHarness([]);
         var jobs = new Jobs(2, h.User.UserId);
@@ -40,7 +40,7 @@ public sealed class LiveOrderTests
     }
 
     [Fact]
-    public async Task API_U_064_A_job_announced_with_an_older_state_is_shown_as_it_is_now()
+    public async Task API_U_069_A_job_announced_with_an_older_state_is_shown_as_it_is_now()
     {
         // The registry announces a change after leaving the lock of the job: the last announcement may hold an older state.
         await using var h = new LiveHarness([]);
@@ -75,7 +75,7 @@ public sealed class LiveOrderTests
     }
 
     [Fact]
-    public async Task API_U_064_System_changes_made_together_all_reach_the_client()
+    public async Task API_U_069_System_changes_made_together_all_reach_the_client()
     {
         await using var h = new LiveHarness([]);
         var system = new LiveSystemState(_info, new LiveConnections(h.Options, h.Metrics));

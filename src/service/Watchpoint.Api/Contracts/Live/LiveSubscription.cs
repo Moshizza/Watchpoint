@@ -34,7 +34,8 @@ public abstract class LiveSubscription : ILiveSubscription
 /// <item>a snapshot, a filter change and a delta take turns: what is read first is queued first, and an older state never
 /// replaces a newer one;</item>
 /// <item>a change the snapshot already holds is not sent again;</item>
-/// <item>a subscription that falls too far behind, or fails to deliver a change, gets a fresh snapshot.</item>
+/// <item>a subscription that falls too far behind, or fails to deliver a change, gets a fresh snapshot; while that one fails it is
+/// asked again after 1, 2, 4… 60 s, or with the next change.</item>
 /// </list>
 /// No lock is held while the data is read or a message is queued; only this subscription waits.
 /// </summary>
@@ -44,12 +45,19 @@ public abstract class LiveSubscription : ILiveSubscription
 [SuppressMessage("Reliability", "CA2213:Disposable fields should be disposed", Justification = "The turn has no wait handle to release, and a resync may still ask for it.")]
 public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : LiveSubscription
 {
+    private static readonly TimeSpan _firstWait = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan _longestWait = TimeSpan.FromSeconds(60);
     private readonly SemaphoreSlim _turn = new(1, 1);
     private readonly CancellationTokenSource _stop = new();
     private LiveListener<LiveChange<T>>? _listener;
     private Task _pump = Task.CompletedTask;
     private long _position;
+
+    /// <summary>The client misses something: only a snapshot helps. Changed in turn only, as <see cref="_healing"/>.</summary>
     private bool _incomplete;
+    private bool _healing;
+    private Task _healer = Task.CompletedTask;
+    private CancellationToken _stopping;
     private volatile bool _disposed;
 
     /// <summary>Gets where the messages go.</summary>
@@ -62,7 +70,7 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
     public override async ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
     {
         // Before the snapshot is read, so no change between the two is lost.
-        var stop = _stop.Token;
+        _stopping = _stop.Token;
         _listener = feed.Listen();
         if (_disposed)
         {
@@ -73,7 +81,7 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
         var sequence = Interlocked.Read(ref _position);
         if (!_disposed)
         {
-            _pump = Task.Run(() => PumpAsync(_listener, stop), CancellationToken.None);
+            _pump = Task.Run(() => PumpAsync(_listener), CancellationToken.None);
         }
 
         return new SubscribeOutcome(false, sequence);
@@ -94,6 +102,7 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
         await _stop.CancelAsync().ConfigureAwait(false);
         _listener?.Dispose();
         await _pump.ConfigureAwait(false);
+        await _healer.ConfigureAwait(false);
         _stop.Dispose();
         GC.SuppressFinalize(this);
     }
@@ -120,10 +129,17 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
     /// <returns>A task.</returns>
     protected async ValueTask RestartAsync(string? reason, Action? change, CancellationToken ct) =>
         await InTurnAsync(
-            () =>
+            async () =>
             {
                 change?.Invoke();
-                return SnapshotAsync(reason, ct);
+                try
+                {
+                    await SnapshotAsync(reason, ct).ConfigureAwait(false);
+                }
+                finally
+                {
+                    HealLater();
+                }
             }, ct).ConfigureAwait(false);
 
     private async Task InTurnAsync(Func<Task> work, CancellationToken ct)
@@ -158,66 +174,119 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
         Interlocked.Exchange(ref _position, Math.Max(_position, sequence));
     }
 
-    private async Task PumpAsync(LiveListener<LiveChange<T>> listener, CancellationToken ct)
+    private async Task PumpAsync(LiveListener<LiveChange<T>> listener)
     {
         try
         {
-            while (await listener.Changes.WaitToReadAsync(ct).ConfigureAwait(false))
+            while (await listener.Changes.WaitToReadAsync(_stopping).ConfigureAwait(false))
             {
                 while (listener.Changes.TryRead(out var change))
                 {
-                    await InTurnAsync(() => HandleAsync(change, ct), ct).ConfigureAwait(false);
+                    await InTurnAsync(() => HandleAsync(change), _stopping).ConfigureAwait(false);
                 }
 
                 if (listener.Overflowed)
                 {
-                    await InTurnAsync(() => HealAsync(ct), ct).ConfigureAwait(false);
+                    await InTurnAsync(HealAsync, _stopping).ConfigureAwait(false);
                 }
             }
         }
-        catch (OperationCanceledException)
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
         {
             // Stopped.
         }
     }
 
-    private async Task HandleAsync(LiveChange<T> change, CancellationToken ct)
+    private async Task HandleAsync(LiveChange<T> change)
     {
         try
         {
             if (change.Sequence > _position && !_incomplete)
             {
-                await DeliverAsync(change.Sequence, change.Value, ct).ConfigureAwait(false);
+                await DeliverAsync(change.Sequence, change.Value, _stopping).ConfigureAwait(false);
             }
         }
 #pragma warning disable CA1031 // One change that cannot be delivered must not stop the ones after it: a snapshot replaces it.
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch (Exception ex)
 #pragma warning restore CA1031
         {
-            feed.Failed(sink.SubscriptionId, ex);
+            Failed(ex);
             _incomplete = true;
         }
 
         if (_incomplete)
         {
-            await HealAsync(ct).ConfigureAwait(false);
+            await HealAsync().ConfigureAwait(false);
         }
 
         Interlocked.Exchange(ref _position, Math.Max(_position, change.Sequence));
     }
 
-    /// <summary>A change was lost on this side: a fresh snapshot, tried again with the next change when the data cannot be read.</summary>
-    private async Task HealAsync(CancellationToken ct)
+    /// <summary>The client misses a change: sends a fresh snapshot, and tries again later when the data cannot be read.</summary>
+    private async Task HealAsync()
     {
         try
         {
-            await SnapshotAsync("sequenceGap", ct).ConfigureAwait(false);
+            await SnapshotAsync("sequenceGap", _stopping).ConfigureAwait(false);
         }
-#pragma warning disable CA1031 // As above: the subscription lives on and tries again with the next change.
-        catch (Exception ex) when (ex is not OperationCanceledException)
+#pragma warning disable CA1031 // As above: the subscription lives on.
+        catch (Exception ex)
 #pragma warning restore CA1031
         {
-            feed.Failed(sink.SubscriptionId, ex);
+            Failed(ex);
+        }
+
+        HealLater();
+    }
+
+    /// <summary>
+    /// Logs a failure, or stops when the subscription is closed. A cancellation of anything else (a read that timed out) is a
+    /// failure like any other: taken for a stop, it would end the subscription and leave the client with an old list.
+    /// </summary>
+    private void Failed(Exception exception)
+    {
+        _stopping.ThrowIfCancellationRequested();
+        feed.Failed(sink.SubscriptionId, exception);
+    }
+
+    /// <summary>Asks for the snapshot again with a back-off while the client still misses something; called in turn.</summary>
+    private void HealLater()
+    {
+        if (_incomplete && !_healing && !_disposed)
+        {
+            _healing = true;
+            _healer = Task.Run(HealLoopAsync, CancellationToken.None);
+        }
+    }
+
+    private async Task HealLoopAsync()
+    {
+        try
+        {
+            for (var wait = _firstWait; ; wait = wait * 2 < _longestWait ? wait * 2 : _longestWait)
+            {
+                await Task.Delay(wait, feed.Time, _stopping).ConfigureAwait(false);
+                var done = false;
+                await InTurnAsync(
+                    async () =>
+                    {
+                        if (_incomplete)
+                        {
+                            await HealAsync().ConfigureAwait(false);
+                        }
+
+                        done = !_incomplete;
+                        _healing = !done;
+                    }, _stopping).ConfigureAwait(false);
+                if (done)
+                {
+                    return;
+                }
+            }
+        }
+        catch (OperationCanceledException) when (_stopping.IsCancellationRequested)
+        {
+            // Stopped.
         }
     }
 }

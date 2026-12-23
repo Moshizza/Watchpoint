@@ -323,7 +323,8 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
   `LiveSubscription<T>` and only says what the snapshot holds (`ReadSnapshotAsync`) and what a change means for the
   subscriber (`DeliverAsync`, at most one delta). The base keeps the rules: a task per subscription, snapshots, filter
   changes and deltas in turn, nothing sent twice. A subscription more than 10,000 changes behind, or one that fails to
-  deliver a change (event 2015), gets `Resync("sequenceGap")` and a fresh snapshot. ARCH-13 (TST §6) refuses a subscription
+  deliver a change (event 2015), gets `Resync("sequenceGap")` and a fresh snapshot. While that snapshot
+  cannot be read it is asked again after 1, 2, 4… 60 s, or with the next change. ARCH-13 (TST §6) refuses a subscription
   that implements `ILiveSubscription` itself; `devices` and `aggregates` (resume, recount per batch; STA §6.5) and `events`
   (one sequence per subscription) keep the rules in their own way.
 - **Out-of-order deltas** (T1.25d): a delta at or below the sequence of the last **snapshot** is normal and ignored. A
@@ -523,11 +524,11 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-061 | U | Devices topic: server availability without a change of the overall state | Device in maintenance, server lost then back → deltas with `serverUnavailable` true, then false, no `overall`; the properties are `good` again |
 | API-U-062 | U | A snapshot of added items does not outrank deltas on their way | Change of A numbered but not delivered, filter gains B (devices; aggregates; after a resume) → the delta of A has a greater sequence than the snapshot of B; a change an aggregates snapshot already holds sends nothing, newer counts go with their own change |
 | API-U-063 | U | Items of one change travel in one delta | Location and parent change together → one delta with both scopes, pending ones merge per scope; a batch is one message on the wire |
-| API-U-064 | U | Changes made together all reach the client (`alarms`, `connections`, `hosts`, `jobs`, `system`, `health`) | A second change while the first is on its way (alarms: 8 threads, 4 subscribers) → every delta applied, none ignored; a job announced with an older state is shown as it is now |
-| API-U-065 | U | A change during the snapshot is not replaced by it (the topics of API-U-064, `commands`, `approvals`, `commandGroups`, `drafts`) | Snapshot held after its states were read, item changes → the client shows the new state |
+| API-U-065 | U | A change during the snapshot is not replaced by it (the topics of API-U-069, `commands`, `approvals`, `commandGroups`, `drafts`) | Snapshot held after its states were read, item changes → the client shows the new state |
 | API-U-066 | U | A new filter reaches the client | Alarms outside the new filter leave in one delta that the client applies; a wider filter shows the added ones next to those already shown; drafts outside it leave with the snapshot |
-| API-U-067 | U | Shared subscription | A delivery that fails, or 10,000 changes missed → one resync with a fresh snapshot, later changes arrive; nothing after dispose, closing the subscription or its connection ends its task at once; producers never wait for a subscriber |
+| API-U-067 | U | Shared subscription | A delivery that fails (also by a cancellation that is not the subscription's own), or 10,000 changes missed → one resync with a fresh snapshot, later changes arrive; a snapshot that fails is asked again after 1, 2, 4… 60 s without any change; nothing after dispose, closing the subscription or its connection ends its task at once; producers never wait for a subscriber |
 | API-U-068 | U | Rights at delivery (`commands`) | `commands.viewAll` taken away while a command of another user is queued → not sent; the resync drops the others' commands (`alarms`: ALM-U-150) |
+| API-U-069 | U | Changes made together all reach the client (`alarms`, `connections`, `hosts`, `jobs`, `system`, `health`) | A second change while the first is on its way (alarms: 8 threads, 4 subscribers) → every delta applied, none ignored; a job announced with an older state is shown as it is now |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
@@ -563,4 +564,4 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | T1.20 | §8, §9, §10 (live parts) | API-U-031…API-U-055, API-I-016…API-I-025 |
 | T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
 | T1.25d | §8.4, §8.5 (`devices`, `aggregates`) | API-U-061…API-U-063 |
-| T1.25e | §8.4, §8.5 (every other topic) | API-U-064…API-U-068, ARCH-13 |
+| T1.25e | §8.4, §8.5 (every other topic) | API-U-065…API-U-069, ARCH-13 |

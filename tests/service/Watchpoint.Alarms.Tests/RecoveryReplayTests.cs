@@ -2,11 +2,14 @@ using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Alarms.Live;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Live;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -249,6 +252,33 @@ public sealed class RecoveryReplayTests : AlarmRig
         node.Open.Select(a => (a.RuleKey, a.Count)).ShouldBe([("test.rule", 2), ("state", 1)]);
         _log.Skip(4).Select(r => r.Envelope.Kind).ShouldBe(["alarm.raised", "alarm.occurred"], ignoreOrder: true);
         Killed(node, batchSize);
+    }
+
+    [Fact]
+    public async Task ALM_U_152_Transitions_applied_after_the_replay_reach_an_open_list_in_order()
+    {
+        Rule(ForcedUntilClosed);
+        Rule(WhileForced, key: "state");
+        var live = new Node(this);
+        live.Input(Forced(1));
+        _loseFollowUps = true;
+        live.Input(Position("forced", 2), Forced(2));
+        _loseFollowUps = false;
+        var node = new Node(this);
+        node.Recover(null, 500);
+        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands, new DiscardingNoticeSender());
+        var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
+        await using var subscription = (await topic.CreateAsync(new LiveOrderTests.User(), System.Text.Json.JsonDocument.Parse("{}").RootElement, null, client, TestContext.Current.CancellationToken)).Value;
+        await subscription.StartAsync(TestContext.Current.CancellationToken);
+        client.View.Count.ShouldBe(1);
+
+        node.Tick(100);
+        node.Tick(101);
+
+        await subscription.SettledAsync();
+        client.Overtaken.ShouldBe(0);
+        client.DeltaSizes.ShouldBe([1, 1]);
+        client.View.Values.Cast<AlarmDto>().Select(a => (a.RuleKey, a.Count)).ShouldBe([("test.rule", 2), ("state", 1)], ignoreOrder: true);
     }
 
     [Fact]

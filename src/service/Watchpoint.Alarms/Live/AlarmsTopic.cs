@@ -65,14 +65,29 @@ public sealed class AlarmsTopic : ILiveTopic
     /// <summary>One notice per session that sees the alarm, whatever the number of its subscriptions.</summary>
     private int Notify(Alarm alarm, Func<Subscription, bool>? audience = null)
     {
-        var sent = 0;
-        foreach (var session in Subscriptions().Where(s => s.Matches(alarm) && audience?.Invoke(s) != false).Select(s => s.Session).Distinct())
+        var sent = new HashSet<SessionId>();
+        foreach (var subscription in Subscriptions())
         {
-            _notices.Send(session, Notice(alarm));
-            sent++;
+            try
+            {
+                if (!sent.Contains(subscription.Session) && subscription.Matches(alarm) && audience?.Invoke(subscription) != false)
+                {
+                    _notices.Send(subscription.Session, Notice(alarm));
+                    sent.Add(subscription.Session);
+                }
+            }
+#pragma warning disable CA1031 // One session that fails must not keep the popup from the others.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (_logger is not null)
+                {
+                    AlarmsLog.PopupFailed(_logger, alarm.Id.Value, ex);
+                }
+            }
         }
 
-        return sent;
+        return sent.Count;
     }
 
     private Subscription[] Subscriptions()
@@ -96,25 +111,25 @@ public sealed class AlarmsTopic : ILiveTopic
         {
             while (_popups.TryDequeue(out var popup))
             {
-                try
+                var (number, alarm) = popup;
+                foreach (var subscription in Subscriptions())
                 {
-                    var (number, alarm) = popup;
-                    foreach (var subscription in Subscriptions())
+                    try
                     {
                         await subscription.ReadScopeAsync(CancellationToken.None).ConfigureAwait(false);
                     }
-
-                    Notify(alarm, s => s.PopupsBefore < number); // Not to one that came after the alarm: its snapshot holds it.
-                }
-#pragma warning disable CA1031 // One popup that fails must not hold the ones after it.
-                catch (Exception ex)
+#pragma warning disable CA1031 // The rights of one session must not keep the popup from the others.
+                    catch (Exception ex)
 #pragma warning restore CA1031
-                {
-                    if (_logger is not null)
                     {
-                        AlarmsLog.PopupFailed(_logger, popup.Alarm.Id.Value, ex);
+                        if (_logger is not null)
+                        {
+                            AlarmsLog.PopupRightsFailed(_logger, subscription.Session.Value, ex);
+                        }
                     }
                 }
+
+                Notify(alarm, s => s.PopupsBefore < number); // Not to one that came after the alarm: its snapshot holds it.
             }
 
             Volatile.Write(ref _sendingPopups, 0);

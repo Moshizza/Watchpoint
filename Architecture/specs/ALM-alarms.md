@@ -581,6 +581,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2633 | Information | Created the alarm action identity {UserId} (Script user "Alarm actions") |
 | 2634 | Warning | The alarm action identity could not be created; the first command action tries again |
 | 2635 | Warning | The popup of alarm {AlarmId} could not be sent |
+| 2636 | Warning | The rights of session {SessionId} could not be read for a popup; the last known ones are used |
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
@@ -744,6 +745,8 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-148 | A transition applied after the replay runs no actions (T2.10d) |
 | ALM-U-149 | Popups: a subscriber more than 10,000 changes behind and one that resyncs → each popup once per session; the fresh snapshot holds the alarms the deltas did not bring (T1.25e) |
 | ALM-U-150 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
+| ALM-U-151 | Popups: the rights of one session cannot be read, or its notice fails → every other session still gets the popup (T1.25e) |
+| ALM-U-152 | Transitions applied after a replay reach an open list in order, once (T1.25e) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |

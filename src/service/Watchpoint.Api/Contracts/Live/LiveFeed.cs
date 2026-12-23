@@ -16,13 +16,16 @@ public readonly record struct LiveChange<T>(long Sequence, T Value);
 /// <typeparam name="T">What changed: the item, or only its id when the subscription reads the current state.</typeparam>
 /// <param name="topic">The topic name.</param>
 /// <param name="logger">The logger of delivery faults; <see langword="null"/> logs nothing.</param>
-public sealed class LiveFeed<T>(string topic, ILogger? logger = null)
+/// <param name="time">The clock of the back-off; <see langword="null"/> for the system clock.</param>
+public sealed class LiveFeed<T>(string topic, ILogger? logger = null, TimeProvider? time = null)
 {
     /// <summary>The changes a subscription may be behind before it gets a fresh snapshot instead.</summary>
     internal const int Capacity = 10_000;
 
     private readonly LiveFanout<LiveChange<T>> _fanout = new();
     private long _sequence;
+
+    internal TimeProvider Time { get; } = time ?? TimeProvider.System;
 
     /// <summary>Gets the sequence of the last change: the stamp of a snapshot, taken before the data is read.</summary>
     public long LastSequence => Interlocked.Read(ref _sequence);

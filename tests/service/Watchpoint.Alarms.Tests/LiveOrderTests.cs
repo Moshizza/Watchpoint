@@ -28,7 +28,7 @@ public sealed class LiveOrderTests : AlarmRig
     private static LiveClientModel Client() => new(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
 
     [Fact]
-    public async Task API_U_064_Alarms_raised_together_all_reach_the_client()
+    public async Task API_U_069_Alarms_raised_together_all_reach_the_client()
     {
         const int Workers = 8;
         const int PerWorker = 1_000;
@@ -129,7 +129,7 @@ public sealed class LiveOrderTests : AlarmRig
         return subscription;
     }
 
-    private sealed class User : ICurrentUser
+    internal sealed class User : ICurrentUser
     {
         public bool IsAuthenticated => true;
 
