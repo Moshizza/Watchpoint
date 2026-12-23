@@ -34,6 +34,28 @@ public sealed partial class RegistryUnitTests
     }
 
     [Fact]
+    public async Task REG_U_071_Registry_not_loaded_is_reported_and_loads_once()
+    {
+        var configured = SiteId.New();
+        using var store = new RegistrySnapshotStore(_factory, configured);
+        var reader = new RegistryReader(() => store.Current);
+        var check = new RegistrySiteHealthCheck(reader, configured, store);
+
+        // Before the start-up load: a read is refused (it never opens a connection), the node is not ready.
+        Should.Throw<InvalidOperationException>(() => reader.Site);
+        (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status.ShouldBe(HealthStatus.Unhealthy);
+
+        await store.LoadAsync(TestContext.Current.CancellationToken);
+        reader.Site.Id.ShouldBe(configured);
+        (await check.CheckHealthAsync(new HealthCheckContext(), TestContext.Current.CancellationToken)).Status.ShouldBe(HealthStatus.Healthy);
+
+        // A second load keeps the snapshot (a write may have replaced it meanwhile).
+        var loaded = store.Current;
+        await store.LoadAsync(TestContext.Current.CancellationToken);
+        store.Current.ShouldBeSameAs(loaded);
+    }
+
+    [Fact]
     public void REG_U_054_Site_not_initialised_error_shape()
     {
         var error = RegistryErrors.SiteNotInitialised();

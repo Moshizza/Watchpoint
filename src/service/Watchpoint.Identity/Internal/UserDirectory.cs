@@ -70,7 +70,9 @@ internal sealed partial class UserDirectory : IUserDirectory
         }
 
         using var db = _dbFactory.CreateDbContext();
+#pragma warning disable WP0006 // Synchronous contract; only before the users are loaded at start-up (IDN §4).
         var entity = db.Users.Find(id);
+#pragma warning restore WP0006
         if (entity is null || entity.DeletedAt is not null)
         {
             return IdentityErrors.UserNotFound(id);
@@ -99,7 +101,9 @@ internal sealed partial class UserDirectory : IUserDirectory
         }
 
         using var db = _dbFactory.CreateDbContext();
+#pragma warning disable WP0006 // Synchronous contract; only before the users are loaded at start-up (IDN §4).
         var entity = db.Users.FirstOrDefault(u => u.LoginNorm == loginNorm && u.DeletedAt == null);
+#pragma warning restore WP0006
         if (entity is null)
         {
             return Error.NotFound("identity.user.not_found", ("login", login));
@@ -147,7 +151,9 @@ internal sealed partial class UserDirectory : IUserDirectory
             q = q.Where(u => u.Administrator == admin);
         }
 
+#pragma warning disable WP0006 // Synchronous contract; only before the users are loaded at start-up (IDN §4).
         var items = q.OrderBy(u => u.LoginNorm).Take(limit).ToList().Select(MapToUser).ToList();
+#pragma warning restore WP0006
         return new Page<User>(items, null);
     }
 

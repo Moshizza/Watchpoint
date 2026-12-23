@@ -34,38 +34,38 @@ public class UsageCalculatorTests
     }
 
     [Fact]
-    public void LIC_U_021_Device_units_weighted_by_licence_class_full_light_free()
+    public async Task LIC_U_021_Device_units_weighted_by_licence_class_full_light_free()
     {
         var (calculator, registry, _, _, _, _, _) = Build();
         registry.Devices.Add(FakeRegistryReader.MakeDevice(type: FullType));
         registry.Devices.Add(FakeRegistryReader.MakeDevice(type: LightType));
         registry.Devices.Add(FakeRegistryReader.MakeDevice(type: FreeType));
 
-        calculator.Compute().DeviceUnits.ShouldBe(1.1m);
+        (await calculator.ComputeAsync(TestContext.Current.CancellationToken)).DeviceUnits.ShouldBe(1.1m);
     }
 
     [Fact]
-    public void LIC_U_022_Disabled_devices_do_not_count()
+    public async Task LIC_U_022_Disabled_devices_do_not_count()
     {
         var (calculator, registry, _, _, _, _, _) = Build();
         registry.Devices.Add(FakeRegistryReader.MakeDevice(enabled: true, type: FullType));
         registry.Devices.Add(FakeRegistryReader.MakeDevice(enabled: false, type: FullType));
 
-        calculator.Compute().DeviceUnits.ShouldBe(1m);
+        (await calculator.ComputeAsync(TestContext.Current.CancellationToken)).DeviceUnits.ShouldBe(1m);
     }
 
     [Fact]
-    public void LIC_U_022_Orphaned_devices_do_not_count()
+    public async Task LIC_U_022_Orphaned_devices_do_not_count()
     {
         var (calculator, registry, _, _, _, _, _) = Build();
         registry.Devices.Add(FakeRegistryReader.MakeDevice(orphaned: false, type: FullType));
         registry.Devices.Add(FakeRegistryReader.MakeDevice(orphaned: true, type: FullType));
 
-        calculator.Compute().DeviceUnits.ShouldBe(1m);
+        (await calculator.ComputeAsync(TestContext.Current.CancellationToken)).DeviceUnits.ShouldBe(1m);
     }
 
     [Fact]
-    public void LIC_U_023_Light_devices_sum_to_the_correct_decimal()
+    public async Task LIC_U_023_Light_devices_sum_to_the_correct_decimal()
     {
         var (calculator, registry, _, _, _, _, _) = Build();
         for (var i = 0; i < 3; i++)
@@ -73,73 +73,73 @@ public class UsageCalculatorTests
             registry.Devices.Add(FakeRegistryReader.MakeDevice(type: LightType));
         }
 
-        calculator.Compute().DeviceUnits.ShouldBe(0.3m);
+        (await calculator.ComputeAsync(TestContext.Current.CancellationToken)).DeviceUnits.ShouldBe(0.3m);
     }
 
     [Fact]
-    public void LIC_U_024_Desktop_seats_count_distinct_client_instances_once_even_with_several_windows()
+    public async Task LIC_U_024_Desktop_seats_count_distinct_client_instances_once_even_with_several_windows()
     {
         var (calculator, _, sessions, _, _, _, _) = Build();
         sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "instance-1"));
         sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "instance-1")); // second window, same instance
         sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "instance-2"));
 
-        calculator.Compute().DesktopSeats.ShouldBe(2);
+        (await calculator.ComputeAsync(TestContext.Current.CancellationToken)).DesktopSeats.ShouldBe(2);
     }
 
     [Fact]
-    public void LIC_U_024_Web_seats_counted_separately_from_desktop()
+    public async Task LIC_U_024_Web_seats_counted_separately_from_desktop()
     {
         var (calculator, _, sessions, _, _, _, _) = Build();
         sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Desktop, "d1"));
         sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Web, "w1"));
         sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Web, "w2"));
 
-        var usage = calculator.Compute();
+        var usage = await calculator.ComputeAsync(TestContext.Current.CancellationToken);
         usage.DesktopSeats.ShouldBe(1);
         usage.WebSeats.ShouldBe(2);
     }
 
     [Fact]
-    public void LIC_U_025_Mobile_users_counted_within_the_30_day_window()
+    public async Task LIC_U_025_Mobile_users_counted_within_the_30_day_window()
     {
         var (calculator, _, sessions, mobile, _, _, time) = Build();
         var oldUser = UserId.New();
         mobile.LastSeen[oldUser.Value] = time.GetUtcNow() - TimeSpan.FromDays(40);
         sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Mobile, "m1"));
 
-        calculator.Compute().MobileUsers.ShouldBe(1); // only the freshly-seen mobile session; the 40-day-old sighting dropped out
+        (await calculator.ComputeAsync(TestContext.Current.CancellationToken)).MobileUsers.ShouldBe(1); // only the freshly-seen mobile session; the 40-day-old sighting dropped out
     }
 
     [Fact]
-    public void LIC_U_025_Mobile_session_now_counts_towards_the_window_immediately()
+    public async Task LIC_U_025_Mobile_session_now_counts_towards_the_window_immediately()
     {
         var (calculator, _, sessions, _, _, _, _) = Build();
         var user = UserId.New();
         sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Mobile, "m1", user));
 
-        calculator.Compute().MobileUsers.ShouldBe(1);
+        (await calculator.ComputeAsync(TestContext.Current.CancellationToken)).MobileUsers.ShouldBe(1);
     }
 
     [Fact]
-    public void LIC_U_026_Nodes_is_one_before_cluster_M9()
+    public async Task LIC_U_026_Nodes_is_one_before_cluster_M9()
     {
         var (calculator, _, _, _, _, _, _) = Build();
-        calculator.Compute().Nodes.ShouldBe(1);
+        (await calculator.ComputeAsync(TestContext.Current.CancellationToken)).Nodes.ShouldBe(1);
     }
 
     [Fact]
-    public void LIC_U_027_Remote_hosts_reports_the_source_count()
+    public async Task LIC_U_027_Remote_hosts_reports_the_source_count()
     {
         var (calculator, _, _, _, _, _, _) = Build();
-        calculator.Compute().RemoteHosts.ShouldBe(3);
+        (await calculator.ComputeAsync(TestContext.Current.CancellationToken)).RemoteHosts.ShouldBe(3);
     }
 
     [Fact]
-    public void LIC_U_028_Features_and_options_in_use_are_reported()
+    public async Task LIC_U_028_Features_and_options_in_use_are_reported()
     {
         var (calculator, _, _, _, _, _, _) = Build("int.salto", "opt.scripting");
-        var usage = calculator.Compute();
+        var usage = await calculator.ComputeAsync(TestContext.Current.CancellationToken);
         usage.Features.ShouldContain("int.salto");
         usage.Features.ShouldContain("opt.scripting");
     }
@@ -159,5 +159,30 @@ public class UsageCalculatorTests
 
         time.Advance(TimeSpan.FromSeconds(3));
         raised.Count.ShouldBe(1); // fires once, 5s after the last change
+    }
+
+    [Fact]
+    public void LIC_U_081_A_failed_recompute_is_logged_and_the_next_change_computes_again()
+    {
+        var registry = new FakeRegistryReader();
+        var sessions = new FakeSessionRegistry();
+        sessions.Active.Add(FakeSessionRegistry.Make(ClientKind.Mobile, "m1"));
+        var mobile = new FakeMobileUserSightings { Failure = new InvalidOperationException("database unreachable") };
+        var time = TestTime.CreateProvider();
+        var logger = new EventIdLogger();
+        using var calculator = new UsageCalculator(registry, new FakeLicenceClassResolver(), sessions, mobile, new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), time,
+            logger);
+        var raised = new List<Watchpoint.Licensing.Contracts.Usage>();
+        calculator.Recomputed += raised.Add;
+
+        registry.RaiseChanged();
+        time.Advance(UsageCalculator.RecomputeDebounce);
+        raised.ShouldBeEmpty();
+        logger.EventIds.ShouldBe([3422]);
+
+        mobile.Failure = null;
+        registry.RaiseChanged();
+        time.Advance(UsageCalculator.RecomputeDebounce);
+        raised.ShouldHaveSingleItem().MobileUsers.ShouldBe(1);
     }
 }

@@ -56,7 +56,17 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         });
 
         ready.ShouldBeTrue(host.StoppedDescription());
-        host.Output.ShouldNotContain("opens database connections asynchronously only");
+
+        // Nor was one refused and only logged (the whole log file: the captured output keeps its last lines only).
+        var log = new System.Text.StringBuilder();
+        foreach (var file in Directory.GetFiles(Path.Combine(host.DataDirectory, "logs")))
+        {
+            using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            log.Append(await reader.ReadToEndAsync(Ct));
+        }
+
+        log.ToString().ShouldContain("Registry: load");
+        log.ToString().ShouldNotContain("opens database connections asynchronously only");
     }
 
     [Fact]

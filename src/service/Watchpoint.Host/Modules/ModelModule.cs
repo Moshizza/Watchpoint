@@ -15,8 +15,21 @@ public sealed class ModelModule : IWatchpointModule
     {
         ArgumentNullException.ThrowIfNull(services);
         services.AddWatchpointModel();
+        services.AddStartupTask<ModelStartupTask>();
     }
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapModelEndpoints();
+
+    /// <summary>Phase <c>Catalogue</c>, order 0: loads the stored package types before the packages are scanned (MOD §5.1).</summary>
+    private sealed class ModelStartupTask(IServiceProvider services) : IStartupTask
+    {
+        public StartupPhase Phase => StartupPhase.Catalogue;
+
+        public int Order => 0;
+
+        public string Name => "Model: load stored types";
+
+        public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Model.ModelModule.LoadAsync(services, ct);
+    }
 }

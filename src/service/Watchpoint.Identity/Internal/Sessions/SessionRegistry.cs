@@ -116,7 +116,9 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 
         var now = _clock.GetUtcNow();
         using var db = _dbFactory.CreateDbContext();
+#pragma warning disable WP0006 // Synchronous contract; only before the sessions are loaded at start-up (IDN §6.3).
         Apply(db.Sessions.AsNoTracking().AsEnumerable().Where(s => s.ExpiresAt > now).ToList());
+#pragma warning restore WP0006
     }
 
     // Keeps the first load only: sessions registered or revoked since are already in memory, and newer than the rows read.
@@ -222,7 +224,9 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 
         // Try load from DB synchronously or fallback
         using var db = _dbFactory.CreateDbContext();
+#pragma warning disable WP0006 // Synchronous contract; a session this node does not know, e.g. created by another node (IDN §6.3).
         var entity = db.Sessions.Find(id);
+#pragma warning restore WP0006
         if (entity is null)
         {
             return Error.NotFound("identity.session.not_found", ("sessionId", id.ToString()));

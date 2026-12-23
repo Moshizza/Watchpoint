@@ -493,7 +493,11 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
         configure?.Invoke(services);
         node.Services = services.BuildServiceProvider();
         await node.Services.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
-        _ = load; // LOADHERE
+        if (load)
+        {
+            await RegistryModule.LoadAsync(node.Services, Ct);
+        }
+
         return node;
     }
 

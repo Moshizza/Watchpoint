@@ -23,8 +23,21 @@ public sealed class RegistryModule : IWatchpointModule
         }
 
         services.AddWatchpointRegistry(SiteId.From(context.Node.Site.Id));
+        services.AddStartupTask<RegistryStartupTask>();
     }
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapRegistryEndpoints();
+
+    /// <summary>Phase <c>Schema</c>, order 5: loads the registry once the migrations have run, before the history start and every other reader (REG §7.1).</summary>
+    private sealed class RegistryStartupTask(IServiceProvider services) : IStartupTask
+    {
+        public StartupPhase Phase => StartupPhase.Schema;
+
+        public int Order => 5;
+
+        public string Name => "Registry: load";
+
+        public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Registry.RegistryModule.LoadAsync(services, ct);
+    }
 }

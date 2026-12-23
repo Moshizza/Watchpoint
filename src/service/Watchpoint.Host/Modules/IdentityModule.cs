@@ -21,6 +21,7 @@ public sealed class IdentityModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(context);
 
         services.AddIdentityModule(BindSettings(context));
+        services.AddStartupTask<IdentityLoadStartupTask>();
         services.AddStartupTask<BootstrapAdminStartupTask>();
     }
 
@@ -53,6 +54,26 @@ public sealed class IdentityModule : IWatchpointModule
     {
         // HTTP API endpoints are mapped by the API module (task T1.19 / spec IDN §7.2)
     }
+}
+
+/// <summary>
+/// Phase <c>Configuration</c>, order -20: loads the users and sessions once the migrations have run, so that the synchronous
+/// reads of the later start-up tasks find them in memory (IDN §4). The background services only refresh and retry.
+/// </summary>
+/// <param name="services">The node service provider.</param>
+public sealed class IdentityLoadStartupTask(IServiceProvider services) : IStartupTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Configuration;
+
+    /// <inheritdoc />
+    public int Order => -20;
+
+    /// <inheritdoc />
+    public string Name => "Identity: load users and sessions";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) => services.LoadIdentityAsync(ct);
 }
 
 /// <summary>

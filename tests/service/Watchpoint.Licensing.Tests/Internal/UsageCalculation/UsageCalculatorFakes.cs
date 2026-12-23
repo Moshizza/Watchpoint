@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Model.Contracts;
@@ -16,15 +17,24 @@ internal sealed class FakeMobileUserSightings : IMobileUserSightings
 {
     public Dictionary<Guid, DateTimeOffset> LastSeen { get; } = [];
 
-    public void RecordSeen(UserId user, DateTimeOffset at)
+    public Exception? Failure { get; set; }
+
+    public Task RecordSeenAsync(UserId user, DateTimeOffset at, CancellationToken ct)
     {
+        if (Failure is not null)
+        {
+            return Task.FromException(Failure);
+        }
+
         if (!LastSeen.TryGetValue(user.Value, out var existing) || at > existing)
         {
             LastSeen[user.Value] = at;
         }
+
+        return Task.CompletedTask;
     }
 
-    public int CountSince(DateTimeOffset since) => LastSeen.Values.Count(v => v >= since);
+    public Task<int> CountSinceAsync(DateTimeOffset since, CancellationToken ct) => Task.FromResult(LastSeen.Values.Count(v => v >= since));
 }
 
 internal sealed class FakeRemoteHostsSource(int count = 0) : IRemoteHostsSource
@@ -35,4 +45,16 @@ internal sealed class FakeRemoteHostsSource(int count = 0) : IRemoteHostsSource
 internal sealed class FakeFeatureUsageSource(params string[] keys) : IFeatureUsageSource
 {
     public IReadOnlySet<string> InUse() => new HashSet<string>(keys, StringComparer.Ordinal);
+}
+
+internal sealed class EventIdLogger : ILogger<UsageCalculator>
+{
+    public List<int> EventIds { get; } = [];
+
+    public IDisposable? BeginScope<TState>(TState state)
+        where TState : notnull => null;
+
+    public bool IsEnabled(LogLevel logLevel) => true;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) => EventIds.Add(eventId.Id);
 }
