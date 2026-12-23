@@ -25,7 +25,7 @@ public sealed class SchedulingConfigTests : IDisposable
     private static readonly CalendarId _night = CalendarId.From(Guid.Parse("0c000000-0000-7000-8000-000000000002"));
 
     private readonly SqliteConnection _connection = new("DataSource=:memory:");
-    private readonly References _references = new();
+    private readonly References _references = new("Alarms");
     private readonly CalendarService _calendars = new(NullLogger<CalendarService>.Instance);
     private readonly List<string> _changed = [];
     private readonly Contexts _contexts;
@@ -38,7 +38,7 @@ public sealed class SchedulingConfigTests : IDisposable
         _connection.Open();
         _contexts = new Contexts(_connection, TestTime.CreateProvider());
         _store = new EfCalendarStore(_contexts);
-        _documents = new SchedulingConfigDocuments(_calendars, [_references]);
+        _documents = new SchedulingConfigDocuments(_calendars, [_references, new References("Rights"), new References("Notifications")]);
         _applier = new SchedulingConfigApplier(_calendars, _documents, _store);
         _calendars.Changed += (_, e) => _changed.Add(e.CalendarKey);
     }
@@ -128,6 +128,16 @@ public sealed class SchedulingConfigTests : IDisposable
         (await _documents.ValidateAsync(rename, live, Ct)).Single().Code.ShouldBe(SchedulingErrors.CalendarInUseCode);
         (await _documents.ValidateAsync(delete, live, Ct)).Single().Code.ShouldBe(SchedulingErrors.CalendarInUseCode);
         (await _documents.ValidateAsync(Entry(_office, EntryOperation.Update, OfficeJson(), 1), live, Ct)).ShouldBeEmpty("editing it without renaming it is allowed");
+
+        // A module that uses calendars but cannot say which: a warning names it.
+        var unsure = new SchedulingConfigDocuments(_calendars, [new References("Alarms")]);
+        foreach (var entry in new[] { delete, rename })
+        {
+            var warning = (await unsure.ValidateAsync(entry, live, Ct)).Single();
+            warning.Severity.ShouldBe(ProblemSeverity.Warning);
+            warning.Code.ShouldBe(SchedulingErrors.CalendarReferencesUnknownCode);
+            warning.Args["modules"].ShouldBe("Rights, Notifications");
+        }
 
         // The applier refuses what a draft could not see.
         (await RefusedAsync(delete)).ShouldBe(SchedulingErrors.CalendarInUseCode);
@@ -313,8 +323,10 @@ public sealed class SchedulingConfigTests : IDisposable
             ValueTask.FromResult(TryGetValue(reference, out var state) ? state : new DraftObjectState(DraftObjectSource.Missing, null, null));
     }
 
-    private sealed class References : ICalendarReferenceProvider
+    private sealed class References(string module) : ICalendarReferenceProvider
     {
+        public string ModuleName => module;
+
         public Dictionary<CalendarId, IReadOnlyList<string>> Users { get; } = [];
 
         public ValueTask<IReadOnlyList<string>> GetReferencesAsync(CalendarId calendarId, CancellationToken ct) =>

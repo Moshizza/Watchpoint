@@ -27,7 +27,7 @@ internal sealed class CopyHarness : IDisposable
         Directory = new FakeCopyDirectory(H.Users);
         Guard = new EscalationGuard(H.Store, H.Users, H.Catalogue, H.Evaluator, H.Time, NullLogger<EscalationGuard>.Instance);
         Groups = new UserGroupService(H.Persistence, H.Evaluator, new NoBulk(), H.Time);
-        Applier = new RightsConfigApplier(H.Store, H.Persistence, Guard, H.Time);
+        Applier = new RightsConfigApplier(H.Store, Groups, H.Persistence, Guard, H.Time);
         Versions = new FakeVersions(H.Time);
         QuickEdit = new FakeQuickEdit(Applier, Versions);
         Audit = new RecordingAudit();

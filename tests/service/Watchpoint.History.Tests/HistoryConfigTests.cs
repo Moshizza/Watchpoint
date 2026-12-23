@@ -51,6 +51,13 @@ public sealed class HistoryConfigTests : IDisposable
         (await _documents.LoadAsync(HistoryDocuments.SettingsType, _first, Ct)).ShouldBeNull("there is one settings document");
 
         (await ValidateAsync(Settings())).ShouldBeEmpty();
+        // Keeping less deletes history for good: a warning per category; keeping more says nothing.
+        var warning = (await _documents.ValidateAsync(Settings(events: 100), new View(), Ct)).Single();
+        warning.Severity.ShouldBe(ProblemSeverity.Warning);
+        (warning.Path, warning.Code).ShouldBe(("/retentionDays/events", HistoryErrors.RetentionShortenedCode));
+        warning.Args.ShouldSatisfyAllConditions(a => a["category"].ShouldBe("events"), a => a["currentDays"].ShouldBe(365), a => a["newDays"].ShouldBe(100));
+        (await ValidateAsync(Settings(events: 400))).ShouldBeEmpty();
+
         (await ValidateAsync(Settings(events: 3))).ShouldContain(("/retentionDays/events", HistoryErrors.InvalidRetentionCode));
         (await ValidateAsync(Settings(events: 30, personal: 60))).ShouldBe([("/retentionDays/personalFields", HistoryErrors.InvalidRetentionCode)]);
         (await ValidateAsync(Entry(HistoryDocuments.SettingsType, HistoryDocuments.SettingsId, EntryOperation.Update, """{"retentionDays":{"events":"x"}}""")))

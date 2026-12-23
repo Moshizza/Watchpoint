@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal.Storage;
 using Watchpoint.Kernel.Results;
 
@@ -60,7 +61,8 @@ internal sealed class HistoryConfigDocuments(HistoryConfigStore store) : IConfig
 
         if (entry.Ref.Type == HistoryDocuments.SettingsType)
         {
-            return [.. HistoryDocuments.ReadSettings(content).Errors.Select(e => Problem(e.Error, e.Path))];
+            var (days, invalid) = HistoryDocuments.ReadSettings(content);
+            return invalid.Count > 0 ? [.. invalid.Select(e => Problem(e.Error, e.Path))] : await ShortenedAsync(days, ct).ConfigureAwait(false);
         }
 
         var (row, errors) = HistoryDocuments.ReadOverride(entry.Ref.Id, 0, content);
@@ -104,6 +106,14 @@ internal sealed class HistoryConfigDocuments(HistoryConfigStore store) : IConfig
             _ => Error.Create(ErrorKind.Unprocessable, ConfigurationErrors.PublishNotSupported, ("type", entry.Ref.Type), ("module", HistoryDocuments.Module),
                 ("operation", entry.Operation.ToString().ToLowerInvariant())),
         };
+    }
+
+    /// <summary>A warning per category that keeps less than now: the history service deletes the rest after the publish.</summary>
+    private async ValueTask<IReadOnlyList<Problem>> ShortenedAsync(IReadOnlyDictionary<string, int> days, CancellationToken ct)
+    {
+        var live = HistoryDocuments.ReadSettings((await LoadAsync(HistoryDocuments.SettingsType, HistoryDocuments.SettingsId, ct).ConfigureAwait(false))!.Content).Days;
+        return [.. days.Where(d => d.Value < live[d.Key]).Select(d =>
+            Problem(HistoryErrors.RetentionShortened(d.Key, live[d.Key], d.Value), "/retentionDays/" + d.Key) with { Severity = ProblemSeverity.Warning })];
     }
 
     private static Problem Problem(Error error, string? path) => new(ProblemSeverity.Error, error.Code.Value, error.Args, null, path, []);

@@ -15,6 +15,9 @@ namespace Watchpoint.Scheduling.Internal.Configuration;
 /// <param name="references">The modules that refer to calendars.</param>
 internal sealed class SchedulingConfigDocuments(CalendarService calendars, IEnumerable<ICalendarReferenceProvider> references) : IConfigModuleDocuments
 {
+    /// <summary>The modules that name calendars by key: a rule, a grant or quiet hours whose calendar is gone sees it inactive.</summary>
+    private static readonly string[] _users = ["Alarms", "Rights", "Notifications"];
+
     /// <inheritdoc />
     public string Module => SchedulingDocuments.Module;
 
@@ -69,8 +72,8 @@ internal sealed class SchedulingConfigDocuments(CalendarService calendars, IEnum
         if (entry.Operation == EntryOperation.Delete)
         {
             // Holiday sets are referred to by documents: CFG checks them.
-            return entry.Ref.Type == SchedulingDocuments.CalendarType && await UsedAsync(CalendarId.From(entry.Ref.Id), ct).ConfigureAwait(false) is { } used
-                ? [Problem(used, null)]
+            return entry.Ref.Type == SchedulingDocuments.CalendarType && calendars.Find(CalendarId.From(entry.Ref.Id)) is { } gone
+                ? await GoneAsync(gone, null, ct).ConfigureAwait(false)
                 : [];
         }
 
@@ -94,9 +97,9 @@ internal sealed class SchedulingConfigDocuments(CalendarService calendars, IEnum
                 problems.Add(Problem(SchedulingErrors.CalendarKeyTaken(calendar.Key), "/key"));
             }
 
-            if (calendars.Find(calendar.Id) is { } live && live.Key != calendar.Key && await UsedAsync(calendar.Id, ct).ConfigureAwait(false) is { } inUse)
+            if (calendars.Find(calendar.Id) is { } live && live.Key != calendar.Key)
             {
-                problems.Add(Problem(inUse, "/key"));
+                problems.AddRange(await GoneAsync(live, "/key", ct).ConfigureAwait(false));
             }
 
             return problems;
@@ -163,6 +166,21 @@ internal sealed class SchedulingConfigDocuments(CalendarService calendars, IEnum
         }
 
         return users.Count > 0 ? SchedulingErrors.CalendarInUse(id, users) : null;
+    }
+
+    /// <summary>
+    /// The problems of a key that goes: an error when an object uses it, and a warning when a module that uses calendars cannot say (its rules
+    /// or grants would silently become inactive).
+    /// </summary>
+    private async ValueTask<IReadOnlyList<Problem>> GoneAsync(Calendar calendar, string? path, CancellationToken ct)
+    {
+        if (await UsedAsync(calendar.Id, ct).ConfigureAwait(false) is { } used)
+        {
+            return [Problem(used, path)];
+        }
+
+        var silent = _users.Except(references.Select(r => r.ModuleName), StringComparer.Ordinal).ToList();
+        return silent.Count == 0 ? [] : [Problem(SchedulingErrors.CalendarReferencesUnknown(calendar.Key, silent), path) with { Severity = ProblemSeverity.Warning }];
     }
 
     private static void AddCustom(List<(Error, string)> errors, ExceptionMode mode, IReadOnlyList<TimeRange>? ranges, string path)

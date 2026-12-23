@@ -414,7 +414,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
     private EntryRequest Entry(UserId user, IReadOnlyList<RightGrant> grants)
     {
-        var current = _grants.GetGrants(user).Count;
+        var current = GrantsObjectType.VersionOf(_grants.GetGrants(user));
         var reference = new ConfigObjectRef(GrantsObjectType.TypeName, user.Value);
         return current == 0 ? new EntryRequest(reference, EntryOperation.Create, null, GrantsObjectType.ToContent(grants))
             : grants.Count == 0 ? new EntryRequest(reference, EntryOperation.Delete, current, null)

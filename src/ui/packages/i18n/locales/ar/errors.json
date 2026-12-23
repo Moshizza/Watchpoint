@@ -313,7 +313,8 @@
       "too_many_points": "يُرجع الاستعلام نقاطًا كثيرة جدًا ({max} كحد أقصى)؛ ضيّقه أو استخدم فاصلًا أكبر."
     },
     "retention": {
-      "invalid": "إعداد الاحتفاظ لـ {category} غير صالح ({reason})."
+      "invalid": "إعداد الاحتفاظ لـ {category} غير صالح ({reason}).",
+      "shortened": "{category}: يُحتفظ بالسجل لمدة {newDays} يومًا بدلاً من {currentDays}. يُحذف كل ما هو أقدم من {newDays} يومًا بعد النشر، ولا يمكن استعادته بالتراجع."
     }
   },
   "host": {
@@ -471,7 +472,8 @@
     "calendar": {
       "in_use": "التقويم {id} لا يزال مستخدمًا ({references}).",
       "key_taken": "يوجد بالفعل تقويم بالمفتاح {key}.",
-      "not_found": "تعذر العثور على التقويم {calendar}."
+      "not_found": "تعذر العثور على التقويم {calendar}.",
+      "references_unknown": "قد يكون التقويم {calendar} لا يزال مستخدمًا: لا يمكن لـ {modules} تأكيد ذلك. كل ما يستخدمه سيصبح غير نشط."
     },
     "cron": {
       "invalid": "الجدول {expression} غير صالح ({reason})."

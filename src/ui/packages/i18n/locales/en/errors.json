@@ -313,7 +313,8 @@
       "too_many_points": "The query returns too many points (at most {max}); narrow it or use a larger interval."
     },
     "retention": {
-      "invalid": "The retention setting for {category} is not valid ({reason})."
+      "invalid": "The retention setting for {category} is not valid ({reason}).",
+      "shortened": "{category}: history is kept {newDays} days instead of {currentDays}. Everything older than {newDays} days is deleted after the publish, and a rollback does not bring it back."
     }
   },
   "host": {
@@ -471,7 +472,8 @@
     "calendar": {
       "in_use": "Calendar {id} is still used ({references}).",
       "key_taken": "A calendar with the key {key} already exists.",
-      "not_found": "Calendar {calendar} was not found."
+      "not_found": "Calendar {calendar} was not found.",
+      "references_unknown": "Calendar {calendar} may still be used: {modules} cannot say. What uses it becomes inactive."
     },
     "cron": {
       "invalid": "The schedule {expression} is not valid ({reason})."

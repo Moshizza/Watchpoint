@@ -118,7 +118,8 @@ which needs `ranges`; times `HH:mm` or `HH:mm:ss`, `end` also `24:00`); `schedul
 yearly }] }` (a day without a name is named by its date). They hold the whole object, so a rollback loses nothing. Rules beyond the schema:
 readable dates, known time zone, `scheduling.range.invalid` / `scheduling.range.overlap` at the range, one exception per date, a unique key
 (`scheduling.calendar.key_taken`), and a calendar in use (`ICalendarReferenceProvider`) is neither deleted nor renamed
-(`scheduling.calendar.in_use`). `SchedulingConfigApplier` writes `wp_scheduling` in the publish transaction; publishing is the only writer of
+(`scheduling.calendar.in_use`); while a module that uses calendars has no provider, deleting or renaming one is a warning that names the
+module (`scheduling.calendar.references_unknown`). `SchedulingConfigApplier` writes `wp_scheduling` in the publish transaction; publishing is the only writer of
 these tables, so nothing is locked. A row version that differs from the live one fails the publish (`storage.concurrency.conflict`).
 
 **History (T3.02b2).** `history.settings` is one document of the site (fixed id `b157b157-5e77-4000-8000-000000000001`),
@@ -127,8 +128,14 @@ it is updated only (create and delete are `config.publish.not_supported`) and it
 `history.policyOverride` is `{ scope: device | type, deviceId | typeId, path, mode, kind?, threshold?, interval? }`: `deadband` needs
 `threshold`, `periodic` needs `interval` (PT1S to P1D), and there is one override per device or type and property. The rows are in the
 **configuration database** (HIS §4), because the history store may be another database and a publish is one transaction. After the commit the
-history service reads the overrides again with its next batch and applies the retention at once. A shorter retention removes data that a
-rollback does not bring back.
+history service reads the overrides again with its next batch and applies the retention at once. A shorter retention deletes
+history that a rollback does not bring back: the draft has a warning per category (`history.retention.shortened`), which the publish dialog shows.
+
+**Rights (T3.02b2).** `rights.userGroup` is `{ name, description?, members, managers }` (references to `identity.user`, permissions
+`config.users.view` / `edit`); a group holds no rights. `rights.grants` documents (T3.04) are listed, and their version is a hash of the
+grants (52 bits; the same grants in any order have the same version), so an edit that keeps their number is a conflict too.
+`RightsConfigApplier` applies both; every change of grants passes the escalation guard for the publishing user (RGT §10), and direct writes
+of groups and grants (REST, directory sign-in) wait from the prepare to the complete or abort.
 
 **Integrations (T3.02b).** `IntegrationsConfigApplier` writes `integrations.connection` entries through
 `IConnectionTransactionalWriter.PrepareAsync` (IRT: validates as `UpdateAsync` does, writes the row in the publish transaction
@@ -646,6 +653,9 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-085 | U | HIS policy override rules; one policy per target |
 | CFG-U-086 | U | HIS applier: written in the transaction with versions, targets exchanged; rollback, misfits and version conflict |
 | CFG-U-087 | U | HIS publish in force without waiting for the next refresh (policies and retention) |
+| CFG-U-088 | U | RGT user group document, references to users, permissions |
+| CFG-U-089 | U | RGT applier: groups and grants after the commit, direct writes wait; a refused escalation and an abort leave nothing |
+| CFG-U-090 | U | RGT grants version changes with every edit, whatever the number and order of grants; documents listed; delete allowed |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |

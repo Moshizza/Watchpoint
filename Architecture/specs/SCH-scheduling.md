@@ -136,6 +136,8 @@ AE, SA, QA, US, GB, DE, ES, TR for the current and next year (Islamic holidays m
 
 Errors: `scheduling.calendar.not_found`, `scheduling.calendar.key_taken`, `scheduling.holiday_set.not_found`,
 `scheduling.range.overlap`, `scheduling.range.invalid` (start ≥ end), `scheduling.calendar.in_use`,
+`scheduling.calendar.references_unknown` (warning when a calendar is deleted or renamed: args `calendar`, `modules`, those of Alarms, Rights
+and Notifications without an `ICalendarReferenceProvider`),
 `scheduling.ics.invalid`, `scheduling.cron.invalid`, `scheduling.timezone.invalid`.
 
 Logs 2350–2399: trigger registered (debug), catch-up fired (info), clock jump detected (warning),

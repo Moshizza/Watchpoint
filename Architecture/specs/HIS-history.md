@@ -387,7 +387,8 @@ fallback aggregate jobs tick every 15 min.
 
 Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query.range_too_large`
 (> 366 days for counts, > 31 days for raw events), `history.query.invalid` (args `field`, `reason`: `not_whitelisted`,
-`value`, `range`, `too_small`, `pattern`, `not_an_object`), `history.archive.failed`, `history.retention.invalid`.
+`value`, `range`, `too_small`, `pattern`, `not_an_object`), `history.archive.failed`, `history.retention.invalid`,
+`history.retention.shortened` (warning of a draft, args `category`, `currentDays`, `newDays`: the publish deletes older history for good).
 
 | EventId | Level | Message |
 |---|---|---|
