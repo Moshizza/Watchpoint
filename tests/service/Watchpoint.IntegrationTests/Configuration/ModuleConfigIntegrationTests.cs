@@ -10,9 +10,13 @@ using Watchpoint.History.Internal.Configuration;
 using Watchpoint.History.Internal.Policies;
 using Watchpoint.Host.Modules;
 using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.IntegrationTests.Rights;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Copy;
+using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Scheduling;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
@@ -107,7 +111,7 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
             ["Database:Databases:history:PasswordDev"] = cs.Password,
             ["Database:Databases:history:Tls"] = "Disable",
             ["Database:Stores:History"] = "history",
-        }, new StateModule(), new HistoryModule());
+        }, null, new StateModule(), new HistoryModule());
 
         await CheckHistoryAsync(node, async sql =>
         {
@@ -181,27 +185,79 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_history.policy_overrides", Ct)).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task CFG_I_012_User_groups_and_grants_publish_reload_conflict_and_roll_back()
+    {
+        var users = new RightsCopyIntegrationTests.TestDirectory();
+        var publisher = users.Add("publisher", admin: true);
+        var guard = users.Add("guard");
+        await using var node = await StartAsync("i012", [], services =>
+        {
+            services.TryAddSingleton<IRightsUserLookup>(users);
+            services.TryAddSingleton<ICopyDirectory>(users);
+            services.TryAddSingleton<IUserBulkActions, RightsCopyIntegrationTests.NoBulkActions>();
+        }, new RightsModule());
+        var group = Guid.CreateVersion7();
+        string Group(string name) => $$"""{"name":{"default":"{{name}}"},"members":["{{guard.Value}}"],"managers":[]}""";
+        string Grants(string permission) => $$$"""{"grants":[{"permission":"{{{permission}}}","scope":{"everything":true}}]}""";
+        IReadOnlyList<string> Held() => [.. node.Services.GetRequiredService<IGrantStore>().GetGrants(guard).Select(g => g.Permission.Value)];
+        string Name() => node.Services.GetRequiredService<IUserGroupService>().Get(UserGroupId.From(group)).Value.Name.Default;
+
+        // Apply, by the publisher.
+        await PublishAsync(node, publisher, ("rights.userGroup", group, EntryOperation.Create, Group("Guards")), ("rights.grants", guard.Value, EntryOperation.Create, Grants("alarms.view")));
+        Held().ShouldBe(["alarms.view"]);
+        node.Services.GetRequiredService<IGrantStore>().GetGrants(guard).Single().CreatedBy.ShouldBe(publisher);
+
+        // Reload after a restart: the version is still the one an open draft started from.
+        var first = await DraftAsync(node, publisher, ("rights.grants", guard.Value, EntryOperation.Update, Grants("alarms.acknowledge")), ("rights.userGroup", group, EntryOperation.Update, Group("Night guards")));
+        var second = await DraftAsync(node, publisher, ("rights.grants", guard.Value, EntryOperation.Update, Grants("alarms.mute")));
+        await node.RestartAsync(Ct);
+        Held().ShouldBe(["alarms.view"]);
+        Name().ShouldBe("Guards");
+
+        // Conflict: as many grants as before, but not the same.
+        (await TryPublishAsync(node, first)).IsSuccess.ShouldBeTrue(node.Problems());
+        (await TryPublishAsync(node, second)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
+        Name().ShouldBe("Night guards");
+
+        // Rollback of the version.
+        await RollbackAsync(node, publisher, 2);
+        Held().ShouldBe(["alarms.view"]);
+        Name().ShouldBe("Guards");
+
+        // A later module refuses: nothing changes, and the direct writes go on.
+        await RefuseLaterAsync(node, publisher, ("rights.grants", guard.Value, EntryOperation.Delete, null), ("rights.userGroup", group, EntryOperation.Delete, null));
+        Held().ShouldBe(["alarms.view"]);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_rights.user_group_members", Ct)).ShouldBe(1);
+        await node.Services.GetRequiredService<IGrantStore>().ReplaceAsync(guard, [], Ct);
+        (await node.Services.GetRequiredService<IUserGroupService>().DeleteAsync(UserGroupId.From(group), publisher, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
     private static ICalendarService Calendars(ConnectionNode node) => node.Services.GetRequiredService<ICalendarService>();
 
-    private Task<ConnectionNode> StartAsync(string name, params Watchpoint.Hosting.IWatchpointModule[] modules) => StartAsync(name, [], modules);
+    private Task<ConnectionNode> StartAsync(string name, params Watchpoint.Hosting.IWatchpointModule[] modules) => StartAsync(name, [], null, modules);
 
-    private Task<ConnectionNode> StartAsync(string name, Dictionary<string, string?> settings, params Watchpoint.Hosting.IWatchpointModule[] modules) =>
+    private Task<ConnectionNode> StartAsync(string name, Dictionary<string, string?> settings, Action<IServiceCollection>? configure, params Watchpoint.Hosting.IWatchpointModule[] modules) =>
         ConnectionNode.StartAsync(postgres, "cfgmod-" + name, new NodeOptions([.. modules, new ConfigurationModule()], settings, services =>
         {
             services.TryAddSingleton<IConfigurationAuthorizer, AllowAll>();
             services.AddSingleton<IConfigApplier, RefusingApplier>();
+            configure?.Invoke(services);
         }), Ct);
 
-    private static async Task<Draft> DraftAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
+    private static Task<Draft> DraftAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
+        DraftAsync(node, _alice, entries);
+
+    private static async Task<Draft> DraftAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
     {
         var drafts = node.Services.GetRequiredService<IDraftService>();
         var types = node.Services.GetRequiredService<IConfigObjectTypeRegistry>();
-        var draft = (await drafts.CreateAsync(LocalizedName.Of("Test"), _alice, Ct)).Value;
+        var draft = (await drafts.CreateAsync(LocalizedName.Of("Test"), owner, Ct)).Value;
         foreach (var (type, id, operation, json) in entries)
         {
             var live = operation == EntryOperation.Create ? null : await types.Find(type)!.LoadAsync(id, Ct);
             var content = json is null ? (JsonElement?)null : JsonDocument.Parse(json).RootElement.Clone();
-            var result = await drafts.SetEntryAsync(draft.Id, _alice, draft.Version, new EntryRequest(new ConfigObjectRef(type, id), operation, live?.Version, content), Ct);
+            var result = await drafts.SetEntryAsync(draft.Id, owner, draft.Version, new EntryRequest(new ConfigObjectRef(type, id), operation, live?.Version, content), Ct);
             result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value);
             draft = result.Value.Draft;
         }
@@ -210,25 +266,33 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
     }
 
     private static Task<Result<PublishOutcome>> TryPublishAsync(ConnectionNode node, Draft draft) =>
-        node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, _alice, draft.Version, null, null, Ct);
+        node.Services.GetRequiredService<IDraftPublisher>().PublishDraftAsync(draft.Id, draft.Owner, draft.Version, null, null, Ct);
 
-    private static async Task PublishAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
+    private static Task PublishAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
+        PublishAsync(node, _alice, entries);
+
+    private static async Task PublishAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
     {
-        var draft = await DraftAsync(node, entries);
+        var draft = await DraftAsync(node, owner, entries);
         var result = await TryPublishAsync(node, draft);
         result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value + " " + string.Join("; ", draft.Problems.Select(p => p.Code + " " + p.Path)) + Environment.NewLine + node.Problems());
     }
 
-    private static async Task RollbackAsync(ConnectionNode node, long version)
+    private static Task RollbackAsync(ConnectionNode node, long version) => RollbackAsync(node, _alice, version);
+
+    private static async Task RollbackAsync(ConnectionNode node, UserId owner, long version)
     {
-        var id = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(version, _alice, restore: false, Ct)).Value;
-        var draft = (await node.Services.GetRequiredService<IDraftService>().GetAsync(id, _alice, Ct)).Value;
+        var id = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(version, owner, restore: false, Ct)).Value;
+        var draft = (await node.Services.GetRequiredService<IDraftService>().GetAsync(id, owner, Ct)).Value;
         var result = await TryPublishAsync(node, draft);
         result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value + Environment.NewLine + node.Problems());
     }
 
+    private static Task RefuseLaterAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries) =>
+        RefuseLaterAsync(node, _alice, entries);
+
     /// <summary>Publishes the entries with one of a module that applies after every other one and refuses.</summary>
-    private static async Task RefuseLaterAsync(ConnectionNode node, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
+    private static async Task RefuseLaterAsync(ConnectionNode node, UserId owner, params (string Type, Guid Id, EntryOperation Operation, string? Json)[] entries)
     {
         var types = node.Services.GetRequiredService<IConfigObjectTypeRegistry>();
         if (types.Find(RefusingType.Name) is null)
@@ -237,7 +301,7 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         }
 
         var versions = await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct);
-        var draft = await DraftAsync(node, [.. entries, (RefusingType.Name, Guid.CreateVersion7(), EntryOperation.Create, "{}")]);
+        var draft = await DraftAsync(node, owner, [.. entries, (RefusingType.Name, Guid.CreateVersion7(), EntryOperation.Create, "{}")]);
         draft.Problems.Where(p => p.Severity == ProblemSeverity.Error).ShouldBeEmpty();
 
         var result = await TryPublishAsync(node, draft);

@@ -104,10 +104,10 @@ public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, lon
 and servers are created by their integration, so configuration updates (name, location, tags, enabled, maintenance) and
 deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change); sites are
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
-kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, IDN, HIS) and T3.02c
+kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups; IDN is a task of its own) and T3.02c
 (ALM).
 
-**Modules that bring their documents (T3.02b2).** SCH and HIS (and IDN) implement `IConfigModuleDocuments`: the live documents
+**Modules that bring their documents (T3.02b2).** SCH and HIS (later IDN) implement `IConfigModuleDocuments`: the live documents
 (`LoadAsync`, `ListAsync`) and the module rules (`ValidateAsync`) of the types described in `ModuleObjectTypes`. `RegisterPublishableTypes`
 registers their types when the module has registered that service, next to its `IConfigApplier`. Module rules run for deletes too.
 In a reference pointer, `*` stands for every item of an array (`/holidaySets/*/set`).
@@ -131,8 +131,8 @@ it is updated only (create and delete are `config.publish.not_supported`) and it
 history service reads the overrides again with its next batch and applies the retention at once. A shorter retention deletes
 history that a rollback does not bring back: the draft has a warning per category (`history.retention.shortened`), which the publish dialog shows.
 
-**Rights (T3.02b2).** `rights.userGroup` is `{ name, description?, members, managers }` (references to `identity.user`, permissions
-`config.users.view` / `edit`); a group holds no rights. `rights.grants` documents (T3.04) are listed, and their version is a hash of the
+**Rights (T3.02b2).** `rights.userGroup` is `{ name, description?, members, managers }` (references to `identity.user`, which the type
+checks itself while that type is not registered; permissions `config.users.view` / `edit`); a group holds no rights. `rights.grants` documents (T3.04) are listed, and their version is a hash of the
 grants (52 bits; the same grants in any order have the same version), so an edit that keeps their number is a conflict too.
 `RightsConfigApplier` applies both; every change of grants passes the escalation guard for the publishing user (RGT §10), and direct writes
 of groups and grants (REST, directory sign-in) wait from the prepare to the complete or abort. The server sets `createdBy` and `createdAt` of a grant: the document's values count only for a
@@ -669,6 +669,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-I-009 | I | Draft edited, published and rolled back over HTTP on a composed node (REST API, T3.02d) |
 | CFG-I-010 | I | SCH: apply, reload after a restart, conflict, version rollback, nothing left when a later applier refuses |
 | CFG-I-011 | I | HIS: the same, also with the history store in its own database |
+| CFG-I-012 | I | RGT: the same for user groups and grants |
 
 ## 14. Tasks
 
@@ -677,7 +678,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.01 | §4–§6 | CFG-U-001…CFG-U-030 |
 | T3.02 | §7–§8 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 |
 | T3.02b | §4, §6.4 (IRT applier; quick edit through `PATCH /devices/{id}`) | CFG-I-007, CFG-I-001 (IRT part) |
-| T3.02b2 | §4 (SCH, IDN, HIS appliers) | — |
+| T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-012 |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |

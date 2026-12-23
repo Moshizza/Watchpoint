@@ -20,15 +20,24 @@ public sealed class RightsConfigTests : IDisposable
     [Fact]
     public async Task CFG_U_088_A_user_group_document_holds_the_group_and_refers_to_its_users()
     {
-        var type = new UserGroupObjectType(_h.Groups);
-        var member = UserId.New();
-        var manager = UserId.New();
+        var types = new Types();
+        var type = new UserGroupObjectType(_h.Groups, H.Users, types);
+        var member = _h.NewUser("member");
+        var manager = _h.NewUser("manager");
         var json = Json($$"""{"name":{"default":"Guards","translations":{"fr":"Gardiens"} },"description":"Night","members":["{{member.Value}}"],"managers":["{{manager.Value}}"]}""");
         var group = UserGroupObjectType.Read(Guid.CreateVersion7(), 3, json)!;
 
         group.Name.Resolve("fr").ShouldBe("Gardiens");
         group.Members.ShouldBe([member]);
         JsonElement.DeepEquals(UserGroupObjectType.Document(group).Content, json).ShouldBeTrue();
+
+        // Without identity.user documents the type looks the users up itself; with them, CFG checks the references against the draft.
+        type.GetReferences(json).ShouldBeEmpty();
+        var unknown = Json($$"""{"name":{"default":"Guards"},"members":["{{member.Value}}","{{Guid.CreateVersion7()}}"]}""");
+        var draft = new DraftEntry(Guid.NewGuid(), new ConfigObjectRef(UserGroupObjectType.TypeName, group.Id.Value), EntryOperation.Create, null, unknown, default);
+        (await type.ValidateAsync(draft, null!, CopyHarness.Ct)).Single().Code.ShouldBe(ConfigurationErrors.ReferenceMissing);
+        types.Users = type;
+        (await type.ValidateAsync(draft, null!, CopyHarness.Ct)).ShouldBeEmpty();
         type.GetReferences(json).ShouldBe([new ConfigObjectRef("identity.user", member.Value), new ConfigObjectRef("identity.user", manager.Value)]);
         type.PermissionFor(ConfigAccess.Edit).Value.ShouldBe("config.users.edit");
 
@@ -135,6 +144,18 @@ public sealed class RightsConfigTests : IDisposable
     }
 
     public void Dispose() => _h.Dispose();
+
+    /// <summary>A registry that has <c>identity.user</c> once <see cref="Users"/> is set.</summary>
+    private sealed class Types : IConfigObjectTypeRegistry
+    {
+        public IConfigurableObjectType? Users { get; set; }
+
+        public IReadOnlyList<IConfigurableObjectType> All => Users is { } users ? [users] : [];
+
+        public void Register(IConfigurableObjectType type) => throw new NotSupportedException();
+
+        public IConfigurableObjectType? Find(string name) => name == "identity.user" ? Users : null;
+    }
 
     private static DraftEntry Entry(string type, Guid id, EntryOperation operation, JsonElement? content) => new(Guid.NewGuid(), new ConfigObjectRef(type, id), operation, null, content, default);
 

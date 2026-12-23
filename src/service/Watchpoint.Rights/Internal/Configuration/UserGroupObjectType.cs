@@ -6,6 +6,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Rights.Internal.Groups;
 
 namespace Watchpoint.Rights.Internal.Configuration;
@@ -15,7 +16,9 @@ namespace Watchpoint.Rights.Internal.Configuration;
 /// no rights, so publishing one never gives any; its members and managers are references to users.
 /// </summary>
 /// <param name="groups">The groups.</param>
-internal sealed class UserGroupObjectType(UserGroupService groups) : IConfigurableObjectType
+/// <param name="users">The users, checked here while the node has no <c>identity.user</c> documents for CFG to check the references against.</param>
+/// <param name="types">The object types of the node.</param>
+internal sealed class UserGroupObjectType(UserGroupService groups, IRightsUserLookup users, IConfigObjectTypeRegistry? types = null) : IConfigurableObjectType
 {
     public const string TypeName = "rights.userGroup";
 
@@ -28,6 +31,8 @@ internal sealed class UserGroupObjectType(UserGroupService groups) : IConfigurab
           "members":{"type":"array","items":{"type":"string","format":"uuid"}},
           "managers":{"type":"array","items":{"type":"string","format":"uuid"}}}}
         """).RootElement.Clone();
+
+    private bool UsersAreDocuments => types?.Find(UserType) is not null;
 
     public string Type => TypeName;
 
@@ -62,9 +67,16 @@ internal sealed class UserGroupObjectType(UserGroupService groups) : IConfigurab
     public ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(entry);
-        if (entry.Operation == EntryOperation.Delete || entry.Content is not { } content || Read(entry.Ref.Id, 0, content) is not null)
+        if (entry.Operation == EntryOperation.Delete || entry.Content is not { } content)
         {
             return ValueTask.FromResult<IReadOnlyList<Problem>>([]);
+        }
+
+        if (Read(entry.Ref.Id, 0, content) is { } group)
+        {
+            return ValueTask.FromResult<IReadOnlyList<Problem>>(UsersAreDocuments ? [] : [.. group.Members.Concat(group.Managers).Distinct().Where(u => users.Find(u) is null)
+                .Select(u => new Problem(ProblemSeverity.Error, ConfigurationErrors.ReferenceMissing,
+                    new Dictionary<string, object?> { ["type"] = UserType, ["id"] = u.Value, ["deletedInDraft"] = false }, entry.Ref, null, []))]);
         }
 
         // What the schema does not say: the translations of the name.
@@ -72,7 +84,8 @@ internal sealed class UserGroupObjectType(UserGroupService groups) : IConfigurab
             new Dictionary<string, object?> { ["expected"] = "user group" }, entry.Ref, string.Empty, [])]);
     }
 
-    public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) => [.. Users(content, "members"), .. Users(content, "managers")];
+    public IReadOnlyList<ConfigObjectRef> GetReferences(JsonElement content) =>
+        UsersAreDocuments ? [.. Users(content, "members"), .. Users(content, "managers")] : [];
 
     /// <summary>The document of a group.</summary>
     /// <param name="group">The group.</param>

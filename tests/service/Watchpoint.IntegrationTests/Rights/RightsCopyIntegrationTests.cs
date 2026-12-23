@@ -182,7 +182,7 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
     private sealed record Site(LocationId BuildingA, LocationId BuildingB, DeviceId DoorA, DeviceId DoorB);
 
     /// <summary>The users as IDN would give them, to the evaluator and to the rights copy.</summary>
-    private sealed class TestDirectory : IRightsUserLookup, ICopyDirectory
+    internal sealed class TestDirectory : IRightsUserLookup, ICopyDirectory
     {
         private readonly Dictionary<UserId, CopyUser> _users = [];
 
@@ -206,7 +206,7 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         public Task<Result> UpdateAsync(UserId id, UserUpdate update, long expectedVersion, UserId actor, CancellationToken ct) => Task.FromResult(Result.Success());
     }
 
-    private sealed class NoBulkActions : IUserBulkActions
+    internal sealed class NoBulkActions : IUserBulkActions
     {
         public Task<Result> RunAsync(UserId user, GroupBulkAction action, DateTimeOffset? parameter, UserId actor, CancellationToken ct) => Task.FromResult(Result.Success());
     }
