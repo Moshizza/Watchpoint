@@ -100,7 +100,13 @@ public sealed class SnmpConformanceTests : ConnectorConformanceTests<SnmpConnect
         new(Guid.NewGuid(), new DeviceHandle(new DeviceKey("sw1", port), "net.switch-port", "1.0.0", new Dictionary<string, WpValue>(), []),
             "net.interface.disable", new Dictionary<string, WpValue>(), deadline, 1, CommandPriority.Normal);
 
-    /// <summary>Runs <paramref name="work"/> while advancing the connector's clock, so request timeouts and retries elapse.</summary>
+    /// <summary>
+    /// The connector's own time is the test's clock, but its requests go over real UDP and wait on the real clock: a lost datagram is sent
+    /// again, instead of waiting for a clock the test does not advance.
+    /// </summary>
+    protected override SnmpConnector CreateConnector() => new(_ => new UdpSnmpClient(TimeProvider.System));
+
+    /// <summary>Runs <paramref name="work"/> while advancing the connector's clock, so the command deadline elapses.</summary>
     private static async Task<T> AdvancingAsync<T>(Microsoft.Extensions.Time.Testing.FakeTimeProvider time, Func<Task<T>> work)
     {
         var task = work();
@@ -159,7 +165,7 @@ public sealed class SnmpConformanceTests : ConnectorConformanceTests<SnmpConnect
         StopTimeout = TimeSpan.FromSeconds(5),
     };
 
-    /// <summary>UDP has no refusal: a silent agent is unreachable once its timeout and retries elapse on the connector's clock.</summary>
+    /// <summary>UDP has no refusal: a silent agent is unreachable once its timeout and retries elapse.</summary>
     public override async Task INT_C_003_TestAsync_unreachable_when_simulator_stopped()
     {
         await using var sim = CreateSimulator();
@@ -169,7 +175,7 @@ public sealed class SnmpConformanceTests : ConnectorConformanceTests<SnmpConnect
         using var context = new TestConnectorContext(CreateSettings(sim), time, CreateSecrets(sim));
         await connector.InitializeAsync(context, CancellationToken.None);
 
-        var result = await AdvancingAsync(time, () => connector.TestAsync(CancellationToken.None).AsTask());
+        var result = await connector.TestAsync(CancellationToken.None);
 
         result.Success.ShouldBeFalse();
         result.Failure.ShouldBe(FailureCategory.Unreachable);

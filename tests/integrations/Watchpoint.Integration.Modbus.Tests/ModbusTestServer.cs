@@ -12,6 +12,7 @@ public sealed class ModbusTestServer : IAsyncDisposable
     private readonly TimeProvider _timeProvider;
     private readonly CancellationTokenSource _cts = new();
     private readonly Task _listenTask;
+    private readonly List<Task> _clients = [];
 
     public int Port { get; }
     public object ServerLock { get; } = new();
@@ -25,8 +26,13 @@ public sealed class ModbusTestServer : IAsyncDisposable
     public TimeSpan InjectedDelay { get; set; } = TimeSpan.Zero;
     public byte? InjectedExceptionCode { get; set; }
 
-    public ModbusTestServer(bool rtuOverTcp = false, TimeProvider? timeProvider = null, int port = 0)
+    /// <param name="rtuOverTcp">RTU-over-TCP framing instead of MBAP.</param>
+    /// <param name="timeProvider">The clock of <see cref="InjectedDelay"/>.</param>
+    /// <param name="port">The port, 0 for a free one.</param>
+    /// <param name="prepare">Sets the registers before the first client can connect.</param>
+    public ModbusTestServer(bool rtuOverTcp = false, TimeProvider? timeProvider = null, int port = 0, Action<ModbusTestServer>? prepare = null)
     {
+        prepare?.Invoke(this);
         _rtuOverTcp = rtuOverTcp;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _listener = new TcpListener(IPAddress.Loopback, port);
@@ -42,7 +48,7 @@ public sealed class ModbusTestServer : IAsyncDisposable
             while (!_cts.Token.IsCancellationRequested)
             {
                 var client = await _listener.AcceptTcpClientAsync(_cts.Token).ConfigureAwait(false);
-                _ = Task.Run(() => HandleClientAsync(client, _cts.Token));
+                _clients.Add(Task.Run(() => HandleClientAsync(client, _cts.Token)));
             }
         }
         catch (OperationCanceledException)
@@ -265,13 +271,10 @@ public sealed class ModbusTestServer : IAsyncDisposable
     {
         _cts.Cancel();
         _listener.Stop();
-        try
-        {
-            await _listenTask.ConfigureAwait(false);
-        }
-        catch
-        {
-        }
+        await _listenTask.ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
+
+        // Once disposed the server answers nothing more, not even a request it was handling.
+        await Task.WhenAll(_clients).ContinueWith(_ => { }, TaskScheduler.Default).ConfigureAwait(false);
         _cts.Dispose();
     }
 }

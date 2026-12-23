@@ -15,7 +15,15 @@ internal sealed class ScriptedClient(ISnmpClient inner) : ISnmpClient
 
     public List<SnmpRequest> Sent { get; } = [];
 
+    /// <summary>Gets or sets a gate each response waits for after the agent answered (a slow network).</summary>
+    public Task? HoldResponses { get; set; }
+
+    /// <summary>Gets the number of responses received from the agent, held ones included.</summary>
+    public int Answered => Volatile.Read(ref _answered);
+
     public SnmpClientStats? Stats => inner.Stats;
+
+    private int _answered;
 
     public ValueTask<SnmpResponse> SendAsync(AgentSession session, SnmpRequest request, CancellationToken ct)
     {
@@ -26,7 +34,19 @@ internal sealed class ScriptedClient(ISnmpClient inner) : ISnmpClient
 
         return Fail is { } failure
             ? ValueTask.FromException<SnmpResponse>(new SnmpRequestException(failure, failure == SnmpFailure.Authentication ? "usmStatsWrongDigests" : "no response"))
-            : inner.SendAsync(session, request, ct);
+            : ExchangeAsync(session, request, ct);
+    }
+
+    private async ValueTask<SnmpResponse> ExchangeAsync(AgentSession session, SnmpRequest request, CancellationToken ct)
+    {
+        var response = await inner.SendAsync(session, request, ct);
+        Interlocked.Increment(ref _answered);
+        if (HoldResponses is { } hold)
+        {
+            await hold.WaitAsync(ct);
+        }
+
+        return response;
     }
 }
 
@@ -67,7 +87,8 @@ internal sealed class SnmpHarness : IAsyncDisposable
             await context.Store.SetAsync(key, value, CancellationToken.None);
         }
 
-        var udp = new UdpSnmpClient(context.Time);
+        // Real UDP waits on the real clock: a lost datagram is sent again, instead of waiting for a clock the test does not advance.
+        var udp = new UdpSnmpClient(TimeProvider.System);
         var client = new ScriptedClient(udp);
         var connector = new SnmpConnector(_ => client);
         var result = await connector.InitializeAsync(context, CancellationToken.None);
@@ -100,17 +121,9 @@ internal sealed class SnmpHarness : IAsyncDisposable
     /// <summary>Advances the clock by <paramref name="delta"/> and runs the polling jobs (a round starts).</summary>
     public async Task RoundAsync(TimeSpan delta) => await Context.Scheduler.TriggerAsync(delta);
 
-    /// <summary>Polls every agent now and waits for the reports.</summary>
-    public async Task PollAsync()
-    {
-        long Done() => Connector.Agents.Values.Where(a => a.Poller is not null).Sum(a => a.Polls + a.Failures);
-        var before = Done();
-        var polled = Connector.Agents.Values.Count(a => a.Poller is not null);
-        await Connector.RefreshAsync(new Watchpoint.Integration.Abstractions.Model.RefreshScope(null, true), CancellationToken.None);
-
-        // A scheduled poll already running counts as this one: wait until each agent finished one more.
-        await Eventually(() => Done() >= before + polled);
-    }
+    /// <summary>Polls every agent now and waits for the reports; a poll already running (the one on connect) is not this one.</summary>
+    public async Task PollAsync() =>
+        await Connector.RefreshAsync(new Watchpoint.Integration.Abstractions.Model.RefreshScope(null, true), TestContext.Current.CancellationToken);
 
     /// <summary>Lets the inventory debounce elapse and waits for the report.</summary>
     public async Task FlushInventoryAsync(int expectedReports)
