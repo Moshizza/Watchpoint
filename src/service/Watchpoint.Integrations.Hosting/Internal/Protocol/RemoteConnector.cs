@@ -1,3 +1,5 @@
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Google.Protobuf;
 using Microsoft.Extensions.Logging;
@@ -281,14 +283,33 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
             return;
         }
 
-        if (item.Id.Length == 16 && sink is IHeldReportSink withId)
+        if (item.Id.Length == 16 && _session is { } session && sink is IHeldReportSink withId)
         {
-            withId.ReportAs(new Guid(item.Id.Span, bigEndian: true), () => Report(sink, item, replayed));
+            withId.ReportAs(BoundId(session.HostId, spec.ConnectionId, item.Id.Span), () => Report(sink, item, replayed));
         }
         else
         {
             Report(sink, item, replayed);
         }
+    }
+
+    /// <summary>
+    /// The observation id for an id a host gave: the same for every resend, but never the one of another host or connection. A
+    /// host is not trusted across that border: the event log drops a record whose id it has, whoever sent it (IHO §10).
+    /// </summary>
+    internal static Guid BoundId(string hostId, Guid connection, ReadOnlySpan<byte> given)
+    {
+        using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        hash.AppendData(given);
+        hash.AppendData(connection.ToByteArray(bigEndian: true));
+        hash.AppendData(Encoding.UTF8.GetBytes(hostId));
+        var id = hash.GetHashAndReset().AsSpan(0, 16);
+
+        // Still a UUID v7: the time (48 bits) of the given one, then version and variant.
+        given[..6].CopyTo(id);
+        id[6] = (byte)((id[6] & 0x0F) | 0x70);
+        id[8] = (byte)((id[8] & 0x3F) | 0x80);
+        return new Guid(id, bigEndian: true);
     }
 
     private static void Report(IObservationSink sink, Observation item, bool replayed)

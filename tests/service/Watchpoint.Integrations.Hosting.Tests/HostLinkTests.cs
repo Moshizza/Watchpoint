@@ -512,7 +512,7 @@ public sealed class HostLinkTests
     }
 
     [Fact]
-    public async Task IHO_U_054_The_node_reports_a_resent_observation_under_the_id_the_host_gave_it()
+    public async Task IHO_U_054_The_node_reports_a_resent_observation_under_the_same_id()
     {
         var ct = TestContext.Current.CancellationToken;
         await using var harness = await HostHarness.StartAsync(_ => new ProbeConnector());
@@ -527,9 +527,42 @@ public sealed class HostLinkTests
         connector.OnObservation(item);
         connector.OnObservation(item);
         connector.OnObservation(Item("any", 2));
+        var wrong = Item("any", 3);
+        wrong.Id = Google.Protobuf.ByteString.CopyFrom(new byte[15]);
+        connector.OnObservation(wrong);
 
-        node.Ids.ToArray().ShouldBe([id, id], "the event log drops the second (same id); one without an id gets its own from the sink");
-        inner.Sink.Properties.Count.ShouldBe(3);
+        node.Ids.Count.ShouldBe(2, "without an id, or with one of a wrong length, the sink gives its own");
+        node.Ids.Distinct().Count().ShouldBe(1, "a resend: the event log drops the second");
+        inner.Sink.Properties.Count.ShouldBe(4, "no report is lost for its id");
+    }
+
+    [Fact]
+    public async Task IHO_U_056_Two_hosts_that_send_the_same_id_suppress_nothing_of_each_other()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var harness = await HostHarness.StartAsync(_ => new ProbeConnector());
+        var id = Guid.CreateVersion7();
+        var item = Item("any", 1);
+        item.Id = Google.Protobuf.ByteString.CopyFrom(id.ToByteArray(bigEndian: true));
+        List<Guid> ids = [];
+
+        // Two connections on one host, one of them also on another host (its package runs in a host of its own).
+        var connection = Guid.NewGuid();
+        foreach (var spec in new[] { HostHarness.Spec(connection), HostHarness.Spec(), HostHarness.Spec(connection, package: "vendor.other") })
+        {
+            await using var connector = harness.Connector(spec);
+            using var inner = HostHarness.Context();
+            var node = new HoldingSink(inner.Sink, new DeviceKey("srv", "new"));
+            (await connector.InitializeAsync(new CountingContext(inner) { SinkOverride = node }, ct)).IsSuccess.ShouldBeTrue();
+            connector.OnObservation(item);
+            inner.Sink.Properties.Count.ShouldBe(1);
+            ids.Add(node.Ids.ShouldHaveSingleItem());
+        }
+
+        harness.Sessions.Count.ShouldBe(2);
+        ids.Distinct().Count().ShouldBe(3, "the event log keeps all three records");
+        ids.ShouldNotContain(id);
+        ids.ShouldAllBe(i => i.Version == 7);
     }
 
     [Fact]

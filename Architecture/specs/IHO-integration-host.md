@@ -467,8 +467,10 @@ runs without remote hosts.
   `FlushAsync(devices)` does not wait for them: they are durable here. Meanwhile they are not sent again; they are when the
   connection gets another instance (it stopped within the hold) or the node starts a new session (it restarted). They count
   towards the limits below, and are dropped as the oldest like any row.
-- Each row has an id (UUID v7, `Observation.id`), the same on every resend; the node's sink uses it as the observation id,
-  so the event log drops a copy it already has (2 minutes, PIP §7). A row without one (an older host) gets its id from the sink.
+- Each row has an id (UUID v7, `Observation.id`), the same on every resend; the node derives the observation id
+  from it, the host id and the connection id (SHA-256, kept a UUID v7 with the same time), so the event log drops a copy it
+  already has (2 minutes, PIP §7) but an id of one host or connection never suppresses a record of another. Without an id
+  (an older host) or with one of a wrong length, the sink gives its own; the report is kept.
 - Limits `Hosts:BufferMaxMb` (default 512) and `BufferMaxAge` (default 7 days), set on the node and sent to the host in
   `Welcome` (`HostLimits.buffer_max_bytes`, `buffer_max_age_seconds`). Events older than the age limit are dropped
   (checked at most once a minute). Beyond the size limit: property and health reports are first **coalesced
@@ -634,6 +636,7 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-U-053 | U | Older hosts and nodes: no held items, unknown settlements ignored, same protocol version (T1.16f) |
 | IHO-U-054 | U | Held rows stay buffered until settled; a stopped connection or a restarted node gets them again under the same id (T1.16f) |
 | IHO-U-055 | U | Held rows count towards the buffer limits and are dropped as the oldest (T1.16f) |
+| IHO-U-056 | U | Two hosts, or two connections, that send the same observation id: every record arrives (T1.16f) |
 | IHO-I-001 | I | Real isolated host process runs C-SIM; states reach the node |
 | IHO-I-002 | I | Kill -9 the host: connections back within 5 s; no lost acked observations |
 | IHO-I-003 | I | Hung host (test connector blocks all threads) detected and restarted |

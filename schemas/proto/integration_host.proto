@@ -463,7 +463,8 @@ message Observation {
   string instance_id = 1;
   // Remote hosts (T4.02, IHO §10): buffered while the link was down and sent at reconnect.
   bool replayed = 2;
-  // Remote hosts (T1.16f): a UUID v7 in network byte order, the same on every resend, so the event log drops a copy. Empty:
+  // Remote hosts (T1.16f): a UUID v7 in network byte order, the same on every resend, so the event log drops a copy. The node
+  // binds it to the host and the connection. Empty or of another length:
   // the node gives one.
   bytes id = 3;
   oneof body {
