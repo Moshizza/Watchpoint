@@ -71,7 +71,7 @@ internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegist
             map.Update(DeviceMapSnapshot.Load(registry, id));
         }
 
-        var sink = new ObservationSink(id, ingest, map, counters, inventory, options.SinkBuffer, time, logger);
+        var sink = new ObservationSink(id, ingest, map, counters, inventory, options.SinkBuffer, options.UnknownDeviceHold, time, logger);
         var allowHttp = Flag(settings, AllowInsecureHttpSetting);
         if (allowHttp)
         {

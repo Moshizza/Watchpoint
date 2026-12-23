@@ -6,7 +6,8 @@ namespace Watchpoint.Integration.Abstractions.Context;
 /// <summary>
 /// Receives what a connector observes (INT §7.1). <c>Report*</c> methods are non-blocking and thread-safe and buffer
 /// (rules S1–S6): call <see cref="FlushAsync"/> at least once per loop iteration and before persisting an event cursor.
-/// Reports for devices not imported are dropped and counted as unknown.
+/// A report for a device or server that is not imported is held for a short time (IRT §7.4): it is delivered if an
+/// inventory reconciliation imports its target meanwhile, else dropped and counted as unknown.
 /// </summary>
 public interface IObservationSink
 {
@@ -56,7 +57,15 @@ public interface IObservationSink
     /// <param name="partialOrComplete">The changed part, or the complete inventory.</param>
     void ReportInventoryChanged(InventorySnapshot partialOrComplete);
 
-    /// <summary>Completes when everything reported before the call is durable (in the event log) or rejected.</summary>
+    /// <summary>
+    /// Completes when everything reported before the call is durable (in the event log) or rejected, except the reports still
+    /// held because their device or server is not imported yet: the flush does not wait for them.
+    /// </summary>
+    /// <remarks>
+    /// Known limit (#349): a held report is counted in a later flush, as accepted or as unknown. A connector that
+    /// acknowledges its source or stores a cursor after the flush can lose the held reports if the node crashes or the
+    /// connection stops before their target is imported.
+    /// </remarks>
     /// <param name="ct">Cancellation.</param>
     /// <returns>Counts of what was flushed.</returns>
     ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct);
@@ -65,5 +74,5 @@ public interface IObservationSink
 /// <summary>What a flush processed.</summary>
 /// <param name="Accepted">Reports written to the event log.</param>
 /// <param name="Rejected">Reports rejected (invalid values; logged by the runtime).</param>
-/// <param name="UnknownDevices">Reports for devices not imported (dropped).</param>
+/// <param name="UnknownDevices">Reports dropped because their device was not imported in time (those still held are not counted).</param>
 public sealed record SinkFlushResult(int Accepted, int Rejected, int UnknownDevices);

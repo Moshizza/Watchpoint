@@ -17,6 +17,8 @@ export interface JSONSchemaProperty {
     custom?: boolean;
     advanced?: boolean;
     secret?: boolean;
+    /** Shown texts of `enum` values (the values themselves otherwise). */
+    enumLabels?: Record<string, string>;
     visibleWhen?: {
       field: string;
       equals: unknown;
@@ -160,7 +162,7 @@ export function SchemaForm({ schema, values, onChange, fieldErrors, className }:
           >
             {prop.enum.map((opt) => (
               <option key={String(opt)} value={String(opt)}>
-                {String(opt)}
+                {prop['x-wp-ui']?.enumLabels?.[String(opt)] ?? String(opt)}
               </option>
             ))}
           </select>

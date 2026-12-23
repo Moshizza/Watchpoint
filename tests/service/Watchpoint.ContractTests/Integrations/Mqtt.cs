@@ -118,11 +118,6 @@ internal sealed class RelayMqttDevice : IAsyncDisposable
     /// <summary>The relay's own last known state (independent of what Watchpoint last observed).</summary>
     public bool On => _on;
 
-    /// <summary>Republishes the current state (retained): the connector's first, retained delivery of this topic
-    /// arrives as soon as it subscribes, which can be before the device is actually imported — dropped as an
-    /// unknown device (C-MQTT §6.1) — so tests call this once import is confirmed, to get a value the sink accepts.</summary>
-    public Task RepublishStateAsync(CancellationToken ct) => PublishStateAsync(ct);
-
     public static async Task<RelayMqttDevice> StartAsync(MosquittoContainer broker, string deviceId, CancellationToken ct)
     {
         var client = new MqttFactory().CreateMqttClient();
