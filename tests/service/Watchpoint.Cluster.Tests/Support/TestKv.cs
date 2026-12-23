@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using Watchpoint.Cluster.Internal.Kv;
@@ -147,25 +148,118 @@ internal sealed class InMemoryKv : IClusterKv
 /// <summary>A KV bucket that can be made unavailable, in front of a real one.</summary>
 internal sealed class SwitchableKv(IClusterKv inner) : IClusterKv
 {
+    private const int MaxConflicts = 500;
+    private readonly ConcurrentDictionary<string, KvEntry> _inFlight = new(StringComparer.Ordinal);
+    private int _conflicts;
+    private bool _isolatedLeader;
+
     public bool Unavailable { get; set; }
 
     /// <summary>Gets or sets a value indicating whether a put waits for its cancellation instead of answering (an isolated server).</summary>
     public bool Hang { get; set; }
 
+    /// <summary>
+    /// Gets or sets a value indicating whether this node's server is the stream leader and is cut from the majority. As measured
+    /// on nats-server 2.15.2 it proposes a compare-and-set with the right revision without ever acknowledging it, then answers
+    /// "wrong last revision" to the next ones. Healing drops what it proposed.
+    /// </summary>
+    public bool IsolatedLeader
+    {
+        get => _isolatedLeader;
+        set
+        {
+            _isolatedLeader = value;
+            _inFlight.Clear();
+        }
+    }
+
+    /// <summary>Gets or sets a value indicating whether an isolated leader also reads back what it proposed (worst case, not observed).</summary>
+    public bool ReadsUncommitted { get; set; }
+
+    /// <summary>Gets or sets a value indicating whether another node always creates the key first (a healthy, committed conflict).</summary>
+    public bool LosesCreates { get; set; }
+
+    /// <summary>Gets or sets what happens when an update is sent and again when its answer arrives (time passing on the way).</summary>
+    public Action? OnUpdate { get; set; }
+
+    /// <summary>Gets the number of conflicts this double answered itself.</summary>
+    public int Conflicts => Volatile.Read(ref _conflicts);
+
     public string Bucket => inner.Bucket;
 
-    public ValueTask<KvEntry?> GetAsync(string key, CancellationToken ct) => Check() ?? inner.GetAsync(key, ct);
+    public ValueTask<KvEntry?> GetAsync(string key, CancellationToken ct)
+    {
+        Fail();
+        return IsolatedLeader && ReadsUncommitted && _inFlight.TryGetValue(key, out var proposed) ? new(proposed) : inner.GetAsync(key, ct);
+    }
 
-    public ValueTask<ulong> CreateAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct) => Fail<ulong>() ?? inner.CreateAsync(key, value, ct);
+    public async ValueTask<ulong> CreateAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct)
+    {
+        Fail();
+        if (LosesCreates)
+        {
+            Interlocked.Increment(ref _conflicts);
+            throw new KvConflictException("created by another node (test)");
+        }
 
-    public ValueTask<ulong> UpdateAsync(string key, ReadOnlyMemory<byte> value, ulong expectedRevision, CancellationToken ct) =>
-        Fail<ulong>() ?? inner.UpdateAsync(key, value, expectedRevision, ct);
+        if (IsolatedLeader)
+        {
+            var stored = await inner.GetAsync(key, ct).ConfigureAwait(false);
+            throw Propose(key, value, stored is null || stored.Deleted, stored?.Revision ?? 0, deleted: false);
+        }
 
-    public ValueTask DeleteAsync(string key, ulong expectedRevision, CancellationToken ct) =>
-        Unavailable ? throw new KvUnavailableException("test") : inner.DeleteAsync(key, expectedRevision, ct);
+        return await inner.CreateAsync(key, value, ct).ConfigureAwait(false);
+    }
 
-    public ValueTask<ulong> PutAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct) =>
-        Hang ? HangAsync(ct) : Fail<ulong>() ?? inner.PutAsync(key, value, ct);
+    public async ValueTask<ulong> UpdateAsync(string key, ReadOnlyMemory<byte> value, ulong expectedRevision, CancellationToken ct)
+    {
+        OnUpdate?.Invoke();
+        try
+        {
+            return await SendUpdateAsync(key, value, expectedRevision, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            OnUpdate?.Invoke();
+        }
+    }
+
+    private async ValueTask<ulong> SendUpdateAsync(string key, ReadOnlyMemory<byte> value, ulong expectedRevision, CancellationToken ct)
+    {
+        Fail();
+        if (IsolatedLeader)
+        {
+            var stored = await inner.GetAsync(key, ct).ConfigureAwait(false);
+            throw Propose(key, value, stored?.Revision == expectedRevision, expectedRevision, deleted: false);
+        }
+
+        return await inner.UpdateAsync(key, value, expectedRevision, ct).ConfigureAwait(false);
+    }
+
+    public async ValueTask DeleteAsync(string key, ulong expectedRevision, CancellationToken ct)
+    {
+        Fail();
+        if (IsolatedLeader)
+        {
+            var stored = await inner.GetAsync(key, ct).ConfigureAwait(false);
+            throw Propose(key, ReadOnlyMemory<byte>.Empty, stored?.Revision == expectedRevision, expectedRevision, deleted: true);
+        }
+
+        await inner.DeleteAsync(key, expectedRevision, ct).ConfigureAwait(false);
+    }
+
+    public ValueTask<ulong> PutAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct)
+    {
+        if (Hang)
+        {
+            return HangAsync(ct);
+        }
+
+        Fail();
+        return inner.PutAsync(key, value, ct);
+    }
+
+    public IAsyncEnumerable<KvEntry> WatchAsync(string filter, CancellationToken ct) => inner.WatchAsync(filter, ct);
 
     private static async ValueTask<ulong> HangAsync(CancellationToken ct)
     {
@@ -175,9 +269,25 @@ internal sealed class SwitchableKv(IClusterKv inner) : IClusterKv
         return await never.Task.ConfigureAwait(false);
     }
 
-    public IAsyncEnumerable<KvEntry> WatchAsync(string filter, CancellationToken ct) => inner.WatchAsync(filter, ct);
+    private void Fail()
+    {
+        if (Unavailable)
+        {
+            throw new KvUnavailableException("test");
+        }
+    }
 
-    private ValueTask<KvEntry?>? Check() => Unavailable ? throw new KvUnavailableException("test") : null;
+    /// <summary>What an isolated leader answers to a compare-and-set: nothing when it could propose it, else a conflict.</summary>
+    private Exception Propose(string key, ReadOnlyMemory<byte> value, bool expected, ulong revision, bool deleted)
+    {
+        if (expected && _inFlight.TryAdd(key, new KvEntry(key, value.ToArray(), revision + 1, deleted)))
+        {
+            return new KvUnavailableException("proposed, never acknowledged (test)");
+        }
 
-    private ValueTask<T>? Fail<T>() => Unavailable ? throw new KvUnavailableException("test") : null;
+        // A caller that retries without end fails here instead of overflowing the stack.
+        return Interlocked.Increment(ref _conflicts) > MaxConflicts
+            ? new InvalidOperationException("endless retry against an isolated leader (test)")
+            : new KvConflictException("wrong last revision (isolated leader, test)");
+    }
 }

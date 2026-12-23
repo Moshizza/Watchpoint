@@ -3,6 +3,10 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
+using NATS.Client.Core;
+using NATS.Client.JetStream;
+using NATS.Client.JetStream.Models;
 using Watchpoint.IntegrationTests.Host;
 
 namespace Watchpoint.IntegrationTests.Cluster;
@@ -14,6 +18,9 @@ namespace Watchpoint.IntegrationTests.Cluster;
 /// </summary>
 internal sealed class NatsTestCluster : IAsyncDisposable
 {
+    /// <summary>Routes a server keeps to each peer: the default pool of 3 and one for the system account.</summary>
+    private const int RoutesPerPeer = 4;
+
     private readonly string _binary;
     private readonly string _folder;
     private readonly Process?[] _processes;
@@ -178,7 +185,13 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         _processes[node] = process;
     }
 
-    /// <summary>Waits until every running server answers its JetStream health check.</summary>
+    /// <summary>
+    /// Waits until every running server answers its JetStream health check and, in a cluster, has all its routes and places a
+    /// stream replicated on all of them. The health check alone passes before a meta leader exists. While the servers start,
+    /// routes dialled from both sides are closed as duplicates and dialled again; a peer whose route closed stays "offline"
+    /// for placement (10005) until its next status message, although <c>/jsz</c> already reports it as current. So the routes
+    /// must be complete first (none closes afterwards), and then only a placement shows that every peer is back.
+    /// </summary>
     public async Task WaitReadyAsync(CancellationToken ct)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1) };
@@ -217,6 +230,74 @@ internal sealed class NatsTestCluster : IAsyncDisposable
 
                 await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, ct);
             }
+        }
+
+        while (Size > 1 && !await RoutesCompleteAsync(http, ct))
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException($"The routes between the servers are not complete; logs: {_folder}");
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), TimeProvider.System, ct);
+        }
+
+        for (var i = 0; Size > 1 && i < Size; i++)
+        {
+            if (_processes[i] is not null)
+            {
+                await WaitPlacementAsync(i, deadline, ct);
+            }
+        }
+    }
+
+    private async Task<bool> RoutesCompleteAsync(HttpClient http, CancellationToken ct)
+    {
+        var running = Enumerable.Range(0, Size).Where(i => _processes[i] is not null).ToList();
+        foreach (var i in running)
+        {
+            try
+            {
+                var url = new Uri(string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{_monitorPorts[i]}/routez"));
+                using var json = JsonDocument.Parse(await http.GetStringAsync(url, ct));
+                if (json.RootElement.GetProperty("num_routes").GetInt32() != RoutesPerPeer * (running.Count - 1))
+                {
+                    return false;
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                return false; // not answering yet
+            }
+        }
+
+        return true;
+    }
+
+    /// <summary>Places and deletes a throwaway stream, replicated on every running server, through one server.</summary>
+    private async Task WaitPlacementAsync(int node, DateTime deadline, CancellationToken ct)
+    {
+        await using var connection = new NatsConnection(NatsOpts.Default with { Url = ClientUrl(node), RequestTimeout = TimeSpan.FromSeconds(1) });
+        var js = new NatsJSContext(connection);
+        var name = "ready-" + Name(node);
+        var config = new StreamConfig(name, [name]) { NumReplicas = _processes.Count(p => p is not null), Storage = StreamConfigStorage.Memory };
+        while (true)
+        {
+            try
+            {
+                await js.CreateStreamAsync(config, ct);
+                await js.DeleteStreamAsync(name, ct);
+                return;
+            }
+            catch (Exception ex) when (ex is NatsException or OperationCanceledException && !ct.IsCancellationRequested)
+            {
+                if (DateTime.UtcNow > deadline)
+                {
+                    throw new TimeoutException($"JetStream places no replicated stream through {Name(node)} ({ex.Message}); logs: {_folder}", ex);
+                }
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), TimeProvider.System, ct);
         }
     }
 

@@ -840,5 +840,25 @@
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
     }
+  },
+  "health": {
+    "item": {
+      "not_found": "Health item {id} was not found."
+    },
+    "bundle": {
+      "not_found": "The diagnostic bundle {id} was not found or has expired.",
+      "too_large": "The diagnostic bundle would be too large ({bytes} bytes): shorten the range or include fewer parts."
+    },
+    "thresholds": {
+      "invalid": "The thresholds are invalid.",
+      "required": "A value is required.",
+      "unknown_metric": "{metric} is not a known metric.",
+      "duplicate_metric": "{metric} appears more than once.",
+      "direction_fixed": "The direction of this metric is fixed ({expected}).",
+      "no_threshold": "Give a warning or an error threshold.",
+      "negative": "Thresholds cannot be negative.",
+      "order": "The error threshold ({error}) must be beyond the warning threshold ({warning}).",
+      "sustain_range": "The duration must be between 0 and {max}."
+    }
   }
 }

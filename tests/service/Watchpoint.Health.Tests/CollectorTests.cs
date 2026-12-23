@@ -1,0 +1,295 @@
+using Shouldly;
+using Watchpoint.Health.Contracts;
+using Watchpoint.Health.Internal.Collectors;
+using Watchpoint.Health.Internal.Thresholds;
+using Xunit;
+using static Watchpoint.Health.Tests.Readings;
+
+namespace Watchpoint.Health.Tests;
+
+public sealed class CollectorTests
+{
+    private static readonly HealthNode _node = new(Guid.Parse("0f8fad5b-d9cb-469f-a165-70867728950e"), "node-a", ["front", "pipeline"]);
+    private static readonly string _prefix = $"node.{_node.Id:N}";
+
+    private readonly ThresholdEvaluator _evaluator = new(() => ThresholdSet.Defaults);
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>Collects and evaluates at each instant (seconds after T0); returns the items of the last one by id.</summary>
+    private async Task<Dictionary<string, HealthItem>> RunAsync(IHealthCollector collector, params double[] seconds)
+    {
+        IReadOnlyList<HealthItem> items = [];
+        foreach (var s in seconds.DefaultIfEmpty(0))
+        {
+            items = _evaluator.Evaluate(await collector.CollectAsync(At(s), Ct), At(s)).Items;
+        }
+
+        items.ShouldAllBe(i => i.Category == collector.Category);
+        return items.ToDictionary(i => i.Id);
+    }
+
+    private static decimal Metric(HealthItem item, string metric) => item.Metrics.Single(m => m.Name == metric).Value;
+
+    [Fact]
+    public async Task HLT_U_001_Node_resources()
+    {
+        var source = new FakeNodeResources(new NodeResourceSample(90, 2L << 30, 8L << 30, 12.5, 3,
+            [new VolumeSample("/data", 10L << 30, 100L << 30), new VolumeSample("/var", 4L << 30, 10L << 30)], 420));
+        var items = await RunAsync(new NodeResourcesCollector(_node, source), 0, 120);
+
+        items[$"{_prefix}.cpu"].Status.ShouldBe(HealthStatus.Warning, "90 % for two minutes");
+        Metric(items[$"{_prefix}.memory"], HealthMetrics.NodeMemory).ShouldBe(25m);
+        items[$"{_prefix}.memory"].Status.ShouldBe(HealthStatus.Ok);
+        Metric(items[$"{_prefix}.runtime"], HealthMetrics.NodeHandles).ShouldBe(420);
+        items[$"{_prefix}.disk./data"].Status.ShouldBe(HealthStatus.Warning, "10 % free (and 10 GB) is below 15 % / 20 GB");
+        items[$"{_prefix}.disk./var"].Status.ShouldBe(HealthStatus.Error, "4 GB free is below 5 GB, even at 40 %");
+        items[$"{_prefix}.disk./var"].Metrics.Select(m => (m.Name, m.Value, m.Unit)).ShouldBe([(HealthMetrics.NodeDiskFree, 40m, "%"), (HealthMetrics.NodeDiskFreeGb, 4m, "GB")]);
+
+        (await new NodeResourcesCollector(_node, null).CollectAsync(T0, Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task HLT_U_002_Clock_offset_against_peers()
+    {
+        var source = new FakeClock([new ClockOffsetSample("node-b", 0.2), new ClockOffsetSample("time.example", -1.5)]);
+        var clock = (await RunAsync(new ClockCollector(_node, source), 0, 120))[$"{_prefix}.clock"];
+
+        Metric(clock, HealthMetrics.ClockOffset).ShouldBe(1.5m);
+        clock.Status.ShouldBe(HealthStatus.Warning, "1 s warning, 2 s error (CLU skew limit)");
+        clock.Message!.Args["peer"].ShouldBe("time.example");
+        (await new ClockCollector(_node, new FakeClock([])).CollectAsync(T0, Ct)).ShouldBeEmpty("a single node without time peers");
+    }
+
+    [Fact]
+    public async Task HLT_U_003_Database()
+    {
+        var unreachable = await RunAsync(new DatabaseCollector(new FakeDatabase(new DatabaseSample(false, 0, 0, 0, null, 0, 0))));
+        unreachable.Keys.ShouldBe(["db.reachable"]);
+        unreachable["db.reachable"].Status.ShouldBe(HealthStatus.Error);
+
+        var source = new FakeDatabase(new DatabaseSample(true, 250, 90, 100, null, 5L << 30, 3));
+        var items = await RunAsync(new DatabaseCollector(source), 0, 120);
+        items["db.latency"].Status.ShouldBe(HealthStatus.Error, "p95 250 ms ≥ 200 ms");
+        items["db.connections"].Status.ShouldBe(HealthStatus.Warning, "90 % of the connections");
+        items.ShouldNotContainKey("db.replication.lag", "no replication without HA");
+        items["db.reachable"].Status.ShouldBe(HealthStatus.Ok);
+
+        source.Sample = source.Sample with { ReplicationLagSeconds = 10, LatencyP95Ms = 10 };
+        (await RunAsync(new DatabaseCollector(source), 240, 360))["db.replication.lag"].Status.ShouldBe(HealthStatus.Warning, "lag 5/30 s");
+    }
+
+    [Fact]
+    public async Task HLT_U_004_Event_log()
+    {
+        var source = new FakeEventLog(new EventLogSample(2, 3, 95, 100, [new ConsumerLagSample("history", 20_000), new ConsumerLagSample("alarms", 10)],
+            100L << 20, 1024, TimeSpan.FromHours(1), TimeSpan.FromMinutes(5), AtFloor: false));
+        var items = await RunAsync(new EventLogCollector(source), 0, 120);
+
+        items["log.cluster"].Status.ShouldBe(HealthStatus.Warning, "one NATS member down");
+        items["log.storage"].Status.ShouldBe(HealthStatus.Error, "storage 95 % ≥ 90 %");
+        items["log.consumer.history"].Status.ShouldBe(HealthStatus.Warning, "lag 20,000 ≥ 10,000");
+        items["log.consumer.alarms"].Status.ShouldBe(HealthStatus.Ok);
+        items["log.retention"].Status.ShouldBe(HealthStatus.Ok, "100 MB at 1 KB/s holds more than the one-hour retention");
+    }
+
+    [Fact]
+    public async Task HLT_U_005_Pipeline()
+    {
+        var source = new FakePipeline(new PipelineSample(1500, 1200, 6000, 40, 2, new Dictionary<string, long> { ["commands"] = 5, ["notifications"] = 0 }));
+        var items = await RunAsync(new PipelineCollector(_node, source), 0, 120);
+
+        items[$"pipeline.{_node.Id:N}.latency"].Status.ShouldBe(HealthStatus.Error, "p95 1.2 s ≥ 1 s");
+        items[$"pipeline.{_node.Id:N}.backlog"].Status.ShouldBe(HealthStatus.Warning, "backlog 6,000 ≥ 5,000");
+        items[$"pipeline.{_node.Id:N}.ingest"].Metrics.Select(m => m.Name).ShouldBe([HealthMetrics.PipelineIngestRate, HealthMetrics.PipelineCoalesced, HealthMetrics.PipelineQuotaDropped]);
+        items[$"pipeline.{_node.Id:N}.sideEffects"].Metrics.Select(m => (m.Name, m.Value)).ShouldBe([("pipeline.sideEffectQueue.commands", 5m), ("pipeline.sideEffectQueue.notifications", 0m)]);
+    }
+
+    [Fact]
+    public async Task HLT_U_006_Integrations()
+    {
+        Guid Id(int n) => new($"00000000-0000-0000-0000-00000000000{n}");
+        var source = new FakeIntegrations(
+            [
+                new ConnectionSample(Id(1), "Doors", IntegrationState.Faulted, At(-10), "auth_failed", false, false),
+                new ConnectionSample(Id(2), "Lifts", IntegrationState.Degraded, At(-180), "slow", false, false),
+                new ConnectionSample(Id(3), "Fire", IntegrationState.Reconnecting, At(-360), "timeout", false, false),
+                new ConnectionSample(Id(4), "Cameras", IntegrationState.Connected, At(-3600), null, Flooding: true, Silent: false),
+                new ConnectionSample(Id(5), "Meters", IntegrationState.Connected, At(-3600), null, false, false),
+            ],
+            [new HostSample(Id(6), "host-1", IntegrationState.Faulted, At(-5), 4), new HostSample(Id(7), "host-2", IntegrationState.Connected, At(-60), 0)]);
+        var items = await RunAsync(new IntegrationsCollector(source));
+
+        items[$"connection.{Id(1):N}"].Status.ShouldBe(HealthStatus.Error, "Faulted");
+        items[$"connection.{Id(1):N}"].Message!.Args["reason"].ShouldBe("auth_failed");
+        items[$"connection.{Id(2):N}"].Status.ShouldBe(HealthStatus.Ok, "degraded for 3 min only");
+        items[$"connection.{Id(3):N}"].Status.ShouldBe(HealthStatus.Warning, "reconnecting for more than 5 min");
+        items[$"connection.{Id(4):N}"].Status.ShouldBe(HealthStatus.Warning, "flooding");
+        items[$"connection.{Id(5):N}"].Status.ShouldBe(HealthStatus.Ok);
+        items[$"host.{Id(6):N}"].Status.ShouldBe(HealthStatus.Error);
+        Metric(items[$"host.{Id(6):N}"], HealthMetrics.HostRestarts).ShouldBe(4);
+        items[$"host.{Id(7):N}"].Status.ShouldBe(HealthStatus.Ok);
+    }
+
+    [Fact]
+    public async Task HLT_U_007_Video()
+    {
+        var up = Guid.NewGuid();
+        var down = Guid.NewGuid();
+        var items = await RunAsync(new VideoCollector(new FakeVideo([new GatewaySample(up, "gw-1", true, 12, 0.5), new GatewaySample(down, "gw-2", false, 0, 0)])));
+
+        items[$"gateway.{up:N}"].Status.ShouldBe(HealthStatus.Ok);
+        Metric(items[$"gateway.{up:N}"], HealthMetrics.VideoStreams).ShouldBe(12);
+        items[$"gateway.{down:N}"].Status.ShouldBe(HealthStatus.Error, "gateway down");
+        (await new VideoCollector(null).CollectAsync(T0, Ct)).ShouldBeEmpty("no VID module: no video category");
+    }
+
+    [Fact]
+    public async Task HLT_U_008_Scripts()
+    {
+        (await RunAsync(new ScriptsCollector(new FakeScripts(new ScriptHostSample(true, 0, 0)))))["scripts.host"].Status.ShouldBe(HealthStatus.Ok);
+        (await RunAsync(new ScriptsCollector(new FakeScripts(new ScriptHostSample(true, 2, 4)))))["scripts.host"].Status
+            .ShouldBe(HealthStatus.Warning, "suspended scripts");
+        (await RunAsync(new ScriptsCollector(new FakeScripts(new ScriptHostSample(false, 0, 0)))))["scripts.host"].Status.ShouldBe(HealthStatus.Error);
+    }
+
+    [Fact]
+    public async Task HLT_U_009_Files()
+    {
+        var source = new FakeFiles(new FilesSample([new FileCategorySample("recordings", 96, 100), new FileCategorySample("exports", 10, null)], 1, 7));
+        var items = await RunAsync(new FilesCollector(source), 0, 120);
+
+        items["files.recordings"].Status.ShouldBe(HealthStatus.Error, "quota 96 % ≥ 95 %");
+        items["files.exports"].Metrics.ShouldHaveSingleItem().Name.ShouldBe(HealthMetrics.FilesUsageBytes);
+        items["files.integrity"].Status.ShouldBe(HealthStatus.Error, "an integrity issue is an immediate error");
+    }
+
+    [Fact]
+    public async Task HLT_U_010_Security()
+    {
+        var source = new FakeSecurity(new SecuritySample(
+            [new CertificateSample("node", "CN=node-a", At(0).AddDays(20)), new CertificateSample("ca", "CN=Site CA", At(0).AddDays(3)),
+             new CertificateSample("smtp", "CN=mail", At(0).AddDays(400))],
+            AuditChainValid: false, FailedSignInsPerHour: 12));
+        var items = await RunAsync(new SecurityCollector(source));
+
+        items["certificate.node"].Status.ShouldBe(HealthStatus.Warning, "expires in 20 days (< 30)");
+        items["certificate.ca"].Status.ShouldBe(HealthStatus.Error, "expires in 3 days (< 7)");
+        items["certificate.smtp"].Status.ShouldBe(HealthStatus.Ok);
+        items["security.audit"].Status.ShouldBe(HealthStatus.Error, "chain verification failed");
+        Metric(items["security.signIns"], HealthMetrics.FailedSignIns).ShouldBe(12);
+
+        source.Sample = source.Sample with { AuditChainValid = null };
+        (await RunAsync(new SecurityCollector(source)))["security.audit"].Status.ShouldBe(HealthStatus.Unknown, "no verification ran yet");
+    }
+
+    [Fact]
+    public async Task HLT_U_011_Licence()
+    {
+        async Task<HealthItem> Run(LicenceSample sample) => (await RunAsync(new LicenceCollector(new FakeLicence(sample))))["licence"];
+
+        var valid = await Run(new LicenceSample(LicenceHealthState.Valid, null, [new QuotaUsageSample("devices", 450, 500)]));
+        valid.Status.ShouldBe(HealthStatus.Ok);
+        valid.Metrics.ShouldHaveSingleItem().ShouldBe(new HealthMetric("licence.usage.devices", 90m, "%", null, null));
+        (await Run(new LicenceSample(LicenceHealthState.Grace, At(0).AddDays(10), []))).Status.ShouldBe(HealthStatus.Warning);
+        (await Run(new LicenceSample(LicenceHealthState.Restricted, null, []))).Status.ShouldBe(HealthStatus.Error);
+    }
+
+    [Fact]
+    public async Task HLT_U_012_Backups()
+    {
+        var source = new FakeBackups(new BackupSample(At(0).AddHours(-30), 1L << 30));
+        (await RunAsync(new BackupsCollector(source)))["backups.last"].Status.ShouldBe(HealthStatus.Warning, "30 h > 26 h");
+        source.Sample = new BackupSample(At(0).AddHours(-80), null);
+        (await RunAsync(new BackupsCollector(source)))["backups.last"].Status.ShouldBe(HealthStatus.Error, "80 h > 72 h");
+        source.Sample = new BackupSample(null, null);
+        (await RunAsync(new BackupsCollector(source)))["backups.last"].Status.ShouldBe(HealthStatus.Error, "never backed up");
+    }
+
+    [Fact]
+    public void HLT_U_031_Effective_log_retention_is_reserved_bytes_over_ingest_rate()
+    {
+        EventLogSample Sample(double bytesPerSecond, bool floor = false) =>
+            new(3, 3, 0, 100, [], 100L << 20, bytesPerSecond, TimeSpan.FromHours(24), TimeSpan.FromMinutes(5), floor);
+
+        var ok = EventLogCollector.EffectiveRetention(Sample(1024));
+        ok.Metrics.ShouldHaveSingleItem().ShouldBe(new MetricReading(HealthMetrics.LogEffectiveRetention, 102_400m, "s", Warning: 86_400m, Error: 600m));
+
+        HealthStatus Evaluate(EventLogSample sample) => new ThresholdEvaluator(() => ThresholdSet.Defaults)
+            .Evaluate([EventLogCollector.EffectiveRetention(sample)], T0).Items.Single().Status;
+        Evaluate(Sample(1024)).ShouldBe(HealthStatus.Ok, "28 h of log ≥ 24 h retention");
+        Evaluate(Sample(10 * 1024)).ShouldBe(HealthStatus.Warning, "2.8 h < Log:Retention 24 h");
+        Evaluate(Sample(1024 * 1024)).ShouldBe(HealthStatus.Error, "100 s < 2 × snapshot interval (600 s)");
+        Evaluate(Sample(0)).ShouldBe(HealthStatus.Ok, "no ingest: the configured retention");
+        Evaluate(Sample(1024, floor: true)).ShouldBe(HealthStatus.Warning, "stream at its 64 MB floor: readiness degraded");
+        EventLogCollector.EffectiveRetention(Sample(1024, floor: true)).Message!.Key.ShouldBe("health.messages.eventLogAtFloor");
+    }
+
+    private sealed class FakeNodeResources(NodeResourceSample sample) : INodeResourceSource
+    {
+        public NodeResourceSample Sample() => sample;
+    }
+
+    private sealed class FakeClock(IReadOnlyList<ClockOffsetSample> offsets) : IClockOffsetSource
+    {
+        public ValueTask<IReadOnlyList<ClockOffsetSample>> OffsetsAsync(CancellationToken ct) => ValueTask.FromResult(offsets);
+    }
+
+    private sealed class FakeDatabase(DatabaseSample sample) : IDatabaseHealthSource
+    {
+        public DatabaseSample Sample { get; set; } = sample;
+
+        public ValueTask<DatabaseSample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(Sample);
+    }
+
+    private sealed class FakeEventLog(EventLogSample sample) : IEventLogHealthSource
+    {
+        public ValueTask<EventLogSample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
+    }
+
+    private sealed class FakePipeline(PipelineSample sample) : IPipelineHealthSource
+    {
+        public PipelineSample Sample() => sample;
+    }
+
+    private sealed class FakeIntegrations(IReadOnlyList<ConnectionSample> connections, IReadOnlyList<HostSample> hosts) : IIntegrationHealthSource
+    {
+        public IReadOnlyList<ConnectionSample> Connections() => connections;
+
+        public IReadOnlyList<HostSample> Hosts() => hosts;
+    }
+
+    private sealed class FakeVideo(IReadOnlyList<GatewaySample> gateways) : IVideoHealthSource
+    {
+        public ValueTask<IReadOnlyList<GatewaySample>> GatewaysAsync(CancellationToken ct) => ValueTask.FromResult(gateways);
+    }
+
+    private sealed class FakeScripts(ScriptHostSample sample) : IScriptHostHealthSource
+    {
+        public ScriptHostSample Sample() => sample;
+    }
+
+    private sealed class FakeFiles(FilesSample sample) : IFilesHealthSource
+    {
+        public ValueTask<FilesSample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(sample);
+    }
+
+    private sealed class FakeSecurity(SecuritySample sample) : ISecurityHealthSource
+    {
+        public SecuritySample Sample { get; set; } = sample;
+
+        public ValueTask<SecuritySample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(Sample);
+    }
+
+    private sealed class FakeLicence(LicenceSample sample) : ILicenceHealthSource
+    {
+        public LicenceSample Sample() => sample;
+    }
+
+    private sealed class FakeBackups(BackupSample sample) : IBackupHealthSource
+    {
+        public BackupSample Sample { get; set; } = sample;
+
+        public ValueTask<BackupSample> SampleAsync(CancellationToken ct) => ValueTask.FromResult(Sample);
+    }
+}
