@@ -35,6 +35,30 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         ready.ShouldBeTrue(host.StoppedDescription());
     }
 
+    /// <summary>
+    /// Without connection pooling every database access opens a connection, which the password provider allows only
+    /// asynchronously (STO): a synchronous access anywhere on the start-up path fails here every time, instead of only when
+    /// the pool happens to have no free connection (#369).
+    /// </summary>
+    [Fact]
+    public async Task HST_I_011_Host_starts_without_a_synchronous_database_connection()
+    {
+        await using var db = await postgres.CreateDatabaseAsync(nameof(HostIntegrationTests), Ct);
+        var database = HostProcess.DatabaseSection(db.ConnectionString);
+        database["Databases"]!["default"]!["ExtraOptions"] = "Pooling=false";
+        await using var host = await HostProcess.StartWithNatsAsync("i011", new Dictionary<string, JsonNode> { ["Database"] = database }, Ct);
+
+        using var http = new HttpClient();
+        var ready = await PollAsync(TimeSpan.FromSeconds(30), host, async () =>
+        {
+            using var resp = await http.GetAsync($"http://127.0.0.1:{host.MainPort}/health/ready", Ct);
+            return resp.StatusCode == HttpStatusCode.OK;
+        });
+
+        ready.ShouldBeTrue(host.StoppedDescription());
+        host.Output.ShouldNotContain("opens database connections asynchronously only");
+    }
+
     [Fact]
     public async Task HST_I_002_Host_reports_not_ready_without_database()
     {

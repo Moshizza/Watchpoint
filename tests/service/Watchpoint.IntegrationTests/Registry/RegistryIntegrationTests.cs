@@ -435,6 +435,23 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
     }
 
     /// <summary>
+    /// Without pooling every access opens a connection: the registry loads although synchronous opens are refused (#369).
+    /// </summary>
+    [Fact]
+    public async Task REG_I_012_Snapshot_loads_without_a_pooled_connection()
+    {
+        var db = await DatabaseAsync(nameof(REG_I_012_Snapshot_loads_without_a_pooled_connection));
+        await using var node = await NodeAsync(db, extraOptions: "Pooling=false");
+        node.Reader.Site.Name.Default.ShouldBe("Default Site");
+
+        // The first write of a node that has not read the registry yet loads it too.
+        await using var writing = await NodeAsync(db, extraOptions: "Pooling=false", load: false);
+        var root = new Location(LocationId.New(), null, new LocalizedName("Root", new Dictionary<string, string>()), LocationKind.Site, "", 0, null, null, null, 0, 0);
+        (await writing.Writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertLocation(root)]), _context, Ct)).IsSuccess.ShouldBeTrue();
+        writing.Reader.GetLocation(root.Id).IsSuccess.ShouldBeTrue();
+    }
+
+    /// <summary>
     /// REG-I-009 limit (REG §14): the spec's 3 s on a developer machine or in benchmark runs; a 10 s ceiling on shared
     /// CI runners (<see cref="TimingLimits"/>), where the measurement is only a warning. The ceiling still catches a load
     /// that is an order of magnitude too slow (e.g. one query per device).
@@ -449,7 +466,8 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
         return db;
     }
 
-    private static async Task<Node> NodeAsync(PostgresDatabase db, Action<IServiceCollection>? configure = null)
+    private static async Task<Node> NodeAsync(
+        PostgresDatabase db, Action<IServiceCollection>? configure = null, string? extraOptions = null, bool load = true)
     {
         var cs = new NpgsqlConnectionStringBuilder(db.ConnectionString);
         var settings = new Dictionary<string, string?>
@@ -460,6 +478,7 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
             ["Database:Databases:default:Username"] = cs.Username,
             ["Database:Databases:default:PasswordDev"] = cs.Password,
             ["Database:Databases:default:Tls"] = "Disable",
+            ["Database:Databases:default:ExtraOptions"] = extraOptions,
             ["Database:AllowInsecureRemote"] = "true",
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
@@ -474,6 +493,7 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
         configure?.Invoke(services);
         node.Services = services.BuildServiceProvider();
         await node.Services.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        _ = load; // LOADHERE
         return node;
     }
 
