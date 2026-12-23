@@ -1069,7 +1069,8 @@
       "sessions": "Sessions",
       "audit": "Audit",
       "drafts": "Drafts",
-      "versions": "Versions"
+      "versions": "Versions",
+      "health": "System health"
     },
     "groups": {
       "integrations": "Integrations",
@@ -1080,7 +1081,8 @@
       "usersRights": "Users and rights",
       "sessions": "Sessions",
       "audit": "Audit",
-      "history": "Drafts and history"
+      "history": "Drafts and history",
+      "system": "System"
     },
     "home": {
       "title": "Configuration",
@@ -1405,6 +1407,217 @@
         "key": "Key",
         "familyId": "Family",
         "color": "Colour"
+      }
+    }
+  },
+  "health": {
+    "status": {
+      "ok": "OK",
+      "warning": "Warning",
+      "error": "Error",
+      "unknown": "Unknown"
+    },
+    "categories": {
+      "node": "Nodes",
+      "database": "Database",
+      "eventLog": "Event log",
+      "pipeline": "Pipeline",
+      "integrations": "Integrations",
+      "video": "Video",
+      "scripts": "Scripts",
+      "files": "Files",
+      "security": "Security",
+      "licence": "Licence",
+      "backups": "Backups"
+    },
+    "items": {
+      "auditChain": "Audit chain",
+      "backup": "Last backup",
+      "certificate": "Certificate {name} ({subject})",
+      "clock": "Clock of {node}",
+      "connection": "Connection {name}",
+      "cpu": "CPU of {node}",
+      "database": "Database",
+      "databaseConnections": "Database connections",
+      "databaseLatency": "Database latency",
+      "databaseReplication": "Database replication",
+      "disk": "Disk {volume} of {node}",
+      "eventLogCluster": "Event log cluster",
+      "eventLogConsumer": "Event log consumer {consumer}",
+      "eventLogRetention": "Event log retention",
+      "eventLogStorage": "Event log storage",
+      "failedSignIns": "Failed sign-ins",
+      "fileCategory": "Files: {category}",
+      "fileIntegrity": "File integrity",
+      "gateway": "Video gateway {name}",
+      "host": "Integration host {name}",
+      "licence": "Licence",
+      "load": "Load of {node}",
+      "memory": "Memory of {node}",
+      "pipelineBacklog": "Pipeline backlog on {node}",
+      "pipelineIngest": "Pipeline ingest on {node}",
+      "pipelineLatency": "Pipeline latency on {node}",
+      "pipelineSideEffects": "Side-effect queues on {node}",
+      "runtime": "Runtime of {node}",
+      "scriptHost": "Script host"
+    },
+    "messages": {
+      "auditChainBroken": "The audit chain is broken: records may have been altered.",
+      "backupNever": "No successful backup yet.",
+      "clockPeer": "Offset of {offset} s against {peer}.",
+      "connectionFlooding": "The connection is flooding the pipeline.",
+      "connectionSilent": "The connection has sent nothing for a long time.",
+      "connectionState": "The connection is {state, select, connected {connected} degraded {degraded} reconnecting {reconnecting} faulted {faulted} other {stopped}} since {since}.",
+      "databaseUnreachable": "The database cannot be reached.",
+      "eventLogAtFloor": "The event log stream is at its minimum size: retention is short.",
+      "eventLogMembersDown": "{up} of {total} event log servers are up.",
+      "gatewayDown": "The gateway is down.",
+      "hostState": "The host is {state, select, connected {ready} degraded {degraded} reconnecting {restarting} faulted {faulted} other {stopped}} since {since}.",
+      "licenceGrace": "The licence is in its grace period until {until}.",
+      "licenceRestricted": "The licence restricts the product.",
+      "scriptHostDown": "The script host is down."
+    },
+    "recommendations": {
+      "pipeline": {
+        "addNode": "Add a pipeline node: {node} is slow at busy hours."
+      },
+      "integrations": {
+        "addNode": "Add an integration node: {node} is near its device capacity."
+      },
+      "history": {
+        "dedicatedServer": "Move history to a dedicated database server: it takes most of the database and slows it down."
+      },
+      "front": {
+        "addNode": "Add a front node: {node} is near its session capacity."
+      },
+      "video": {
+        "subStreams": "Use sub-streams on {item}: the video gateway is busy."
+      },
+      "storage": {
+        "extend": "Extend volume {item}: it will be nearly full soon."
+      }
+    },
+    "metrics": {
+      "node": {
+        "cpu": "CPU",
+        "memory": "Memory",
+        "memoryBytes": "Working set",
+        "gcPauseP99": "GC pause (p99)",
+        "threadPoolQueue": "Thread pool queue",
+        "diskFree": "Free space",
+        "diskFreeGb": "Free space (GB)",
+        "handles": "Open handles",
+        "devices": "Devices",
+        "connections": "Connections",
+        "partitions": "Partitions",
+        "webSessions": "Sessions",
+        "capacityShare": "Capacity used",
+        "diskDaysToTenPercent": "Days until 10 % free"
+      },
+      "clock": {
+        "offset": "Offset"
+      },
+      "db": {
+        "latencyP95": "Latency (p95)",
+        "connections": "Connections used",
+        "replicationLag": "Replication lag",
+        "sizeBytes": "Size",
+        "longestTransaction": "Longest transaction",
+        "historyShare": "History share",
+        "latencyFirstDay": "Latency, first day",
+        "latencyLastDay": "Latency, last day"
+      },
+      "log": {
+        "storage": "Storage used",
+        "membersUp": "Servers up",
+        "consumerLag": "Consumer lag",
+        "effectiveRetention": "Effective retention"
+      },
+      "pipeline": {
+        "ingestRate": "Ingest rate",
+        "latencyP95": "Latency (p95)",
+        "backlog": "Backlog",
+        "coalesced": "Coalesced",
+        "quotaDropped": "Dropped (quota)",
+        "sideEffectQueue": "Side-effect queues",
+        "slowBusyHours": "Slow busy hours"
+      },
+      "integrations": {
+        "hostRestarts": "Restarts"
+      },
+      "video": {
+        "streams": "Streams",
+        "webRtcFailuresPerHour": "WebRTC failures per hour",
+        "cpu": "Gateway CPU"
+      },
+      "scripts": {
+        "suspended": "Suspended scripts",
+        "limitBreachesPerHour": "Limit breaches per hour"
+      },
+      "files": {
+        "usageBytes": "Used",
+        "quota": "Quota used",
+        "integrityIssues": "Integrity issues",
+        "replicationBacklog": "Replication backlog"
+      },
+      "security": {
+        "certificateDaysLeft": "Days left",
+        "failedSignInsPerHour": "Failed sign-ins per hour"
+      },
+      "licence": {
+        "usage": "Usage"
+      },
+      "backups": {
+        "ageHours": "Age (hours)",
+        "sizeBytes": "Size"
+      }
+    },
+    "ui": {
+      "overall": "Overall status: {status}",
+      "updated": "Updated {at}",
+      "nodes": "Nodes",
+      "roles": "Roles: {roles}",
+      "neverSeen": "Never seen",
+      "noItems": "Nothing is reported in this category.",
+      "recommendations": "Recommendations",
+      "noRecommendations": "No recommendation.",
+      "evidence": "Evidence",
+      "metrics": "Metrics",
+      "metric": "Metric",
+      "value": "Value",
+      "warningAt": "Warning at",
+      "errorAt": "Error at",
+      "history": "Last 24 hours",
+      "noHistory": "No history yet.",
+      "help": "Help",
+      "chart": "{metric} over the last 24 hours, from {min} to {max}",
+      "bundle": {
+        "open": "Diagnostic bundle…",
+        "title": "Diagnostic bundle",
+        "parts": "Include",
+        "from": "From",
+        "to": "To",
+        "redactIps": "Hash IP addresses too",
+        "preview": "Preview",
+        "files": "Files",
+        "path": "File",
+        "size": "Size",
+        "total": "Total: {size}",
+        "redaction": "Secrets, credentials, e-mail addresses and phone numbers are removed or hashed.",
+        "confirm": "Build the bundle",
+        "building": "Building the bundle… {progress} %",
+        "ready": "The bundle is ready. It is kept 7 days.",
+        "download": "Download",
+        "failed": "The bundle could not be built.",
+        "part": {
+          "logs": "Logs",
+          "metrics": "Metrics",
+          "config": "Configuration (without secrets)",
+          "health": "Health history",
+          "versions": "Versions",
+          "connections": "Connection diagnostics",
+          "cluster": "Cluster state"
+        }
       }
     }
   }

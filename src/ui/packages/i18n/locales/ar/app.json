@@ -1069,7 +1069,8 @@
       "sessions": "الجلسات",
       "audit": "التدقيق",
       "drafts": "المسودات",
-      "versions": "الإصدارات"
+      "versions": "الإصدارات",
+      "health": "حالة النظام"
     },
     "groups": {
       "integrations": "التكاملات",
@@ -1080,7 +1081,8 @@
       "usersRights": "المستخدمون والصلاحيات",
       "sessions": "الجلسات",
       "audit": "التدقيق",
-      "history": "المسودات والسجل"
+      "history": "المسودات والسجل",
+      "system": "النظام"
     },
     "home": {
       "title": "الإعداد",
@@ -1405,6 +1407,217 @@
         "key": "المفتاح",
         "familyId": "العائلة",
         "color": "اللون"
+      }
+    }
+  },
+  "health": {
+    "status": {
+      "ok": "سليم",
+      "warning": "تحذير",
+      "error": "خطأ",
+      "unknown": "غير معروف"
+    },
+    "categories": {
+      "node": "العُقد",
+      "database": "قاعدة البيانات",
+      "eventLog": "سجل الأحداث",
+      "pipeline": "خط المعالجة",
+      "integrations": "التكاملات",
+      "video": "الفيديو",
+      "scripts": "البرامج النصية",
+      "files": "الملفات",
+      "security": "الأمان",
+      "licence": "الترخيص",
+      "backups": "النسخ الاحتياطية"
+    },
+    "items": {
+      "auditChain": "سلسلة التدقيق",
+      "backup": "آخر نسخة احتياطية",
+      "certificate": "الشهادة {name} ({subject})",
+      "clock": "ساعة {node}",
+      "connection": "الاتصال {name}",
+      "cpu": "معالج {node}",
+      "database": "قاعدة البيانات",
+      "databaseConnections": "اتصالات قاعدة البيانات",
+      "databaseLatency": "زمن استجابة قاعدة البيانات",
+      "databaseReplication": "نسخ قاعدة البيانات المتماثل",
+      "disk": "القرص {volume} في {node}",
+      "eventLogCluster": "عنقود سجل الأحداث",
+      "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
+      "eventLogRetention": "مدة الاحتفاظ بسجل الأحداث",
+      "eventLogStorage": "تخزين سجل الأحداث",
+      "failedSignIns": "محاولات تسجيل الدخول الفاشلة",
+      "fileCategory": "الملفات: {category}",
+      "fileIntegrity": "سلامة الملفات",
+      "gateway": "بوابة الفيديو {name}",
+      "host": "مضيف التكامل {name}",
+      "licence": "الترخيص",
+      "load": "حِمل {node}",
+      "memory": "ذاكرة {node}",
+      "pipelineBacklog": "قائمة انتظار خط المعالجة في {node}",
+      "pipelineIngest": "استيعاب خط المعالجة في {node}",
+      "pipelineLatency": "زمن استجابة خط المعالجة في {node}",
+      "pipelineSideEffects": "قوائم التأثيرات الجانبية في {node}",
+      "runtime": "بيئة التشغيل في {node}",
+      "scriptHost": "مضيف البرامج النصية"
+    },
+    "messages": {
+      "auditChainBroken": "سلسلة التدقيق منقطعة: ربما عُدّلت بعض السجلات.",
+      "backupNever": "لا توجد نسخة احتياطية ناجحة بعد.",
+      "clockPeer": "فارق {offset} ث مقارنةً بـ {peer}.",
+      "connectionFlooding": "الاتصال يُغرق خط المعالجة.",
+      "connectionSilent": "لم يُرسل الاتصال شيئًا منذ مدة طويلة.",
+      "connectionState": "حالة الاتصال: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
+      "databaseUnreachable": "تعذّر الوصول إلى قاعدة البيانات.",
+      "eventLogAtFloor": "تدفق سجل الأحداث في حده الأدنى: مدة الاحتفاظ قصيرة.",
+      "eventLogMembersDown": "{up} من {total} من خوادم سجل الأحداث تعمل.",
+      "gatewayDown": "البوابة متوقفة.",
+      "hostState": "حالة المضيف: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
+      "licenceGrace": "الترخيص في فترة السماح حتى {until}.",
+      "licenceRestricted": "الترخيص يقيّد المنتج.",
+      "scriptHostDown": "مضيف البرامج النصية متوقف."
+    },
+    "recommendations": {
+      "pipeline": {
+        "addNode": "أضف عقدة خط معالجة: {node} بطيئة في ساعات الذروة."
+      },
+      "integrations": {
+        "addNode": "أضف عقدة تكامل: {node} قريبة من سعتها من الأجهزة."
+      },
+      "history": {
+        "dedicatedServer": "انقل السجل التاريخي إلى خادم قاعدة بيانات مخصص: فهو يشغل معظم القاعدة ويبطئها."
+      },
+      "front": {
+        "addNode": "أضف عقدة واجهة: {node} قريبة من سعتها من الجلسات."
+      },
+      "video": {
+        "subStreams": "استخدم التدفقات الفرعية على {item}: بوابة الفيديو مشغولة."
+      },
+      "storage": {
+        "extend": "وسّع وحدة التخزين {item}: ستمتلئ تقريبًا قريبًا."
+      }
+    },
+    "metrics": {
+      "node": {
+        "cpu": "المعالج",
+        "memory": "الذاكرة",
+        "memoryBytes": "الذاكرة المستخدمة",
+        "gcPauseP99": "توقف جامع البيانات (p99)",
+        "threadPoolQueue": "قائمة انتظار مجمع الخيوط",
+        "diskFree": "المساحة الحرة",
+        "diskFreeGb": "المساحة الحرة (غيغابايت)",
+        "handles": "المقابض المفتوحة",
+        "devices": "الأجهزة",
+        "connections": "الاتصالات",
+        "partitions": "الأقسام",
+        "webSessions": "الجلسات",
+        "capacityShare": "السعة المستخدمة",
+        "diskDaysToTenPercent": "الأيام حتى بلوغ 10 % حرة"
+      },
+      "clock": {
+        "offset": "الفارق"
+      },
+      "db": {
+        "latencyP95": "زمن الاستجابة (p95)",
+        "connections": "الاتصالات المستخدمة",
+        "replicationLag": "تأخر النسخ المتماثل",
+        "sizeBytes": "الحجم",
+        "longestTransaction": "أطول معاملة",
+        "historyShare": "حصة السجل التاريخي",
+        "latencyFirstDay": "زمن الاستجابة، اليوم الأول",
+        "latencyLastDay": "زمن الاستجابة، اليوم الأخير"
+      },
+      "log": {
+        "storage": "التخزين المستخدم",
+        "membersUp": "الخوادم العاملة",
+        "consumerLag": "تأخر المستهلك",
+        "effectiveRetention": "مدة الاحتفاظ الفعلية"
+      },
+      "pipeline": {
+        "ingestRate": "معدل الاستيعاب",
+        "latencyP95": "زمن الاستجابة (p95)",
+        "backlog": "قائمة الانتظار",
+        "coalesced": "المدمجة",
+        "quotaDropped": "المُسقطة (الحصة)",
+        "sideEffectQueue": "قوائم التأثيرات الجانبية",
+        "slowBusyHours": "ساعات الذروة البطيئة"
+      },
+      "integrations": {
+        "hostRestarts": "مرات إعادة التشغيل"
+      },
+      "video": {
+        "streams": "التدفقات",
+        "webRtcFailuresPerHour": "إخفاقات WebRTC في الساعة",
+        "cpu": "معالج البوابة"
+      },
+      "scripts": {
+        "suspended": "البرامج النصية المعلّقة",
+        "limitBreachesPerHour": "تجاوزات الحدود في الساعة"
+      },
+      "files": {
+        "usageBytes": "المستخدم",
+        "quota": "الحصة المستخدمة",
+        "integrityIssues": "مشكلات السلامة",
+        "replicationBacklog": "تأخر النسخ المتماثل"
+      },
+      "security": {
+        "certificateDaysLeft": "الأيام المتبقية",
+        "failedSignInsPerHour": "محاولات الدخول الفاشلة في الساعة"
+      },
+      "licence": {
+        "usage": "الاستخدام"
+      },
+      "backups": {
+        "ageHours": "العمر (ساعات)",
+        "sizeBytes": "الحجم"
+      }
+    },
+    "ui": {
+      "overall": "الحالة العامة: {status}",
+      "updated": "آخر تحديث {at}",
+      "nodes": "العُقد",
+      "roles": "الأدوار: {roles}",
+      "neverSeen": "لم تُرصد قط",
+      "noItems": "لا شيء مُبلّغ عنه في هذه الفئة.",
+      "recommendations": "التوصيات",
+      "noRecommendations": "لا توجد توصيات.",
+      "evidence": "الأدلة",
+      "metrics": "المقاييس",
+      "metric": "المقياس",
+      "value": "القيمة",
+      "warningAt": "التحذير عند",
+      "errorAt": "الخطأ عند",
+      "history": "آخر 24 ساعة",
+      "noHistory": "لا يوجد سجل بعد.",
+      "help": "مساعدة",
+      "chart": "{metric} خلال آخر 24 ساعة، من {min} إلى {max}",
+      "bundle": {
+        "open": "حزمة التشخيص…",
+        "title": "حزمة التشخيص",
+        "parts": "تضمين",
+        "from": "من",
+        "to": "إلى",
+        "redactIps": "تجزئة عناوين IP أيضًا",
+        "preview": "معاينة",
+        "files": "الملفات",
+        "path": "الملف",
+        "size": "الحجم",
+        "total": "الإجمالي: {size}",
+        "redaction": "تُزال الأسرار وبيانات الاعتماد وعناوين البريد الإلكتروني وأرقام الهواتف أو تُجزّأ.",
+        "confirm": "إنشاء الحزمة",
+        "building": "جارٍ إنشاء الحزمة… {progress} %",
+        "ready": "الحزمة جاهزة. تُحفظ 7 أيام.",
+        "download": "تنزيل",
+        "failed": "تعذّر إنشاء الحزمة.",
+        "part": {
+          "logs": "السجلات",
+          "metrics": "المقاييس",
+          "config": "الإعدادات (بدون أسرار)",
+          "health": "سجل الحالة",
+          "versions": "الإصدارات",
+          "connections": "تشخيص الاتصالات",
+          "cluster": "حالة العنقود"
+        }
       }
     }
   }
