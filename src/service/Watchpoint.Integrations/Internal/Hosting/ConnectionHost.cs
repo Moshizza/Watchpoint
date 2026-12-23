@@ -202,6 +202,14 @@ internal sealed class RemoteConnectionHost(PackageCatalog catalog, IRemoteHosts 
         return connection.HostMode == HostMode.Remote && MovedTo(connection) is null && Candidate(connection) is { } candidate ? Remaining(candidate.Since) : null;
     }
 
+    public HostId? ReadyHost(Connection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.HostMode == HostMode.Remote && (MovedTo(connection) ?? connection.HostId?.Value) is { } id && hosts.Find(id) is { State: HostState.Ready }
+            ? HostId.From(id)
+            : null;
+    }
+
     public Result<HostedConnector> Create(Connection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
@@ -262,6 +270,12 @@ internal sealed class ConnectionHostRouter(IEnumerable<IConnectionHost> hosts) :
     {
         ArgumentNullException.ThrowIfNull(connection);
         return Array.Find(_hosts, h => h.Supports(connection.HostMode))?.FailoverDue(connection);
+    }
+
+    public HostId? ReadyHost(Connection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return Array.Find(_hosts, h => h.Supports(connection.HostMode))?.ReadyHost(connection);
     }
 
     public Result<HostedConnector> Create(Connection connection)
