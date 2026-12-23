@@ -129,10 +129,11 @@ jobs:
         env:
           WATCHPOINT_REQUIRE_CONTAINERS: "1"
         # No common results folder: a report is named after its start time, and two of the 41 programs can start in the same
-        # microsecond. Each writes to TestResults next to its assembly.
+        # microsecond. Each writes to TestResults next to its assembly. Two assemblies at a time instead of four: the connector
+        # tests exchange UDP and TCP messages and miss them on a full runner, and this job still ends long before the shards.
         run: |
           modules=$(grep -vE '/Watchpoint\.(Integration|Contract)Tests\.dll$' ci-output/test-assemblies | paste -sd ';')
-          dotnet test --test-modules "$modules" --report-xunit-xml
+          dotnet test --test-modules "$modules" --report-xunit-xml --max-parallel-test-modules 2
 
       # Standard type library (SCM §8); package folders are added here when the first package exists.
       - name: Validate type library
