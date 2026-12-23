@@ -104,7 +104,8 @@ public sealed class IdentitySecurityTests : IDisposable
         signIn.Error.Code.Value.ShouldBe("common.rate_limited");
         signIn.Error.Kind.ShouldBe(ErrorKind.TooManyRequests);
 
-        var directory = new UserDirectory(_harness.DbFactory, _harness.SessionRegistry, new PasswordPolicy(new PasswordPolicyOptions(HistoryCount: 0)), busy, _harness.Clock, _harness.LockoutService);
+        var directory = new UserDirectory(_harness.DbFactory, _harness.SessionRegistry, new PasswordPolicy(new PasswordPolicyOptions(HistoryCount: 0)), busy, _harness.Clock, _harness.LockoutService,
+            cache: _harness.UserCache);
         (await directory.SetPasswordAsync(uid, "AnotherPassword123!", false, _systemCtx, Ct)).Error.Code.Value.ShouldBe("common.rate_limited");
         (await directory.ChangeOwnPasswordAsync(uid, Password, "AnotherPassword123!", null, Ct)).Error.Code.Value.ShouldBe("common.rate_limited");
         (await directory.CreateAsync(new NewUser("pool.user2", "Pool User 2"), Password, _systemCtx, Ct)).Error.Code.Value.ShouldBe("common.rate_limited");
@@ -299,11 +300,19 @@ public sealed class IdentitySecurityTests : IDisposable
 
         // A new registry over the same database: what a restarted node has.
         using var restarted = new SessionRegistry(_harness.DbFactory, _harness.Clock);
+        var service = new JwtTokenService(_harness.KeyRing, restarted, _harness.Clock);
+
+        // Until its sessions are loaded it answers for none, the revoked one above all (#369).
+        await Should.ThrowAsync<InvalidOperationException>(async () => await service.ValidateAccessTokenAsync(jwt));
+        Should.Throw<InvalidOperationException>(() => restarted.Get(revokedSession.Id));
+        Should.Throw<InvalidOperationException>(() => restarted.IsRevoked(revokedSession.Id));
+        Should.Throw<InvalidOperationException>(() => restarted.ListActive(new SessionQuery()));
+
+        await restarted.LoadAsync(Ct);
         restarted.IsRevoked(revokedSession.Id).ShouldBeTrue();
         restarted.IsRevoked(activeSession.Id).ShouldBeFalse();
         restarted.ListActive(new SessionQuery(UserId: user.Id)).Select(s => s.Id).ShouldBe([activeSession.Id]);
 
-        var service = new JwtTokenService(_harness.KeyRing, restarted, _harness.Clock);
         (await service.ValidateAccessTokenAsync(jwt)).Error.Code.Value.ShouldBe("identity.token.revoked");
 
         // RevokeWhere (maintenance mode, rights changes) reaches sessions created before the restart.
@@ -778,6 +787,7 @@ public sealed class IdentitySecurityTests : IDisposable
         var entity = await db.Users.AsTracking().SingleAsync(u => u.Id == id, Ct);
         change(entity);
         await db.SaveChangesAsync(Ct);
+        await _harness.UserCache.RefreshAsync(Ct); // written elsewhere: it reaches this node with the refresh (IDN §4)
     }
 
     private AuthenticationService AuthWith(Argon2PasswordHasher hasher) =>

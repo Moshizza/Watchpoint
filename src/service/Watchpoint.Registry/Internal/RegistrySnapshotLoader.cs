@@ -25,13 +25,14 @@ internal static class RegistrySnapshotLoader
     /// <param name="db">The registry context.</param>
     /// <param name="configuredSiteId">The site id of the node settings (<c>Site:Id</c>, HST §4).</param>
     /// <param name="logger">The logger for the mismatch warning.</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>The snapshot.</returns>
-    public static RegistrySnapshot Load(RegistryDbContext db, SiteId configuredSiteId, ILogger logger)
+    public static async Task<RegistrySnapshot> LoadAsync(RegistryDbContext db, SiteId configuredSiteId, ILogger logger, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(logger);
 
-        var siteRecord = db.Sites.AsNoTracking().FirstOrDefault();
+        var siteRecord = await db.Sites.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false);
         Site site;
         if (siteRecord == null)
         {
@@ -49,7 +50,7 @@ internal static class RegistrySnapshotLoader
             site = new Site(storedSiteId, new LocalizedName(siteRecord.NameDefault, translations), siteRecord.DefaultTimezone, siteRecord.RowVersion);
         }
 
-        var locations = db.Locations.AsNoTracking().ToList().ToDictionary(
+        var locations = (await db.Locations.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
             r => LocationId.From(r.Id),
             r =>
             {
@@ -68,7 +69,7 @@ internal static class RegistrySnapshotLoader
                     r.RowVersion);
             });
 
-        var tagFamilies = db.TagFamilies.AsNoTracking().ToList().ToDictionary(
+        var tagFamilies = (await db.TagFamilies.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
             r => TagFamilyId.From(r.Id),
             r =>
             {
@@ -82,7 +83,7 @@ internal static class RegistrySnapshotLoader
                     r.RowVersion);
             });
 
-        var tags = db.Tags.AsNoTracking().ToList().ToDictionary(
+        var tags = (await db.Tags.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
             r => TagId.From(r.Id),
             r =>
             {
@@ -96,7 +97,7 @@ internal static class RegistrySnapshotLoader
                     r.RowVersion);
             });
 
-        var servers = db.Servers.AsNoTracking().ToList().ToDictionary(
+        var servers = (await db.Servers.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
             r => ServerId.From(r.Id),
             r =>
             {
@@ -118,7 +119,7 @@ internal static class RegistrySnapshotLoader
                     r.RowVersion);
             });
 
-        var devices = db.Devices.AsNoTracking().ToList().ToDictionary(
+        var devices = (await db.Devices.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
             r => DeviceId.From(r.Id),
             r =>
             {
@@ -149,7 +150,7 @@ internal static class RegistrySnapshotLoader
                     r.RowVersion);
             });
 
-        var links = db.DeviceLinks.AsNoTracking().ToList().Select(r =>
+        var links = (await db.DeviceLinks.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).Select(r =>
             new DeviceLink(
                 LinkId.From(r.Id),
                 Enum.Parse<LinkKind>(r.Kind),
@@ -157,7 +158,7 @@ internal static class RegistrySnapshotLoader
                 DeviceId.From(r.ToId),
                 r.RowVersion)).ToList();
 
-        var customFields = db.CustomFields.AsNoTracking().ToList().ToDictionary(
+        var customFields = (await db.CustomFields.AsNoTracking().ToListAsync(ct).ConfigureAwait(false)).ToDictionary(
             r => CustomFieldId.From(r.Id),
             r =>
             {
@@ -174,7 +175,7 @@ internal static class RegistrySnapshotLoader
                     r.RowVersion);
             });
 
-        var revision = db.Revision.AsNoTracking().FirstOrDefault()?.Value ?? 0;
+        var revision = (await db.Revision.AsNoTracking().FirstOrDefaultAsync(ct).ConfigureAwait(false))?.Value ?? 0;
 
         return new RegistrySnapshot(
             revision,

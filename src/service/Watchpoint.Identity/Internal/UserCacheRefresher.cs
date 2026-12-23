@@ -56,7 +56,7 @@ internal sealed class UserCacheRefresher(UserCache cache, UserDirectory director
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException || !stoppingToken.IsCancellationRequested)
                 {
-                    // The database may not be migrated or reachable yet: the synchronous reads keep their direct path until
+                    // The database may not be migrated or reachable yet: the synchronous reads are refused until
                     // the first load (UserDirectory), and every later failure leaves the last cache in place.
                     _refreshFailed(_logger, ex);
                     next = cache.Current is null ? RetryDelay : Interval;

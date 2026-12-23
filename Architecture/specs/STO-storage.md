@@ -175,7 +175,9 @@ outside Development.
   capability (and compression/continuous aggregates). Missing `timescaledb` is a warning
   (`STO1203`), not an error. `pgcrypto` is not required: `gen_random_uuid()` is built into
   PostgreSQL since 13.
-- Connections open asynchronously only (the password provider is asynchronous).
+- Connections open asynchronously only (the password provider is asynchronous). A synchronous access works only while the
+  pool has an idle connection, so the analyzer refuses it in `src/` (WP0006, TST §7); modules with synchronous reads
+  load what they need into memory at start-up (#369).
 - Pool statistics are not exposed by Npgsql's API: pool usage comes from Npgsql's own meter
   (`Npgsql`, `db.client.connections.usage`), exported with the node's metrics.
 - Minimum server version: 16. Lower → `storage.provider.unsupported_version`.
@@ -248,6 +250,9 @@ Rules:
   1, 2, 4, 8, then every 15 s (`STO1202`) until `Database:StartupWait`; then
   `storage.unavailable` with exit 75. An unsupported version stops at once (exit 70); invalid
   settings stop with exit 78.
+- Start-up loads (`IStorageStartup.LoadAsync`: registry, stored types, users and sessions) follow the same rule: while the
+  database is unavailable (transient driver error, connection failed without SQLSTATE, class 57P) the load runs again with
+  these delays until `Database:StartupWait`, then exit 75; any other failure stops the start at once (exit 70).
 - Downgrades are not supported; restore from backup instead (DEP).
 
 ### 6.4 Health checks
@@ -436,6 +441,7 @@ the `CertificationContext` module whose provider migration each provider supplie
 | STO-U-023 | U | Health check reports provider and version | Fake provider → data contains `provider`, `version` |
 | STO-U-024 | U | Capabilities: TimescaleDB probed | Probe without extension → `TimeSeriesExtension=false`, warning 1203 |
 | STO-U-025 | U | Version below 16 rejected | Probe "15.4" → `storage.provider.unsupported_version` |
+| STO-U-026 | U | A start-up load follows the wait rule | 57P01, then connection refused, then success → third attempt loads, 1202 twice; never back → exit 75; missing table, defect or refused synchronous open → thrown at the first attempt (T1.10c) |
 | STO-I-001 | I | Probe real PostgreSQL | Container → version ≥ 16, `timescaledb` in extensions |
 | STO-I-002 | I | Migrations create module schema and history table | Test module context with one table → `wp_testmod.__ef_migrations` row exists |
 | STO-I-003 | I | Migrations idempotent | Run twice → no error, no duplicate rows |
@@ -458,3 +464,4 @@ the `CertificationContext` module whose provider migration each provider supplie
 |---|---|---|
 | T1.03 | §4, §5, §6, §9, §10, §11 | STO-U-001…STO-U-015, STO-I-001…STO-I-006 |
 | T1.04 | §7, §8 | STO-U-016…STO-U-025, STO-I-007…STO-I-015 |
+| T1.10c | §6.3 (start-up loads) | STO-U-026 |

@@ -37,6 +37,7 @@ Watchpoint.Registry/
 │   └── RegistryErrors.cs
 ├── Internal/
 │   ├── RegistrySnapshot.cs        immutable in-memory model + indexes
+│   ├── RegistrySnapshotStore.cs   current snapshot, loaded once at start-up
 │   ├── RegistryReader.cs
 │   ├── RegistryWriter.cs          validation + persistence + snapshot rebuild
 │   ├── LocationPaths.cs
@@ -277,6 +278,12 @@ collections rebuilt incrementally): by id for every entity; `(serverId, nativeId
 subtree ids` (via Path prefix); `tagId → devices`; `typeId → devices`; links by endpoint.
 Text search uses a precomputed normalised search key per device (display names in all
 cultures + vendor name + native id; lower-case, diacritics removed).
+
+The snapshot is loaded once, asynchronously, by the start-up task `Registry: load` (phase `Schema`, order 5: after the
+migrations, before the history start and every other reader), or by a write that comes first. The reads of
+`IRegistryReader` are synchronous and never open a connection (STO §5: connections open asynchronously only, #369);
+all its queries run in one repeatable-read transaction, so a commit of another node meanwhile is read whole or not at
+all, and the writes of this node wait for the load. A read before the load throws `InvalidOperationException`, and the health check reports the node not ready (§12).
 
 Expected size: 50,000 devices ≈ 60 MB; start-up load ≤ 3 s for 50,000 devices (REG-I-009).
 
@@ -536,6 +543,8 @@ persistence fake). Integration: `Watchpoint.IntegrationTests/Registry`.
 | REG-U-068 | U | Record exactly at the log limit is committed, one byte over is refused | Limit = exact size of the batch's record (revision 1) → committed; limit − 1 → `registry.batch.too_large` with `max` = limit − 1, `bytes` = size; nothing written |
 | REG-U-069 | U | Query by server, category, parent, roots and sort | Server list, category via catalog, `Parent` direct children, `RootsOnly`, `-name` and `type,name` orders; unknown sort field → `common.sort.invalid_field` |
 | REG-U-070 | U | Device patch incremental semantics | Name set then cleared (null); `TagsSet` → `TagsAdd` → `TagsRemove`; `AttributesMerge` with null removes a key; version +1 |
+| REG-U-071 | U | Registry not loaded yet | Read before the load → `InvalidOperationException`, health check unhealthy; after `LoadAsync` → readable and healthy; a second load keeps the snapshot (T1.10c) |
+| REG-U-072 | U | A write during the load is not lost | Load held open, `ApplyAsync` started → waits; load released → the write is applied to the loaded snapshot (T1.10c) |
 | REG-I-001 | I | Persist and reload | Apply batch; new registry instance loads same snapshot (deep equality) |
 | REG-I-002 | I | Transaction atomicity | Failure injected mid-persist → nothing persisted, snapshot unchanged |
 | REG-I-003 | I | Unique constraints back up validation | Direct duplicate insert (bypassing validation) → DB rejects |
@@ -547,6 +556,8 @@ persistence fake). Integration: `Watchpoint.IntegrationTests/Registry`.
 | REG-I-009 | I | Load time 50,000 devices | Seed 50,000 devices → snapshot load < 3 s on a developer machine or with `WATCHPOINT_STRICT_TIMING=1` (benchmark run); on shared CI runners (`CI=true`) < 10 s (TST §4.7), and the measured time is written to the test output. Memory < 150 MB is a benchmark measurement, not asserted in CI |
 | REG-I-010 | I | PATCH device with If-Match | Correct ETag → 200 new ETag; stale → 412 `common.version.conflict` |
 | REG-I-011 | I | Revision persisted across node restart | Node A (no pipeline) applies 2 batches, stops; node B on the same database applies one → `revision.value` = 3, outbox holds revisions 1…3 unsent with context and changes, `created_at` ascending |
+| REG-I-012 | I | Snapshot loads without a pooled connection | `Pooling=false` (every access opens a connection): the start-up load works, and so does a first write on a node not loaded yet (#369) |
+| REG-I-013 | I | A commit during the load is never half read | Load blocked on the servers' table; another node commits a location and its server → both visible or neither, with the matching revision (T1.10c) |
 
 ## 15. Tasks
 
@@ -558,3 +569,4 @@ persistence fake). Integration: `Watchpoint.IntegrationTests/Registry`.
 | T1.09b | §6 (steps 3–5, `IRegistryOutbox`), §10 (`revision`, `outbox`) | REG-U-048…REG-U-051, REG-I-011; REG-I-005 moved onto the outbox |
 | T1.07c | §5, §6, §9 (code aligned to the spec), §4 R1 (readiness `siteId`), §12 (health check) | REG-U-001…REG-U-051 adapted, REG-U-053, REG-U-054…REG-U-067 (new members and error codes) |
 | T1.09c | §6 (record size before commit, `IRegistryRecordLimit`), §9 (`bytes`) | REG-U-052, REG-U-068 |
+| T1.10c | §7.1 (start-up load), §12 (not loaded) | REG-U-071, REG-U-072, REG-I-012, REG-I-013 |

@@ -31,8 +31,8 @@ public sealed class ClusterTokenTests : IDisposable
     public async Task CLU_U_056_Tokens_issued_by_one_node_are_valid_on_another_and_the_refresh_continues_there()
     {
         await _harness.UserDirectory.CreateAsync(new NewUser(Login: "op.one", DisplayName: "Operator"), "ValidPassword123!", _ctx, Ct);
-        var a = Node();
-        var b = Node();
+        var a = await NodeAsync();
+        var b = await NodeAsync();
         var client = new ClientContext(ClientKind.Desktop, "desk-1");
 
         var signed = (SignInOutcome.Signed)(await a.Auth.SignInLocalAsync(new SignInRequest("op.one", "ValidPassword123!", client), Ct)).Value;
@@ -49,8 +49,8 @@ public sealed class ClusterTokenTests : IDisposable
     public async Task CLU_U_057_A_refresh_token_rotated_on_one_node_cannot_be_reused_on_another()
     {
         await _harness.UserDirectory.CreateAsync(new NewUser(Login: "op.two", DisplayName: "Operator"), "ValidPassword123!", _ctx, Ct);
-        var a = Node();
-        var b = Node();
+        var a = await NodeAsync();
+        var b = await NodeAsync();
         var client = new ClientContext(ClientKind.Desktop, "desk-2");
         var signed = (SignInOutcome.Signed)(await a.Auth.SignInLocalAsync(new SignInRequest("op.two", "ValidPassword123!", client), Ct)).Value;
 
@@ -61,11 +61,12 @@ public sealed class ClusterTokenTests : IDisposable
         reuse.Error.Code.Value.ShouldBe("identity.refresh.reused");
     }
 
-    private (AuthenticationService Auth, JwtTokenService Tokens) Node()
+    private async Task<(AuthenticationService Auth, JwtTokenService Tokens)> NodeAsync()
     {
         var ring = new SigningKeyRing(_harness.Clock, null, _secrets);
         _owned.Add(ring);
         var sessions = new SessionRegistry(_harness.DbFactory, _harness.Clock);
+        await sessions.LoadAsync(Ct);
         var tokens = new JwtTokenService(ring, sessions, _harness.Clock);
         var refresh = new RefreshTokenStore(_harness.DbFactory, sessions, _harness.Clock);
         var auth = new AuthenticationService(

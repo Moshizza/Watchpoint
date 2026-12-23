@@ -11,10 +11,13 @@ internal interface IMobileUserSightings
     /// <summary>Records that a user was seen on a mobile session at <paramref name="at"/> (upserts the latest time).</summary>
     /// <param name="user">The user id.</param>
     /// <param name="at">When the user was seen.</param>
-    void RecordSeen(UserId user, DateTimeOffset at);
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    Task RecordSeenAsync(UserId user, DateTimeOffset at, CancellationToken ct);
 
     /// <summary>Counts distinct users last seen at or after <paramref name="since"/>.</summary>
     /// <param name="since">The start of the window (inclusive).</param>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>The distinct user count.</returns>
-    int CountSince(DateTimeOffset since);
+    Task<int> CountSinceAsync(DateTimeOffset since, CancellationToken ct);
 }

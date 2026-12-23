@@ -289,6 +289,7 @@ public sealed class StateIntegrationTests(PostgresContainerFixture postgres, Nat
         var provider = services.BuildServiceProvider();
         var node = new Node(provider, logs);
         await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        await RegistryModule.LoadAsync(provider, Ct);
         await provider.GetRequiredService<IEventLogSetup>().EnsureStreamsAsync(Ct);
         if (seed is not null)
         {

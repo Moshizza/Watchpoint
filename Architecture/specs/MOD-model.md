@@ -199,7 +199,9 @@ public interface ITypeResources
    written with `DocumentWriter` (Model.Documents), the inverse of `IDocumentReader`, so that
    copy reads back through the same reader and schemas (ISO 8601 durations, parameter schemas
    as read, schema member names, defaults left out); a vendor capability the removed type uses
-   is resolved from its own copy the same way (T0.22).
+   is resolved from its own copy the same way (T0.22). The copies are read into memory by the
+   start-up task `Model: load stored types` (phase `Catalogue`, order 0) and added as packages
+   register: `Get` is synchronous and never opens a connection (#369).
 3. `TypeResolver` flattens each type:
    - start from the root ancestor; apply each descendant in order;
    - capabilities: union by id; a descendant may raise the version range but not lower it;
