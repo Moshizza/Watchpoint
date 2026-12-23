@@ -6,6 +6,7 @@ import { useAggregates } from '@watchpoint/live';
 import { useMemo, useState } from 'react';
 import { usePreferences } from '../shared/preferences.ts';
 import { deviceTitle } from '../shared/names.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
 import { fetchDevices, useConnections, useLocations, useServers } from '../shared/queries.ts';
 import { toBadgeState } from '../shared/states.ts';
 import { useTabs } from '../shell/tabs.tsx';
@@ -59,16 +60,19 @@ function LocationsTree(props: { selectedId: string | undefined; onSelect(path: s
   }, [locations.data, culture]);
 
   return (
-    <NavTree
-      label={t('navigator.locations')}
-      nodes={nodes}
-      selectedId={props.selectedId}
-      onSelect={(node) => {
-        props.onSelect(`/explore/locations/${node.id}`);
-      }}
-      onVisible={setVisible}
-      renderBadge={(node) => <CountBadge counts={counts.get(`location:${node.id.toLowerCase()}`)} />}
-    />
+    <>
+      {locations.outdated ? <StaleNote /> : null}
+      <NavTree
+        label={t('navigator.locations')}
+        nodes={nodes}
+        selectedId={props.selectedId}
+        onSelect={(node) => {
+          props.onSelect(`/explore/locations/${node.id}`);
+        }}
+        onVisible={setVisible}
+        renderBadge={(node) => <CountBadge counts={counts.get(`location:${node.id.toLowerCase()}`)} />}
+      />
+    </>
   );
 }
 
@@ -116,20 +120,23 @@ function ServersTree(props: { selectedId: string | undefined; onSelect(path: str
   };
 
   return (
-    <NavTree
-      label={t('navigator.servers')}
-      nodes={nodes}
-      selectedId={props.selectedId === undefined ? undefined : `srv:${props.selectedId}`}
-      loadChildren={load}
-      onSelect={(node) => {
-        const rawId = node.id.slice(node.id.indexOf(':') + 1);
-        if (node.kind === 'server') {
-          props.onSelect(`/explore/servers/${rawId}`);
-        } else if (node.kind === 'device') {
-          props.onSelect(`/devices/${rawId}`);
-        }
-      }}
-    />
+    <>
+      {servers.outdated || connections.outdated ? <StaleNote /> : null}
+      <NavTree
+        label={t('navigator.servers')}
+        nodes={nodes}
+        selectedId={props.selectedId === undefined ? undefined : `srv:${props.selectedId}`}
+        loadChildren={load}
+        onSelect={(node) => {
+          const rawId = node.id.slice(node.id.indexOf(':') + 1);
+          if (node.kind === 'server') {
+            props.onSelect(`/explore/servers/${rawId}`);
+          } else if (node.kind === 'device') {
+            props.onSelect(`/devices/${rawId}`);
+          }
+        }}
+      />
+    </>
   );
 }
 

@@ -3,16 +3,19 @@ import { useCulture, useT } from '@watchpoint/i18n';
 import { formatDateTime } from '@watchpoint/i18n';
 import { displayName, formatWpValue } from '@watchpoint/model';
 import { useDeviceState, useDeviceStates } from '@watchpoint/live';
-import { DataGrid, PropertyValue, StateBadge } from '@watchpoint/ui';
+import { DataGrid, ErrorView, PropertyValue, StateBadge } from '@watchpoint/ui';
 import { Star } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { inputClass } from '../auth/SignInPage.tsx';
+import { useErrorText } from '../shared/errors.ts';
 import { deviceTitle, useTypeName, type DeviceRow } from '../shared/names.ts';
 import { useDeviceList, useLocations, useServers, type DeviceListQuery } from '../shared/queries.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
 import { toBadgeState } from '../shared/states.ts';
 import { TabLink } from '../shell/TabLink.tsx';
 import { useSelection } from '../shell/selection.tsx';
 import { useTabs } from '../shell/tabs.tsx';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 import { useFavourites } from './favourites.tsx';
 
 const stateFilters = ['alarm', 'fault', 'warning', 'offline'] as const;
@@ -27,6 +30,7 @@ function StateCell(props: { id: string }) {
 function PrimaryValueCell(props: { id: string }) {
   const { culture } = useCulture();
   const state = useDeviceState(props.id);
+  const liveStale = useLiveStale();
   if (state === undefined) {
     return null;
   }
@@ -38,7 +42,7 @@ function PrimaryValueCell(props: { id: string }) {
   return (
     <PropertyValue
       value={formatWpValue(property.value, undefined, culture)}
-      isStale={state.effectiveQuality(path) === 'stale'}
+      isStale={liveStale || state.effectiveQuality(path) === 'stale'}
     />
   );
 }
@@ -103,6 +107,9 @@ export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 's
     ...(sort ? { sort } : {}),
   };
   const list = useDeviceList(query);
+  const liveStale = useLiveStale();
+  const outdated = liveStale || list.outdated || locations.outdated || servers.outdated;
+  const errorText = useErrorText();
   const loaded = useMemo(() => list.data?.pages.flatMap((page) => page.items) ?? [], [list.data]);
 
   // The state filter needs the state of every loaded row; without it only rendered rows subscribe.
@@ -294,35 +301,43 @@ export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 's
           {t('deviceList.filters.disabled')}
         </label>
       </div>
-      <div
-        role="presentation"
-        className="min-h-0 flex-1"
-        onDoubleClick={(event) => {
-          const id = (event.target as HTMLElement).closest('tr')?.querySelector<HTMLElement>('[data-device-id]')
-            ?.dataset['deviceId'];
-          if (id !== undefined) {
-            navigate(`/devices/${id}`);
-          }
-        }}
-      >
-        <DataGrid
-          data={rows}
-          columns={columns}
-          isLoading={list.isFetching}
-          hasNextPage={list.hasNextPage}
-          onFetchNextPage={() => {
-            void list.fetchNextPage();
-          }}
-          onSortingChange={onSorting}
-          onRowSelectionChange={(selected) => {
-            const last = selected.at(-1);
-            if (last !== undefined) {
-              select(last.id);
+      {outdated ? <StaleNote /> : null}
+      {list.error !== null ? (
+        <ErrorView
+          title={errorText(list.error).title}
+          {...(list.error.traceId ? { traceId: list.error.traceId } : {})}
+        />
+      ) : (
+        <div
+          role="presentation"
+          className="min-h-0 flex-1"
+          onDoubleClick={(event) => {
+            const id = (event.target as HTMLElement).closest('tr')?.querySelector<HTMLElement>('[data-device-id]')
+              ?.dataset['deviceId'];
+            if (id !== undefined) {
+              navigate(`/devices/${id}`);
             }
           }}
-          getRowId={(device) => device.id}
-        />
-      </div>
+        >
+          <DataGrid
+            data={rows}
+            columns={columns}
+            isLoading={list.isFetching}
+            hasNextPage={list.hasNextPage}
+            onFetchNextPage={() => {
+              void list.fetchNextPage();
+            }}
+            onSortingChange={onSorting}
+            onRowSelectionChange={(selected) => {
+              const last = selected.at(-1);
+              if (last !== undefined) {
+                select(last.id);
+              }
+            }}
+            getRowId={(device) => device.id}
+          />
+        </div>
+      )}
     </section>
   );
 }
