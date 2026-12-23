@@ -4,6 +4,7 @@ import { useDeviceState } from '@watchpoint/live';
 import { PropertyValue } from '@watchpoint/ui';
 import { splitPropertyPath, useTypesText } from '../shared/names.ts';
 import { useDevice, useDeviceRestState } from '../shared/queries.ts';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 
 /** `measurement.value` takes its unit from the device attribute `unit` (SCM §6.1, e.g. `Cel` → °C). */
 const measurementUnit = (unit: WpValue | undefined) =>
@@ -20,6 +21,8 @@ export function Overview(props: { deviceId: string }) {
   const state = useDeviceState(props.deviceId);
   const rest = useDeviceRestState(props.deviceId);
   const device = useDevice(props.deviceId);
+  // Not current while the live connection is lost, nor when the device itself could not be read again.
+  const outdated = useLiveStale() || device.outdated;
   if (state === undefined) {
     return <p className="text-wp-text-muted">{t('device.noState')}</p>;
   }
@@ -45,7 +48,7 @@ export function Overview(props: { deviceId: string }) {
             {properties.map(([path, property]) => {
               const { propertyId } = splitPropertyPath(path);
               const label = text(`capabilities.${capabilityId}.properties.${propertyId}.name`, propertyId);
-              const quality = state.effectiveQuality(path);
+              const quality = outdated ? 'stale' : state.effectiveQuality(path);
               const formatted =
                 property.value === null
                   ? '—'

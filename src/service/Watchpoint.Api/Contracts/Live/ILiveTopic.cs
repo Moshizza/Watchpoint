@@ -90,6 +90,16 @@ public interface ILiveDeltaItem
     object Merge(object later);
 }
 
+/// <summary>
+/// Several delta items that belong to one change: sent as one message with every item, because a client applies only
+/// the first delta of a sequence (spec API §8.4).
+/// </summary>
+public interface ILiveDeltaBatch
+{
+    /// <summary>Gets the items, each serialised by its own type.</summary>
+    IReadOnlyList<object> Items { get; }
+}
+
 /// <summary>Publishes system-wide information to the hub (spec API §8.3, §8.5 <c>system</c>); the host feeds it from MNT and LIC.</summary>
 public interface ILiveSystemPublisher
 {

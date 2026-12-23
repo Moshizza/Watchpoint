@@ -69,7 +69,7 @@ public sealed record DeviceStateItem(
 /// <param name="Changed">The changed properties by path.</param>
 /// <param name="Health">The new health, when it changed.</param>
 /// <param name="Overall">The new overall state, when it changed.</param>
-/// <param name="ServerUnavailable">Whether the hosting server is unavailable, sent with an overall state change.</param>
+/// <param name="ServerUnavailable">Whether the hosting server is unavailable, sent with every change of the health, the availability or the overall state.</param>
 [MessagePackObject]
 public sealed record DeviceStateDeltaItem(
     [property: Key(0)] Guid Id,
@@ -108,4 +108,28 @@ public sealed record AggregateItem(
 {
     /// <inheritdoc />
     public object Merge(object later) => later;
+}
+
+/// <summary>
+/// The changed scopes of one change of the <c>aggregates</c> topic: a location and its parents change under one sequence,
+/// so they are sent as one delta with an <see cref="AggregateItem"/> per scope.
+/// </summary>
+/// <param name="Scopes">The counts by scope.</param>
+public sealed record AggregateDelta(IReadOnlyDictionary<AggregateScope, AggregateItem> Scopes) : ILiveDeltaBatch, ILiveDeltaItem
+{
+    /// <inheritdoc />
+    public IReadOnlyList<object> Items => [.. Scopes.Values];
+
+    /// <inheritdoc />
+    public object Merge(object later)
+    {
+        ArgumentNullException.ThrowIfNull(later);
+        var merged = new Dictionary<AggregateScope, AggregateItem>(Scopes);
+        foreach (var (scope, item) in ((AggregateDelta)later).Scopes)
+        {
+            merged[scope] = item;
+        }
+
+        return new AggregateDelta(merged);
+    }
 }

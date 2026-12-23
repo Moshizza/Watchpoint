@@ -2,6 +2,7 @@ import { useInfiniteQuery } from '@tanstack/react-query';
 import type { ApiClient } from '@watchpoint/api-client';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import type { Location, LocalizedName, WpValue } from '@watchpoint/model';
+import { keptQuery } from './keptQuery.ts';
 import type { DeviceRow } from './names.ts';
 
 export interface SiteInfo {
@@ -111,7 +112,9 @@ export interface DeviceDetail extends DeviceRow {
 }
 
 export function useDevice(id: string) {
-  return useApiQuery<DeviceDetail>('/api/v1/devices/{id}', { path: { id } }, { retry: false, enabled: id !== '' });
+  return keptQuery(
+    useApiQuery<DeviceDetail>('/api/v1/devices/{id}', { path: { id } }, { retry: false, enabled: id !== '' }),
+  );
 }
 
 export interface LastEvent {
