@@ -1,9 +1,11 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
 using Shouldly;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
+using Watchpoint.Pipeline.Internal.Log;
 using Watchpoint.Pipeline.Internal.Nats;
 using Xunit;
 
@@ -145,6 +147,95 @@ public sealed class StreamProvisionerTests : IDisposable
         // D11: the largest retention accepted is P30D.
         PipelineOptions.FromConfiguration(Configuration(("Log:Retention", "P30D"))).Retention.ShouldBe(TimeSpan.FromDays(30));
     }
+
+    [Fact]
+    public async Task PIP_U_063_Stream_placement_refused_while_the_cluster_forms_is_retried()
+    {
+        // The second stream is refused three times on creation, then an update of a later start once.
+        var refusals = 3;
+        _harness.Broker.ManagementFault = name => name == "T1_WP_SYS" && refusals-- > 0 ? Refused() : null;
+        var provisioner = Provisioner(_harness.Options);
+        var started = _harness.Time.GetTimestamp();
+
+        await _harness.PumpAsync(provisioner.EnsureStreamsAsync(Ct).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
+
+        provisioner.Ready.ShouldBeTrue();
+        _harness.Broker.ManagementCalls.Count(c => c == "create T1_WP_SYS").ShouldBe(4);
+        _harness.Time.GetElapsedTime(started).ShouldBeGreaterThan(TimeSpan.Zero);
+        var waiting = _harness.Logs.WithEventId(1616).ShouldHaveSingleItem(); // at most one line per 5 s
+        waiting.Level.ShouldBe(LogLevel.Warning);
+        waiting.Properties["Stream"].ShouldBe("T1_WP_SYS");
+        waiting.Properties["Replicas"].ShouldBe(1);
+
+        var updates = 1;
+        _harness.Broker.ManagementFault = _ => updates-- > 0 ? Refused() : null;
+        var changed = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_", Retention = TimeSpan.FromDays(3) };
+        _harness.Broker.ManagementCalls.Clear();
+        await _harness.PumpAsync(Provisioner(changed).EnsureStreamsAsync(Ct).ContinueWith(t => t.IsCompletedSuccessfully, Ct));
+        _harness.Broker.ManagementCalls.Count(c => c == "update T1_WP_LOG").ShouldBe(2);
+        _harness.Broker.Streams["T1_WP_LOG"].MaxAge.ShouldBe(TimeSpan.FromDays(3));
+    }
+
+    [Fact]
+    public async Task PIP_U_064_Cluster_with_too_few_peers_fails_after_the_placement_timeout()
+    {
+        _harness.Broker.ManagementFault = _ => Refused();
+        var provisioner = Provisioner(_harness.Options);
+        var started = _harness.Time.GetTimestamp();
+
+        var run = provisioner.EnsureStreamsAsync(Ct);
+        await _harness.PumpUntilAsync(() => run.IsCompleted, TimeSpan.FromSeconds(1));
+        var ex = await Should.ThrowAsync<PipelineException>(() => run);
+
+        _harness.Time.GetElapsedTime(started).ShouldBeGreaterThanOrEqualTo(TimeSpan.FromMinutes(5));
+        ex.Error.Code.Value.ShouldBe("pipeline.stream.too_few_peers");
+        ex.Error.Kind.ShouldBe(Kernel.Results.ErrorKind.Unavailable);
+        ex.Error.Args["stream"].ShouldBe("T1_WP_CFG");
+        ex.Error.Args["replicas"].ShouldBe(1);
+        ex.Message.ShouldContain("10005");
+        provisioner.Ready.ShouldBeFalse();
+        _harness.Logs.WithEventId(1616).Count().ShouldBeGreaterThan(1);
+
+        // A shutdown ends the wait at once, as a cancellation.
+        using var stop = new CancellationTokenSource();
+        var waiting = Provisioner(_harness.Options).EnsureStreamsAsync(stop.Token);
+        waiting.IsCompleted.ShouldBeFalse();
+        await stop.CancelAsync();
+        await Should.ThrowAsync<OperationCanceledException>(() => waiting);
+    }
+
+    [Fact]
+    public async Task PIP_U_065_Other_refusals_fail_at_once()
+    {
+        // What JetStream answers. Lack of storage is halved (as 10047) only when no peer may still be missing.
+        NatsLogBroker.ManagementError(ApiError(10047, "insufficient storage resources available")).ShouldBeOfType<BrokerStorageException>();
+        NatsLogBroker.ManagementError(ApiError(10005, "no suitable peers for placement, Insufficient Storage")).ShouldBeOfType<BrokerStorageException>();
+        foreach (var temporary in new[]
+        {
+            "no suitable peers for placement, peer offline",
+            "no suitable peers for placement, peer offline, insufficient storage",
+            "no suitable peers for placement, insufficient storage, miscellaneous issue",
+            "no suitable peers for placement",
+            "a wording this version does not know",
+        })
+        {
+            NatsLogBroker.ManagementError(ApiError(10005, temporary)).ShouldBeOfType<BrokerPlacementException>(temporary);
+        }
+
+        NatsLogBroker.ManagementError(ApiError(10074, "replicas > 1 not supported in non-clustered mode")).ShouldBeOfType<BrokerRejectedException>();
+
+        _harness.Broker.ManagementFault = _ => new BrokerRejectedException("invalid configuration (10052)");
+        var ex = await Should.ThrowAsync<PipelineException>(() => Provisioner(_harness.Options).EnsureStreamsAsync(Ct));
+
+        ex.Error.Code.Value.ShouldBe("pipeline.stream.incompatible");
+        _harness.Broker.ManagementCalls.ShouldBe(["get T1_WP_CFG", "create T1_WP_CFG"]);
+        _harness.Logs.WithEventId(1616).ShouldBeEmpty();
+    }
+
+    private static BrokerPlacementException Refused() => new("no suitable peers for placement (10005)");
+
+    private static NatsJSApiException ApiError(int code, string description) =>
+        new(new ApiError { Code = 400, ErrCode = code, Description = description });
 
     private static IConfiguration Configuration(params (string Key, string Value)[] values) =>
         new ConfigurationBuilder().AddInMemoryCollection(values.Select(v => new KeyValuePair<string, string?>(v.Key, v.Value))).Build();

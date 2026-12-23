@@ -463,7 +463,8 @@
       "too_large": "The record {recordId} is too large ({size} bytes, at most {max})."
     },
     "stream": {
-      "incompatible": "The data stream {stream} is not compatible with this version."
+      "incompatible": "The data stream {stream} is not compatible with this version.",
+      "too_few_peers": "The NATS cluster has too few servers to keep {replicas} copies of the data stream {stream}."
     },
     "target": {
       "foreign": "The target {target} does not belong to this connection.",
