@@ -97,6 +97,7 @@ describe('configuration shell', () => {
       },
       { permissions: ['config.users.view'], sections: ['users', 'groups'] },
       { permissions: ['config.rights.view', 'admin.sessions.view'], sections: ['rightsCopy', 'sessions'] },
+      { permissions: ['admin.workstations.view'], sections: ['workstations'] },
       {
         permissions: ['config.integrations.view', 'config.calendars.edit', 'admin.audit.view'],
         sections: ['integrations', 'calendars', 'audit', 'drafts', 'versions'],

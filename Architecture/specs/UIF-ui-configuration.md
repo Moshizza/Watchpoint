@@ -508,7 +508,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-118 | Audit viewer filters → query params; detail drawer; diff rendering |
 | UIF-U-119 | Audit verification chip and verify now job |
 | UIF-U-120 | Audit CSV export |
-| UIF-U-121 | U | Workstations page: list and states, new enrolment code shown once, revoke with confirmation, actions hidden without `admin.workstations.manage` |
+| UIF-U-121 | Workstations page: list and states, new enrolment code shown once, revoke with confirmation, actions hidden without `admin.workstations.manage` |
 
 ## 13. Tasks
 
