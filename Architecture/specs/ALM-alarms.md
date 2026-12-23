@@ -384,8 +384,8 @@ API:
 | `POST /api/v1/alarms/acknowledge` | `alarms.acknowledge` | `{ ids: [...] }` → per-id results |
 | `GET/POST/PATCH/DELETE /api/v1/alarm-rules…` | `config.alarms.view/edit` (M3 drafts) | rule CRUD with compile diagnostics |
 | `POST /api/v1/alarm-rules/validate` | `config.alarms.edit` | Compile without saving → diagnostics |
-| `POST /api/v1/alarm-rules/scope-preview` | `config.alarms.view` | `RuleScope` → `{ count, sample: DeviceSummary[≤50] }` (M3, used by UIF) |
-| `POST /api/v1/alarm-rules/test-condition` | `config.alarms.edit` | `{ expression, deviceId }` → `{ value, type, diagnostics }` evaluated with the device's current values (M3, used by UIF) |
+| `POST /api/v1/alarm-rules/scope-preview` | `config.alarms.view` | `RuleScope` → `{ count, sample: [{ id, name, type, location }] }`, sample = first 50 matching devices by name (T3.13, used by UIF) |
+| `POST /api/v1/alarm-rules/test-condition` | `config.alarms.edit` | `{ expression, deviceId }` → `{ value, type, diagnostics: [{ severity, code, start, length, args }] }`: compiled (any result type) against the device's type, evaluated with its current values; `value`/`type` are `null` when it does not compile, an evaluation error (`expr.eval.*`) is a diagnostic over the whole expression; unknown device → 404 `registry.device.not_found` (T3.13, used by UIF) |
 | `GET/POST/PATCH/DELETE /api/v1/alarm-rule-overrides…` | `config.alarms.view/edit` | Validated: `appliesTo` only devices/locations/tags (at least one), priority 1–1000, delays 0–24 h, procedure exists → `alarms.override.invalid` with field errors (`alarms.override.scope_invalid`, …) |
 | `GET/POST/PATCH/DELETE /api/v1/procedures…` | `config.alarms.view/edit` | Procedure CRUD (§12); `PATCH` with `If-Match` = version; `DELETE` refused while a rule or override uses it (`alarms.procedure.in_use`) |
 | `GET /api/v1/alarm-rule-templates` | `config.alarms.view` | Templates with "changed since rule creation" flags |
@@ -709,6 +709,8 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-133 | Priority bands persist and restore (T2.10b) |
 | ALM-U-134 | System event raises a system alarm in the rule partition, record in WP_SYS (T2.10b) |
 | ALM-U-135 | A rule reading `device.overall` (the STA state summary) is evaluated on any property or health change of the device; `device.overall` is the summary in the library names (`"alarm"`, `"normalActive"`…) (T2.16b, found by X-ALM-STA-C-001) |
+| ALM-U-136 | Scope preview: count of matching devices, first 50 by name (id, name, type, location); empty and system-only scopes match none (T3.13) |
+| ALM-U-137 | Test condition: compiled against the device's type, evaluated with its current values → value + type; compile and evaluation errors as diagnostics; unknown device → `registry.device.not_found` (T3.13) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Crash during alarm actions → no duplicate actions |

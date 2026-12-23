@@ -298,6 +298,12 @@ internal sealed partial class RuleCompiler(IExpressionCompiler compiler, IRuleEn
         }
     }
 
+    /// <summary>Compiles one expression of any type with the environment of a rule condition over some types (spec ALM §8 <c>test-condition</c>).</summary>
+    /// <param name="source">The expression.</param>
+    /// <param name="types">The device types the expression is checked against.</param>
+    /// <returns>The compilation.</returns>
+    public CompileResult CompileExpression(string source, IReadOnlyList<DeviceTypeDefinition> types) => compiler.Compile(source, Env(types, null), ExpectedType.Any);
+
     private ExpressionEnvironment Env(IReadOnlyList<DeviceTypeDefinition> types, EventDefinition? definition) => new()
     {
         DeviceTypes = types,

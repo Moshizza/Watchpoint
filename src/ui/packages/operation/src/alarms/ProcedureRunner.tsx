@@ -38,6 +38,8 @@ interface StepProps {
   answered: string | undefined;
   alarmDevice: string | null;
   onAnswer(value: string): void;
+  /** Preview of the procedure editor (UIF §9): action steps send nothing. */
+  testMode?: boolean | undefined;
 }
 
 function Choices({ step, answered, onAnswer }: StepProps) {
@@ -185,13 +187,26 @@ function Call({ step, answered, onAnswer }: StepProps) {
 }
 
 /** Action step: a device command, offered only when the server lists it for the caller (UIO-U-049). */
-function Action({ step, answered, alarmDevice, onAnswer }: StepProps) {
+function Action({ step, answered, alarmDevice, onAnswer, testMode }: StepProps) {
   const { t } = useAlarmText();
   const command = step.parameters?.command;
   const device = command?.device ?? alarmDevice ?? undefined;
-  const available = useAvailableCommands(command === undefined ? undefined : device);
+  const available = useAvailableCommands(command === undefined || testMode === true ? undefined : device);
   const send = useSendCommand();
   const allowed = available.data?.some((a) => a.command === command?.path) === true;
+  if (testMode === true) {
+    return (
+      <button
+        type="button"
+        data-testid="step-run"
+        className="self-start rounded border border-wp-border px-2 text-sm"
+        disabled={answered !== undefined}
+        onClick={() => onAnswer('test')}
+      >
+        {t('alarms.procedure.run')}
+      </button>
+    );
+  }
   if (command === undefined || device === undefined) {
     return null;
   }
@@ -338,13 +353,15 @@ export interface ProcedureRunnerProps {
   answers: ProcedureAnswers;
   alarmDevice: string | null;
   onAnswer(stepId: string, value: string): void;
+  /** Read-only test mode (procedure editor preview, UIF §9): answers stay local and action steps send nothing. */
+  testMode?: boolean;
 }
 
 /**
  * Runs an alarm's procedure (UIO §8, ALM §12): the reachable steps in order, each answered and saved at once;
  * question answers follow the step's branches; a progress indicator.
  */
-export function ProcedureRunner({ procedure, answers, alarmDevice, onAnswer }: ProcedureRunnerProps) {
+export function ProcedureRunner({ procedure, answers, alarmDevice, onAnswer, testMode }: ProcedureRunnerProps) {
   const { t } = useAlarmText();
   const text = useProcedureText();
   const steps = reachableSteps(procedure, answers);
@@ -375,6 +392,7 @@ export function ProcedureRunner({ procedure, answers, alarmDevice, onAnswer }: P
             number={index + 1}
             answered={answers[step.id]?.value}
             alarmDevice={alarmDevice}
+            testMode={testMode}
             onAnswer={(value) => onAnswer(step.id, value)}
           />
         ))}
