@@ -225,6 +225,11 @@ address 40001 — check the address style (zero-based vs 4xxxx)").
 | 5220 | Information | Read plan: {Blocks} blocks, {RequestsPerSecond} requests/s |
 | 5230 | Warning | Pulse second write pending for {Device} |
 
+Protocol trace (IRT §8.1, INT §10): one line per request and per response or failure, e.g.
+`SENT: unit 1 function 3 address 10, 5 bytes: 03000A0001` — unit, function, address, PDU size and at most 64 PDU bytes in
+hexadecimal; an exception response as `exception code 2`, none as `no response (TimeoutException)`. Nothing is formatted
+while the trace is off. It is the reference for the other connectors (T1.16g).
+
 ## 11. Tests
 
 | Id | Layer | Test |
@@ -265,6 +270,8 @@ address 40001 — check the address style (zero-based vs 4xxxx)").
 | MODB-I-004 | I | RTU-over-TCP mode against the test server in RTU framing |
 | MODB-I-005 | I | Interoperability smoke test against an independent implementation (`pymodbus` server container, BSD licence, test-only) |
 | MODB-I-006 | I | Load: 50 units × 100 registers at 1 s with maxInFlight 4 — no backlog (benchmark) |
+| MODB-U-031 | U | Protocol trace (T1.16e): off → nothing; request, response and exception lines; bounded excerpt |
+| MODB-I-007 | I | Protocol trace download end-to-end (T1.16e): started on a polling connection → requests and responses in the file, no restart |
 | MODB-C | C | Conformance suite with `ModbusTestServer` as `IVendorSimulator` |
 
 ## 12. Tasks
@@ -274,3 +281,4 @@ address 40001 — check the address style (zero-based vs 4xxxx)").
 | T4.05 | all | MODB-U-001…MODB-U-030, MODB-I-004, MODB-I-005, conformance (MODB-I-001, -003, -006 redone in T4.05c; MODB-I-002 moved to T1.17b) |
 | T4.05c | §11 | MODB-I-001, MODB-I-003, MODB-I-006 (to spec; the T4.05 versions test other things) |
 | T1.17b | §11 | MODB-I-002 (end-to-end through the integration runtime) |
+| T1.16e | §10 | MODB-U-031, MODB-I-007 |

@@ -58,6 +58,8 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
     private int _timeouts;
     private volatile bool _started;
     private HealthReport? _lastHealth;
+    private readonly Lock _traceLock = new();
+    private long _traceUntilUs = ToTraceUs(spec.ProtocolTraceUntil);
     private readonly System.Collections.Concurrent.ConcurrentDictionary<string, InboundRegistration> _routes = new(StringComparer.Ordinal);
 
     public event EventHandler<HostFaultedEventArgs>? HostFaulted;
@@ -76,9 +78,50 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
         session.Register(this);
         host.Attach(this);
         context.Devices.Changed += OnDevicesChanged;
-        var reply = await CallAsync(new Request { Initialize = InitializeRequest(context) }, ct).ConfigureAwait(false);
+        var reply = await InitializeInstanceAsync(context, ct).ConfigureAwait(false);
         _features = reply.Initialized.Features.ToHashSet(StringComparer.Ordinal);
         return reply.Initialized.Result.ToModel();
+    }
+
+    public void SetProtocolTrace(DateTimeOffset? until)
+    {
+        lock (_traceLock)
+        {
+            var untilUs = ToTraceUs(until);
+            if (_traceUntilUs != untilUs)
+            {
+                _traceUntilUs = untilUs;
+                SendProtocolTrace();
+            }
+        }
+    }
+
+    /// <summary>Tells the host the trace's end (under the lock). Before a session exists, <see cref="InitializeRequest"/> carries it.</summary>
+    private void SendProtocolTrace()
+    {
+        if (_session is { HasEnded: false } session)
+        {
+            session.Send(new NodeToHost { ProtocolTrace = new ProtocolTraceUpdate { InstanceId = InstanceId, UntilUs = _traceUntilUs } });
+        }
+    }
+
+    private static long ToTraceUs(DateTimeOffset? until) => until is { } at ? WpValueProto.ToMicroseconds(at) : 0;
+
+    private async Task<Reply> InitializeInstanceAsync(IConnectorContext context, CancellationToken ct)
+    {
+        var request = InitializeRequest(context);
+        var sent = request.ProtocolTraceUntilUs;
+        var reply = await CallAsync(new Request { Initialize = request }, ct).ConfigureAwait(false);
+        lock (_traceLock)
+        {
+            // Changed while the instance was created: the host may have received the change before it knew the instance.
+            if (_traceUntilUs != sent)
+            {
+                SendProtocolTrace();
+            }
+        }
+
+        return reply;
     }
 
     private Initialize InitializeRequest(IConnectorContext context) =>
@@ -94,7 +137,7 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
             MaxConcurrency = (uint)context.Gate.MaxConcurrency,
             AllowInsecureHttp = Flag(context.Settings, "allowInsecureHttp"),
             InboundTcp = Flag(context.Settings, "inboundTcp"),
-            ProtocolTraceUntilUs = spec.ProtocolTraceUntil is { } until ? WpValueProto.ToMicroseconds(until) : 0,
+            ProtocolTraceUntilUs = Interlocked.Read(ref _traceUntilUs),
             Devices = { context.Devices.All.Select(d => d.ToProto()) },
         };
 
@@ -296,7 +339,9 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
         }
     }
 
-    internal void OnLogsDropped(ulong dropped) => HostingLog.LogEventsDropped(logger, spec.ConnectionId, (long)dropped);
+    /// <summary>Logged as the connector's own, so a protocol trace shows its gap.</summary>
+    internal void OnLogsDropped(ulong dropped) =>
+        HostingLog.LogEventsDropped(_context?.Logging.CreateLogger("Host") ?? logger, spec.ConnectionId, (long)dropped);
 
     internal void OnMetric(Metric metric)
     {
@@ -505,7 +550,7 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
         Interlocked.Exchange(ref _timeouts, 0);
         try
         {
-            var reply = await CallAsync(new Request { Initialize = InitializeRequest(context) }, CancellationToken.None).ConfigureAwait(false);
+            var reply = await InitializeInstanceAsync(context, CancellationToken.None).ConfigureAwait(false);
             if (reply.Initialized.Result.ToModel() is { IsSuccess: false } refused)
             {
                 context.Health.Report(Integration.Abstractions.Context.ConnectionStatus.Disconnected,

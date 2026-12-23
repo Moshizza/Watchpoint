@@ -56,7 +56,8 @@ public sealed class ConnectorContextTests
         sink.ReportServerProperty("other", "health.status", WpValue.Enum("ok"));
         var flushed = await sink.FlushAsync(Ct);
 
-        flushed.ShouldBe(new SinkFlushResult(3, 0, 2));
+        flushed.ShouldBe(new SinkFlushResult(3, 0, 0), "known devices are accepted at once; the unknown ones are held (IRT-U-070)");
+        h.Manager.GetStatus(id).Counters.UnknownDevices.ShouldBe(0);
         var observations = h.Ingest.All;
         observations.Count.ShouldBe(3);
         observations.ShouldAllBe(o => o.Connection == id && o.Id != Guid.Empty);
@@ -67,6 +68,9 @@ public sealed class ConnectorContextTests
             o => o.CorrelatedCommand.ShouldBe(CommandId.From(command)));
         observations[1].Event!.Value.Value.ShouldBe("doorPosition.forced");
         observations[2].Server.ShouldBe(server.Id);
+
+        // Nothing imported them in time: unknown.
+        h.Clock.Advance(h.Options.UnknownDeviceHold);
         h.Manager.GetStatus(id).Counters.UnknownDevices.ShouldBe(2);
 
         // Unknown devices are logged at most once a minute, with the count.
@@ -410,7 +414,7 @@ public sealed class ConnectorContextTests
         map.Update(DeviceMapSnapshot.Load(h.Registry, id));
         map.MarkReady(); // a fully set-up map, not the pre-connect race window IRT_U_067…069 exercise.
         counters = new ConnectionCounterSource();
-        return new ObservationSink(id, h.Ingest, map, counters, _ => { }, h.Options.SinkBuffer, h.Clock, h.Logger);
+        return new ObservationSink(id, h.Ingest, map, counters, _ => { }, h.Options.SinkBuffer, h.Options.UnknownDeviceHold, h.Clock, h.Logger);
     }
 
     /// <summary>
@@ -423,7 +427,7 @@ public sealed class ConnectorContextTests
         var map = new DeviceMap(h.Logger, id.Value);
         map.Update(DeviceMapSnapshot.Load(h.Registry, id));
         var counters = new ConnectionCounterSource();
-        var sink = new ObservationSink(id, h.Ingest, map, counters, _ => { }, h.Options.SinkBuffer, h.Clock, h.Logger);
+        var sink = new ObservationSink(id, h.Ingest, map, counters, _ => { }, h.Options.SinkBuffer, h.Options.UnknownDeviceHold, h.Clock, h.Logger);
         return (sink, map, counters);
     }
 
@@ -604,8 +608,14 @@ public sealed class ConnectorContextTests
         sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"));
         sink.ReportServerHealth("other-root", Connectivity.Online);
 
-        counters.Unknown.ShouldBe(2, "resolved against a ready map: dropped as unknown, not deferred");
-        sink.Buffered.ShouldBe(0, "nothing is held back once the map is ready");
+        counters.Unknown.ShouldBe(0, "held: a reconcile may still import them (IRT-U-070)");
+        sink.Buffered.ShouldBe(2);
+
+        h.Clock.Advance(h.Options.UnknownDeviceHold);
+
+        counters.Unknown.ShouldBe(2, "the hold ended without an import: dropped as unknown");
+        counters.Rejected.ShouldBe(0);
+        sink.Buffered.ShouldBe(0, "nothing is held back once the hold ended");
     }
 
     [Fact]
@@ -635,5 +645,193 @@ public sealed class ConnectorContextTests
 
         // FlushAsync reports deltas since the last call: the 2 overflow drops (not reported yet) and the 4 accepted.
         (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(4, 2, 0));
+    }
+
+    [Fact]
+    public async Task IRT_U_070_Reports_of_a_device_created_after_the_map_is_ready_are_replayed_in_order()
+    {
+        await using var h = new ConnectionHarness();
+        var (sink, map, counters) = SinkWithEmptyMap(h, out var id);
+        await using var disposableSink = sink;
+        var server = h.Registry.AddServer(id, "root");
+        Rebuild(h, map, id);
+        map.Ready.ShouldBeTrue("rebuilt once since connect");
+
+        // Like a C-MQTT mapping (§6.1): the reports come first, the inventory that creates the device later.
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"));
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        sink.ReportDeviceHealth(_d1, Connectivity.Online);
+        sink.ReportServerHealth("dynamic", Connectivity.Online);
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("closed"));
+        (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(0, 0, 0), "held, not counted unknown");
+        sink.Buffered.ShouldBe(5);
+
+        // A rebuild for another reason does not contain them yet: still held.
+        h.Registry.AddDevice(server, "other");
+        Rebuild(h, map, id);
+        counters.Unknown.ShouldBe(0);
+        sink.Buffered.ShouldBe(5);
+
+        var device = h.Registry.AddDevice(server, "d1");
+        var dynamicServer = h.Registry.AddServer(id, "dynamic");
+        Rebuild(h, map, id);
+
+        (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(5, 0, 0));
+        counters.Unknown.ShouldBe(0);
+        sink.Buffered.ShouldBe(0);
+        var all = h.Ingest.All;
+        all.Select(o => o.Kind).ShouldBe([ObservationKind.Property, ObservationKind.Event, ObservationKind.Health, ObservationKind.Health, ObservationKind.Property]);
+        all[0].Value.ShouldBe(WpValue.Enum("open"));
+        all[4].Value.ShouldBe(WpValue.Enum("closed"));
+        all[3].Server.ShouldBe(dynamicServer.Id);
+        all.Where((_, i) => i != 3).ShouldAllBe(o => o.Device == device.Id);
+    }
+
+    [Fact]
+    public async Task IRT_U_070_The_hold_ends_by_itself_and_an_unknown_device_is_held_only_once_until_imported()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = SinkWithEmptyMap(h, out var id, out var map, out var counters);
+        var server = h.Registry.AddServer(id, "root");
+        Rebuild(h, map, id);
+
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        h.Clock.Advance(TimeSpan.FromSeconds(10));
+        sink.ReportEvent(new DeviceKey("root", "d2"), "doorPosition.forced");
+        h.Clock.Advance(h.Options.UnknownDeviceHold - TimeSpan.FromSeconds(11));
+        counters.Unknown.ShouldBe(0);
+
+        // Only the clock moves: no further report, no rebuild. Each report waits its own full time.
+        h.Clock.Advance(TimeSpan.FromSeconds(1));
+        (counters.Unknown, sink.Buffered).ShouldBe((1, 1));
+        h.Clock.Advance(TimeSpan.FromSeconds(10));
+        (counters.Unknown, sink.Buffered).ShouldBe((2, 0));
+
+        // Known to be unknown: counted at once.
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        (counters.Unknown, sink.Buffered).ShouldBe((3, 0));
+
+        // Imported later (by hand, for example): works; and once it is gone again, its reports are held anew.
+        var device = h.Registry.AddDevice(server, "d1");
+        Rebuild(h, map, id);
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(1, 0, 3));
+        h.Ingest.All.ShouldHaveSingleItem().Device.ShouldBe(device.Id);
+        map.Update(DeviceMapSnapshot.Empty);
+        map.MarkReady();
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        (counters.Unknown, sink.Buffered).ShouldBe((3, 1));
+    }
+
+    [Fact]
+    public async Task IRT_U_070_The_hold_is_bounded_per_target_and_in_all_and_keeps_the_first_reports()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = SinkWithEmptyMap(h, out var id, out var map, out var counters);
+        var server = h.Registry.AddServer(id, "root");
+        var known = h.Registry.AddDevice(server, "known");
+        Rebuild(h, map, id);
+
+        // A chatty device keeps its first reports; the rest is unknown at once.
+        for (var i = 0; i < ObservationSink.MaxHeldPerTarget + 5; i++)
+        {
+            sink.ReportProperty(_d1, "analogValue.value", WpValue.Int(i));
+        }
+
+        (counters.Unknown, sink.Buffered).ShouldBe((5, ObservationSink.MaxHeldPerTarget));
+
+        // Many ids fill the hold; what comes beyond is unknown at once and evicts nothing.
+        for (var i = 0; i < ObservationSink.MaxHeld; i++)
+        {
+            sink.ReportEvent(new DeviceKey("root", "random" + i), "doorPosition.forced");
+        }
+
+        counters.Unknown.ShouldBe(5 + ObservationSink.MaxHeldPerTarget);
+        sink.Buffered.ShouldBe(ObservationSink.MaxHeld);
+        counters.Rejected.ShouldBe(0, "a full hold rejects nothing: what it refuses is unknown");
+
+        // Meanwhile the reports of a known device go through at once.
+        sink.ReportEvent(new DeviceKey("root", "known"), "doorPosition.forced");
+        (await sink.FlushAsync(Ct)).Accepted.ShouldBe(1);
+        h.Ingest.All.ShouldHaveSingleItem().Device.ShouldBe(known.Id);
+
+        var device = h.Registry.AddDevice(server, "d1");
+        Rebuild(h, map, id);
+        (await sink.FlushAsync(Ct)).Accepted.ShouldBe(ObservationSink.MaxHeldPerTarget);
+        h.Ingest.All.Where(o => o.Device == device.Id).Select(o => o.Value).ToArray()
+            .ShouldBe([.. Enumerable.Range(0, ObservationSink.MaxHeldPerTarget).Select(i => WpValue.Int(i))]);
+
+        // Random ids for ever: neither the hold nor the memory of ended holds grows, and every report is counted.
+        var reported = 5 + ObservationSink.MaxHeldPerTarget + (ObservationSink.MaxHeld - ObservationSink.MaxHeldPerTarget);
+        for (var round = 0; round < 3; round++)
+        {
+            h.Clock.Advance(h.Options.UnknownDeviceHold);
+            (counters.Unknown, sink.Buffered).ShouldBe((reported, 0));
+            sink.RememberedUnknown.ShouldBeLessThanOrEqualTo(ObservationSink.MaxHeld);
+            for (var i = 0; i < ObservationSink.MaxHeld; i++)
+            {
+                sink.ReportEvent(new DeviceKey("root", $"more{round}-{i}"), "doorPosition.forced");
+            }
+
+            reported += ObservationSink.MaxHeld;
+        }
+    }
+
+    [Fact]
+    public async Task IRT_U_070_A_newer_report_never_overtakes_the_held_ones_of_its_target()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = SinkWithEmptyMap(h, out var id, out var map, out var counters);
+        var server = h.Registry.AddServer(id, "root");
+        Rebuild(h, map, id);
+        sink.ReportProperty(_d1, "analogValue.value", WpValue.Int(1));
+        sink.ReportProperty(_d1, "analogValue.value", WpValue.Int(2));
+        sink.ReportServerHealth("dynamic", Connectivity.Offline);
+        h.Registry.AddDevice(server, "d1");
+        h.Registry.AddServer(id, "dynamic");
+
+        // The new map is visible (its Changed event reaches the connector) before the rebuild is announced to the sink.
+        map.Changed += (_, _) => sink.ReportProperty(_d1, "analogValue.value", WpValue.Int(3));
+        map.Update(DeviceMapSnapshot.Load(h.Registry, id));
+        sink.ReportServerHealth("dynamic", Connectivity.Online);
+        map.MarkReady();
+
+        (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(5, 0, 0));
+        h.Ingest.All.Where(o => o.Kind == ObservationKind.Property).Select(o => o.Value).ToArray()
+            .ShouldBe([WpValue.Int(1), WpValue.Int(2), WpValue.Int(3)]);
+        h.Ingest.All.Where(o => o.Kind == ObservationKind.Health).Select(o => o.Health!.Connectivity).ShouldBe([Connectivity.Offline, Connectivity.Online]);
+        sink.LastServerConnectivity("dynamic").ShouldBe(Connectivity.Online, "a replay does not bring back the older connectivity");
+    }
+
+    [Fact]
+    public async Task IRT_U_070_Closing_counts_what_is_still_held_as_unknown_and_keeps_nothing()
+    {
+        await using var h = new ConnectionHarness();
+        var sink = SinkWithEmptyMap(h, out var id, out var map, out var counters);
+        h.Registry.AddServer(id, "root");
+        Rebuild(h, map, id);
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        sink.ReportEvent(_d1, "doorPosition.forced");
+
+        await sink.CloseAsync(TimeSpan.FromSeconds(5));
+
+        (counters.Unknown, counters.Rejected, sink.Buffered).ShouldBe((2, 0, 0));
+        ((int)h.Logs.WithEventId(1849).ShouldHaveSingleItem().Properties["Count"]!).ShouldBe(2, "the loss is visible");
+        h.Clock.Advance(h.Options.UnknownDeviceHold);
+        Rebuild(h, map, id);
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        (counters.Unknown, sink.Buffered).ShouldBe((2, 0), "a closed sink neither holds nor counts");
+    }
+
+    private static ObservationSink SinkWithEmptyMap(ConnectionHarness h, out ConnectionId id, out DeviceMap map, out ConnectionCounterSource counters)
+    {
+        (var sink, map, counters) = SinkWithEmptyMap(h, out id);
+        return sink;
+    }
+
+    private static void Rebuild(ConnectionHarness h, DeviceMap map, ConnectionId id)
+    {
+        map.Update(DeviceMapSnapshot.Load(h.Registry, id));
+        map.MarkReady();
     }
 }

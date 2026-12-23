@@ -156,7 +156,7 @@ not orphan anything, REG §8).
 | `IVideoProvider` | specified in VID (M6) | Video module |
 | `ITimeSync` | `ValueTask<TimeSyncStatus> GetTimeAsync(ct)`, `ValueTask<Result> SetTimeAsync(DateTimeOffset utc, ct)` | Health checks of clock drift; command `health.syncClock` (later) |
 | `ILookup` | `ValueTask<LookupResult> LookupAsync(LookupRequest request, CancellationToken ct)` (e.g. cardholder details by reference) | Operator UI enrichment (with personal-data permission) |
-| `IDiagnostics` | `ValueTask<IReadOnlyList<DiagnosticItem>> GetDiagnosticsAsync(ct)`, `ValueTask<Result<ConnectorMessage>> RunActionAsync(string actionId, JsonElement args, ct)` | Connection *Diagnostics* tab |
+| `IDiagnostics` | `ValueTask<IReadOnlyList<DiagnosticItem>> GetDiagnosticsAsync(ct)`, `ValueTask<Result<ConnectorMessage>> RunActionAsync(string actionId, JsonElement args, ct)`; the actions are declared in the manifest (`diagnosticActions`, SCM §5.3) | Connection *Diagnostics* tab |
 
 ```csharp
 public sealed record RefreshScope(IReadOnlyList<DeviceHandle>? Devices /* null = all */, bool IncludeServers)
@@ -250,8 +250,8 @@ Rules:
 |---|---|
 | S1 | `Report*` methods are non-blocking and thread-safe; they buffer. The runtime flushes automatically every 50 ms or 500 items |
 | S2 | When buffers are full (back-pressure), `Report*` **does not block**: it records into the bounded buffer and `FlushAsync` waits; connectors that loop must `await FlushAsync` at least once per loop iteration (the SDK polling loop does it) |
-| S3 | Reports for native ids not imported in the registry are dropped (counted as `UnknownDevices`, not errors) |
-| S4 | A connector must call `FlushAsync` **before** persisting an event cursor (`IConnectionStore`), so no event is lost if the node crashes |
+| S3 | Reports for native ids not imported in the registry are held for at most 30 s (IRT §7.4): delivered in order if a reconciliation imports the device or server meanwhile, else dropped (counted as `UnknownDevices`, not errors) |
+| S4 | A connector must call `FlushAsync` **before** persisting an event cursor (`IConnectionStore`), so no event is lost if the node crashes. Known limit ([#349](https://github.com/Moshizza/Watchpoint/issues/349)): `FlushAsync` does not wait for the reports held under S3, so those can be lost by a crash or a connection stop during the hold although the cursor moved |
 | S5 | Values must match the property type; unit may be given for numeric properties (converted by MOD) |
 | S6 | Rejections (invalid values) are logged by the runtime with the connection id; the connector is not stopped |
 
@@ -427,7 +427,7 @@ Behaviour guaranteed by the base class:
 | `TcpRequestClient` | Request/response over TCP with framing | Connect timeout (default 5 s), read timeout, max frame size, cancellation; one connection reused with keep-alive or per-request mode |
 | `FramedStream` | Length-prefixed / delimiter framing over `PipeReader` | Max frame size enforced (default 1 MB) |
 | `ResiliencePresets` | Polly pipelines: `Request` (timeout + 2 retries on transient), `Command` (timeout only, no retry unless idempotent), `Poll` (timeout + circuit breaker opening after 5 failures for 30 s) | |
-| `RedactionExtensions` | `logger.LogProtocolTrace(...)` only active when the connection's protocol trace is enabled (time-limited), with secret field masking | |
+| `RedactionExtensions` | `logger.LogProtocolTrace(...)` only active when the connection's protocol trace is enabled (time-limited; pass `logger.IsEnabled(LogLevel.Trace)`: it follows the trace of a running connection, IRT §8.1), with secret field masking | |
 
 ## 11. Versioning of the contract
 

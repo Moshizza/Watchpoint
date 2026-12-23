@@ -7,8 +7,10 @@ using System.Text.Json;
 using Grpc.Core;
 using Grpc.Net.Client;
 using Watchpoint.Integrations.Hosting.Internal.Protocol;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
+using Watchpoint.IntegrationHost;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Hosting.Internal.Remote;
 using Watchpoint.IntegrationHost.Remote;
@@ -348,6 +350,47 @@ public sealed class RemoteLinkTests : IDisposable
         {
             Directory.Delete(data, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task IRT_U_072_Trace_of_a_running_remote_instance_follows_the_clock_of_the_node()
+    {
+        await using var link = await LinkAsync();
+        var host = Guid.CreateVersion7();
+        using var certificate = _trust.Pair(host);
+
+        // The host's clock is two hours ahead: a trace of ten minutes would never be on if it were compared with it.
+        var time = new Microsoft.Extensions.Time.Testing.FakeTimeProvider(DateTimeOffset.UtcNow.AddHours(2));
+        var probe = new ProbeConnector();
+        await using var session = new HostSession(new HostOptions { HostId = host.ToString("D"), Endpoint = link.Address, SessionToken = string.Empty, Remote = true }, time, NullLoggerFactory.Instance)
+        {
+            ConnectorFactory = _ => probe,
+        };
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        using var channel = Channel(link, certificate);
+        var running = session.RunAsync(token =>
+        {
+            var call = new HostLink.HostLinkClient(channel).Session(cancellationToken: token);
+            return new HostLinkCall(call.ResponseStream, call.RequestStream, call);
+        }, stop.Token);
+        await WaitUntilAsync(() => link.Hosts.Find(host)?.State == HostState.Ready);
+        await using (var proxy = (RemoteConnector)link.Hosts.CreateConnector(host, Spec("/nonexistent", string.Empty)))
+        {
+            using var node = HostHarness.Context();
+            (await proxy.InitializeAsync(node, Ct)).IsSuccess.ShouldBeTrue();
+            await proxy.StartAsync(Ct);
+            var logger = probe.Context!.Logging.CreateLogger("Vendor.Acme");
+            logger.IsEnabled(LogLevel.Trace).ShouldBeFalse();
+
+            proxy.SetProtocolTrace(DateTimeOffset.UtcNow.AddMinutes(10));
+            await WaitUntilAsync(() => logger.IsEnabled(LogLevel.Trace));
+            time.Advance(TimeSpan.FromMinutes(11));
+            logger.IsEnabled(LogLevel.Trace).ShouldBeFalse("ended by itself");
+            probe.StartCount.ShouldBe(1);
+        }
+
+        await stop.CancelAsync();
+        await running;
     }
 
     private sealed class FakeHost : IAsyncDisposable

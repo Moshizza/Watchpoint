@@ -13,8 +13,9 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <param name="Tags">The tags.</param>
 /// <param name="Enabled">Whether the device is enabled.</param>
 /// <param name="Maintenance">Whether the device is in maintenance (REG flag).</param>
+/// <param name="Name">The device's name (display name, else vendor name), for the scope preview.</param>
 internal sealed record DeviceFacts(DeviceId Id, IReadOnlyList<TypeId> Types, Category Category, IReadOnlyList<LocationId> Locations, ServerId Server,
-    IReadOnlySet<TagId> Tags, bool Enabled = true, bool Maintenance = false);
+    IReadOnlySet<TagId> Tags, bool Enabled = true, bool Maintenance = false, string? Name = null);
 
 /// <summary>The registry as the alarm rules see it.</summary>
 internal interface IDeviceFactsSource
@@ -26,6 +27,10 @@ internal interface IDeviceFactsSource
     /// <param name="id">The device.</param>
     /// <returns>The facts, or <see langword="null"/> when the device does not exist.</returns>
     DeviceFacts? Find(DeviceId id);
+
+    /// <summary>Every device, for the scope preview of the configuration UI (spec ALM §8 <c>scope-preview</c>).</summary>
+    /// <returns>The facts of every device the registry knows.</returns>
+    IEnumerable<DeviceFacts> All();
 }
 
 /// <summary>

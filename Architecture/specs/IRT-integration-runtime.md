@@ -252,6 +252,8 @@ public interface IConnectionManager
     Task<Result<InventorySnapshot>> DiscoverAsync(ConnectionId id, IProgress<DiscoveryProgress>? progress, CancellationToken ct);
     Task<Result<ReconciliationResult>> DescribeAndReconcileAsync(ConnectionId id, CancellationToken ct);
     Task<Result> SetProtocolTraceAsync(ConnectionId id, TimeSpan duration, CancellationToken ct);  // max 1 h
+    Result<string> GetProtocolTrace(ConnectionId id);                                              // §8.1
+    Result<IReadOnlyList<ConnectorDiagnosticAction>> GetDiagnosticActions(ConnectionId id);        // the manifest's (SCM §5.3), running or not
     Task<IReadOnlyList<ConnectionEvent>> GetEventsAsync(ConnectionId id, DateTimeOffset from, DateTimeOffset until, CancellationToken ct);
     Task<Result<IReadOnlyList<DiagnosticItem>>> GetDiagnosticsAsync(ConnectionId id, CancellationToken ct);
     event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;   // in order per connection
@@ -389,6 +391,25 @@ connector never delays the others:
 - Device map (`IDeviceMap`) for the connector is rebuilt from REG on `Changed` events concerning
   servers/devices and after each reconciliation, off the registry's thread (requests coalesce), and pushed to the
   instance (event `Changed`).
+- **Reports before the import** (T1.16c, T1.16d): the sink holds a report whose device or server is not in the map and
+  replays it, in report order, after the rebuild that contains its target; a newer report of a target never overtakes
+  its held ones. It covers property, event and health reports.
+  - *Before the first rebuild since connect*, everything unresolved is held (the connector's refresh and catch-up race
+    the first reconcile), up to the sink's capacity (2 × `SinkBuffer`); beyond it the oldest is dropped and counted
+    **rejected**. The first rebuild replays all of it; what still does not resolve is held under the next rule.
+  - *After it*, a connector may report a device it has just discovered before the inventory that creates it (C-MQTT
+    §6.1). Such a report is held for at most 30 s (inventory debounce, reconcile and rebuild, with margin; node's
+    `TimeProvider`, no further report needed), at most 10,000 per connection (never more than the sink's capacity) and
+    100 per device or server. A rebuild that does not contain the target leaves the report held. When the time ends, the
+    report is dropped and counted **unknown**; a report that arrives when a limit is reached is counted **unknown** at
+    once and evicts nothing, so first reports are kept.
+  - A target whose hold ended is remembered (at most 10,000; beyond that the memory is emptied): its next reports are
+    counted unknown at once until a rebuild contains it. Reports of known devices never wait for held ones.
+  - When the connection stops, what is still held after the first rebuild is counted **unknown** and logged with its
+    number (1849).
+  - A held report keeps its source time. Without one, its only time is the received time, which the ingest sets at the
+    replay: up to 30 s after the report ([#349](https://github.com/Moshizza/Watchpoint/issues/349) decides whether to
+    stamp it at report time).
 
 ### 7.5 Command execution (`IConnectionCommandChannel`)
 
@@ -413,7 +434,7 @@ connector never delays the others:
 |---|---|
 | Settings | Validated JSON with defaults (`ParameterSchema.ApplyDefaults`); `GetSettings<T>` uses the package's source-generated type info |
 | Secrets | `ISecretVault.ReadAsync(secretId, owner=("Integrations", connId), purpose="connector")`; returns `ConnectorSecret` |
-| Sink | Bounded buffer (`Connections:SinkBuffer`, default 50,000 items); background flusher every 50 ms (age of the oldest item) or 500 items calls `IObservationIngest.IngestAsync`, one batch at a time; maps `DeviceKey` → ids via device map (unknown → counted, dropped, log 1840 at most once a minute; an invalid path → rejected, log 1842); `FlushAsync` awaits completion of all items enqueued before the call and returns the counts since the previous flush; when the buffer is full `Report*` still accepts (spills into an overflow as large as the buffer — 2× buffer in all — after which property reports are coalesced latest-per-(target, path), keeping their place, and events and health are kept) and `FlushAsync` waits — mirrors PIP §8 so connectors never block on `Report*`. An ingest exception (only cancellation is expected, PIP §6) is logged (1841) and the batch retried after 1 s with the same ids. At stop the sink closes (L6), drains for at most 5 s, then drops the rest (1843) |
+| Sink | Bounded buffer (`Connections:SinkBuffer`, default 50,000 items); background flusher every 50 ms (age of the oldest item) or 500 items calls `IObservationIngest.IngestAsync`, one batch at a time; maps `DeviceKey` → ids via device map (not in the map → held for a rebuild that contains it, §7.4; not imported in time → counted unknown, dropped, log 1840 at most once a minute; an invalid path → rejected, log 1842); `FlushAsync` awaits completion of all items enqueued before the call and returns the counts since the previous flush — it does not wait for held reports, which a later flush counts (known limit, [#349](https://github.com/Moshizza/Watchpoint/issues/349): a caller that then acknowledges its source or stores a cursor loses them if the node crashes or the connection stops during the hold); when the buffer is full `Report*` still accepts (spills into an overflow as large as the buffer — 2× buffer in all — after which property reports are coalesced latest-per-(target, path), keeping their place, and events and health are kept) and `FlushAsync` waits — mirrors PIP §8 so connectors never block on `Report*`. An ingest exception (only cancellation is expected, PIP §6) is logged (1841) and the batch retried after 1 s with the same ids. At stop the sink closes (L6), drains for at most 5 s, then drops the rest (1843) |
 | Device map | Immutable dictionary swapped on changes; `All` excludes disabled and orphaned devices |
 | Store | `connection_store` table with an in-memory write-through cache (one per connection, kept across instances); writes of a connection are serialised and the cache changes only after the row is committed; limits: key ≤ 256 characters, value ≤ 64 KB, keys + values ≤ 1 MB — a write beyond throws `InvalidOperationException` carrying `irt.store.limit` (arg `limit`: `key`, `value`, `total`) |
 | Scheduler | `PollingLoop` from the SDK; registrations disposed at stop; paused when status not Connected unless `RunWhenDisconnected` |
@@ -421,8 +442,26 @@ connector never delays the others:
 | Health | Feeds the state machine (§7.2) |
 | SecureHttp | `SocketsHttpHandler` with `SslOptions.RemoteCertificateValidationCallback` implementing pin/custom-CA/system policies; never returns true on errors other than accepted pin/CA; `AllowHttp` only if the connection settings field `allowInsecureHttp` is true (logged warning on start) |
 | Inbound | HTTP: routes mapped under `/integrations/{connectionId}/{**path}` on the main Kestrel endpoint (any method), auth enforced before calling the handler (shared secret header and HMAC-SHA256 — hex, optional `sha256=` prefix, or base64 — compared in constant time with the connection's secret field, which must be declared; client certificate SHA-256 pin; source CIDRs) → 401 and log 1846 otherwise, unknown path → 404, body limit 1 MB → 413, handler exception → 500 and log 1847; TCP: listener on requested port only if the manifest declares the `inboundTcp` permission (top-level `permissions`, SCM §5) and the connection settings field `inboundTcp` is true (a package that declares no permissions is granted none); UDP (T4.07): `RegisterUdpAsync` needs only the manifest permission `inboundUdp` (no settings flag: the port is part of the connector's own settings); the node-level `UdpDispatcher` (in `Watchpoint.Integrations.Loading` since T4.01c, so an isolated host runs its own: IHO §5.3) keeps one socket per (bind address, port), fans each datagram out to every registration with the same share key (a different or no share key on a bound port is refused), queues at most 1,024 datagrams per registration (drops logged as 1848) and gives handlers `UdpDatagram.Reply` on the shared socket. Registrations are released when the instance stops. In an isolated host, HTTP routes are registered on the node and forwarded to the host; TCP and UDP listen in the host (IHO §5.3) |
-| Logging | Logger category `Watchpoint.Connector.<packageId>`; scope properties `ConnectionId`, `Package`; only the formatted, masked text is passed on (never the structured state): declared secret field names (`name=…`, `"name": "…"`) and every secret value the connection read are replaced by `***`, an exception is logged as its type and masked message; protocol trace level enabled only while `ProtocolTraceUntil > now` |
+| Logging | Logger category `Watchpoint.Connector.<packageId>`; scope properties `ConnectionId`, `Package`; only the formatted, masked text is passed on (never the structured state): declared secret field names (`name=…`, `"name": "…"`) and every secret value the connection read are replaced by `***`, an exception is logged as its type and masked message; also, for a value of **4 characters or more** (shorter ones would blank out ordinary text, e.g. every `1`; §8.1 for the trace), the encoded forms of the value a protocol carries (JSON, URL and XML escaped, Base64 at any alignment, hexadecimal) and the credentials of HTTP headers (`Authorization`, `Cookie`, `X-Api-Key`…); trace level enabled only while the protocol trace is on (§8.1) |
 | Metrics | Instruments under meter `Watchpoint.Connector` with tags `connection`, `package`: `watchpoint.connector.requests` (+ `operation`, `success`), `watchpoint.connector.request.duration`, gauge `watchpoint.connector.gauge` (+ `name`) |
+
+### 8.1 Protocol trace (T1.16e)
+
+- `SetProtocolTraceAsync` takes effect on the running connector **without a restart**, and the trace ends by itself at
+  `ProtocolTraceUntil` (`TimeProvider`); duration zero stops it. The trace belongs to the connection, not to the connector
+  instance: a restart of the connector during a trace continues it. The runtime tells an instance in a host process through
+  `IHostedInstance.SetProtocolTrace` (IHO §5.3).
+- While it is on, every log level is enabled for the connector, and everything it logs goes to a buffer of the connection
+  **whatever the node's log level**; the node's log still gets only what its own level lets through. A connector writes its
+  exchanges with `logger.LogProtocolTrace(logger.IsEnabled(LogLevel.Trace), …)` (INT §10).
+- The buffer is in memory only, on the node that runs the connection, and holds **only text that is already masked** as
+  above. Secret values of 1–3 characters, which the logs do not mask, are masked in it where they stand alone (not inside a word or a number). Text is
+  masked before it is cut.
+- Bounds per connection: 5,000 entries and 2 MiB (the oldest entries go first; the download says how many), 16,384
+  characters per entry. From a host process at most 200 events per second arrive (IHO §5.3); the gap is an entry (1958).
+- It is **cleared** when a trace starts after the last one ended (prolonging a running trace keeps it), one hour after the
+  trace ended (watchdog and every download), when the connection is deleted and when the node stops. Stopping a trace keeps
+  it for the download.
 
 ## 9. Settings
 
@@ -471,7 +510,8 @@ of truth and is verified again at the next scan).
 | `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
 | `GET /api/v1/connections/{id}/events?from=&to=` | `config.integrations.view` | State timeline |
 | `GET /api/v1/connections/{id}/diagnostics`, `POST …/diagnostics/{actionId}` | `config.integrations.operate` | `IDiagnostics` |
-| `POST /api/v1/connections/{id}/protocol-trace` | `config.integrations.operate` | `{ "duration": "PT10M" }` |
+| `POST /api/v1/connections/{id}/protocol-trace` | `config.integrations.operate` | `{ "duration": "PT10M" }`; `PT0S` stops it (§8.1) |
+| `GET /api/v1/connections/{id}/protocol-trace` | `config.integrations.operate` | The trace as a download (`text/plain; charset=utf-8`, attachment `protocol-trace-<id>.txt`, `Cache-Control: no-store`): two header lines starting with `#`, then one entry per line, `<UTC time> <level> <event>: <text>`, further lines of an entry indented. Header alone when nothing was traced (§8.1) |
 
 Live stream topic `connections` (API §8): status changes.
 
@@ -543,6 +583,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1821–1826 (T1.16) | Error/Warning | StatusChanged handler failed; state not recorded; runtime operation failed; connection created/updated/deleted by actor (Information); connection not loaded; plain HTTP allowed |
 | 1831–1833 (T1.16) | Warning | Reconciliation failed; inventory item skipped (type unknown); device map not rebuilt |
 | 1841–1847 (T1.16) | Warning | Ingest failed (retrying); observation rejected; buffered observations dropped at stop; store failed; secret unavailable (code only); inbound request refused; inbound handler failed |
+| 1849 (T1.16d) | Warning | Connection {ConnectionId} stopped with {Count} held reports of devices not imported; counted unknown |
 | 1848 (T4.07) | Warning | UDP datagram dropped: the registration's queue is full |
 | 1852–1853 (T1.16) | Warning | Initialisation refused; restart scheduled (delay, attempt) |
 | 1830 (T1.16) | Information | Connection {ConnectionId} reconciled: {Summary} |
@@ -649,7 +690,13 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-U-064 | U | Inbound TCP granted by the manifest permissions (T1.16b) | Manifest without `permissions` or with `inboundUdp` only → TCP refused even when the connection enables it; `inboundTcp` declared and enabled → allowed; declared but not enabled → refused |
 | IRT-U-065 | U | Manifest `limits.silenceTimeout` overrides the node setting (T1.16b) | Limit 2 min, node 30 min → warning 1862 at about 2 min; limit 3 h → no warning after 35 min |
 | IRT-U-066 | U | Gate size precedence (T1.16b) | Settings `maxConcurrency` 2 > manifest `limits.maxConcurrency` 7 > default 4; a setting of 0 or of the wrong type is ignored |
-| IRT-U-070 | U | A device created after `DeviceMap.Ready` is already true (T1.16d) | Report for a device not yet in the map, with `Ready` already true from an earlier rebuild → deferred, not counted unknown, until a rebuild that could contain it has run |
+| IRT-U-070 | U | A device created after `DeviceMap.Ready` is already true (T1.16d) | Report for a device not yet in the map, with `Ready` already true from an earlier rebuild → deferred, not counted unknown, until a rebuild that contains it has run, then replayed in order. Variants: the hold ends through the clock alone and counts unknown; limits per target and in all keep the first reports; memory stays bounded; a newer report never overtakes; closing counts and logs what is held |
+| IRT-U-071 | U | Trace on a running connection (T1.16e) | Started, ended by the clock, started again, stopped by hand → the running connector's trace level follows, no restart |
+| IRT-U-072 | U | Trace of an instance in a host (T1.16e) | Isolated and remote (host clock two hours off): starts, stops and ends without a restart; a change during the initialization or before a host restart is not lost; a new instance takes a running trace over |
+| IRT-U-073 | U | Trace buffer (T1.16e) | Bounded in entries, bytes and entry length; cleared as §8.1 says; independent of the node's log level; a payload cannot pass for an entry |
+| IRT-U-074 | U | Secrets never in the download (T1.16e) | Declared secrets (with separators, one the prefix of another, one of 2 characters) logged plain, escaped, encoded, in headers, in an exception and at the cut of an entry → none in the text |
+| IRT-U-075 | U | Declared diagnostic actions (T1.16e) | Manifest actions through `GetDiagnosticActions`, connection stopped; unknown connection → `irt.connection.not_found` |
+| IRT-U-080 | U | Restarting reports the root server available again | Stop marks the root server Unknown; the next connect ingests Online for it |
 | IRT-I-001 | I | Builtin simulator package verified and active at start | |
 | IRT-I-002 | I | Package rows persisted | `wp_integrations.packages` has state |
 | IRT-I-003 | I | Upload `.wpkg` through API | 201 + Verified; invalid package → 422 with problems |
@@ -663,6 +710,7 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-I-011 | I | Inbound webhook end-to-end | Test connector registers a webhook authenticated by its secret → POST with the wrong header 401; with the secret header 204 → event in log (the simulator has no webhook mode) |
 | IRT-I-012 | I | Connection events timeline API | States with reasons over a fault/restart cycle |
 | IRT-I-013 | I | A connector's dynamically-created device never loses its first report (T1.16d) | Test connector creates a device well after connect (`DeviceMap.Ready` already true) and reports a property on it in the same reconcile cycle that imports it → the property reaches STA, not counted unknown |
+| IRT-I-014 | I | Protocol trace download (T1.16e) | Running connection: off → nothing; started through the API → the next exchange is in the text file with its secret masked; stopped → kept; unknown connection 404, no token 401; the simulator package's actions reach the runtime |
 | IRT-U-061 | U | Upgrade migrates settings with JSON Patch | (T4.09) |
 | IRT-U-062 | U | Upgrade rolls back when not connected within window | (T4.09) |
 | IRT-U-063 | U | Bulk upgrade stops at first failure | (T4.09) |
@@ -676,3 +724,4 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | T4.09 | §11 | IRT-U-061…IRT-U-063 |
 | T1.16b | §3 (gate, silence, inbound permission) | IRT-U-064…IRT-U-066 (with INT-U-041, MOD-U-036, MOD-U-037) |
 | T1.16d | §7.4, §8 dynamic device created after connect never loses its first report | IRT-U-070, IRT-I-013 |
+| T1.16e | §8.1, §10 protocol trace of a running connection and its download, declared diagnostic actions | IRT-U-071…IRT-U-075, IRT-I-014 (with SCM-U-041, SCM-U-042) |

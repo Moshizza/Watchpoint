@@ -54,6 +54,7 @@ public static class SimMapping
             decimal dec => WpValue.Decimal(dec),
             string s => WpValue.String(s),
             JsonElement elem => ElementToWpValue(elem),
+            IEnumerable<string> items => WpValue.List([.. items.Select(WpValue.String)]),
             _ => WpValue.String(value.ToString() ?? string.Empty),
         };
     }
@@ -67,6 +68,7 @@ public static class SimMapping
             JsonValueKind.Number => elem.TryGetInt64(out var l) ? WpValue.Int(l) : WpValue.Decimal(elem.GetDecimal()),
             JsonValueKind.String => WpValue.String(elem.GetString()!),
             JsonValueKind.Null => WpValue.Null,
+            JsonValueKind.Array => WpValue.List([.. elem.EnumerateArray().Select(ElementToWpValue)]),
             _ => WpValue.String(elem.GetRawText()),
         };
     }
