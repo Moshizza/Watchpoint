@@ -234,7 +234,7 @@ function Action({ step, answered, alarmDevice, onAnswer, testMode }: StepProps) 
       >
         {t('alarms.procedure.run')}
       </button>
-      {available.isSuccess && !allowed ? (
+      {available.data !== undefined && !allowed ? (
         <span className="text-wp-text-muted" data-testid="step-run-refused">
           {t('alarms.procedure.actionRefused')}
         </span>

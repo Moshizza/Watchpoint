@@ -36,6 +36,9 @@ public sealed record TestDelta([property: Key(0)] string Id, [property: Key(1)] 
     }
 }
 
+/// <summary>Several delta items under one sequence.</summary>
+internal sealed record TestBatch(IReadOnlyList<object> Items) : ILiveDeltaBatch;
+
 /// <summary>A client that records what the server sends.</summary>
 internal sealed class RecordingClient : ILiveHubClient
 {

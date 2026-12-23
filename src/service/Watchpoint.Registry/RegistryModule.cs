@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Registry.Internal;
@@ -41,27 +40,19 @@ public static class RegistryModule
         services.TryAddSingleton<IRegistryOutbox>(sp => sp.GetRequiredService<RegistryOutbox>());
         services.TryAddSingleton<DeviceEnrichmentCache>();
         services.TryAddSingleton<RegistryChangeFeed>();
-        services.TryAddSingleton(sp => new RegistrySiteHealthCheck(sp.GetRequiredService<IRegistryReader>(), siteId));
+        services.TryAddSingleton(sp => new RegistrySiteHealthCheck(
+            sp.GetRequiredService<IRegistryReader>(), siteId, sp.GetRequiredService<RegistrySnapshotStore>()));
         services.AddHealthChecks().AddCheck<RegistrySiteHealthCheck>(RegistrySiteHealthCheckName, tags: ["ready"]);
 
-        // Snapshot holder
-        RegistrySnapshot? currentSnapshot = null;
-        services.AddSingleton<Func<RegistrySnapshot>>(sp => () =>
+        // Loaded by LoadAsync (start-up) or by the first write.
+        services.AddSingleton(sp => new RegistrySnapshotStore(
+            sp.GetRequiredService<IDbContextFactory<RegistryDbContext>>(), siteId, sp.GetService<ILogger<RegistrySnapshotStore>>()));
+        services.AddSingleton<Func<RegistrySnapshot>>(sp =>
         {
-            if (currentSnapshot != null)
-                return currentSnapshot;
-
-            var factory = sp.GetRequiredService<IDbContextFactory<RegistryDbContext>>();
-            var logger = sp.GetService<ILoggerFactory>()?.CreateLogger(typeof(RegistrySnapshotLoader)) ?? NullLogger.Instance;
-            using var db = factory.CreateDbContext();
-            currentSnapshot = RegistrySnapshotLoader.Load(db, siteId, logger);
-            return currentSnapshot;
+            var store = sp.GetRequiredService<RegistrySnapshotStore>();
+            return () => store.Current;
         });
-
-        services.AddSingleton<Action<RegistrySnapshot>>(sp => snap =>
-        {
-            currentSnapshot = snap;
-        });
+        services.AddSingleton<Action<RegistrySnapshot>>(sp => sp.GetRequiredService<RegistrySnapshotStore>().Replace);
 
         services.TryAddSingleton<IRegistryReader, RegistryReader>();
         services.TryAddSingleton<IRegistryWriter, RegistryWriter>();
@@ -70,5 +61,18 @@ public static class RegistryModule
         services.TryAddSingleton<IInventoryReconciler, InventoryReconciler>();
 
         return services;
+    }
+
+    /// <summary>
+    /// Loads the registry into memory (REG §7.1); the host calls it after the schema migrations and before anything reads
+    /// the registry. Reading it earlier throws <see cref="InvalidOperationException"/>.
+    /// </summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<RegistrySnapshotStore>().LoadAsync(cancellationToken);
     }
 }

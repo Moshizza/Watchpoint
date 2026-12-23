@@ -293,6 +293,7 @@ public sealed class PipelineIngestIntegrationTests(PostgresContainerFixture post
 
         var provider = services.BuildServiceProvider();
         await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        await RegistryModule.LoadAsync(provider, Ct);
         await provider.GetRequiredService<IEventLogSetup>().EnsureStreamsAsync(Ct);
 
         // The registry's outbox publisher (a hosted service, started by the host) sends registry.changed to the log.

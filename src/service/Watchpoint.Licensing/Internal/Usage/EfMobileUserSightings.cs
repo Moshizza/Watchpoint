@@ -6,18 +6,18 @@ namespace Watchpoint.Licensing.Internal.UsageCalculation;
 
 /// <summary>
 /// <see cref="IMobileUserSightings"/> backed by <see cref="LicensingDbContext"/>'s <c>mobile_sightings</c> table
-/// (spec LIC §6). <see cref="UsageCalculator"/> calls <see cref="RecordSeen"/> synchronously from <c>Compute</c>,
+/// (spec LIC §6). <see cref="UsageCalculator"/> calls <see cref="RecordSeenAsync"/> while it computes,
 /// so writes are applied and saved immediately rather than batched.
 /// </summary>
 /// <param name="dbFactory">Factory for the licensing database context.</param>
 internal sealed class EfMobileUserSightings(IDbContextFactory<LicensingDbContext> dbFactory) : IMobileUserSightings
 {
     /// <inheritdoc />
-    public void RecordSeen(UserId user, DateTimeOffset at)
+    public async Task RecordSeenAsync(UserId user, DateTimeOffset at, CancellationToken ct)
     {
-        using var db = dbFactory.CreateDbContext();
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var id = user.Value;
-        var existing = db.MobileSightings.AsTracking().FirstOrDefault(s => s.UserId == id);
+        var existing = await db.MobileSightings.AsTracking().FirstOrDefaultAsync(s => s.UserId == id, ct).ConfigureAwait(false);
         if (existing is null)
         {
             db.MobileSightings.Add(new MobileSightingRecord { UserId = id, LastSeenAt = at });
@@ -27,13 +27,13 @@ internal sealed class EfMobileUserSightings(IDbContextFactory<LicensingDbContext
             existing.LastSeenAt = at;
         }
 
-        db.SaveChanges();
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
-    public int CountSince(DateTimeOffset since)
+    public async Task<int> CountSinceAsync(DateTimeOffset since, CancellationToken ct)
     {
-        using var db = dbFactory.CreateDbContext();
-        return db.MobileSightings.Count(s => s.LastSeenAt >= since);
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.MobileSightings.CountAsync(s => s.LastSeenAt >= since, ct).ConfigureAwait(false);
     }
 }

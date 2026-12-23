@@ -135,6 +135,15 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
     private sealed class Subscription(DevicesTopic topic, ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink) : ILiveSubscription
     {
         private readonly Lock _lock = new();
+
+        /// <summary>
+        /// Held while states are read and queued: a snapshot and a delta produced at the same time are queued in the
+        /// order their states were read, so an older state never replaces a newer one at the client.
+        /// </summary>
+        private readonly Lock _send = new();
+
+        /// <summary>The last change the subscription has gone past: every delta still to come has a greater sequence.</summary>
+        private long _delivered;
         private readonly CancellationTokenSource _stop = new();
         private HashSet<Guid> _ids = [];
         private JsonElement _filter = filter.Clone();
@@ -200,6 +209,11 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             if (resumeFrom is { } from && topic._feed.GetChangesSince(from, ResumeMax) is { } missed)
             {
                 var last = from;
+                lock (_send)
+                {
+                    _delivered = from;
+                }
+
                 foreach (var change in missed)
                 {
                     last = Math.Max(last, change.Sequence);
@@ -210,7 +224,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             }
             else
             {
-                outcome = new SubscribeOutcome(false, SendSnapshot(Snapshot));
+                outcome = new SubscribeOutcome(false, SendSnapshot());
             }
 
             _pump = Task.Run(() => PumpAsync(_listener, _stop.Token), CancellationToken.None);
@@ -241,7 +255,7 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
             var added = after.Where(id => !before.Contains(id)).ToList();
             if (added.Count > 0)
             {
-                SendSnapshot(() => [.. topic._states.GetMany(added).Select(Item)]);
+                SendAdded(added);
             }
 
             return Result.Success();
@@ -262,8 +276,11 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
                 reason = "filterInvalidated";
             }
 
-            sink.Resync(reason);
-            SendSnapshot(Snapshot);
+            lock (_send)
+            {
+                sink.Resync(reason);
+                SendSnapshot();
+            }
         }
 
         public async ValueTask DisposeAsync()
@@ -297,14 +314,31 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
         }
 
         /// <summary>
-        /// Sends the states read by <paramref name="read"/>, stamped with the change-feed sequence taken before they are
-        /// read (STA §6.5): a change after the stamp arrives as a delta with a greater sequence.
+        /// Sends the states of every device, stamped with the change-feed sequence taken before they are read (STA §6.5):
+        /// a change after the stamp arrives as a delta with a greater sequence.
         /// </summary>
-        private long SendSnapshot(Func<List<object>> read)
+        private long SendSnapshot()
         {
-            var sequence = topic._feed.LastSequence;
-            sink.SendSnapshot(sequence, read());
-            return sequence;
+            lock (_send)
+            {
+                var sequence = topic._feed.LastSequence;
+                sink.SendSnapshot(sequence, Snapshot());
+                _delivered = Math.Max(_delivered, sequence);
+                return sequence;
+            }
+        }
+
+        /// <summary>
+        /// Sends the states of the devices a new filter added. The client takes the stamp as the position of the whole
+        /// subscription (API §8.4), and changes of the other devices may be numbered but not delivered yet: the stamp is the
+        /// last delivered change, not the last one of the feed. A change the states already hold arrives once more, harmlessly.
+        /// </summary>
+        private void SendAdded(IReadOnlyCollection<Guid> added)
+        {
+            lock (_send)
+            {
+                sink.SendSnapshot(_delivered, [.. topic._states.GetMany(added).Select(Item)]);
+            }
         }
 
         private DeviceStateItem Item(DeviceState state)
@@ -343,6 +377,22 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
 
         private void Deliver(StateChange change)
         {
+            lock (_send)
+            {
+                if (change.Sequence <= _delivered)
+                {
+                    // Already in the snapshot or among the resumed changes. Sent again it would look out of order to the client,
+                    // which then asks for a fresh snapshot (API §8.4).
+                    return;
+                }
+
+                _delivered = change.Sequence;
+                SendDelta(change);
+            }
+        }
+
+        private void SendDelta(StateChange change)
+        {
             lock (_lock)
             {
                 if (!_ids.Contains(change.EntityId))
@@ -367,10 +417,13 @@ public sealed class DevicesTopic(IRegistryReader registry, IStateReader states, 
                 }
             }
 
+            // Also without a new overall state: a device that is already unknown, disabled or in maintenance keeps it when
+            // its server is lost, and its values must not look current (STA §4).
             var overall = change.NewOverallState is { } o ? Camel(o.ToString()) : null;
+            bool? unavailable = change.HealthChanged || overall is not null ? dto.ServerUnavailable : null;
             sink.Delta(
                 change.Sequence,
-                new DeviceStateDeltaItem(change.EntityId, change.Sequence, changed, change.HealthChanged ? Health(dto.Health) : null, overall, overall is null ? null : dto.ServerUnavailable),
+                new DeviceStateDeltaItem(change.EntityId, change.Sequence, changed, change.HealthChanged ? Health(dto.Health) : null, overall, unavailable),
                 Id(change.EntityId));
         }
 

@@ -332,6 +332,17 @@ internal sealed class FakeHost : IConnectionHost
 
     public List<Connection> Connections { get; } = [];
 
+    public event Action<HostInfo>? HostChanged;
+
+    /// <summary>Gets or sets what <see cref="IConnectionHost.FailoverDue"/> answers (default: no failover).</summary>
+    public Func<TimeSpan?> Due { get; set; } = () => null;
+
+    public TimeSpan? FailoverDue(Connection connection) => Due();
+
+    /// <summary>Raises <see cref="HostChanged"/>.</summary>
+    public void RaiseHostChanged() => HostChanged?.Invoke(new HostInfo(HostId.From(Guid.CreateVersion7()), HostKind.Remote, LocalizedName.Of("host"),
+        Watchpoint.Integrations.Hosting.Contracts.HostState.Ready, null, null, null, null, null, [], null, null, null, true));
+
     /// <summary>Gets or sets a factory of other connectors than <see cref="FakeConnector"/> (not listed in <see cref="Created"/>).</summary>
     public Func<IConnector>? OtherFactory { get; set; }
 

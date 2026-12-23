@@ -5,6 +5,7 @@ import { useMemo } from 'react';
 import { RouterProvider, createBrowserRouter, createMemoryRouter } from 'react-router';
 import { OperationContext, type OperationServices } from './context.tsx';
 import { createLiveStatusFeed } from '../shared/liveStatus.ts';
+import { RefetchOnReconnect } from './RefetchOnReconnect.tsx';
 import { createOperationRoutes } from './routes.tsx';
 
 export interface OperationAppProps extends Omit<OperationServices, 'extensions' | 'liveStatus'> {
@@ -63,6 +64,7 @@ export function OperationApp(props: OperationAppProps) {
         <ApiClientProvider client={api}>
           <LiveClientProvider client={live}>
             <DeviceStateProvider manager={manager}>
+              <RefetchOnReconnect />
               <RouterProvider router={router} />
             </DeviceStateProvider>
           </LiveClientProvider>
