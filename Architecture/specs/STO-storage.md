@@ -175,7 +175,9 @@ outside Development.
   capability (and compression/continuous aggregates). Missing `timescaledb` is a warning
   (`STO1203`), not an error. `pgcrypto` is not required: `gen_random_uuid()` is built into
   PostgreSQL since 13.
-- Connections open asynchronously only (the password provider is asynchronous).
+- Connections open asynchronously only (the password provider is asynchronous). A synchronous access works only while the
+  pool has an idle connection, so the analyzer refuses it in `src/` (WP0006, TST §7); modules with synchronous reads
+  load what they need into memory at start-up (#369).
 - Pool statistics are not exposed by Npgsql's API: pool usage comes from Npgsql's own meter
   (`Npgsql`, `db.client.connections.usage`), exported with the node's metrics.
 - Minimum server version: 16. Lower → `storage.provider.unsupported_version`.

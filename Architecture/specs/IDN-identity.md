@@ -114,8 +114,9 @@ public interface IUserDirectory
 The synchronous reads (`Get`, `FindByLogin`, `Query`) are served from an in-memory **user cache**
 and never open a database connection: Watchpoint's data sources open connections asynchronously
 only (STO), so a synchronous query fails whenever the pool has no idle connection (#272). The
-cache is loaded in the background when the node starts (retried every second until it succeeds,
-log 2750; before the first load the reads still go to the database) and refreshed every 30 s and
+cache is loaded by the start-up task `Identity: load users and sessions` (phase `Configuration`,
+order -20, with the sessions of §6.3, #369) or by the background refresh when that comes first (retried every second
+until it succeeds, log 2750; before the first load the reads still go to the database) and refreshed every 30 s and
 about a second after a read missed, so that users written by another node arrive; each change a
 refresh finds (created, updated — `Version` differs —, deleted) raises `Changed`, which the
 rights evaluator follows. The node's own writes (including `LastSignInAt`) update the cache at
