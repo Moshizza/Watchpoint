@@ -447,7 +447,7 @@ public sealed class ConnectionRuntimeTests
     }
 
     [Fact]
-    public async Task IRT_U_070_Restarting_reports_the_root_server_available_again()
+    public async Task IRT_U_080_Restarting_reports_the_root_server_available_again()
     {
         // A connector that never reports its own per-server health (the simulator package is one) relies entirely
         // on this: stopping a connection marks its root servers' connectivity Unknown (STA §6.1), and without a

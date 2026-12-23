@@ -389,6 +389,25 @@ connector never delays the others:
 - Device map (`IDeviceMap`) for the connector is rebuilt from REG on `Changed` events concerning
   servers/devices and after each reconciliation, off the registry's thread (requests coalesce), and pushed to the
   instance (event `Changed`).
+- **Reports before the import** (T1.16c, T1.16d): the sink holds a report whose device or server is not in the map and
+  replays it, in report order, after the rebuild that contains its target; a newer report of a target never overtakes
+  its held ones. It covers property, event and health reports.
+  - *Before the first rebuild since connect*, everything unresolved is held (the connector's refresh and catch-up race
+    the first reconcile), up to the sink's capacity (2 × `SinkBuffer`); beyond it the oldest is dropped and counted
+    **rejected**. The first rebuild replays all of it; what still does not resolve is held under the next rule.
+  - *After it*, a connector may report a device it has just discovered before the inventory that creates it (C-MQTT
+    §6.1). Such a report is held for at most 30 s (inventory debounce, reconcile and rebuild, with margin; node's
+    `TimeProvider`, no further report needed), at most 10,000 per connection (never more than the sink's capacity) and
+    100 per device or server. A rebuild that does not contain the target leaves the report held. When the time ends, the
+    report is dropped and counted **unknown**; a report that arrives when a limit is reached is counted **unknown** at
+    once and evicts nothing, so first reports are kept.
+  - A target whose hold ended is remembered (at most 10,000; beyond that the memory is emptied): its next reports are
+    counted unknown at once until a rebuild contains it. Reports of known devices never wait for held ones.
+  - When the connection stops, what is still held after the first rebuild is counted **unknown** and logged with its
+    number (1849).
+  - A held report keeps its source time. Without one, its only time is the received time, which the ingest sets at the
+    replay: up to 30 s after the report ([#349](https://github.com/Moshizza/Watchpoint/issues/349) decides whether to
+    stamp it at report time).
 
 ### 7.5 Command execution (`IConnectionCommandChannel`)
 
@@ -413,7 +432,7 @@ connector never delays the others:
 |---|---|
 | Settings | Validated JSON with defaults (`ParameterSchema.ApplyDefaults`); `GetSettings<T>` uses the package's source-generated type info |
 | Secrets | `ISecretVault.ReadAsync(secretId, owner=("Integrations", connId), purpose="connector")`; returns `ConnectorSecret` |
-| Sink | Bounded buffer (`Connections:SinkBuffer`, default 50,000 items); background flusher every 50 ms (age of the oldest item) or 500 items calls `IObservationIngest.IngestAsync`, one batch at a time; maps `DeviceKey` → ids via device map (unknown → counted, dropped, log 1840 at most once a minute; an invalid path → rejected, log 1842); `FlushAsync` awaits completion of all items enqueued before the call and returns the counts since the previous flush; when the buffer is full `Report*` still accepts (spills into an overflow as large as the buffer — 2× buffer in all — after which property reports are coalesced latest-per-(target, path), keeping their place, and events and health are kept) and `FlushAsync` waits — mirrors PIP §8 so connectors never block on `Report*`. An ingest exception (only cancellation is expected, PIP §6) is logged (1841) and the batch retried after 1 s with the same ids. At stop the sink closes (L6), drains for at most 5 s, then drops the rest (1843) |
+| Sink | Bounded buffer (`Connections:SinkBuffer`, default 50,000 items); background flusher every 50 ms (age of the oldest item) or 500 items calls `IObservationIngest.IngestAsync`, one batch at a time; maps `DeviceKey` → ids via device map (not in the map → held for a rebuild that contains it, §7.4; not imported in time → counted unknown, dropped, log 1840 at most once a minute; an invalid path → rejected, log 1842); `FlushAsync` awaits completion of all items enqueued before the call and returns the counts since the previous flush — it does not wait for held reports, which a later flush counts (known limit, [#349](https://github.com/Moshizza/Watchpoint/issues/349): a caller that then acknowledges its source or stores a cursor loses them if the node crashes or the connection stops during the hold); when the buffer is full `Report*` still accepts (spills into an overflow as large as the buffer — 2× buffer in all — after which property reports are coalesced latest-per-(target, path), keeping their place, and events and health are kept) and `FlushAsync` waits — mirrors PIP §8 so connectors never block on `Report*`. An ingest exception (only cancellation is expected, PIP §6) is logged (1841) and the batch retried after 1 s with the same ids. At stop the sink closes (L6), drains for at most 5 s, then drops the rest (1843) |
 | Device map | Immutable dictionary swapped on changes; `All` excludes disabled and orphaned devices |
 | Store | `connection_store` table with an in-memory write-through cache (one per connection, kept across instances); writes of a connection are serialised and the cache changes only after the row is committed; limits: key ≤ 256 characters, value ≤ 64 KB, keys + values ≤ 1 MB — a write beyond throws `InvalidOperationException` carrying `irt.store.limit` (arg `limit`: `key`, `value`, `total`) |
 | Scheduler | `PollingLoop` from the SDK; registrations disposed at stop; paused when status not Connected unless `RunWhenDisconnected` |
@@ -543,6 +562,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1821–1826 (T1.16) | Error/Warning | StatusChanged handler failed; state not recorded; runtime operation failed; connection created/updated/deleted by actor (Information); connection not loaded; plain HTTP allowed |
 | 1831–1833 (T1.16) | Warning | Reconciliation failed; inventory item skipped (type unknown); device map not rebuilt |
 | 1841–1847 (T1.16) | Warning | Ingest failed (retrying); observation rejected; buffered observations dropped at stop; store failed; secret unavailable (code only); inbound request refused; inbound handler failed |
+| 1849 (T1.16d) | Warning | Connection {ConnectionId} stopped with {Count} held reports of devices not imported; counted unknown |
 | 1848 (T4.07) | Warning | UDP datagram dropped: the registration's queue is full |
 | 1852–1853 (T1.16) | Warning | Initialisation refused; restart scheduled (delay, attempt) |
 | 1830 (T1.16) | Information | Connection {ConnectionId} reconciled: {Summary} |
@@ -649,7 +669,8 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-U-064 | U | Inbound TCP granted by the manifest permissions (T1.16b) | Manifest without `permissions` or with `inboundUdp` only → TCP refused even when the connection enables it; `inboundTcp` declared and enabled → allowed; declared but not enabled → refused |
 | IRT-U-065 | U | Manifest `limits.silenceTimeout` overrides the node setting (T1.16b) | Limit 2 min, node 30 min → warning 1862 at about 2 min; limit 3 h → no warning after 35 min |
 | IRT-U-066 | U | Gate size precedence (T1.16b) | Settings `maxConcurrency` 2 > manifest `limits.maxConcurrency` 7 > default 4; a setting of 0 or of the wrong type is ignored |
-| IRT-U-070 | U | A device created after `DeviceMap.Ready` is already true (T1.16d) | Report for a device not yet in the map, with `Ready` already true from an earlier rebuild → deferred, not counted unknown, until a rebuild that could contain it has run |
+| IRT-U-070 | U | A device created after `DeviceMap.Ready` is already true (T1.16d) | Report for a device not yet in the map, with `Ready` already true from an earlier rebuild → deferred, not counted unknown, until a rebuild that contains it has run, then replayed in order. Variants: the hold ends through the clock alone and counts unknown; limits per target and in all keep the first reports; memory stays bounded; a newer report never overtakes; closing counts and logs what is held |
+| IRT-U-080 | U | Restarting reports the root server available again | Stop marks the root server Unknown; the next connect ingests Online for it |
 | IRT-I-001 | I | Builtin simulator package verified and active at start | |
 | IRT-I-002 | I | Package rows persisted | `wp_integrations.packages` has state |
 | IRT-I-003 | I | Upload `.wpkg` through API | 201 + Verified; invalid package → 422 with problems |
