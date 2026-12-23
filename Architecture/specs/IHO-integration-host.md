@@ -438,15 +438,19 @@ runs without remote hosts.
   `(id, version, sha256)`, it calls `FetchPackage` and verifies the signature **again** locally
   with the same trusted keys (embedded at build time + site keys sent in `Welcome`). Cache keeps
   the last 3 versions per package.
-- A connection with `HostMode = Remote` names `HostId`; optional **backup host**: if the primary
-  is `Unavailable` for `Hosts:FailoverDelay` (default 2 min) the connection starts on the backup
-  host; it moves back only manually (avoids flapping). Store state is node-side so cursors
-  survive the move. The placement is chosen each time the connection (re)starts: a connection whose host link is lost
-  restarts with its usual backoff and lands on the backup once the delay has passed and the backup is `Ready`; it stays
-  there until restarted, started or changed by hand (log IRT 1898). A primary the node has not seen since it started (or
-  since it was paired) is not known to be down: the delay counts from the first time a connection is placed on it, so a
-  backup that connects first after a node restart does not take the connections of a healthy primary. Observations the primary buffered before it went
-  down stay in its buffer and are replayed when it comes back (§10), after the backup's newer ones (§14 residual).
+- A connection with `HostMode = Remote` names `HostId`; optional **backup host**: if the primary is `Unavailable` for
+  `Hosts:FailoverDelay` (default 2 min) the connection starts on the backup host; it moves back only manually (avoids
+  flapping). Store state is node-side so cursors survive the move. The placement is chosen each time the connection
+  (re)starts. A connection whose host is unavailable restarts with its usual backoff, and also at the moment the
+  failover is due, whatever the backoff: when the delay ends, or, if the backup is not `Ready` then, when it connects
+  (also a backup given while the connection runs). It then lands on the backup and stays there until it is restarted or
+  started by hand or given another host (log IRT 1898). A primary the node has not seen since it started (or since it
+  was paired) is not known to be down: the delay counts from the first time a connection is placed on it, so a backup
+  that connects first after a node restart does not take the connections of a healthy primary. Only the primary's return
+  ends the delay: retries, a changed connection or a backup that reconnects do not start it again. A primary that is
+  back when the delay ends keeps its connections, and an instance being replaced is disposed of there: one connector
+  runs. Observations the primary buffered before it went down stay in its buffer and are replayed when it comes back
+  (§10), after the backup's newer ones (§14 residual).
 - Remote hosts try the addresses of their list in order (cluster nodes in M9; single node before) with a 5 s connect
   timeout and no delay between them; after a full round, backoff 1, 2, 4 … 60 s; a lost session starts again from the
   first address after 1 s; a `Welcome` resets the rounds. Refusals (disabled, unknown) are retried the same way, so a
@@ -607,7 +611,7 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-U-036 | U | Certificate renewal at 2/3 validity |
 | IHO-U-037 | U | Package fetch by hash, chunk integrity, local signature verification |
 | IHO-U-038 | U | Package cache keeps last 3 versions |
-| IHO-U-039 | U | Backup host failover after delay, also for a host not seen since the node started; no automatic move back |
+| IHO-U-039 | U | Backup host failover when the delay ends (not at the next retry), also for a host not seen since the node started or a backup that connects later; one connector when the primary is back at that moment; no automatic move back |
 | IHO-U-040 | U | Address list connect order and backoff |
 | IHO-U-041 | U | Buffer write-before-send and delete-on-ack |
 | IHO-U-042 | U | Buffer limits: property coalescing, event age drop, counters |
@@ -631,7 +635,7 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-I-010 | I | Remote host receives package push and runs C-SIM |
 | IHO-I-011 | I | Network cut 10 min (70 s on shared CI, past the 60 s reconnect cap; 10 min with `WATCHPOINT_STRICT_TIMING=1`) through a Toxiproxy container (`ghcr.io/shopify/toxiproxy`, `ToxiproxyFixture` in `Watchpoint.Testing.Containers`): host buffers, replays on reconnect; event count equal |
 | IHO-I-012 | I | Buffer overflow behaviour with small limit |
-| IHO-I-013 | I | Backup host failover: a primary that goes down, one that never connects, and none for a primary that connects after its backup |
+| IHO-I-013 | I | Backup host failover: a primary that goes down, one that never connects, a backup given while running, and none for a primary that connects after its backup |
 | IHO-I-014 | I | Revoked host cannot reconnect |
 
 ## 16. Tasks

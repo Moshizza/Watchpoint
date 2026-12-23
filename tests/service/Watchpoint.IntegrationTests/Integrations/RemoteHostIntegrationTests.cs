@@ -282,6 +282,28 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     }
 
     [Fact]
+    public async Task IHO_I_013_A_backup_host_given_to_a_running_connection_takes_it_over()
+    {
+        var port = ToxiproxyFixture.FreePort();
+        await using var node = await StartAsync("iho-i013d", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
+            new() { ["Hosts:FailoverDelay"] = "PT3S" });
+        var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
+        var (backupId, backupData) = await RemoteHostProcess.PairAsync(node, "host-b", Ct);
+        await using var primary = RemoteHostProcess.Run(primaryData);
+        await using var backup = RemoteHostProcess.Run(backupData);
+        await Diagnosed(node, [primary, backup], async () =>
+        {
+            await HostAsync(node, primaryId, h => h.State == HostState.Ready, "the primary host is ready");
+            await HostAsync(node, backupId, h => h.State == HostState.Ready, "the backup host is ready");
+            var connection = await TickerAsync(node, primaryId, TickerFolder(node, "i013d"));
+            await SetBackupAsync(node, primaryId, backupId);
+            await primary.KillAsync();
+            await HostAsync(node, backupId, h => h.Connections.Contains(connection), "the connection moved to the backup host");
+            await StateAsync(node, connection, ConnectionState.Connected, "connected on the backup");
+        });
+    }
+
+    [Fact]
     public async Task IHO_I_014_A_deleted_host_is_revoked_and_cannot_reconnect()
     {
         var port = ToxiproxyFixture.FreePort();

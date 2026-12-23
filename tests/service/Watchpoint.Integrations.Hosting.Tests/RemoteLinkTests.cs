@@ -270,7 +270,33 @@ public sealed class RemoteLinkTests : IDisposable
         await staying.DisposeAsync();
     }
 
-    /// <summary>A remote host speaking the protocol by hand: answers Initialize and Dispose, records what it was asked.</summary>
+    [Fact]
+    public async Task IHO_U_039_An_instance_disposed_while_it_initializes_on_the_returning_primary_does_not_stay_there()
+    {
+        await using var link = await LinkAsync();
+        var host = Guid.CreateVersion7();
+        using var certificate = _trust.Pair(host);
+        var moving = (RemoteConnector)link.Hosts.CreateConnector(host, Spec("/nonexistent", string.Empty) with { BackupHostId = Guid.CreateVersion7() });
+        await using (await FakeHost.ConnectAsync(Channel(link, certificate), Hello(host)))
+        {
+            await moving.InitializeAsync(HostHarness.Context(), Ct);
+        }
+
+        await WaitUntilAsync(() => link.Hosts.Find(host)?.State == HostState.Unavailable);
+
+        // The primary is back with a new session and creates the instance again, just as the connection leaves it: the host
+        // handles the Dispose before the Initialize, as it runs requests side by side.
+        var answer = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        await using var back = await FakeHost.ConnectAsync(Channel(link, certificate), Hello(host), answer.Task);
+        await WaitUntilAsync(() => back.Initializing.Contains(moving.InstanceId));
+        await moving.DisposeAsync();
+        var before = back.Disposed.Count;
+        answer.SetResult();
+        await WaitUntilAsync(() => back.Disposed.Count > before);
+        back.Disposed.ShouldAllBe(i => i == moving.InstanceId);
+        link.Hosts.Find(host)!.Connections.ShouldBeEmpty();
+    }
+
     [Fact]
     public async Task IHO_U_036_A_remote_host_renews_its_certificate_at_two_thirds_over_its_session_and_reconnects_with_it()
     {
@@ -393,12 +419,15 @@ public sealed class RemoteLinkTests : IDisposable
         await running;
     }
 
+    /// <summary>A remote host speaking the protocol by hand: answers Initialize and Dispose, records what it was asked.</summary>
     private sealed class FakeHost : IAsyncDisposable
     {
         private readonly GrpcChannel _channel;
         private readonly AsyncDuplexStreamingCall<HostToNode, NodeToHost> _call;
         private readonly CancellationTokenSource _stop = new();
         private Task _loop = Task.CompletedTask;
+        private readonly SemaphoreSlim _writing = new(1, 1);
+        private Task _initialize = Task.CompletedTask;
         private ulong _seq = 1;
 
         private FakeHost(GrpcChannel channel)
@@ -413,9 +442,14 @@ public sealed class RemoteLinkTests : IDisposable
 
         public System.Collections.Concurrent.ConcurrentBag<string> Disposed { get; } = [];
 
-        public static async Task<FakeHost> ConnectAsync(GrpcChannel channel, Hello hello)
+        public System.Collections.Concurrent.ConcurrentBag<string> Initializing { get; } = [];
+
+        /// <param name="channel">The channel to the node.</param>
+        /// <param name="hello">What the host says first.</param>
+        /// <param name="initialize">When given, Initialize is answered once it completes; other requests meanwhile.</param>
+        public static async Task<FakeHost> ConnectAsync(GrpcChannel channel, Hello hello, Task? initialize = null)
         {
-            var host = new FakeHost(channel);
+            var host = new FakeHost(channel) { _initialize = initialize ?? Task.CompletedTask };
             await host._call.RequestStream.WriteAsync(new HostToNode { Seq = host._seq++, Hello = hello }, Ct);
             (await host._call.ResponseStream.MoveNext(Ct)).ShouldBeTrue();
             host.Welcome = host._call.ResponseStream.Current.Welcome;
@@ -438,6 +472,7 @@ public sealed class RemoteLinkTests : IDisposable
 
             _call.Dispose();
             _channel.Dispose();
+            _writing.Dispose();
             _stop.Dispose();
         }
 
@@ -458,6 +493,13 @@ public sealed class RemoteLinkTests : IDisposable
                 {
                     case Request.KindOneofCase.Initialize:
                         reply.Initialized = new InitializeReply { Result = new ResultValue() };
+                        Initializing.Add(request.InstanceId);
+                        if (!_initialize.IsCompleted)
+                        {
+                            _ = ReplyAfterAsync(_initialize, reply);
+                            continue;
+                        }
+
                         break;
                     case Request.KindOneofCase.Dispose:
                         Disposed.Add(request.InstanceId);
@@ -468,7 +510,21 @@ public sealed class RemoteLinkTests : IDisposable
                         break;
                 }
 
+                await ReplyAfterAsync(Task.CompletedTask, reply);
+            }
+        }
+
+        private async Task ReplyAfterAsync(Task ready, Reply reply)
+        {
+            await ready;
+            await _writing.WaitAsync(_stop.Token);
+            try
+            {
                 await _call.RequestStream.WriteAsync(new HostToNode { Seq = _seq++, Reply = reply }, _stop.Token);
+            }
+            finally
+            {
+                _writing.Release();
             }
         }
     }

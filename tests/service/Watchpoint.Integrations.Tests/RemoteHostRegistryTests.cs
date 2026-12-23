@@ -195,6 +195,64 @@ public sealed class RemoteHostRegistryTests : IAsyncDisposable
         placement.Placement(connection).ShouldBe(backup);
     }
 
+    [Fact]
+    public async Task IHO_U_039_The_failover_is_due_when_the_delay_ends_whatever_the_backup_and_the_retries_do_meanwhile()
+    {
+        await _registry.StartAsync(Ct);
+        var primary = await PairAsync("P1");
+        var backup = await PairAsync("K1");
+        var other = await PairAsync("O1");
+        var options = new HostingOptions { FailoverDelay = TimeSpan.FromMinutes(2) };
+        var router = new ConnectionHostRouter([new RemoteConnectionHost(null!, _remote, _registry, options, _time, NullLogger.Instance)]);
+        var placement = new RemoteConnectionHost(null!, _remote, _registry, options, _time, NullLogger.Instance);
+        var connection = RemoteConnection(primary);
+        var down = _time.GetUtcNow();
+        _remote.Set(primary, HostState.Unavailable, since: down);
+        _remote.Set(backup, HostState.Ready);
+        router.FailoverDue(connection).ShouldBeNull("no backup host");
+
+        // The backup may be given after the connection started; it is told as a host change.
+        var changes = 0;
+        void Count(HostInfo host) => changes++;
+        router.HostChanged += Count;
+        (await _registry.UpdateAsync(HostId.From(primary), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(backup) }, null, Admin, Ct))
+            .IsSuccess.ShouldBeTrue();
+        router.HostChanged -= Count;
+        changes.ShouldBe(1);
+        router.FailoverDue(connection).ShouldBe(TimeSpan.FromMinutes(2));
+
+        // Retries, a republished connection and a backup that reconnects do not start the delay again.
+        _time.Advance(TimeSpan.FromSeconds(50));
+        placement.Placement(connection).ShouldBe(primary);
+        placement.FailoverDue(connection with { Name = LocalizedName.Of("republished") }).ShouldBe(TimeSpan.FromSeconds(70));
+        _remote.Set(backup, HostState.Unavailable, since: _time.GetUtcNow());
+        placement.FailoverDue(connection).ShouldBeNull("no connected backup");
+        _time.Advance(TimeSpan.FromSeconds(10));
+        _remote.Set(backup, HostState.Ready);
+        placement.FailoverDue(connection).ShouldBe(TimeSpan.FromSeconds(60));
+
+        // The primary was really back: the delay counts from its next loss.
+        _remote.Set(primary, HostState.Ready);
+        placement.FailoverDue(connection).ShouldBeNull();
+        _time.Advance(TimeSpan.FromMinutes(5));
+        _remote.Set(primary, HostState.Unavailable, since: _time.GetUtcNow());
+        placement.FailoverDue(connection).ShouldBe(TimeSpan.FromMinutes(2));
+
+        // Back at the very moment the delay ends: placed on it, once; moved, the primary being back changes nothing.
+        _time.Advance(TimeSpan.FromMinutes(2));
+        placement.FailoverDue(connection).ShouldBe(TimeSpan.Zero);
+        _remote.Set(primary, HostState.Ready);
+        placement.Placement(connection).ShouldBe(primary);
+        _remote.Set(primary, HostState.Unavailable, since: _time.GetUtcNow() - TimeSpan.FromMinutes(2));
+        placement.Placement(connection).ShouldBe(backup);
+        placement.FailoverDue(connection).ShouldBeNull("already moved");
+        _remote.Set(primary, HostState.Ready);
+        placement.Placement(connection).ShouldBe(backup);
+
+        // Given another host by hand, the connection goes there.
+        placement.Placement(connection with { HostId = HostId.From(other) }).ShouldBe(other);
+    }
+
     private HostRegistry NewRegistry() =>
         new(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance, null, _remote, _pairing, () => _connections, _audit);
 
