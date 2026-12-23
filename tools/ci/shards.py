@@ -16,6 +16,7 @@ Standard library only: it runs on the runner's Python.
 
 import argparse
 import collections
+import datetime
 import json
 import pathlib
 import sys
@@ -162,15 +163,45 @@ def verify_e2e(args):
     fail_with(problems, f"All {sum(expected.values())} scenarios and UI contract tests ran, each in one job.")
 
 
+def class_seconds(tests):
+    """Shares the wall time of one report out to its classes, so that the classes of a shard add up to the shard.
+
+    tests: (class, start, finish) in seconds from the start of the assembly. Classes that run at the same moment share it equally;
+    a moment when no test runs (starting a fixture) counts for the class that starts next.
+    """
+    spans = {}
+    for name, start, finish in tests:
+        first, last = spans.get(name, (start, finish))
+        spans[name] = (min(first, start), max(last, finish))
+    seconds = collections.Counter({name: 0.0 for name in spans})
+    moments = sorted({0.0, *(t for span in spans.values() for t in span)})
+    for begin, end in zip(moments, moments[1:]):
+        running = [n for n, (first, last) in spans.items() if first <= begin and last >= end]
+        if not running:
+            running = [min((first, n) for n, (first, _) in spans.items() if first >= end)[1]]
+        for name in running:
+            seconds[name] += (end - begin) / len(running)
+    return seconds
+
+
 def timings(args):
-    """Seconds per class or scenario file: the sum of its tests."""
+    """New contents of test-timings.json from the reports of a run; the slowest tests go to stderr."""
     data = json.loads(TIMINGS.read_text(encoding="utf-8")) if TIMINGS.exists() else {"integration": {}, "e2e": {}}
     measured = collections.Counter()
+    slowest = []
     for path in pathlib.Path(args.reports).rglob("*.xml"):
         for assembly in ElementTree.parse(path).getroot().iter("assembly"):
+            tests = [t for t in assembly.iter("test") if t.get("result") != "NotRun"]
+            slowest += [(float(t.get("time")), t.get("name")) for t in tests]
             if pathlib.PurePath(assembly.get("name").replace("\\", "/")).stem == SHARDED_ASSEMBLY:
-                for test in assembly.iter("test"):
-                    measured[test.get("type")] += float(test.get("time"))
+                zero = datetime.datetime.fromisoformat(assembly.get("start-rtf"))
+
+                def at(text, zero=zero):
+                    return (datetime.datetime.fromisoformat(text) - zero).total_seconds()
+
+                measured.update(class_seconds([(t.get("type"), at(t.get("start-rtf")), at(t.get("finish-rtf"))) for t in tests]))
+    for seconds, name in sorted(slowest, reverse=True)[:40]:
+        print(f"{seconds:7.1f} s  {name}", file=sys.stderr)
     if measured:
         data["integration"] = {name: round(max(seconds, 0.1), 1) for name, seconds in sorted(measured.items())}
     e2e = collections.Counter()

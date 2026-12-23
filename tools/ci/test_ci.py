@@ -32,6 +32,13 @@ class Plan(unittest.TestCase):
             self.assertEqual(shards.times_for({"new", "a"}, {"a": 4.0, "gone": 8.0}), {"a": 4.0, "new": 6.0})
 
 
+class ClassSeconds(unittest.TestCase):
+    def test_classes_add_up_to_the_wall_time(self):
+        # A and B overlap from 2 to 4; C needs a fixture from 5 to 8.
+        seconds = shards.class_seconds([("A", 1, 4), ("B", 2, 5), ("C", 8, 9), ("C", 9, 10)])
+        self.assertEqual(dict(seconds), {"A": 3.0, "B": 2.0, "C": 5.0})
+
+
 class VerifyDotnet(unittest.TestCase):
     def verify(self, expected, *reports):
         with tempfile.TemporaryDirectory() as folder:
