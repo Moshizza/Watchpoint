@@ -16,6 +16,7 @@ namespace Watchpoint.Commands.Internal.Live;
 /// </summary>
 internal sealed class CommandsTopic : ILiveTopic
 {
+    private static readonly PermissionCode _viewAll = PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission);
     private readonly CommandDirectory _directory;
     private readonly TimeProvider _time;
     private readonly LiveFeed<Command> _feed;
@@ -42,11 +43,16 @@ internal sealed class CommandsTopic : ILiveTopic
     {
         ArgumentNullException.ThrowIfNull(user);
         var parsed = await ParseAsync(user, filter, ct).ConfigureAwait(false);
-        return parsed.TryGetValue(out var match, out var error) ? new Subscription(this, user, match, sink) : error;
+        return parsed.TryGetValue(out var selection, out var error) ? new Subscription(this, user, selection, sink) : error;
     }
 
-    /// <summary>The filter as a predicate over commands, the caller's rights applied.</summary>
-    private static async ValueTask<Result<Func<Command, bool>>> ParseAsync(ICurrentUser user, JsonElement filter, CancellationToken ct)
+    /// <summary>The parsed filter; the rights are not part of it, they are read for every message.</summary>
+    private sealed record Selection(bool OwnOnly, HashSet<DeviceId>? Devices)
+    {
+        public bool Wants(Command command) => Devices is null || Devices.Contains(command.Target);
+    }
+
+    private static async ValueTask<Result<Selection>> ParseAsync(ICurrentUser user, JsonElement filter, CancellationToken ct)
     {
         var devices = LiveFilters.Ids(filter, "deviceIds", out var error);
         if (error is not null)
@@ -61,33 +67,27 @@ internal sealed class CommandsTopic : ILiveTopic
             return ApiErrors.LiveFilterInvalid([FieldError.Create("/", CommonErrorCodes.ValueRequired)]);
         }
 
-        var self = user.UserId;
-        if (mine)
+        if (all && !await user.HasPermissionAsync(_viewAll, ct).ConfigureAwait(false))
         {
-            return Result.Success<Func<Command, bool>>(c => c.Issuer.Identity == self);
+            return CommonErrors.Forbidden(_viewAll);
         }
 
-        var viewAll = PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission);
-        var mayViewAll = await user.HasPermissionAsync(viewAll, ct).ConfigureAwait(false);
-        if (all && !mayViewAll)
-        {
-            return CommonErrors.Forbidden(viewAll);
-        }
-
-        var scope = mayViewAll ? await user.GetVisibleScopeAsync(viewAll, ct).ConfigureAwait(false) : null;
-        bool Others(Command c) => scope is not null && (scope.IsEverything || scope.Devices?.Contains(c.Target) == true);
-        if (all)
-        {
-            return Result.Success<Func<Command, bool>>(c => c.Issuer.Identity == self || Others(c));
-        }
-
-        var wanted = devices!.Select(DeviceId.From).ToHashSet();
-        return Result.Success<Func<Command, bool>>(c => wanted.Contains(c.Target) && (c.Issuer.Identity == self || Others(c)));
+        return new Selection(mine, devices?.Select(DeviceId.From).ToHashSet());
     }
 
-    private sealed class Subscription(CommandsTopic topic, ICurrentUser user, Func<Command, bool> match, ILiveSink sink) : LiveSubscription<Command>(topic._feed, sink)
+    /// <summary>What the user may see now: their own commands, and the others' on the devices <c>commands.viewAll</c> covers.</summary>
+    private static async ValueTask<Func<Command, bool>> VisibleAsync(ICurrentUser user, Selection selection, CancellationToken ct)
     {
-        private Func<Command, bool> _match = match;
+        var self = user.UserId;
+        var scope = !selection.OwnOnly && await user.HasPermissionAsync(_viewAll, ct).ConfigureAwait(false)
+            ? await user.GetVisibleScopeAsync(_viewAll, ct).ConfigureAwait(false)
+            : null;
+        return c => selection.Wants(c) && (c.Issuer.Identity == self || (scope is not null && (scope.IsEverything || scope.Devices?.Contains(c.Target) == true)));
+    }
+
+    private sealed class Subscription(CommandsTopic topic, ICurrentUser user, Selection initial, ILiveSink sink) : LiveSubscription<Command>(topic._feed, sink)
+    {
+        private Selection _selection = initial;
 
         public override async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
@@ -97,23 +97,24 @@ internal sealed class CommandsTopic : ILiveTopic
                 return error;
             }
 
-            await RestartAsync("filterInvalidated", () => _match = next, ct).ConfigureAwait(false);
+            await RestartAsync("filterInvalidated", () => _selection = next, ct).ConfigureAwait(false);
             return Result.Success();
         }
 
-        protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) =>
-            ValueTask.FromResult<IReadOnlyList<object>>([.. topic._directory.All(topic._time.GetUtcNow()).Where(_match)
-                .OrderByDescending(c => c.RequestedAt).Take(LiveFilters.MaxSnapshot)
-                .Select(c => (object)CommandLiveItem.Of(c))]);
-
-        protected override ValueTask DeliverAsync(long sequence, Command change, CancellationToken ct)
+        protected override async ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct)
         {
-            if (_match(change))
+            var visible = await VisibleAsync(user, _selection, ct).ConfigureAwait(false);
+            return [.. topic._directory.All(topic._time.GetUtcNow()).Where(visible)
+                .OrderByDescending(c => c.RequestedAt).Take(LiveFilters.MaxSnapshot)
+                .Select(c => (object)CommandLiveItem.Of(c))];
+        }
+
+        protected override async ValueTask DeliverAsync(long sequence, Command change, CancellationToken ct)
+        {
+            if (_selection.Wants(change) && (await VisibleAsync(user, _selection, ct).ConfigureAwait(false))(change))
             {
                 Sink.Delta(sequence, CommandLiveItem.Of(change), null);
             }
-
-            return ValueTask.CompletedTask;
         }
     }
 }

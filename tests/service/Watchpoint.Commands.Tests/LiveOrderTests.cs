@@ -79,6 +79,28 @@ public sealed class LiveOrderTests : IDisposable
         client.View.Values.Cast<CommandGroupLiveItem>().Single().Failed.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task API_U_068_A_right_taken_away_stops_the_commands_of_others_already_queued()
+    {
+        var command = _h.Command((await _h.AcceptAsync(_h.Request())).Id);
+        var viewer = new User(_h.Supervisor);
+        var client = new LiveClientModel(i => ((CommandLiveItem)i).Id.ToString());
+        await using var subscription = (await new CommandsTopic(_h.Directory, _h.Time).CreateAsync(viewer, JsonDocument.Parse("""{"all":true}""").RootElement, null, client, Ct)).Value;
+        await subscription.StartAsync(Ct);
+
+        using var held = client.HoldNextDelta();
+        _h.Directory.Publish(command with { State = CommandState.Dispatched });
+        await held.ReachedAsync();
+        _h.Directory.Publish(command with { State = CommandState.Succeeded });
+        viewer.Allowed = false;
+        held.Release();
+
+        await subscription.SettledAsync();
+        client.DeltaSizes.Count.ShouldBe(1);
+        await subscription.ResyncAsync("rightsChanged", Ct);
+        client.View.ShouldBeEmpty();
+    }
+
     private static Task<ILiveSubscription> StartingAsync(ILiveTopic topic, UserId user, LiveClientModel client, string filter) => Task.Run(
         async () =>
         {
@@ -89,6 +111,8 @@ public sealed class LiveOrderTests : IDisposable
 
     private sealed class User(UserId id) : ICurrentUser
     {
+        public bool Allowed { get; set; } = true;
+
         public bool IsAuthenticated => true;
 
         public UserId UserId => id;
@@ -101,7 +125,7 @@ public sealed class LiveOrderTests : IDisposable
 
         public string Language => "en";
 
-        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(true);
+        public ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(Allowed);
 
         public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult<IVisibleScope>(EverythingScope.Instance);
     }

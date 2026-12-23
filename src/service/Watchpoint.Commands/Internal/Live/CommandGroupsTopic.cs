@@ -37,17 +37,13 @@ internal sealed class CommandGroupsTopic : ILiveTopic
 
     public int? MaxPerConnection => null;
 
-    public async ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
+    public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(user);
         var ids = Parse(filter, out var error);
-        if (error is not null)
-        {
-            return error;
-        }
-
-        var viewAll = await user.HasPermissionAsync(PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission), ct).ConfigureAwait(false);
-        return new Subscription(this, user.UserId, viewAll, ids!, sink);
+        return ValueTask.FromResult(error is null
+            ? Result.Success<ILiveSubscription>(new Subscription(this, user, ids!, sink))
+            : (Result<ILiveSubscription>)error);
     }
 
     private static HashSet<Guid>? Parse(JsonElement filter, out Error? error)
@@ -61,7 +57,7 @@ internal sealed class CommandGroupsTopic : ILiveTopic
         return ids;
     }
 
-    private sealed class Subscription(CommandGroupsTopic topic, UserId user, bool viewAll, HashSet<Guid> initial, ILiveSink sink) : LiveSubscription<CommandId>(topic._feed, sink)
+    private sealed class Subscription(CommandGroupsTopic topic, ICurrentUser user, HashSet<Guid> initial, ILiveSink sink) : LiveSubscription<CommandId>(topic._feed, sink)
     {
         private HashSet<Guid> _ids = initial;
 
@@ -77,20 +73,24 @@ internal sealed class CommandGroupsTopic : ILiveTopic
             return Result.Success();
         }
 
-        protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) =>
-            ValueTask.FromResult<IReadOnlyList<object>>([.. _ids.Select(id => topic._groups.View(CommandId.From(id))).OfType<CommandGroup>().Where(Visible)
-                .Select(g => (object)CommandGroupLiveItem.Of(g))]);
-
-        protected override ValueTask DeliverAsync(long sequence, CommandId change, CancellationToken ct)
+        protected override async ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct)
         {
-            if (_ids.Contains(change.Value) && topic._groups.View(change) is { } group && Visible(group))
+            var viewAll = await ViewsAllAsync(ct).ConfigureAwait(false);
+            return [.. _ids.Select(id => topic._groups.View(CommandId.From(id))).OfType<CommandGroup>().Where(g => viewAll || IsOwn(g))
+                .Select(g => (object)CommandGroupLiveItem.Of(g))];
+        }
+
+        protected override async ValueTask DeliverAsync(long sequence, CommandId change, CancellationToken ct)
+        {
+            if (_ids.Contains(change.Value) && topic._groups.View(change) is { } group && (IsOwn(group) || await ViewsAllAsync(ct).ConfigureAwait(false)))
             {
                 Sink.Delta(sequence, CommandGroupLiveItem.Of(group), change.Value.ToString("N"));
             }
-
-            return ValueTask.CompletedTask;
         }
 
-        private bool Visible(CommandGroup group) => viewAll || group.Issuer.Identity == user;
+        private bool IsOwn(CommandGroup group) => group.Issuer.Identity == user.UserId;
+
+        /// <summary>Read for every message: a right taken away also stops the changes already queued.</summary>
+        private ValueTask<bool> ViewsAllAsync(CancellationToken ct) => user.HasPermissionAsync(PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission), ct);
     }
 }
