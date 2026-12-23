@@ -19,8 +19,8 @@ namespace Watchpoint.Rights.Internal.Copy;
 
 /// <summary>
 /// The rights-copy tool (spec RGT §8): previews are kept in memory for 15 minutes; applying publishes one <c>rights.grants</c>
-/// entry per changed target through the CFG quick edit (one configuration version, approval rules apply), then writes the
-/// other fields (IDN user fields, group memberships) directly; undo reverts the grants of that version.
+/// entry per changed target, with the other fields (IDN user fields, group memberships), through the CFG quick edit: one
+/// configuration version, approval rules apply; undo reverts what that version did to the targets.
 /// </summary>
 internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMapping, IDisposable
 {
@@ -39,13 +39,14 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
     private readonly IRightsPersistence _persistence;
     private readonly Func<IQuickEdit?> _quickEdit;
     private readonly Func<IVersionService?> _versions;
+    private readonly CopyDocuments? _documents;
     private readonly IAuditSink? _audit;
     private readonly TimeProvider _time;
     private readonly ILogger<RightsCopyService> _logger;
 
     public RightsCopyService(IGrantStore grants, ICopyDirectory users, IUserGroupService groups, IPermissionCatalogue catalogue, IRegistryReader registry,
         EscalationGuard guard, IRightsPersistence persistence, Func<IQuickEdit?> quickEdit, Func<IVersionService?> versions, IAuditSink? audit, TimeProvider time,
-        ILogger<RightsCopyService> logger)
+        ILogger<RightsCopyService> logger, IConfigObjectTypeRegistry? types = null)
     {
         _grants = grants;
         _users = users;
@@ -56,6 +57,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
         _persistence = persistence;
         _quickEdit = quickEdit;
         _versions = versions;
+        _documents = types is null ? null : new CopyDocuments(types);
         _audit = audit;
         _time = time;
         _logger = logger;
@@ -135,13 +137,15 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
             var comment = reason ?? record.Preview.Request.Reason;
             var entries = record.Plans.Where(p => p.Value.Grants is not null).Select(p => Entry(p.Key, p.Value.Grants!)).ToList();
+            var (fieldEntries, direct) = await FieldEntriesAsync(record.Plans, ct).ConfigureAwait(false);
+            entries.AddRange(fieldEntries);
             var published = await PublishAsync(entries, actor, comment, ct).ConfigureAwait(false);
             if (!published.TryGetValue(out var outcome, out var error))
             {
                 return error;
             }
 
-            var failures = await WriteFieldsAsync(record, actor, ct).ConfigureAwait(false);
+            var failures = await WriteFieldsAsync(record.OperationId, direct, actor, ct).ConfigureAwait(false);
             _previews.TryRemove(previewId, out _);
             var request = record.Preview.Request with { Reason = comment };
             var op = new CopyOperation(record.OperationId, request, actor, _time.GetUtcNow(), outcome.Version, record.Preview.Targets, null, null, outcome.Draft,
@@ -175,7 +179,8 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
             }
 
             var changed = op.Applied.Where(t => t.Status == TargetStatus.Included && t.Grants.Count > 0).Select(t => t.User).ToHashSet();
-            foreach (var user in changed)
+            var withFields = op.Applied.Where(t => t.Status == TargetStatus.Included && t.Fields.Count > 0).Select(t => t.User).ToHashSet();
+            foreach (var user in changed.Union(withFields))
             {
                 var edit = _guard.CanEdit(actor, user);
                 if (!edit.IsSuccess)
@@ -186,12 +191,12 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
             var entries = new List<EntryRequest>();
             var applied = new List<TargetPreview>();
-            if (changed.Count > 0)
+            if (changed.Count > 0 || (withFields.Count > 0 && op.ConfigVersion != 0))
             {
                 // Only versions that were published can be undone; a copy waiting for approval has none yet.
                 if (op.ConfigVersion == 0 || _versions() is not { } versions)
                 {
-                    return RightsErrors.CopyUndoConflict(changed.Count);
+                    return RightsErrors.CopyUndoConflict(changed.Union(withFields).Count());
                 }
 
                 var detail = await versions.GetAsync(op.ConfigVersion, ct).ConfigureAwait(false);
@@ -202,6 +207,12 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
                 var ofOperation = version.Entries.Where(e => e.Ref.Type == GrantsObjectType.TypeName && changed.Contains(UserId.From(e.Ref.Id))).ToList();
                 var conflicts = ofOperation.Count(e => !SameIdentities(_grants.GetGrants(UserId.From(e.Ref.Id)), Parse(e.After, UserId.From(e.Ref.Id))));
+                var fields = CopyDocuments.Covers(version.Entries)
+                    ? op.Applied.Where(t => withFields.Contains(t.User)).ToDictionary(t => t.User, t => (IReadOnlyList<FieldDiff>)[.. t.Fields.Select(f => new FieldDiff(f.Field, f.After, f.Before))])
+                    : [];
+                var (fieldEntries, fieldConflicts) = _documents is null ? ([], 0)
+                    : await _documents.UndoAsync(version.Entries, withFields, ct).ConfigureAwait(false);
+                conflicts += fieldConflicts;
                 if (conflicts > 0)
                 {
                     return RightsErrors.CopyUndoConflict(conflicts);
@@ -213,8 +224,13 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
                     var current = _grants.GetGrants(user);
                     var before = Parse(e.Before, user);
                     entries.Add(Entry(user, before));
-                    applied.Add(new TargetPreview(user, _users.Find(user)?.DisplayName ?? string.Empty, TargetStatus.Included, null, CopyEngine.Diff(current, before), [], []));
+                    applied.Add(new TargetPreview(user, _users.Find(user)?.DisplayName ?? string.Empty, TargetStatus.Included, null, CopyEngine.Diff(current, before),
+                        fields.GetValueOrDefault(user) ?? [], []));
                 }
+
+                entries.AddRange(fieldEntries);
+                applied.AddRange(fields.Where(f => applied.All(a => a.User != f.Key))
+                    .Select(f => new TargetPreview(f.Key, _users.Find(f.Key)?.DisplayName ?? string.Empty, TargetStatus.Included, null, [], f.Value, [])));
             }
 
             var published = await PublishAsync(entries, actor, "Undo rights copy " + operationId.ToString("D"), ct).ConfigureAwait(false);
@@ -448,14 +464,47 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
         };
     }
 
+    /// <summary>The user fields and group memberships of the plans as entries of the copy's version, and the plans that cannot be published.</summary>
+    private async Task<(List<EntryRequest> Entries, IReadOnlyDictionary<UserId, TargetPlan> Direct)> FieldEntriesAsync(IReadOnlyDictionary<UserId, TargetPlan> plans, CancellationToken ct)
+    {
+        List<EntryRequest> entries = [];
+        Dictionary<UserId, TargetPlan> direct = [];
+        foreach (var (user, plan) in plans)
+        {
+            // The break-glass account is not published (IDN §11).
+            var publishUser = _documents?.HasUsers == true && _users.Find(user) is not { Kind: UserKind.BreakGlass };
+            if (publishUser && plan.Update is { } update && await _documents!.UserAsync(user, update, ct).ConfigureAwait(false) is { } entry)
+            {
+                entries.Add(entry);
+            }
+
+            var publishGroups = _documents?.HasGroups == true;
+            direct[user] = new TargetPlan(null, publishUser ? null : plan.Update, publishGroups ? [] : plan.JoinGroups, publishGroups ? [] : plan.LeaveGroups);
+        }
+
+        if (_documents?.HasGroups == true)
+        {
+            foreach (var group in plans.Values.SelectMany(p => p.JoinGroups.Concat(p.LeaveGroups)).Distinct().OrderBy(g => g.Value))
+            {
+                if (await _documents.GroupAsync(group.Value, [.. plans.Where(p => p.Value.JoinGroups.Contains(group)).Select(p => p.Key.Value)],
+                    [.. plans.Where(p => p.Value.LeaveGroups.Contains(group)).Select(p => p.Key.Value)], ct).ConfigureAwait(false) is { } entry)
+                {
+                    entries.Add(entry);
+                }
+            }
+        }
+
+        return (entries, direct);
+    }
+
     /// <summary>
-    /// Writes the user fields and group memberships of an applied copy (outside the configuration version until T3.02e). Each
-    /// write is retried once on a version conflict, from a fresh read; what still fails is logged (2812) and returned.
+    /// Writes the user fields and group memberships that are not published: on a node without these object types, and those of the break-glass
+    /// account. Each write is retried once on a version conflict, from a fresh read; what still fails is logged (2812) and returned.
     /// </summary>
-    private async Task<List<FieldWriteFailure>> WriteFieldsAsync(PreviewRecord record, UserId actor, CancellationToken ct)
+    private async Task<List<FieldWriteFailure>> WriteFieldsAsync(Guid operation, IReadOnlyDictionary<UserId, TargetPlan> plans, UserId actor, CancellationToken ct)
     {
         var failures = new List<FieldWriteFailure>();
-        foreach (var (user, plan) in record.Plans.Where(p => p.Value.Update is not null))
+        foreach (var (user, plan) in plans.Where(p => p.Value.Update is not null))
         {
             Result result = CommonErrors.NotFound("user", user.Value.ToString("D"));
             for (var attempt = 0; attempt < 2 && _users.Find(user) is { } current; attempt++)
@@ -469,13 +518,13 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
             if (!result.IsSuccess)
             {
-                RightsLog.CopyFieldsFailed(_logger, record.OperationId, user.Value, result.Error.Code.Value);
+                RightsLog.CopyFieldsFailed(_logger, operation, user.Value, result.Error.Code.Value);
                 failures.Add(new FieldWriteFailure("user", user.Value, result.Error.Code.Value));
             }
         }
 
-        var joins = record.Plans.SelectMany(p => p.Value.JoinGroups.Select(g => (Group: g, User: p.Key, Join: true)));
-        var leaves = record.Plans.SelectMany(p => p.Value.LeaveGroups.Select(g => (Group: g, User: p.Key, Join: false)));
+        var joins = plans.SelectMany(p => p.Value.JoinGroups.Select(g => (Group: g, User: p.Key, Join: true)));
+        var leaves = plans.SelectMany(p => p.Value.LeaveGroups.Select(g => (Group: g, User: p.Key, Join: false)));
         foreach (var changes in joins.Concat(leaves).GroupBy(c => c.Group))
         {
             Result result = RightsErrors.GroupNotFound(changes.Key);
@@ -494,7 +543,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
             if (!result.IsSuccess)
             {
-                RightsLog.CopyFieldsFailed(_logger, record.OperationId, changes.Key.Value, result.Error.Code.Value);
+                RightsLog.CopyFieldsFailed(_logger, operation, changes.Key.Value, result.Error.Code.Value);
                 failures.Add(new FieldWriteFailure("group", changes.Key.Value, result.Error.Code.Value));
             }
         }

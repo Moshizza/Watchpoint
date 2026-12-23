@@ -16,6 +16,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Copy;
 using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Scheduling;
@@ -411,6 +412,59 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         back.Problems.Select(p => p.Path + ":" + p.Code).ShouldBe(["/secret:common.value.required"]);
 
         (await ConfigurationTextAsync(node)).ShouldNotContain(Secret);
+    }
+
+    [Fact]
+    [Trait("spec", "RGT")]
+    public async Task RGT_I_009_A_rights_copy_publishes_fields_and_groups_in_its_version_and_undoes_them()
+    {
+        await using var node = await StartAsync("i016", new IdentityModule(), new RightsModule());
+        IUserDirectory Users() => node.Services.GetRequiredService<IUserDirectory>();
+        IRightsCopyService Copy() => node.Services.GetRequiredService<IRightsCopyService>();
+        var admin = await UserAsync(node, "chief", administrator: true);
+        var source = await UserAsync(node, "source", administrator: false);
+        var target = await UserAsync(node, "target", administrator: false);
+        var context = new Watchpoint.Identity.Contracts.ChangeContext(admin, "test");
+        var policy = new SessionPolicy(2, TimeSpan.FromMinutes(5), TimeSpan.FromHours(8));
+        (await Users().UpdateAsync(source, new UserUpdate(Language: "fr", AllowedClients: new HashSet<ClientKind> { ClientKind.Web }, SessionPolicy: policy, Mfa: MfaPolicy.Required),
+            Users().Get(source).Value.Version, context, Ct)).IsSuccess.ShouldBeTrue();
+        (await Users().UpdateAsync(target, new UserUpdate(Notes: "keep"), Users().Get(target).Value.Version, context, Ct)).IsSuccess.ShouldBeTrue();
+        var groups = node.Services.GetRequiredService<IUserGroupService>();
+        var group = (await groups.CreateAsync(LocalizedName.Of("Guards"), null, [source], [], admin, Ct)).Value.Id;
+        await node.Services.GetRequiredService<IGrantStore>().ReplaceAsync(source, [new RightGrant(RightGrantId.New(), source, PermissionCode.FromTrusted("alarms.view"), GrantScope.All, null,
+            GrantConstraints.None, new GrantSource.Manual(), DateTimeOffset.UtcNow, admin)], Ct);
+        const CopyWhat All = CopyWhat.Grants | CopyWhat.ClientAccess | CopyWhat.SessionPolicy | CopyWhat.Language | CopyWhat.MfaPolicy | CopyWhat.GroupMemberships;
+        async Task<CopyOperation> CopyAsync()
+        {
+            var preview = (await Copy().PreviewAsync(new CopyRequest(source, [target], [], All, CopyMode.Replace, [], CopyExclusions.Default, null), admin, Ct)).Value;
+            var applied = await Copy().ApplyAsync(preview.PreviewId, admin, "copy", Ct);
+            return applied.IsSuccess ? applied.Value : throw new InvalidOperationException(applied.Error.Code.Value + node.Problems());
+        }
+
+        // One version with the grants, the account and the group.
+        var copy = await CopyAsync();
+        copy.FieldFailures.ShouldBeNull();
+        var version = (await node.Services.GetRequiredService<IVersionService>().GetAsync(copy.ConfigVersion, Ct)).Value;
+        version.Entries.Select(e => e.Ref.Type).Order().ShouldBe(["identity.user", "rights.grants", "rights.userGroup"]);
+        var user = Users().Get(target).Value;
+        (user.Language, user.Mfa, user.SessionPolicy, user.Notes).ShouldBe(("fr", MfaPolicy.Required, policy, "keep"));
+        user.AllowedClients.ShouldBe([ClientKind.Web]);
+        groups.Get(group).Value.Members.ShouldBe([source, target], ignoreOrder: true);
+
+        // Undone together; what changed otherwise since stays, a copied field that changed is a conflict.
+        (await Users().UpdateAsync(target, new UserUpdate(Notes: "later"), user.Version, context, Ct)).IsSuccess.ShouldBeTrue();
+        var undo = (await Copy().UndoAsync(copy.Id, admin, Ct)).Value;
+        undo.Applied.Single().Fields.Select(f => f.Field).ShouldBe(copy.Applied.Single().Fields.Select(f => f.Field));
+        user = Users().Get(target).Value;
+        (user.Language, user.Mfa, user.SessionPolicy, user.Notes).ShouldBe(("en", MfaPolicy.Inherit, SessionPolicy.Default, "later"));
+        user.AllowedClients.ShouldBeEmpty();
+        groups.Get(group).Value.Members.ShouldBe([source]);
+        node.Services.GetRequiredService<IGrantStore>().GetGrants(target).ShouldBeEmpty();
+
+        copy = await CopyAsync();
+        (await Users().UpdateAsync(target, new UserUpdate(Language: "ar"), Users().Get(target).Value.Version, context, Ct)).IsSuccess.ShouldBeTrue();
+        (await Copy().UndoAsync(copy.Id, admin, Ct)).Error.Code.Value.ShouldBe("rights.copy.undo_conflict");
+        Users().Get(target).Value.Mfa.ShouldBe(MfaPolicy.Required);
     }
 
     private const string UserPassword = "ValidPassword123!";
