@@ -241,14 +241,16 @@ public sealed class ModbusIntegrationTests
             context.Sink.Clear();
 
             server.HoldingRegisters[1004] = 9999; // unit-2 offset 1000 + address 4 (pt5)
-            for (var i = 0; i < 100 && context.Sink.Properties.Count == 0; i++)
+            // Until the change itself arrives: a report of a poll that was under way at Clear() may come first.
+            bool Changed() => context.Sink.Properties.Any(p =>
+                p.Device.ServerNativeId == "unit-2" && p.Device.NativeId == "pt5" && p.Value.AsDecimal() == 9999m);
+            for (var i = 0; i < 100 && !Changed(); i++)
             {
                 time.Advance(TimeSpan.FromMilliseconds(500));
                 await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
             }
 
-            context.Sink.Properties.Any(p =>
-                p.Device.ServerNativeId == "unit-2" && p.Device.NativeId == "pt5" && p.Value.AsDecimal() == 9999m).ShouldBeTrue();
+            Changed().ShouldBeTrue();
 
             await connector.StopAsync(CancellationToken.None);
         }

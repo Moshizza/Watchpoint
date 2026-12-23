@@ -214,12 +214,12 @@ def timings(args):
         for child in suite.get("suites", []):
             walk(child, file)
 
-    for path in pathlib.Path(args.e2e or args.reports).rglob("*-result.json"):
+    for path in pathlib.Path(args.e2e or args.reports).rglob("scenarios-result.json"):
         for suite in json.loads(path.read_text(encoding="utf-8"))["suites"]:
             walk(suite, None)
-    contract = [name for name in e2e if name.endswith(".contract.ts")]
-    if contract:
-        e2e[CONTRACT] = sum(e2e.pop(name) for name in contract)
+    for path in pathlib.Path(args.e2e or args.reports).rglob("contract-result.json"):
+        # The whole run: its files start their nodes in beforeAll, which no test duration includes.
+        e2e[CONTRACT] += json.loads(path.read_text(encoding="utf-8"))["stats"]["duration"] / 1000
     if e2e:
         data["e2e"] = {name: round(seconds, 1) for name, seconds in sorted(e2e.items())}
     text = json.dumps(data, indent=2) + "\n"
