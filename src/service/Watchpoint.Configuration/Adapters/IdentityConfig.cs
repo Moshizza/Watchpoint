@@ -342,14 +342,24 @@ public sealed class IdentityConfigApplier(IIdentityConfiguration identity, Ident
             return IdentityConfigDocuments.Translate(refused, IdentityDocuments.UserType);
         }
 
-        _prepared[context.ChangeSet] = batch;
-        return entries.Select(e =>
+        try
         {
-            var after = e.Operation == EntryOperation.Delete ? null
-                : e.Ref.Type == IdentityDocuments.UserType ? UserDocument(batch.Users[UserId.From(e.Ref.Id)])
-                : IdentityDocuments.Document(batch.Providers[e.Ref.Id]);
-            return new AppliedEntry(e.Ref, e.Operation, after?.Version ?? 0, before[e.Ref]?.Content, after?.Content);
-        }).ToList();
+            var applied = entries.Select(e =>
+            {
+                var after = e.Operation == EntryOperation.Delete ? null
+                    : e.Ref.Type == IdentityDocuments.UserType ? UserDocument(batch.Users[UserId.From(e.Ref.Id)])
+                    : IdentityDocuments.Document(batch.Providers[e.Ref.Id]);
+                return new AppliedEntry(e.Ref, e.Operation, after?.Version ?? 0, before[e.Ref]?.Content, after?.Content);
+            }).ToList();
+            _prepared[context.ChangeSet] = batch;
+            return applied;
+        }
+        catch
+        {
+            // Only a prepare that returned is aborted by CFG: nothing may keep the users locked.
+            await batch.AbortAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <inheritdoc />
