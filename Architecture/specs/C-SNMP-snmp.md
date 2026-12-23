@@ -162,6 +162,12 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
 - Errors: `noSuchObject`/`noSuchInstance` → point unsupported (retried every 30 min);
   timeouts after retries → agent offline (devices unknown with reason `agentUnreachable`);
   authentication errors (v3 `usmStats*` reports) → agent fault `configError` with plain message.
+- Every request ends: a lost datagram, a silent agent and an answer that is not one (undecodable, another request id, a
+  trap, the request echoed back) all end in the timeout and then the retries. Such datagrams are counted and dropped; none
+  of them stops the socket shared by the connection's agents.
+- One poll per agent at a time. A scheduled poll that finds one running is skipped (5405); a refresh waits for it and then
+  polls once more, because the running poll may have read a value before it changed (refreshes waiting together share that
+  poll). Stopping ends the 2 s inventory debounce, also when a refresh polled before the connection was up.
 - v3 engine discovery and time synchronisation per agent; engine boots/time cached in
   `IConnectionStore`.
 
@@ -261,6 +267,8 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | SNMP-U-020 | U | Diagnostics get/walk/set/importMib/lookup/traps/stats; set audited |
 | SNMP-U-021 | U | Settings validation errors with paths |
 | SNMP-U-022 | U | Translations coverage; manifest validates (incl. secret patterns) |
+| SNMP-U-023 | U | Lost datagram → sent again after the timeout; odd answers (empty, garbage, cut off, echo, other request id, v1/v2c trap, v3 message) → timeout, and the client goes on working |
+| SNMP-U-024 | U | Stopping ends although a refresh polled before the connection was up; a refresh during a poll reads the agent again |
 | SNMP-I-001 | I | net-snmp `snmpd` container: v2c and v3 authPriv polling of IF-MIB ports and HOST-RESOURCES |
 | SNMP-I-002 | I | `snmptrap` linkDown/linkUp → events on the right port devices |
 | SNMP-I-003 | I | Informs v2c/v3 acknowledged |
@@ -274,3 +282,4 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | Task | Sections | Tests |
 |---|---|---|
 | T4.07 | all (plus INT `RegisterUdpAsync` and manifest secret patterns) | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance |
+| T4.05e | §6.2 (every request ends, refresh during a poll, stopping) | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024 |

@@ -135,7 +135,10 @@ public sealed class SnmpTransportTests
         (await Within(client.SendAsync(session, SnmpRequest.Get([SysDescr]), ct).AsTask())).Varbinds.ShouldHaveSingleItem().Value.Text.ShouldBe("Test switch");
     }
 
-    /// <summary>Lets the timeout of the <paramref name="attempt"/>-th datagram of a client elapse, once its timer is armed.</summary>
+    /// <summary>
+    /// Lets the timeout of the <paramref name="attempt"/>-th datagram of a client elapse, once its timer is armed. Only for datagrams that
+    /// are never answered: one answered before the client waits for it arms no timer.
+    /// </summary>
     private static async Task ExpireAsync(TestClock clock, int attempt, TimeSpan timeout)
     {
         await clock.WaitForTimersAsync(attempt, TestContext.Current.CancellationToken).WaitAsync(TestTimeouts.Default, TimeProvider.System);
@@ -238,7 +241,13 @@ public sealed class SnmpTransportTests
 
         var request = client.SendAsync(session, SnmpRequest.Get([SysDescr]), TestContext.Current.CancellationToken).AsTask();
         await SnmpHarness.Eventually(() => client.Stats.Undecodable > 0);
-        await ExpireAsync(clock, attempt: 2, session.Agent.Timeout);   // the engine discovery was the first datagram
+
+        // The engine is discovered and the only answer dropped: nothing but the timeout is left, whenever its timer gets armed.
+        while (!request.IsCompleted)
+        {
+            clock.Advance(session.Agent.Timeout);
+            await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
+        }
 
         var failure = await Should.ThrowAsync<SnmpRequestException>(() => Within(request));
         failure.Failure.ShouldBe(SnmpFailure.Timeout, "a response failing the digest is not the agent's");
