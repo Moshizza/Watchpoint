@@ -116,6 +116,37 @@ public sealed class IdentityConfigTests
     }
 
     [Fact]
+    public async Task CFG_U_098_The_requester_needs_the_right_to_publish_when_the_publish_happens()
+    {
+        // Scheduled, then the right is taken away: nothing is published, and the draft is open again and says why.
+        using var timed = new PublishHarness(null, new AliceOnly());
+        var draft = await timed.Config.SetAsync(await timed.Config.NewDraftAsync(), Users, 1, EntryOperation.Create, "{}");
+        (await timed.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, null, timed.Time.GetUtcNow().AddHours(1), Ct)).Value.Status.ShouldBe(DraftStatus.Scheduled);
+        timed.Config.Authorizer.Denied.Add((Alice, "config.publish"));
+        await timed.Scheduler.FireAsync("draft:" + draft.Id.Value.ToString("D"));
+        timed.Store.Versions.ShouldBeEmpty();
+        var open = await timed.ReloadAsync(draft);
+        open.Status.ShouldBe(DraftStatus.Open);
+        var problem = open.Problems.ShouldHaveSingleItem();
+        (problem.Code, problem.Args["permission"]).ShouldBe(("common.forbidden", "config.publish"));
+
+        // Given back: published, the note is no obstacle.
+        timed.Config.Authorizer.Denied.Clear();
+        (await timed.Publisher.PublishDraftAsync(open.Id, Alice, open.Version, null, null, Ct)).Value.Status.ShouldBe(DraftStatus.Published);
+
+        // The same at the approval: the approver's right does not replace the requester's.
+        using var h = new PublishHarness(new ConfigurationSettings { ApprovalRequiredFor = [Users] }, new AliceOnly());
+        draft = await h.Config.SetAsync(await h.Config.NewDraftAsync(), Users, 1, EntryOperation.Create, "{}");
+        (await h.Publisher.PublishDraftAsync(draft.Id, Alice, draft.Version, null, null, Ct)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
+        h.Config.Authorizer.Denied.Add((Alice, "config.publish"));
+        (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).Error.Code.Value.ShouldBe("common.forbidden");
+        (await h.ReloadAsync(draft)).Status.ShouldBe(DraftStatus.AwaitingApproval);
+        h.Store.Versions.ShouldBeEmpty();
+        h.Config.Authorizer.Denied.Clear();
+        (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).Value.Status.ShouldBe(DraftStatus.Published);
+    }
+
+    [Fact]
     public async Task CFG_U_095_A_collaborator_may_publish_what_the_owner_may_not()
     {
         var rule = new AliceOnly();

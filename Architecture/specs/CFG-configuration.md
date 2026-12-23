@@ -448,7 +448,8 @@ with translated field labels from the object type's schema.
   Without SCH, a scheduled publish is `common.unavailable`.
 - **Who publishes (T3.02e).** Rules on the publisher (IDN U4–U9, RGT §10) are checked for the user who asked, never for the draft's owner: an
   approved or scheduled draft is published in the name of the requester (`Approval.RequestedBy`, kept while it is `Scheduled`). Otherwise a
-  collaborator could publish with the owner's rights. A draft scheduled by an earlier version, without a requester, is published for its owner.
+  collaborator could publish with the owner's rights. The requester's publish permission is checked again when the approval is given (refused, the draft keeps
+  waiting) and when the scheduled time comes (the draft is `Open` again with the warning `common.forbidden`, log 1307). A draft scheduled by an earlier version, without a requester, is published for its owner.
 
 ## 9. Soft locks (T3.03)
 
@@ -686,6 +687,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-095 | U | A collaborator may publish what the owner may not; the version names the collaborator |
 | CFG-U-096 | U | A rule on the whole draft: checked at every change, reported once, gone with its cause |
 | CFG-U-097 | U | The secrets of a draft are deleted with its publish, and kept when it fails |
+| CFG-U-098 | U | The requester needs the publish permission when the approval is given and when the scheduled time comes |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -710,7 +712,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.02 | §7–§8 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 |
 | T3.02b | §4, §6.4 (IRT applier; quick edit through `PATCH /devices/{id}`) | CFG-I-007, CFG-I-001 (IRT part) |
 | T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
-| T3.02e | §4 (IDN documents and applier), §6.3, §8 (who publishes) | CFG-U-092…CFG-U-097, CFG-I-014, CFG-I-015, IDN-U-149…IDN-U-154, RGT-I-009 |
+| T3.02e | §4 (IDN documents and applier), §6.3, §8 (who publishes) | CFG-U-092…CFG-U-098, CFG-I-014, CFG-I-015, IDN-U-149…IDN-U-154, RGT-I-009 |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |

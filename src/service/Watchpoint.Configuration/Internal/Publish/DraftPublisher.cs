@@ -79,6 +79,12 @@ internal sealed class DraftPublisher(
             return forbidden;
         }
 
+        // It is the requester's publish: they still need the right to it, not only the approver.
+        if (await MayPublishAsync(draft, request.RequestedBy, ct).ConfigureAwait(false) is { } withdrawn)
+        {
+            return withdrawn;
+        }
+
         if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, null, ct).ConfigureAwait(false)).TryGetValue(out var open, out var error))
         {
             return error;
@@ -180,14 +186,25 @@ internal sealed class DraftPublisher(
             return;
         }
 
-        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, null, ct).ConfigureAwait(false)).TryGetValue(out var open, out var error))
+        // The rights are those of now: they may have been taken away since the draft was scheduled.
+        var publisherId = draft.Approval?.RequestedBy ?? draft.Owner;
+        var forbidden = await MayPublishAsync(draft, publisherId, ct).ConfigureAwait(false);
+        IReadOnlyList<Problem>? problems = forbidden is null ? null
+            : [.. draft.Problems, new Problem(ProblemSeverity.Warning, forbidden.Code.Value, forbidden.Args.ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal), null, null, [])];
+        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, problems, ct).ConfigureAwait(false)).TryGetValue(out var open, out var error))
         {
             ConfigurationLog.ScheduledFailed(logger, id.Value, error.Code.Value);
             return;
         }
 
         _comments.TryRemove(id, out var comment);
-        if (!(await PublishNowAsync(open, draft.Approval?.RequestedBy ?? draft.Owner, comment, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused))
+        if (forbidden is not null)
+        {
+            ConfigurationLog.ScheduledFailed(logger, id.Value, forbidden.Code.Value);
+            return;
+        }
+
+        if (!(await PublishNowAsync(open, publisherId, comment, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused))
         {
             ConfigurationLog.ScheduledFailed(logger, id.Value, refused.Code.Value);
         }
