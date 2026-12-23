@@ -87,6 +87,7 @@ public static class IntrusionBehaviour
                 {
                     ["zoneInput.state"] = "normal",
                 }, now);
+                site.EmitEvent(state.Device.NativeId, "zoneInput.restored", new Dictionary<string, object?>(), now);
             }
             return;
         }
@@ -103,6 +104,7 @@ public static class IntrusionBehaviour
                 {
                     ["zoneInput.state"] = "normal",
                 }, now);
+                site.EmitEvent(state.Device.NativeId, "zoneInput.restored", new Dictionary<string, object?>(), now);
             }
             return;
         }
@@ -124,7 +126,7 @@ public static class IntrusionBehaviour
             {
                 ["zoneInput.state"] = "active",
             }, now);
-            site.EmitEvent(state.Device.NativeId, "zone.active", new Dictionary<string, object?>(), now);
+            site.EmitEvent(state.Device.NativeId, "zoneInput.activated", new Dictionary<string, object?>(), now);
 
             string? areaId = null;
             for (int i = 0; i < state.Device.Links.Count; i++)
@@ -147,10 +149,6 @@ public static class IntrusionBehaviour
                     site.EmitChange(areaId, new Dictionary<string, object?>
                     {
                         ["armable.armState"] = "alarm",
-                    }, now);
-                    site.EmitEvent(areaId, "armable.alarm", new Dictionary<string, object?>
-                    {
-                        ["causeZone"] = state.Device.NativeId,
                     }, now);
                 }
             }
