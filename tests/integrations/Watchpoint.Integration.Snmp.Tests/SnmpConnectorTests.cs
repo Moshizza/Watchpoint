@@ -5,6 +5,7 @@ using Watchpoint.Integration.Snmp.Polling;
 using Watchpoint.Integration.Snmp.Tests.Support;
 using Watchpoint.Integration.Snmp.Transport;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.Integration.Snmp.Tests;
@@ -246,5 +247,57 @@ public sealed class SnmpConnectorTests
         var generic = SetMapper.Map(new SnmpResponse(SnmpErrorStatus.GenErr, 1, []));
         generic.Failure.ShouldBe(FailureCategory.RefusedBySystem);
         generic.Message!.Key.ShouldBe(SnmpMessages.SetFailed);
+    }
+
+    [Fact]
+    public async Task SNMP_U_024_Stopping_ends_although_a_refresh_polled_before_the_connector_was_connected()
+    {
+        await using var agent = new TestAgent();
+        SnmpPollingTests.Switch(agent, (1, 6));
+        await using var h = await SnmpHarness.CreateAsync(Settings(SnmpHarness.Agent(agent)));
+
+        // StartAsync connects in the background, so a refresh right after it may poll first and gather inventory changes.
+        await h.Connector.RefreshAsync(RefreshScope.All, CancellationToken.None);
+        await h.StartAsync();
+
+        await h.Connector.StopAsync(CancellationToken.None).AsTask().WaitAsync(TestTimeouts.Default, TimeProvider.System, TestContext.Current.CancellationToken);
+        h.Context.Sink.InventoryChanges.ShouldNotBeEmpty("stopping reports the gathered changes");
+    }
+
+    [Fact]
+    public async Task SNMP_U_024_A_refresh_during_a_poll_reads_the_agent_again()
+    {
+        await using var agent = new TestAgent();
+        SnmpPollingTests.Switch(agent, (1, 6));
+        await using var h = await SnmpHarness.CreateAsync(Settings(SnmpHarness.Agent(agent)));
+        var hold = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Client.HoldResponses = hold.Task;
+        await h.StartAsync();
+        await SnmpHarness.Eventually(() => h.Client.Answered == 1);
+
+        agent.Set("1.3.6.1.2.1.1.5.0", SnmpValue.String("renamed"));
+        var refreshes = Enumerable.Range(0, 20).Select(_ => h.Connector.RefreshAsync(RefreshScope.All, CancellationToken.None).AsTask()).ToArray();
+        hold.SetResult();
+        await Task.WhenAll(refreshes).WaitAsync(TestTimeouts.Default, TimeProvider.System, TestContext.Current.CancellationToken);
+
+        h.Connector.Describe().Servers[0].VendorAttributes["sysName"].ShouldBe(WpValue.String("renamed"), "the running poll had read the old name");
+        h.Connector.Agents["sw1"].Polls.ShouldBe(2, "all the waiting refreshes share one poll");
+    }
+
+    [Fact]
+    public void SNMP_U_024_A_poll_completed_since_it_was_asked_for_counts_but_a_cancelled_one_does_not()
+    {
+        var runtime = new AgentRuntime(SnmpTransportTests.Agent(161, SnmpVersionCode.V2c), 0, [], SnmpPollingTests.Mibs);
+        runtime.Enter(runtime.LastStarted, out _).ShouldBe(PollTurn.Started);
+        var asked = runtime.LastStarted;
+        runtime.Enter(asked, out var first).ShouldBe(PollTurn.Busy);
+        runtime.Exit(completed: true);
+        first.IsCompleted.ShouldBeTrue();
+
+        runtime.Enter(asked, out _).ShouldBe(PollTurn.Started, "the first poll had started before");
+        runtime.Exit(completed: false);
+        runtime.Enter(asked, out _).ShouldBe(PollTurn.Started, "the second was cancelled");
+        runtime.Exit(completed: true);
+        runtime.Enter(asked, out _).ShouldBe(PollTurn.Done, "a slow waiter does not poll once more");
     }
 }

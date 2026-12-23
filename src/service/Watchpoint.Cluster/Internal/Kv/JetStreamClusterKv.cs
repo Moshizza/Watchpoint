@@ -9,6 +9,10 @@ namespace Watchpoint.Cluster.Internal.Kv;
 internal sealed class JetStreamClusterKv : IClusterKv
 {
     private static readonly NatsRawSerializer<ReadOnlyMemory<byte>> _serializer = NatsRawSerializer<ReadOnlyMemory<byte>>.Default;
+
+    /// <summary>JetStream error "stream name already in use with a different configuration".</summary>
+    private const int OtherConfiguration = 10058;
+
     private readonly INatsKVStore _store;
 
     private JetStreamClusterKv(INatsKVStore store) => _store = store;
@@ -27,14 +31,30 @@ internal sealed class JetStreamClusterKv : IClusterKv
         try
         {
             var context = new NatsKVContext(new NatsJSContext((NatsConnection)connection));
-            var store = await context.CreateOrUpdateStoreAsync(
-                new NatsKVConfig(bucket) { History = 1, NumberOfReplicas = replicas, Storage = NatsKVStorageType.File },
-                ct).ConfigureAwait(false);
-            return new JetStreamClusterKv(store);
+            var config = new NatsKVConfig(bucket) { History = 1, NumberOfReplicas = replicas, Storage = NatsKVStorageType.File };
+            return new JetStreamClusterKv(await CreateOrUpdateAsync(context, config, ct).ConfigureAwait(false));
         }
         catch (Exception ex) when (ex is NatsException or TimeoutException)
         {
             throw new KvUnavailableException($"KV bucket {bucket} could not be opened: {ex.Message}", ex);
+        }
+    }
+
+    /// <summary>
+    /// Creates first, and updates only a bucket that exists with another configuration. The client's own create-or-update sends
+    /// the update first: when two nodes start together, an update that meets the other node's create of the same bucket leaves
+    /// both requests without an answer, and each node waits 5 s per bucket (measured on nats-server 2.15.2, T9.02e). A create
+    /// with the configuration of the existing bucket is answered like the first one.
+    /// </summary>
+    private static async Task<INatsKVStore> CreateOrUpdateAsync(NatsKVContext context, NatsKVConfig config, CancellationToken ct)
+    {
+        try
+        {
+            return await context.CreateStoreAsync(config, ct).ConfigureAwait(false);
+        }
+        catch (NatsJSApiException ex) when (ex.Error.ErrCode == OtherConfiguration)
+        {
+            return await context.UpdateStoreAsync(config, ct).ConfigureAwait(false);
         }
     }
 

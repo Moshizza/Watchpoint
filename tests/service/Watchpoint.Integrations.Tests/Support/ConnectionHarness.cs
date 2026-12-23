@@ -341,6 +341,15 @@ internal sealed class FakeHost : IConnectionHost
 
     public TimeSpan? FailoverDue(Connection connection) => Due();
 
+    /// <summary>Gets or sets what <see cref="IConnectionHost.ReadyHost"/> answers (default: no connected remote host).</summary>
+    public Func<Connection, HostId?> Ready { get; set; } = _ => null;
+
+    public HostId? ReadyHost(Connection connection) => Ready(connection);
+
+    /// <summary>Raises <see cref="HostChanged"/> for a connected host.</summary>
+    public void RaiseHostReady(HostId host) => HostChanged?.Invoke(new HostInfo(host, HostKind.Remote, LocalizedName.Of("host"),
+        Watchpoint.Integrations.Hosting.Contracts.HostState.Ready, null, null, null, null, null, [], null, null, null, true));
+
     /// <summary>Raises <see cref="HostChanged"/>.</summary>
     public void RaiseHostChanged() => HostChanged?.Invoke(new HostInfo(HostId.From(Guid.CreateVersion7()), HostKind.Remote, LocalizedName.Of("host"),
         Watchpoint.Integrations.Hosting.Contracts.HostState.Ready, null, null, null, null, null, [], null, null, null, true));

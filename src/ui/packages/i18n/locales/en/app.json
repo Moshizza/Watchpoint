@@ -573,6 +573,81 @@
       "saved": "Note added"
     }
   },
+  "events": {
+    "identity": {
+      "signedIn": {
+        "title": "User signed in"
+      },
+      "signInFailed": {
+        "title": "Sign-in failed"
+      },
+      "accountLocked": {
+        "title": "Account locked"
+      },
+      "breakGlassUsed": {
+        "title": "Emergency account used"
+      }
+    },
+    "integrations": {
+      "connectionStateChanged": {
+        "title": "Connection state changed"
+      },
+      "connectionFaulted": {
+        "title": "Connection faulted"
+      },
+      "hostCrashLoop": {
+        "title": "Integration host keeps crashing"
+      },
+      "packageInstalled": {
+        "title": "Integration package installed"
+      }
+    },
+    "pipeline": {
+      "flooding": {
+        "title": "A connection sends too many records"
+      }
+    },
+    "host": {
+      "childProcessFailed": {
+        "title": "Service process failed"
+      }
+    },
+    "history": {
+      "lagWarning": {
+        "title": "History writing is behind"
+      }
+    },
+    "rights": {
+      "changed": {
+        "title": "User rights changed"
+      }
+    },
+    "maintenance": {
+      "started": {
+        "title": "Maintenance started"
+      },
+      "ended": {
+        "title": "Maintenance ended"
+      },
+      "overdue": {
+        "title": "Maintenance overdue"
+      },
+      "reminder": {
+        "title": "Maintenance ends soon"
+      }
+    },
+    "health": {
+      "warning": {
+        "title": "System health warning"
+      },
+      "error": {
+        "title": "System health error"
+      },
+      "recovered": {
+        "title": "System health recovered"
+      }
+    }
+  },
   "signIn": {
     "title": "Sign in",
     "login": "Login",

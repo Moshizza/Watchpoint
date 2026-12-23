@@ -162,6 +162,18 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
 - Errors: `noSuchObject`/`noSuchInstance` → point unsupported (retried every 30 min);
   timeouts after retries → agent offline (devices unknown with reason `agentUnreachable`);
   authentication errors (v3 `usmStats*` reports) → agent fault `configError` with plain message.
+- Every request ends: a lost datagram, a silent agent and an answer that is not one (undecodable, another request id, a
+  trap, the request echoed back) all end in the timeout and then the retries. Such datagrams are counted, dropped and logged
+  (5406, at most every 10 min per connection); none of them stops the socket shared by the connection's agents.
+- Before SharpSnmpLib decodes a datagram (answers and traps), its BER lengths are checked: the library reserves the length an
+  element claims, so a few bytes could make it allocate gigabytes. The content of an encrypted v3 PDU cannot be checked.
+- An answer is a response, or a v3 report, from the agent's address and port with the request's version and id; a v3 response
+  also has its message id, engine, user, valid digest and at least the user's security level. Not checked: the community of a
+  v1/v2c response, and of a v3 report anything but the version, the message id and a digest it carries (reports may be
+  unauthenticated, RFC 3414).
+- One poll per agent at a time. A scheduled poll that finds one running is skipped (5405); a refresh waits for it and then
+  polls once more, because the running poll may have read a value before it changed (refreshes waiting together share that
+  poll). Stopping ends the 2 s inventory debounce, also when a refresh polled before the connection was up.
 - v3 engine discovery and time synchronisation per agent; engine boots/time cached in
   `IConnectionStore`.
 
@@ -175,7 +187,11 @@ manifest schema). A missing secret makes that agent `configError` (Degraded, rea
   remote hosts own their own socket (one per host).
 - Each connection decodes datagrams whose source matches one of its agents' `trapSources`;
   v3 traps require a matching USM user (authoritative engine = sender); informs are
-  acknowledged with a Response PDU after the sink accepted the event.
+  acknowledged with a Response PDU after the sink accepted the event. While the sink holds the event (device not imported
+  yet, IRT §7.4, up to 30 s) only that inform waits; retransmissions meanwhile are neither acknowledged nor reported again.
+  An agent that gives up before (its own retries) loses nothing unless the node crashes or the connection stops within the
+  hold. How many informs wait is bounded by the sink's hold; beyond it they are unknown at once and acknowledged. A
+  connection that stops first acknowledges nothing.
 - Trap → profile `traps[]` mapping → event on the device (or on the agent device `agent` when no
   mapping matches: generic event `snmp.trapReceived { oid, varbinds (≤ 20, values as strings), source }`).
 - Unknown sources are counted and logged (5421, at most every 10 min per source); with
@@ -229,6 +245,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | 5403 | Information | Agent {AgentId} reachable again |
 | 5404 | Debug | Agent {AgentId} mapping problem: {Problem} |
 | 5405 | Warning | Poll of agent {AgentId} skipped (previous still running) |
+| 5406 | Warning | {Count} datagrams that answer no request dropped, the last from {Source} |
 | 5410 | Information | MIB {Module} imported ({Objects} objects, {Problems} problems) |
 | 5420 | Debug | Trap {Oid} from {Source} mapped to {Device} |
 | 5421 | Warning | Trap from unknown source {Source} |
@@ -252,15 +269,17 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | SNMP-U-011 | U | v3: engine discovery, time window, auth/priv combinations (SHA-2, AES) with RFC test vectors for key localisation |
 | SNMP-U-012 | U | v3 auth error reports → plain message |
 | SNMP-U-013 | U | Credential sets and dynamic secret field patterns |
-| SNMP-U-014 | U | Trap decoding v1/v2c/v3; source matching; unknown sources policy |
+| SNMP-U-014 | U | Trap decoding v1/v2c/v3; source matching; unknown sources policy; random and damaged datagrams never throw |
 | SNMP-U-015 | U | Trap mapping to device events; generic trapReceived fallback |
-| SNMP-U-016 | U | Inform acknowledgement after sink acceptance; duplicate informs |
+| SNMP-U-016 | U | Inform acknowledgement after sink acceptance; duplicate informs; a held inform is acknowledged once settled, delays no other, and never when the connection stops first (T1.16f) |
 | SNMP-U-017 | U | Shared UDP port fan-out between two connections (IRT dispatcher) |
 | SNMP-U-018 | U | SET command mapping, error status mapping, read-back |
 | SNMP-U-019 | U | TestAsync steps and warnings |
 | SNMP-U-020 | U | Diagnostics get/walk/set/importMib/lookup/traps/stats; set audited |
 | SNMP-U-021 | U | Settings validation errors with paths |
 | SNMP-U-022 | U | Translations coverage; manifest validates (incl. secret patterns) |
+| SNMP-U-023 | U | Lost datagram → sent again after the timeout; odd answers (empty, garbage, cut off, echo, other request id, version, engine, user or port, v1/v2c trap, random bytes) → timeout, and the client goes on working; dropped datagrams reported at most every 10 min |
+| SNMP-U-024 | U | Stopping ends although a refresh polled before the connection was up; refreshes during a poll share one more poll |
 | SNMP-I-001 | I | net-snmp `snmpd` container: v2c and v3 authPriv polling of IF-MIB ports and HOST-RESOURCES |
 | SNMP-I-002 | I | `snmptrap` linkDown/linkUp → events on the right port devices |
 | SNMP-I-003 | I | Informs v2c/v3 acknowledged |
@@ -274,3 +293,4 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | Task | Sections | Tests |
 |---|---|---|
 | T4.07 | all (plus INT `RegisterUdpAsync` and manifest secret patterns) | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance |
+| T4.05e | §6.2 (every request ends, refresh during a poll, stopping) | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024 |

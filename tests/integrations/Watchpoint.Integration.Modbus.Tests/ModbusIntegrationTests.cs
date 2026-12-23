@@ -2,11 +2,13 @@ using System.Buffers.Binary;
 using System.Diagnostics;
 using System.Text.Json;
 using DotNet.Testcontainers.Builders;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Modbus.Protocol;
 using Watchpoint.Integration.Modbus.Transport;
 using Watchpoint.Integration.Testing.Fakes;
+using Watchpoint.Integration.Testing.Logging;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Xunit;
@@ -15,6 +17,9 @@ namespace Watchpoint.Integration.Modbus.Tests;
 
 public sealed class ModbusIntegrationTests
 {
+    /// <summary>The log event of a unit whose read failed.</summary>
+    private const int UnitOffline = 5202;
+
     [Fact]
     public async Task MODB_I_007_RealLoopback_ReadCoilsAndRegisters()
     {
@@ -148,7 +153,7 @@ public sealed class ModbusIntegrationTests
             """;
             var settings = JsonDocument.Parse(settingsJson).RootElement;
             var time = TestTime.CreateProvider();
-            var connector = new ModbusConnector();
+            var connector = OnRealTcp(server.Port, time);
 
             using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>());
             await connector.InitializeAsync(context, CancellationToken.None);
@@ -217,7 +222,7 @@ public sealed class ModbusIntegrationTests
             """;
             var settings = JsonDocument.Parse(settingsJson).RootElement;
             var time = TestTime.CreateProvider();
-            var connector = new ModbusConnector();
+            var connector = OnRealTcp(server.Port, time);
 
             using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>());
             var initRes = await connector.InitializeAsync(context, CancellationToken.None);
@@ -241,14 +246,16 @@ public sealed class ModbusIntegrationTests
             context.Sink.Clear();
 
             server.HoldingRegisters[1004] = 9999; // unit-2 offset 1000 + address 4 (pt5)
-            for (var i = 0; i < 100 && context.Sink.Properties.Count == 0; i++)
+            // Until the change itself arrives: a report of a poll that was under way at Clear() may come first.
+            bool Changed() => context.Sink.Properties.Any(p =>
+                p.Device.ServerNativeId == "unit-2" && p.Device.NativeId == "pt5" && p.Value.AsDecimal() == 9999m);
+            for (var i = 0; i < 100 && !Changed(); i++)
             {
                 time.Advance(TimeSpan.FromMilliseconds(500));
                 await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
             }
 
-            context.Sink.Properties.Any(p =>
-                p.Device.ServerNativeId == "unit-2" && p.Device.NativeId == "pt5" && p.Value.AsDecimal() == 9999m).ShouldBeTrue();
+            Changed().ShouldBeTrue();
 
             await connector.StopAsync(CancellationToken.None);
         }
@@ -268,36 +275,34 @@ public sealed class ModbusIntegrationTests
 
         try
         {
-            var server = new ModbusTestServer();
-            for (ushort i = 0; i < 5; i++) server.HoldingRegisters[i] = (ushort)(100 + i);
-
+            var server = new ModbusTestServer(prepare: s => SetRegisters(s, 100));
+            var port = server.Port;
             var settingsJson = $$"""
             {
               "host": "127.0.0.1",
-              "port": {{server.Port}},
+              "port": {{port}},
               "units": [ { "unitId": 1, "template": "{{templatePath.Replace("\\", "/")}}" } ]
             }
             """;
             var settings = JsonDocument.Parse(settingsJson).RootElement;
             var time = TestTime.CreateProvider();
-            var connector = new ModbusConnector();
+            var connector = OnRealTcp(port, time);
+            var logs = new TestLogCollector();
 
-            using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>());
+            using var context = new TestConnectorContext(settings, time, new Dictionary<string, string>(), new TestLoggerFactory(logs));
             await connector.InitializeAsync(context, CancellationToken.None);
             await connector.StartAsync(CancellationToken.None);
 
-            for (var i = 0; i < 50 && context.Sink.Properties.Count < 5; i++)
-            {
-                time.Advance(TimeSpan.FromMilliseconds(500));
-                await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
-            }
-
-            context.Sink.Properties.Count.ShouldBeGreaterThanOrEqualTo(5);
+            await PollUntilAsync(time, () => context.Sink.Properties.Count >= 5);
             context.Sink.Properties.ShouldAllBe(p => p.Quality == Quality.Good);
-            var baseline = context.Sink.Properties.Count;
 
-            var port = server.Port;
             await server.DisposeAsync();
+
+            // A poll the server had already answered may still report. Polls run one after the other, so once one has failed
+            // since the server stopped, nothing read before the outage is left to come.
+            var failedBefore = logs.WithEventId(UnitOffline).Count();
+            await PollUntilAsync(time, () => logs.WithEventId(UnitOffline).Count() > failedBefore);
+            var baseline = context.Sink.Properties.Count;
 
             // Outage: repeated reconnect attempts fail while the server is down; nothing
             // stale or incorrect is reported in the meantime.
@@ -309,18 +314,11 @@ public sealed class ModbusIntegrationTests
 
             context.Sink.Properties.Count.ShouldBe(baseline);
 
-            var newServer = new ModbusTestServer(port: port);
-            for (ushort i = 0; i < 5; i++) newServer.HoldingRegisters[i] = (ushort)(900 + i);
+            var newServer = new ModbusTestServer(port: port, prepare: s => SetRegisters(s, 900));
 
-            for (var i = 0; i < 50 && context.Sink.Properties.Count == baseline; i++)
-            {
-                time.Advance(TimeSpan.FromSeconds(2));
-                await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
-            }
-
-            context.Sink.Properties.Count.ShouldBeGreaterThan(baseline);
+            // The five points of a poll are reported one by one: wait for all of them.
+            await PollUntilAsync(time, () => context.Sink.Properties.Count >= baseline + 5);
             var recovered = context.Sink.Properties.Skip(baseline).ToList();
-            recovered.Count.ShouldBeGreaterThanOrEqualTo(5);
             recovered.ShouldAllBe(p => p.Quality == Quality.Good);
             recovered.Any(p => p.Value.AsDecimal() == 900m).ShouldBeTrue();
 
@@ -330,6 +328,26 @@ public sealed class ModbusIntegrationTests
         finally
         {
             if (File.Exists(templatePath)) File.Delete(templatePath);
+        }
+
+        static void SetRegisters(ModbusTestServer server, ushort first)
+        {
+            for (ushort i = 0; i < 5; i++) server.HoldingRegisters[i] = (ushort)(first + i);
+        }
+    }
+
+    /// <summary>A connector whose polls follow the test's clock and whose requests, over real TCP, time out on the real clock.</summary>
+    private static ModbusConnector OnRealTcp(int port, TimeProvider time) => new(new ModbusTcpClient("127.0.0.1", port), time);
+
+    /// <summary>Lets the polling interval and the reconnect back-off elapse on the connector's clock until the condition holds.</summary>
+    private static async Task PollUntilAsync(FakeTimeProvider time, Func<bool> condition)
+    {
+        var started = TimeProvider.System.GetTimestamp();
+        while (!condition())
+        {
+            TimeProvider.System.GetElapsedTime(started).ShouldBeLessThan(TimeSpan.FromSeconds(5), "condition not met in time");
+            time.Advance(TimeSpan.FromSeconds(2));
+            await Task.Delay(TimeSpan.FromMilliseconds(10), TimeProvider.System, TestContext.Current.CancellationToken);
         }
     }
 

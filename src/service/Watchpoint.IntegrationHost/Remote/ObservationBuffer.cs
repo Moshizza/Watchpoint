@@ -204,13 +204,23 @@ internal sealed class ObservationBuffer : IDisposable
     }
 
     /// <summary>Reads, in order, up to <paramref name="max"/> observations after <paramref name="afterSeq"/> of the given connections (all when <see langword="null"/>).</summary>
-    public IReadOnlyList<BufferedObservation> Read(long afterSeq, int max, IReadOnlyCollection<string>? connections = null)
+    public IReadOnlyList<BufferedObservation> Read(long afterSeq, int max, IReadOnlyCollection<string>? connections = null, IReadOnlyCollection<long>? except = null)
     {
         lock (_lock)
         {
             var filter = connections is null ? string.Empty : " AND connection IN (SELECT value FROM json_each($connections))";
+            if (except is { Count: > 0 })
+            {
+                filter += " AND seq NOT IN (SELECT value FROM json_each($except))";
+            }
+
             using var read = Command($"SELECT seq, connection, offline, item FROM observations WHERE seq > $after{filter} ORDER BY seq LIMIT $max");
             read.Parameters.AddWithValue("$after", afterSeq);
+            if (except is { Count: > 0 })
+            {
+                read.Parameters.AddWithValue("$except", "[" + string.Join(',', except) + "]");
+            }
+
             read.Parameters.AddWithValue("$max", max);
             if (connections is not null)
             {

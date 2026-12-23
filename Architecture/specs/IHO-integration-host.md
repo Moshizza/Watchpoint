@@ -158,11 +158,12 @@ message NodeToHost {
     Welcome welcome = 10;           // session id, resume accepted?, node time, limits, last acked observation seq
     Request request = 11;           // start/stop/describe/test/execute/refresh/diagnostic for a connection
     ContextReply context_reply = 12;
-    ObservationAck ack = 13;        // highest observation seq durable in the event log
+    ObservationAck ack = 13;        // highest batch durable in the event log, except the items it names as held
     DeviceMapUpdate device_map = 14; // full on start, then deltas
     InboundCall inbound = 15;       // forwarded inbound HTTP request (§5.3)
     Shutdown shutdown = 16;
     ProtocolTraceUpdate protocol_trace = 18; // the trace of a running instance starts, is prolonged or stops (IRT §8.1)
+    ObservationSettled settled = 19; // items an ack named as held are no longer held (§5.3)
   }
 }
 ```
@@ -213,7 +214,7 @@ and reports the connection `Disconnected` (`hostRestarted`); commands may have b
 
 | Service | Bridge |
 |---|---|
-| Sink | Host buffers reports of all its instances in one queue (same S1–S6 rules; at most 100 000, the oldest dropped beyond); sends an `ObservationBatch` as soon as the previous one is acknowledged, with what has accumulated (≤ `max_batch_items`, 500; no fixed time window: [ADR-003](../decisions/ADR-003-connector-isolation.md)); node ingests each item through its instance's IRT sink, flushes those sinks, then sends `ObservationAck(batch, counts per instance)` (accepted, rejected, unknown devices — S3). `FlushAsync` in the host completes when everything reported before it is acknowledged, with the instance's counts |
+| Sink | Host buffers reports of all its instances in one queue (same S1–S6 rules; at most 100 000, the oldest dropped beyond); sends an `ObservationBatch` as soon as the previous one is acknowledged, with what has accumulated (≤ `max_batch_items`, 500; no fixed time window: [ADR-003](../decisions/ADR-003-connector-isolation.md)); node ingests each item through its instance's IRT sink, flushes those sinks, then sends `ObservationAck(batch, counts per instance)` (accepted, rejected, unknown devices — S3). `FlushAsync` in the host completes when everything reported before it is acknowledged, with the instance's counts. **Held items** (T1.16f): the ack never waits for items the node's sink holds (IRT §7.4), else one unknown device would stall every connection of the host; it names them (`held`: indexes in the batch) and an `ObservationSettled(batch, items)` follows for each target once they are durable, rejected or dropped as unknown. `FlushAsync(devices)` in an isolated host waits for it; it is cancelled when the instance is disposed or the session is lost. If the connection stops first, no `ObservationSettled` is sent. What is held is bounded by the node's limits (IRT §7.4). Compatibility, without a new protocol version: an older host ignores the field and the message, an older node sends neither; both then behave as before T1.16f (held items count as durable). An `ObservationSettled` for a batch the host does not know is ignored |
 | Device map | Node pushes full map at start, deltas on `Changed` |
 | Store | `ContextRequest store.get/set/delete` → node `IConnectionStore` (authoritative, replicated) |
 | Secrets | `ContextRequest secret_get(fieldId)` → node checks the field id is declared for that connection (else `iho.secret.undeclared`, event 1959; the connector gets `UnauthorizedAccessException`), returns the value **only over the link** (local socket/pipe for isolated hosts; mTLS for remote); the host copies it into the `ConnectorSecret` and clears the received bytes; never cached longer than the `Use*` call. The host masks every secret value read in its logs |
@@ -438,6 +439,13 @@ runs without remote hosts.
   `(id, version, sha256)`, it calls `FetchPackage` and verifies the signature **again** locally
   with the same trusted keys (embedded at build time + site keys sent in `Welcome`). Cache keeps
   the last 3 versions per package.
+- **Host back**: when a remote host is `Ready`, the connections placed on it (the backup for a connection that failed
+  over) that wait in their restart backoff **because their host was unavailable** (the last start ended in
+  `iho.host.unavailable` or `iho.link.lost`) start at once, `Connections:StartStagger` apart in the order of the node's
+  start (by name). A connection that fails for its own reasons (wrong password, device off) waits for its retry. The
+  backoff attempt is not reset. Until the connection connects, each further start caused by the host comes at least
+  1, 2, 4 … s (the backoff delays) after the previous one, so a host that connects and drops again and again causes no
+  storm of starts. A connection that is running or starting is not touched.
 - A connection with `HostMode = Remote` names `HostId`; optional **backup host**: if the primary is `Unavailable` for
   `Hosts:FailoverDelay` (default 2 min) the connection starts on the backup host; it moves back only manually (avoids
   flapping). Store state is node-side so cursors survive the move. The placement is chosen each time the connection
@@ -462,7 +470,16 @@ runs without remote hosts.
 ## 10. Remote hosts: buffering (T4.02)
 
 - `ObservationBuffer` (SQLite WAL in `<hostData>/buffer.db`): every observation batch is written
-  before being sent; deleted when acked.
+  before being sent; deleted when acked. Rows the ack names as held (§5.3) stay until they are settled, so
+  `FlushAsync(devices)` does not wait for them: they are durable here. Meanwhile they are not sent again; they are when the
+  connection gets another instance (it stopped within the hold) or the node starts a new session (it restarted). They count
+  towards the limits below, and are dropped as the oldest like any row.
+- Each row has an id (UUID v7, `Observation.id`), the same on every resend; the node derives the observation id
+  from it, the host id and the connection id (SHA-256, kept a UUID v7 with the same time), so the event log drops a copy it
+  already has (2 minutes, PIP §7) but an id of one host or connection never suppresses a record of another. Without an id
+  (an older host), with one of a wrong length, or with one whose time is more than 5 minutes from the node's clock, the sink
+  gives its own; the report is kept. The last rule is for the event journal, which finds an event by the time in its id
+  (EVT §11a): rows that waited longer in the buffer, or come from a host with a wrong clock, are not deduplicated.
 - Limits `Hosts:BufferMaxMb` (default 512) and `BufferMaxAge` (default 7 days), set on the node and sent to the host in
   `Welcome` (`HostLimits.buffer_max_bytes`, `buffer_max_age_seconds`). Events older than the age limit are dropped
   (checked at most once a minute). Beyond the size limit: property and health reports are first **coalesced
@@ -623,6 +640,13 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-U-048 | U | Dev-signed packages refused on remote host unless site allows |
 | IHO-U-049 | U | Audit records for pairing, deletion, restart |
 | IHO-U-050 | U | Translations of host states and errors |
+| IHO-U-052 | U | A flush for a held device is cancelled when the connection stops (T1.16f) |
+| IHO-U-053 | U | Older hosts and nodes: no held items, unknown settlements ignored, same protocol version (T1.16f) |
+| IHO-U-054 | U | Held rows stay buffered until settled; a stopped connection or a restarted node gets them again under the same id (T1.16f) |
+| IHO-U-055 | U | Held rows count towards the buffer limits and are dropped as the oldest (T1.16f) |
+| IHO-U-056 | U | Two hosts, or two connections, that send the same observation id: every record arrives (T1.16f) |
+| IHO-U-057 | U | An observation id whose time is far from the node's clock is not used; the report is kept (T1.16f) |
+| IHO-U-058 | U | A held report delays only the flush of its own device: not other devices, not other connections of the host (T1.16f) |
 | IHO-I-001 | I | Real isolated host process runs C-SIM; states reach the node |
 | IHO-I-002 | I | Kill -9 the host: connections back within 5 s; no lost acked observations |
 | IHO-I-003 | I | Hung host (test connector blocks all threads) detected and restarted |
@@ -635,6 +659,8 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-I-010 | I | Remote host receives package push and runs C-SIM |
 | IHO-I-011 | I | Network cut 10 min (70 s on shared CI, past the 60 s reconnect cap; 10 min with `WATCHPOINT_STRICT_TIMING=1`) through a Toxiproxy container (`ghcr.io/shopify/toxiproxy`, `ToxiproxyFixture` in `Watchpoint.Testing.Containers`): host buffers, replays on reconnect; event count equal |
 | IHO-I-012 | I | Buffer overflow behaviour with small limit |
+| IHO-U-051 | U | A host that is ready again starts its waiting connections, staggered; own failures and stopped connections are not started; a flapping host causes no storm |
+| IHO-I-015 | I | A remote host goes away and comes back: a connection waiting in a 5 min backoff connects at once |
 | IHO-I-013 | I | Backup host failover: a primary that goes down, one that never connects, a backup given while running, and none for a primary that connects after its backup |
 | IHO-I-014 | I | Revoked host cannot reconnect |
 

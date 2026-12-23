@@ -6,12 +6,35 @@ namespace Watchpoint.History.Internal.Retention;
 
 /// <summary>
 /// Enables native compression on every history table (spec HIS §9): a no-op without TimescaleDB. The compression parameters
-/// (segment-by column, age) are fixed per table, so one idempotent pass at start-up is enough; it retries with back-off like
-/// schema creation while the database is not ready yet.
+/// (segment-by column, age) are fixed per table, so one idempotent pass at start-up is enough. The first pass runs before the
+/// writers, because on a new database they would compete for the tables; it is short, as the store does not wait for a busy table.
+/// Only when it failed is it repeated with back-off, next to the writers.
 /// </summary>
 internal sealed class CompressionManager(IHistoryStore store, HistorySettings settings, TimeProvider time, ILogger<CompressionManager> logger)
 {
-    /// <summary>Applies compression, retrying with back-off until it succeeds or <paramref name="ct"/> is cancelled.</summary>
+    /// <summary>Runs one pass; a failure is logged.</summary>
+    /// <returns><see langword="false"/> when the pass failed and <see cref="ApplyAsync"/> must repeat it.</returns>
+    public async Task<bool> TryApplyAsync(CancellationToken ct)
+    {
+        try
+        {
+            await store.ApplyCompressionAsync(ct).ConfigureAwait(false);
+            return true;
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            return false;
+        }
+#pragma warning disable CA1031 // The database may still be starting, or a job holds the table: compression is retried.
+        catch (Exception ex)
+#pragma warning restore CA1031
+        {
+            HistoryLog.RetentionFailed(logger, ex.GetType().Name);
+            return false;
+        }
+    }
+
+    /// <summary>Repeats the pass with back-off until it succeeds or <paramref name="ct"/> is cancelled.</summary>
     public async Task ApplyAsync(CancellationToken ct)
     {
         var delay = settings.RetryDelayMin;
@@ -19,25 +42,14 @@ internal sealed class CompressionManager(IHistoryStore store, HistorySettings se
         {
             try
             {
-                await store.ApplyCompressionAsync(ct).ConfigureAwait(false);
-                return;
-            }
-            catch (OperationCanceledException) when (ct.IsCancellationRequested)
-            {
-                return;
-            }
-#pragma warning disable CA1031 // The database may still be starting: compression is retried.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                HistoryLog.RetentionFailed(logger, ex.GetType().Name);
-            }
-
-            try
-            {
                 await Task.Delay(delay, time, ct).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
+            {
+                return;
+            }
+
+            if (await TryApplyAsync(ct).ConfigureAwait(false))
             {
                 return;
             }

@@ -69,7 +69,13 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private Dictionary<string, AgentRuntime> _agents = new(StringComparer.Ordinal);
     private ISnmpClient _client = null!;
     private CancellationTokenSource? _runCts;
+
+    /// <summary>Cancelled when the connector stops; set before anything can poll, and still cancelled afterwards.</summary>
+    private CancellationToken _run;
     private readonly ConcurrentDictionary<string, DateTimeOffset> _informs = new(StringComparer.Ordinal);
+
+    /// <summary>The informs of <see cref="_informs"/> whose events the sink still holds (C-SNMP §6.3): not acknowledged yet.</summary>
+    private readonly ConcurrentDictionary<string, bool> _heldInforms = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, DateTimeOffset> _unknownLogged = new(StringComparer.Ordinal);
     private int _inventoryPending;
     private long _skipped;
@@ -79,11 +85,17 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
 
     /// <summary>Creates a connector that talks to agents over UDP.</summary>
     public SnmpConnector()
-        : this(context => new UdpSnmpClient(context.Time))
+        : this(CreateClient)
     {
     }
 
     internal SnmpConnector(Func<IConnectorContext, ISnmpClient> clientFactory) => _clientFactory = clientFactory;
+
+    private static UdpSnmpClient CreateClient(IConnectorContext context)
+    {
+        var logger = context.Logging.CreateLogger<SnmpConnector>();
+        return new UdpSnmpClient(context.Time, dropped: (source, count) => SnmpLog.DatagramsDropped(logger, count, source));
+    }
 
     internal SnmpSettings Settings => _settings;
 
@@ -144,6 +156,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return Result.Failure(CommonErrors.ValidationFailed(errors));
         }
 
+        // From here on a refresh may poll, before StartAsync has connected: what it starts must end with this connector.
+        _runCts = CancellationTokenSource.CreateLinkedTokenSource(context.Stopping);
+        _run = _runCts.Token;
         _client = _clientFactory(context);
         _agents = new Dictionary<string, AgentRuntime>(StringComparer.Ordinal);
         var position = 0;
@@ -328,12 +343,12 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     }
 
     /// <summary>Gathers inventory changes for <see cref="InventoryDebounce"/>, then reports the complete inventory once and persists it.</summary>
-    /// <remarks>The wait follows the connection's run (not the caller's token, which may be <c>None</c> for a refresh), so stopping flushes it.</remarks>
+    /// <remarks>The wait follows the connector's run (not the caller's token, which may be <c>None</c> for a refresh), so stopping flushes it.</remarks>
     private void InventoryChanged()
     {
         if (Interlocked.Exchange(ref _inventoryPending, 1) == 0)
         {
-            Track(FlushInventoryAsync(_runCts?.Token ?? Context.Stopping));
+            Track(FlushInventoryAsync(_run));
         }
     }
 
@@ -380,7 +395,6 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return;
         }
 
-        _runCts = CancellationTokenSource.CreateLinkedTokenSource(Context.Stopping);
         foreach (var import in _imports)
         {
             foreach (var module in import.Modules)
@@ -400,7 +414,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         {
             var members = group.ToArray();
             var interval = group.Key;
-            _jobs.Add(Context.Scheduler.SchedulePolling(JobName(interval), interval, token => StartRoundAsync(members, interval, token),
+            _jobs.Add(Context.Scheduler.SchedulePolling(JobName(interval), interval, _ => StartRoundAsync(members, interval),
                 new PollingOptions(Jitter: 0, RunWhenDisconnected: true)));
         }
 
@@ -481,12 +495,11 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     internal static TimeSpan Offset(int index, int count, TimeSpan interval) =>
         count <= 1 ? TimeSpan.Zero : TimeSpan.FromTicks(interval.Ticks / count * index);
 
-    private ValueTask StartRoundAsync(AgentRuntime[] members, TimeSpan interval, CancellationToken ct)
+    private ValueTask StartRoundAsync(AgentRuntime[] members, TimeSpan interval)
     {
-        var token = _runCts?.Token ?? ct;
         for (var i = 0; i < members.Length; i++)
         {
-            Track(RunScheduledAsync(members[i], Offset(i, members.Length, interval), token));
+            Track(RunScheduledAsync(members[i], Offset(i, members.Length, interval), _run));
         }
 
         return ValueTask.CompletedTask;
@@ -516,7 +529,10 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         }
     }
 
-    /// <summary>Polls an agent and reports what it means; a poll already running for it counts as this poll.</summary>
+    /// <summary>
+    /// Polls an agent and reports what it means. While a poll is running, a scheduled one is skipped; a refresh waits for it and then
+    /// polls once more, since the running poll may have read a value before it changed. Refreshes that wait together share that poll.
+    /// </summary>
     internal async ValueTask PollNowAsync(AgentRuntime runtime, CommandPriority priority, CancellationToken ct)
     {
         if (runtime.Poller is not { } poller)
@@ -524,21 +540,32 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return;
         }
 
-        if (!runtime.TryEnter())
+        var asked = runtime.LastStarted;
+        while (true)
         {
-            if (priority != CommandPriority.Background)
+            var turn = runtime.Enter(asked, out var running);
+            if (turn == PollTurn.Started)
             {
-                // A refresh or command read: the running poll is as fresh as a new one, so wait for its result.
-                await runtime.Running.WaitAsync(ct).ConfigureAwait(false);
+                break;
+            }
+
+            if (turn == PollTurn.Done)
+            {
                 return;
             }
 
-            var skipped = Interlocked.Increment(ref _skipped);
-            SnmpLog.PollSkipped(Logger, runtime.Agent.Id);
-            Context.Metrics.SetGauge("polls_skipped", skipped);
-            return;
+            if (priority == CommandPriority.Background)
+            {
+                var skipped = Interlocked.Increment(ref _skipped);
+                SnmpLog.PollSkipped(Logger, runtime.Agent.Id);
+                Context.Metrics.SetGauge("polls_skipped", skipped);
+                return;
+            }
+
+            await running.WaitAsync(ct).ConfigureAwait(false);
         }
 
+        var completed = false;
         try
         {
             var started = Context.Time.GetTimestamp();
@@ -563,10 +590,12 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             {
                 Fail(runtime, failure!);
             }
+
+            completed = true;
         }
         finally
         {
-            runtime.Exit();
+            runtime.Exit(completed);
         }
     }
 
@@ -786,10 +815,15 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return;
         }
 
-        if (notification.IsInform && IsDuplicate(datagram.Remote + "/" + notification.DuplicateKey))
+        var informKey = notification.IsInform ? datagram.Remote + "/" + notification.DuplicateKey : string.Empty;
+        if (notification.IsInform && IsDuplicate(informKey))
         {
             TrapStats.Count(ref TrapCounters.Duplicates);
-            await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+            if (!_heldInforms.ContainsKey(informKey))
+            {
+                await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+            }
+
             return;
         }
 
@@ -822,14 +856,51 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         {
             // Acknowledge once the event is durable (or rejected): an unacknowledged inform is sent again.
             await Context.Sink.FlushAsync(ct).ConfigureAwait(false);
-            await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+            var settled = Context.Sink.FlushAsync([.. events.Select(e => new DeviceKey(server, e.Device)).Distinct()], CancellationToken.None).AsTask();
+            if (settled.IsCompleted)
+            {
+                await settled.ConfigureAwait(false);
+                await AcknowledgeAsync(datagram, notification, ct).ConfigureAwait(false);
+            }
+            else
+            {
+                // Held for a device that is not imported yet: wait apart, the traps behind it go on. The sink bounds how many wait.
+                _heldInforms[informKey] = true;
+                _ = AcknowledgeWhenSettledAsync(datagram, notification, informKey, settled);
+            }
+        }
+    }
+
+    /// <summary>Gets the informs whose acknowledgement waits for the sink (tests).</summary>
+    internal int HeldInforms => _heldInforms.Count;
+
+    private async Task AcknowledgeWhenSettledAsync(UdpDatagram datagram, TrapNotification inform, string key, Task settled)
+    {
+        try
+        {
+            await settled.ConfigureAwait(false);
+
+            // Retransmissions under way are recognised from now on for the whole window, and acknowledged.
+            _informs[key] = Context.Time.GetUtcNow();
+            _heldInforms.TryRemove(key, out _);
+            await AcknowledgeAsync(datagram, inform, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            // The connection stopped and the event is lost: unacknowledged, the agent sends the inform again.
+            _informs.TryRemove(key, out _);
+            _heldInforms.TryRemove(key, out _);
+        }
+        catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
+        {
+            // The port is closed: a retransmission is acknowledged as a duplicate, or the connection is gone.
         }
     }
 
     private bool IsDuplicate(string key)
     {
         var now = Context.Time.GetUtcNow();
-        foreach (var old in _informs.Where(i => now - i.Value > DuplicateWindow).Select(i => i.Key).ToList())
+        foreach (var old in _informs.Where(i => now - i.Value > DuplicateWindow && !_heldInforms.ContainsKey(i.Key)).Select(i => i.Key).ToList())
         {
             _informs.TryRemove(old, out _);
         }

@@ -152,11 +152,21 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
 - Rate limit: above `maxMessagesPerSecond`, messages coalesced per topic in a 1 s window
   (latest wins) for property rules; event rules are never coalesced (beyond 3× the limit, events
   are dropped and counted, connection degraded with reason `flooding`).
-- QoS 1/2: the connector acknowledges messages **after** the sink has accepted them (MQTTnet
-  manual acknowledgement), so a node crash before the event log write leads to redelivery by the
-  broker (persistent session) — at-least-once; PIP deduplicates nothing, so duplicates of events
-  are possible and documented (event payload carries `mqttPacketId` when available for
-  troubleshooting).
+- QoS 1/2: the connector acknowledges a message (PUBACK, or PUBREC for QoS 2) **after** its reports are durable,
+  rejected or dropped as unknown for good (MQTTnet manual acknowledgement, INT S4), so a node crash before the event log
+  write leads to redelivery by the broker (persistent session). At-least-once: a crash between the write and the
+  acknowledgement still duplicates an event.
+- While the sink holds a message's reports (its device is not imported yet, IRT §7.4, up to 30 s), only its acknowledgement
+  waits; the receive loop goes on. Acknowledgements can therefore leave **out of order**. MQTT asks for the order of
+  receipt (MQTT-4.6.0-2), but in order one unknown device would stall every known one; brokers match them by packet id.
+- **Limit:** at most 10 messages wait, 4 per topic, because a broker stops sending beyond its in-flight window
+  (mosquitto: 20 by default). Beyond that a message is acknowledged at once although it is held, and a crash or stop within
+  the hold loses it (5311, at most once a minute). A broker with a window of 10 or less can still stall for the hold.
+- When the link drops, waiting acknowledgements are void and the broker sends the messages again. If it kept the session,
+  a redelivery (DUP, same packet id, topic and payload) of a message the sink still has is only acknowledged, not reported
+  again. If it did not (`session present` = 0), packet ids start anew and everything remembered is forgotten. After a stop
+  the sink has dropped the message, so the redelivery is reported.
+- When the flush fails or the connection stops first, the message is not acknowledged.
 
 ### 6.3 Health
 
@@ -188,6 +198,7 @@ Authorisation failures (MQTT 5 reason codes / 3.1.1 return codes) translated.
 | 5300 | Information | Connected to MQTT broker {Host}:{Port} (MQTT {Version}, session present {SessionPresent}) |
 | 5301 | Warning | MQTT disconnected: {Reason} |
 | 5310 | Debug | Rule {RuleId} decode error on {Topic}: {Error} |
+| 5311 | Warning | Too many messages of devices not imported yet: acknowledged {Topic} before it is stored |
 | 5320 | Information | {Count} new devices discovered |
 | 5330 | Warning | Device limit {Max} reached; new devices ignored |
 | 5340 | Warning | Message rate {Rate}/s above limit; coalescing |
@@ -218,6 +229,10 @@ Authorisation failures (MQTT 5 reason codes / 3.1.1 return codes) translated.
 | MQTT-U-020 | U | Diagnostics sniff/testMapping/publish/stats; publish audited |
 | MQTT-U-021 | U | Settings validation errors with paths |
 | MQTT-U-022 | U | Translations coverage; manifest validates |
+| MQTT-U-023 | U | A held message is acknowledged when settled and delays no other (QoS 1 and 2) (T1.16f) |
+| MQTT-U-024 | U | No acknowledgement when the connection stops within the hold (T1.16f) |
+| MQTT-U-025 | U | Waiting acknowledgements are limited, per topic and in all (T1.16f) |
+| MQTT-U-026 | U | A redelivery of a held message is acknowledged but not reported again; nothing is remembered without the broker's session (T1.16f) |
 | MQTT-I-001 | I | Mosquitto container (TLS + username/password): 500 sensors publishing every 5 s → devices discovered, values live |
 | MQTT-I-002 | I | Broker restart: persistent session delivers QoS 1 messages published meanwhile |
 | MQTT-I-003 | I | Node crash before sink flush (kill test host) → message redelivered (at-least-once) |
