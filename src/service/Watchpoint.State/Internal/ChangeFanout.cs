@@ -17,11 +17,20 @@ internal sealed class ChangeFanout(RecentChangesRing ring, ILogger<ChangeFanout>
 {
     private readonly ConcurrentDictionary<Listener, bool> _listeners = new();
 
+    /// <summary>The changes waiting for delivery before a worker waits its turn to deliver instead of leaving them to another.</summary>
+    private const int MaxPending = 10_000;
+
     /// <summary>
-    /// Makes numbering a change and queueing it for the listeners one step across the partition workers. The section is
-    /// short and never blocks: a ring write and one <c>TryWrite</c> per listener.
+    /// Makes numbering a change and queueing it for delivery one step across the partition workers. Nothing else happens
+    /// under it, whatever the number of listeners.
     /// </summary>
     private readonly Lock _order = new();
+
+    /// <summary>Held by the one worker that delivers; the others leave their change in <see cref="_pending"/>.</summary>
+    private readonly Lock _delivery = new();
+
+    /// <summary>The numbered changes not yet offered to the listeners, in sequence order.</summary>
+    private readonly ConcurrentQueue<StateChange> _pending = new();
 
     /// <inheritdoc />
     public IStateChangeListener Subscribe(string name, int capacity)
@@ -29,7 +38,8 @@ internal sealed class ChangeFanout(RecentChangesRing ring, ILogger<ChangeFanout>
         var listener = new Listener(name, capacity, Remove);
 
         // Under the order lock: every change numbered before the registration is complete in the ring, every later one
-        // reaches the listener, so a resume from the ring (GetChangesSince) misses none.
+        // reaches the listener, so a resume from the ring (GetChangesSince) misses none. A change numbered just before
+        // may reach it as well: a subscription skips what its position already covers.
         lock (_order)
         {
             _listeners.TryAdd(listener, true);
@@ -57,22 +67,49 @@ internal sealed class ChangeFanout(RecentChangesRing ring, ILogger<ChangeFanout>
     /// <param name="floor">The event log sequence of the record that produced the change, or 0.</param>
     public void Append(Guid entityId, IReadOnlyList<PropertyPath> changedProperties, bool healthChanged, OverallState? newOverallState, DateTimeOffset at, long floor = 0)
     {
-        List<string>? overflowed = null;
         lock (_order)
         {
-            var change = ring.Append(entityId, changedProperties, healthChanged, newOverallState, at, floor);
-            foreach (var (listener, _) in _listeners)
-            {
-                if (listener.Offer(change))
-                {
-                    (overflowed ??= []).Add(listener.Name);
-                }
-            }
+            _pending.Enqueue(ring.Append(entityId, changedProperties, healthChanged, newOverallState, at, floor));
         }
 
-        foreach (var name in overflowed ?? [])
+        Deliver();
+    }
+
+    /// <summary>
+    /// Offers the pending changes to every listener, one worker at a time and so in order. A worker that finds another one
+    /// delivering leaves its change to it, and only waits when too many are pending (the producers outrun the delivery).
+    /// </summary>
+    private void Deliver()
+    {
+        // Checked again after each round: a change queued while the deliverer was leaving is not left behind.
+        while (!_pending.IsEmpty)
         {
-            StateLog.ListenerOverflowed(logger, name);
+            if (_pending.Count > MaxPending)
+            {
+                _delivery.Enter();
+            }
+            else if (!_delivery.TryEnter())
+            {
+                return;
+            }
+
+            try
+            {
+                while (_pending.TryDequeue(out var change))
+                {
+                    foreach (var (listener, _) in _listeners)
+                    {
+                        if (listener.Offer(change))
+                        {
+                            StateLog.ListenerOverflowed(logger, listener.Name);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _delivery.Exit();
+            }
         }
     }
 

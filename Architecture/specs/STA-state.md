@@ -197,8 +197,10 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
   before the states, so every later change arrives as a greater delta.
 - **Numbering and publishing are one step** (T1.25d): partitions change in parallel (a lost server updates its devices on
   up to 64 workers at once), and a client ignores a delta at or below the last sequence it applied (API §8.4). A change is
-  therefore numbered, written to the ring and queued for every listener under one short lock (`ChangeFanout.Append`), and
-  listeners register under the same lock: each listener receives every later change, in sequence order. Without it a
+  therefore numbered, written to the ring and queued for delivery under one short lock (`ChangeFanout.Append`), whatever
+  the number of listeners. One worker at a time then offers the queued changes to every listener, outside that lock; the
+  others leave theirs to it, and wait only when more than 10,000 are pending. Listeners register under the first lock, so
+  each one receives every later change, in sequence order. Without it a
   change overtaken by a later one was lost, and an open page showed old values as current after a lost connection.
 - A change of `ServerUnavailable` names every property of the device: the effective quality (§4) of all of them changed.
 
