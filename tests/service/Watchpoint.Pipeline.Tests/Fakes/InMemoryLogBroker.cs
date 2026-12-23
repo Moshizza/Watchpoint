@@ -29,6 +29,9 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     /// <summary>The storage JetStream can reserve for streams (sum of <see cref="StreamSettings.MaxBytes"/>).</summary>
     public long StorageLimit { get; set; } = long.MaxValue;
 
+    /// <summary>Stream creations and updates throw what this returns (stream name), when it returns something.</summary>
+    public Func<string, Exception?>? ManagementFault { get; set; }
+
     public List<(string MessageId, string Subject)> PublishAttempts { get; } = [];
 
     public List<string> ManagementCalls { get; } = [];
@@ -196,6 +199,11 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
 
     private void Reserve(StreamSettings settings)
     {
+        if (ManagementFault?.Invoke(settings.Name) is { } fault)
+        {
+            throw fault;
+        }
+
         var others = _settings.Where(s => s.Key != settings.Name).Sum(s => s.Value.MaxBytes);
         if (others + settings.MaxBytes > StorageLimit)
         {
