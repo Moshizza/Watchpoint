@@ -662,4 +662,44 @@ public sealed class DocumentReaderTests
         Paths(Read(string.Empty, ""","limits":{"silenceTimeout":"PT0S"}""")).ShouldContain("/connectors/0/limits/silenceTimeout");
         Read(string.Empty, ""","limits":{"timeout":5}""").IsSuccess.ShouldBeFalse();
     }
+
+    [Fact]
+    public void SCM_U_041_Manifest_declares_diagnostic_actions()
+    {
+        static string Manifest(string features, string actions) => """
+            {"$schema":"https://schemas.watchpoint.dev/manifest/1.json","id":"acme.integration.demo","version":"1.0.0","vendor":"Acme","category":"generic","contract":"^1.0",
+             "minWatchpointVersion":"1.0.0","platforms":["linux-x64"],"nativeCode":false,"isolation":"inProcessAllowed","licence":{"class":"included"},
+             "connectors":[{"class":"A::A.C","serverType":"demo.server","supportedVendorVersions":"*","features":[__FEATURES__],"settingsSchema":{"type":"object","properties":{}},
+               "secretsSchema":{"fields":[]}__ACTIONS__}],
+             "types":[],"capabilities":[],"ruleTemplates":[],"files":[{"path":"lib/A.dll","sha256":"0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"}]}
+            """.Replace("__FEATURES__", features, StringComparison.Ordinal).Replace("__ACTIONS__", actions, StringComparison.Ordinal);
+        Result<ManifestDocument> Read(string actions, string features = "\"diagnostics\"") =>
+            _reader.ReadManifest(Encoding.UTF8.GetBytes(Manifest(features, actions.Length == 0 ? actions : ",\"diagnosticActions\":" + actions)), "manifest.json");
+        string[] Paths(Result<ManifestDocument> r) => [.. r.Error.FieldErrors.Select(e => e.Path)];
+
+        // Optional: a manifest without the field stays valid and declares none.
+        Read(string.Empty).Value.Connectors.Single().DiagnosticActions.ShouldBeEmpty();
+        Read("[]", "\"discovery\"").Value.Connectors.Single().DiagnosticActions.ShouldBeEmpty();
+
+        var actions = Read("""[{"id":"stats"},{"id":"walk","writesToDevice":true,"parameters":{"type":"object","properties":{"root":{"type":"string"}},"required":["root"]}}]""").Value.Connectors.Single().DiagnosticActions;
+        actions.Select(a => a.Id).ShouldBe(["stats", "walk"]);
+        actions[0].Parameters.ShouldBeNull();
+        actions.Select(a => a.WritesToDevice).ShouldBe([false, true]);
+        Read("""[{"id":"walk","writesToDevice":"yes"}]""").IsSuccess.ShouldBeFalse();
+        actions[1].Parameters!.Validate(JsonSerializer.SerializeToElement(new { })).Single().Path.ShouldBe("/root");
+
+        // Refused: no id, a malformed id, an unknown member, the same id twice, actions without the diagnostics feature, a parameter schema outside SCM §4.4.
+        Read("""[{}]""").IsSuccess.ShouldBeFalse();
+        Read("""[{"id":"Walk all"}]""").IsSuccess.ShouldBeFalse();
+        Read("""[{"id":"walk","title":"Walk"}]""").IsSuccess.ShouldBeFalse();
+        Read("""[{"id":"walk","parameters":{"type":"object","properties":{"root":{"type":"string","oneOf":[]}}}}]""").IsSuccess.ShouldBeFalse();
+        var twice = Read("""[{"id":"walk"},{"id":"walk"}]""");
+        Paths(twice).ShouldBe(["/connectors/0/diagnosticActions/1/id"]);
+        twice.Error.FieldErrors.Single().Code.Value.ShouldBe("common.value.duplicate");
+        var without = Read("""[{"id":"walk"}]""", "\"discovery\"");
+        Paths(without).ShouldBe(["/connectors/0/diagnosticActions"]);
+        without.Error.FieldErrors.Single().Code.Value.ShouldBe("scm.manifest.actions_require_diagnostics");
+        Paths(Read("""[{"id":"walk","parameters":{"type":"object","properties":{},"x-wp-ui":{"visibleWhen":{"a":{"field":"missing"}}}}}]"""))
+            .ShouldBe(["/connectors/0/diagnosticActions/0/parameters/x-wp-ui/visibleWhen/a/field"]);
+    }
 }

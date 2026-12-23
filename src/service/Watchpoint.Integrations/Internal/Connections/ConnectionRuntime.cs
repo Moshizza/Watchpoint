@@ -112,12 +112,17 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         _status = new ConnectionStatus(connection.Id, _state, null, _time.GetUtcNow(), 0, null, ConnectionCounters.Zero);
         _records = new SerialQueue(_logger, connection.Id.Value);
         _store = new ConnectionStore(connection.Id, services.StoreRepository, _logger);
+        Trace = new ProtocolTrace(_time);
+        Trace.Set(connection.ProtocolTraceUntil);
         _loop = Task.Run(RunMailboxAsync);
     }
 
     public Connection Connection => Volatile.Read(ref _connection);
 
     public ConnectionCounterSource Counters { get; } = new();
+
+    /// <summary>Gets the protocol trace of the connection: kept across its instances (spec IRT §8).</summary>
+    public ProtocolTrace Trace { get; }
 
     private DateTimeOffset? LastConnected => Interlocked.Read(ref _lastConnectedTicks) is var ticks and > 0 ? new DateTimeOffset(ticks, TimeSpan.Zero) : null;
 
@@ -178,6 +183,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     public Task ReconfigureAsync(Connection connection, bool restart) => Invoke(() =>
     {
         _connection = connection;
+        ApplyTrace();
         if (restart)
         {
             _blocked = false;
@@ -192,6 +198,24 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         Converge();
     });
+
+    /// <summary>
+    /// The trace takes effect on the running instance at once: in this process through <see cref="Trace"/>, in a host process
+    /// through the instance's proxy. An instance being launched takes it over itself (<see cref="LaunchAsync"/>).
+    /// </summary>
+    private void ApplyTrace()
+    {
+        Trace.Set(_connection.ProtocolTraceUntil);
+        if (_instance is not { } instance)
+        {
+            return;
+        }
+
+        lock (instance)
+        {
+            (instance.Hosted?.Connector as IHostedInstance)?.SetProtocolTrace(Trace.Until);
+        }
+    }
 
     /// <summary>The package version of the connection became unavailable (disabled, removed) or available again.</summary>
     public async Task SetPackageAvailableAsync(bool available, string reason)
@@ -304,6 +328,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     /// <summary>The periodic watchdog check (spec IRT §7.3): hung commands, silence, describe interval.</summary>
     public void Check() => Post("watchdog", () =>
     {
+        Trace.Expire();
         if (_instance is not { } instance)
         {
             return;
@@ -876,6 +901,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 if (hosted.Connector is IHostedInstance hostedInstance)
                 {
                     hostedInstance.HostFaulted += (_, e) => Post("host faulted", () => OnHostFaulted(instance, e.Code, e.Relaunch));
+                    hostedInstance.SetProtocolTrace(Trace.Until);
                 }
 
                 instance.Services = _services.Contexts.Create(connection, schema, hosted, _store, Counters,
@@ -885,7 +911,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                         Post("health", () => OnHealth(instance, status, reason));
                     },
                     snapshot => Track(ReconcileAsync(instance, snapshot, CancellationToken.None)),
-                    ct);
+                    ct, trace: Trace);
                 instance.InitializeCalled = true;
             }
 

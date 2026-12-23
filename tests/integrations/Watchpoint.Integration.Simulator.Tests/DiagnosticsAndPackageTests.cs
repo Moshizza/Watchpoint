@@ -124,4 +124,23 @@ public sealed class DiagnosticsAndPackageTests
             Directory.Delete(stagedDir, true);
         }
     }
+
+    [Fact]
+    public async Task SCM_U_042_Manifest_declares_the_actions_the_connector_runs()
+    {
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(FindRepoRoot(), "src", "integrations", "Watchpoint.Integration.Simulator", "manifest.json")));
+        var declared = manifest.RootElement.GetProperty("connectors")[0].GetProperty("diagnosticActions").EnumerateArray().Select(a => a.GetProperty("id").GetString()!).ToList();
+
+        // setFailures takes a list of objects, which a parameter schema cannot describe (SCM §4.4): not declared (C-SIM §8).
+        declared.ShouldBe(["injectEvent", "setProperty", "pauseActivity", "resumeActivity", "regenerate"], ignoreOrder: true);
+        var connector = new SimulatorConnector();
+        await using var disposing = connector;
+        await connector.InitializeAsync(new TestConnectorContext(JsonSerializer.SerializeToElement(new { mode = "embedded", doors = 1 }), TestTime.CreateProvider()), CancellationToken.None);
+        await connector.StartAsync(CancellationToken.None);
+        var args = JsonSerializer.SerializeToElement(new { device = "door-0001", @event = "test.event", path = "doorPosition.position", value = "open", seed = 2 });
+        foreach (var id in declared)
+        {
+            (await connector.RunActionAsync(id, args, CancellationToken.None)).IsSuccess.ShouldBeTrue(id);
+        }
+    }
 }

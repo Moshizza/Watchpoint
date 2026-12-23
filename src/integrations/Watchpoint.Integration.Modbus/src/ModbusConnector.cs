@@ -78,7 +78,8 @@ public sealed class ModbusConnector : ConnectorBase, IDiscovery, IStateRefresh, 
             connectTimeout: _connectTimeout,
             requestTimeout: _requestTimeout,
             maxInFlight: _maxInFlight,
-            timeProvider: effectiveTime);
+            timeProvider: effectiveTime,
+            logger: Logger);
 
         return Result.Success();
     }
