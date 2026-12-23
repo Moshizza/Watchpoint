@@ -32,7 +32,7 @@ const counterNames = [
 const counterPollMs = 15_000;
 
 /** The servers of the connection, each with a link to its devices in the grid. */
-function ConnectionDevices(props: { connection: ConnectionRecord; running: boolean; canOperate: boolean }) {
+function ConnectionDevices(props: { connection: ConnectionRecord; running: boolean; canEdit: boolean }) {
   const t = useT('app');
   const nameText = useNameText();
   const integrations = useIntegrationsApi();
@@ -87,7 +87,7 @@ function ConnectionDevices(props: { connection: ConnectionRecord; running: boole
         </ul>
       )}
       <div className="flex flex-wrap items-center gap-2">
-        {props.canOperate ? (
+        {props.canEdit ? (
           <button
             type="button"
             className={buttonClass}
@@ -146,6 +146,7 @@ export function ConnectionDetailsPage() {
   const query = useConnection(id, { pollMs: counterPollMs });
   const live = useLiveConnections();
   const operate = usePermission('config.integrations.operate');
+  const edit = usePermission('config.integrations.edit');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(undefined);
   const connection = query.data;
@@ -245,7 +246,7 @@ export function ConnectionDetailsPage() {
           </dl>
         </section>
         <StateTimeline connectionId={connection.id} status={status} />
-        <ConnectionDevices connection={connection} running={running} canOperate={operate.allowed} />
+        <ConnectionDevices connection={connection} running={running} canEdit={edit.allowed} />
         {operate.allowed ? (
           <DiagnosticsSection connection={connection} running={running} onChanged={() => void refresh()} />
         ) : null}

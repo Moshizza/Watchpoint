@@ -172,6 +172,8 @@ export interface DiagnosticItem {
 export interface DiagnosticAction {
   id: string;
   parameters?: SettingsSchema | null;
+  /** The action changes the equipment itself: the user confirms it first. */
+  writesToDevice?: boolean;
 }
 
 /** `GET /connections/{id}/diagnostics`; `actions` is absent while the server does not list them (T1.16e). */

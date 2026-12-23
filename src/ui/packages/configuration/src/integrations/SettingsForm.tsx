@@ -496,7 +496,7 @@ export function SettingsForm(props: {
         };
         const title = group === '' ? undefined : texts.groupLabel(connector.packageId, connector.serverType, group);
         return (
-          <section key={group} aria-label={title ?? t('config.integrations.settings.title')}>
+          <section key={group} {...(title === undefined ? {} : { 'aria-label': title })}>
             {title === undefined ? null : <h3 className="mb-1 font-medium">{title}</h3>}
             <SchemaForm
               schema={schema}

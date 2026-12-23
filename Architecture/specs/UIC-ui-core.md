@@ -236,7 +236,7 @@ CSS variables (light, dark — default for control rooms — and high-contrast t
 | `StateBadge`, `StateDot` | Overall state with colour **and** icon and text (accessibility) |
 | `DeviceIcon` | Type icon (Lucide or `wp-*` custom SVG set) |
 | `PropertyValue` | Formats a property with unit, enum label, quality marker (stale = grey + clock icon + tooltip with last seen) |
-| `SchemaForm` | Renders a parameter schema (SCM §4.4): field types, `x-wp-ui` groups/advanced/visibleWhen, validation messages from field errors, secret fields (write-only "•••• (set)" + replace) |
+| `SchemaForm` | Renders a parameter schema (SCM §4.4): field types, `x-wp-ui` groups/advanced/visibleWhen, validation messages from field errors, secret fields (write-only "•••• (set)" + replace); `renderWidget` lets the caller draw a field's input (UIF §7.2) |
 | `EntityPicker` | Searchable picker for devices/servers/locations/users with filters from `entityRef` |
 | `DurationInput`, `DateTimeInput` (time-zone aware), `LocalizedNameInput` (default + translations) |
 | `ErrorView`, `ProblemToast` | Render `ApiError` with `translateError`; trace id copy button |

@@ -1635,7 +1635,7 @@
         "category": "Category",
         "allCategories": "All categories",
         "noType": "No system matches. Install a package to add systems.",
-        "back": "Back",
+        "back": "Previous",
         "next": "Next",
         "create": "Create and start",
         "saveAnyway": "Continue anyway",
@@ -1724,7 +1724,10 @@
         },
         "run": "Run",
         "running": "Running…",
-        "done": "Done."
+        "done": "Done.",
+        "noActions": "This system offers no actions.",
+        "writesTitle": "This changes the equipment",
+        "writesText": "“{action}” writes to the equipment of the connection {connection}."
       },
       "trace": {
         "title": "Protocol trace",

@@ -1635,7 +1635,7 @@
         "category": "Catégorie",
         "allCategories": "Toutes les catégories",
         "noType": "Aucun système ne correspond. Installez un paquet pour ajouter des systèmes.",
-        "back": "Retour",
+        "back": "Précédent",
         "next": "Suivant",
         "create": "Créer et démarrer",
         "saveAnyway": "Continuer quand même",
@@ -1724,7 +1724,10 @@
         },
         "run": "Exécuter",
         "running": "Exécution…",
-        "done": "Terminé."
+        "done": "Terminé.",
+        "noActions": "Ce système n'offre pas d'actions.",
+        "writesTitle": "Ceci modifie l'équipement",
+        "writesText": "« {action} » écrit dans l’équipement de la connexion {connection}."
       },
       "trace": {
         "title": "Trace du protocole",

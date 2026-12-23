@@ -1,8 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { formatDateTime, formatNumber, useCulture, useT } from '@watchpoint/i18n';
+import { ConfirmDialog } from '@watchpoint/ui';
 import { useState } from 'react';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
 import { saveFile } from '../registry/ImportExportDialog.tsx';
+import { useNameText } from '../registry/queries.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { ConnectionRecord, DiagnosticAction, DiagnosticItem, Message } from './integrationsApi.ts';
@@ -37,13 +39,22 @@ function ActionDialog(props: { connection: ConnectionRecord; action: DiagnosticA
   const [error, setError] = useState<unknown>(undefined);
   const [busy, setBusy] = useState(false);
   const [checked, setChecked] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const nameText = useNameText();
   const settings = useSettings(action.parameters, {}, action.id);
   const blocked = settings.problems.length > 0 || settings.invalid.length > 0;
-  const run = async () => {
+  const ask = () => {
     setChecked(true);
     if (blocked) {
       return;
     }
+    if (action.writesToDevice === true) {
+      setConfirming(true);
+    } else {
+      void run();
+    }
+  };
+  const run = async () => {
     setBusy(true);
     setError(undefined);
     setResult(undefined);
@@ -65,7 +76,7 @@ function ActionDialog(props: { connection: ConnectionRecord; action: DiagnosticA
           <button type="button" className={buttonClass} onClick={props.onClose}>
             {t('dialog.close')}
           </button>
-          <button type="button" className={primaryButtonClass} disabled={busy} onClick={() => void run()}>
+          <button type="button" className={primaryButtonClass} disabled={busy} onClick={ask}>
             {t('config.integrations.diagnostics.run')}
           </button>
         </>
@@ -95,6 +106,21 @@ function ActionDialog(props: { connection: ConnectionRecord; action: DiagnosticA
             : texts.message(result.message, connection.packageId)}
         </p>
       )}
+      <ConfirmDialog
+        open={confirming}
+        onOpenChange={setConfirming}
+        onConfirm={() => {
+          setConfirming(false);
+          void run();
+        }}
+        title={t('config.integrations.diagnostics.writesTitle')}
+        description={t('config.integrations.diagnostics.writesText', {
+          action: texts.actionLabel(connection.packageId, action.id),
+          connection: nameText(connection.name),
+        })}
+        confirmLabel={t('config.integrations.diagnostics.run')}
+        isDestructive
+      />
     </Dialog>
   );
 }
@@ -188,9 +214,9 @@ export function DiagnosticsSection(props: { connection: ConnectionRecord; runnin
   const { connection, running } = props;
   const [action, setAction] = useState<DiagnosticAction | undefined>(undefined);
   const query = useQuery({
-    queryKey: integrationKeys.diagnostics(connection.id),
+    // The actions are known while the connection is stopped, the values are not: read again when that changes.
+    queryKey: [...integrationKeys.diagnostics(connection.id), running],
     queryFn: () => integrations.diagnostics(connection.id),
-    enabled: running,
     retry: false,
   });
   const unsupported = isNotOffered(query.error);
@@ -226,13 +252,16 @@ export function DiagnosticsSection(props: { connection: ConnectionRecord; runnin
           ))}
         </dl>
       )}
-      {actions === undefined || actions.length === 0 ? null : (
+      {actions === undefined ? null : actions.length === 0 ? (
+        <p className="text-sm text-wp-text-muted">{t('config.integrations.diagnostics.noActions')}</p>
+      ) : (
         <div className="flex flex-wrap gap-2" data-testid="diagnostic-actions">
           {actions.map((candidate) => (
             <button
               key={candidate.id}
               type="button"
               className={buttonClass}
+              disabled={!running}
               onClick={() => {
                 setAction(candidate);
               }}

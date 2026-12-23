@@ -29,7 +29,8 @@ client kinds (API §5).
 `EntityPicker`), React Router 7, TanStack Query 5, TanStack Table/Virtual, react-hook-form 7 +
 Ajv 8 (JSON Schema validation, MIT), Monaco editor (MIT, CEL editor via `@watchpoint/cel`
 TS implementation of EXP for syntax/type checking), `jsondiffpatch` (MIT) for diff display,
-SheetJS CE (`xlsx`, Apache-2.0) for import preview.
+SheetJS CE (`xlsx`, Apache-2.0) for import preview, `react-markdown` + `rehype-sanitize` (MIT) for
+package documentation (§7.1).
 
 ## 3. Package layout
 
@@ -40,7 +41,7 @@ packages/configuration/src/
 ├── drafts/                           DraftProvider, DraftBar (+ ConfigFooter, ConfigNotices), DraftPicker, DraftMark, DiffView, PublishDialog, ApprovalPanel, ConflictResolver, pages (drafts, versions)
 ├── forms/                            ObjectEditor (+ FieldProblems), useDraftObject + useObjectSave (draft entry or quick edit), useSoftLock, validation (Ajv)
 ├── validation/                       ValidationPanel, ProblemItem, FixButton
-├── integrations/  (T3.11)            PackagesCatalogue, PackageDetails, InstallPackageDialog, ConnectionWizard, ConnectionDetails, DiscoveryReview
+├── integrations/  (T3.11)            ConnectionsList, PackagesCatalogue, PackageDetails, InstallPackageDialog, ConnectionWizard, ConnectionTest, DiscoveryReview, ConnectionDetails, ConnectionEditor, Diagnostics, StateTimeline, SettingsForm (+ settings.ts: parameter schema → form), live.ts (`connections` and `jobs` topics)
 ├── registry/      (T3.12)            DevicesGrid, DeviceEditor, LocationsEditor, TagsEditor, LinksEditor, BulkEditDialog, ImportExportDialog
 ├── alarms/        (T3.13)            AlarmRulesList, AlarmRuleEditor, ScopeBuilder, TriggerEditor, CelEditor, OverridesEditor, ProceduresList, ProcedureEditor
 ├── users/         (T3.14)            UsersGrid, UserEditor, GroupsEditor, RightsEditor, GrantDialog, EffectiveRightsInspector, RightsCopyWizard, CompareUsers, DriftBadge
@@ -157,38 +158,82 @@ every 60 s; if another user holds it, the editor opens read-only with "being edi
 
 ## 7. Integrations (T3.11)
 
+`/config/integrations` lists the connections (name with its draft mark, system, live state and reason,
+location, package) with **New connection** (`config.integrations.edit`) and leads to the packages.
+
+Texts of packages come with the server's `types` bundle: `packages.<id>.name`, `.description`,
+settings (SCM §3.2 `packages.<id>.connectors.<serverType>.settings.<path>.name` / `.help`, else the
+form the shipped packages use, `packages.<id>.settings.<field>.label` / `.description`), diagnostic
+actions, connector messages (keys relative to `packages.<id>.`) and validation codes
+(`packages.<id>.errors.<code>`). An identifier without a text is shown as readable words.
+
 ### 7.1 Packages catalogue (`/config/integrations/packages`)
 
-Grid of installed packages: name, publisher, version(s), state (Active, Disabled, Invalid,
-Superseded), signature status (signed by Watchpoint / dev-signed warning), connector types,
-connections using it. Details page: manifest info, documentation (Markdown rendered with
-`react-markdown` + sanitisation), versions with enable/disable, problems. **Install** dialog
-(`config.integrations.install`): drag-and-drop `.wpkg`, upload with progress, shows
-verification result (signature, compatibility, problems) before confirming enable.
+Grid with one row per version of a package: name, version, publisher, state (Active, Disabled, Invalid,
+Superseded…), signature status, systems (connector types), connections using it. **Superseded** is worked
+out by the UI: an active version while a newer version of the same package is active too (the server
+keeps both active, IRT §4.5). Signature status: signed, delivered with Watchpoint, development key
+(warning), not signed, not valid, untrusted key; a package refused before its signature was checked shows
+"not checked".
 
-### 7.2 Connection wizard
+Details page (`…/packages/:id/:version`): manifest info, documentation (Markdown rendered with
+`react-markdown` + `rehype-sanitize`; no HTML, no images, links only to http(s); `README.<culture>.md`
+when the package has one, else `README.md`), versions with enable/disable (disabling a version in use asks
+first), connections using it, problems.
+
+**Install** dialog (`config.integrations.install`): drop or choose a `.wpkg`, upload with progress, then the
+verification result: publisher, signature, state, problems (also those of the `422` of a refused package). A
+valid package is **active as soon as it is uploaded** (IRT §4.5), so the last step asks to **disable** it or
+to **keep it enabled**, side by side and alike.
+
+### 7.2 Connection wizard (`/config/integrations/new`)
 
 Steps:
 
-1. **Type**: pick connector type from active packages (search, category filter).
-2. **Settings**: `SchemaForm` from `…/settings-schema` (groups, advanced toggle, secrets).
+1. **Type**: pick connector type from active packages (search, category filter); the newest active version
+   of each package.
+2. **Settings**: form from `…/settings-schema` (groups, advanced toggle, conditional fields, nested objects,
+   durations with fractions of a second, lists of objects as a table with CSV import, other values as JSON),
+   and the secrets, including families (`<field>:<name>`). A default nobody changed is not sent. Required and
+   out-of-range values keep the user in the step.
 3. **Test**: `POST /connections/test` with unsaved settings; shows result steps (reachability,
-   authentication, version) with messages and duration; can continue with warnings, not with
-   failure unless "save anyway" (confirm).
-4. **Placement**: name (LocalizedNameInput), default location (picker), auto-import toggle,
-   host mode (in-process / isolated / remote — options from manifest and M4 availability).
-5. **Discovery**: create connection (draft entry or quick edit), start, `POST …/discover`
-   (job with progress via `jobs` topic), then `DiscoveryReview`.
-6. **Review and import**: tree of discovered servers/devices with type, native id, proposed
-   location; select all/none, per subtree; set location/tags for selection; unknown types
-   flagged; **Import** creates REG entries in the draft (or quick edit). Summary at the end.
+   authentication, version) with messages and duration (measured by the UI). The server answers one
+   `success` or `failure` category; a step is shown as passed only when that answer implies it, and as
+   **not checked** otherwise (version: only when `identity.version` is given; authentication: only when the
+   connector has secrets). Success with a message is a warning and does not block. A failed or missing test
+   needs "continue anyway" (confirm); changing the settings discards the result.
+4. **Placement**: name (LocalizedNameInput), default location (picker), auto-import toggle, host mode:
+   automatic (the server chooses, IHO §4), in the service (only if the manifest's isolation allows it), in
+   its own process, on a remote host (only when an enabled one is paired).
+5. **Discovery**: the connection is created **at once** and started (`POST /connections`, `startNow`), not
+   as a draft entry: the following steps need it running. Field errors of the server lead back to the field.
+   Once it is connected, `POST …/discover` (job with progress via the `jobs` topic, `GET /jobs/{id}` for the
+   result), then `POST …/rediscover`, which fills the registry's list of discovered devices. A connector
+   without discovery goes straight to `rediscover`.
+6. **Review and import** (`DiscoveryReview`): tree of discovered servers/devices with type, native id,
+   proposed location (own choice, else with its parent, else the default location, REG §9); select all/none,
+   per subtree; set location/tags for selection; devices of unknown types (`irt.inventory.type_unknown`)
+   flagged and devices already imported shown, neither selectable. **Import** creates exactly the selected
+   devices **at once** (`POST …/discovered/import`, needs `config.registry.edit`). The summary is read back
+   from the server and names what was not imported.
 
-### 7.3 Connection details
+### 7.3 Connection details (`/config/integrations/connections/:id`)
 
-Status (live `connections` topic): state, reason, since, health, counters; actions start/stop/
-restart (`config.integrations.operate`), rediscover, diagnostics actions from `IDiagnostics`,
-protocol trace (duration picker, download link), state timeline chart (simple bar timeline),
-settings edit (same form), devices of this connection (link to devices grid filtered).
+Status (live `connections` topic; counters and reason arguments from REST): state, reason, since, health,
+counters; actions start/stop/restart (`config.integrations.operate`), rediscover
+(`config.integrations.edit`) with the review of §7.2; servers of this connection, each linking to the devices
+grid filtered by it (`/config/devices?server=`); state timeline (one bar per period of 1 hour, 24 hours or
+7 days, with its legend and the changes as a table; the time before the first known change is "not known").
+
+Diagnostics (`config.integrations.operate`): items of the connector, its actions (`actions` of
+`GET …/diagnostics`; parameters as a form; an action with `writesToDevice` asks for a confirmation that names
+the connection), the message each answers, and the protocol trace (duration, download). Actions and download
+are hidden while the server does not answer `actions` (T1.16e); an empty list shows "no actions".
+
+Name, location, auto-import, interval, host mode and settings are edited like any object (draft or quick edit,
+type `integrations.connection`), with the same settings form and test. A connection on a remote host stays
+there: the document does not name the host. **Secrets** are never part of a draft: they are replaced one by one
+and saved on their own (`PATCH /connections/{id}`), at once; the form says so before they are saved.
 
 ## 8. Registry editors (T3.12)
 
@@ -365,7 +410,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-040 | Discovery review selection (all/none/subtree) |
 | UIF-U-041 | Discovery review set location/tags for selection |
 | UIF-U-042 | Unknown types flagged and not importable |
-| UIF-U-043 | Import creates draft entries / quick edit; summary |
+| UIF-U-043 | Import applies at once to exactly the selection; summary read back from the server |
 | UIF-U-044 | Connection details live status updates |
 | UIF-U-045 | Start/stop/restart gated by `config.integrations.operate` |
 | UIF-U-046 | Diagnostics actions listed and executed with result |
