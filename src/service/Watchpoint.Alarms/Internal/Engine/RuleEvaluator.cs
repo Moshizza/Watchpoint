@@ -73,7 +73,8 @@ internal sealed class RuleEvaluator
         [.. _sequences.Select(p => new SequenceSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Position, p.Value.StartedAt, p.Value.Source?.Value))],
         [.. _open.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
         [.. _pending.Select(p => new PendingSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Since, p.Value.Priority, p.Value.Cause, p.Value.Immediate, p.Value.TitleArgs))],
-        [.. _watch.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))]);
+        [.. _watch.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
+        SystemSequence);
 
     /// <summary>Restores the evaluation state exported by <see cref="Export"/> (recovery, before the replay).</summary>
     /// <param name="snapshot">The state.</param>
@@ -86,6 +87,7 @@ internal sealed class RuleEvaluator
         _open.Clear();
         _pending.Clear();
         _watch.Clear();
+        SystemSequence = snapshot.System;
         foreach (var p in snapshot.Pending ?? [])
         {
             _pending[Key_(p.Rule, p.Device)] = new PendingRaise(p.Since, p.Priority, p.Cause, p.Immediate, p.TitleArgs);
@@ -121,6 +123,12 @@ internal sealed class RuleEvaluator
 
     /// <summary>Gets the number of expressions that failed at run time (each counted as false).</summary>
     public long EvaluationErrors { get; private set; }
+
+    /// <summary>
+    /// Gets or sets the sequence of the last <c>WP_SYS</c> record applied to the partition. Part of the snapshot, together with the state it led to, so a
+    /// record delivered again is recognised and the ones after it are replayed. Partition worker only.
+    /// </summary>
+    public long SystemSequence { get; set; }
 
     /// <summary>Processes an input.</summary>
     /// <param name="input">The input.</param>
@@ -215,6 +223,12 @@ internal sealed class RuleEvaluator
         {
             var rule = compiled.Rule;
             var source = e.Device;
+            if (e.Replay && CreatedAfter(rule.Id, e.At))
+            {
+                // The rule did not exist yet: the first time, the event did nothing.
+                continue;
+            }
+
             if (!Eligible(compiled, source, e.At))
             {
                 // A closed gate or a disabled rule still lets an event end an alarm that is open.
@@ -248,6 +262,24 @@ internal sealed class RuleEvaluator
                     break;
             }
         }
+    }
+
+    /// <summary>Whether a rule was created after a time: its id is a UUIDv7, which starts with the unix milliseconds of its creation.</summary>
+    private static bool CreatedAfter(AlarmRuleId rule, DateTimeOffset at)
+    {
+        if (rule.Value.Version != 7)
+        {
+            return false;
+        }
+
+        var bytes = rule.Value.ToByteArray(bigEndian: true);
+        long created = 0;
+        for (var i = 0; i < 6; i++)
+        {
+            created = (created << 8) | bytes[i];
+        }
+
+        return created > at.ToUnixTimeMilliseconds();
     }
 
     private void EndOnEvent(CompiledRule compiled, DeviceId? source, AlarmInput.EventInput e, List<AlarmRequest> requests)

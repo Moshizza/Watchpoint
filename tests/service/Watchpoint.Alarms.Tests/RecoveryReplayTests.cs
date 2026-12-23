@@ -3,6 +3,7 @@ using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
@@ -12,7 +13,7 @@ using Xunit;
 namespace Watchpoint.Alarms.Tests;
 
 /// <summary>
-/// A partition after a hard kill (spec ALM §9, ALM-U-143…148): a node processes records, stops without a last snapshot, and a second node
+/// A partition after a hard kill (spec ALM §9, ALM-U-143…151, ALM-U-155): a node processes records, stops without a last snapshot, and a second node
 /// restores the last snapshot and replays the log after its checkpoint, in batches cut elsewhere than the first time.
 /// </summary>
 [Trait("layer", "U")]
@@ -36,7 +37,7 @@ public sealed class RecoveryReplayTests : AlarmRig
         {
             _test = test;
             var registry = test._runtime.Registry;
-            Runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(registry), registry);
+            Runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(registry), registry, procedures: test._procedures);
             var evaluators = new AlarmEvaluators(test._h.NewEvaluator);
             _subscriber = new AlarmSubscriber(evaluators, registry, new RuntimeSink(Runtime));
             _alarms = new AlarmSnapshot(Runtime, evaluators);
@@ -115,13 +116,15 @@ public sealed class RecoveryReplayTests : AlarmRig
         return Record(RecordKinds.Property, s, new PropertyRecordBody(_position.ToString(), WpValue.Enum(value), Quality.Good, null));
     }
 
-    private AlarmRule Rule(RuleTrigger trigger, TimeSpan? start = null, string key = "test.rule") => Use(Harness.Rule(trigger, key, start: start));
+    private AlarmRule Rule(RuleTrigger trigger, TimeSpan? start = null, string key = "test.rule", int created = -1000) =>
+        Use(Harness.Rule(trigger, key, start: start) with { Id = AlarmRuleId.From(Guid.CreateVersion7(_t0.AddSeconds(created))) });
 
     private static RuleTrigger ForcedUntilClosed => new RuleTrigger.OnEvent(["doorPosition.forced"], null, new EndMode.OnEvent(["doorPosition.closedAgain"]));
 
     private static RuleTrigger WhileForced => new RuleTrigger.OnState("device.doorPosition.position == 'forced'");
 
-    private static object Essentials(Alarm a) => (a.Id, a.State, a.Count, a.RaisedAt, a.LastOccurrenceAt, a.ConditionActive, a.AcknowledgedBy, a.ResolvedAt, a.EscalationLevel);
+    private static object Essentials(Alarm a) => (a.Id, a.State, a.Count, a.RaisedAt, a.LastOccurrenceAt, a.ConditionActive, a.AcknowledgedBy, a.ResolvedAt, a.EscalationLevel,
+        (a.ShelvedUntil, a.ShelvedBy, a.ShelveReason, a.StateBeforeShelve), (a.Procedure, a.ProcedureVersion, string.Join(",", a.ProcedureAnswers.OrderBy(p => p.Key).Select(p => (p.Key, p.Value)))));
 
     /// <summary>Kills <paramref name="live"/>, recovers another node and checks that its alarms and the log are the same, also after it ran a while.</summary>
     private Node Killed(Node live, int batchSize, (List<StateItem>, List<StateItem>, long)? snapshot = null)
@@ -264,5 +267,113 @@ public sealed class RecoveryReplayTests : AlarmRig
         snapshot.Alarms.Count.ShouldBe(1);
         snapshot.Checkpoint.ShouldBe(_log.Count);
         Killed(node, 500, snapshot);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(500)]
+    public void ALM_U_149_A_shelved_alarm_comes_back_at_its_time_after_a_kill(int batchSize)
+    {
+        Rule(ForcedUntilClosed);
+        var live = new Node(this);
+        live.Input(Forced(1));
+        var id = live.Open.Single().Id;
+        live.Operator(l => l.Shelve(id, _op, TimeSpan.FromSeconds(150), "works", _t0.AddSeconds(50)).Value);
+        live.Operator(l => l.Comment(id, _op, "until noon", null, _t0.AddSeconds(51)).Value);
+        live.Input(Forced(52));
+        var node = Killed(live, batchSize);
+        var shelved = node.Open.Single();
+        shelved.ShelvedUntil.ShouldBe(_t0.AddSeconds(200));
+        shelved.ShelvedBy.ShouldBe(_op.User);
+        shelved.ShelveReason.ShouldBe("works");
+
+        node.Tick(199);
+        node.Open.Single().State.ShouldBe(AlarmState.Shelved);
+        node.Tick(200);
+        node.Open.Single().State.ShouldBe(AlarmState.Active);
+        node.Open.Single().ShelvedUntil.ShouldBeNull();
+        Killed(node, batchSize);
+    }
+
+    [Fact]
+    public void ALM_U_149_A_condition_that_ends_and_starts_again_while_shelved_is_restored()
+    {
+        Rule(ForcedUntilClosed);
+        var live = new Node(this);
+        live.Input(Forced(1));
+        live.Operator(l => l.Shelve(live.Open.Single().Id, _op, TimeSpan.FromMinutes(30), "works", _t0.AddSeconds(2)).Value);
+        live.Input(Event("doorPosition.closedAgain", 3));
+        live.Open.Single().ConditionActive.ShouldBeFalse();
+        Killed(live, 500);
+
+        live.Input(Forced(4));
+        live.Open.Single().ConditionActive.ShouldBeTrue();
+        Killed(live, 500);
+        Killed(live, 1);
+    }
+
+    [Fact]
+    public void ALM_U_150_A_shelving_without_an_end_is_over_at_the_next_tick()
+    {
+        Rule(ForcedUntilClosed);
+        var live = new Node(this);
+        live.Input(Forced(1));
+        live.Operator(l => l.Shelve(live.Open.Single().Id, _op, TimeSpan.FromMinutes(30), "works", _t0.AddSeconds(2)).Value);
+
+        // As left behind by the recoveries that did not restore the end.
+        var node = new Node(this);
+        node.Runtime.Partition(_partition).Load(live.Open.Single() with { ShelvedUntil = null });
+        node.Tick(3);
+
+        node.Open.Single().State.ShouldBe(AlarmState.Active);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(500)]
+    public async Task ALM_U_151_The_procedure_and_its_answers_are_restored(int batchSize)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var text = System.Text.Json.JsonDocument.Parse("""{ "type": "text" }""").RootElement;
+        var procedure = (await _procedures.SaveAsync(new Procedure(default, LocalizedName.Of("Forced door"),
+            [
+                new ProcedureStep("intruder", ProcedureStepKind.Input, LocalizedName.Of("Intruder?"), true, text), new ProcedureStep("guard", ProcedureStepKind.Input, LocalizedName.Of("Guard?"), true, text),
+            ], 0),
+            create: true, ct)).Value;
+        _h.Environment.Procedures.Add(procedure.Id);
+        Use(Harness.Rule(ForcedUntilClosed) with { Procedure = procedure.Id });
+        var live = new Node(this);
+        live.Input(Forced(1));
+        var id = live.Open.Single().Id;
+        live.Operator(l => l.AnswerProcedureStep(id, _op, "intruder", new ProcedureAnswer("no", FalseAlarm: true), _t0.AddSeconds(2)).Value);
+        live.Operator(l => l.Acknowledge(id, _op, _t0.AddSeconds(3)).Value);
+
+        var node = Killed(live, batchSize);
+        node.Open.Single().ProcedureAnswers["intruder"].ShouldBe(new ProcedureAnswer("no", true));
+
+        // The step still to answer keeps the alarm open, as before the kill.
+        node.Input(Event("doorPosition.closedAgain", 200));
+        node.Open.Single().State.ShouldBe(AlarmState.Resolved);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(500)]
+    public void ALM_U_155_A_rule_does_not_raise_for_replayed_events_older_than_itself(int batchSize)
+    {
+        Rule(ForcedUntilClosed, key: "old");
+        var live = new Node(this);
+        live.Input(Forced(1), Event("accessEvents.denied", 1));
+        live.Input(Event("accessEvents.denied", 2));
+        Rule(ForcedUntilClosed, key: "new", created: 3);
+        Rule(new RuleTrigger.OnCount(["accessEvents.denied"], null, 3, TimeSpan.FromSeconds(30), false, new EndMode.Manual()), key: "burst", created: 3);
+        live.Input(Event("accessEvents.denied", 4));
+        live.Open.Select(a => a.RuleKey).ShouldBe(["old"]);
+
+        var node = Killed(live, batchSize);
+
+        node.Input(Forced(200));
+        node.Open.Select(a => (a.RuleKey, a.Count)).ShouldBe([("old", 2), ("new", 1)]);
     }
 }
