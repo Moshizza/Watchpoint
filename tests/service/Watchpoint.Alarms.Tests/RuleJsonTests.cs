@@ -40,7 +40,7 @@ public sealed class RuleJsonTests
 
     [Fact]
     [Trait("layer", "U")]
-    public void ALM_U_136_Stored_rule_is_read_when_jsonb_moved_the_type_discriminators_last()
+    public void ALM_U_138_Stored_rule_is_read_when_jsonb_moved_the_type_discriminators_last()
     {
         var rule = Harness.Rule(new RuleTrigger.OnEvent(["a.b"], null, new EndMode.OnEvent(["c.d"])), scope: new RuleScope(Types: [Ids.Door]));
         var node = System.Text.Json.Nodes.JsonNode.Parse(JsonSerializer.Serialize(rule, AlarmJson.Info<AlarmRule>()))!;

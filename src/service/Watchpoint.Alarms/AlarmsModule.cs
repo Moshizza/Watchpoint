@@ -162,6 +162,7 @@ public static class AlarmsModule
         services.AddSingleton<IDeviceFactsSource, RegistryDeviceFactsSource>();
         services.AddSingleton<IAlarmDeviceSource, StateDeviceSource>();
         services.AddSingleton<ScopeResolver>();
+        services.TryAddSingleton<RuleTools>();
         services.AddSingleton<OverrideResolver>();
         services.AddSingleton<AlarmEvaluators>(sp => new AlarmEvaluators(() => new RuleEvaluator(
             () => sp.GetRequiredService<RuleSet>().Index, sp.GetRequiredService<ScopeResolver>(), sp.GetRequiredService<OverrideResolver>(),
