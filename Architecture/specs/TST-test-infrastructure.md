@@ -63,7 +63,8 @@ src/service/
 │   ├── TestNamingAnalyzer.cs             WP0002
 │   ├── WallClockAnalyzer.cs              WP0003
 │   ├── BlockingWaitAnalyzer.cs           WP0004
-│   └── SleepInTestsAnalyzer.cs           WP0005
+│   ├── SleepInTestsAnalyzer.cs           WP0005
+│   └── SyncDatabaseAccessAnalyzer.cs     WP0006
 └── Watchpoint.Analyzers.CodeFixes/       code fixes (separate assembly: they need Workspaces, which the command-line compiler does not load — RS1038)
     └── WallClockCodeFixProvider.cs       WP0003 fix
 ```
@@ -264,6 +265,7 @@ automatically.
 | WP0003 | Error | `DateTime.Now`, `DateTime.UtcNow`, `DateTimeOffset.Now/UtcNow`, `Stopwatch.StartNew` outside `TimeProvider` usage are forbidden | `src/` (not tests' infrastructure) |
 | WP0004 | Error | `.Result`, `.Wait()`, `.GetAwaiter().GetResult()` on tasks are forbidden | All except `Main` methods |
 | WP0005 | Error | `Thread.Sleep` and `Task.Delay` without a `TimeProvider` argument are forbidden in tests | Test projects |
+| WP0006 | Error | Synchronous database access: EF Core, ADO.NET and Npgsql methods that have an `…Async` counterpart, and queries (`IQueryable`) run by a LINQ operator or a `foreach`. SQLite files are exempt; an exception needs `#pragma warning disable WP0006` with its reason (T1.10c) | `src/` |
 
 Each analyzer ships with a code-fix where obvious: WP0003 → use the `TimeProvider` in scope (field,
 property, parameter or local), else `TimeProvider.System`. A test that checks `default(Result)` on
@@ -310,6 +312,7 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | TST-U-012 | U | WP0004 reports `.Result` | diagnostic |
 | TST-U-013 | U | WP0005 reports `Thread.Sleep` in a test project | diagnostic |
 | TST-U-014 | U | `TimingLimits` picks the strict limit except on shared CI | `CI` unset/`false` → strict; `CI=true` → ceiling; `CI=true` + `WATCHPOINT_STRICT_TIMING=1` → strict; ceiling below strict → `ArgumentOutOfRangeException` |
+| TST-U-015 | U | WP0006 reports synchronous database access | `SaveChanges`, `Find`, `Migrate`, `ToList`/`FirstOrDefault`/`foreach` on a query, `Open`, `ExecuteReader` → diagnostic; async calls, expression trees, in-memory LINQ, SQLite and test projects → none |
 | TST-I-001 | I | PostgreSQL container starts with TimescaleDB | `SELECT extname FROM pg_extension` contains `timescaledb` |
 | TST-I-002 | I | Per-class databases are isolated | Two databases; table created in one not visible in the other |
 | TST-I-003 | I | Database creation from template under 500 ms | One warm-up creation, then measure 20 creations → p95 < 500 ms on a developer machine or with `WATCHPOINT_STRICT_TIMING=1` (benchmark run); on shared CI runners (`CI=true`) p95 < 2 s (§4.7), and the measured p95 is written to the test output. Shared-runner disk I/O noise alone exceeds 500 ms (seen 557 ms); 2 s still catches a broken template copy |
@@ -329,3 +332,4 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | T0.13 | §4.7 | TST-U-014 |
 | T0.17 | §6 (ARCH-9, ARCH-10, ARCH-11) | ARCH-9…ARCH-11 |
 | T0.21 | §6 (ARCH-12) | ARCH-12 (TST-I-008, and its violation test with TST-I-009) |
+| T1.10c | §7 (WP0006) | TST-U-015 |

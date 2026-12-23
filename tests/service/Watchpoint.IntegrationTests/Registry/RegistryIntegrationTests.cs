@@ -422,9 +422,10 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
             await writer.CompleteAsync(Ct);
         }
 
-        // Measure reload time
+        // Measure the snapshot load alone, not the migration check before it
+        await using var reloadNode = await NodeAsync(db, load: false);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        await using var reloadNode = await NodeAsync(db);
+        await RegistryModule.LoadAsync(reloadNode.Services, Ct);
         sw.Stop();
 
         reloadNode.Reader.QueryDevices(new DeviceQuery(), new PageRequest(10)).Items.Count.ShouldBe(10);
@@ -435,12 +436,62 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
     }
 
     /// <summary>
+    /// Without pooling every access opens a connection: the registry loads although synchronous opens are refused (#369).
+    /// </summary>
+    [Fact]
+    public async Task REG_I_012_Snapshot_loads_without_a_pooled_connection()
+    {
+        var db = await DatabaseAsync(nameof(REG_I_012_Snapshot_loads_without_a_pooled_connection));
+        await using var node = await NodeAsync(db, extraOptions: "Pooling=false");
+        node.Reader.Site.Name.Default.ShouldBe("Default Site");
+
+        // The first write of a node that has not read the registry yet loads it too.
+        await using var writing = await NodeAsync(db, extraOptions: "Pooling=false", load: false);
+        var root = new Location(LocationId.New(), null, new LocalizedName("Root", new Dictionary<string, string>()), LocationKind.Site, "", 0, null, null, null, 0, 0);
+        (await writing.Writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertLocation(root)]), _context, Ct)).IsSuccess.ShouldBeTrue();
+        writing.Reader.GetLocation(root.Id).IsSuccess.ShouldBeTrue();
+    }
+
+    /// <summary>
     /// REG-I-009 limit (REG §14): the spec's 3 s on a developer machine or in benchmark runs; a 10 s ceiling on shared
     /// CI runners (<see cref="TimingLimits"/>), where the measurement is only a warning. The ceiling still catches a load
     /// that is an order of magnitude too slow (e.g. one query per device).
     /// </summary>
     internal static TimeSpan SnapshotLoadLimit(Func<string, string?> environment) =>
         TimingLimits.For(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), environment);
+
+    /// <summary>A commit of another node while the snapshot loads is read whole or not at all (#369).</summary>
+    [Fact]
+    public async Task REG_I_013_A_commit_during_the_load_is_never_half_read()
+    {
+        var db = await DatabaseAsync(nameof(REG_I_013_A_commit_during_the_load_is_never_half_read));
+        await using var other = await NodeAsync(db);
+        await using var node = await NodeAsync(db, load: false);
+        var root = new Location(LocationId.New(), null, new LocalizedName("Root", new Dictionary<string, string>()), LocationKind.Site, "", 0, null, null, null, 0, 0);
+        var server = new Server(ServerId.New(), new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), ConnectionId.New(), null, "srv-1", null, "VendorSrv", root.Id, [], new Dictionary<string, WpValue>(), true, false, 0);
+
+        // The other node commits a location and its server while the load, past the locations, waits for the servers' table.
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        await using (var command = new NpgsqlCommand("LOCK TABLE wp_registry.servers IN ACCESS EXCLUSIVE MODE", connection, transaction))
+        {
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        var load = RegistryModule.LoadAsync(node.Services, Ct);
+        await Eventually.UntilAsync(
+            async () => await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'wp_registry.servers'::regclass") > 0,
+            TimeSpan.FromSeconds(10), "the load waits for the servers' table", TimeSpan.FromMilliseconds(50), Ct);
+        var prepared = (await other.Services.GetRequiredService<IRegistryTransactionalWriter>().PrepareAsync(
+            new RegistryChangeBatch([new RegistryChange.UpsertLocation(root), new RegistryChange.UpsertServer(server)]), _context, connection, transaction, Ct)).Value;
+        await transaction.CommitAsync(Ct);
+        prepared.Complete();
+        await load;
+
+        node.Reader.GetLocation(root.Id).IsSuccess.ShouldBe(node.Reader.GetServer(server.Id).IsSuccess);
+        node.Reader.Revision.ShouldBe(node.Reader.GetServer(server.Id).IsSuccess ? other.Reader.Revision : 0);
+    }
 
     private async Task<PostgresDatabase> DatabaseAsync(string name)
     {
@@ -449,7 +500,8 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
         return db;
     }
 
-    private static async Task<Node> NodeAsync(PostgresDatabase db, Action<IServiceCollection>? configure = null)
+    private static async Task<Node> NodeAsync(
+        PostgresDatabase db, Action<IServiceCollection>? configure = null, string? extraOptions = null, bool load = true)
     {
         var cs = new NpgsqlConnectionStringBuilder(db.ConnectionString);
         var settings = new Dictionary<string, string?>
@@ -460,6 +512,7 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
             ["Database:Databases:default:Username"] = cs.Username,
             ["Database:Databases:default:PasswordDev"] = cs.Password,
             ["Database:Databases:default:Tls"] = "Disable",
+            ["Database:Databases:default:ExtraOptions"] = extraOptions,
             ["Database:AllowInsecureRemote"] = "true",
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
@@ -474,6 +527,11 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
         configure?.Invoke(services);
         node.Services = services.BuildServiceProvider();
         await node.Services.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        if (load)
+        {
+            await RegistryModule.LoadAsync(node.Services, Ct);
+        }
+
         return node;
     }
 

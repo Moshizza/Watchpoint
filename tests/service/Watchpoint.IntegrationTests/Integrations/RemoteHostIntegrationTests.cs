@@ -28,6 +28,11 @@ namespace Watchpoint.IntegrationTests.Integrations;
 [Trait("spec", "IHO")]
 public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres)
 {
+    private const int StateChanged = 1820; // IntegrationLog.ConnectionStateChanged
+    private const int FailedOver = 1898; // IntegrationLog.ConnectionFailedOver
+    private const int SessionOpened = 1961; // HostingLog.RemoteSession
+    private const int LinkLost = 1962; // HostingLog.RemoteLinkLost
+
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(90);
     private static readonly UserId _admin = UserId.From(Guid.CreateVersion7());
 
@@ -203,12 +208,14 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
         await using var backup = RemoteHostProcess.Run(backupData);
         await Diagnosed(node, [primary, backup], async () =>
         {
+            // Both are up: a primary that takes longer than the (short) delay to connect would rightly be failed over from.
+            await HostAsync(node, primaryId, h => h.State == HostState.Ready, "the primary host is ready");
             await HostAsync(node, backupId, h => h.State == HostState.Ready, "the backup host is ready");
-            var registry = node.Services.GetRequiredService<IHostRegistry>();
-            (await registry.UpdateAsync(HostId.From(primaryId), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(backupId) },
-                null, _admin, Ct)).IsSuccess.ShouldBeTrue();
+            await SetBackupAsync(node, primaryId, backupId);
             var folder = TickerFolder(node, "i013");
             var connection = await TickerAsync(node, primaryId, folder);
+            await HostAsync(node, primaryId, h => h.Connections.Contains(connection), "the connection runs on its own host first");
+            Host(node, backupId)!.Connections.ShouldNotContain(connection, "nothing failed yet");
             var door = await DoorAsync(node);
             TickerPackage.Go(folder, 1, 10);
             await PollAsync(async () => (await Numbers(node, door)).Count == 10, "events through the primary host");
@@ -226,6 +233,73 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
             await Eventually.UntilAsync(() => TickerPackage.Done(folder, 1) is not null, _wait, "the connector on the backup host runs", ct: Ct);
             await PollAsync(async () => (await Numbers(node, door)).Count == 20, "events through the backup host");
             Directory.EnumerateFiles(Path.Combine(backupData, "packages", TickerPackage.Id), "manifest.json", SearchOption.AllDirectories).ShouldNotBeEmpty();
+        });
+    }
+
+    [Fact]
+    public async Task IHO_I_013_A_host_that_connects_after_its_backup_keeps_its_connections()
+    {
+        // As after a restart of the node: the backup is back first, the primary a moment later, well within the delay (2 min).
+        var port = ToxiproxyFixture.FreePort();
+        await using var node = await StartAsync("iho-i013b", $"https://127.0.0.1:{port}", $"https://localhost:{port}");
+        var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
+        var (backupId, backupData) = await RemoteHostProcess.PairAsync(node, "host-b", Ct);
+        await using var backup = RemoteHostProcess.Run(backupData);
+        await Diagnosed(node, [backup], async () =>
+        {
+            await HostAsync(node, backupId, h => h.State == HostState.Ready, "the backup host is ready");
+            await SetBackupAsync(node, primaryId, backupId);
+            var connection = await CreateTickerAsync(node, primaryId, TickerFolder(node, "i013b"));
+            await StateAsync(node, connection, ConnectionState.Faulted, "the connection waits for its own host");
+
+            await using var primary = RemoteHostProcess.Run(primaryData);
+            await StateAsync(node, connection, ConnectionState.Connected, "connected once its own host is there");
+            Host(node, primaryId)!.Connections.ShouldContain(connection);
+            Host(node, backupId)!.Connections.ShouldNotContain(connection);
+            node.Logs.WithEventId(FailedOver).ShouldBeEmpty("its host was never unavailable for the delay");
+        });
+    }
+
+    [Fact]
+    public async Task IHO_I_013_Connections_of_a_host_that_never_connects_start_on_its_backup_host()
+    {
+        // As after a restart of the node while the primary is dead: no link is lost, the delay still counts.
+        var port = ToxiproxyFixture.FreePort();
+        await using var node = await StartAsync("iho-i013c", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
+            new() { ["Hosts:FailoverDelay"] = "PT3S" });
+        var (primaryId, _) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
+        var (backupId, backupData) = await RemoteHostProcess.PairAsync(node, "host-b", Ct);
+        await using var backup = RemoteHostProcess.Run(backupData);
+        await Diagnosed(node, [backup], async () =>
+        {
+            await HostAsync(node, backupId, h => h.State == HostState.Ready, "the backup host is ready");
+            await SetBackupAsync(node, primaryId, backupId);
+            var connection = await CreateTickerAsync(node, primaryId, TickerFolder(node, "i013c"));
+            await StateAsync(node, connection, ConnectionState.Faulted, "the connection waits for its own host first");
+            await StateAsync(node, connection, ConnectionState.Connected, "connected on the backup after the delay");
+            Host(node, backupId)!.Connections.ShouldContain(connection);
+        });
+    }
+
+    [Fact]
+    public async Task IHO_I_013_A_backup_host_given_to_a_running_connection_takes_it_over()
+    {
+        var port = ToxiproxyFixture.FreePort();
+        await using var node = await StartAsync("iho-i013d", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
+            new() { ["Hosts:FailoverDelay"] = "PT3S" });
+        var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
+        var (backupId, backupData) = await RemoteHostProcess.PairAsync(node, "host-b", Ct);
+        await using var primary = RemoteHostProcess.Run(primaryData);
+        await using var backup = RemoteHostProcess.Run(backupData);
+        await Diagnosed(node, [primary, backup], async () =>
+        {
+            await HostAsync(node, primaryId, h => h.State == HostState.Ready, "the primary host is ready");
+            await HostAsync(node, backupId, h => h.State == HostState.Ready, "the backup host is ready");
+            var connection = await TickerAsync(node, primaryId, TickerFolder(node, "i013d"));
+            await SetBackupAsync(node, primaryId, backupId);
+            await primary.KillAsync();
+            await HostAsync(node, backupId, h => h.Connections.Contains(connection), "the connection moved to the backup host");
+            await StateAsync(node, connection, ConnectionState.Connected, "connected on the backup");
         });
     }
 
@@ -269,8 +343,26 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     private static Task<ConnectionId> TickerAsync(ConnectionNode node, Guid hostId, string folder) =>
         CreateAsync(node, TickerPackage.Id, TickerPackage.ServerType, new { folder }, hostId, new JsonObject { ["password"] = "Ticker-Pa55word-2026" });
 
+    /// <summary>As <see cref="TickerAsync"/>, without waiting for the connection to be connected.</summary>
+    private static Task<ConnectionId> CreateTickerAsync(ConnectionNode node, Guid hostId, string folder) =>
+        PostAsync(node, TickerPackage.Id, TickerPackage.ServerType, new { folder }, hostId, new JsonObject { ["password"] = "Ticker-Pa55word-2026" });
+
     private static async Task<ConnectionId> CreateAsync(ConnectionNode node, string packageId, string serverType, object settings, Guid hostId,
         JsonObject? secrets = null)
+    {
+        var id = await PostAsync(node, packageId, serverType, settings, hostId, secrets);
+        await StateAsync(node, id, ConnectionState.Connected, "connected through the remote host");
+        return id;
+    }
+
+    private static Task StateAsync(ConnectionNode node, ConnectionId id, ConnectionState state, string because) =>
+        Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == state, _wait, because, ct: Ct);
+
+    private static async Task SetBackupAsync(ConnectionNode node, Guid host, Guid backup) =>
+        (await node.Services.GetRequiredService<IHostRegistry>().UpdateAsync(HostId.From(host),
+            new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(backup) }, null, _admin, Ct)).IsSuccess.ShouldBeTrue();
+
+    private static async Task<ConnectionId> PostAsync(ConnectionNode node, string packageId, string serverType, object settings, Guid hostId, JsonObject? secrets)
     {
         using var http = node.Http();
         using var created = await http.PostAsJsonAsync("api/v1/connections", new JsonObject
@@ -288,9 +380,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
         }, Ct);
         var text = await created.Content.ReadAsStringAsync(Ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created, text);
-        var id = ConnectionId.From(Guid.Parse(JsonNode.Parse(text)!["id"]!.GetValue<string>()));
-        await Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == ConnectionState.Connected, _wait, "connected through the remote host", ct: Ct);
-        return id;
+        return ConnectionId.From(Guid.Parse(JsonNode.Parse(text)!["id"]!.GetValue<string>()));
     }
 
     private static async Task<DeviceId> DoorAsync(ConnectionNode node) =>
@@ -310,8 +400,10 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
     private static async Task<List<long>> Numbers(ConnectionNode node, DeviceId door) => [.. (await EventsAsync(node, door)).Select(e => e.Number)];
 
     private static Task<HostInfo> HostAsync(ConnectionNode node, Guid hostId, Func<HostInfo, bool> condition, string because) =>
-        Eventually.UntilAsync(() => node.Services.GetRequiredService<IHostRegistry>().All.FirstOrDefault(h => h.Id.Value == hostId) is { } host && condition(host) ? host : null,
-            _wait, because, ct: Ct);
+        Eventually.UntilAsync(() => Host(node, hostId) is { } host && condition(host) ? host : null, _wait, because, ct: Ct);
+
+    private static HostInfo? Host(ConnectionNode node, Guid hostId) =>
+        node.Services.GetRequiredService<IHostRegistry>().All.FirstOrDefault(h => h.Id.Value == hostId);
 
     private static async Task PollAsync(Func<Task<bool>> condition, string because)
     {
@@ -327,7 +419,20 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
         }
     }
 
-    /// <summary>Runs the test body; a failure carries the node's warnings and the host programs' output.</summary>
+    /// <summary>
+    /// What happened to the hosts and connections, in order, and where they are now: which step of a failover is missing (link
+    /// lost, moved to the backup, started there, connected) shows here, as none of them is a warning.
+    /// </summary>
+    private static string Trail(ConnectionNode node) => string.Join(Environment.NewLine,
+    [
+        .. node.Logs.Entries.Where(e => e.EventId is SessionOpened or LinkLost or StateChanged or FailedOver)
+            .TakeLast(60)
+            .Select(e => string.Create(CultureInfo.InvariantCulture, $"{e.At:HH:mm:ss.fff} {e.EventId} {e.RenderedMessage}")),
+        .. node.Services.GetRequiredService<IHostRegistry>().All
+            .Select(h => $"Now: host {h.Id.Value:D} ({h.Name.Default}) {h.State}, connections [{string.Join(", ", h.Connections.Select(c => c.Value.ToString("D")))}]"),
+    ]);
+
+    /// <summary>Runs the test body; a failure carries the node's warnings, its hosts' and connections' history and the host programs' output.</summary>
     private static async Task Diagnosed(ConnectionNode node, IReadOnlyList<RemoteHostProcess> hosts, Func<Task> body)
     {
         try
@@ -339,7 +444,7 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
             var output = string.Join(Environment.NewLine, hosts.Select((h, i) => $"Host {i.ToString(CultureInfo.InvariantCulture)} ({(h.HasExited ? "exited" : "running")}):"
                 + Environment.NewLine + h.Output));
             throw new InvalidOperationException(ex.Message + Environment.NewLine + "Node problems:" + Environment.NewLine + node.Problems()
-                + Environment.NewLine + output, ex);
+                + Environment.NewLine + "Hosts and connections:" + Environment.NewLine + Trail(node) + Environment.NewLine + output, ex);
         }
     }
 }

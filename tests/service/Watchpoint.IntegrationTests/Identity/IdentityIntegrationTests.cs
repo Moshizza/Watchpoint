@@ -267,6 +267,7 @@ public sealed class IdentityIntegrationTests(PostgresContainerFixture postgres) 
 
         node.Services = services.BuildServiceProvider();
         await node.Services.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        await node.Services.LoadIdentityAsync(Ct);
         return node;
     }
 
