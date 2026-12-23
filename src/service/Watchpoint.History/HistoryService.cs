@@ -68,11 +68,13 @@ internal sealed class HistoryService : BackgroundService
         }
 
         await EnsureSchemaAsync(stoppingToken).ConfigureAwait(false);
-        await _compression.ApplyAsync(stoppingToken).ConfigureAwait(false);
         List<Task> tasks =
         [
             .. _writers.Create().Select(d => _runner.RunAsync(d, stoppingToken)),
             MaintainSchemaAsync(stoppingToken),
+
+            // Next to the writers, not before them: a changed parameter may have to wait for a running compression job.
+            _compression.ApplyAsync(stoppingToken),
             _retention.RunAsync(stoppingToken),
             _aggregates.RunAsync(stoppingToken),
         ];

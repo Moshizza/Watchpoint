@@ -1051,22 +1051,78 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         await store.EnsureSchemaAsync(Now(), Ct);
         await Task.WhenAll(store.ApplyCompressionAsync(Ct), store.ApplyCompressionAsync(Ct));
 
-        // The lock a compression job holds on the table while it works through the chunks.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(25));
         await using var job = new NpgsqlConnection(db.ConnectionString);
         await job.OpenAsync(Ct);
-        await using var running = await job.BeginTransactionAsync(Ct);
-        await using (var hold = new NpgsqlCommand("LOCK TABLE wp_history.events IN ACCESS SHARE MODE", job, running))
+
+        // The lock a compression job holds on the table while it works through the chunks.
+        async Task<NpgsqlTransaction> RunningJobAsync()
         {
+            var transaction = await job.BeginTransactionAsync(Ct);
+            await using var hold = new NpgsqlCommand("LOCK TABLE wp_history.events IN ACCESS SHARE MODE", job, transaction);
             await hold.ExecuteNonQueryAsync(Ct);
+            return transaction;
         }
 
-        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
-        limit.CancelAfter(TimeSpan.FromSeconds(15));
-        await store.ApplyCompressionAsync(limit.Token);
-
-        (await ScalarAsync<int>(db.ConnectionString, "SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression'")).ShouldBe(HistoryCompression.Tables.Count);
-        (await ScalarAsync<int>(
+        async Task<Dictionary<string, string>> SegmentByAsync() => await PairsAsync(
             db.ConnectionString,
-            "SELECT count(*) FROM timescaledb_information.compression_settings WHERE hypertable_schema = 'wp_history' AND (segmentby_column_index = 1 OR (attname = 'time' AND NOT orderby_asc))")).ShouldBe(2 * HistoryCompression.Tables.Count);
+            "SELECT hypertable_name::text, attname::text FROM timescaledb_information.compression_settings WHERE hypertable_schema = 'wp_history' AND segmentby_column_index = 1");
+
+        var expected = HistoryCompression.Tables.ToDictionary(t => t.Table, t => t.SegmentBy);
+        await using (await RunningJobAsync())
+        {
+            await store.ApplyCompressionAsync(limit.Token);
+        }
+
+        (await SegmentByAsync()).ShouldBe(expected, ignoreOrder: true);
+
+        // An upgrade that changes the parameters: the busy table is left for the retry, the free one is done, and recording goes on.
+        foreach (var table in new[] { "events", "commands" })
+        {
+            await using var connection = new NpgsqlConnection(db.ConnectionString);
+            await connection.OpenAsync(Ct);
+            await using var alter = new NpgsqlCommand($"ALTER TABLE wp_history.{table} SET (timescaledb.compress, timescaledb.compress_segmentby = '', timescaledb.compress_orderby = 'time DESC')", connection);
+            await alter.ExecuteNonQueryAsync(Ct);
+        }
+
+        await using (await RunningJobAsync())
+        {
+            var pass = store.ApplyCompressionAsync(limit.Token);
+            (await store.WriteEventsAsync([EventRow(Now())], limit.Token)).ShouldBe(1);
+            (await Should.ThrowAsync<PostgresException>(pass)).SqlState.ShouldBe(PostgresErrorCodes.LockNotAvailable);
+            var settings = await SegmentByAsync();
+            settings.ShouldNotContainKey("events");
+            settings["commands"].ShouldBe(expected["commands"]);
+        }
+
+        await store.ApplyCompressionAsync(limit.Token);
+        (await SegmentByAsync()).ShouldBe(expected, ignoreOrder: true);
+        (await ScalarAsync<int>(db.ConnectionString, "SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression'")).ShouldBe(HistoryCompression.Tables.Count);
+    }
+
+    [Fact]
+    public async Task HIS_I_023_A_node_starting_with_changed_compression_parameters_records_while_a_compression_job_runs()
+    {
+        const string SegmentBy = "SELECT count(*) FROM timescaledb_information.compression_settings WHERE hypertable_name = 'events' AND attname = 'entity_id' AND segmentby_column_index = 1";
+        var node = await StartAsync(nameof(HIS_I_023_A_node_starting_with_changed_compression_parameters_records_while_a_compression_job_runs));
+        await StopSchedulerAsync(node.Database.ConnectionString);
+        await node.Store.EnsureSchemaAsync(Now(), Ct);
+        await node.ExecuteAsync("ALTER TABLE wp_history.events SET (timescaledb.compress, timescaledb.compress_segmentby = '', timescaledb.compress_orderby = 'time DESC')", Ct);
+
+        await using var job = new NpgsqlConnection(node.Database.ConnectionString);
+        await job.OpenAsync(Ct);
+        await using (var running = await job.BeginTransactionAsync(Ct))
+        {
+            await using var hold = new NpgsqlCommand("LOCK TABLE wp_history.events IN ACCESS SHARE MODE", job, running);
+            await hold.ExecuteNonQueryAsync(Ct);
+
+            await node.StartServiceAsync(ct: Ct);
+            await node.Pipeline.Writer.AppendAsync([Envelope(node, "event", Forced(1), node.AddDevice(1))], Ct);
+            (await node.WaitForCountAsync("SELECT count(*) FROM wp_history.events", 1, Wait, Ct)).ShouldBe(1);
+            (await node.CountAsync(SegmentBy, Ct)).ShouldBe(0, "the job still holds the table");
+        }
+
+        (await node.WaitForCountAsync(SegmentBy, 1, Wait, Ct)).ShouldBe(1);
     }
 }

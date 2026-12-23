@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Npgsql;
 using NpgsqlTypes;
 using Watchpoint.Storage.Contracts;
@@ -6,6 +7,8 @@ namespace Watchpoint.Storage.Postgres.History;
 
 internal sealed partial class PostgresHistoryStore
 {
+    private const string CompressionLockTimeout = "2s";
+
     private static readonly string[] _aggregateTables = [HistoryAggregates.EventsHourly, HistoryAggregates.AlarmsDaily, HistoryAggregates.PropertyHourly];
 
     public async Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct)
@@ -83,9 +86,23 @@ internal sealed partial class PostgresHistoryStore
             return;
         }
 
+        PostgresException? busy = null;
         foreach (var plan in HistoryCompression.Tables)
         {
-            await ApplyCompressionPlanAsync(connection, plan, ct).ConfigureAwait(false);
+            try
+            {
+                await ApplyCompressionPlanAsync(connection, plan, ct).ConfigureAwait(false);
+            }
+            catch (PostgresException ex) when (string.Equals(ex.SqlState, PostgresErrorCodes.LockNotAvailable, StringComparison.Ordinal))
+            {
+                // A job is working on this table: the others still get their settings, and the caller retries the pass.
+                busy = ex;
+            }
+        }
+
+        if (busy is not null)
+        {
+            ExceptionDispatchInfo.Throw(busy);
         }
     }
 
@@ -320,7 +337,7 @@ internal sealed partial class PostgresHistoryStore
 
     /// <summary>
     /// Sets the compression parameters only when they differ: the <c>ALTER TABLE</c> takes an exclusive lock, so it waits for a running
-    /// compression job, and every read and write of the table waits behind it.
+    /// compression job, and every read and write of the table waits behind it. When they do differ it waits <see cref="CompressionLockTimeout"/> at most.
     /// </summary>
     private static async Task ApplyCompressionPlanAsync(NpgsqlConnection connection, HistoryCompression.Plan plan, CancellationToken ct)
     {
@@ -343,6 +360,8 @@ internal sealed partial class PostgresHistoryStore
 
         if (!unchanged)
         {
+            // Everything that needs the table queues behind the waiting ALTER TABLE, so it gives up quickly.
+            await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{CompressionLockTimeout}'", ct).ConfigureAwait(false);
             await ExecuteAsync(
                 connection,
                 transaction,

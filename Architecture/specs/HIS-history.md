@@ -332,7 +332,11 @@ TimescaleDB: `ALTER TABLE … SET (timescaledb.compress, timescaledb.compress_se
 '<entity col>', timescaledb.compress_orderby = 'time DESC')` with `add_compression_policy` after
 7 days (alarms/commands after 30 days, as rows can still be updated). The `ALTER TABLE` runs only when
 the parameters differ: it takes an exclusive lock, so it would wait for a running compression job and
-block the table meanwhile. Nothing may run a policy job by hand (`run_job`) while the TimescaleDB
+block the table meanwhile. An upgrade that changes the parameters runs it next to the writers with a
+`lock_timeout` of 2 s: a busy table is skipped (event 3211) and retried with back-off (1 s to 60 s), so
+recording goes on. The new parameters apply to chunks compressed afterwards; chunks already compressed
+keep the old ones and stay readable. An existing policy keeps its age (7 or 30 days): a version that
+changes the age must replace the policy itself. Nothing may run a policy job by hand (`run_job`) while the TimescaleDB
 scheduler is active: both runs pick the same chunk and the slower one fails (`22000: columnstore policy
 failure`). Policy jobs that keep failing are not reported yet: they show only in the PostgreSQL log and
 in `timescaledb_information.job_stats` / `job_errors`. Without TimescaleDB: no
@@ -465,7 +469,8 @@ by table; T5.01). The error text of a database failure is never logged (it can c
 | HIS-I-019 | I | Size metrics reported |
 | HIS-I-020 | I | Statement timeout enforced |
 | HIS-I-021 | I | Several nodes apply retention together without a failure; an unchanged policy keeps its job |
-| HIS-I-022 | I | A node start does not wait for a running compression job |
+| HIS-I-022 | I | A node start does not wait for a running compression job, also when the parameters changed; writes go on |
+| HIS-I-023 | I | A node that starts with changed compression parameters records while a compression job runs, and applies them afterwards |
 | HIS-U-041…048 | U | Archive: file layout, row count verification, failure blocks drop, personal fields excluded/included |
 | HIS-U-049…055 | U | Privacy: purge after retention, HMAC pseudonymisation stable per site, subject search/export/erase, audit hooks |
 | HIS-U-056 | U | A failed retention pass is retried with back-off |

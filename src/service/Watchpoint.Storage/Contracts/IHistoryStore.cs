@@ -126,7 +126,7 @@ public interface IHistoryStore
     /// <returns>How many chunks or partitions were dropped, by table.</returns>
     Task<HistoryRetentionResult> ApplyRetentionAsync(IReadOnlyDictionary<string, TimeSpan> retentionByTable, DateTimeOffset now, CancellationToken ct);
 
-    /// <summary>Enables native compression and its policy on every history table (spec HIS §9); a no-op without TimescaleDB.</summary>
+    /// <summary>Enables native compression and its policy on every history table (spec HIS §9); a no-op without TimescaleDB. Throws when a table is busy: the caller retries.</summary>
     /// <param name="ct">Cancellation.</param>
     /// <returns>A task.</returns>
     Task ApplyCompressionAsync(CancellationToken ct);
