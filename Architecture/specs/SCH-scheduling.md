@@ -111,6 +111,12 @@ public sealed record TriggerFired(string Owner, string Key, DateTimeOffset Sched
 | `holiday_sets` | id, name jsonb, country_code, holidays jsonb, row_version, timestamps |
 | `trigger_state` | owner text, key text, last_fired_at timestamptz — PK (owner, key) |
 
+Calendars and holiday sets are written by publishing only (`scheduling.calendar`, `scheduling.holidaySet`, CFG §4; T3.02b2) and loaded in
+the start-up phase `Configuration`, before the alarm rules and grants that use them. `weekly`, `exceptions`, `holiday_sets` and `holidays`
+have the JSON of the same fields of the documents. `row_version` is the document's version (1 when created). A calendar key is unique; two
+calendars may exchange keys in one publish. `Changed` is raised for every calendar written, renamed (old key too) or deleted, and for the
+calendars that use a changed holiday set.
+
 ## 7. API
 
 | Method and path | Permission | Description |
@@ -128,7 +134,7 @@ AE, SA, QA, US, GB, DE, ES, TR for the current and next year (Islamic holidays m
 
 ## 8. Errors, observability
 
-Errors: `scheduling.calendar.not_found`, `scheduling.calendar.key_taken`,
+Errors: `scheduling.calendar.not_found`, `scheduling.calendar.key_taken`, `scheduling.holiday_set.not_found`,
 `scheduling.range.overlap`, `scheduling.range.invalid` (start ≥ end), `scheduling.calendar.in_use`,
 `scheduling.ics.invalid`, `scheduling.cron.invalid`, `scheduling.timezone.invalid`.
 
@@ -179,3 +185,4 @@ owner), `…lateness` (histogram ms between scheduled and fired).
 | T2.08 | All | SCH-U-001…SCH-U-030 |
 | T0.21 | §5, §6 (`trigger_state`) | SCH-U-031 |
 | T2.16b | Host composition (`SchedulingModule`, HST §5.2): `AddScheduling` with calendars and trigger state in memory, so ALM's `ICalendarProbe` and RGT's `IRightsCalendars` resolve over `ICalendarService`; the `wp_scheduling` tables (§6) and endpoints (§7) are not composed yet | X-ALM-SCH-C-001 |
+| T3.02b2 | §6 composed: `AddSchedulingStorage` (migration, load at start), configuration documents and applier (CFG §4). The trigger state stays in memory in the host; the endpoints (§7) and the modules' `ICalendarReferenceProvider`s are still to come | CFG-U-080…CFG-U-083, CFG-I-010 |
