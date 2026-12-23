@@ -68,7 +68,7 @@ internal sealed class HistoryService : BackgroundService
         }
 
         await EnsureSchemaAsync(stoppingToken).ConfigureAwait(false);
-        await _compression.ApplyAsync(stoppingToken).ConfigureAwait(false);
+        var compressed = await _compression.TryApplyAsync(stoppingToken).ConfigureAwait(false);
         List<Task> tasks =
         [
             .. _writers.Create().Select(d => _runner.RunAsync(d, stoppingToken)),
@@ -76,6 +76,11 @@ internal sealed class HistoryService : BackgroundService
             _retention.RunAsync(stoppingToken),
             _aggregates.RunAsync(stoppingToken),
         ];
+        if (!compressed)
+        {
+            tasks.Add(_compression.ApplyAsync(stoppingToken));
+        }
+
         if (_sampler is not null)
         {
             tasks.Add(_sampler.RunAsync(stoppingToken));
