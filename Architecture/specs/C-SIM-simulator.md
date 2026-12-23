@@ -129,9 +129,9 @@ Random draws use `System.Random(seed ^ deviceIndex)` per device so runs are repr
 
 | Device | Behaviour |
 |---|---|
-| Door | Passage: reader event `accessEvents.granted` (holder from a seeded list of 200 generated names with mixed scripts incl. Arabic and accented Latin, `holderRef` `H-0001`…), position `open`, then `closed` after 3–8 s. Held open: stays open beyond `heldOpenAfter` → position `heldOpen` + event `doorPosition.heldOpen`, closes after 30–120 s. Forced: position `forced` + event `doorPosition.forced` without prior grant, closes after 5–20 s. Denied: event `accessEvents.denied` with a random reason. Lock state `locked` except during passage (`unlocked`), mode `normal` unless commanded |
-| Area | Scheduled arming per profile (office: arm 20:00, disarm 07:30 local, weekdays; weekends armed). Arming: `arming` → `exitDelay` (30 s) → `full`. A zone activation while armed: area `alarm`, zone `active` event, area back to `full` after the alarm memory reset command or 10 min |
-| Zone | Activations: `active` for 2–10 s then `normal`. Rare `tamper`/`masked` faults (0.1 %/h) for 1–5 min |
+| Door | Passage: reader event `accessEvents.granted` (holder from a seeded list of 200 generated names with mixed scripts incl. Arabic and accented Latin, `holderRef` `H-0001`…), position `open`, then `closed` after 3–8 s. Held open: stays open beyond `heldOpenAfter` → position `heldOpen` + event `doorPosition.heldOpen`, closes after 30–120 s. Forced: position `forced` + event `doorPosition.forced` without prior grant, closes after 5–20 s. Denied: event `accessEvents.denied` with reason `noRights`. Lock state `locked` except during passage (`unlocked`), mode `normal` unless commanded |
+| Area | Scheduled arming per profile (office: arm 20:00, disarm 07:30 local, weekdays; weekends armed). Arming: `arming` → `exitDelay` (30 s) → `full`. A zone activation while armed: area `armState` → `alarm` (no area event, `armable` defines none for it), area back to `full` after the alarm memory reset command or 10 min |
+| Zone | Activations: `active` for 2–10 s then `normal`, with event `zoneInput.activated`. Rare `tamper`/`masked` faults (0.1 %/h) for 1–5 min. Event `zoneInput.restored` on every return to `normal` |
 | Input | Toggles at the zone activation rate |
 | Output | Changes only by command |
 | Analog | Random walk around 21 °C (σ 0.2 per step), daily sine ±2 °C, occasional heat spike (+12 °C over 10 min, 0.1 %/h at normal) |
@@ -290,6 +290,9 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-U-033 | U | `errors.zonesOpen` arguments are scalars (T2.16) | `zones` = open zones' names joined with ", ", `count` = number of open zones |
 | SIM-U-034 | U | Reader battery low is a health fault | 300 readers, seed 7 → 1–20 health records with fault `batteryLow` at the first tick, none repeated at the next; no `battery.*` property in the snapshot |
 | SIM-U-035 | U | Remote `DescribeAsync` asks the server for its live inventory once connected (T1.17b) | Connected: returns the server's current servers/devices (not a local regeneration from settings); not yet connected: falls back to the deterministic inventory the settings describe |
+| SIM-U-036 | U | Emitted events and payloads match the type library (T1.17d) | Stress activity and commands: the emitted events are the expected ones; each exists on its device's type and its payload validates, in embedded and remote form |
+| SIM-U-037 | U | A list payload value maps to a list (T1.17d) | Embedded mode: e.g. `armFailed.openZones` |
+| SIM-U-038 | U | A JSON array payload value maps to a list (T1.17d) | Remote mode: the same payload as `wpsim` sends it |
 | SIM-I-001 | I | Embedded connection end-to-end through IRT | Create connection (office, autoImport) → 52 devices imported (20 doors + 20 readers + 2 areas + 10 zones) + IO; states flowing in STA |
 | SIM-I-002 | I | Remote mode against `wpsim` | Connects, inventory, live changes |
 | SIM-I-003 | I | Remote disconnect and catch-up | `/control/drop`, inject 5 events while down, reconnect → exactly 5 events catch-up, no duplicates |
@@ -306,3 +309,4 @@ The conformance suite (INT §12) runs against this connector in remote mode in T
 | T1.17 | All | SIM-U-001…SIM-U-030, SIM-I-002, SIM-I-003 |
 | T1.25 | §7 (snapshot, welcome, cursor, root online; found by E-003/E-004) | SIM-U-031, SIM-I-002 (snapshot, root online), SIM-I-003 (exactly once, source time, cursor), SIM-I-004 |
 | T1.17b | §7 (remote `DescribeAsync` live inventory, `/control/rename`) | SIM-U-035, SIM-I-001, SIM-I-005, SIM-I-006 |
+| T1.17d | §6 (events the type library defines) | SIM-U-036…SIM-U-038, SIM-I-005 |
