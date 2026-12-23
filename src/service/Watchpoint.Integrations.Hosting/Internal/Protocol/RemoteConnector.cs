@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -283,7 +284,7 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
             return;
         }
 
-        if (item.Id.Length == 16 && _session is { } session && sink is IHeldReportSink withId)
+        if (IsUsableId(item.Id.Span, time.GetUtcNow()) && _session is { } session && sink is IHeldReportSink withId)
         {
             withId.ReportAs(BoundId(session.HostId, spec.ConnectionId, item.Id.Span), () => Report(sink, item, replayed));
         }
@@ -291,6 +292,25 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
         {
             Report(sink, item, replayed);
         }
+    }
+
+    /// <summary>
+    /// How far the time in an id a host gave may be from the node's clock. The event journal finds a record by the time in its
+    /// id, within 10 minutes of when the node received it (EVT §11a): an id of a host with a wrong clock, or of a row that
+    /// waited long in the buffer, would hide the event. Half of that leaves time for a held report.
+    /// </summary>
+    internal static readonly TimeSpan IdTolerance = TimeSpan.FromMinutes(5);
+
+    /// <summary>Whether an id a host gave can be used: 16 bytes whose UUID v7 time is close to <paramref name="now"/>.</summary>
+    internal static bool IsUsableId(ReadOnlySpan<byte> given, DateTimeOffset now)
+    {
+        if (given.Length != 16)
+        {
+            return false;
+        }
+
+        var time = ((long)BinaryPrimitives.ReadUInt32BigEndian(given) << 16) | BinaryPrimitives.ReadUInt16BigEndian(given[4..]);
+        return Math.Abs(time - now.ToUnixTimeMilliseconds()) <= (long)IdTolerance.TotalMilliseconds;
     }
 
     /// <summary>

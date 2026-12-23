@@ -536,6 +536,32 @@ public sealed class HostLinkTests
         inner.Sink.Properties.Count.ShouldBe(4, "no report is lost for its id");
     }
 
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(-4, true)]
+    [InlineData(4, true)]
+    [InlineData(-6, false)]
+    [InlineData(6, false)]
+    [InlineData(-60 * 24 * 365 * 50, false)]
+    [InlineData(60 * 24 * 365 * 50, false)]
+    public async Task IHO_U_057_An_id_whose_time_is_far_from_the_nodes_clock_is_not_used_and_the_report_kept(int minutes, bool used)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var harness = await HostHarness.StartAsync(_ => new ProbeConnector());
+        await using var connector = harness.Connector();
+        using var inner = HostHarness.Context();
+        var node = new HoldingSink(inner.Sink, new DeviceKey("srv", "new"));
+        (await connector.InitializeAsync(new CountingContext(inner) { SinkOverride = node }, ct)).IsSuccess.ShouldBeTrue();
+        var item = Item("any", 1);
+        item.Id = Google.Protobuf.ByteString.CopyFrom(Guid.CreateVersion7(harness.Time.GetUtcNow().AddMinutes(minutes)).ToByteArray(bigEndian: true));
+
+        connector.OnObservation(item);
+
+        node.Ids.Count.ShouldBe(used ? 1 : 0, "the event journal finds an event by the time in its id");
+        inner.Sink.Properties.Count.ShouldBe(1);
+        RemoteConnector.IsUsableId(Enumerable.Repeat((byte)0xFF, 16).ToArray(), harness.Time.GetUtcNow()).ShouldBeFalse();
+    }
+
     [Fact]
     public async Task IHO_U_056_Two_hosts_that_send_the_same_id_suppress_nothing_of_each_other()
     {
