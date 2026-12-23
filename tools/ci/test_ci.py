@@ -6,6 +6,7 @@ import contextlib
 import io
 import json
 import pathlib
+import re
 import sys
 import tempfile
 import unittest
@@ -117,6 +118,27 @@ class CiOk(unittest.TestCase):
         self.assertEqual(self.problems(code="false", integration="failure"), ["integration: failure"])
         self.assertEqual(self.problems(code="false", semgrep="skipped"), ["semgrep: skipped"])
         self.assertEqual(self.problems(changes_result="failure", code="", unit="skipped"), ["changes: failure", "unit: skipped"])
+
+
+class E2ePorts(unittest.TestCase):
+    """The fixed ports of the E2E stack (tests/e2e/compose/e2e.yml)."""
+
+    ROOT = pathlib.Path(__file__).resolve().parents[2]
+
+    def ports(self, path):
+        return {int(port) for port in re.findall(r"127\.0\.0\.1:(\d+):\d+", (self.ROOT / path).read_text(encoding="utf-8"))}
+
+    def test_ports_are_free_on_a_runner(self):
+        ports = self.ports("tests/e2e/compose/e2e.yml")
+        self.assertEqual(3, len(ports))
+        self.assertLess(max(ports), 32768, "Linux takes the ports of outgoing connections from 32768 up")
+        self.assertFalse(ports & self.ports("deploy/dev/compose.yml"), "both stacks can run side by side")
+
+    def test_harness_uses_the_ports_of_the_stack(self):
+        harness = (self.ROOT / "tests/e2e/harness/infra.ts").read_text(encoding="utf-8")
+        used = {int(port) for port in re.findall(r"(?:port: |127\.0\.0\.1:)(\d+)", harness)}
+        self.assertEqual(2, len(used))
+        self.assertLessEqual(used, self.ports("tests/e2e/compose/e2e.yml"))
 
 
 if __name__ == "__main__":
