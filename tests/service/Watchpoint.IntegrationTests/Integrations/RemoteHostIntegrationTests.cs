@@ -1,16 +1,11 @@
-using System.Globalization;
 using System.Net;
-using System.Net.Http.Json;
-using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Kernel.Paging;
 using Watchpoint.Pipeline.Contracts;
-using Watchpoint.Registry.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
@@ -19,24 +14,15 @@ using HostState = Watchpoint.Integrations.Hosting.Contracts.HostState;
 namespace Watchpoint.IntegrationTests.Integrations;
 
 /// <summary>
-/// Remote integration hosts end to end (spec IHO §8–§10, IHO-I-009…014): a node on PostgreSQL and NATS serving its API over
+/// Remote integration hosts end to end (spec IHO §8–§10, IHO-I-009…014; IHO-I-011 is in <see cref="RemoteHostNetworkCutTests"/>): a node on PostgreSQL and NATS serving its API over
 /// HTTPS with the site certificate, and the real host program in remote mode, paired with a code and run in its own process
 /// with its own data folder (a second machine as far as the link is concerned: mTLS, package push, buffering). Network cuts
 /// go through a Toxiproxy container between the host and the node's host link listener.
 /// </summary>
 [Trait("layer", "I")]
 [Trait("spec", "IHO")]
-public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres)
+public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres) : RemoteHostTests(postgres)
 {
-    private static readonly TimeSpan _wait = TimeSpan.FromSeconds(90);
-    private static readonly UserId _admin = UserId.From(Guid.CreateVersion7());
-
-    private static CancellationToken Ct => TestContext.Current.CancellationToken;
-
-    /// <summary>How long IHO-I-011 cuts the network: the spec's 10 minutes on a developer machine or with
-    /// <c>WATCHPOINT_STRICT_TIMING=1</c> (as IHO-I-006), else 70 s, still past the host's longest reconnect delay (60 s).</summary>
-    private static TimeSpan CutDuration => Environment.GetEnvironmentVariable("WATCHPOINT_STRICT_TIMING") == "1" ? TimeSpan.FromMinutes(10) : TimeSpan.FromSeconds(70);
-
     [Fact]
     public async Task IHO_I_009_A_host_paired_with_a_code_establishes_its_session_over_mTLS()
     {
@@ -96,52 +82,6 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
             var doors = await Eventually.UntilAsync(() => Devices(node, "ac.door") is { Count: >= 2 } found ? found : null, _wait, "doors imported", ct: Ct);
             await PollAsync(async () => (await node.ReadLogAsync(Ct)).Any(r => r.Envelope.Kind == RecordKinds.Property && r.Envelope.Dev is { } d && doors.Contains(d)),
                 "the simulator's property reports reach the log through the host link");
-        });
-    }
-
-    [Fact]
-    public async Task IHO_I_011_A_network_cut_is_buffered_by_the_host_and_replayed_on_reconnect_without_loss()
-    {
-        var port = ToxiproxyFixture.FreePort();
-        await using var proxy = await ToxiproxyFixture.StartAsync(null, Ct);
-        var link = await proxy.CreateProxyAsync("link", port, Ct);
-        await using var node = await StartAsync("iho-i011", $"https://127.0.0.1:{port}", $"https://127.0.0.1:{link.Port}");
-        var (hostId, data) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
-        await using var host = RemoteHostProcess.Run(data);
-        await Diagnosed(node, [host], async () =>
-        {
-            var folder = TickerFolder(node, "i011");
-            var connection = await TickerAsync(node, hostId, folder);
-            var door = await DoorAsync(node);
-            TickerPackage.Go(folder, 1, 100);
-            await PollAsync(async () => (await Numbers(node, door)).Count == 100, "the first 100 events arrive live");
-
-            await link.CutAsync(Ct);
-            var started = TimeProvider.System.GetTimestamp();
-            await HostAsync(node, hostId, h => h.State != HostState.Ready, "the node sees the link lost");
-
-            // The host keeps running its connector: what it reports is durable in its buffer, so its flushes complete.
-            TickerPackage.Go(folder, 2, 2_000);
-            await Eventually.UntilAsync(() => TickerPackage.Done(folder, 2) is not null, _wait, "the connector flushed into the buffer while cut", ct: Ct);
-            (await Numbers(node, door)).Count.ShouldBe(100, "nothing crossed the cut link");
-            var left = CutDuration - TimeProvider.System.GetElapsedTime(started);
-            if (left > TimeSpan.Zero)
-            {
-                await Task.Delay(left, TimeProvider.System, Ct);
-            }
-
-            await link.RestoreAsync(Ct);
-            await HostAsync(node, hostId, h => h.State == HostState.Ready, "the host reconnects");
-            await PollAsync(async () => (await Numbers(node, door)).Count >= 2_100, "the buffered events are replayed");
-
-            // Event count equal: every number once, in order of source time; the replayed ones are flagged (their source time is
-            // far older than Hosts:ReplayAlarmCutoff), the live ones are not.
-            var events = await EventsAsync(node, door);
-            events.Select(e => e.Number).ShouldBe(Enumerable.Range(1, 2_100).Select(i => (long)i), "no event lost or duplicated");
-            events.Where(e => e.Number <= 100).ShouldAllBe(e => !e.Replayed);
-            events.Where(e => e.Number > 100).ShouldAllBe(e => e.Replayed);
-            node.Connections.GetStatus(connection).State.ShouldBe(ConnectionState.Connected);
-            (await HostAsync(node, hostId, _ => true, "listed")).BufferDropped.ShouldBe(0);
         });
     }
 
@@ -252,94 +192,5 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
             node.Services.GetRequiredService<IHostRegistry>().All.ShouldNotContain(h => h.Id.Value == hostId);
             again.HasExited.ShouldBeFalse("the host keeps retrying (an operator re-pairs it), it does not crash");
         });
-    }
-
-    private Task<ConnectionNode> StartAsync(string name, string listen, string publicAddress, Dictionary<string, string?>? settings = null)
-    {
-        var all = new Dictionary<string, string?>(settings ?? [])
-        {
-            ["Hosts:Remote:Urls:0"] = listen,
-            ["Hosts:Remote:PublicAddresses:0"] = publicAddress,
-        };
-        return ConnectionNode.StartAsync(postgres, name, new NodeOptions([], all, null) { Https = true, Packages = [TickerPackage.Package()] }, Ct);
-    }
-
-    private static string TickerFolder(ConnectionNode node, string name) => Directory.CreateDirectory(Path.Combine(node.Data, "ticker-" + name)).FullName;
-
-    private static Task<ConnectionId> TickerAsync(ConnectionNode node, Guid hostId, string folder) =>
-        CreateAsync(node, TickerPackage.Id, TickerPackage.ServerType, new { folder }, hostId, new JsonObject { ["password"] = "Ticker-Pa55word-2026" });
-
-    private static async Task<ConnectionId> CreateAsync(ConnectionNode node, string packageId, string serverType, object settings, Guid hostId,
-        JsonObject? secrets = null)
-    {
-        using var http = node.Http();
-        using var created = await http.PostAsJsonAsync("api/v1/connections", new JsonObject
-        {
-            ["name"] = packageId,
-            ["packageId"] = packageId,
-            ["serverType"] = serverType,
-            ["settings"] = JsonSerializer.SerializeToNode(settings),
-            ["locationId"] = node.Root.Value,
-            ["autoImport"] = true,
-            ["startNow"] = true,
-            ["hostMode"] = "remote",
-            ["hostId"] = hostId.ToString("D"),
-            ["secrets"] = secrets,
-        }, Ct);
-        var text = await created.Content.ReadAsStringAsync(Ct);
-        created.StatusCode.ShouldBe(HttpStatusCode.Created, text);
-        var id = ConnectionId.From(Guid.Parse(JsonNode.Parse(text)!["id"]!.GetValue<string>()));
-        await Eventually.UntilAsync(() => node.Connections.GetStatus(id).State == ConnectionState.Connected, _wait, "connected through the remote host", ct: Ct);
-        return id;
-    }
-
-    private static async Task<DeviceId> DoorAsync(ConnectionNode node) =>
-        (await Eventually.UntilAsync(() => Devices(node, "ac.door") is [_] door ? door : null, _wait, "the ticker's door is imported", ct: Ct))[0];
-
-    private static List<DeviceId> Devices(ConnectionNode node, string type) =>
-        [.. node.Registry.QueryDevices(new DeviceQuery(), new PageRequest(PageRequest.MaxLimit)).Items.Where(d => d.Type.Id.Value == type).Select(d => d.Id)];
-
-    /// <summary>The ticker's events in the log: their numbers (from the source time) and replay flags, by number.</summary>
-    private static async Task<List<(long Number, bool Replayed)>> EventsAsync(ConnectionNode node, DeviceId door) =>
-        [.. (await node.ReadLogAsync(Ct))
-            .Where(r => r.Envelope.Kind == RecordKinds.Event && r.Envelope.Dev == door)
-            .Select(r => ((long)(r.Envelope.Src!.Value - DateTimeOffset.UnixEpoch).TotalSeconds,
-                r.Envelope.Body.TryGetProperty("replayed", out var flag) && flag.GetBoolean()))
-            .OrderBy(e => e.Item1)];
-
-    private static async Task<List<long>> Numbers(ConnectionNode node, DeviceId door) => [.. (await EventsAsync(node, door)).Select(e => e.Number)];
-
-    private static Task<HostInfo> HostAsync(ConnectionNode node, Guid hostId, Func<HostInfo, bool> condition, string because) =>
-        Eventually.UntilAsync(() => node.Services.GetRequiredService<IHostRegistry>().All.FirstOrDefault(h => h.Id.Value == hostId) is { } host && condition(host) ? host : null,
-            _wait, because, ct: Ct);
-
-    private static async Task PollAsync(Func<Task<bool>> condition, string because)
-    {
-        var started = TimeProvider.System.GetTimestamp();
-        while (!await condition())
-        {
-            if (TimeProvider.System.GetElapsedTime(started) > _wait)
-            {
-                throw new TimeoutException(because);
-            }
-
-            await Task.Delay(TimeSpan.FromMilliseconds(250), TimeProvider.System, Ct);
-        }
-    }
-
-    /// <summary>Runs the test body; a failure carries the node's warnings and the host programs' output.</summary>
-    private static async Task Diagnosed(ConnectionNode node, IReadOnlyList<RemoteHostProcess> hosts, Func<Task> body)
-    {
-        try
-        {
-            await body();
-        }
-        catch (Exception ex) when (ex is ShouldAssertException or TimeoutException or Watchpoint.Testing.TestAssertionException)
-        {
-            var output = string.Join(Environment.NewLine, hosts.Select((h, i) => $"Host {i.ToString(CultureInfo.InvariantCulture)} ({(h.HasExited ? "exited" : "running")}):"
-                + Environment.NewLine + h.Output));
-            throw new InvalidOperationException(ex.Message + Environment.NewLine + "Node problems:" + Environment.NewLine + node.Problems()
-                + Environment.NewLine + output, ex);
-        }
     }
 }
