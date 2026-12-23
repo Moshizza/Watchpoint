@@ -739,7 +739,7 @@ public sealed class DocumentReader : IDocumentReader
                 errors.AddRange(invalid.FieldErrors.Select(e => e with { Path = item + "/parameters" + e.Path }));
             }
 
-            actions.Add(new DiagnosticActionDoc(id, parameters));
+            actions.Add(new DiagnosticActionDoc(id, parameters, action.TryGetProperty("writesToDevice", out var writes) && writes.GetBoolean()));
         }
 
         return actions;

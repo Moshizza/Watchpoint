@@ -226,7 +226,7 @@ format as settings), `POST /control/rename` `{ "device": "door-0001", "name": "M
 | `regenerate` | `{ seed? }` | Regenerate site (inventory changes → `ReportInventoryChanged`) |
 
 The manifest declares them (SCM §5.3) except `setFailures`, whose list of objects a parameter schema cannot describe, and
-the free-form `payload` of `injectEvent`.
+the free-form `payload` of `injectEvent`. None is `writesToDevice`: they change the simulated site only.
 
 Diagnostics items: mode, profile, devices count, events emitted, commands executed per outcome,
 current `lastSeq`.

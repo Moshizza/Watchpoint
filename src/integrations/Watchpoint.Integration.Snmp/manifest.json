@@ -98,6 +98,7 @@
         },
         {
           "id": "set",
+          "writesToDevice": true,
           "parameters": {
             "type": "object",
             "properties": {

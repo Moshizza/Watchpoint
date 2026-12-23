@@ -48,7 +48,8 @@ public sealed record ConnectorInfo(string ServerType, IReadOnlyList<string> Feat
 /// <summary>An action of a connector's diagnostics (<c>IDiagnostics.RunActionAsync</c>), as its manifest declares it.</summary>
 /// <param name="Id">The action id.</param>
 /// <param name="Parameters">The parameter schema of its arguments (SCM §4.4); <see langword="null"/> when it takes none.</param>
-public sealed record ConnectorDiagnosticAction(string Id, JsonElement? Parameters);
+/// <param name="WritesToDevice">Whether running it changes a device: the UI asks for a confirmation.</param>
+public sealed record ConnectorDiagnosticAction(string Id, JsonElement? Parameters, bool WritesToDevice = false);
 
 /// <summary>The licence a package needs.</summary>
 /// <param name="Class">The licence class (<c>included</c>, <c>standard</c>, <c>advanced</c>).</param>

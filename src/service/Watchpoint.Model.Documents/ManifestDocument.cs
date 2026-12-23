@@ -23,7 +23,8 @@ public sealed record ConnectorLimitsDoc(
 /// <summary>An action a connector's <c>IDiagnostics.RunActionAsync</c> supports (SCM §5.3).</summary>
 /// <param name="Id">The action id, unique in the connector.</param>
 /// <param name="Parameters">The parameter schema of its arguments (SCM §4.4); <see langword="null"/> when it takes none.</param>
-public sealed record DiagnosticActionDoc(string Id, ParameterSchema? Parameters = null);
+/// <param name="WritesToDevice">Whether running it changes a device (the UI asks for a confirmation).</param>
+public sealed record DiagnosticActionDoc(string Id, ParameterSchema? Parameters = null, bool WritesToDevice = false);
 
 public sealed record ConnectorDefinitionDoc(
     string Class,

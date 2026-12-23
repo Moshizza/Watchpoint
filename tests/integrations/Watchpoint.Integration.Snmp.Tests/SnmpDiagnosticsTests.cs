@@ -185,11 +185,12 @@ public sealed class SnmpDiagnosticsTests
         var declared = DeclaredActions();
         declared.Select(a => a.Id).ShouldBe([SnmpConnector.GetAction, SnmpConnector.WalkAction, SnmpConnector.SetAction, SnmpConnector.ImportMibAction,
             SnmpConnector.LookupAction, SnmpConnector.TrapsAction, SnmpConnector.StatsAction], ignoreOrder: true);
+        declared.Where(a => a.Writes).Select(a => a.Id).ShouldBe([SnmpConnector.SetAction], "only set changes an agent");
 
         // Each one is known, and asks for a declared required argument first (or needs none).
         await using var agent = new TestAgent();
         await using var h = await SnmpHarness.CreateAsync(new { agents = new[] { SnmpHarness.Agent(agent) } });
-        foreach (var (id, parameters) in declared)
+        foreach (var (id, parameters, _) in declared)
         {
             var result = await h.Connector.RunActionAsync(id, Args(new { }), TestContext.Current.CancellationToken);
             if (parameters is { } p && p.TryGetProperty("required", out var required))
@@ -204,7 +205,7 @@ public sealed class SnmpDiagnosticsTests
     }
 
     /// <summary>The connector's <c>diagnosticActions</c> in the package's manifest.</summary>
-    private static List<(string Id, JsonElement? Parameters)> DeclaredActions()
+    private static List<(string Id, JsonElement? Parameters, bool Writes)> DeclaredActions()
     {
         var root = new DirectoryInfo(AppContext.BaseDirectory);
         while (!File.Exists(Path.Combine(root.FullName, "global.json")))
@@ -214,6 +215,6 @@ public sealed class SnmpDiagnosticsTests
 
         using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "src", "integrations", "Watchpoint.Integration.Snmp", "manifest.json")));
         return [.. manifest.RootElement.GetProperty("connectors")[0].GetProperty("diagnosticActions").EnumerateArray()
-            .Select(a => (a.GetProperty("id").GetString()!, a.TryGetProperty("parameters", out var p) ? p.Clone() : (JsonElement?)null))];
+            .Select(a => (a.GetProperty("id").GetString()!, a.TryGetProperty("parameters", out var p) ? p.Clone() : (JsonElement?)null, a.TryGetProperty("writesToDevice", out var w) && w.GetBoolean()))];
     }
 }

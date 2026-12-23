@@ -638,7 +638,7 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
         new(manifest.Id, manifest.Version, state, manifest.Vendor, Camel(manifest.Category.ToString()), source.Source, source.Path,
             [.. manifest.Connectors.Select(c => new ConnectorInfo(c.ServerType, c.Features, c.SupportedVendorVersions, hasLocator.GetValueOrDefault(c.ServerType))
             {
-                DiagnosticActions = [.. c.DiagnosticActions.Select(a => new ConnectorDiagnosticAction(a.Id, a.Parameters?.RawElement))],
+                DiagnosticActions = [.. c.DiagnosticActions.Select(a => new ConnectorDiagnosticAction(a.Id, a.Parameters?.RawElement, a.WritesToDevice))],
             })],
             new LicenceRequirement(Camel(manifest.Licence.Class.ToString()), manifest.Licence.FeatureKey),
             manifest.Platforms, Camel(manifest.Isolation.ToString()), problems, developmentKey, discoveredAt);

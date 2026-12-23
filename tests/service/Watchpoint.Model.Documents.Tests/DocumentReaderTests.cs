@@ -681,9 +681,11 @@ public sealed class DocumentReaderTests
         Read(string.Empty).Value.Connectors.Single().DiagnosticActions.ShouldBeEmpty();
         Read("[]", "\"discovery\"").Value.Connectors.Single().DiagnosticActions.ShouldBeEmpty();
 
-        var actions = Read("""[{"id":"stats"},{"id":"walk","parameters":{"type":"object","properties":{"root":{"type":"string"}},"required":["root"]}}]""").Value.Connectors.Single().DiagnosticActions;
+        var actions = Read("""[{"id":"stats"},{"id":"walk","writesToDevice":true,"parameters":{"type":"object","properties":{"root":{"type":"string"}},"required":["root"]}}]""").Value.Connectors.Single().DiagnosticActions;
         actions.Select(a => a.Id).ShouldBe(["stats", "walk"]);
         actions[0].Parameters.ShouldBeNull();
+        actions.Select(a => a.WritesToDevice).ShouldBe([false, true]);
+        Read("""[{"id":"walk","writesToDevice":"yes"}]""").IsSuccess.ShouldBeFalse();
         actions[1].Parameters!.Validate(JsonSerializer.SerializeToElement(new { })).Single().Path.ShouldBe("/root");
 
         // Refused: no id, a malformed id, an unknown member, the same id twice, actions without the diagnostics feature, a parameter schema outside SCM §4.4.

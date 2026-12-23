@@ -9,6 +9,7 @@ using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Loading;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Testing.Async;
 using Watchpoint.Integrations.Tests.Support;
 
 namespace Watchpoint.Integrations.Tests;
@@ -23,6 +24,9 @@ public sealed class ProtocolTraceTests
     {
         await using var h = new ConnectionHarness();
         var id = await h.StartedAsync();
+
+        // The first inventory is done: the clock moves past its timeout below, which would fault a connection still describing.
+        await Eventually.UntilAsync(() => h.Registry.ReconciledSnapshot().Count == 1, because: "the first inventory is reconciled", ct: Ct);
         var logger = h.Host.Created.Single().Context.Logging.CreateLogger("Vendor.Acme");
         logger.IsEnabled(LogLevel.Trace).ShouldBeFalse("no trace was started");
 
@@ -212,16 +216,35 @@ public sealed class ProtocolTraceTests
     }
 
     [Fact]
+    public void IRT_U_074_Short_secrets_do_not_blank_out_ordinary_text()
+    {
+        var redaction = new SecretRedaction(["password"]);
+        redaction.Remember("a");
+        redaction.Remember("the");
+        redaction.Remember("x the");
+
+        // 1–3 characters: never masked in the logs; in a trace only where they stand alone.
+        const string text = "a login at the theatre failed";
+        redaction.Mask(text).ShouldBe(text);
+        redaction.MaskShort(text).ShouldBe("*** login at *** theatre failed");
+
+        // The rest of a longer secret is masked after a mask only, not wherever its words appear.
+        redaction.Mask("password=x the end, over the sea").ShouldBe("password=*** end, over the sea");
+        redaction.Mask("password=*** the end, over the sea").ShouldBe("password=*** end, over the sea");
+    }
+
+    [Fact]
     public async Task IRT_U_075_Declared_diagnostic_actions_are_exposed_whether_the_connection_runs_or_not()
     {
         await using var h = new ConnectionHarness();
         var id = await h.CreateAsync(startNow: false);
         h.Manager.GetDiagnosticActions(id).Value.ShouldBeEmpty();
 
-        h.Packages.Actions = [new("ping", null), new("walk", ConnectionHarness.Json("""{"type":"object","properties":{"root":{"type":"string"}}}"""))];
+        h.Packages.Actions = [new("ping", null, WritesToDevice: true), new("walk", ConnectionHarness.Json("""{"type":"object","properties":{"root":{"type":"string"}}}"""))];
         var actions = h.Manager.GetDiagnosticActions(id).Value;
         actions.Select(a => a.Id).ShouldBe(["ping", "walk"]);
         actions[0].Parameters.ShouldBeNull();
+        actions.Select(a => a.WritesToDevice).ShouldBe([true, false]);
         actions[1].Parameters!.Value.GetProperty("properties").TryGetProperty("root", out _).ShouldBeTrue();
 
         var unknown = ConnectionId.New();
