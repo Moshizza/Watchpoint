@@ -81,8 +81,9 @@ export function DiscoveryReview(props: {
   const [error, setError] = useState<unknown>(undefined);
   const [summary, setSummary] = useState<ImportSummary | undefined>(undefined);
 
+  // No rows before the list answers: from the inventory alone, every device would show as registered.
   const items = useMemo(
-    () => reviewItems(discovered.data ?? [], inventory, reconciliation),
+    () => (discovered.data === undefined ? [] : reviewItems(discovered.data, inventory, reconciliation)),
     [discovered.data, inventory, reconciliation],
   );
   const devices = useMemo(

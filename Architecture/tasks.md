@@ -120,6 +120,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-alcor` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-alioth` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-dubhe` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-tania` | Mohcine (Moshizza) | 2026-12-23 |
 | `claude-phecda` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
@@ -266,6 +267,7 @@ spec that must exist and pass.
 | T3.09 | Maintenance mode (site and location scope, session gate, auto-end, notifications hook) | MNT | T3.08, T3.04 | MNT-U-001…MNT-U-020, MNT-I-001…MNT-I-004 | [#62](https://github.com/Moshizza/Watchpoint/issues/62) | claude-moshi1/T3.09-maintenance-mode | done |
 | T3.10 | UI configuration: shell, side switch, draft bar, schema-generated forms, validation panel | UIF §4–§6 | T3.02, T3.02d, T1.23 | UIF-U-001…UIF-U-030 | [#63](https://github.com/Moshizza/Watchpoint/issues/63) | claude-ezza4/T3.10-ui-configuration-shell | done |
 | T3.11 | UI configuration: integrations catalogue, connection wizard (test, discovery, import), connection details | UIF §7 | T3.10, T1.16 | UIF-U-031…UIF-U-050 | [#64](https://github.com/Moshizza/Watchpoint/issues/64) | claude-ezza3/T3.11-connection-wizard | done |
+| T3.11b | (fix) UIF-U-041 fails on main (discovery review, set location): the data grid remounted every cell control when its columns were rebuilt, so a click was lost and keyboard focus dropped | UIF §7 | T3.11 | UIF-U-041 | [#371](https://github.com/Moshizza/Watchpoint/issues/371) | claude-tania/T3.11b-location-selection-lost | done |
 | T3.12 | UI configuration: devices, locations, tags, links, bulk edit | UIF §8 | T3.10 | UIF-U-051…UIF-U-070 | [#65](https://github.com/Moshizza/Watchpoint/issues/65) | claude-ezza4/T3.12-ui-configuration-devices-tags | done |
 | T3.12b | Device custom fields and geometry writable (follow-up to T3.12): REG custom-field definitions + values and geometry in `DevicePatch`; CFG `registry.device` document carries them; UI device editor inputs editable | REG §API, CFG §4, UIF §8 | T3.12 | UIF-U-054, UIF-U-055 extended to saving + new REG/CFG tests | [#321](https://github.com/Moshizza/Watchpoint/issues/321) | — | todo |
 | T3.13 | UI configuration: alarm rules (with CEL editor), procedures editor | UIF §9 | T3.10, T2.11, T2.07 | UIF-U-071…UIF-U-090 | [#66](https://github.com/Moshizza/Watchpoint/issues/66) | claude-ezza4/T3.13-ui-alarm-rules-procedures | done |
