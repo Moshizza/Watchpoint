@@ -124,7 +124,7 @@ public sealed class ConcurrentReadTests : AlarmRig
         }
 
         seen.ShouldBe(before);
-        lifecycle.All.Count().ShouldBe(3);
+        lifecycle.All.Count.ShouldBe(3);
         lifecycle.Find(before[1].Id)!.State.ShouldBe(AlarmState.Acknowledged);
     }
 
