@@ -338,6 +338,28 @@ public sealed class HostUnitTests
     }
 
     [Fact]
+    public async Task HST_U_051_Shutdown_ends_a_waiting_startup_task_without_failure()
+    {
+        var waiting = new WaitingStartupTask();
+        var laterRan = false;
+        var later = new TestStartupTask("Later", StartupPhase.Runtime, 0, () => laterRan = true);
+        var readiness = new NodeReadiness();
+        var lifetime = new FakeHostApplicationLifetime();
+        var logger = new LoggerFactory().CreateLogger<StartupOrchestrator>();
+        var orchestrator = new StartupOrchestrator([waiting, later], [], readiness, lifetime, Options.Create(new NodeSettings()), logger);
+
+        var run = orchestrator.RunStartupTasksAsync(CancellationToken.None);
+        await waiting.Started.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+        await lifetime.Stopping.CancelAsync();
+        await run.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken);
+
+        laterRan.ShouldBeFalse();
+        readiness.IsReady.ShouldBeFalse();
+        lifetime.StopRequested.ShouldBeFalse();
+        Environment.ExitCode.ShouldBe(0);
+    }
+
+    [Fact]
     public async Task HST_U_008_Readiness_flips_after_Edge()
     {
         var readiness = new NodeReadiness();
@@ -676,11 +698,26 @@ public sealed class HostUnitTests
         public Task ExecuteAsync(CancellationToken ct) => action();
     }
 
+    private sealed class WaitingStartupTask : IStartupTask
+    {
+        public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public StartupPhase Phase => StartupPhase.Infrastructure;
+        public int Order => 0;
+        public string Name => "Waiting";
+
+        public Task ExecuteAsync(CancellationToken ct)
+        {
+            Started.SetResult();
+            return Task.Delay(Timeout.InfiniteTimeSpan, TimeProvider.System, ct);
+        }
+    }
+
     private sealed class FakeHostApplicationLifetime : IHostApplicationLifetime
     {
         public bool StopRequested { get; private set; }
         public CancellationToken ApplicationStarted => CancellationToken.None;
-        public CancellationToken ApplicationStopping => CancellationToken.None;
+        public CancellationTokenSource Stopping { get; } = new();
+        public CancellationToken ApplicationStopping => Stopping.Token;
         public CancellationToken ApplicationStopped => CancellationToken.None;
         public void StopApplication() => StopRequested = true;
     }

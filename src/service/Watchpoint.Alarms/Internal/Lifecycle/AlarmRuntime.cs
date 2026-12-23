@@ -35,13 +35,13 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <returns>The lifecycle.</returns>
     public AlarmLifecycle Partition(int partition) => _partitions.GetOrAdd(partition, p => new AlarmLifecycle(p, procedures));
 
-    /// <summary>Gets the partitions that have alarms.</summary>
-    public IEnumerable<AlarmLifecycle> Partitions => _partitions.Values;
+    /// <summary>Gets the partitions that have alarms. Any thread, without a lock (<c>Values</c> would lock the dictionary).</summary>
+    public IEnumerable<AlarmLifecycle> Partitions => _partitions.Select(p => p.Value);
 
-    /// <summary>Finds an alarm in any partition.</summary>
+    /// <summary>Finds an alarm in any partition. Any thread.</summary>
     /// <param name="id">The alarm.</param>
     /// <returns>The alarm, or <see langword="null"/>.</returns>
-    public Alarm? Find(AlarmId id) => _partitions.Values.Select(p => p.Find(id)).FirstOrDefault(a => a is not null);
+    public Alarm? Find(AlarmId id) => Partitions.Select(p => p.Find(id)).FirstOrDefault(a => a is not null);
 
     /// <summary>Gets a rule in force.</summary>
     /// <param name="id">The rule.</param>

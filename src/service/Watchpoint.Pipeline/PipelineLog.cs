@@ -50,6 +50,9 @@ internal static partial class PipelineLog
     [LoggerMessage(EventId = 1610, Level = LogLevel.Information, Message = "Partition {Partition} recovered from sequence {From} to {To} ({Records} records) in {DurationMs} ms")]
     public static partial void PartitionRecovered(ILogger logger, int partition, long from, long to, long records, long durationMs);
 
+    [LoggerMessage(EventId = 1616, Level = LogLevel.Warning, Message = "Waiting for the NATS cluster: stream {Stream} needs {Replicas} peers and cannot be placed yet ({Reason}); giving up in {Remaining}")]
+    public static partial void WaitingForPeers(ILogger logger, string stream, int replicas, string reason, TimeSpan remaining);
+
     [LoggerMessage(EventId = 1620, Level = LogLevel.Warning, Message = "Connection {ConnectionId} rejected {Count} observations with {Code} in the last minute; sample {Sample}")]
     public static partial void ObservationsRejected(ILogger logger, Guid connectionId, long count, string code, Guid sample);
 

@@ -13,6 +13,8 @@ namespace Watchpoint.Pipeline.Internal.Nats;
 /// policy) is updated;</item>
 /// <item>a stream that differs in a setting JetStream cannot change (subjects are never changed by this node; storage
 /// type, retention policy, delete and purge protection) stops the start-up with <c>pipeline.stream.incompatible</c>;</item>
+/// <item>a cluster that cannot yet place a stream on its replicas is waited for (<c>PlacementTimeout</c>), then
+/// start-up stops with <c>pipeline.stream.too_few_peers</c>;</item>
 /// <item>JetStream reserves the maximum size of a stream: when it has less storage, the size is halved until it fits
 /// (never below the current size of an existing stream) and a warning is logged.</item>
 /// </list>
@@ -40,18 +42,30 @@ internal sealed class StreamProvisioner(
     public async Task EnsureStreamsAsync(CancellationToken ct)
     {
         var desired = DesiredStreams();
+        var wait = new PlacementWait(options, timeProvider, logger);
         foreach (var stream in desired)
         {
-            await BrokerRetry.RunAsync(
-                async token =>
+            while (true)
+            {
+                try
                 {
-                    await EnsureAsync(stream, token).ConfigureAwait(false);
-                    return true;
-                },
-                options,
-                timeProvider,
-                logger,
-                ct).ConfigureAwait(false);
+                    await BrokerRetry.RunAsync(
+                        async token =>
+                        {
+                            await EnsureAsync(stream, token).ConfigureAwait(false);
+                            return true;
+                        },
+                        options,
+                        timeProvider,
+                        logger,
+                        ct).ConfigureAwait(false);
+                    break;
+                }
+                catch (BrokerPlacementException ex)
+                {
+                    await wait.DelayAsync(stream, ex, ct).ConfigureAwait(false);
+                }
+            }
         }
 
         _ready = true;
@@ -210,6 +224,39 @@ internal sealed class StreamProvisioner(
             {
                 throw new PipelineException(PipelineErrors.StreamIncompatible(desired.Name, ex.Message), ex);
             }
+        }
+    }
+
+    /// <summary>
+    /// The wait for a cluster that is still forming: one budget of <c>PlacementTimeout</c> for all streams, counted from
+    /// the first refusal, with a growing delay.
+    /// </summary>
+    private sealed class PlacementWait(PipelineOptions options, TimeProvider timeProvider, ILogger logger)
+    {
+        private static readonly TimeSpan _logInterval = TimeSpan.FromSeconds(5);
+        private TimeSpan _delay = options.RetryDelayMin;
+        private long? _since;
+        private long? _lastLog;
+
+        /// <summary>Waits before the next attempt, or fails with <c>pipeline.stream.too_few_peers</c>.</summary>
+        public async ValueTask DelayAsync(StreamSettings stream, BrokerPlacementException refusal, CancellationToken ct)
+        {
+            var now = timeProvider.GetTimestamp();
+            _since ??= now;
+            var left = options.PlacementTimeout - timeProvider.GetElapsedTime(_since.Value, now);
+            if (left <= TimeSpan.Zero)
+            {
+                throw new PipelineException(PipelineErrors.StreamTooFewPeers(stream.Name, stream.Replicas, refusal.Message), refusal);
+            }
+
+            if (_lastLog is null || timeProvider.GetElapsedTime(_lastLog.Value, now) >= _logInterval)
+            {
+                _lastLog = now;
+                PipelineLog.WaitingForPeers(logger, stream.Name, stream.Replicas, refusal.Message, left);
+            }
+
+            await Task.Delay(_delay < left ? _delay : left, timeProvider, ct).ConfigureAwait(false);
+            _delay = BrokerRetry.Next(_delay, options.PlacementRetryDelayMax);
         }
     }
 }

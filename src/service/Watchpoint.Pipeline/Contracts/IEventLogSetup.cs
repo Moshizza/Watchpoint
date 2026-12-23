@@ -14,6 +14,7 @@ public interface IEventLogSetup
     /// <returns>A task completing when the three streams exist with the configured settings.</returns>
     /// <exception cref="PipelineException">
     /// <c>pipeline.stream.incompatible</c>: an existing stream cannot be brought to the configuration.
+    /// <c>pipeline.stream.too_few_peers</c>: the NATS cluster could not place a stream on its replicas for 5 minutes.
     /// <c>pipeline.log.unavailable</c>: NATS was not reachable for <c>Log:AppendTimeout</c>.
     /// </exception>
     Task EnsureStreamsAsync(CancellationToken ct);
