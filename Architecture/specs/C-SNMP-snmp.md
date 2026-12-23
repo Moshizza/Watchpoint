@@ -294,3 +294,4 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 |---|---|---|
 | T4.07 | all (plus INT `RegisterUdpAsync` and manifest secret patterns) | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance |
 | T4.05e | §6.2 (every request ends, refresh during a poll, stopping) | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024 |
+| T4.05f | §6.2 (lengths of a decrypted PDU), §6.3 (unknown source log) | SNMP-U-014 |
