@@ -41,8 +41,8 @@ Rules:
 - A check blocked by a filed product issue runs only with `E2E_STRICT=1` and the test carries a
   Playwright annotation `issue: <issue URL>`, so it stays visible in every report without blocking
   unrelated pull requests (E-002 Floor 0 aggregate, #251).
-- Runs: on every pull request touching `src/` (M1 scenarios, Linux, desktop project with Electron on
-  Xvfb), nightly for all scenarios and platforms (Windows runner for desktop weekly).
+- Runs: on every pull request touching the product or the harness (Linux, desktop project with Electron on
+  Xvfb, split by file over several runners: [README §10.1](../README.md#101-how-ciyml-is-split)), nightly for all scenarios and platforms (Windows runner for desktop weekly).
 
 ## 2. M1 scenarios — "First device on screen"
 

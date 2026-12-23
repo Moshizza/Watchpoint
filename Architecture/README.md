@@ -326,13 +326,40 @@ Workflows in `.github/workflows/`:
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | Every push and pull request | Restore → build service (warnings as errors) → unit tests → integration and contract tests (Testcontainers on Linux runner) → UI lint, type-check, unit tests, build → architecture tests → secret scan → Semgrep |
+| `ci.yml` | Every pull request; pushes to `main` | See §10.1: one .NET build shared by unit, integration (shards), contract and E2E (shards) jobs; UI lint, type-check, unit tests, build; Windows-only tests; secret scan; Semgrep; `ci-ok` |
 | `e2e.yml` | Nightly, manual, PRs labelled `e2e` | Build images, start compose stack, run Playwright scenarios |
 | `perf.yml` | Nightly (self-hosted reference runner when available) | k6 scenarios, publish results |
 | `release.yml` | Tags `v*` | Build installers and images, SBOM, sign, publish |
 
 The repository is public: standard GitHub-hosted runners are free. Windows/macOS builds of
 the desktop client still run on release and nightly only, for duration, not cost.
+
+### 10.1 How `ci.yml` is split
+
+Target: the whole workflow in **8 minutes or less**, with every test running once.
+
+| Job | Runs | Notes |
+|---|---|---|
+| `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers |
+| `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output` |
+| `unit` | Code changes | Every test assembly except the two below; type library validation |
+| `integration` | Code changes | `Watchpoint.IntegrationTests` in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
+| `contract` | Code changes | `Watchpoint.ContractTests` |
+| `e2e` | Changes to the product, the harness or the build | E2E scenarios and UI contract tests in shards, on the output of `build` |
+| `specs` | Documentation-only changes under `Architecture/specs/` | The architecture tests that read the specs (ARCH-9 to ARCH-11) |
+| `ui`, `dotnet-windows` | Code changes | Independent of `build` |
+| `secret-scan`, `semgrep` | Always | |
+| `ci-ok` | Always | The one required check |
+
+- **`ci-ok`** fails when a job failed or was cancelled, when a job was skipped although `changes` asked for it
+  (`tools/ci/ci_ok.py`), or when the reports of the jobs together do not hold every test exactly once
+  (`tools/ci/shards.py verify-dotnet` / `verify-e2e`).
+- **Documentation-only** means that every changed file is under `docs/`, a Markdown file under `Architecture/`, or a Markdown file at
+  the root, in `.github/` or in `deploy/`. Markdown under `src/`, `tests/`, `tools/` or `types/` is code: connectors ship theirs. A push to `main`
+  always runs everything, because it can replace a queued run whose changes were never tested.
+- **Downloads** from GitHub releases are cached by version and checksum, and the checksum is verified on every use: nats-server
+  (`tools/ci/fetch-nats-server.sh`, pins in `deploy/versions.env`) and Electron (its installer, checksums in its package).
+- Tests are never retried.
 
 ## 11. Git workflow
 

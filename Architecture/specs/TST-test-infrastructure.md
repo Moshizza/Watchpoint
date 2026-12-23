@@ -287,6 +287,21 @@ purpose suppresses WP0001 with `#pragma warning disable WP0001` and a reason (K-
 - Builders for a module's types live in that module's test project (`Builders/`); builders
   used across modules live in `Watchpoint.IntegrationTests/Builders`.
 
+### 8.1 Test shards in CI
+
+CI runs `Watchpoint.IntegrationTests` and the E2E scenarios in several jobs, each on its own runner
+([README §10.1](../README.md#101-how-ciyml-is-split)). `tools/ci/shards.py` plans them:
+
+- The unit of a shard is a **test class** (E2E: a scenario file; the UI contract tests count as one file). Classes go, longest first, to the shard with
+  the least measured time (`tools/ci/test-timings.json`). Every shard computes the same plan from the list of tests that the build
+  job wrote.
+- A **new or renamed class** needs no change: without a measured time it is planned with the average, and it always lands in a shard.
+- `ci-ok` compares the reports with the list of all tests of all test assemblies: a test that ran in no job or in two jobs, or a
+  theory with missing cases, fails CI.
+- When the shards drift apart, download the artifacts `reports-integration-*` and `e2e-results-*` of a green run and write the new
+  times: `python3 tools/ci/shards.py timings --reports <folder> --write`.
+- One class cannot be split, so keep a class well under the length of a shard (about 3 minutes); split a longer one by topic.
+
 ## 9. Observability, security
 
 Not applicable (test-only), except `SecretLeakDetector` (§4.4).
@@ -327,4 +342,5 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | T0.05 | §3–§8 | TST-U-001…TST-U-013, TST-I-001…TST-I-010 |
 | T0.13 | §4.7 | TST-U-014 |
 | T0.17 | §6 (ARCH-9, ARCH-10, ARCH-11) | ARCH-9…ARCH-11 |
+| T0.23 | §8.1 | `tools/ci/test_ci.py` |
 | T0.21 | §6 (ARCH-12) | ARCH-12 (TST-I-008, and its violation test with TST-I-009) |
