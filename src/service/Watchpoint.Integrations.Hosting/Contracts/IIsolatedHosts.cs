@@ -28,7 +28,7 @@ public interface IIsolatedHosts
 public sealed record IsolatedConnectorSpec(Guid ConnectionId, string PackageId, string PackageVersion, string PackageDir, string ConnectorClass,
     JsonElement Settings, IReadOnlyList<string> SecretFields, IReadOnlySet<string> Permissions)
 {
-    /// <summary>Gets until when the protocol trace is on, if it is.</summary>
+    /// <summary>Gets until when the protocol trace is on, if it is (later changes: <see cref="IHostedInstance.SetProtocolTrace"/>).</summary>
     public DateTimeOffset? ProtocolTraceUntil { get; init; }
 
     /// <summary>Gets the resource limits the manifest asks for the host (IHO §6.3).</summary>

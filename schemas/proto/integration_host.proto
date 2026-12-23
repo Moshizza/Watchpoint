@@ -49,6 +49,8 @@ message NodeToHost {
     Shutdown shutdown = 16;
     // Remote hosts (T4.02): the answer to renew_certificate.
     CertificateIssued certificate = 17;
+    // The protocol trace of a running instance was started, prolonged or stopped (T1.16e, IRT §8).
+    ProtocolTraceUpdate protocol_trace = 18;
   }
 }
 
@@ -622,6 +624,13 @@ message ContextReply {
 
 message OptionalBytes {
   optional bytes value = 1;
+}
+
+// Replaces Initialize.protocol_trace_until_us. A host that does not know it ignores it (the trace then starts at the next Initialize).
+message ProtocolTraceUpdate {
+  string instance_id = 1;
+  // Protocol trace on until (µs since epoch in the node's clock, 0 = off).
+  sint64 until_us = 2;
 }
 
 message DeviceMapUpdate {

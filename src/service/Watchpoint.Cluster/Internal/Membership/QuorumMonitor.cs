@@ -52,7 +52,10 @@ internal sealed class QuorumMonitor
         }
     }
 
-    /// <summary>A write to the cluster KV succeeded (a compare-and-set conflict also proves a majority answered).</summary>
+    /// <summary>
+    /// A write to the cluster KV was acknowledged. A compare-and-set conflict is not one: an isolated stream leader answers it
+    /// without a majority (T9.02c).
+    /// </summary>
     public void ReportSuccess()
     {
         bool regained;

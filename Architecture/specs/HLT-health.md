@@ -35,7 +35,7 @@ Watchpoint.Health/
 ├── Contracts/HealthSnapshot.cs, HealthItem.cs, HealthStatus.cs, ThresholdRule.cs, IHealthService.cs, Recommendation.cs
 ├── Internal/
 │   ├── Collectors/ (NodeResources, Database, EventLog, Pipeline, Connections, Hosts, MediaGateway, ScriptHost, Files, Clock, Certificates, Licence, Audit, Backups)
-│   ├── Aggregation/ClusterHealthAggregator.cs (each node publishes its snapshot on WP_SYS every 10 s)
+│   ├── Aggregation/ClusterHealthAggregator.cs (each node publishes its snapshot on core NATS `wp.health.snapshot.<nodeId>` every 10 s)
 │   ├── Thresholds/ThresholdEvaluator.cs (hysteresis, durations) → system events
 │   ├── Capacity/CapacityAdvisor.cs (rules over 7-day metrics history)
 │   ├── Bundle/DiagnosticBundleBuilder.cs (redaction, manifest, zip)
@@ -48,7 +48,7 @@ Watchpoint.Health/
 ```csharp
 public enum HealthStatus { Ok, Warning, Error, Unknown }
 public sealed record HealthItem(string Id /* "node.<id>.cpu", "db.replication.lag", "connection.<id>" */, string Category /* node | database | eventLog | pipeline | integrations | video | scripts | files | security | licence */,
-    LocalizedText Label, HealthStatus Status, IReadOnlyList<HealthMetric> Metrics, LocalizedText? Message, string? HelpKey /* docs link */, DateTimeOffset At);
+    Message Label, HealthStatus Status, IReadOnlyList<HealthMetric> Metrics, Message? Message, string? HelpKey /* docs link */, DateTimeOffset At);
 public sealed record HealthMetric(string Name, decimal Value, string? Unit, decimal? Warning, decimal? Error);
 public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IReadOnlyList<NodeHealth> Nodes, IReadOnlyList<HealthItem> Items, IReadOnlyList<Recommendation> Recommendations);
 ```
@@ -70,17 +70,32 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
 
-Thresholds editable per site (`system.healthThresholds` CFG document); status changes produce
-system events `health.warning` / `health.error` / `health.recovered { itemId, metric, value }`
+Labels and messages are K `Message` values (key + arguments, translated by the clients). Each
+collector reads a narrow source interface declared in `Watchpoint.Health` (`INodeResourceSource`,
+`IVideoHealthSource`, …): the owning module registers it, and a category whose module is absent
+or not installed has no source and no items. Disk free counts as breached when either measure (%
+or GB) is.
+
+Thresholds editable per site: the `system.healthThresholds` document (overrides of the defaults
+above, per metric) is kept in `wp_health.settings`, versioned (`ETag`/`If-Match`), validated
+(`health.thresholds.invalid` with field errors `health.thresholds.unknown_metric`,
+`duplicate_metric`, `direction_fixed`, `no_threshold`, `negative`, `order`, `sustain_range`
+(0 to 1 h)) and audited `health.thresholdsChanged`; it moves under CFG drafts when CFG gains
+site-settings documents. Status changes produce
+system events `health.warning` / `health.error` / `health.recovered { item, metric, value, from, to, threshold, unit }`
 (severity warning/fault) with hysteresis (recover below 90 % of the threshold for 2 min),
 so default alarm rule templates (`std.system.health.error`) can alarm on them and NOT can notify
 the IT group.
 
 ## 6. Aggregation and history
 
-- Each node computes its snapshot every 10 s and publishes it (compressed) on `WP_SYS`
-  `health.snapshot.<nodeId>`; `ClusterHealthAggregator` on every front node merges the latest
-  snapshots (stale node snapshot > 30 s → node Unknown).
+- Each node computes its snapshot every 10 s and publishes it on core NATS (not JetStream)
+  `wp.health.snapshot.<nodeId>`: a 10-second heartbeat of every node would fill the durable
+  `WP_SYS` stream (30 days / 2 GB) and reach its HIS/ALM consumers for nothing; a missed snapshot
+  is replaced 10 s later. `ClusterHealthAggregator` on every front node merges the latest
+  snapshots (stale node snapshot > 30 s → node and its items Unknown; a member that never
+  published → Unknown; site-wide items reported by several nodes are kept once, freshest first).
+  A collector that throws keeps its previous items, marked Unknown.
 - History: 5-minute aggregates (min/avg/max per metric) stored in `wp_health.metrics_5m` for 30
   days (sparkline charts and the capacity advisor).
 
@@ -101,18 +116,30 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 
 ## 8. Diagnostic bundle
 
-`POST /api/v1/health/bundles { include: [logs, metrics, config, health, versions, connections, cluster], from, to }`
-(`admin.diagnostics.export`) → job:
+`POST /api/v1/health/bundles { include: [logs, metrics, config, health, versions, connections, cluster], from, to, redactIps }`
+(`admin.diagnostics.export`):
 
-1. Preview list of contents (files and sizes) returned first; the admin confirms (UI shows the
-   list, as the design requires).
+1. Preview list of contents (files and sizes) returned first, with a preview id valid 15 min; the
+   admin confirms with `POST /api/v1/health/bundles/{id}/confirm`, which only the same admin can
+   do, once (otherwise `health.bundle.not_found`), and which starts the build as a job
+   (`health.bundle`, result: the bundle info).
 2. Builds a zip: manifest (site id hash, versions, nodes), logs (filtered by time, all nodes via
    cluster request), health history, metrics snapshot, configuration **export without secrets**
    (CFG bundle with secret refs removed), connection diagnostics, cluster state.
-3. **Redaction** pass: HST redaction policy names, `rtsp://user:pass@`, `Authorization:` headers,
-   e-mail addresses and phone numbers replaced by hashes, IP addresses kept (needed for support)
-   unless `redactIps`.
+3. **Redaction** pass: values of secret names masked, from **one list** shared by the log redaction and
+   the configuration export (compared ignoring case and `_`/`-`/`.`): fragments `password`, `passwd`,
+   `pwd`, `passphrase`, `secret`, `token`, `apikey`, `authorization`, `authkey`, `privkey`, `privatekey`,
+   `credential`, `cookie`, `community` (SNMP), `connectionstring`, `bearer`, `sessionid`, `sessionkey`;
+   whole words `pin` and `sid` (so `spinning` stays readable). JSON members are masked quoted or not
+   (`"pin": 1234`), `name=value` / `name: value` pairs too (so connection strings in messages and stack
+   traces), PEM private key blocks over several lines, bearer tokens, `Authorization:` headers and
+   `rtsp://user:pass@`; strings of the configuration export get the same secret masking. E-mail
+   addresses and phone numbers are replaced by keyed hashes; IP addresses kept (needed for support)
+   unless `redactIps`. The writer redacts whole lines only: a flush never writes an unfinished line,
+   so a secret is never split in two halves.
 4. Stored in FIL `diagnostics.bundle` (7 days), download link; audit `health.bundleExported`.
+   Until FIL exists, an `IDiagnosticBundleStore` keeps them in the node data directory
+   (`diagnostics/`, purged hourly after 7 days); FIL replaces the implementation, not the interface.
 
 ## 9. API and UI
 
@@ -122,9 +149,13 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 | `GET /api/v1/health/items/{id}/history?from=&to=` | `admin.health.view` | 5-min series |
 | `GET /api/v1/health/recommendations` | `admin.health.view` | Capacity advisor |
 | `GET/PUT /api/v1/health/thresholds` | `config.system.health` | Thresholds document |
-| `POST /api/v1/health/bundles` / `GET …/{id}` | `admin.diagnostics.export` | Bundle |
+| `POST /api/v1/health/bundles` | `admin.diagnostics.export` | Bundle preview (§8 step 1) |
+| `POST /api/v1/health/bundles/{id}/confirm` | `admin.diagnostics.export` | Builds the previewed bundle (job) |
+| `GET /api/v1/health/bundles/{id}` / `GET …/{id}/download` | `admin.diagnostics.export` | Bundle info / zip |
 
-Live topic `health` (snapshot deltas every 10 s).
+Live topic `health` (`admin.health.view`): the cluster snapshot, then deltas every 10 s
+`{ at, overall, nodes, changed: [items], removed: [ids], recommendations }`, sent only when
+something changed; coalescable (a slow client gets the merged delta).
 
 Dashboard: overall status banner; nodes cards (roles, CPU/memory/disk sparklines, owned
 partitions/connections); categories grid with items (status icon + colour + text), click → detail
@@ -135,13 +166,18 @@ panel; bundle wizard. RTL, accessibility as UIC.
 
 ## 10. Errors, observability
 
-Errors: `health.item.not_found`, `health.bundle.too_large` (> 2 GB → narrow the time range),
+Errors: `health.item.not_found`, `health.bundle.not_found` (unknown, lapsed or someone else's
+preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narrow the time range),
 `health.thresholds.invalid`.
 
 | EventId | Level | Message |
 |---|---|---|
 | 3700 | Warning | Health {Item} {Status}: {Metric}={Value}{Unit} (threshold {Threshold}) |
 | 3701 | Information | Health {Item} recovered |
+| 3702 | Warning | Health collector {Collector} failed; its items are Unknown |
+| 3703 | Warning | Health snapshot could not be published |
+| 3704 | Warning | Health event {Kind} for {Item} could not be published |
+| 3705 | Warning | Health loop failed |
 | 3710 | Information | Capacity recommendation: {Rule} |
 | 3720 | Information | Diagnostic bundle {BundleId} created ({Bytes} bytes) by {User} |
 
@@ -159,7 +195,7 @@ Errors: `health.item.not_found`, `health.bundle.too_large` (> 2 GB → narrow th
 | HLT-U-024 | Bundle preview lists contents before build |
 | HLT-U-025 | Bundle redaction (secrets names, RTSP credentials, auth headers, e-mails, phones; IPs option) — fixture logs |
 | HLT-U-026 | Bundle config export contains no secrets or secret refs |
-| HLT-U-027 | Bundle stored in FIL with retention and audit |
+| HLT-U-027 | Bundle stored (FIL, or the node `diagnostics/` store until FIL exists) with 7-day retention and audit |
 | HLT-U-028 | API permissions and live topic |
 | HLT-U-029 | Dashboard rendering: statuses with colour + icon + text, drawer history chart |
 | HLT-U-030 | Translations coverage of labels, messages and recommendations |

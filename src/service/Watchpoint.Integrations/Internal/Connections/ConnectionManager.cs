@@ -567,6 +567,22 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }, ct).ConfigureAwait(false);
     }
 
+    public Result<string> GetProtocolTrace(ConnectionId id) =>
+        _runtimes.TryGetValue(id, out var runtime) ? runtime.Trace.Render(id.Value) : IntegrationErrors.ConnectionNotFoundError(id);
+
+    public Result<IReadOnlyList<ConnectorDiagnosticAction>> GetDiagnosticActions(ConnectionId id)
+    {
+        if (!_runtimes.TryGetValue(id, out var runtime))
+        {
+            return IntegrationErrors.ConnectionNotFoundError(id);
+        }
+
+        var connection = runtime.Connection;
+        return _packages.Get(connection.PackageId, connection.PackageVersion).TryGetValue(out var package, out var error)
+            ? Result.Success(package.Connectors.FirstOrDefault(c => c.ServerType == connection.ServerType)?.DiagnosticActions ?? [])
+            : error;
+    }
+
     public Task<IReadOnlyList<ConnectionEvent>> GetEventsAsync(ConnectionId id, DateTimeOffset from, DateTimeOffset until, CancellationToken ct) =>
         _repository.ListEventsAsync(id, from, until, ct);
 
