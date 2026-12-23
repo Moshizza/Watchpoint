@@ -80,7 +80,7 @@ public sealed class LogCollector : ILoggerProvider
                 }
             }
 
-            owner.Add(new CapturedLog(category, logLevel, eventId.Id, template ?? rendered, properties, rendered, exception));
+            owner.Add(new CapturedLog(category, logLevel, eventId.Id, template ?? rendered, properties, rendered, exception) { At = TimeProvider.System.GetUtcNow() });
         }
     }
 }

@@ -114,12 +114,16 @@ public interface IUserDirectory
 The synchronous reads (`Get`, `FindByLogin`, `Query`) are served from an in-memory **user cache**
 and never open a database connection: Watchpoint's data sources open connections asynchronously
 only (STO), so a synchronous query fails whenever the pool has no idle connection (#272). The
-cache is loaded in the background when the node starts (retried every second until it succeeds,
-log 2750; before the first load the reads still go to the database) and refreshed every 30 s and
+cache is loaded by the start-up task `Identity: load users and sessions` (phase `Configuration`,
+order -20, with the sessions of §6.3, #369) or by the background refresh when that comes first (retried every second
+until it succeeds, log 2750). Before the first load a read of users or sessions throws, and the node answers 503 (HST §6.1):
+no token is accepted while the revocations are unknown. The cache is refreshed every 30 s and
 about a second after a read missed, so that users written by another node arrive; each change a
 refresh finds (created, updated — `Version` differs —, deleted) raises `Changed`, which the
 rights evaluator follows. The node's own writes (including `LastSignInAt`) update the cache at
-once and raise `Changed` once, from the write.
+once and raise `Changed` once, from the write. Writes can reach the cache in another order than they were saved (an
+administrator disables a user while they sign in): the higher row version wins, in a write as in a refresh, and a
+deleted user never comes back.
 
 `ChangeOwnPasswordAsync` revokes every session of the user except `currentSession` (all of them
 when it is null) and treats a wrong `current` like a failed sign-in: it counts for the lockout
@@ -276,7 +280,7 @@ Sign-in algorithm:
   key), signature, `iss`, `aud`, `exp` required, lifetime (clock skew 30 s), `ck` must be a known
   client kind, and the session is **not revoked** (in-memory revocation set fed by
   `session.revoked` records, checked per request — O(1)). The set is **loaded from the `sessions`
-  table at first use** (sessions not yet ended), so a revocation survives a restart.
+  table at start-up** (sessions not yet ended; no token is checked before, §4), so a revocation survives a restart.
 - A refused token gives `identity.token.invalid` (or `expired` / `revoked`) **without detail**:
   the reason is not returned to the caller.
 - Rights are **not** in the token (they can change at any time); RGT evaluates per request.
@@ -927,6 +931,9 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-140 | U | Certificate check: enrolled certificate accepted (last seen and shell version updated); another CA, expired, unknown workstation, other serial for the same id, revoked, no client usage → the same `workstation_certificate_invalid` |
 | IDN-U-141 | U | Revoke: listed with `revokedAt`, certificate refused from then on, sessions carrying the workstation revoked, audited (sensitive); unknown id → `workstation.not_found` |
 | IDN-U-142 | U | Kiosk exit check: valid local administrator → ok; wrong password, unknown login, non-administrator, disabled, directory account → the same `identity.kiosk.exit_refused`; a wrong password counts for the lockout and a locked account is refused; rate-limited; audited success and failure |
+| IDN-U-146 | U | A password sign-in updates the cached user | After the sign-in the cache has `LastSignInAt` and the new version; an update with that version succeeds (T1.10c) |
+| IDN-U-147 | U | A sign-in never puts an older user over a newer one | User disabled, or deleted, between the sign-in's save and its update of the cache → stays so, also after a refresh (T1.10c) |
+| IDN-U-148 | U | A refresh and a late write keep the higher version | Older write during a refresh that reads a newer row → the row wins; older write after a refresh saw the deletion → the user stays deleted (T1.10c) |
 
 ## 16. Tasks
 
@@ -940,3 +947,4 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T1.18t | §4 user cache, §6.3 session registry load, §14 (#272) | IDN-U-135, IDN-U-136 |
 | T0.21 | §4–§7 (persistence of edits; contexts do not track, STO §5) | IDN-I-013, IDN-U-009 and IDN-U-017 (stored rehash, failure reset); Identity unit harness does not track (ARCH-12) |
 | T3.16b | §12.1 (node side of DSK §11.1) | IDN-U-137…IDN-U-142, IDN-I-014 |
+| T1.10c | §4, §6.3 (loaded at start-up, refused before) | IDN-U-109, IDN-U-135 (extended), IDN-U-146…IDN-U-148 |

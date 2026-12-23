@@ -184,6 +184,7 @@ public sealed class ModelIntegrationTests(PostgresContainerFixture postgres) : I
         services.AddWatchpointModel();
         node.Services = services.BuildServiceProvider();
         await node.Services.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        await ModelModule.LoadAsync(node.Services, Ct);
         return node;
     }
 

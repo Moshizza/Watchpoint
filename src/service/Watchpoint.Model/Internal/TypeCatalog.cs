@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -53,6 +54,10 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
     private CatalogSnapshot _snapshot;
     private readonly SemaphoreSlim _mutationLock = new(1, 1);
 
+    // The database copies of the package documents, for the synchronous Get of a type no package provides any more. Rows are
+    // never updated except removed_at (MOD §6), so a copy stays valid.
+    private readonly ConcurrentDictionary<(string Kind, string Id, string Version), DocumentRecord> _stored = new();
+
     public TypeCatalog(
         LoadedLibrary standardLibrary,
         IDbContextFactory<ModelDbContext>? dbFactory,
@@ -84,6 +89,26 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
 
     public event EventHandler<CatalogChangedEventArgs>? Changed;
 
+    /// <summary>
+    /// Loads the database copies of the package documents, so that <see cref="Get"/> resolves removed types without opening
+    /// a connection (#369). Called once at start-up; documents registered later are added as they are saved.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task LoadStoredAsync(CancellationToken ct)
+    {
+        if (_dbFactory is null)
+        {
+            return;
+        }
+
+        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        foreach (var record in await db.Documents.AsNoTracking().ToListAsync(ct).ConfigureAwait(false))
+        {
+            _stored.TryAdd((record.Kind, record.Id, record.Version), record);
+        }
+    }
+
     public Result<DeviceTypeDefinition> Get(TypeRef type)
     {
         var snapshot = Volatile.Read(ref _snapshot);
@@ -94,46 +119,29 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
 
         if (_dbFactory is not null)
         {
-            try
+            if (_stored.TryGetValue(("type", type.Id.Value, type.Version.ToString()), out var record))
             {
-                using var db = _dbFactory.CreateDbContext();
-                var record = db.Documents
-                    .AsNoTracking()
-                    .FirstOrDefault(d => d.Kind == "type" && d.Id == type.Id.Value && d.Version == type.Version.ToString());
-
-                if (record is not null)
+                var readRes = _reader.ReadDeviceType(Encoding.UTF8.GetBytes(record.Content), record.Id);
+                if (readRes.TryGetValue(out var doc, out var readErr))
                 {
-                    var readRes = _reader.ReadDeviceType(Encoding.UTF8.GetBytes(record.Content), record.Id);
-                    if (readRes.TryGetValue(out var doc, out var readErr))
+                    var sourceDesc = $"{record.Source}@{record.SourceVersion} (removed)";
+                    var resolved = TypeResolver.Resolve(doc, sourceDesc, LookupTypeDoc, LookupCapDef);
+                    if (resolved.TryGetValue(out var historicalDef, out var resolveErr))
                     {
-                        var sourceDesc = $"{record.Source}@{record.SourceVersion} (removed)";
-                        var resolved = TypeResolver.Resolve(
-                            doc,
-                            sourceDesc,
-                            (id, ver) => LookupTypeDoc(id, ver, db),
-                            (id, ver) => LookupCapDef(id, ver, db));
-
-                        if (resolved.TryGetValue(out var historicalDef, out var resolveErr))
-                        {
-                            return historicalDef;
-                        }
-
-                        ModelLog.DocumentWarning(_logger, "historical_type_resolve_error", type.Id.Value, resolveErr.MessageKey);
+                        return historicalDef;
                     }
-                    else
-                    {
-                        var fields = string.Join(", ", readErr.FieldErrors.Select(f => $"{f.Path}: {f.Code.Value}"));
-                        ModelLog.DocumentWarning(_logger, "historical_type_read_error", type.Id.Value, $"{readErr.MessageKey}: {fields} -- json: {record.Content}");
-                    }
+
+                    ModelLog.DocumentWarning(_logger, "historical_type_resolve_error", type.Id.Value, resolveErr.MessageKey);
                 }
                 else
                 {
-                    ModelLog.DocumentWarning(_logger, "historical_type_not_in_db", type.Id.Value, type.Version.ToString());
+                    var fields = string.Join(", ", readErr.FieldErrors.Select(f => $"{f.Path}: {f.Code.Value}"));
+                    ModelLog.DocumentWarning(_logger, "historical_type_read_error", type.Id.Value, $"{readErr.MessageKey}: {fields} -- json: {record.Content}");
                 }
             }
-            catch (Exception ex)
+            else
             {
-                ModelLog.DocumentWarning(_logger, "historical_resolution_failed", type.Id.Value, ex.Message);
+                ModelLog.DocumentWarning(_logger, "historical_type_not_in_db", type.Id.Value, type.Version.ToString());
             }
         }
 
@@ -389,6 +397,7 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
             {
                 await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
                 var now = _clock.GetUtcNow();
+                var saved = new List<DocumentRecord>(newHashes.Count);
 
                 foreach (var (key, (sha, json)) in newHashes)
                 {
@@ -402,7 +411,7 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
 
                     if (existingRecord is null)
                     {
-                        db.Documents.Add(new DocumentRecord
+                        existingRecord = new DocumentRecord
                         {
                             Kind = kind,
                             Id = id,
@@ -413,15 +422,22 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
                             Sha256 = sha,
                             RegisteredAt = now,
                             RemovedAt = null,
-                        });
+                        };
+                        db.Documents.Add(existingRecord);
                     }
                     else
                     {
                         existingRecord.RemovedAt = null;
                     }
+
+                    saved.Add(existingRecord);
                 }
 
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                foreach (var record in saved)
+                {
+                    _stored.TryAdd((record.Kind, record.Id, record.Version), record);
+                }
             }
 
             Interlocked.Exchange(ref _snapshot, newSnapshot);
@@ -608,7 +624,7 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
         _metrics.TypeCounts = counts;
     }
 
-    private Result<DeviceTypeDocument> LookupTypeDoc(TypeId id, SemVersionRange range, ModelDbContext db)
+    private Result<DeviceTypeDocument> LookupTypeDoc(TypeId id, SemVersionRange range)
     {
         var snapshot = Volatile.Read(ref _snapshot);
         var snapshotMatch = snapshot.Types.Values
@@ -621,10 +637,7 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
             return ToDeviceTypeDocument(snapshotMatch);
         }
 
-        var records = db.Documents
-            .AsNoTracking()
-            .Where(d => d.Kind == "type" && d.Id == id.Value)
-            .ToList();
+        var records = _stored.Values.Where(d => d.Kind == "type" && d.Id == id.Value);
 
         var matching = records
             .Select(r => _reader.ReadDeviceType(Encoding.UTF8.GetBytes(r.Content), r.Id))
@@ -641,7 +654,7 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
         return Error.NotFound(ModelErrors.TypeNotFound.Value, ("typeId", id.Value), ("range", range.ToString()));
     }
 
-    private Result<CapabilityDefinition> LookupCapDef(CapabilityId id, SemVersionRange range, ModelDbContext db)
+    private Result<CapabilityDefinition> LookupCapDef(CapabilityId id, SemVersionRange range)
     {
         // First check in current snapshot (which includes standard library capabilities)
         var snapshot = Volatile.Read(ref _snapshot);
@@ -656,10 +669,7 @@ internal sealed class TypeCatalog : ITypeCatalog, IDisposable
             return snapshotMatch;
         }
 
-        var records = db.Documents
-            .AsNoTracking()
-            .Where(d => d.Kind == "capability" && d.Id == id.Value)
-            .ToList();
+        var records = _stored.Values.Where(d => d.Kind == "capability" && d.Id == id.Value);
 
         var matching = records
             .Select(r => _reader.ReadCapability(Encoding.UTF8.GetBytes(r.Content), r.Id))
