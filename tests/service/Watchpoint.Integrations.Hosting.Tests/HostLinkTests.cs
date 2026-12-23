@@ -448,7 +448,7 @@ public sealed class HostLinkTests
     }
 
     [Fact]
-    public async Task IHO_U_051_A_held_report_delays_only_the_flush_of_its_own_device()
+    public async Task IHO_U_058_A_held_report_delays_only_the_flush_of_its_own_device()
     {
         var ct = TestContext.Current.CancellationToken;
         var probes = new System.Collections.Concurrent.ConcurrentQueue<ProbeConnector>();

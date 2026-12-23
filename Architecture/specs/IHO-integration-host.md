@@ -633,13 +633,13 @@ Unit tests use an in-memory gRPC transport (`Grpc.Net.Client` with `TestServer`)
 | IHO-U-048 | U | Dev-signed packages refused on remote host unless site allows |
 | IHO-U-049 | U | Audit records for pairing, deletion, restart |
 | IHO-U-050 | U | Translations of host states and errors |
-| IHO-U-051 | U | A held report delays only the flush of its own device: not other devices, not other connections of the host (T1.16f) |
 | IHO-U-052 | U | A flush for a held device is cancelled when the connection stops (T1.16f) |
 | IHO-U-053 | U | Older hosts and nodes: no held items, unknown settlements ignored, same protocol version (T1.16f) |
 | IHO-U-054 | U | Held rows stay buffered until settled; a stopped connection or a restarted node gets them again under the same id (T1.16f) |
 | IHO-U-055 | U | Held rows count towards the buffer limits and are dropped as the oldest (T1.16f) |
 | IHO-U-056 | U | Two hosts, or two connections, that send the same observation id: every record arrives (T1.16f) |
 | IHO-U-057 | U | An observation id whose time is far from the node's clock is not used; the report is kept (T1.16f) |
+| IHO-U-058 | U | A held report delays only the flush of its own device: not other devices, not other connections of the host (T1.16f) |
 | IHO-I-001 | I | Real isolated host process runs C-SIM; states reach the node |
 | IHO-I-002 | I | Kill -9 the host: connections back within 5 s; no lost acked observations |
 | IHO-I-003 | I | Hung host (test connector blocks all threads) detected and restarted |
