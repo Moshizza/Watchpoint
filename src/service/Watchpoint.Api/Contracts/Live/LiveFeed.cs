@@ -32,6 +32,9 @@ public sealed class LiveFeed<T>(string topic, ILogger? logger = null)
     public void Publish(T value) =>
         _fanout.Append((Feed: this, Value: value), static s => new LiveChange<T>(Interlocked.Increment(ref s.Feed._sequence), s.Value));
 
+    /// <summary>Gets the number of subscriptions listening.</summary>
+    internal int Listeners => _fanout.Listeners;
+
     internal LiveListener<LiveChange<T>> Listen() => _fanout.Subscribe("live:" + topic, Capacity);
 
     internal void Failed(string subscriptionId, Exception exception)

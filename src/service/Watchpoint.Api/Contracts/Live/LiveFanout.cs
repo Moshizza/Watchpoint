@@ -30,6 +30,9 @@ public sealed class LiveFanout<T>(Action<string>? onOverflow = null)
     /// <summary>The numbered changes not yet offered to the listeners, in sequence order.</summary>
     private readonly ConcurrentQueue<T> _pending = new();
 
+    /// <summary>Gets the number of listeners.</summary>
+    internal int Listeners => _listeners.Count;
+
     /// <summary>Registers a listener: it receives every change numbered from now on, and possibly the ones just before.</summary>
     /// <param name="name">The name, for the log.</param>
     /// <param name="capacity">The changes its queue holds.</param>

@@ -1,9 +1,10 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
-using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Live;
 using Xunit;
 
@@ -127,6 +128,59 @@ public sealed class LiveSubscriptionTests
         subscription.Snapshots.ShouldBe(1);
     }
 
+    [Fact]
+    public async Task API_U_067_Closing_ends_a_delivery_that_is_under_way()
+    {
+        var data = new Data();
+        var subscription = new Subscription(data) { Blocked = true };
+        await subscription.StartAsync(Ct);
+        data.Set("a", 1);
+        await subscription.Delivering.WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        // Dispose waits for the task of the subscription, so nothing of it is left once it returns.
+        await subscription.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(30), Ct);
+
+        data.Feed.Listeners.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task API_U_067_Closing_the_connection_ends_its_subscriptions()
+    {
+        var data = new Data();
+        var h = new LiveHarness([new Topic(data)]);
+        (await h.SubscribeAsync("test", id: "s2")).Error.ShouldBeNull();
+        (await h.SubscribeAsync("test")).Error.ShouldBeNull();
+        data.Feed.Listeners.ShouldBe(2);
+        data.Set("a", 1);
+
+        await h.DisposeAsync();
+
+        data.Feed.Listeners.ShouldBe(0);
+    }
+
+    private sealed class Topic(Data data) : ILiveTopic
+    {
+        public string Name => "test";
+
+        public PermissionCode? Permission => null;
+
+        public bool Coalescable => true;
+
+        public int? MaxPerConnection => null;
+
+        public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>
+            ValueTask.FromResult(Result.Success<ILiveSubscription>(new Quiet(data, sink)));
+
+        private sealed class Quiet(Data data, ILiveSink sink) : LiveSubscription<string>(data.Feed, sink)
+        {
+            public override ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct) => ValueTask.FromResult(Result.Success());
+
+            protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) => ValueTask.FromResult<IReadOnlyList<object>>([]);
+
+            protected override ValueTask DeliverAsync(long sequence, string change, CancellationToken ct) => ValueTask.CompletedTask;
+        }
+    }
+
     private sealed record Item(string Id, int Value);
 
     private sealed class Data
@@ -151,6 +205,12 @@ public sealed class LiveSubscriptionTests
 
         public LiveClientModel Client => client;
 
+        private readonly TaskCompletionSource _delivering = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public bool Blocked { get; init; }
+
+        public Task Delivering => _delivering.Task;
+
         public int FailDeliveries { get; set; }
 
         public int FailSnapshots { get; set; }
@@ -170,15 +230,20 @@ public sealed class LiveSubscriptionTests
             return ValueTask.FromResult<IReadOnlyList<object>>([.. data.Values.Select(v => (object)new Item(v.Key, v.Value))]);
         }
 
-        protected override ValueTask DeliverAsync(long sequence, string change, CancellationToken ct)
+        protected override async ValueTask DeliverAsync(long sequence, string change, CancellationToken ct)
         {
+            _delivering.TrySetResult();
+            if (Blocked)
+            {
+                await new TaskCompletionSource().Task.WaitAsync(ct); // Until the subscription is closed.
+            }
+
             if (FailDeliveries-- > 0)
             {
                 throw new InvalidOperationException("deliver");
             }
 
             Sink.Delta(sequence, new Item(change, data.Values[change]), change);
-            return ValueTask.CompletedTask;
         }
     }
 }

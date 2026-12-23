@@ -64,6 +64,11 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
         // Before the snapshot is read, so no change between the two is lost.
         var stop = _stop.Token;
         _listener = feed.Listen();
+        if (_disposed)
+        {
+            _listener.Dispose(); // Closed while it started.
+        }
+
         await InTurnAsync(() => SnapshotAsync(null, ct), ct).ConfigureAwait(false);
         var sequence = Interlocked.Read(ref _position);
         if (!_disposed)
@@ -107,12 +112,6 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A task.</returns>
     protected abstract ValueTask DeliverAsync(long sequence, T change, CancellationToken ct);
-
-    /// <summary>Called after each change, also one the snapshot already held (for what is not part of the list, like a notice).</summary>
-    /// <param name="change">What changed.</param>
-    protected virtual void Handled(T change)
-    {
-    }
 
     /// <summary>Applies <paramref name="change"/> (a new filter) and sends a complete snapshot, with no delta in between.</summary>
     /// <param name="reason">Tells the client to drop its state first (<see cref="ILiveSink.Resync"/>); <see langword="null"/> to replace it without.</param>
@@ -190,8 +189,6 @@ public abstract class LiveSubscription<T>(LiveFeed<T> feed, ILiveSink sink) : Li
             {
                 await DeliverAsync(change.Sequence, change.Value, ct).ConfigureAwait(false);
             }
-
-            Handled(change.Value);
         }
 #pragma warning disable CA1031 // One change that cannot be delivered must not stop the ones after it: a snapshot replaces it.
         catch (Exception ex) when (ex is not OperationCanceledException)
