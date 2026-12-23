@@ -176,7 +176,13 @@ internal sealed class SwitchableKv(IClusterKv inner) : IClusterKv
     /// <summary>Gets or sets a value indicating whether an isolated leader also reads back what it proposed (worst case, not observed).</summary>
     public bool ReadsUncommitted { get; set; }
 
-    /// <summary>Gets the number of conflicts answered as an isolated leader.</summary>
+    /// <summary>Gets or sets a value indicating whether another node always creates the key first (a healthy, committed conflict).</summary>
+    public bool LosesCreates { get; set; }
+
+    /// <summary>Gets or sets what happens when an update is sent and again when its answer arrives (time passing on the way).</summary>
+    public Action? OnUpdate { get; set; }
+
+    /// <summary>Gets the number of conflicts this double answered itself.</summary>
     public int Conflicts => Volatile.Read(ref _conflicts);
 
     public string Bucket => inner.Bucket;
@@ -190,6 +196,12 @@ internal sealed class SwitchableKv(IClusterKv inner) : IClusterKv
     public async ValueTask<ulong> CreateAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct)
     {
         Fail();
+        if (LosesCreates)
+        {
+            Interlocked.Increment(ref _conflicts);
+            throw new KvConflictException("created by another node (test)");
+        }
+
         if (IsolatedLeader)
         {
             var stored = await inner.GetAsync(key, ct).ConfigureAwait(false);
@@ -200,6 +212,19 @@ internal sealed class SwitchableKv(IClusterKv inner) : IClusterKv
     }
 
     public async ValueTask<ulong> UpdateAsync(string key, ReadOnlyMemory<byte> value, ulong expectedRevision, CancellationToken ct)
+    {
+        OnUpdate?.Invoke();
+        try
+        {
+            return await SendUpdateAsync(key, value, expectedRevision, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            OnUpdate?.Invoke();
+        }
+    }
+
+    private async ValueTask<ulong> SendUpdateAsync(string key, ReadOnlyMemory<byte> value, ulong expectedRevision, CancellationToken ct)
     {
         Fail();
         if (IsolatedLeader)

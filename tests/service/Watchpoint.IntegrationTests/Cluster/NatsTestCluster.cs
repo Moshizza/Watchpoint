@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 using Watchpoint.IntegrationTests.Host;
 
 namespace Watchpoint.IntegrationTests.Cluster;
@@ -178,7 +179,11 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         _processes[node] = process;
     }
 
-    /// <summary>Waits until every running server answers its JetStream health check.</summary>
+    /// <summary>
+    /// Waits until every running server answers its JetStream health check and, in a cluster, the meta leader sees every other
+    /// running server as current. The health check alone passes before a leader exists, and a leader that does not see its
+    /// peers yet refuses an R3 stream ("no suitable peers for placement", 10005).
+    /// </summary>
     public async Task WaitReadyAsync(CancellationToken ct)
     {
         using var http = new HttpClient { Timeout = TimeSpan.FromSeconds(1) };
@@ -218,6 +223,47 @@ internal sealed class NatsTestCluster : IAsyncDisposable
                 await Task.Delay(TimeSpan.FromMilliseconds(100), TimeProvider.System, ct);
             }
         }
+
+        while (Size > 1 && !await MetaLeaderSeesPeersAsync(http, ct))
+        {
+            if (DateTime.UtcNow > deadline)
+            {
+                throw new TimeoutException($"No JetStream meta leader sees its peers as current; logs: {_folder}");
+            }
+
+            await Task.Delay(TimeSpan.FromMilliseconds(50), TimeProvider.System, ct);
+        }
+    }
+
+    /// <summary>Asks the meta leader (<c>/jsz</c>: the server that names itself the leader) how many of its peers are current.</summary>
+    private async Task<bool> MetaLeaderSeesPeersAsync(HttpClient http, CancellationToken ct)
+    {
+        var others = _processes.Count(p => p is not null) - 1;
+        for (var i = 0; i < Size; i++)
+        {
+            if (_processes[i] is null)
+            {
+                continue;
+            }
+
+            try
+            {
+                var url = new Uri(string.Create(CultureInfo.InvariantCulture, $"http://127.0.0.1:{_monitorPorts[i]}/jsz"));
+                using var json = JsonDocument.Parse(await http.GetStringAsync(url, ct));
+                if (json.RootElement.TryGetProperty("meta_cluster", out var meta)
+                    && meta.TryGetProperty("leader", out var leader) && leader.GetString() == Name(i)
+                    && meta.TryGetProperty("replicas", out var replicas) && replicas.ValueKind == JsonValueKind.Array)
+                {
+                    return replicas.EnumerateArray().Count(r => r.TryGetProperty("current", out var current) && current.GetBoolean()) >= others;
+                }
+            }
+            catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException && !ct.IsCancellationRequested)
+            {
+                // Not answering yet.
+            }
+        }
+
+        return false;
     }
 
     public async ValueTask DisposeAsync()

@@ -151,13 +151,13 @@ public interface ILeaseManager
   HLT checks skew). "Renewal" counts from when the stored renewal was **sent** (its stored `expiresAt` − TTL), not
   from when its answer arrived, and "held" is checked against the clock, not only by a timer (T9.02, CLU-U-050).
 - **Only an acknowledged write proves anything** (T9.02c, CLU-U-083/084). The stream leader checks the expected revision
-  before it replicates, so a leader cut off from the majority keeps answering "wrong last revision" (measured on
-  nats-server 2.15.2: about 18 s, longer than the 10 s quorum timeout), and any replica answers KV reads. Therefore:
+  before it replicates, so a leader cut off from the majority keeps answering "wrong last revision" (§8), and any replica answers KV reads. Therefore:
   **acquire**: a conflict is `cluster.lease.held`, nothing more. **Renew**: after a conflict the lease is read back; another
   owner or token, no lease, or no answer → `cluster.lease.lost`, dropped at once; still this node's → only its *revision* is
-  used, for one more compare-and-set (a renewal whose acknowledgement was lost, e.g. during a leader change); unless that
-  one is acknowledged the lease keeps the deadline of its last acknowledged write. **Release**: one more delete with the
-  revision read back if it is newer, then the lease is left to expire.
+  used, for one more compare-and-set before the deadline (a renewal whose acknowledgement was lost, e.g. during a leader
+  change); unless that one is acknowledged the lease keeps the deadline of its last acknowledged write, and the new expiry
+  counts from before the first attempt. **Release**: one more delete with the
+  revision read back if it is newer, then the lease is left to expire; the work stopped before the first delete.
 - Every side effect that must not be duplicated carries the token. PIP, IRT and CMD see ownership only through the
   Kernel contract `IWorkOwnership` (K §6.1; CLU's `OwnershipService` implements it). CMD dispatch
   (`IConnectionCommandChannel.ExecuteAsync(…, fencingToken)` — IRT runs the command only when the connection is
@@ -280,7 +280,11 @@ lost events from catch-up-capable connectors; zero duplicate command dispatch.
 
 - Quorum = acknowledged writes only (create, update, delete, heartbeat put). A compare-and-set conflict neither keeps nor
   regains it: a node cut off together with the leader of `wp_leases` would otherwise believe in its quorum for as long as
-  that leader answers (T9.02c, CLU-U-083; CLU-I-008 cuts A off with that leader).
+  that leader answers (T9.02c, CLU-U-083; CLU-I-008 cuts A off with that leader). A healthy node that holds nothing and
+  loses every acquisition proves its quorum with its heartbeat (R3 put into `wp_members` every `HeartbeatInterval`).
+- Measured on nats-server 2.15.2 (R3 bucket, 9 isolations of the leader, 3 per server): the isolated leader still answered
+  conflicts 18.3–18.8 s after the cut, longer than `QuorumLossTimeout` (10 s), acknowledged no write, and answered every
+  read with the last committed value (`allow_direct`: any replica answers reads, so a read proves no majority either).
 
 ## 9. Placement (T9.03)
 

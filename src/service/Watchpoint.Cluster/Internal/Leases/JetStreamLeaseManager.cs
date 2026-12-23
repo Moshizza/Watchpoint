@@ -256,11 +256,12 @@ internal sealed class JetStreamLeaseManager : ILeaseManager
     /// <summary>
     /// Renews again after a conflict on a lease that still reads as this node's: an earlier renewal was probably stored and
     /// its acknowledgement lost. What was read is not proof (see the class remarks), so only its revision is used, for a new
-    /// compare-and-set. Until one is acknowledged the lease keeps the deadline of its last acknowledged write.
+    /// compare-and-set, sent only before the deadline of the last acknowledged write. Until one is acknowledged the lease keeps
+    /// that deadline; the new expiry counts from before the first attempt.
     /// </summary>
     private async ValueTask<Result<Lease>> RenewFromStoredAsync(Lease lease, LeaseValue value, ulong storedRevision, CancellationToken ct)
     {
-        if (storedRevision <= lease.Revision)
+        if (storedRevision <= lease.Revision || _time.GetUtcNow() >= lease.ExpiresAt - _settings.MaxClockSkew)
         {
             return ClusterErrors.NoQuorum();
         }
