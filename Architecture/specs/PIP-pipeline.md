@@ -927,7 +927,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-I-018 | I | Node restart with unsent records resumes from the oldest | Node without pipeline commits 3 batches; next node with the pipeline publishes them, then a 4th → consumer receives 1…4 in order; no unsent row |
 | PIP-I-019 | I | Duplicate publish after a crash between publish and mark deduplicated | Revision 1 published; `sent_at` reset (crash before the mark); new node publishes again → `WP_CFG` holds one message, row sent |
 | PIP-I-020 | I | Start-up waits while the cluster is forming | Three `nats-server` processes, two back after a stop: provisioning with 3 replicas waits (log 1616); third server starts → streams ready |
-| PIP-I-021 | I | Lack of storage in a cluster | All three up: a size that fits not even at the floor → `pipeline.stream.incompatible` at once; two up: waits, size kept; third up → size halved (log 1604), streams ready |
+| PIP-I-021 | I | Lack of storage in a cluster | Two up, a size that fits not even at the floor → waits (log 1616); third up → `pipeline.stream.incompatible` (cannot reserve); with a floor that fits → size halved (log 1604), streams ready |
 
 ## 15. Tasks
 
