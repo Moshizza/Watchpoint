@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json.Nodes;
 using Npgsql;
 using Shouldly;
+using Watchpoint.ContractTests.Integrations;
 using Watchpoint.Hosting;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.IntegrationTests.Host;
@@ -267,7 +268,7 @@ public sealed class HostContractTests(PostgresContainerFixture postgres)
             {
                 using var key = new TestKey("dev-" + name);
                 key.WriteDevelopmentKey(Path.Combine(folder, "integrations", "dev-keys"));
-                SimulatorPackage.Stage(AppContext.BaseDirectory, Path.Combine(folder, "builtin", "simulator"), key);
+                SimulatorPackage.Stage(Simulators.ContentSource, AppContext.BaseDirectory, Path.Combine(folder, "builtin", "simulator"), key);
             }
 
             prepare?.Invoke(folder);
