@@ -153,6 +153,17 @@ breadcrumb (clickable), server, flags (maintenance, disabled, orphaned, server u
 The context panel shows `DeviceSummaryCard` of the selection anywhere in the app (explorer,
 alarms, synoptics later).
 
+### 6.1 Data on screen when a refetch fails (T1.25d)
+
+- Data already loaded stays when a refetch fails for a reason that says nothing about the object: 5xx, 408, no answer. It is
+  marked stale: the values of the device page with the stale marker, and a "Stale data" note (device flags, alarm details,
+  commands). Every other failure (not found, 401, 403) takes the data off the screen, in every view of that object.
+- `keptQuery` (`shared/keptQuery.ts`) decides this; `useDevice`, `useAlarmDetail` and `useAvailableCommands` apply it. A page
+  never tests `isError` before `data`: a node that restarts answers 503 for a moment, and the page would be lost for good.
+- When the live connection returns, the failed queries that are on screen are repeated once each (`RefetchOnReconnect`), and
+  only those: after a node restart every client reconnects at the same moment. No polling.
+- While the live connection is lost, the values of the device page are marked stale (§5, connection banner).
+
 ## 7. Alarm console (part 2, T2.14)
 
 Bottom panel (dockable, can be undocked to its own window on desktop).
@@ -431,6 +442,9 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-094 | Operator note creation |
 | UIO-U-095 | Device page events and alarms tabs filtered by device |
 | UIO-U-096 | Overview: `measurement.value` shown with the unit of the device attribute `unit` (UCUM symbol), T1.25 |
+| UIO-U-097 | Refetch fails with 5xx, 408 or no answer → the device stays on screen, marked stale (T1.25d) |
+| UIO-U-098 | Refetch answered 401, 403 or 404 → the device leaves the screen, the context panel too (T1.25d) |
+| UIO-U-099 | Live connection returns → each failed query on screen is repeated once, also one still running then; no other query (T1.25d) |
 
 ## 13. Tasks
 
@@ -440,3 +454,4 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | T2.14 | §7–§9 | UIO-U-031…UIO-U-070 |
 | T2.15 | §10, §11 | UIO-U-071…UIO-U-095 |
 | T1.25 | §6 (measurement unit) | UIO-U-096 |
+| T1.25d | §6.1 (data kept when a refetch fails, repeat on reconnect) | UIO-U-097…UIO-U-099 |

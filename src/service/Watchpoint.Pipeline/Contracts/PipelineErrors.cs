@@ -20,6 +20,9 @@ public static class PipelineErrors
     /// <summary>Code of <see cref="StreamIncompatible"/>.</summary>
     public const string StreamIncompatibleCode = "pipeline.stream.incompatible";
 
+    /// <summary>Code of <see cref="StreamTooFewPeers"/>.</summary>
+    public const string StreamTooFewPeersCode = "pipeline.stream.too_few_peers";
+
     /// <summary>Code of <see cref="ObservationMalformed"/>.</summary>
     public const string ObservationMalformedCode = "pipeline.observation.malformed";
 
@@ -100,4 +103,12 @@ public static class PipelineErrors
     /// <returns>The error (Internal).</returns>
     public static Error StreamIncompatible(string stream, string reason) =>
         Error.Create(ErrorKind.Internal, StreamIncompatibleCode, ("stream", stream)) with { DeveloperDetail = reason };
+
+    /// <summary>The NATS cluster has too few peers to hold a stream with its configured replicas.</summary>
+    /// <param name="stream">The stream name.</param>
+    /// <param name="replicas">The number of replicas the stream needs.</param>
+    /// <param name="reason">The refusal of JetStream (for developers).</param>
+    /// <returns>The error (Unavailable).</returns>
+    public static Error StreamTooFewPeers(string stream, int replicas, string reason) =>
+        Error.Create(ErrorKind.Unavailable, StreamTooFewPeersCode, ("stream", stream), ("replicas", replicas)) with { DeveloperDetail = reason };
 }

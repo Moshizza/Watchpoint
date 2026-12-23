@@ -4,7 +4,6 @@ using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Testing;
-using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
@@ -143,12 +142,14 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
         await using var backup = RemoteHostProcess.Run(backupData);
         await Diagnosed(node, [primary, backup], async () =>
         {
+            // Both are up: a primary that takes longer than the (short) delay to connect would rightly be failed over from.
+            await HostAsync(node, primaryId, h => h.State == HostState.Ready, "the primary host is ready");
             await HostAsync(node, backupId, h => h.State == HostState.Ready, "the backup host is ready");
-            var registry = node.Services.GetRequiredService<IHostRegistry>();
-            (await registry.UpdateAsync(HostId.From(primaryId), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(backupId) },
-                null, _admin, Ct)).IsSuccess.ShouldBeTrue();
+            await SetBackupAsync(node, primaryId, backupId);
             var folder = TickerFolder(node, "i013");
             var connection = await TickerAsync(node, primaryId, folder);
+            await HostAsync(node, primaryId, h => h.Connections.Contains(connection), "the connection runs on its own host first");
+            Host(node, backupId)!.Connections.ShouldNotContain(connection, "nothing failed yet");
             var door = await DoorAsync(node);
             TickerPackage.Go(folder, 1, 10);
             await PollAsync(async () => (await Numbers(node, door)).Count == 10, "events through the primary host");
@@ -166,6 +167,73 @@ public sealed class RemoteHostIntegrationTests(PostgresContainerFixture postgres
             await Eventually.UntilAsync(() => TickerPackage.Done(folder, 1) is not null, _wait, "the connector on the backup host runs", ct: Ct);
             await PollAsync(async () => (await Numbers(node, door)).Count == 20, "events through the backup host");
             Directory.EnumerateFiles(Path.Combine(backupData, "packages", TickerPackage.Id), "manifest.json", SearchOption.AllDirectories).ShouldNotBeEmpty();
+        });
+    }
+
+    [Fact]
+    public async Task IHO_I_013_A_host_that_connects_after_its_backup_keeps_its_connections()
+    {
+        // As after a restart of the node: the backup is back first, the primary a moment later, well within the delay (2 min).
+        var port = ToxiproxyFixture.FreePort();
+        await using var node = await StartAsync("iho-i013b", $"https://127.0.0.1:{port}", $"https://localhost:{port}");
+        var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
+        var (backupId, backupData) = await RemoteHostProcess.PairAsync(node, "host-b", Ct);
+        await using var backup = RemoteHostProcess.Run(backupData);
+        await Diagnosed(node, [backup], async () =>
+        {
+            await HostAsync(node, backupId, h => h.State == HostState.Ready, "the backup host is ready");
+            await SetBackupAsync(node, primaryId, backupId);
+            var connection = await CreateTickerAsync(node, primaryId, TickerFolder(node, "i013b"));
+            await StateAsync(node, connection, ConnectionState.Faulted, "the connection waits for its own host");
+
+            await using var primary = RemoteHostProcess.Run(primaryData);
+            await StateAsync(node, connection, ConnectionState.Connected, "connected once its own host is there");
+            Host(node, primaryId)!.Connections.ShouldContain(connection);
+            Host(node, backupId)!.Connections.ShouldNotContain(connection);
+            node.Logs.WithEventId(FailedOver).ShouldBeEmpty("its host was never unavailable for the delay");
+        });
+    }
+
+    [Fact]
+    public async Task IHO_I_013_Connections_of_a_host_that_never_connects_start_on_its_backup_host()
+    {
+        // As after a restart of the node while the primary is dead: no link is lost, the delay still counts.
+        var port = ToxiproxyFixture.FreePort();
+        await using var node = await StartAsync("iho-i013c", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
+            new() { ["Hosts:FailoverDelay"] = "PT3S" });
+        var (primaryId, _) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
+        var (backupId, backupData) = await RemoteHostProcess.PairAsync(node, "host-b", Ct);
+        await using var backup = RemoteHostProcess.Run(backupData);
+        await Diagnosed(node, [backup], async () =>
+        {
+            await HostAsync(node, backupId, h => h.State == HostState.Ready, "the backup host is ready");
+            await SetBackupAsync(node, primaryId, backupId);
+            var connection = await CreateTickerAsync(node, primaryId, TickerFolder(node, "i013c"));
+            await StateAsync(node, connection, ConnectionState.Faulted, "the connection waits for its own host first");
+            await StateAsync(node, connection, ConnectionState.Connected, "connected on the backup after the delay");
+            Host(node, backupId)!.Connections.ShouldContain(connection);
+        });
+    }
+
+    [Fact]
+    public async Task IHO_I_013_A_backup_host_given_to_a_running_connection_takes_it_over()
+    {
+        var port = ToxiproxyFixture.FreePort();
+        await using var node = await StartAsync("iho-i013d", $"https://127.0.0.1:{port}", $"https://localhost:{port}",
+            new() { ["Hosts:FailoverDelay"] = "PT3S" });
+        var (primaryId, primaryData) = await RemoteHostProcess.PairAsync(node, "host-a", Ct);
+        var (backupId, backupData) = await RemoteHostProcess.PairAsync(node, "host-b", Ct);
+        await using var primary = RemoteHostProcess.Run(primaryData);
+        await using var backup = RemoteHostProcess.Run(backupData);
+        await Diagnosed(node, [primary, backup], async () =>
+        {
+            await HostAsync(node, primaryId, h => h.State == HostState.Ready, "the primary host is ready");
+            await HostAsync(node, backupId, h => h.State == HostState.Ready, "the backup host is ready");
+            var connection = await TickerAsync(node, primaryId, TickerFolder(node, "i013d"));
+            await SetBackupAsync(node, primaryId, backupId);
+            await primary.KillAsync();
+            await HostAsync(node, backupId, h => h.Connections.Contains(connection), "the connection moved to the backup host");
+            await StateAsync(node, connection, ConnectionState.Connected, "connected on the backup");
         });
     }
 

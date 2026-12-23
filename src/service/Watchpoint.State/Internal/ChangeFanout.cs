@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Model.Contracts;
 using Watchpoint.State.Contracts;
 
 namespace Watchpoint.State.Internal;
@@ -15,11 +17,34 @@ internal sealed class ChangeFanout(RecentChangesRing ring, ILogger<ChangeFanout>
 {
     private readonly ConcurrentDictionary<Listener, bool> _listeners = new();
 
+    /// <summary>The changes waiting for delivery before a worker waits its turn to deliver instead of leaving them to another.</summary>
+    private const int MaxPending = 10_000;
+
+    /// <summary>
+    /// Makes numbering a change and queueing it for delivery one step across the partition workers. Nothing else happens
+    /// under it, whatever the number of listeners.
+    /// </summary>
+    private readonly Lock _order = new();
+
+    /// <summary>Held by the one worker that delivers; the others leave their change in <see cref="_pending"/>.</summary>
+    private readonly Lock _delivery = new();
+
+    /// <summary>The numbered changes not yet offered to the listeners, in sequence order.</summary>
+    private readonly ConcurrentQueue<StateChange> _pending = new();
+
     /// <inheritdoc />
     public IStateChangeListener Subscribe(string name, int capacity)
     {
         var listener = new Listener(name, capacity, Remove);
-        _listeners.TryAdd(listener, true);
+
+        // Under the order lock: every change numbered before the registration is complete in the ring, every later one
+        // reaches the listener, so a resume from the ring (GetChangesSince) misses none. A change numbered just before
+        // may reach it as well: a subscription skips what its position already covers.
+        lock (_order)
+        {
+            _listeners.TryAdd(listener, true);
+        }
+
         return listener;
     }
 
@@ -29,14 +54,61 @@ internal sealed class ChangeFanout(RecentChangesRing ring, ILogger<ChangeFanout>
     /// <inheritdoc />
     public long LastSequence => ring.LastSequence;
 
-    /// <summary>Delivers a change to every registered listener; never blocks.</summary>
-    public void Publish(StateChange change)
+    /// <summary>
+    /// Numbers a change (<see cref="RecentChangesRing.Append"/>) and delivers it to every registered listener, in
+    /// sequence order whichever partition worker produced it; never blocks on a listener. A client ignores a delta at or
+    /// below the last sequence it applied (API §8.4), so a change overtaken by a later one would never be shown.
+    /// </summary>
+    /// <param name="entityId">The entity that changed.</param>
+    /// <param name="changedProperties">The properties that changed.</param>
+    /// <param name="healthChanged">Whether the health or the availability of the server changed.</param>
+    /// <param name="newOverallState">The new overall state when it changed.</param>
+    /// <param name="at">When the change was applied.</param>
+    /// <param name="floor">The event log sequence of the record that produced the change, or 0.</param>
+    public void Append(Guid entityId, IReadOnlyList<PropertyPath> changedProperties, bool healthChanged, OverallState? newOverallState, DateTimeOffset at, long floor = 0)
     {
-        foreach (var listener in _listeners.Keys)
+        lock (_order)
         {
-            if (listener.Offer(change))
+            _pending.Enqueue(ring.Append(entityId, changedProperties, healthChanged, newOverallState, at, floor));
+        }
+
+        Deliver();
+    }
+
+    /// <summary>
+    /// Offers the pending changes to every listener, one worker at a time and so in order. A worker that finds another one
+    /// delivering leaves its change to it, and only waits when too many are pending (the producers outrun the delivery).
+    /// </summary>
+    private void Deliver()
+    {
+        // Checked again after each round: a change queued while the deliverer was leaving is not left behind.
+        while (!_pending.IsEmpty)
+        {
+            if (_pending.Count > MaxPending)
             {
-                StateLog.ListenerOverflowed(logger, listener.Name);
+                _delivery.Enter();
+            }
+            else if (!_delivery.TryEnter())
+            {
+                return;
+            }
+
+            try
+            {
+                while (_pending.TryDequeue(out var change))
+                {
+                    foreach (var (listener, _) in _listeners)
+                    {
+                        if (listener.Offer(change))
+                        {
+                            StateLog.ListenerOverflowed(logger, listener.Name);
+                        }
+                    }
+                }
+            }
+            finally
+            {
+                _delivery.Exit();
             }
         }
     }

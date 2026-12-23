@@ -373,6 +373,11 @@ public sealed record AlarmFilter(int? MinPriority, int? MaxPriority, IReadOnlyLi
 public sealed record AlarmCounters(int Active, int Unacknowledged, int Mine, IReadOnlyDictionary<string /* band */, int> ByBand);
 ```
 
+Threads: the worker of a partition is the only writer of its alarms (§7.2); queries, the live topic and
+other modules read from any thread. Every change publishes a new immutable map of the partition's alarms, so
+a reader sees each partition as it was at one moment and never waits for a worker. Rules and overrides are
+read the same way while they are edited.
+
 API:
 
 | Method and path | Permission | |
@@ -712,6 +717,10 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-136 | Scope preview: count of matching devices, first 50 by name (id, name, type, location); empty and system-only scopes match none (T3.13) |
 | ALM-U-137 | Test condition: compiled against the device's type, evaluated with its current values → value + type; compile and evaluation errors as diagnostics; unknown device → `registry.device.not_found` (T3.13) |
 | ALM-U-138 | Stored rule read when jsonb moved the `type` discriminators after the other properties (T2.10c, found by ALM-I-002) |
+| ALM-U-139 | Active alarms, counters and single alarms read by other threads during raises, acknowledgements, resolves, closes and purges: no error, no alarm missing or twice (T2.10e) |
+| ALM-U-140 | A read that started sees the alarms of the partition as they were, whatever changes meanwhile (T2.10e) |
+| ALM-U-141 | Live topic: subscribe, resync and filter change while alarms are changed (T2.10e) |
+| ALM-U-142 | Rules and overrides listed, read and resolved while they are saved and deleted (T2.10e) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Crash during alarm actions → no duplicate actions |
@@ -742,3 +751,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.11 | §10–§13 | ALM-U-071…ALM-U-110 |
 | T2.12 | §14–§15 | ALM-U-111…ALM-U-125, ALM-I-011…ALM-I-014 |
 | T2.10b | §3, §4, §8 | ALM-U-127…134 (persistence, rule service, templates, REST), ALM-I-001…ALM-I-010 |
+| T2.10e | §7.2, §8 (concurrent readers) | ALM-U-139…ALM-U-142 |

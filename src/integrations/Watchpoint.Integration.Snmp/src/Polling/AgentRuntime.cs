@@ -25,14 +25,29 @@ internal enum AgentState
     ConfigError,
 }
 
+/// <summary>The answer to a request to poll an agent.</summary>
+internal enum PollTurn
+{
+    /// <summary>The caller polls now.</summary>
+    Started,
+
+    /// <summary>Another poll is running.</summary>
+    Busy,
+
+    /// <summary>A poll that started after the request has already completed.</summary>
+    Done,
+}
+
 /// <summary>The runtime state of one agent: session, poller, mapper, inventory and statistics.</summary>
 internal sealed class AgentRuntime(SnmpAgent agent, int position, IReadOnlyList<DeviceProfile> profiles, MibRepository mibs)
 {
     /// <summary>Polls a row must be missing from before its device leaves the inventory (debounce).</summary>
     public const int MissingPollsBeforeRemoval = 2;
 
-    private int _running;
-    private TaskCompletionSource? _done;
+    private readonly Lock _pollLock = new();
+    private TaskCompletionSource? _running;
+    private long _started;
+    private long _lastCompleted;
 
     public SnmpAgent Agent { get; } = agent;
 
@@ -78,25 +93,57 @@ internal sealed class AgentRuntime(SnmpAgent agent, int position, IReadOnlyList<
 
     public IReadOnlyList<string> LastProblems { get; set; } = [];
 
-    /// <summary>Gets the poll running now, completed when it ends (a refresh waits for it instead of starting another).</summary>
-    public Task Running => Volatile.Read(ref _done)?.Task ?? Task.CompletedTask;
-
-    public bool TryEnter()
+    /// <summary>Gets the number of the last poll started; a poll with a higher number starts after this was read.</summary>
+    public long LastStarted
     {
-        if (Interlocked.CompareExchange(ref _running, 1, 0) != 0)
+        get
         {
-            return false;
+            lock (_pollLock)
+            {
+                return _started;
+            }
         }
-
-        Volatile.Write(ref _done, new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously));
-        return true;
     }
 
-    public void Exit()
+    /// <summary>
+    /// Starts a poll unless one is running (one per agent at a time) or a whole poll already ran after number <paramref name="asked"/>.
+    /// </summary>
+    /// <param name="asked">The value of <see cref="LastStarted"/> when the poll was asked for.</param>
+    /// <param name="running">The end of the running poll, for <see cref="PollTurn.Busy"/>.</param>
+    public PollTurn Enter(long asked, out Task running)
     {
-        var done = Interlocked.Exchange(ref _done, null);
-        Volatile.Write(ref _running, 0);
-        done?.TrySetResult();
+        lock (_pollLock)
+        {
+            running = _running?.Task ?? Task.CompletedTask;
+            if (_running is not null)
+            {
+                return PollTurn.Busy;
+            }
+
+            if (_lastCompleted > asked)
+            {
+                return PollTurn.Done;
+            }
+
+            _started++;
+            _running = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            return PollTurn.Started;
+        }
+    }
+
+    /// <summary>Ends the running poll; one that was cancelled does not count for those waiting for a poll.</summary>
+    public void Exit(bool completed)
+    {
+        lock (_pollLock)
+        {
+            if (completed)
+            {
+                _lastCompleted = _started;
+            }
+
+            _running!.SetResult();
+            _running = null;
+        }
     }
 
     /// <summary>

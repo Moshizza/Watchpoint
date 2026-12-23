@@ -1,6 +1,7 @@
 using Watchpoint.Hosting;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Host.Modules;
 
@@ -21,6 +22,7 @@ public sealed class IdentityModule : IWatchpointModule
         ArgumentNullException.ThrowIfNull(context);
 
         services.AddIdentityModule(BindSettings(context));
+        services.AddStartupTask<IdentityLoadStartupTask>();
         services.AddStartupTask<BootstrapAdminStartupTask>();
     }
 
@@ -53,6 +55,28 @@ public sealed class IdentityModule : IWatchpointModule
     {
         // HTTP API endpoints are mapped by the API module (task T1.19 / spec IDN §7.2)
     }
+}
+
+/// <summary>
+/// Phase <c>Configuration</c>, order -20: loads the users and sessions once the migrations have run, so that the synchronous
+/// reads of the later start-up tasks find them in memory (IDN §4). The background services only refresh and retry.
+/// </summary>
+/// <param name="services">The node service provider.</param>
+/// <param name="storage">The storage start-up service (retry while the database is unavailable).</param>
+public sealed class IdentityLoadStartupTask(IServiceProvider services, IStorageStartup storage) : IStartupTask
+{
+    /// <inheritdoc />
+    public StartupPhase Phase => StartupPhase.Configuration;
+
+    /// <inheritdoc />
+    public int Order => -20;
+
+    /// <inheritdoc />
+    public string Name => "Identity: load users and sessions";
+
+    /// <inheritdoc />
+    public Task ExecuteAsync(CancellationToken ct) =>
+        StorageStartupExitCode.RunAsync(() => storage.LoadAsync(token => services.LoadIdentityAsync(token), ct));
 }
 
 /// <summary>

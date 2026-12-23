@@ -100,6 +100,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         recorder.StatusChanged += (sender, args) => StatusChanged?.Invoke(this, args);
         packages.Changed += OnPackageChanged;
         registry.Changed += OnRegistryChanged;
+        host.HostChanged += OnHostChanged;
         if (_ownership.IsClustered)
         {
             _ownership.Changed += OnOwnershipChanged;
@@ -733,6 +734,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
         _packages.Changed -= OnPackageChanged;
         _registry.Changed -= OnRegistryChanged;
+        _host.HostChanged -= OnHostChanged;
         await _shutdown.CancelAsync().ConfigureAwait(false);
         _watchdog?.Dispose();
         lock (_staggerTimers)
@@ -1235,6 +1237,30 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         foreach (var runtime in _runtimes.Values.Where(r => r.Connection.PackageId == e.Package.Id && r.Connection.PackageVersion == e.Package.Version))
         {
             Observe(runtime.SetPackageAvailableAsync(true, "packageEnabled"), runtime.Connection.Id, "package enabled");
+        }
+    }
+
+    /// <summary>
+    /// A host went away or a backup connected: the connections that can fail over do so when it is due. A host is connected: the
+    /// connections on it that wait because it was away start, one <c>Connections:StartStagger</c> apart as at start-up (IHO §9).
+    /// </summary>
+    private void OnHostChanged(HostInfo host)
+    {
+        foreach (var runtime in _runtimes.Values.Where(r => _host.FailoverDue(r.Connection) is not null))
+        {
+            runtime.CheckFailover();
+        }
+
+        if (host.State != HostState.Ready)
+        {
+            return;
+        }
+
+        var index = 0;
+        foreach (var runtime in _runtimes.Values.Where(r => r.WaitsForHost && _host.ReadyHost(r.Connection) == host.Id)
+            .OrderBy(r => r.Connection.Name.Default, StringComparer.Ordinal).ThenBy(r => r.Connection.Id.Value))
+        {
+            runtime.StartOnHostReturn(_options.StartStagger * index++);
         }
     }
 

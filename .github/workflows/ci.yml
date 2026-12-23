@@ -173,7 +173,21 @@ jobs:
             --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }} > ci-output/filter
           mapfile -t filter < ci-output/filter
           printf '%s\n' "${filter[@]}" | grep -v '^--'
+          # The test runner prints no name until a test has ended: name the tests that run longer than 2 minutes
+          # (xunit.runner.json) while they run, so a hang can be traced.
+          diagnostics="$GITHUB_WORKSPACE/TestResults/diagnostics"
+          mkdir -p "$diagnostics"
+          (
+            seen=0
+            while sleep 15; do
+              cat "$diagnostics"/*.diag 2>/dev/null | grep -F '[Long Running Test]' > "$RUNNER_TEMP/long-running" || true
+              tail -n "+$((seen + 1))" "$RUNNER_TEMP/long-running"
+              seen=$(wc -l < "$RUNNER_TEMP/long-running")
+            done
+          ) &
+          trap "kill $!" EXIT
           dotnet test --test-modules tests/service/Watchpoint.IntegrationTests/bin/Release/net10.0/Watchpoint.IntegrationTests.dll \
+            --diagnostic --diagnostic-verbosity Information --diagnostic-output-directory "$diagnostics" \
             --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml "${filter[@]}"
 
       - name: Upload test results

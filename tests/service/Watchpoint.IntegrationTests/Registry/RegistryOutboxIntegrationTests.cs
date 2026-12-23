@@ -287,6 +287,7 @@ public sealed class RegistryOutboxIntegrationTests(PostgresContainerFixture post
             try
             {
                 await node.Services.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+                await RegistryModule.LoadAsync(node.Services, Ct);
                 if (natsUrl is not null)
                 {
                     await node.Services.GetRequiredService<IEventLogSetup>().EnsureStreamsAsync(Ct);

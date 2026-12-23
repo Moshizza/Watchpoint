@@ -60,6 +60,15 @@ internal sealed partial class PipelineOptions
     /// <summary>How long one read or management call may take.</summary>
     public TimeSpan OperationTimeout { get; set; } = TimeSpan.FromSeconds(5);
 
+    /// <summary>
+    /// How long start-up waits for a NATS cluster that cannot yet place a stream on <see cref="Replicas"/> peers; the
+    /// same 5 minutes as the default of <c>Database:StartupWait</c>.
+    /// </summary>
+    public TimeSpan PlacementTimeout { get; set; } = TimeSpan.FromMinutes(5);
+
+    /// <summary>The longest delay between two attempts to place a stream.</summary>
+    public TimeSpan PlacementRetryDelayMax { get; set; } = TimeSpan.FromSeconds(5);
+
     /// <summary>The first delay between two attempts; doubled up to <see cref="RetryDelayMax"/>.</summary>
     public TimeSpan RetryDelayMin { get; set; } = TimeSpan.FromMilliseconds(50);
 

@@ -33,6 +33,7 @@ import {
   settingsData,
   type IntegrationOptions,
 } from './test-support/integrations.tsx';
+import { tagsData } from './test-support/registry.tsx';
 
 type Harness = Awaited<ReturnType<typeof renderIntegrations>>;
 
@@ -647,7 +648,7 @@ describe('connection wizard', () => {
     await user.click(within(review).getByRole('checkbox', { name: named('Select Roof') }));
     await user.selectOptions(within(review).getByRole('combobox', { name: 'Location' }), 'store');
     await user.click(await button('Set the location'));
-    await user.click(within(review).getByRole('checkbox', { name: 'Camera' }));
+    await user.click(await within(review).findByRole('checkbox', { name: 'Camera' }));
     await user.click(await button('Set the tags'));
     expect(row('Roof')).toContain('Campus › Store');
     expect(row('Roof')).toContain('Camera');
@@ -660,6 +661,58 @@ describe('connection wizard', () => {
       overrides: { 'cam-3': { locationId: 'store', tags: ['t-cam'] } },
       defaultLocation: 'bldg',
     });
+  });
+
+  it('UIF-U-041 discovery review keeps a row control while data arrives and after a choice', async () => {
+    let answerTags = () => {};
+    const tags = new Promise<void>((resolve) => {
+      answerTags = resolve;
+    });
+    const user = userEvent.setup();
+    const { review } = await toReview(user, {
+      routes: {
+        'GET /api/v1/tags': async () => {
+          await tags;
+          return { items: tagsData, nextCursor: null };
+        },
+      },
+    });
+    const box = () => within(review).getByRole<HTMLInputElement>('checkbox', { name: named('Select Roof') });
+    const roof = box();
+    answerTags();
+    await within(review).findByRole('checkbox', { name: 'Camera' });
+    // A click that began before the tags arrived still lands, and keyboard focus stays on the row.
+    await user.click(roof);
+    expect(box()).toBe(roof);
+    expect(roof.checked).toBe(true);
+    expect(document.activeElement).toBe(roof);
+  });
+
+  it('UIF-U-040 discovery review shows no devices before the list of found devices answers', async () => {
+    let answerList = () => {};
+    const list = new Promise<void>((resolve) => {
+      answerList = resolve;
+    });
+    const user = userEvent.setup();
+    const h = await openWizard({
+      routes: {
+        ...jobRoutes,
+        'GET /api/v1/connections/{id}/discovered': async () => {
+          await list;
+          return { items: discoveredData, nextCursor: null };
+        },
+      },
+    });
+    await toDiscovery(user, h);
+    const review = await screen.findByTestId('discovery-review');
+    await waitFor(() => {
+      expect(sent(h, 'GET', '/api/v1/connections/c2/discovered')).toHaveLength(1);
+    });
+    // The job's inventory names the devices already, but not which of them are new.
+    expect(within(review).queryByText('Encoder')).toBeNull();
+    answerList();
+    await within(review).findByText('Encoder');
+    expect(plain(within(review).getByTestId('review-count').textContent)).toBe('0 of 4 selected');
   });
 
   it('UIF-U-042 unknown types flagged and not importable', async () => {

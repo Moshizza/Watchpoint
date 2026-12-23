@@ -32,15 +32,14 @@ public sealed class UserCacheTests : IDisposable
         var alice = (await directory.CreateAsync(new NewUser("alice", "Alice Martin"), Password, _ctx, Ct)).Value;
         await directory.CreateAsync(new NewUser("bob", "Bob Durand"), Password, _ctx, Ct);
 
-        // Watchpoint's data sources refuse a synchronous open (PostgresDataSources): the old reads failed like this.
+        // Watchpoint's data sources refuse a synchronous open (PostgresDataSources). Before the load a read is refused, and opens none.
         _guard.Armed = true;
-        Should.Throw<NotSupportedException>(() => directory.Get(alice));
+        Should.Throw<InvalidOperationException>(() => directory.Get(alice));
+        Should.Throw<InvalidOperationException>(() => directory.FindByLogin("alice"));
+        Should.Throw<InvalidOperationException>(() => directory.Query(new UserQuery(), new PageRequest(10)));
 
-        Should.Throw<NotSupportedException>(() => _harness.SessionRegistry.IsRevoked(SessionId.New()));
-
-        // The background loads read asynchronously; the reads are then served from memory.
+        // The loads read asynchronously; the reads are then served from memory.
         await refresher.RefreshOnceAsync(Ct);
-        await _harness.SessionRegistry.LoadAsync(Ct);
         _harness.SessionRegistry.IsRevoked(SessionId.New()).ShouldBeFalse();
         directory.Get(alice).Value.DisplayName.ShouldBe("Alice Martin");
         directory.FindByLogin(" ALICE ").Value.Id.ShouldBe(alice);
@@ -58,7 +57,85 @@ public sealed class UserCacheTests : IDisposable
         (await directory.DeleteAsync(carol, _ctx, Ct)).IsSuccess.ShouldBeTrue();
         directory.Get(carol).IsSuccess.ShouldBeFalse();
         directory.FindByLogin("carol").IsSuccess.ShouldBeFalse();
-        _guard.SynchronousOpens.ShouldBe(2);
+        _guard.SynchronousOpens.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IDN_U_146_A_password_sign_in_updates_the_cached_user()
+    {
+        var bob = (await _harness.UserDirectory.CreateAsync(new NewUser("bob", "Bob Durand"), Password, _ctx, Ct)).Value;
+        (await _harness.CreateAuthService().SignInLocalAsync(new SignInRequest("bob", Password, new ClientContext(ClientKind.Desktop, "d-1")), Ct)).IsSuccess.ShouldBeTrue();
+
+        // The sign-in wrote the row: its new version is the one the next update needs.
+        var cached = _harness.UserDirectory.Get(bob).Value;
+        cached.LastSignInAt.ShouldBe(_harness.Clock.GetUtcNow());
+        (await _harness.UserDirectory.UpdateAsync(bob, new UserUpdate(DisplayName: "Bob D."), cached.Version, _ctx, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    /// <summary>The administrator's write lands between the sign-in's save and its update of the cache.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task IDN_U_147_A_sign_in_never_puts_an_older_user_over_a_newer_one(bool delete)
+    {
+        var afterSave = new AfterSignInSave();
+        using var harness = new TestIdentityHarness(interceptor: afterSave);
+        var bob = (await harness.UserDirectory.CreateAsync(new NewUser("bob", "Bob Durand"), Password, _ctx, Ct)).Value;
+        afterSave.Then = async () =>
+        {
+            await using var db = await harness.DbFactory.CreateDbContextAsync(Ct);
+            var version = (await db.Users.FindAsync([bob], Ct))!.RowVersion;
+            (delete
+                ? await harness.UserDirectory.DeleteAsync(bob, _ctx, Ct)
+                : await harness.UserDirectory.UpdateAsync(bob, new UserUpdate(Enabled: false), version, _ctx, Ct)).IsSuccess.ShouldBeTrue();
+        };
+        await harness.CreateAuthService().SignInLocalAsync(new SignInRequest("bob", Password, new ClientContext(ClientKind.Desktop, "d-1")), Ct);
+        afterSave.Then.ShouldBeNull("the write ran between the save and the cache");
+
+        void Check()
+        {
+            if (delete)
+            {
+                harness.UserDirectory.Get(bob).IsSuccess.ShouldBeFalse();
+                harness.UserDirectory.FindByLogin("bob").IsSuccess.ShouldBeFalse();
+            }
+            else
+            {
+                harness.UserDirectory.Get(bob).Value.Enabled.ShouldBeFalse();
+            }
+        }
+
+        Check();
+        await harness.UserCache.RefreshAsync(Ct);
+        Check();
+    }
+
+    [Fact]
+    public async Task IDN_U_148_A_refresh_and_a_late_write_keep_the_higher_version()
+    {
+        var cache = _harness.UserCache;
+        var bob = (await _harness.UserDirectory.CreateAsync(new NewUser("bob", "Bob Durand"), Password, _ctx, Ct)).Value;
+        async Task<Watchpoint.Identity.Internal.Storage.UserEntity> RowAsync()
+        {
+            await using var db = await _harness.DbFactory.CreateDbContextAsync(Ct);
+            return (await db.Users.FindAsync([bob], Ct))!;
+        }
+
+        // Another node disabled bob while this node wrote him: the refresh reads the newer row, this node's write is older.
+        var older = await RowAsync();
+        var (elsewhere, elsewhereRefresher, _) = CachedDirectory();
+        await elsewhereRefresher.RefreshOnceAsync(Ct);
+        (await elsewhere.UpdateAsync(bob, new UserUpdate(Enabled: false), older.RowVersion, _ctx, Ct)).IsSuccess.ShouldBeTrue();
+        _guard.AfterQuery = () => cache.Put(older);
+        await cache.RefreshAsync(Ct);
+        _guard.AfterQuery.ShouldBeNull();
+        _harness.UserDirectory.Get(bob).Value.Enabled.ShouldBeFalse();
+
+        // Deleted elsewhere: once a refresh has seen it, a late older write does not bring him back.
+        (await elsewhere.DeleteAsync(bob, _ctx, Ct)).IsSuccess.ShouldBeTrue();
+        await cache.RefreshAsync(Ct);
+        cache.Put(older);
+        _harness.UserDirectory.Get(bob).IsSuccess.ShouldBeFalse();
     }
 
     [Fact]
@@ -122,6 +199,17 @@ public sealed class UserCacheTests : IDisposable
 
         public bool Armed { get; set; }
 
+        /// <summary>Runs once when a connection closes, i.e. after a query and before its result is used.</summary>
+        public Action? AfterQuery { get; set; }
+
+        public override Task ConnectionClosedAsync(DbConnection connection, ConnectionEndEventData eventData)
+        {
+            var then = AfterQuery;
+            AfterQuery = null;
+            then?.Invoke();
+            return Task.CompletedTask;
+        }
+
         public int SynchronousOpens => _synchronousOpens;
 
         public override InterceptionResult ConnectionOpening(DbConnection connection, ConnectionEventData eventData, InterceptionResult result)
@@ -130,6 +218,23 @@ public sealed class UserCacheTests : IDisposable
             {
                 Interlocked.Increment(ref _synchronousOpens);
                 throw new NotSupportedException("Watchpoint opens database connections asynchronously only.");
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>Runs <see cref="Then"/> once, after the save that records a sign-in and before the caller goes on.</summary>
+    private sealed class AfterSignInSave : SaveChangesInterceptor
+    {
+        public Func<Task>? Then { get; set; }
+
+        public override async ValueTask<int> SavedChangesAsync(SaveChangesCompletedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            if (Then is { } then && eventData.Context!.ChangeTracker.Entries<Watchpoint.Identity.Internal.Storage.UserEntity>().Any(e => e.Entity.LastSignInAt is not null))
+            {
+                Then = null;
+                await then();
             }
 
             return result;

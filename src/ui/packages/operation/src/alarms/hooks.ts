@@ -3,6 +3,7 @@ import { useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useLiveSubscription } from '@watchpoint/live';
 import { useEffect, useRef, useState } from 'react';
 import type { Raw } from '../commands/model.ts';
+import { keptQuery } from '../shared/keptQuery.ts';
 import { decodeAlarm, type AlarmItem } from './model.ts';
 import type { Procedure, ProcedureAnswers } from './procedure.ts';
 
@@ -111,7 +112,7 @@ export interface AlarmDetail {
 export const alarmDetailPath = '/api/v1/alarms/{id}';
 
 export function useAlarmDetail(id: string | undefined) {
-  return useApiQuery<AlarmDetail>(alarmDetailPath, { path: { id } }, { enabled: id !== undefined });
+  return keptQuery(useApiQuery<AlarmDetail>(alarmDetailPath, { path: { id } }, { enabled: id !== undefined }));
 }
 
 /** Re-reads the alarm's details (after an action, or when the live item changed). */

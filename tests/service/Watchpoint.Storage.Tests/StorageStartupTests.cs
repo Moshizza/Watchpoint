@@ -66,6 +66,41 @@ public sealed class StorageStartupTests
         logs.WithEventId(1202).Count().ShouldBe(provider.ProbeCount - 1);
     }
 
+    [Fact]
+    public async Task STO_U_026_A_start_up_load_follows_the_wait_rule_while_the_database_is_unavailable()
+    {
+        using var logs = new LogCollector();
+        var clock = new TestClock();
+        var startup = Startup(new FakeStorageProvider(), clock, logs, ("Database:StartupWait", "PT1M"));
+
+        // Failing over (57P01), then connection refused (no SQLSTATE), then back: loaded at the third attempt.
+        var failures = new Queue<Exception>([new FakeDbException("57P01"), new InvalidOperationException("wrapped", new FakeDbException(null))]);
+        var attempts = 0;
+        var load = startup.LoadAsync(_ => ++attempts > 0 && failures.TryDequeue(out var failure) ? Task.FromException(failure) : Task.CompletedTask, Ct);
+        await DriveAsync(clock, load);
+        await load;
+        attempts.ShouldBe(3);
+        logs.WithEventId(1202).Count().ShouldBe(2);
+
+        // It never comes back: exit code 75 once Database:StartupWait is over.
+        var never = startup.LoadAsync(_ => Task.FromException(new FakeDbException("57P03")), Ct);
+        await DriveAsync(clock, never);
+        (await Should.ThrowAsync<StorageStartupException>(() => never)).ExitCode.ShouldBe(StorageStartupException.TempFail);
+
+        // Permanent: a missing table, a defect of the load, a refused synchronous open. Thrown at once, as they are.
+        foreach (var permanent in new Exception[] { new FakeDbException("42P01"), new InvalidOperationException("defect"), new FakeDbException(null, new NotSupportedException()) })
+        {
+            attempts = 0;
+            (await Should.ThrowAsync<Exception>(() => startup.LoadAsync(_ => ++attempts > 0 ? Task.FromException(permanent) : Task.CompletedTask, Ct))).ShouldBeSameAs(permanent);
+            attempts.ShouldBe(1);
+        }
+    }
+
+    private sealed class FakeDbException(string? sqlState, Exception? inner = null) : System.Data.Common.DbException("database", inner)
+    {
+        public override string? SqlState => sqlState;
+    }
+
     private static StorageStartup Startup(FakeStorageProvider provider, TestClock clock, LogCollector logs, params (string, string?)[] settings)
     {
         var holder = Holder(Settings(settings), true, provider);

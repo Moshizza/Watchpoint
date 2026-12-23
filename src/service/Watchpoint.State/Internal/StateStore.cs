@@ -449,7 +449,9 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
                 }
             }
 
-            EmitChange(deviceId, [], true, summary.State != current.Summary.State ? summary.State : null, now);
+            // The effective quality of every property follows the server (spec STA §4), so all of them changed for a reader:
+            // a client that received them as stale during the outage gets their stored quality back.
+            EmitChange(deviceId, [.. current.Properties.Keys], true, summary.State != current.Summary.State ? summary.State : null, now);
         }
     }
 
@@ -718,11 +720,8 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
 
     // `floor`: the event log sequence of the record that produced the change (0 for changes no record produced, such as
     // a restore, a registry change or a stale timer); the change-feed sequence is never below it (STA §6.5).
-    private void EmitChange(Guid entityId, IReadOnlyList<PropertyPath> changedProperties, bool healthChanged, OverallState? newOverallState, DateTimeOffset at, long floor = 0)
-    {
-        var change = _ring.Append(entityId, changedProperties, healthChanged, newOverallState, at, floor);
-        _fanout.Publish(change);
-    }
+    private void EmitChange(Guid entityId, IReadOnlyList<PropertyPath> changedProperties, bool healthChanged, OverallState? newOverallState, DateTimeOffset at, long floor = 0) =>
+        _fanout.Append(entityId, changedProperties, healthChanged, newOverallState, at, floor);
 
     private void AdjustAggregates(IReadOnlyList<AggregateScope>? oldScopes, OverallState? oldState, IReadOnlyList<AggregateScope>? newScopes, OverallState? newState)
     {

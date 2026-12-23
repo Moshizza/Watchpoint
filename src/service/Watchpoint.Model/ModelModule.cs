@@ -52,4 +52,17 @@ public static class ModelModule
 
         return services;
     }
+
+    /// <summary>
+    /// Loads the stored package documents (MOD §5.1); the host calls it after the schema migrations, so that types whose
+    /// package was removed stay resolvable.
+    /// </summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<TypeCatalog>().LoadStoredAsync(cancellationToken);
+    }
 }

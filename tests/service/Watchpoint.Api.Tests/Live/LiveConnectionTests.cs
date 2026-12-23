@@ -162,6 +162,20 @@ public sealed class LiveConnectionTests
     }
 
     [Fact]
+    public async Task API_U_063_The_items_of_a_delta_batch_travel_in_one_message()
+    {
+        var topic = new ScriptTopic("aggregates", true);
+        await using var h = new LiveHarness([topic]);
+        await h.SubscribeAsync("aggregates");
+
+        topic.Subscriptions[0].Sink.Delta(2, new TestBatch([new TestDelta("A", []), new TestDelta("B", [])]), "all");
+        await h.Client.WaitForAsync(m => m.OfType<DeltaMessage>().Any(), "the batch");
+
+        h.Client.Of<DeltaMessage>().Single().Sequence.ShouldBe(2);
+        h.Client.Deltas("s1").Select(d => d.Id).ShouldBe(["A", "B"]);
+    }
+
+    [Fact]
     public async Task API_U_044_Non_coalescable_messages_stay_in_order()
     {
         var topic = new ScriptTopic("events", false);

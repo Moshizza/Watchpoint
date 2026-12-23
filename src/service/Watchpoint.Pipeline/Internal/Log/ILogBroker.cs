@@ -47,12 +47,14 @@ internal interface ILogBroker
     /// <summary>Creates a stream.</summary>
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
     /// <exception cref="BrokerStorageException">The broker has less storage than <see cref="StreamSettings.MaxBytes"/>.</exception>
+    /// <exception cref="BrokerPlacementException">The cluster cannot place the stream on enough peers.</exception>
     /// <exception cref="BrokerRejectedException">The broker refused the settings.</exception>
     ValueTask CreateStreamAsync(StreamSettings settings, CancellationToken ct);
 
     /// <summary>Updates a stream.</summary>
     /// <exception cref="BrokerUnavailableException">The broker did not answer.</exception>
     /// <exception cref="BrokerStorageException">The broker has less storage than <see cref="StreamSettings.MaxBytes"/>.</exception>
+    /// <exception cref="BrokerPlacementException">The cluster cannot place the stream on enough peers.</exception>
     /// <exception cref="BrokerRejectedException">The broker refused the settings.</exception>
     ValueTask UpdateStreamAsync(StreamSettings settings, CancellationToken ct);
 }
@@ -145,6 +147,12 @@ internal sealed class BrokerRejectedException(string message, bool tooLarge = fa
 {
     public bool TooLarge { get; } = tooLarge;
 }
+
+/// <summary>
+/// The cluster cannot place a stream on enough peers (JetStream error 10005). It may be temporary: a meta leader refuses
+/// it until it has heard from the other peers.
+/// </summary>
+internal sealed class BrokerPlacementException(string message, Exception? innerException = null) : Exception(message, innerException);
 
 /// <summary>The expected last sequence of a fenced publish did not match (JetStream errors 10071, 10164).</summary>
 internal sealed class BrokerWrongLastSequenceException(string message) : Exception(message);

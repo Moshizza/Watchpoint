@@ -2,6 +2,7 @@ import { useDeviceState } from '@watchpoint/live';
 import { ErrorView, ProblemToast, StateBadge } from '@watchpoint/ui';
 import { X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { StaleNote } from '../shared/StaleNote.tsx';
 import { toBadgeState } from '../shared/states.ts';
 import { useAcknowledge } from './actions.ts';
 import { bandColours } from './AlarmRow.tsx';
@@ -174,7 +175,7 @@ export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void
     [id, fail],
   );
 
-  if (detail.isError && alarm === undefined) {
+  if (detail.error !== null && alarm === undefined) {
     return detail.error.code === 'alarms.not_found' ? (
       <p role="status">{t('alarms.details.notFound')}</p>
     ) : (
@@ -243,6 +244,7 @@ export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void
           <X className="h-4 w-4" aria-hidden="true" />
         </button>
       )}
+      {detail.outdated ? <StaleNote /> : null}
       <Summary alarm={alarm} resolvedAt={resolvedAt} />
       {open ? (
         <div role="toolbar" aria-label={t('alarms.columns.actions')} className="flex flex-wrap gap-1">

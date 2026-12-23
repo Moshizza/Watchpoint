@@ -170,6 +170,6 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1897, Level = LogLevel.Information, Message = "Remote host {HostId} certificate renewed, valid until {NotAfter}")]
     public static partial void RemoteHostCertificateRenewed(ILogger logger, Guid hostId, DateTimeOffset notAfter);
 
-    [LoggerMessage(EventId = 1898, Level = LogLevel.Information, Message = "Connection {ConnectionId} failed over to backup host {HostId}")]
-    public static partial void ConnectionFailedOver(ILogger logger, Guid connectionId, Guid hostId);
+    [LoggerMessage(EventId = 1898, Level = LogLevel.Information, Message = "Connection {ConnectionId} failed over to backup host {HostId}: its host {PrimaryHostId} is unavailable since {UnavailableSince}")]
+    public static partial void ConnectionFailedOver(ILogger logger, Guid connectionId, Guid hostId, Guid primaryHostId, DateTimeOffset unavailableSince);
 }
