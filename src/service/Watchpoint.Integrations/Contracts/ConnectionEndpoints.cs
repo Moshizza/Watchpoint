@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Routing;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Internal.Context;
 using Watchpoint.Integrations.Internal.Storage;
@@ -98,19 +99,21 @@ public static class ConnectionEndpoints
         edit.MapPost("{id:guid}/discover", (Guid id, HttpContext http, IConnectionManager manager, IJobRegistry jobs) =>
         {
             var connection = ConnectionId.From(id);
-            if (!manager.Get(connection).IsSuccess)
+            if (!manager.Get(connection).TryGetValue(out var discovering, out var error))
             {
-                return EndpointResults.Problem(IntegrationErrors.ConnectionNotFoundError(connection));
+                return EndpointResults.Problem(error);
             }
+
+            var package = discovering.PackageId.Value;
 
             // API §5.6: 202 + job; the inventory is the job result.
             var job = jobs.Start("irt.discovery", http.CurrentUser().UserId, async (progress, ct) =>
             {
-                progress.Report(0, "jobs.irt.discovery.running");
-                var discovered = await manager.DiscoverAsync(connection, null, ct).ConfigureAwait(false);
-                return discovered.TryGetValue(out var snapshot, out var error)
+                progress.Report(0, DiscoveryJobProgress.RunningKey);
+                var discovered = await manager.DiscoverAsync(connection, new DiscoveryJobProgress(progress, package), ct).ConfigureAwait(false);
+                return discovered.TryGetValue(out var snapshot, out var failure)
                     ? Result.Success<JsonElement?>(ToElement(writer => WriteInventory(writer, snapshot)))
-                    : (Result<JsonElement?>)error;
+                    : (Result<JsonElement?>)failure;
             });
             return ApiResults.Accepted(job);
         }).WithName("Connections_DiscoverConnection").WithSummary("Start a discovery job (202)");
@@ -132,8 +135,9 @@ public static class ConnectionEndpoints
             return Status(manager, id, await manager.SetProtocolTraceAsync(ConnectionId.From(id), value, ct).ConfigureAwait(false));
         }).WithName("Connections_StartProtocolTrace").WithSummary("Enable the protocol trace for a duration");
 
-        // A read: not limited to the desktop client as the changes above.
-        group.MapGroup(string.Empty).RequirePermission(OperatePermission).MapGet("{id:guid}/protocol-trace", (Guid id, HttpContext http, IConnectionManager manager) =>
+        // Reads: not limited to the desktop client as the changes above.
+        var inspect = group.MapGroup(string.Empty).RequirePermission(OperatePermission);
+        inspect.MapGet("{id:guid}/protocol-trace", (Guid id, HttpContext http, IConnectionManager manager) =>
         {
             if (!manager.GetProtocolTrace(ConnectionId.From(id)).TryGetValue(out var text, out var error))
             {
@@ -143,6 +147,10 @@ public static class ConnectionEndpoints
             http.Response.Headers.CacheControl = "no-store";
             return Results.File(Encoding.UTF8.GetBytes(text), "text/plain; charset=utf-8", $"protocol-trace-{id:D}.txt");
         }).WithName("Connections_DownloadProtocolTrace").WithSummary("Download the protocol trace (text, secrets masked)");
+        inspect.MapGet("{id:guid}/diagnostics", GetDiagnosticsAsync)
+            .WithName("Connections_GetDiagnostics").WithSummary("Diagnostics of the running connector and the actions it offers");
+        operate.MapPost("{id:guid}/diagnostics/{actionId}", RunDiagnosticActionAsync)
+            .WithName("Connections_RunDiagnosticAction").WithSummary("Run a diagnostic action of the running connector");
         return endpoints;
     }
 
@@ -282,8 +290,72 @@ public static class ConnectionEndpoints
             }
 
             WriteMessage(writer, "message", result.Message?.ToMessage(package.Value));
+            WriteIdentity(writer, result.Identity);
             writer.WriteEndObject();
         });
+    }
+
+    private static async Task<IResult> GetDiagnosticsAsync(Guid id, IConnectionManager manager, CancellationToken ct)
+    {
+        var connectionId = ConnectionId.From(id);
+        if (!manager.Get(connectionId).TryGetValue(out var connection, out var error) ||
+            !manager.GetDiagnosticActions(connectionId).TryGetValue(out var actions, out error))
+        {
+            return EndpointResults.Problem(error);
+        }
+
+        // The actions are known without the connector: a stopped connection, or one without diagnostics, has no items.
+        var read = await manager.GetDiagnosticsAsync(connectionId, ct).ConfigureAwait(false);
+        if (!read.TryGetValue(out var items, out error))
+        {
+            if (error.Code.Value is not (IntegrationErrors.ConnectionNotRunning or IntegrationErrors.NotSupported))
+            {
+                return EndpointResults.Problem(error);
+            }
+
+            items = [];
+        }
+
+        return EndpointResults.Json(StatusCodes.Status200OK, writer => WriteDiagnostics(writer, items, actions, connection.PackageId.Value));
+    }
+
+    private static async Task<IResult> RunDiagnosticActionAsync(Guid id, string actionId, HttpContext http, IConnectionManager manager, CancellationToken ct)
+    {
+        var connectionId = ConnectionId.From(id);
+        if (!manager.Get(connectionId).TryGetValue(out var connection, out var error))
+        {
+            return EndpointResults.Problem(error);
+        }
+
+        using var body = await ReadAsync(http.Request, ct).ConfigureAwait(false);
+        if (body is null)
+        {
+            return InvalidBody();
+        }
+
+        // The arguments under "args": the body can grow without colliding with an action's own argument names.
+        var args = body.RootElement.TryGetProperty("args", out var given) ? given : ToElement(EmptyObject);
+        if (args.ValueKind != JsonValueKind.Object)
+        {
+            return EndpointResults.Problem(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/args", "JSON object")]));
+        }
+
+        var confirmed = body.RootElement.TryGetProperty("confirm", out var confirm) && confirm.ValueKind == JsonValueKind.True;
+        var ran = await manager.RunDiagnosticActionAsync(connectionId, actionId, args.Clone(), confirmed, new ChangeContext(http.CurrentUser().UserId, "api"), ct).ConfigureAwait(false);
+        return ran.TryGetValue(out var message, out error)
+            ? EndpointResults.Json(StatusCodes.Status200OK, writer =>
+            {
+                writer.WriteStartObject();
+                WriteMessage(writer, "message", message.ToMessage(connection.PackageId.Value));
+                writer.WriteEndObject();
+            })
+            : EndpointResults.Problem(error);
+    }
+
+    private static void EmptyObject(Utf8JsonWriter writer)
+    {
+        writer.WriteStartObject();
+        writer.WriteEndObject();
     }
 
     private static ChangeContext Context() => new(null, "api");
@@ -538,6 +610,56 @@ public static class ConnectionEndpoints
         writer.WriteEndObject();
     }
 
+    private static void WriteIdentity(Utf8JsonWriter writer, ServerIdentity? identity)
+    {
+        if (identity is null)
+        {
+            writer.WriteNull("identity");
+            return;
+        }
+
+        writer.WriteStartObject("identity");
+        writer.WriteString("model", identity.Model);
+        writer.WriteString("version", identity.Version);
+        writer.WriteString("serial", identity.Serial);
+        writer.WriteEndObject();
+    }
+
+    private static void WriteDiagnostics(Utf8JsonWriter writer, IReadOnlyList<DiagnosticItem> items, IReadOnlyList<ConnectorDiagnosticAction> actions, string package)
+    {
+        writer.WriteStartObject();
+        writer.WriteStartArray("items");
+        foreach (var item in items)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", item.Id);
+            WriteMessage(writer, "label", item.Label.ToMessage(package));
+            writer.WritePropertyName("value");
+            JsonSerializer.Serialize(writer, item.Value, ApiJson.Options);
+            writer.WriteString("level", JsonNamingPolicy.CamelCase.ConvertName(item.Level.ToString()));
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("actions");
+        foreach (var action in actions)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", action.Id);
+            if (action.Parameters is { } parameters)
+            {
+                writer.WritePropertyName("parameters");
+                parameters.WriteTo(writer);
+            }
+
+            writer.WriteBoolean("writesToDevice", action.WritesToDevice);
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteEndObject();
+    }
+
     private static void WriteInventory(Utf8JsonWriter writer, InventorySnapshot snapshot)
     {
         writer.WriteStartObject();
@@ -560,6 +682,7 @@ public static class ConnectionEndpoints
             writer.WriteStartObject();
             writer.WriteString("nativeId", device.NativeId);
             writer.WriteString("serverNativeId", device.ServerNativeId);
+            writer.WriteString("parentNativeId", device.ParentNativeId);
             writer.WriteString("typeId", device.TypeId);
             writer.WriteString("typeVersion", device.TypeVersion);
             writer.WriteString("vendorName", device.VendorName);
@@ -590,5 +713,36 @@ public static class ConnectionEndpoints
 
         writer.WriteEndArray();
         writer.WriteEndObject();
+    }
+
+    /// <summary>
+    /// The connector's discovery progress as job progress (API §5.6): a percentage when the total is known, else the one
+    /// reported before; the connector's stage text when it takes no arguments (a job carries a key only). The end of the
+    /// job, not of the connector's counting, is 100 %.
+    /// </summary>
+    private sealed class DiscoveryJobProgress(IJobProgress job, string package) : IProgress<DiscoveryProgress>
+    {
+        public const string RunningKey = "jobs.irt.discovery.running";
+
+        private readonly Lock _lock = new();
+        private int _percent;
+        private string _key = RunningKey;
+
+        public void Report(DiscoveryProgress value)
+        {
+            ArgumentNullException.ThrowIfNull(value);
+            lock (_lock)
+            {
+                var percent = value.Total is > 0 and var total ? (int)Math.Clamp(100L * value.Done / total, 0, 99) : _percent;
+                var key = value.Stage is { Args.Count: 0 } stage ? stage.ToMessage(package).Key : RunningKey;
+                if (percent == _percent && key == _key)
+                {
+                    return;
+                }
+
+                (_percent, _key) = (percent, key);
+                job.Report(percent, key);
+            }
+        }
     }
 }

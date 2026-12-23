@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integrations.Contracts;
@@ -57,6 +58,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
     private readonly List<ITimer> _staggerTimers = [];
     private readonly CancellationTokenSource _shutdown = new();
     private readonly IWorkOwnership _ownership;
+    private readonly IAuditSink? _audit;
     private ITimer? _watchdog;
     private DateTimeOffset _lastPurge;
     private bool _loaded;
@@ -66,9 +68,10 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
     public ConnectionManager(IConnectionRepository repository, IConnectionStoreRepository storeRepository, IPackageCatalog packages, IConnectionHost host,
         ISecretVault vault, IRegistryReader registry, IRegistryWriter registryWriter, IConnectionAdmission admission, ConnectorContextFactory contexts,
         InventoryCoordinator inventory, ConnectionStateRecorder recorder, ConnectionsOptions options, TimeProvider time, ILogger<ConnectionManager> logger,
-        Func<double>? random = null, IWorkOwnership? ownership = null)
+        Func<double>? random = null, IWorkOwnership? ownership = null, IAuditSink? audit = null)
     {
         _ownership = ownership ?? new SingleNodeWorkOwnership();
+        _audit = audit;
         _repository = repository;
         _packages = packages;
         _host = host;
@@ -600,6 +603,75 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
 
         return await runtime.CallAsync("diagnostics", (connector, token) => ((IDiagnostics)connector).GetDiagnosticsAsync(token).AsTask(), _options.TestTimeout, ct)
             .ConfigureAwait(false);
+    }
+
+    public async Task<Result<ConnectorMessage>> RunDiagnosticActionAsync(ConnectionId id, string actionId, JsonElement args, bool confirmed, ChangeContext context, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(actionId);
+        ArgumentNullException.ThrowIfNull(context);
+        if (!_runtimes.TryGetValue(id, out var runtime))
+        {
+            return IntegrationErrors.ConnectionNotFoundError(id);
+        }
+
+        if (runtime.Running is { Hosted: { } diagnosed } && !ConnectorFeatures.Has<IDiagnostics>(diagnosed.Connector))
+        {
+            return Error.Unprocessable(IntegrationErrors.NotSupported, ("feature", "diagnostics"));
+        }
+
+        if (!GetDiagnosticActions(id).TryGetValue(out var actions, out var unavailable))
+        {
+            return unavailable;
+        }
+
+        // An action the manifest does not declare is refused: nobody could tell whether it writes to a device.
+        if (actions.FirstOrDefault(a => a.Id == actionId) is not { } action)
+        {
+            return Error.NotFound(IntegrationErrors.DiagnosticActionUnknown, ("action", actionId));
+        }
+
+        // Checked before the call: arguments a connector cannot read could fault the running connection.
+        if (action.Parameters is { } parameters)
+        {
+            var schema = new ParameterSchema(parameters);
+            args = schema.ApplyDefaults(args);
+            var problems = schema.Validate(args);
+            if (problems.Count > 0)
+            {
+                return CommonErrors.ValidationFailed([.. problems.Select(p => p with { Path = "/args" + p.Path })]);
+            }
+        }
+
+        if (action.WritesToDevice && !confirmed)
+        {
+            return Error.Unprocessable(IntegrationErrors.ConfirmationRequired, ("action", actionId));
+        }
+
+        // Audited once the connector was asked, whatever came of it: a caller who goes away does not undo the action.
+        var asked = false;
+        string? refusal = "cancelled";
+        try
+        {
+            var ran = await runtime.CallAsync("diagnosticAction", async (connector, token) =>
+            {
+                asked = true;
+                return await ((IDiagnostics)connector).RunActionAsync(actionId, args, token).ConfigureAwait(false);
+            }, _options.DiagnosticActionTimeout, ct).ConfigureAwait(false);
+            var result = ran.TryGetValue(out var answered, out var error) ? answered : error;
+            refusal = result.IsSuccess ? null : result.Error.Code.Value;
+            return result;
+        }
+        finally
+        {
+            if (asked && _audit is not null)
+            {
+                await _audit.WriteAsync(new AuditRecord(new AuditAction("integrations.diagnosticActionRun"), refusal is null ? AuditOutcome.Success : AuditOutcome.Failure,
+                    context.Actor is { } actor ? AuditActor.User(actor.Value, actor.Value.ToString("D")) : AuditActor.System(context.Origin),
+                    [new AuditObjectRef("integrations.connection", id.Value)], null,
+                    JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["action"] = actionId, ["args"] = args, ["writesToDevice"] = action.WritesToDevice, ["error"] = refusal })), CancellationToken.None)
+                    .ConfigureAwait(false);
+            }
+        }
     }
 
     // ---- IConnectionCommandChannel ----

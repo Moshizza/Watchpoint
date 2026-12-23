@@ -16,8 +16,6 @@ using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Integrations.Internal.Hosting;
 using Watchpoint.Integrations.Internal.Storage;
 using Watchpoint.Integrations.Tests.Support;
-using Watchpoint.Kernel.Ids;
-using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Secrets.Contracts;
 
@@ -35,13 +33,13 @@ public sealed class HostApiTests
         directory.Put(new IsolatedHostSnapshot(hostId, "package:acme.a", HostState.Ready, true, [], HostResourceLimits.Default, "none") { Version = "1.4.0" });
         var registry = new HostRegistry(new HostRegistryFeed(), new InMemoryHostRepository(), TestTime.CreateProvider(), NullLogger<HostRegistry>.Instance, directory);
         await registry.StartAsync(Ct);
-        var tokens = new Tokens();
+        var tokens = new FakeTokens();
         var builder = WebApplication.CreateSlimBuilder();
         builder.WebHost.UseTestServer();
         builder.Logging.ClearProviders();
         builder.Services.AddSingleton<TimeProvider>(TestTime.CreateProvider());
         builder.Services.AddSingleton<ITokenService>(tokens);
-        builder.Services.AddSingleton<ISessionRegistry>(new Sessions());
+        builder.Services.AddSingleton<ISessionRegistry>(new FakeSessions());
         builder.Services.AddSingleton<IHostRegistry>(registry);
         var data = Path.Combine(Path.GetTempPath(), "wp-hostapi-" + Guid.NewGuid().ToString("N")[..12]);
         await using var secrets = new ServiceCollection().AddLogging()
@@ -153,52 +151,6 @@ public sealed class HostApiTests
             var text = await response.Content.ReadAsStringAsync(Ct);
             var code = text.Length > 0 && JsonDocument.Parse(text).RootElement is { ValueKind: JsonValueKind.Object } root && root.TryGetProperty("code", out var c) ? c.GetString() : null;
             return (response.StatusCode, code);
-        }
-    }
-
-    private sealed class Tokens : ITokenService
-    {
-        private readonly Dictionary<string, AccessTokenClaims> _issued = new(StringComparer.Ordinal);
-
-        public string Issue(bool admin, ClientKind kind)
-        {
-            var token = "tok-" + Guid.NewGuid().ToString("N");
-            var now = TestTime.Start;
-            lock (_issued)
-            {
-                _issued[token] = new AccessTokenClaims(UserId.New(), SessionId.New(), kind, null, admin, "en", "urn:test", "watchpoint", now, now.AddMinutes(10), token);
-            }
-
-            return token;
-        }
-
-        public (string Token, DateTimeOffset ExpiresAt) IssueAccessToken(Session session, User user) => throw new NotSupportedException();
-
-        public Task<Result<AccessTokenClaims>> ValidateAccessTokenAsync(string jwt)
-        {
-            lock (_issued)
-            {
-                return Task.FromResult(_issued.TryGetValue(jwt, out var claims) ? Result.Success(claims) : (Result<AccessTokenClaims>)IdentityErrors.TokenInvalid());
-            }
-        }
-    }
-
-    private sealed class Sessions : ISessionRegistry
-    {
-        public IReadOnlyList<Session> ListActive(SessionQuery query) => [];
-
-        public Result<Session> Get(SessionId id) => throw new NotSupportedException();
-
-        public Task<Result> RevokeAsync(SessionId id, string reason, UserId? actor, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<int> RevokeAllAsync(UserId user, string reason, UserId? actor, CancellationToken ct) => throw new NotSupportedException();
-
-        public Task<int> RevokeWhereAsync(Func<Session, bool> predicate, string reason, CancellationToken ct) => throw new NotSupportedException();
-
-        public bool IsRevoked(SessionId id) => false;
-
-        public void Touch(SessionId id)
-        {
         }
     }
 }

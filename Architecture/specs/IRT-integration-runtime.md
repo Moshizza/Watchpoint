@@ -474,6 +474,7 @@ connector never delays the others:
 | `Connections:SilenceTimeout` | `PT30M` |
 | `Connections:SinkBuffer` | 50000 |
 | `Connections:MaxRestartBackoff` | `PT5M` |
+| `Connections:DiagnosticActionTimeout` | `PT1M30S` |
 
 `Integrations:BuiltinPath` and `Integrations:RescanInterval` are bound by the host module
 (`Watchpoint.Host/Modules/IntegrationRuntimeModule.cs`). Not settings: the watcher debounce is fixed
@@ -491,6 +492,20 @@ at 2 s (`IntegrationsOptions.Debounce`), and the product version compared with
 | `GET /api/v1/packages/{id}/versions/{version}/connectors/{serverType}/settings-schema` | same | Settings schema + secrets fields + UI hints |
 | `POST /api/v1/packages` (multipart, ≤ 500 MB) | `config.integrations.install` | Install `.wpkg` → verification result |
 | `POST /api/v1/packages/{id}/versions/{version}/enable` / `disable` | `config.integrations.install` | |
+| `GET /api/v1/connections` | `config.integrations.view` (operators see status via HLT later) | List with status |
+| `GET /api/v1/connections/{id}` | same | Connection + status (secrets shown as `{ "fieldId": "set" }`) |
+| `POST /api/v1/connections` | `config.integrations.edit` | Create (`NewConnection`) |
+| `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
+| `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | |
+| `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
+| `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) → `{ success, failure, message, identity }`; `identity` is `{ model, version, serial }` (each may be null) as the connector reports it, else null (T3.11) |
+| `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs`: the connector's `DiscoveryProgress` as a percentage when it knows the total (100 % is the end of the job), with its stage text when that takes no arguments, else `jobs.irt.discovery.running`; an isolated or remote connector reports none (the host link carries no progress). The result lists servers and devices, each device with its `serverNativeId` and `parentNativeId` (T3.11) |
+| `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
+| `GET /api/v1/connections/{id}/events?from=&to=` | `config.integrations.view` | State timeline |
+| `GET /api/v1/connections/{id}/diagnostics` | `config.integrations.operate` | `{ items: [{ id, label { key, args }, value (`WpValue`), level (info, warning, error) }], actions: [{ id, parameters?, writesToDevice }] }`: the `IDiagnostics` items of the running connector (none when it does not run or has no diagnostics) and the actions its manifest declares (SCM §5.3), known also while the connection is stopped (T3.11) |
+| `POST /api/v1/connections/{id}/diagnostics/{actionId}` | same | Runs an action: body `{ "args": { … }, "confirm": true }` → `{ message { key, args } }`, or the connector's refusal; at most `Connections:DiagnosticActionTimeout`. Only declared actions run (`irt.connection.action_unknown`); the arguments are completed with the defaults of the parameter schema and checked against it before the connector is asked (paths under `/args`); an action with `writesToDevice` needs `confirm: true` (`irt.connection.confirmation_required`), whoever calls. Every run that reached the connector is audited (`integrations.diagnosticActionRun`: action, arguments, writesToDevice, error) (T3.11) |
+| `POST /api/v1/connections/{id}/protocol-trace` | `config.integrations.operate` | `{ "duration": "PT10M" }`; `PT0S` stops it (§8.1) |
+| `GET /api/v1/connections/{id}/protocol-trace` | `config.integrations.operate` | The trace as a download (`text/plain; charset=utf-8`, attachment `protocol-trace-<id>.txt`, `Cache-Control: no-store`): two header lines starting with `#`, then one entry per line, `<UTC time> <level> <event>: <text>`, further lines of an entry indented. Header alone when nothing was traced (§8.1) |
 
 Since T1.19 the endpoints run on the API framework: the permissions above (M1 fallback: `config.*` needs an
 administrator), changes from the desktop client only (API §5.3), `If-Match` on `PATCH`, the 500 MB upload limit (413
@@ -499,19 +514,6 @@ administrator), changes from the desktop client only (API §5.3), `If-Match` on 
 `/integrations/{connectionId}/{**path}` is always mapped (§8).
 Package rows (§6) hold only verified packages; invalid ones are not persisted (the file is the source
 of truth and is verified again at the next scan).
-| `GET /api/v1/connections` | `config.integrations.view` (operators see status via HLT later) | List with status |
-| `GET /api/v1/connections/{id}` | same | Connection + status (secrets shown as `{ "fieldId": "set" }`) |
-| `POST /api/v1/connections` | `config.integrations.edit` | Create (`NewConnection`) |
-| `PATCH /api/v1/connections/{id}` | same | Update (settings, secrets replacement, name, location, enabled, autoImport, hostMode, `hostId` of a remote host — IHO §9) with `If-Match` |
-| `DELETE /api/v1/connections/{id}?deleteDevices=true` | same | |
-| `POST /api/v1/connections/{id}/start` / `stop` / `restart` | `config.integrations.operate` | |
-| `POST /api/v1/connections/test` | `config.integrations.edit` | Test unsaved settings (secrets in body, not stored) |
-| `POST /api/v1/connections/{id}/discover` | `config.integrations.edit` | Starts discovery job → `202` with job id; progress on live topic `jobs` |
-| `POST /api/v1/connections/{id}/rediscover` | same | Describe + reconcile now |
-| `GET /api/v1/connections/{id}/events?from=&to=` | `config.integrations.view` | State timeline |
-| `GET /api/v1/connections/{id}/diagnostics`, `POST …/diagnostics/{actionId}` | `config.integrations.operate` | `IDiagnostics` |
-| `POST /api/v1/connections/{id}/protocol-trace` | `config.integrations.operate` | `{ "duration": "PT10M" }`; `PT0S` stops it (§8.1) |
-| `GET /api/v1/connections/{id}/protocol-trace` | `config.integrations.operate` | The trace as a download (`text/plain; charset=utf-8`, attachment `protocol-trace-<id>.txt`, `Cache-Control: no-store`): two header lines starting with `#`, then one entry per line, `<UTC time> <level> <event>: <text>`, further lines of an entry indented. Header alone when nothing was traced (§8.1) |
 
 Live stream topic `connections` (API §8): status changes.
 
@@ -558,6 +560,8 @@ Live stream topic `connections` (API §8): status changes.
 | `irt.connection.secret_required` / `secret_unknown` | Validation (field `/secrets/<id>`) | (T1.16) §7.1 |
 | `irt.connection.location_unknown` | Validation (field `/locationId`) | (T1.16) §7.1 |
 | `irt.connection.not_supported` | Unprocessable | (T1.16) The connector lacks the feature (arg `feature`) |
+| `irt.connection.action_unknown` | NotFound | (T3.11) The manifest declares no such diagnostic action (arg `action`) |
+| `irt.connection.confirmation_required` | Unprocessable | (T3.11) The diagnostic action writes to a device and the request has no `confirm: true` (arg `action`) |
 
 ## 13. Observability
 
@@ -696,6 +700,10 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-U-073 | U | Trace buffer (T1.16e) | Bounded in entries, bytes and entry length; cleared as §8.1 says; independent of the node's log level; a payload cannot pass for an entry |
 | IRT-U-074 | U | Secrets never in the download (T1.16e) | Declared secrets (with separators, one the prefix of another, one of 2 characters) logged plain, escaped, encoded, in headers, in an exception and at the cut of an entry → none in the text |
 | IRT-U-075 | U | Declared diagnostic actions (T1.16e) | Manifest actions through `GetDiagnosticActions`, connection stopped; unknown connection → `irt.connection.not_found` |
+| IRT-U-076 | U | Diagnostics listed with the declared actions; actions run and audited with their result (T3.11) | Stopped → no items, the actions; unknown / forbidden / web client / undeclared action / refused arguments / write not confirmed → refused, not audited; a run (defaults filled in), a refused action and a confirmed write → one audit record each, with `writesToDevice` |
+| IRT-U-077 | U | A connector without `IDiagnostics` (T3.11) | GET → no items, no actions; POST → `irt.connection.not_supported` |
+| IRT-U-078 | U | Connection test returns the system's identity (T3.11) | Model and version given, serial null; a connector that reports none → `identity: null` |
+| IRT-U-079 | U | Discovery job progress and parents (T3.11) | 1 of 4 → 25 %; unknown total keeps the percentage; the end of the count is 99 %; `parentNativeId` in the result |
 | IRT-U-080 | U | Restarting reports the root server available again | Stop marks the root server Unknown; the next connect ingests Online for it |
 | IRT-I-001 | I | Builtin simulator package verified and active at start | |
 | IRT-I-002 | I | Package rows persisted | `wp_integrations.packages` has state |
@@ -725,3 +733,4 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | T1.16b | §3 (gate, silence, inbound permission) | IRT-U-064…IRT-U-066 (with INT-U-041, MOD-U-036, MOD-U-037) |
 | T1.16d | §7.4, §8 dynamic device created after connect never loses its first report | IRT-U-070, IRT-I-013 |
 | T1.16e | §8.1, §10 protocol trace of a running connection and its download, declared diagnostic actions | IRT-U-071…IRT-U-075, IRT-I-014 (with SCM-U-041, SCM-U-042) |
+| T3.11 | §10 diagnostics, test identity, discovery progress | IRT-U-076…IRT-U-079 |

@@ -105,6 +105,8 @@
       "file_name_invalid": "اسم الملف {fileName} غير مسموح؛ استخدم name.wpkg."
     },
     "connection": {
+      "action_unknown": "لا يوفّر هذا الموصّل الإجراء {action}.",
+      "confirmation_required": "يغيّر {action} جهازًا: أكّد أولاً.",
       "isolation_required": "يجب تشغيل هذه الحزمة في عملية معزولة ({package}).",
       "location_unknown": "الموقع {locationId} غير موجود.",
       "not_found": "تعذر العثور على الاتصال {connection}.",

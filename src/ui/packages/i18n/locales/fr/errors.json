@@ -105,6 +105,8 @@
       "file_name_invalid": "Le nom de fichier {fileName} n'est pas autorisé ; utilisez nom.wpkg."
     },
     "connection": {
+      "action_unknown": "Ce connecteur ne propose pas l'action {action}.",
+      "confirmation_required": "{action} modifie un équipement : confirmez d'abord.",
       "isolation_required": "Ce paquet doit s'exécuter dans un processus isolé ({package}).",
       "location_unknown": "L'emplacement {locationId} n'existe pas.",
       "not_found": "La connexion {connection} est introuvable.",
