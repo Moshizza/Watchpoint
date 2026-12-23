@@ -441,7 +441,7 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
                         await consumer.RefreshAsync(timeout.Token).ConfigureAwait(false);
                         if (consumer.Info.Delivered.ConsumerSeq != _lastDelivery)
                         {
-                            throw LostDeliveries();
+                            throw new BrokerDeliveriesLostException(checked((long)consumer.Info.AckFloor.StreamSeq), checked((long)consumer.Info.Delivered.StreamSeq));
                         }
                     }
                     else if (maxMessages > 1)
@@ -464,7 +464,8 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
                 var numbers = messages.ConvertAll(static m => m.Metadata!.Value.Sequence.Consumer);
                 if (numbers.Min() != _lastDelivery + 1 || numbers.Max() != _lastDelivery + (ulong)numbers.Count)
                 {
-                    throw LostDeliveries();
+                    // These messages are not acknowledged either: they come again, after the lost ones.
+                    throw new BrokerDeliveriesLostException(checked((long)consumer.Info.AckFloor.StreamSeq), checked((long)messages.Max(static m => m.Metadata!.Value.Sequence.Stream)));
                 }
 
                 _lastDelivery = numbers.Max();
@@ -481,13 +482,6 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
 
         public ValueTask DisposeAsync() => ValueTask.CompletedTask;
-
-        /// <summary>
-        /// A pull request the client gave up (its heartbeat was late) can still have been answered: JetStream then holds
-        /// messages nobody received until AckWait, and would deliver newer ones first. Opening the consumer again
-        /// rewinds it to its acknowledgement floor, so they come first again.
-        /// </summary>
-        private static BrokerUnavailableException LostDeliveries() => new("Deliveries of the consumer were lost on the way.");
 
         private async ValueTask NoWaitAsync(List<INatsJSMsg<byte[]>> messages, int max, CancellationToken ct)
         {

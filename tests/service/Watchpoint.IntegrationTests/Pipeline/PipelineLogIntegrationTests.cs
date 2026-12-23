@@ -468,70 +468,146 @@ public sealed class PipelineLogIntegrationTests(NatsContainerFixture nats)
     [InlineData(false)]
     public async Task PIP_I_022_A_record_lost_between_the_server_and_a_consumer_comes_again_in_order(bool useReset)
     {
-        await nats.StartAsync(Ct);
-        var scope = nats.CreateScope($"{nameof(PIP_I_022_A_record_lost_between_the_server_and_a_consumer_comes_again_in_order)}_{useReset}");
-        await using var writer = await PipelineNode.StartAsync(nats.Url, PipelineNode.OptionsFor(scope), Ct);
-        await using var relay = new StallingRelay(nats.Url);
-        var options = PipelineNode.OptionsFor(scope);
-        options.UseConsumerReset = useReset;
-        await using var reader = await PipelineNode.StartAsync(relay.Url, options, Ct);
-        var device = DeviceId.New();
-        var received = new ConcurrentQueue<long>();
-        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        await using var rig = await StalledConsumer.StartAsync(nats, $"{nameof(PIP_I_022_A_record_lost_between_the_server_and_a_consumer_comes_again_in_order)}_{useReset}", useReset);
+        await rig.AppendAsync(1);
+        await rig.ReceivesAsync(1);
 
-        // An AckWait longer than the test: only the consumer itself can notice the loss in time.
-        await using var consumer = reader.Consumers.CreateDurable("stalled", LogStream.Log, [RecordKinds.Health], new LogConsumerOptions(100, AckWait: TimeSpan.FromMinutes(10)));
-        var reading = Task.Run(async () =>
+        // Lost, and a newer record follows: both arrive, in order.
+        await rig.LoseAsync(2);
+        await rig.AppendAsync(3);
+        rig.Relay.Resume();
+        await rig.ReceivesAsync(3);
+
+        // Lost, and nothing follows: it arrives all the same.
+        await rig.LoseAsync(4);
+        rig.Relay.Resume();
+        await rig.ReceivesAsync(4);
+
+        // Each once: a rewind hands nothing out again. Each loss is reported once, with the range that is read again.
+        rig.Received.ShouldBe([1L, 2L, 3L, 4L]);
+        rig.Rewinds.ShouldBe([(1L, 1L), (3L, 1L)]);
+    }
+
+    [Fact]
+    public async Task PIP_I_023_A_lost_record_that_has_left_the_stream_does_not_hold_the_consumer_up()
+    {
+        await using var rig = await StalledConsumer.StartAsync(nats, nameof(PIP_I_023_A_lost_record_that_has_left_the_stream_does_not_hold_the_consumer_up), useReset: true);
+        await rig.AppendAsync(1);
+        await rig.ReceivesAsync(1);
+
+        // Ten records of 0.9 MB in a stream of 8 MB: retention removes the lost record before the consumer is back.
+        await rig.LoseAsync(2);
+        for (var number = 3; number <= 12; number++)
         {
-            await foreach (var batch in consumer.ReadBatchesAsync(stop.Token))
+            await rig.AppendAsync(number, padding: 900_000);
+        }
+
+        var first = await rig.Writer.Reader.GetFirstAvailableSequenceAsync(Ct);
+        first.ShouldBeGreaterThan(2);
+        rig.Relay.Resume();
+        await Eventually.UntilAsync(() => rig.Received.Contains(12), TestTimeouts.Container, "the records still in the stream arrive", ct: Ct);
+
+        rig.Received.ShouldBe([1L, .. Enumerable.Range((int)first, 12 - (int)first + 1).Select(n => (long)n)]);
+        rig.Rewinds.Count.ShouldBe(1, "one loss, one rewind");
+    }
+
+    /// <summary>A durable consumer whose connection to the server can stall, and a writer whose connection does not.</summary>
+    private sealed class StalledConsumer : IAsyncDisposable
+    {
+        private readonly PipelineNode _reader;
+        private readonly NatsClient _client;
+        private readonly ILogConsumer _consumer;
+        private readonly CancellationTokenSource _stop = new();
+        private readonly ConcurrentQueue<long> _received = new();
+        private readonly DeviceId _device = DeviceId.New();
+        private readonly Task _reading;
+
+        private StalledConsumer(PipelineNode writer, PipelineNode reader, StallingRelay relay, NatsClient client)
+        {
+            (Writer, _reader, Relay, _client) = (writer, reader, relay, client);
+
+            // An AckWait longer than the test: only the consumer itself can notice the loss in time.
+            _consumer = reader.Consumers.CreateDurable("stalled", LogStream.Log, [RecordKinds.Health], new LogConsumerOptions(100, AckWait: TimeSpan.FromMinutes(10)));
+            _reading = Task.Run(ReadAsync, CancellationToken.None);
+        }
+
+        public PipelineNode Writer { get; }
+
+        public StallingRelay Relay { get; }
+
+        public IReadOnlyList<long> Received => [.. _received];
+
+        /// <summary>Gets the sequence after which each rewind read again, and how many records it had missed.</summary>
+        public IReadOnlyList<(long After, long Missed)> Rewinds => [.. _reader.Logs.WithEventId(1617).Select(e =>
+            ((long)e.Properties["Acknowledged"]!, (long)e.Properties["Last"]! - (long)e.Properties["Acknowledged"]!))];
+
+        public static async Task<StalledConsumer> StartAsync(NatsContainerFixture nats, string name, bool useReset)
+        {
+            await nats.StartAsync(Ct);
+            var scope = nats.CreateScope(name);
+            var relay = new StallingRelay(nats.Url);
+            var options = PipelineNode.OptionsFor(scope, 8 * Mb);
+            options.UseConsumerReset = useReset;
+            return new StalledConsumer(await PipelineNode.StartAsync(nats.Url, PipelineNode.OptionsFor(scope, 8 * Mb), Ct),
+                await PipelineNode.StartAsync(relay.Url, options, Ct), relay, new NatsClient(nats.Url));
+        }
+
+        public async Task AppendAsync(long number, int padding = 0)
+        {
+            var record = Writer.Envelope(_device, number);
+            if (padding > 0)
+            {
+                record = record with
+                {
+                    Body = Writer.Registry.SerializeBody(RecordKinds.Health, new HealthRecordBody(Kernel.Values.Connectivity.Online, [],
+                        number.ToString(System.Globalization.CultureInfo.InvariantCulture).PadLeft(padding, '0'))),
+                };
+            }
+
+            await Writer.Writer.AppendAsync([record], Ct);
+        }
+
+        public Task ReceivesAsync(int count) =>
+            Eventually.UntilAsync(() => _received.Count >= count, TestTimeouts.Container, $"{count} records arrive", ct: Ct);
+
+        /// <summary>Appends a record that the server hands over but that does not arrive before the client gives its request up.</summary>
+        public async Task LoseAsync(long number)
+        {
+            await Eventually.UntilAsync(async () => (await InfoAsync()).NumWaiting > 0, TestTimeouts.Container, "the consumer waits for records", ct: Ct);
+            var delivered = (await InfoAsync()).Delivered.StreamSeq;
+            Relay.Stall();
+            var ended = Relay.Unsubscribed;
+            await AppendAsync(number);
+            await Eventually.UntilAsync(async () => (await InfoAsync()).Delivered.StreamSeq > delivered, TestTimeouts.Container, "the server delivered the record", ct: Ct);
+            await Eventually.UntilAsync(() => Relay.Unsubscribed > ended, TestTimeouts.Container, "the client gave the request up", ct: Ct);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            await _stop.CancelAsync();
+            await Relay.DisposeAsync();
+            await _reading.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            await _consumer.DisposeAsync();
+            await _client.DisposeAsync();
+            await _reader.DisposeAsync();
+            await Writer.DisposeAsync();
+            _stop.Dispose();
+        }
+
+        private async Task<ConsumerInfo> InfoAsync() =>
+            (await _client.CreateJetStreamContext().GetConsumerAsync(Writer.StreamName(LogStream.Log), "stalled", Ct)).Info;
+
+        private async Task ReadAsync()
+        {
+            await foreach (var batch in _consumer.ReadBatchesAsync(_stop.Token))
             {
                 foreach (var record in batch.Records)
                 {
-                    received.Enqueue(reader.NumberOf(record));
+                    _received.Enqueue(_reader.NumberOf(record));
                 }
 
-                await batch.AckAsync(stop.Token);
+                await batch.AckAsync(_stop.Token);
             }
-        }, Ct);
-        await writer.Writer.AppendAsync([writer.Envelope(device, 1)], Ct);
-        await Eventually.UntilAsync(() => received.Count == 1, TestTimeouts.Container, "record 1 arrives", ct: Ct);
-
-        await using var client = new NatsClient(nats.Url);
-        var stream = client.CreateJetStreamContext();
-        async Task LoseAsync(long number)
-        {
-            // The server hands the record over, but it does not arrive before the client gives its request up.
-            ulong delivered = 0;
-            await Eventually.UntilAsync(
-                async () =>
-                {
-                    var info = (await stream.GetConsumerAsync(writer.StreamName(LogStream.Log), "stalled", Ct)).Info;
-                    delivered = info.Delivered.StreamSeq;
-                    return info.NumWaiting > 0;
-                },
-                TestTimeouts.Container, "the consumer waits for records", ct: Ct);
-            relay.Stall();
-            var before = relay.Unsubscribed;
-            await writer.Writer.AppendAsync([writer.Envelope(device, number)], Ct);
-            await Eventually.UntilAsync(
-                async () => (await stream.GetConsumerAsync(writer.StreamName(LogStream.Log), "stalled", Ct)).Info.Delivered.StreamSeq > delivered,
-                TestTimeouts.Container, "the server delivered the record", ct: Ct);
-            await Eventually.UntilAsync(() => relay.Unsubscribed > before, TestTimeouts.Container, "the client gave the request up", ct: Ct);
         }
-
-        // Lost, and a newer record follows: both arrive, in order.
-        await LoseAsync(2);
-        await writer.Writer.AppendAsync([writer.Envelope(device, 3)], Ct);
-        relay.Resume();
-        await Eventually.UntilAsync(() => received.Count >= 3, TestTimeouts.Container, "the lost record and the next one arrive", ct: Ct);
-
-        // Lost, and nothing follows: it arrives all the same.
-        await LoseAsync(4);
-        relay.Resume();
-        await Eventually.UntilAsync(() => received.Count >= 4, TestTimeouts.Container, "the last record arrives", ct: Ct);
-
-        received.ShouldBe([1L, 2L, 3L, 4L]);
-        await stop.CancelAsync();
-        await reading.ContinueWith(_ => { }, CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
     }
 }

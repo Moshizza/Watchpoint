@@ -29,6 +29,23 @@ public sealed class EventuallyTests
     }
 
     [Fact]
+    public async Task TST_U_016_Eventually_awaits_an_asynchronous_condition()
+    {
+        var polls = 0;
+
+        await Eventually.UntilAsync(
+            async () =>
+            {
+                await Task.Yield();
+                return ++polls >= 3;
+            },
+            pollInterval: TimeSpan.FromMilliseconds(1), ct: TestContext.Current.CancellationToken);
+
+        polls.ShouldBe(3);
+        await Should.ThrowAsync<ArgumentException>(() => Eventually.UntilAsync(() => Task.CompletedTask, ct: TestContext.Current.CancellationToken));
+    }
+
+    [Fact]
     public async Task TST_U_007_Eventually_fails_with_message()
     {
         var ex = await Should.ThrowAsync<TestAssertionException>(
