@@ -113,6 +113,11 @@ public sealed class QuotaAndSideEffectTests
             var before = quota.PendingEvents;
             harness.Time.Advance(TimeSpan.FromSeconds(1));
             await IngestHarness.UntilAsync(() => quota.PendingEvents != before, "the buffer did not drain");
+            if (quota.PendingEvents > before)
+            {
+                // It went below 10 and the waiting ingest added its events before this thread looked.
+                break;
+            }
         }
 
         await IngestHarness.UntilAsync(() => quota.PendingEvents >= 13, "the waiting ingest did not continue below the low mark");
