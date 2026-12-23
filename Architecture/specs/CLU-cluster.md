@@ -116,6 +116,16 @@ public interface IClusterMembership
   `cluster` turns Degraded (reason `noQuorum`), and the API refuses mutating requests with `cluster.no_quorum`
   (503) through `IApiWriteGate` (API §4); every response then carries `Wp-Read-Only: cluster.no_quorum`, which
   clients show as the banner. Reads and sign-in stay up.
+- **Start of a node** (T9.02e, CLU-U-085…088): a node that had no acknowledged write yet has no quorum after
+  `QuorumLossTimeout` either (same health, same refusals, state still `Joining`), but it lost nothing: it logs 3507 once
+  instead of 3502, and its first quorum is not logged as regained (3503).
+- **Opening the KV buckets**: create first, update only a bucket that exists with another configuration. The client's
+  create-or-update sends the update first; when two nodes start together, an update that meets the other node's create of
+  the same bucket leaves **both** requests without an answer, and each waited 5 s per bucket (nats-server 2.15.2; found by
+  T9.02e, CLU-I-021). With create first, two nodes own their partitions about 3 s after the start with the test timings.
+- **Leader election after losing one server** (measured by T9.02e, 3 servers, the killed one leading `wp_members` and
+  `wp_leases`): 4.5–6 s without an acknowledged write in 8 runs, half of them on a loaded machine; 0.5 s (one heartbeat)
+  when it leads at most one of them. It stays below `QuorumLossTimeout`, so it is not reported as a loss.
 
 ## 5. Leases and fencing (T9.01)
 
@@ -194,9 +204,12 @@ public interface IOwnership
 
 Rules as built (T9.01): the preferred owner of a key is the rendezvous (highest random weight) hash of the key over the
 eligible members (state `Active` or `Joining`, with the role: `Pipeline` for partitions, `Integration` for
-connections). A node acquires nothing during `Cluster:SettleDelay` (4 s) after start, so that the others appear
-first; then it acquires the free keys it is preferred for at once and the other free keys after
-`Cluster:TakeoverGrace` (4 s), so that a missing preferred node does not leave work unowned. A held lease stays
+connections). A node acquires nothing during `Cluster:SettleDelay` (4 s) after it **joined and read the members** (its
+watch of `wp_members` delivered its own first heartbeat, hence every member stored before it; not after the process
+start, because opening the buckets can take longer), so that the nodes starting with it appear first; then it acquires
+the free keys it is preferred for at once and the other free keys after `Cluster:TakeoverGrace` (4 s), so that a missing
+preferred node does not leave work unowned. When the preferred node has just appeared, that grace starts only after its
+settle delay, during which it may not acquire anything (T9.02e). A held lease stays
 where it is (no rebalancing before T9.03). A lease still recorded for this node but no longer held (dropped at
 isolation, or before a restart) is treated as free. Connections are leased only once the IRT connection manager
 declared them (`IWorkOwnership.DeclareConnections`); leases of connections no longer declared are released.
@@ -377,6 +390,7 @@ Errors: `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.node.not_fou
 | 3504 | Error | Node does not join the cluster: {Reason} |
 | 3505 | Information | Node {Node} left the cluster |
 | 3506 | Warning | Heartbeat failed: {Reason} |
+| 3507 | Warning | No cluster quorum {Seconds} s after the start: the node waits for the KV and is read-only |
 | 3510 | Information | Lease {Key} acquired by {Node} token {Token} |
 | 3511 | Warning | Lease {Key} lost by {Node} |
 | 3512 | Warning | Lease {Key} reached its local deadline without renewal; its work is stopped |
@@ -411,6 +425,10 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-U-082 | R3 lane throughput measured (PIP §5.4): records/s per partition and over 64 partitions written to the test output; below 2,000/s per partition the atomic-batch path is required before T9.02 |
 | CLU-U-083 | A lease KV answering conflicts while the node is isolated (no majority) does not keep or regain quorum: only committed writes count (T9.02c) |
 | CLU-U-084 | A renewal conflict answered by an isolated leader does not adopt an uncommitted renewal nor stretch the local deadline (T9.02c) |
+| CLU-U-085 | Nodes whose buckets open after the settle delay still split the partitions (T9.02e) |
+| CLU-U-086 | The settle delay starts once the members were read, not at the first heartbeat (T9.02e) |
+| CLU-U-087 | A start longer than the quorum timeout logs 3507, not 3502; a later loss logs 3502 (T9.02e) |
+| CLU-U-088 | The takeover grace of a node that has just joined starts after its settle delay (T9.02e) |
 | CLU-I-001 | 3-node cluster (2 nodes + witness containers) forms; streams R3 |
 | CLU-I-002 | Leases distributed; partitions split across nodes |
 | CLU-I-003 | Join a node with a token; certificate and secrets work |
@@ -427,6 +445,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | CLU-I-014 | File stored on A readable on B after A dies |
 | CLU-I-015 | 5 consecutive failovers back and forth: no leaks, no duplicates |
 | CLU-I-016…020 | PostgreSQL HA with the chosen tool: primary kill → writes resume < 30 s; replication lag health; witness/monitor loss; backup/restore; Windows and Linux packaging smoke |
+| CLU-I-021 | Two nodes open the same buckets at once: every request is answered; another configuration is updated (T9.02e) |
 
 ## 14. Tasks
 
@@ -436,6 +455,7 @@ Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quor
 | T9.01b | §4 join: endpoint `POST /api/v1/cluster/join-tokens`, `wpctl cluster join`, node certificate issuance (SEC), secrets bundle delivery, licence `Standby`, route TLS and authorization | CLU-U-007 (certificate), CLU-I-003, CLU-I-005 |
 | T9.02 | §7–§8; API §8.4 feed epoch; client node list (§10 endpoint, without drain exclusion) | CLU-U-036…CLU-U-060, CLU-I-008, 009 |
 | T9.02c | §5, §8 quorum safety: conflicts are not proof of quorum; no adopting uncommitted renewals | CLU-U-083, CLU-U-084, CLU-I-008 (repeat) |
+| T9.02e | §4, §6 start of a node: settle delay from the join, no quorum loss before a first quorum, buckets created first | CLU-U-085…CLU-U-088, CLU-I-021, CLU-I-002 and 004 (repeat) |
 | T9.02b | §7 cross-node forwarding (ingest, command channel, partition invocations) | CLU-I-007, 010, 011, 012, 013, 015 |
 | T9.03 | §9–§10; Object Store replicator | CLU-U-061…CLU-U-080, CLU-I-014 |
 | T9.04 | §11 | Spike report, CLU-I-016…CLU-I-020 |

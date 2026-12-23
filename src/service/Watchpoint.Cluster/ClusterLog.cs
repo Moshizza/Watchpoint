@@ -26,6 +26,9 @@ internal static partial class ClusterLog
     [LoggerMessage(EventId = 3506, Level = LogLevel.Warning, Message = "Heartbeat failed: {Reason}")]
     public static partial void HeartbeatFailed(ILogger logger, string reason);
 
+    [LoggerMessage(EventId = 3507, Level = LogLevel.Warning, Message = "No cluster quorum {Seconds} s after the start: the node waits for the KV and is read-only")]
+    public static partial void QuorumNotReached(ILogger logger, long seconds);
+
     [LoggerMessage(EventId = 3510, Level = LogLevel.Information, Message = "Lease {Key} acquired by {Node} token {Token}")]
     public static partial void LeaseAcquired(ILogger logger, string key, Guid node, ulong token);
 

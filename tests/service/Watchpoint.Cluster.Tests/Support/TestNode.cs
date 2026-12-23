@@ -100,6 +100,9 @@ internal sealed class TestNode
         set => _members.Hang = value;
     }
 
+    /// <summary>Gets or sets a value indicating whether the watches deliver nothing although writes work (watches not open yet).</summary>
+    public bool WatchesStalled { get; set; }
+
     public FailoverMonitor Failover { get; }
 
     public TestClock Clock { get; }
@@ -123,7 +126,7 @@ internal sealed class TestNode
     /// <summary>Applies the watched changes of both buckets made since the last sync.</summary>
     public void Sync()
     {
-        if (Isolated || IsolatedWithLeader)
+        if (Isolated || IsolatedWithLeader || WatchesStalled)
         {
             return;
         }
