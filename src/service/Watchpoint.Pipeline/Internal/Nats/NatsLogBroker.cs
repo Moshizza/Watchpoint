@@ -16,6 +16,7 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     private const int ConsumerNotFound = 10014;
     private const int InsufficientStorage = 10047;
     private const int MessageTooLarge = 10054;
+    private const int NoSuitablePeers = 10005;
     private const int WrongLastSequence = 10071;
     private const int WrongLastSequenceConstant = 10164;
     private const int NoMessageFound = 10037;
@@ -317,6 +318,26 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         DenyPurge = settings.DenyPurge,
     };
 
+    /// <summary>What a refused stream creation or update means.</summary>
+    internal static Exception ManagementError(NatsJSApiException ex) => ex.Error.ErrCode switch
+    {
+        InsufficientStorage => new BrokerStorageException(Describe(ex), ex),
+        NoSuitablePeers when IsStorageShortage(ex.Error.Description) => new BrokerStorageException(Describe(ex), ex),
+        NoSuitablePeers => new BrokerPlacementException(Describe(ex), ex),
+        _ => new BrokerRejectedException(Describe(ex), innerException: ex),
+    };
+
+    /// <summary>
+    /// Whether a 10005 refusal is only a lack of storage. A cluster names every reason it discarded a peer for in the
+    /// description, and reports no storage problem for a peer it has not heard from: with such a peer also named, the
+    /// cluster may still be forming. A text this does not know is taken as temporary.
+    /// </summary>
+    private static bool IsStorageShortage(string? description) =>
+        description is not null
+        && description.Contains("insufficient storage", StringComparison.OrdinalIgnoreCase)
+        && !description.Contains("peer offline", StringComparison.OrdinalIgnoreCase)
+        && !description.Contains("miscellaneous issue", StringComparison.OrdinalIgnoreCase);
+
     private static BrokerDelivery ToDelivery(INatsJSMsg<byte[]> message)
     {
         var headers = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -378,13 +399,9 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         {
             await operation(connections.ReaderContext()).ConfigureAwait(false);
         }
-        catch (NatsJSApiException ex) when (ex.Error.ErrCode == InsufficientStorage)
-        {
-            throw new BrokerStorageException(Describe(ex), ex);
-        }
         catch (NatsJSApiException ex)
         {
-            throw new BrokerRejectedException(Describe(ex), innerException: ex);
+            throw ManagementError(ex);
         }
         catch (NatsException ex)
         {

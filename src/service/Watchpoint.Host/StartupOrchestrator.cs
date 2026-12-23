@@ -79,9 +79,17 @@ public sealed class StartupOrchestrator : IHostedLifecycleService
                 HostingLog.LogStartupTaskStarting(_logger, task.Name, task.Phase);
                 var taskStart = _timeProvider.GetTimestamp();
 
+                // The token of StartedAsync is not cancelled once the host has started: a task that waits (database, NATS
+                // cluster) is told about the shutdown by ApplicationStopping. Disposed with the task, so that nothing a task
+                // keeps is cancelled before its shutdown task runs.
+                using var stopping = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.ApplicationStopping);
                 try
                 {
-                    await task.ExecuteAsync(cancellationToken);
+                    await task.ExecuteAsync(stopping.Token);
+                }
+                catch (OperationCanceledException) when (stopping.IsCancellationRequested)
+                {
+                    return;
                 }
                 catch (Exception ex)
                 {
