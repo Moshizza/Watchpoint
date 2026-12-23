@@ -289,6 +289,11 @@ Durable consumer rules (at-least-once, **in stream order**):
   without it the consumer is re-created at floor + 1). Reading resumes right after the last
   acknowledged batch, in order. Records acknowledged by a lost ack may come again and are dropped by
   sequence.
+- **Records lost on the way**: a pull request the client gives up (no heartbeat for about a second) may
+  still have been answered, and JetStream then holds records nobody received until `AckWait`. The
+  consumer notices it by a gap in JetStream's delivery numbers, or on an idle poll by deliveries it
+  never saw; it is opened again (log 1602) and rewound as after a restart. Otherwise newer records would be
+  acknowledged first, and the late ones dropped by sequence.
 - A NATS outage is retried with back-off (log 1602); the consumer resumes by itself.
 
 `ProcessAsync` (the way modules consume): calls the handler once per record in sequence order;
@@ -928,6 +933,7 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-I-019 | I | Duplicate publish after a crash between publish and mark deduplicated | Revision 1 published; `sent_at` reset (crash before the mark); new node publishes again → `WP_CFG` holds one message, row sent |
 | PIP-I-020 | I | Start-up waits while the cluster is forming | Three `nats-server` processes, two back after a stop: provisioning with 3 replicas waits (log 1616); third server starts → streams ready |
 | PIP-I-021 | I | Lack of storage in a cluster | Two up, a size that fits not even at the floor → waits (log 1616); third up → `pipeline.stream.incompatible` (cannot reserve); with a floor that fits → size halved (log 1604), streams ready |
+| PIP-I-022 | I | A record lost between the server and a consumer comes again, in order | Relay holds the server's data until the client gives its request up, `AckWait` 10 min; with a newer record following and without → all received once, in order (both rewind modes) |
 
 ## 15. Tasks
 
@@ -939,3 +945,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T1.09c | §5.5 (refused record as defence in depth; `RegistryRecordLimit`; `ILeaseGate` in the publisher, always held in M1), §12 (1615) | PIP-U-055 (adjusted), PIP-U-059, PIP-U-060 |
 | T1.10b | §7.2 (purge of deleted targets), §7.3 (subscriber budget), §10 (`Log:Retention` ≤ P30D, `Ingest:SubscriberBudget`), §12 (1646, 1647) | PIP-U-057, PIP-U-058, PIP-U-061 |
 | T9.02d | §5.1 (cluster still forming), §11 (`pipeline.stream.too_few_peers`), §12 (1616) | PIP-U-063…PIP-U-065, PIP-I-020, PIP-I-021 |
+| T0.20f | §5.4 (records lost on the way) | PIP-I-022 |
