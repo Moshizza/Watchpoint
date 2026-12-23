@@ -1,6 +1,8 @@
 using System.Collections.Concurrent;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
+using NATS.Client.Core;
 using Shouldly;
 using Watchpoint.Events.Internal;
 using Watchpoint.Health.Contracts;
@@ -13,6 +15,7 @@ using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Pipeline.Internal;
+using Watchpoint.Testing.Async;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Cluster;
@@ -85,6 +88,41 @@ public sealed class SiteHealthFailoverTests
         (await EventsAsync(second, Ct)).ShouldBe([("health.error", "licence"), ("health.error", "db"), ("health.recovered", "licence")], ignoreOrder: true);
         first.Reports.ShouldBeFalse();
     }
+
+    [Fact]
+    public async Task HLT_I_002_A_snapshot_does_not_wait_for_a_lost_NATS_connection()
+    {
+        await using var nats = await NatsTestCluster.StartAsync(1, Ct);
+        var opts = NatsOpts.Default with { Url = nats.ClientUrl(0) };
+        var (a, b) = (Snapshot("a"), Snapshot("b"));
+        using var sender = new NatsHealthSnapshotChannel(() => opts, a.Node.Id, NullLogger<NatsHealthSnapshotChannel>.Instance);
+        using var receiver = new NatsHealthSnapshotChannel(() => opts, b.Node.Id, NullLogger<NatsHealthSnapshotChannel>.Instance);
+        var (own, arrived) = (0, 0);
+        using var ownSubscription = sender.Subscribe(_ => own++);
+        using var subscription = receiver.Subscribe(_ => Interlocked.Increment(ref arrived));
+        await sender.StartAsync(Ct);
+        await receiver.StartAsync(Ct);
+        await Eventually.UntilAsync(async () =>
+        {
+            await sender.PublishAsync(a, Ct);
+            return Volatile.Read(ref arrived) > 0;
+        }, because: "snapshots arrive while NATS runs", ct: Ct);
+
+        // For longer than the client takes to notice: every snapshot returns, and this node's own dashboard gets it.
+        nats.Kill(0);
+        var before = own;
+        for (var i = 0; i < 6; i++)
+        {
+            await sender.PublishAsync(a, Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(5), Ct);
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, Ct);
+        }
+
+        (own - before).ShouldBe(6);
+        await sender.StopAsync(Ct);
+        await receiver.StopAsync(Ct);
+    }
+
+    private static NodeHealthSnapshot Snapshot(string name) => new(new HealthNode(Guid.CreateVersion7(), name, []), DateTimeOffset.UnixEpoch, []);
 
     private static async Task<List<(string Kind, string Item)>> EventsAsync(Node node, CancellationToken ct)
     {

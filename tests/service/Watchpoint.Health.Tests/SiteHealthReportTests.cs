@@ -1,8 +1,6 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using NATS.Client.Core;
 using Shouldly;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Health.Contracts;
@@ -219,20 +217,6 @@ public sealed class SiteHealthReportTests : IDisposable
         fresh.Log.All.ShouldBeEmpty();
         await fresh.TicksAsync(20, 30, Ct);
         fresh.Log.All.ShouldBe([("health.error", "licence")]);
-    }
-
-    [Fact]
-    public async Task HLT_U_042_A_snapshot_does_not_wait_for_a_lost_NATS_connection()
-    {
-        // Nothing listens on the port: the client keeps connecting.
-        using var channel = new NatsHealthSnapshotChannel(() => NatsOpts.Default with { Url = "nats://127.0.0.1:1", RetryOnInitialConnect = true },
-            Guid.CreateVersion7(), NullLogger<NatsHealthSnapshotChannel>.Instance);
-        var received = 0;
-        using var subscription = channel.Subscribe(_ => received++);
-        await channel.StartAsync(Ct);
-        await channel.PublishAsync(new NodeHealthSnapshot(new HealthNode(Guid.CreateVersion7(), "a", []), At(0), []), Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Ct);
-        received.ShouldBe(1, "this node's own dashboard");
-        await channel.StopAsync(Ct);
     }
 
     [Fact]
