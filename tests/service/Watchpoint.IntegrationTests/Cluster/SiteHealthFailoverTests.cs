@@ -41,7 +41,13 @@ public sealed class SiteHealthFailoverTests
         var settings = ClusterTestNode.Settings("t" + id + "_");
         var pipeline = new PipelineOptions
         {
-            SubjectPrefix = "t" + id, StreamPrefix = "T" + id + "_", Replicas = 3, MaxBytes = 64 * Mb, GlobalMaxBytes = 16 * Mb, MinStreamBytes = 8 * Mb, AllowInsecureRemote = true,
+            SubjectPrefix = "t" + id,
+            StreamPrefix = "T" + id + "_",
+            Replicas = 3,
+            MaxBytes = 64 * Mb,
+            GlobalMaxBytes = 16 * Mb,
+            MinStreamBytes = 8 * Mb,
+            AllowInsecureRemote = true,
         };
         await using var clusterA = await ClusterTestNode.StartAsync(nats.ClientUrl(0), settings, pipeline, Ct, provisionStreams: true);
         await using var clusterB = await ClusterTestNode.StartAsync(nats.ClientUrl(1), settings, pipeline, Ct);
