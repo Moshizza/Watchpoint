@@ -15,6 +15,8 @@ export class ApiError extends Error {
   readonly args: Readonly<Record<string, unknown>>;
   readonly fieldErrors: readonly FieldError[];
   readonly traceId: string | undefined;
+  /** The parsed answer body: some failures answer more than problem details (e.g. the 422 of an invalid package). */
+  readonly body: unknown;
 
   constructor(init: {
     status: number;
@@ -23,6 +25,7 @@ export class ApiError extends Error {
     args?: Readonly<Record<string, unknown>>;
     fieldErrors?: readonly FieldError[];
     traceId?: string;
+    body?: unknown;
   }) {
     super(init.code);
     this.name = 'ApiError';
@@ -32,6 +35,7 @@ export class ApiError extends Error {
     this.args = init.args ?? {};
     this.fieldErrors = init.fieldErrors ?? [];
     this.traceId = init.traceId;
+    this.body = init.body;
   }
 }
 
@@ -66,6 +70,7 @@ export function apiErrorFromProblem(status: number, body: unknown): ApiError {
   const errors = Array.isArray(problem.errors) ? problem.errors : [];
   return new ApiError({
     status,
+    body,
     code: typeof problem.code === 'string' ? problem.code : `http.${status}`,
     ...(typeof problem.messageKey === 'string' ? { messageKey: problem.messageKey } : {}),
     args: asArgs(problem.args),

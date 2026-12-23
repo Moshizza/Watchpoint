@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { Eye, EyeOff, Lock } from 'lucide-react';
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { cn } from '../utils.ts';
 
 export interface JSONSchemaProperty {
@@ -30,15 +30,27 @@ export interface JSONSchema {
   required?: string[];
 }
 
+/** A field drawn by the caller instead of the form's own input (durations, tables, JSON). */
+export interface SchemaFormWidget {
+  key: string;
+  property: JSONSchemaProperty;
+  /** Id the input must carry: the field's label points at it. */
+  id: string;
+  value: unknown;
+  onChange: (value: unknown) => void;
+}
+
 export interface SchemaFormProps {
   schema: JSONSchema;
   values: Record<string, unknown>;
   onChange: (values: Record<string, unknown>) => void;
   fieldErrors?: Record<string, string>;
   className?: string;
+  /** Draws a field's input; `undefined` leaves it to the form. */
+  renderWidget?: (field: SchemaFormWidget) => ReactNode | undefined;
 }
 
-export function SchemaForm({ schema, values, onChange, fieldErrors, className }: SchemaFormProps) {
+export function SchemaForm({ schema, values, onChange, fieldErrors, className, renderWidget }: SchemaFormProps) {
   const t = useT('app');
   const [showAdvanced, setShowAdvanced] = useState(false);
   const [unmaskedSecrets, setUnmaskedSecrets] = useState<Set<string>>(new Set());
@@ -76,6 +88,13 @@ export function SchemaForm({ schema, values, onChange, fieldErrors, className }:
     const errorMsg = fieldErrors?.[pointer] ?? fieldErrors?.[altPointer];
     const isRequired = schema.required?.includes(key);
     const val = values[key] ?? prop.default ?? '';
+    const widget = renderWidget?.({
+      key,
+      property: prop,
+      id: `field-${key}`,
+      value: values[key] ?? prop.default,
+      onChange: (next) => handleFieldChange(key, next),
+    });
 
     return (
       <div key={key} data-testid={`schema-field-${key}`} className="flex flex-col gap-1.5">
@@ -90,7 +109,9 @@ export function SchemaForm({ schema, values, onChange, fieldErrors, className }:
           )}
         </label>
 
-        {isSecret ? (
+        {widget !== undefined ? (
+          widget
+        ) : isSecret ? (
           <div className="flex flex-col gap-1.5">
             {val && !replacedSecrets.has(key) ? (
               <div className="flex items-center gap-2">

@@ -1,0 +1,324 @@
+import type { ApiClient, DownloadedFile } from '@watchpoint/api-client';
+import { ifMatch, type LocalizedName } from '../shared/configApi.ts';
+import type { SettingsSchema } from './settings.ts';
+
+/** A message of the server or of a connector: a translation key with its arguments. */
+export interface Message {
+  key: string;
+  args: Record<string, unknown>;
+}
+
+export type PackageState = 'found' | 'invalid' | 'verified' | 'active' | 'disabled' | 'removed';
+
+export interface PackageProblem {
+  severity: 'error' | 'warning';
+  source: string;
+  path: string;
+  code: string;
+  args: Record<string, unknown>;
+}
+
+export interface PackageConnector {
+  serverType: string;
+  features: string[];
+  supportedVendorVersions: string;
+  hasLocator: boolean;
+}
+
+/** `GET /packages` (IRT §10, `PackageInfo`): one version of a package. */
+export interface PackageRecord {
+  id: string;
+  version: string;
+  state: PackageState;
+  vendor: string;
+  category: string;
+  source: 'builtin' | 'user';
+  filePath: string;
+  connectors: PackageConnector[];
+  licence: { class: string; featureKey: string | null };
+  platforms: string[];
+  /** `inProcessAllowed` or `isolatedRequired`. */
+  isolation: string;
+  problems: PackageProblem[];
+  signedByDevelopmentKey: boolean;
+  discoveredAt: string;
+}
+
+/** `GET /packages/{id}/versions/{version}`: with the index of the documentation. */
+export interface PackageDetailsRecord extends PackageRecord {
+  docs: string[];
+}
+
+export interface SecretField {
+  id: string;
+  /** `password`, `token`, `certificate`, `privateKey`… */
+  kind: string;
+  required: boolean;
+  /** A family of secrets named `<id>:<name>`, one per named item of the settings (SCM §5.3). */
+  pattern?: boolean;
+}
+
+/** `GET …/connectors/{serverType}/settings-schema`. */
+export interface ConnectorSettings {
+  serverType: string;
+  settings: SettingsSchema;
+  secrets: SecretField[];
+  uiHints: SettingsSchema['x-wp-ui'] | null;
+}
+
+export type ConnectionState =
+  'configured' | 'disabled' | 'starting' | 'connected' | 'degraded' | 'reconnecting' | 'faulted' | 'stopping';
+
+export type HostModeName = 'inProcess' | 'isolated' | 'remote';
+
+export interface ConnectionCounters {
+  observationsAccepted: number;
+  observationsRejected: number;
+  unknownDevices: number;
+  commandsSucceeded: number;
+  commandsFailed: number;
+  commandLatencyP95Ms: number;
+}
+
+export interface ConnectionStatusRecord {
+  state: ConnectionState;
+  reason: Message | null;
+  since: string;
+  restartCount: number;
+  lastConnectedAt: string | null;
+  counters: ConnectionCounters;
+}
+
+/** `GET /connections` and `GET /connections/{id}`. */
+export interface ConnectionRecord {
+  id: string;
+  name: LocalizedName;
+  packageId: string;
+  packageVersion: string;
+  serverType: string;
+  settings: Record<string, unknown>;
+  /** The secrets that are set (never a value). */
+  secrets: Record<string, 'set'>;
+  locationId: string;
+  hostMode: HostModeName;
+  hostId: string | null;
+  enabled: boolean;
+  autoImport: boolean;
+  describeInterval: string;
+  protocolTraceUntil: string | null;
+  version: number;
+  status: ConnectionStatusRecord;
+}
+
+export interface NewConnection {
+  name: LocalizedName;
+  packageId: string;
+  packageVersion: string;
+  serverType: string;
+  settings: Record<string, unknown>;
+  secrets: Record<string, string>;
+  locationId: string;
+  autoImport: boolean;
+  startNow: boolean;
+  hostMode?: HostModeName;
+  hostId?: string;
+}
+
+export interface ConnectionPatch {
+  name?: LocalizedName;
+  settings?: Record<string, unknown>;
+  secrets?: Record<string, string>;
+  locationId?: string;
+  autoImport?: boolean;
+  describeInterval?: string;
+  hostMode?: HostModeName;
+}
+
+export interface TestRequest {
+  packageId: string;
+  packageVersion: string;
+  serverType: string;
+  settings: Record<string, unknown>;
+  secrets: Record<string, string>;
+  /** The connection whose stored secrets are used where none is given. */
+  connectionId?: string;
+}
+
+/** `POST /connections/test`. */
+export interface TestResult {
+  success: boolean;
+  /** A `FailureCategory` in camelCase. */
+  failure: string | null;
+  message: Message | null;
+  identity?: { model: string | null; version: string | null; serial: string | null } | null;
+}
+
+/** `GET /connections/{id}/events`. */
+export interface ConnectionEventRecord {
+  at: string;
+  state: ConnectionState;
+  reason: Message | null;
+}
+
+export interface DiagnosticItem {
+  id: string;
+  label: Message;
+  /** A `WpValue` in its full form (`{ k, v }`). */
+  value: { k: string; v?: unknown };
+  level: 'info' | 'warning' | 'error';
+}
+
+/** An action a connector declares (IRT §10); `parameters` is a parameter schema (SCM §4.4). */
+export interface DiagnosticAction {
+  id: string;
+  parameters?: SettingsSchema | null;
+}
+
+/** `GET /connections/{id}/diagnostics`; `actions` is absent while the server does not list them (T1.16e). */
+export interface Diagnostics {
+  items: DiagnosticItem[];
+  actions?: DiagnosticAction[];
+}
+
+export interface InventoryItem {
+  nativeId: string;
+  typeId: string;
+  typeVersion: string;
+  vendorName: string;
+}
+
+/** The result of a discovery job. */
+export interface Inventory {
+  isComplete: boolean;
+  servers: InventoryItem[];
+  devices: (InventoryItem & { serverNativeId: string; parentNativeId?: string | null })[];
+}
+
+/** `POST /connections/{id}/rediscover`. */
+export interface Reconciliation {
+  unchanged: number;
+  updated: number;
+  orphaned: number;
+  restored: number;
+  newDiscovered: number;
+  imported: number;
+  warnings: { code: string; nativeId: string }[];
+}
+
+export type DiscoveredStatus = 'new' | 'ignored' | 'imported';
+
+/** `GET /connections/{id}/discovered` (REG §9): a device the system reports and the registry does not hold (yet). */
+export interface DiscoveredRecord {
+  nativeId: string;
+  kind: string;
+  serverNativeId: string;
+  parentNativeId: string | null;
+  type: { id: string; version: string | number };
+  vendorName: string;
+  status: DiscoveredStatus;
+}
+
+export interface ImportOverride {
+  locationId?: string;
+  tags?: string[];
+}
+
+export interface JobRecord {
+  jobId: string;
+  kind: string;
+  status: JobStatus;
+  progress: number;
+  progressMessageKey: string | null;
+  result: unknown;
+  error: { code: string; messageKey?: string; args?: Record<string, unknown> } | null;
+}
+
+export type JobStatus = 'running' | 'succeeded' | 'failed' | 'cancelled';
+
+export interface HostRecord {
+  id: string;
+  kind: 'isolated' | 'remote';
+  name: LocalizedName;
+  state: string;
+  enabled: boolean;
+}
+
+/** The devices, types and servers a connection brought (`GET /servers?connection=`). */
+export interface ConnectionServer {
+  id: string;
+  displayName: string | LocalizedName | null;
+  vendorName: string;
+  nativeId: string;
+}
+
+interface Items<T> {
+  items: T[];
+  nextCursor?: string | null;
+}
+
+const part = encodeURIComponent;
+const packagePath = (id: string, version: string) => `/api/v1/packages/${part(id)}/versions/${part(version)}`;
+const connectionPath = (id: string) => `/api/v1/connections/${part(id)}`;
+
+/** The package, connection, discovery and host endpoints of the integrations pages (UIF §7). */
+export function integrationsApi(api: ApiClient) {
+  const get = async <T>(path: string) => (await api.send<T>('GET', path)).body;
+  const post = async <T>(path: string, body?: unknown) =>
+    (await api.send<T>('POST', path, body === undefined ? {} : { body })).body;
+  /** Every item of a paged list. */
+  const all = async <T>(path: string): Promise<T[]> => {
+    const items: T[] = [];
+    let cursor: string | null | undefined;
+    do {
+      const separator = path.includes('?') ? '&' : '?';
+      const page = await get<Items<T>>(cursor == null ? path : `${path}${separator}cursor=${part(cursor)}`);
+      items.push(...page.items);
+      cursor = page.nextCursor;
+    } while (cursor != null);
+    return items;
+  };
+  return {
+    packages: () => all<PackageRecord>('/api/v1/packages'),
+    package: (id: string, version: string) => get<PackageDetailsRecord>(packagePath(id, version)),
+    packageDoc: async (id: string, version: string, path: string) =>
+      (
+        await api.download('GET', `${packagePath(id, version)}/docs/${path.split('/').map(part).join('/')}`)
+      ).blob.text(),
+    settingsSchema: (id: string, version: string, serverType: string) =>
+      get<ConnectorSettings>(`${packagePath(id, version)}/connectors/${part(serverType)}/settings-schema`),
+    setPackageEnabled: (id: string, version: string, enabled: boolean) =>
+      post<unknown>(`${packagePath(id, version)}/${enabled ? 'enable' : 'disable'}`),
+    install: async (file: File, onProgress: (progress: number) => void) =>
+      (await api.upload('/api/v1/packages', file, onProgress)) as PackageRecord,
+
+    connections: () => all<ConnectionRecord>('/api/v1/connections'),
+    connection: (id: string) => get<ConnectionRecord>(connectionPath(id)),
+    createConnection: (connection: NewConnection) => post<ConnectionRecord>('/api/v1/connections', connection),
+    patchConnection: (id: string, patch: ConnectionPatch, version: number) =>
+      api.send<ConnectionRecord>('PATCH', connectionPath(id), { body: patch, headers: ifMatch(version) }),
+    testConnection: (request: TestRequest) => post<TestResult>('/api/v1/connections/test', request),
+    operate: (id: string, action: 'start' | 'stop' | 'restart') =>
+      post<ConnectionRecord>(`${connectionPath(id)}/${action}`),
+    events: async (id: string, from: string, to: string) =>
+      (await get<Items<ConnectionEventRecord>>(`${connectionPath(id)}/events?from=${part(from)}&to=${part(to)}`)).items,
+    diagnostics: (id: string) => get<Diagnostics>(`${connectionPath(id)}/diagnostics`),
+    runDiagnostic: (id: string, actionId: string, args: Record<string, unknown>) =>
+      post<{ message: Message | null }>(`${connectionPath(id)}/diagnostics/${part(actionId)}`, { args }),
+    startTrace: (id: string, duration: string) =>
+      post<ConnectionRecord>(`${connectionPath(id)}/protocol-trace`, { duration }),
+    downloadTrace: (id: string): Promise<DownloadedFile> => api.download('GET', `${connectionPath(id)}/protocol-trace`),
+
+    discover: (id: string) => post<{ jobId: string }>(`${connectionPath(id)}/discover`),
+    job: (id: string) => get<JobRecord>(`/api/v1/jobs/${part(id)}`),
+    rediscover: (id: string) => post<Reconciliation>(`${connectionPath(id)}/rediscover`),
+    discovered: (id: string) => all<DiscoveredRecord>(`${connectionPath(id)}/discovered`),
+    importDiscovered: (
+      id: string,
+      request: { nativeIds: string[]; overrides: Record<string, ImportOverride>; defaultLocation: string },
+    ) => post<unknown>(`${connectionPath(id)}/discovered/import`, request),
+    hosts: () => all<HostRecord>('/api/v1/hosts'),
+    servers: (id: string) => all<ConnectionServer>(`/api/v1/servers?connection=${part(id)}`),
+  };
+}
+
+export type IntegrationsApi = ReturnType<typeof integrationsApi>;
