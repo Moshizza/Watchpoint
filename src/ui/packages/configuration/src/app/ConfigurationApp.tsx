@@ -5,6 +5,10 @@ import { ConfigFooter } from '../drafts/DraftBar.tsx';
 import { DraftPicker } from '../drafts/DraftPicker.tsx';
 import { DraftProvider } from '../drafts/DraftProvider.tsx';
 import { DraftPage, DraftsPage, VersionPage, VersionsPage } from '../drafts/pages.tsx';
+import { AlarmRuleEditor } from '../alarms/AlarmRuleEditor.tsx';
+import { AlarmRulesPage } from '../alarms/AlarmRulesList.tsx';
+import { alarmObjectTypes } from '../alarms/alarmTypes.ts';
+import { ProcedureEditor, ProceduresPage } from '../alarms/ProcedureEditor.tsx';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import type { ConfigObjectType } from '../shared/objectTypes.ts';
 import { configRoot, configSections, isConfigEditPermission, sectionOf } from '../shared/routes.ts';
@@ -40,7 +44,7 @@ export function PendingSection(props: { id: string; path: string }) {
 
 /**
  * Pages of the navigator sections that are built (drafts and history, T3.10; integrations, T3.11; registry editors,
- * T3.12); the others are placeholders.
+ * T3.12; alarm rules and procedures, T3.13); the others are placeholders.
  */
 const builtSections: RouteObject[] = [
   { path: 'config/drafts', element: <DraftsPage /> },
@@ -54,8 +58,21 @@ const builtSections: RouteObject[] = [
   { path: 'config/tags', element: <TagsPage /> },
   { path: 'config/tags/:id', element: <TagEditor /> },
   ...integrationRoutes,
+  { path: 'config/alarm-rules', element: <AlarmRulesPage /> },
+  { path: 'config/alarm-rules/:id', element: <AlarmRuleEditor /> },
+  { path: 'config/procedures', element: <ProceduresPage /> },
+  { path: 'config/procedures/:id', element: <ProcedureEditor /> },
 ];
-const built = new Set(['drafts', 'versions', 'devices', 'locations', 'tags', 'integrations']);
+const built = new Set([
+  'drafts',
+  'versions',
+  'devices',
+  'locations',
+  'tags',
+  'integrations',
+  'alarmRules',
+  'procedures',
+]);
 
 /** Route tree under `/config` (UIF §3): one route per navigator section, editors replace the placeholders. */
 export const configRoutes: RouteObject[] = [
@@ -82,7 +99,7 @@ export function ConfigSideNavigator() {
 
 /** Options of the configuration side: the object types its editors handle (T3.11–T3.14 add theirs). */
 export interface ConfigurationOptions {
-  /** Object types besides the registry's (T3.12); one with the type of a registry type replaces it. */
+  /** Object types besides the registry's (T3.12) and the alarms' (T3.13); one with the type of a built-in replaces it. */
   objectTypes?: readonly ConfigObjectType[];
   /** Extra routes under `/config` (editors). */
   routes?: RouteObject[];
@@ -95,8 +112,8 @@ export interface ConfigurationOptions {
 export function createConfigurationExtension(options: ConfigurationOptions = {}): OperationExtension {
   const extra = options.objectTypes ?? [];
   const objectTypes = [
-    ...[...registryObjectTypes, connectionObjectType].filter(
-      (known) => !extra.some((other) => other.type === known.type),
+    ...[...registryObjectTypes, connectionObjectType, ...alarmObjectTypes].filter(
+      (own) => !extra.some((other) => other.type === own.type),
     ),
     ...extra,
   ];

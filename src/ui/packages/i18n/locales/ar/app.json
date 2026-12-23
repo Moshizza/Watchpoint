@@ -1026,13 +1026,6 @@
     },
     "heading": "الإنذارات"
   },
-  "jobs": {
-    "irt": {
-      "discovery": {
-        "running": "جارٍ اكتشاف الأجهزة…"
-      }
-    }
-  },
   "hosts": {
     "state": {
       "stopped": "متوقف",
@@ -1409,6 +1402,327 @@
         "color": "اللون"
       }
     },
+    "alarms": {
+      "types": {
+        "rule": "قاعدة إنذار",
+        "override": "تجاوز القاعدة",
+        "procedure": "إجراء"
+      },
+      "procedure": "الإجراء",
+      "noProcedure": "بدون إجراء",
+      "sections": {
+        "general": "عام",
+        "scope": "النطاق",
+        "trigger": "المشغّل",
+        "lifecycle": "دورة الحياة",
+        "escalation": "التصعيد",
+        "actions": "الإجراءات التلقائية",
+        "audience": "الجمهور",
+        "overrides": "التجاوزات"
+      },
+      "general": {
+        "key": "المفتاح",
+        "name": "الاسم",
+        "description": "الوصف",
+        "enabled": "مفعّلة",
+        "priority": "الأولوية",
+        "priorityNumber": "قيمة الأولوية",
+        "priorityValue": "{value} ({band})",
+        "activeCalendar": "التقويم النشط",
+        "activeCalendarInverted": "نشطة خارج التقويم",
+        "evaluateInMaintenance": "تقييم الأجهزة قيد الصيانة"
+      },
+      "bands": {
+        "critical": "حرجة",
+        "high": "عالية",
+        "medium": "متوسطة",
+        "low": "منخفضة",
+        "info": "معلومات"
+      },
+      "scope": {
+        "title": "النطاق",
+        "systemEvents": "أحداث النظام",
+        "types": "أنواع الأجهزة",
+        "categories": "الفئات",
+        "devices": "الأجهزة",
+        "locations": "المواقع (مع المواقع الفرعية)",
+        "tagsAny": "بأي من الوسوم",
+        "tagsAll": "بكل الوسوم",
+        "tagsExclude": "بدون الوسوم",
+        "add": "إضافة",
+        "addLocation": "إضافة موقع",
+        "searchDevices": "البحث عن أجهزة",
+        "removeDevice": "إزالة {name}",
+        "removeLocation": "إزالة {name}",
+        "counting": "جارٍ عدّ الأجهزة المطابقة…",
+        "matches": "{count, plural, zero {لا يوجد جهاز مطابق} one {جهاز مطابق واحد} two {جهازان مطابقان} few {# أجهزة مطابقة} many {# جهازًا مطابقًا} other {# جهاز مطابق}}",
+        "empty": "كل الأجهزة",
+        "devicesCount": "{count, plural, zero {لا أجهزة} one {جهاز واحد} two {جهازان} few {# أجهزة} many {# جهازًا} other {# جهاز}}",
+        "typesList": "الأنواع {list}",
+        "categoriesList": "الفئات {list}",
+        "locationsList": "في {list}",
+        "tagsAllList": "موسومة {list}",
+        "tagsAnyList": "موسومة بأي من {list}",
+        "tagsExcludeList": "غير موسومة {list}"
+      },
+      "categories": {
+        "accessControl": "التحكم في الدخول",
+        "video": "الفيديو",
+        "intrusion": "كشف التسلل",
+        "fire": "الحريق",
+        "intercomAudio": "الاتصال الداخلي والصوت",
+        "perimeter": "المحيط",
+        "buildingManagement": "إدارة المبنى",
+        "smartCity": "المدينة الذكية",
+        "itInfrastructure": "البنية التحتية لتقنية المعلومات",
+        "generic": "عام",
+        "system": "النظام"
+      },
+      "connectivity": {
+        "online": "متصل",
+        "degraded": "متدهور",
+        "offline": "غير متصل",
+        "unknown": "غير معروف"
+      },
+      "trigger": {
+        "kind": "نوع المشغّل",
+        "kinds": {
+          "state": "حالة",
+          "event": "حدث",
+          "health": "سلامة",
+          "count": "عدّ",
+          "sequence": "تسلسل"
+        },
+        "condition": "الشرط",
+        "advanced": "متقدم (CEL)",
+        "notRepresentable": "لا يمكن عرض هذا التعبير في المنشئ؛ عدّله بلغة CEL.",
+        "join": "دمج الأسطر",
+        "all": "كل الأسطر (و)",
+        "any": "أي سطر (أو)",
+        "property": "خاصية السطر {index}",
+        "operator": "عامل السطر {index}",
+        "value": "قيمة السطر {index}",
+        "operators": {
+          "eq": "يساوي",
+          "ne": "يختلف عن",
+          "lt": "أقل من",
+          "le": "على الأكثر",
+          "gt": "أكبر من",
+          "ge": "على الأقل"
+        },
+        "yes": "نعم",
+        "no": "لا",
+        "addRow": "إضافة شرط",
+        "removeRow": "إزالة الشرط",
+        "kindsLabel": "الأحداث",
+        "otherKind": "نوع حدث آخر",
+        "payloadCondition": "شرط على المحتوى",
+        "connectivity": "الاتصال",
+        "faults": "أي عطل",
+        "count": "العدد",
+        "within": "خلال",
+        "perDevice": "العدّ لكل جهاز",
+        "sameDevice": "على نفس الجهاز",
+        "stepKinds": "أحداث الخطوة {index}",
+        "addStep": "إضافة خطوة",
+        "removeStep": "إزالة الخطوة",
+        "absent": "غائب (يجب ألا يحدث)",
+        "end": "النهاية",
+        "ends": {
+          "immediate": "فورًا",
+          "event": "عند حدث",
+          "condition": "عند تحقق شرط",
+          "manual": "يدويًا"
+        },
+        "endKinds": "أحداث النهاية",
+        "endCondition": "شرط النهاية",
+        "extraCondition": "شرط إضافي"
+      },
+      "summary": {
+        "state": "عندما {condition}",
+        "event": "عند {kinds}",
+        "health": "عندما {states} أو {faults, plural, zero {لا عطل} one {عطل واحد} two {أحد عطلين} few {أحد # أعطال} many {أحد # عطلًا} other {أحد # عطل}}",
+        "count": "{count} × {kinds} خلال {within}",
+        "sequence": "{steps, plural, zero {لا خطوات} one {خطوة واحدة} two {خطوتان} few {# خطوات} many {# خطوة} other {# خطوة}} خلال {within}"
+      },
+      "lifecycle": {
+        "acknowledgeRequired": "الإقرار مطلوب",
+        "reportRequired": "التقرير مطلوب",
+        "autoCloseWhenResolvedAndAcknowledged": "إغلاق تلقائي بعد الحل والإقرار",
+        "allowCloseWhileActive": "السماح بالإغلاق أثناء النشاط",
+        "repeat": "عند التكرار",
+        "repeats": {
+          "counter": "العدّ على الإنذار المفتوح",
+          "newAlarm": "إطلاق إنذار جديد"
+        },
+        "startDelay": "مهلة البدء",
+        "endDelay": "مهلة الانتهاء",
+        "maxShelve": "أقصى مدة للتأجيل"
+      },
+      "duration": {
+        "unit": "وحدة {field}",
+        "units": {
+          "seconds": "ثوانٍ",
+          "minutes": "دقائق",
+          "hours": "ساعات"
+        },
+        "invalid": "أدخل عددًا موجبًا.",
+        "tooLong": "على الأكثر {max} {unit}."
+      },
+      "escalation": {
+        "after": "الخطوة {index} بعد",
+        "when": "عندما",
+        "whens": {
+          "notAcknowledged": "لم يُقَرّ",
+          "notResolved": "لم يُحَلّ",
+          "notClosed": "لم يُغلَق",
+          "repeatedCount": "تكرّر"
+        },
+        "repeatCount": "عدد التكرارات",
+        "raisePriorityTo": "رفع الأولوية إلى",
+        "notifyGroups": "إشعار المجموعات",
+        "louderSound": "صوت أعلى",
+        "add": "إضافة خطوة",
+        "outOfOrder": "الخطوات ليست بترتيب تصاعدي للمهلة.",
+        "sort": "ترتيب حسب المهلة"
+      },
+      "actions": {
+        "add": "إضافة إجراء",
+        "on": "عند",
+        "ons": {
+          "raised": "الإطلاق",
+          "acknowledged": "الإقرار",
+          "resolved": "الحل",
+          "closed": "الإغلاق",
+          "escalated": "التصعيد"
+        },
+        "kind": "النوع",
+        "kinds": {
+          "command": "أمر جهاز",
+          "automation": "أتمتة",
+          "notify": "إشعار",
+          "snapshot": "لقطة كاميرا",
+          "popup": "نافذة منبثقة",
+          "bookmark": "علامة فيديو",
+          "script": "برنامج نصي"
+        },
+        "popupGroups": "إظهار للمجموعات",
+        "fields": {
+          "target": "الهدف",
+          "deviceId": "الجهاز",
+          "command": "الأمر",
+          "arguments": "الوسائط (JSON)",
+          "automationId": "الأتمتة",
+          "parameters": "المعاملات (JSON)",
+          "channels": "القنوات",
+          "recipients": "المستلمون",
+          "template": "القالب",
+          "cameras": "الكاميرات",
+          "text": "النص",
+          "scriptId": "البرنامج النصي",
+          "function": "الدالة",
+          "targetSource": "جهاز الإنذار",
+          "targetDevice": "جهاز آخر"
+        }
+      },
+      "audience": {
+        "everyone": "كل من يرى الأجهزة",
+        "groups": "هذه المجموعات فقط"
+      },
+      "overrides": {
+        "explanation": "التجاوز الأكثر تحديدًا هو الذي يطبَّق: الجهاز، ثم الوسم، ثم الموقع الأعمق.",
+        "appliesTo": "ينطبق على",
+        "level": "المستوى",
+        "levels": {
+          "device": "جهاز",
+          "tag": "وسم",
+          "location": "موقع",
+          "none": "في كل مكان"
+        },
+        "enabled": "مفعّل",
+        "priority": "الأولوية",
+        "actions": "الإجراءات التلقائية",
+        "inherit": "وراثة",
+        "on": "مفعّل",
+        "off": "معطّل",
+        "tags": "الوسوم",
+        "add": "إضافة تجاوز",
+        "edit": "تعديل",
+        "newTitle": "تجاوز جديد",
+        "editTitle": "تعديل التجاوز",
+        "save": "حفظ"
+      },
+      "list": {
+        "search": "البحث عن قواعد",
+        "enabledFilter": "مفعّلة",
+        "all": "الكل",
+        "enabledOnly": "المفعّلة فقط",
+        "disabledOnly": "المعطّلة فقط",
+        "kindFilter": "نوع المشغّل",
+        "allKinds": "كل الأنواع",
+        "trigger": "المشغّل",
+        "scope": "النطاق",
+        "overrides": "التجاوزات",
+        "yes": "نعم",
+        "no": "لا",
+        "new": "قاعدة جديدة",
+        "duplicate": "تكرار",
+        "copyName": "{name} (نسخة)",
+        "moveUp": "تحريك لأعلى",
+        "moveDown": "تحريك لأسفل",
+        "remove": "إزالة"
+      },
+      "cel": {
+        "loading": "جارٍ تحميل المحرر…",
+        "testDevice": "الاختبار على جهاز",
+        "pickDevice": "اختر جهازًا",
+        "test": "اختبار",
+        "testValue": "النتيجة: {value} ({type})"
+      },
+      "procedures": {
+        "new": "إجراء جديد",
+        "steps": "الخطوات",
+        "preview": "معاينة",
+        "resetPreview": "إعادة المعاينة",
+        "addStep": "إضافة خطوة",
+        "kind": "نوع الخطوة {position}",
+        "kinds": {
+          "instruction": "تعليمات",
+          "checklist": "قائمة تحقق",
+          "question": "سؤال",
+          "input": "إدخال",
+          "call": "اتصال",
+          "action": "إجراء",
+          "wait": "انتظار"
+        },
+        "mandatory": "إلزامية",
+        "handle": "الخطوة {position}: {step}. ‏Alt+أعلى أو Alt+أسفل للتحريك.",
+        "moved": "نُقلت {step} إلى الموضع {position} من {count}.",
+        "addItem": "إضافة عنصر",
+        "addChoice": "إضافة خيار",
+        "choiceValue": "قيمة الخيار {index}",
+        "inputType": "نوع الإدخال",
+        "inputTypes": {
+          "text": "نص",
+          "number": "رقم",
+          "choice": "خيار",
+          "photo": "صورة"
+        },
+        "contactSource": "جهة الاتصال",
+        "contactLocation": "جهة اتصال الموقع",
+        "contactFixed": "رقم ثابت",
+        "phone": "رقم الهاتف",
+        "command": "مسار الأمر",
+        "wait": "انتظار",
+        "branchesHelp": "تخطي خطوات حسب الإجابة:",
+        "branchAnswer": "إجابة الفرع {index}",
+        "branchTarget": "الانتقال إلى الخطوة (الفرع {index})",
+        "addBranch": "إضافة فرع",
+        "choiceLabel": "نص الخيار {index}",
+        "itemText": "العنصر {index}",
+        "stepText": "نص الخطوة {position}"
+      }
+    },
     "integrations": {
       "connection": "اتصال",
       "pages": "صفحات التكاملات",
@@ -1745,6 +2059,13 @@
         "segment": "{state}: {from} – {to}",
         "changes": "{count, plural, =0 {لا تغييرات} one {تغيير واحد} two {تغييران} few {# تغييرات} other {# تغييرًا}}",
         "at": "الوقت"
+      }
+    }
+  },
+  "jobs": {
+    "irt": {
+      "discovery": {
+        "running": "جارٍ اكتشاف الأجهزة…"
       }
     }
   }

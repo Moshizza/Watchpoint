@@ -27,10 +27,11 @@ client kinds (API §5).
 
 `@watchpoint/api-client`, `live`, `model`, `i18n`, `ui`, `operation` (shared shell parts,
 `EntityPicker`), React Router 7, TanStack Query 5, TanStack Table/Virtual, react-hook-form 7 +
-Ajv 8 (JSON Schema validation, MIT), Monaco editor (MIT, CEL editor via `@watchpoint/cel`
-TS implementation of EXP for syntax/type checking), `jsondiffpatch` (MIT) for diff display,
-SheetJS CE (`xlsx`, Apache-2.0) for import preview, `react-markdown` + `rehype-sanitize` (MIT) for
-package documentation (§7.1).
+Ajv 8 (JSON Schema validation, MIT), Monaco editor (`monaco-editor`, MIT, lazy-loaded editor core
+only; CEL editor via `@watchpoint/expressions`, the TS implementation of EXP for syntax/type
+checking, completion and hover), `jsondiffpatch` (MIT) for diff display,
+SheetJS CE (`xlsx`, Apache-2.0) for import preview, `react-markdown` + `rehype-sanitize` (MIT, lazy-loaded)
+for package documentation (§7.1).
 
 ## 3. Package layout
 
@@ -276,29 +277,47 @@ and saved on their own (`PATCH /connections/{id}`), at once; the form says so be
 
 ## 9. Alarm rules and procedures (T3.13)
 
-- **AlarmRulesList**: rules with name, trigger summary (translated sentence), scope summary,
-  priority, enabled, procedure, overrides count; filters; duplicate rule.
-- **AlarmRuleEditor**:
-  - General: name, description, priority (slider with named levels), category, enabled,
-    active calendar.
-  - **ScopeBuilder**: everything / locations / types / categories / tags any / exclude / devices;
-    live **"matches N devices"** counter (`POST /alarm-rules/scope-preview`, ALM API), list of first 50.
-  - **TriggerEditor**: kind (state, property condition, event, health, system event); for
-    conditions a form-based builder (property, operator, value) that generates CEL, with
-    "advanced" switch to raw CEL in `CelEditor`.
-  - **CelEditor**: Monaco with CEL language (tokens, brackets), completion of variables from the
-    scope's types (`device.*`, `prop("…")`, functions from EXP catalogue), live type-check with
-    the TS implementation (markers), "test against device" panel evaluating with current values
-    (`POST /alarm-rules/test-condition`, ALM API).
-  - Lifecycle: start/end delays, auto-close, acknowledgement required, re-trigger policy.
-  - Escalation steps (ordered list), actions (per kind schema forms), audience.
+Rules, overrides and procedures are the CFG object types `alarms.rule`, `alarms.override` (one
+entry per override) and `alarms.procedure`; the editors save them to the active draft (with the
+server's problems on the fields, even when there are errors) or as quick edits.
+
+- **AlarmRulesList** (`/config/alarm-rules`): rules with name, trigger summary (translated
+  sentence), scope summary, priority with its band, enabled, procedure, overrides count; filters
+  (text, enabled, trigger kind); duplicate rule (a draft `create` entry with key `<key>.copy[N]`,
+  name "… (copy)", no template key).
+- **AlarmRuleEditor** (`/config/alarm-rules/:id`, `?new=1` creates):
+  - General: key, name, description, priority (slider and number with the named bands of
+    `GET /alarm-settings`), enabled, active calendar (its key, typed: there is no calendars
+    endpoint yet) and inversion, evaluate in maintenance. ALM rules have no category.
+  - **ScopeBuilder**: system events / types / categories / devices / locations (subtree) / tags
+    any / all / exclude; live **"matches N devices"** counter (`POST /alarm-rules/scope-preview`,
+    debounced 300 ms, ALM API), list of the first 50 by name.
+  - **TriggerEditor**: the ALM kinds (§4.1) `state`, `event`, `health`, `count`, `sequence`;
+    system events are a scope (`scope.system`). For `state` conditions and event payload
+    conditions a form-based builder (property, operator, value rows joined by all/any) that
+    generates CEL, with an "advanced" switch to raw CEL in `CelEditor`; back to the builder
+    only when it can show the expression (comparisons of `device.<cap>.<prop>` with literals
+    under one join). End mode (immediate, event, condition, manual) for event-based kinds.
+  - **CelEditor**: Monaco with CEL language (tokens, brackets), completion and hover of
+    variables from the scope's types (`device.*`, functions from EXP catalogue), live type-check
+    with the TS implementation (markers and a translated list under the editor), "test against
+    device" panel evaluating with current values (`POST /alarm-rules/test-condition`, ALM API)
+    on a device of the scope sample. Code stays left-to-right in RTL locales.
+  - Lifecycle: start/end delays (≤ 24 h), maximum shelve time (optional), auto-close,
+    acknowledgement and report required, close while active, repeat policy (counter / new alarm).
+  - Escalation steps (ordered list, delays must increase: out-of-order steps flagged with a
+    "sort by delay" fix), actions (one form per ALM §14 kind; pop-up picks user groups),
+    audience (everyone or user groups).
   - Procedure picker.
   - **OverridesEditor**: overrides per device/tag/location (enabled, priority, delays,
-    procedure) — table with "most specific wins" explanation.
-- **ProcedureEditor**: ordered steps (instruction text localized, checkbox, choice with
-  options, text input, mandatory flag, conditional visibility on previous answers), reorder by
-  drag-and-drop and keyboard, preview pane rendering the `ProcedureRunner` from UIO in
-  read-only test mode.
+    procedure) — table with level and "most specific wins" explanation.
+- **ProcedureEditor** (`/config/procedures/:id`): name and ordered steps of the ALM §12 kinds
+  (instruction, checklist, question with choices, input text/number/choice/photo, call, action,
+  wait), localized texts, mandatory flag; conditional visibility = **branches** on a question
+  (answer → a later step, the steps in between are skipped), reorder by drag-and-drop and
+  keyboard (Alt+↑/↓ on the step handle, move buttons; moves announced), preview pane rendering
+  the `ProcedureRunner` from UIO in read-only test mode (answers stay local, action steps send
+  nothing). **ProceduresList** (`/config/procedures`): name and step count.
 
 ## 10. Users, groups and rights (T3.14)
 
