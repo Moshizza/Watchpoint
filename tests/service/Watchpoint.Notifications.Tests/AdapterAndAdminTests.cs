@@ -387,6 +387,9 @@ public sealed partial class AdapterAndAdminTests : IDisposable
     {
         public List<string> Kinds { get; } = [];
 
+        public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct) =>
+            PublishAsync(kind, payload, relatedEntity, origin, ct);
+
         public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
         {
             Kinds.Add(kind);

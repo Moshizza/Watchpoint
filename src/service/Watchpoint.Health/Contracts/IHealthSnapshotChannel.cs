@@ -4,7 +4,8 @@ namespace Watchpoint.Health.Contracts;
 /// <param name="Node">The node.</param>
 /// <param name="At">When it was taken.</param>
 /// <param name="Items">The node's items after thresholds.</param>
-public sealed record NodeHealthSnapshot(HealthNode Node, DateTimeOffset At, IReadOnlyList<HealthItem> Items);
+/// <param name="SiteReport">The latest report of the site-wide items this node knows (its own when it reports them), or null.</param>
+public sealed record NodeHealthSnapshot(HealthNode Node, DateTimeOffset At, IReadOnlyList<HealthItem> Items, SiteHealthReport? SiteReport = null);
 
 /// <summary>
 /// Carries node snapshots between the nodes of the cluster (spec HLT §6): ephemeral, latest-wins, never part of the
