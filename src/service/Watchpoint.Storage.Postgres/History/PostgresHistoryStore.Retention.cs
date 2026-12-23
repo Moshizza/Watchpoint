@@ -95,7 +95,7 @@ internal sealed partial class PostgresHistoryStore
             }
             catch (PostgresException ex) when (string.Equals(ex.SqlState, PostgresErrorCodes.LockNotAvailable, StringComparison.Ordinal))
             {
-                // A job is working on this table: the others still get their settings, and the caller retries the pass.
+                // A job or another node is working on this table: the others still get their settings, and the caller retries the pass.
                 busy = ex;
             }
         }
@@ -342,6 +342,9 @@ internal sealed partial class PostgresHistoryStore
     private static async Task ApplyCompressionPlanAsync(NpgsqlConnection connection, HistoryCompression.Plan plan, CancellationToken ct)
     {
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        // The writers start after this pass, and everything that needs the table queues behind a waiting ALTER TABLE: give up quickly.
+        await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{CompressionLockTimeout}'", ct).ConfigureAwait(false);
         await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_compression'))", ct).ConfigureAwait(false);
         const string Unchanged = """
             SELECT count(*) = 2
@@ -360,8 +363,6 @@ internal sealed partial class PostgresHistoryStore
 
         if (!unchanged)
         {
-            // Everything that needs the table queues behind the waiting ALTER TABLE, so it gives up quickly.
-            await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{CompressionLockTimeout}'", ct).ConfigureAwait(false);
             await ExecuteAsync(
                 connection,
                 transaction,
