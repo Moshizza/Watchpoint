@@ -24,10 +24,15 @@ public static class EventsModule
         ArgumentException.ThrowIfNullOrEmpty(exportDirectory);
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton<EventsMetrics>();
-        services.AddSingleton<ISystemEventCatalogue>(_ =>
+        services.AddSingleton<ISystemEventCatalogue>(sp =>
         {
             var catalogue = new SystemEventCatalogue();
             InitialCatalogue.Register(catalogue);
+            foreach (var definition in sp.GetServices<SystemEventDefinition>())
+            {
+                catalogue.Register(definition);
+            }
+
             return catalogue;
         });
         services.AddSingleton<ISystemEventPublisher, SystemEventPublisher>();

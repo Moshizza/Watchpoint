@@ -85,17 +85,23 @@ site-settings documents. Status changes produce
 system events `health.warning` / `health.error` / `health.recovered { item, metric, value, from, to, threshold, unit }`
 (severity warning/fault) with hysteresis (recover below 90 % of the threshold for 2 min),
 so default alarm rule templates (`std.system.health.error`) can alarm on them and NOT can notify
-the IT group.
+the IT group. The kinds are declared at composition (`AddSystemEvents`, EVT §6). A transition happens
+once, so while the event log is unavailable its event waits (in order, at most 1,000, in memory) and is
+published with a later snapshot, at the time of that snapshot; an event the publisher refuses is logged (3704) and dropped.
 
 ## 6. Aggregation and history
 
+- The loops start at the end of the node's start-up (phase `Edge`, after the licence's first
+  validation). Earlier the streams, the tables, the thresholds and the licence are not ready: a snapshot
+  would raise system events for faults that do not exist. Until then the other nodes show the node as Unknown.
 - Each node computes its snapshot every 10 s and publishes it on core NATS (not JetStream)
   `wp.health.snapshot.<nodeId>`: a 10-second heartbeat of every node would fill the durable
   `WP_SYS` stream (30 days / 2 GB) and reach its HIS/ALM consumers for nothing; a missed snapshot
   is replaced 10 s later. `ClusterHealthAggregator` on every front node merges the latest
   snapshots (stale node snapshot > 30 s → node and its items Unknown; a member that never
   published → Unknown; site-wide items reported by several nodes are kept once, freshest first).
-  A collector that throws keeps its previous items, marked Unknown.
+  A collector that throws keeps its previous items, marked Unknown. A receiver of the snapshot
+  (system events, history) that throws is logged (3706) and stops neither the others nor the loop.
 - History: 5-minute aggregates (min/avg/max per metric) stored in `wp_health.metrics_5m` for 30
   days (sparkline charts and the capacity advisor).
 
@@ -178,6 +184,8 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | 3703 | Warning | Health snapshot could not be published |
 | 3704 | Warning | Health event {Kind} for {Item} could not be published |
 | 3705 | Warning | Health loop failed |
+| 3706 | Warning | Health receiver {Receiver} failed |
+| 3707 | Warning | Event log unavailable: {Count} health events wait for it (once per outage) |
 | 3710 | Information | Capacity recommendation: {Rule} |
 | 3720 | Information | Diagnostic bundle {BundleId} created ({Bytes} bytes) by {User} |
 
@@ -200,9 +208,16 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-029 | Dashboard rendering: statuses with colour + icon + text, drawer history chart |
 | HLT-U-030 | Translations coverage of labels, messages and recommendations |
 | HLT-U-031 | `log.effectiveRetention`: reserved bytes / ingest rate; Warning below `Log:Retention`, Error below 2 × snapshot interval, readiness degraded at the 64 MB floor |
+| HLT-U-032 | The `health.*` kinds are in the catalogue from its creation, before any start-up task |
+| HLT-U-033 | No snapshot before the node has started |
+| HLT-U-034 | A failing sink or observer stops neither the others nor the snapshot |
+| HLT-U-035 | Events wait in order while the event log is unavailable; a refused event is dropped; limit of 1,000 |
+| HLT-U-036 | Log 3700 without unit or threshold |
+| X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks
 
 | Task | Sections | Tests |
 |---|---|---|
 | T9.05 | all | HLT-U-001…HLT-U-031 |
+| T9.05b | §5, §6, §10 | HLT-U-032…HLT-U-036, EVT-U-030, X-EVT-ALL-C-001, X-HLT-EVT-C-001 |

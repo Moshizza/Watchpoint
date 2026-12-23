@@ -1,4 +1,6 @@
+using Watchpoint.Events.Contracts;
 using Watchpoint.Health.Contracts;
+using Watchpoint.Model.Contracts;
 
 namespace Watchpoint.Health.Internal.Thresholds;
 
@@ -28,6 +30,17 @@ internal static class HealthEventKinds
     public const string Warning = "health.warning";
     public const string Error = "health.error";
     public const string Recovered = "health.recovered";
+
+    private static readonly (string Name, string Type)[] _fields =
+        [("item", "string"), ("metric", "string"), ("value", "number"), ("from", "string"), ("to", "string"), ("threshold", "number"), ("unit", "string")];
+
+    /// <summary>Gets the definitions the module declares to the system event catalogue.</summary>
+    public static SystemEventDefinition[] Definitions =>
+    [
+        SystemEventDefinition.Create(Warning, Severity.Warning, [], _fields),
+        SystemEventDefinition.Create(Error, Severity.Fault, [], _fields),
+        SystemEventDefinition.Create(Recovered, Severity.Normal, [], _fields),
+    ];
 }
 
 /// <summary>
