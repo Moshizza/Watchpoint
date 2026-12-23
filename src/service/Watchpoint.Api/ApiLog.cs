@@ -25,4 +25,7 @@ internal static partial class ApiLog
 
     [LoggerMessage(EventId = 2014, Level = LogLevel.Warning, Message = "Live connection {ConnectionId} failed in {Operation}")]
     public static partial void LiveFailed(ILogger logger, string connectionId, string operation, Exception exception);
+
+    [LoggerMessage(EventId = 2015, Level = LogLevel.Warning, Message = "Live subscription {SubscriptionId} to {Topic} could not deliver a change; it gets a fresh snapshot")]
+    public static partial void LiveDeliveryFailed(ILogger logger, string subscriptionId, string topic, Exception exception);
 }

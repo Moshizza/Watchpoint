@@ -48,4 +48,11 @@ public sealed class DependencyRulesTests
 
     [Fact]
     public void TST_I_008_ARCH_12_Sqlite_test_contexts_do_not_track_like_production() => TrackingRule.Violations(RepositoryPaths.Root).ShouldBeEmpty();
+
+    [Fact]
+    public void TST_I_008_ARCH_13_Live_subscriptions_keep_their_updates_in_order()
+    {
+        LiveOrderRule.Violations(Solution).ShouldBeEmpty();
+        Solution.SelectMany(LiveOrderRule.Implementations).Count().ShouldBe(4, "the rule still finds the base and its three exceptions");
+    }
 }

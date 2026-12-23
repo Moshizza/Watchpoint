@@ -298,7 +298,13 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 - `ResumeFrom` given with the current epoch and the topic can serve changes since that sequence (STA
   `GetChangesSince`) → `Resumed=true`, then deltas; otherwise snapshot.
 - Deltas of one subscription are delivered **in sequence order**; the client ignores deltas with a
-  sequence ≤ the last one applied. Consequences for a topic (T1.25d), as an ignored delta is never sent again:
+  sequence ≤ the last one applied. A delta that is ignored is never sent again, so **every topic** follows these rules
+  (T1.25d for `devices` and `aggregates`, T1.25e for the others):
+  - **Number and queue in one step.** A change takes its sequence and enters the delivery queue under one short lock
+    (`LiveFanout<T>`); one thread at a time delivers, outside that lock. Taking a sequence first and sending afterwards
+    lets a later change overtake: the earlier one is lost. No client is called, no database read and no lock held on the
+    thread that made the change (an alarm partition worker, a connector) beyond that step.
+  - **Publish after the data changed**, so that a snapshot stamped with the last sequence holds every change up to it.
   - Items that change together under one sequence (a location and its parents) are sent as **one** delta with several
     items (`ILiveDeltaBatch`), never as several deltas with the same sequence.
   - The client takes the sequence of a snapshot as its position, also for the snapshot of the items a new filter added.
@@ -306,6 +312,18 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
     the last one of the feed: a change of another item may be numbered but still on its way.
   - A change is sent once per subscription, also when it happens while the subscription resumes or reads its snapshot.
   - A snapshot and a delta are queued in the order their states were read, so an older state never replaces a newer one.
+  - A new filter reaches the client as a change of its own: a complete snapshot (`connections`, `hosts`, `jobs`,
+    `commands`, `commandGroups`, `drafts`), or for `alarms` one delta under a new sequence with every removed alarm,
+    then the added ones as a snapshot. Never as deltas under a sequence already used.
+  - When the announcement of a change can hold an older state than the data (`jobs`, `hosts`: announced outside the lock of
+    the item), the change carries the id and the state is read when the delta is sent.
+- **How a topic does it**: it owns a `LiveFeed<T>` and calls `Publish` for every change; its subscription derives from
+  `LiveSubscription<T>` and only says what the snapshot holds (`ReadSnapshotAsync`) and what a change means for the
+  subscriber (`DeliverAsync`, at most one delta). The base keeps the rules: a task per subscription, snapshots, filter
+  changes and deltas in turn, nothing sent twice. A subscription more than 10,000 changes behind, or one that fails to
+  deliver a change (event 2015), gets `Resync("sequenceGap")` and a fresh snapshot. ARCH-13 (TST §6) refuses a subscription
+  that implements `ILiveSubscription` itself; `devices` and `aggregates` (resume, recount per batch; STA §6.5) and `events`
+  (one sequence per subscription) keep the rules in their own way.
 - **Out-of-order deltas** (T1.25d): a delta at or below the sequence of the last **snapshot** is normal and ignored. A
   delta at or below the last applied **delta** was overtaken on its way: its content is lost, so the client subscribes
   again with the same id and no `ResumeFrom` and gets a fresh snapshot. What is shown stays until that snapshot replaces it.
@@ -376,7 +394,7 @@ public interface ILiveSink
 
 ### 8.8 Implementation notes (T1.20)
 
-- Topics are contributed by the module that owns the data through `ILiveTopic` (registered with `AddLiveTopic<T>`); the API never references domain modules. `system` and `jobs` live in the API; `devices` and `aggregates` in State; `connections` (permission `config.integrations.view`) in Integrations.
+- Topics are contributed by the module that owns the data through `ILiveTopic` and derive their subscription from `LiveSubscription<T>` (§8.4) (registered with `AddLiveTopic<T>`); the API never references domain modules. `system` and `jobs` live in the API; `devices` and `aggregates` in State; `connections` (permission `config.integrations.view`) in Integrations.
 - A merged (coalesced) delta moves to the tail of the outbound queue so sequence order is preserved. When only non-coalescable messages overflow the queue the connection is closed with `Closing("overloaded")`; otherwise the subscription gets `Resync("overflow")`.
 - Resume uses the State change feed (`IStateChangeFeed.GetChangesSince`); when the ring no longer covers `ResumeFrom` the server sends a fresh snapshot (`Resumed = false`).
 - Rights changes and session revocation reach the hub through `IRightsChangedSink` / `ISessionEventSink` (`Closing("sessionRevoked")`).
@@ -417,6 +435,7 @@ public interface ILiveSink
 | 2012 | Warning | Live connection {ConnectionId} overflowed: {Pending} pending |
 | 2013 | Warning | Live connection {ConnectionId} closed as overloaded |
 | 2014 | Warning | Live connection {ConnectionId} failed in {Operation} |
+| 2015 | Warning | Live subscription {SubscriptionId} to {Topic} could not deliver a change; it gets a fresh snapshot |
 | 2030 | Information | Advertising node {NodeName} on the local network (_watchpoint._tcp, port {Port}) (site discovery, DSK §10) |
 | 2031 | Warning | Site discovery disabled: the multicast DNS socket cannot be opened |
 | 2032 | Information | Site discovery not advertised: the node listens on loopback only |
@@ -502,6 +521,10 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-061 | U | Devices topic: server availability without a change of the overall state | Device in maintenance, server lost then back → deltas with `serverUnavailable` true, then false, no `overall`; the properties are `good` again |
 | API-U-062 | U | A snapshot of added items does not outrank deltas on their way | Change of A numbered but not delivered, filter gains B (devices; aggregates; after a resume) → the delta of A has a greater sequence than the snapshot of B; a change an aggregates snapshot already holds sends nothing, newer counts go with their own change |
 | API-U-063 | U | Items of one change travel in one delta | Location and parent change together → one delta with both scopes, pending ones merge per scope; a batch is one message on the wire |
+| API-U-064 | U | Changes made together all reach the client (`alarms`, `connections`, `hosts`, `jobs`, `system`, `health`) | A second change while the first is on its way (alarms: 8 threads, 4 subscribers) → every delta applied, none ignored; a job announced with an older state is shown as it is now |
+| API-U-065 | U | A change during the snapshot is not replaced by it (the topics of API-U-064, `commands`, `approvals`, `commandGroups`, `drafts`) | Snapshot held after its states were read, item changes → the client shows the new state |
+| API-U-066 | U | A new filter reaches the client | Alarms outside the new filter leave in one delta that the client applies; drafts outside it leave with the snapshot |
+| API-U-067 | U | Shared subscription | A delivery that fails, or 10,000 changes missed → one resync with a fresh snapshot, later changes arrive; nothing after dispose; producers never wait for a subscriber |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
@@ -537,3 +560,4 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | T1.20 | §8, §9, §10 (live parts) | API-U-031…API-U-055, API-I-016…API-I-025 |
 | T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
 | T1.25d | §8.4, §8.5 (`devices`, `aggregates`) | API-U-061…API-U-063 |
+| T1.25e | §8.4, §8.5 (every other topic) | API-U-064…API-U-067, ARCH-13 |
