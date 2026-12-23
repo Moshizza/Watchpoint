@@ -12,6 +12,8 @@ internal sealed partial class PostgresHistoryStore
 
     private static readonly string[] _aggregateTables = [HistoryAggregates.EventsHourly, HistoryAggregates.AlarmsDaily, HistoryAggregates.PropertyHourly];
 
+    private bool? _policyJobs;
+
     public async Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct)
     {
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
@@ -164,6 +166,57 @@ internal sealed partial class PostgresHistoryStore
             """, ct).ConfigureAwait(false);
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async Task<IReadOnlyList<HistoryJob>?> GetPolicyJobsAsync(CancellationToken ct)
+    {
+        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+
+        // Asked once: the collection every few seconds then costs one query.
+        _policyJobs ??= await IsTimescaleAsync(connection, ct).ConfigureAwait(false);
+        if (_policyJobs == false)
+        {
+            return null;
+        }
+
+        // Ages are computed by the database, so that a node clock cannot make a job late. job_errors shows its rows only to
+        // the job owner: for another user the code and the age of a job that never succeeded are missing, the failures are not.
+        const string Jobs = """
+            SELECT j.proc_name::text, j.hypertable_name::text, j.scheduled, extract(epoch FROM j.schedule_interval)::float8,
+                   extract(epoch FROM now() - coalesce(nullif(s.last_successful_finish, '-infinity'), e.first_start))::float8,
+                   greatest(coalesce(s.consecutive_failures, 0), coalesce(s.consecutive_crashes, 0)), e.code
+            FROM timescaledb_information.jobs j
+            LEFT JOIN _timescaledb_internal.bgw_job_stat s ON s.job_id = j.job_id
+            LEFT JOIN LATERAL (
+                SELECT min(start_time) AS first_start, (array_agg(sqlerrcode ORDER BY start_time DESC))[1] AS code
+                FROM timescaledb_information.job_errors
+                WHERE job_id = j.job_id AND s.consecutive_failures > 0) e ON true
+            WHERE j.hypertable_schema = 'wp_history'
+              AND j.proc_name IN ('policy_retention', 'policy_compression', 'policy_refresh_continuous_aggregate')
+            """;
+        await using var command = new NpgsqlCommand(Jobs, connection);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var jobs = new List<HistoryJob>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            var kind = reader.GetString(0) switch
+            {
+                "policy_retention" => HistoryJobKind.Retention,
+                "policy_compression" => HistoryJobKind.Compression,
+                _ => HistoryJobKind.Aggregates,
+            };
+            var failures = reader.GetInt32(5);
+            jobs.Add(new HistoryJob(
+                kind,
+                reader.GetString(1),
+                reader.GetBoolean(2),
+                TimeSpan.FromSeconds(reader.GetDouble(3)),
+                reader.IsDBNull(4) ? null : TimeSpan.FromSeconds(reader.GetDouble(4)),
+                failures,
+                failures == 0 || reader.IsDBNull(6) ? null : reader.GetString(6)));
+        }
+
+        return jobs;
     }
 
     public async Task<IReadOnlyDictionary<string, long>> RefreshAggregatesAsync(DateTimeOffset now, CancellationToken ct)

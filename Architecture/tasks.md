@@ -119,6 +119,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-megrez` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-alcor` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-alioth` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-rasalas` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-merak` | Mohcine (Moshizza) | 2026-12-23 |
 | `claude-dubhe` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-talitha` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
@@ -367,6 +368,7 @@ spec that must exist and pass.
 | T9.03 | Placement engine, drain (incl. excluding draining nodes from the public node list, which T9.02 owns), rolling upgrade support; Object Store replicator (CLU-I-014 — a file written on one node readable on another) | CLU §9–§10 | T9.02 | CLU-U-061…CLU-U-080, CLU-I-014, DSK-U-035 (enable) | [#110](https://github.com/Moshizza/Watchpoint/issues/110) | — | todo |
 | T9.04 | Spike + integration: PostgreSQL HA (Patroni vs pg_auto_failover), witness packaging | CLU §11 | T9.01 | Spike report, CLU-I-016…CLU-I-020 | [#111](https://github.com/Moshizza/Watchpoint/issues/111) | — | todo |
 | T9.05 | System health dashboard: collectors, thresholds, capacity advisor, diagnostic bundle | HLT | T9.01 | HLT-U-001…HLT-U-031 | [#112](https://github.com/Moshizza/Watchpoint/issues/112) | claude-ezza5/T9.05-system-health-dashboard | done |
+| T9.05d | (fix) A history compression or retention job that keeps failing is not noticed: health items for the history jobs | HLT §5; HIS §8, §9 | T5.01b, T9.05 | HLT-U-040…HLT-U-042, HIS-U-057, HIS-I-025 | [#374](https://github.com/Moshizza/Watchpoint/issues/374) | claude-rasalas/T9.05d-history-job-health | in progress |
 | T9.06 | Federation links: mTLS gRPC, filters, resume cursors, federation identity | FED §4–§7 | T9.02, T3.04 | FED-U-001…FED-U-040, FED-I-001…FED-I-004 | [#113](https://github.com/Moshizza/Watchpoint/issues/113) | — | todo |
 | T9.07 | Federation: central console, remote commands, handover schedules, remote queries | FED §8–§10 | T9.06, T2.11 | FED-U-041…FED-U-070, FED-I-005…FED-I-008 | [#114](https://github.com/Moshizza/Watchpoint/issues/114) | — | todo |
 | T9.08 | Load-test programme (k6 + device simulator), capacity sheet | tests/performance-tests | T9.03 | P-001…P-012 | [#115](https://github.com/Moshizza/Watchpoint/issues/115) | — | todo |

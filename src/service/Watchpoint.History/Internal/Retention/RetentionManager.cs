@@ -11,7 +11,7 @@ namespace Watchpoint.History.Internal.Retention;
 /// sizes (<c>watchpoint.history.size</c>).
 /// </summary>
 internal sealed class RetentionManager(IHistoryStore store, HistorySettings settings, TimeProvider time, HistoryMetrics metrics, ILogger<RetentionManager> logger,
-    HistoryConfigSignal? signal = null)
+    HistoryConfigSignal? signal = null, HistoryPassLog? passes = null)
 {
     /// <summary>Runs until <paramref name="ct"/> is cancelled, ticking every <see cref="HistorySettings.RetentionInterval"/>, when the retention was published, and with back-off after a failed pass.</summary>
     public async Task RunAsync(CancellationToken ct)
@@ -87,6 +87,7 @@ internal sealed class RetentionManager(IHistoryStore store, HistorySettings sett
                 metrics.SetSize(table, bytes);
             }
 
+            passes?.Succeeded(HistoryJobKind.Retention);
             return true;
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -98,6 +99,7 @@ internal sealed class RetentionManager(IHistoryStore store, HistorySettings sett
 #pragma warning restore CA1031
         {
             HistoryLog.RetentionFailed(logger, ex.GetType().Name);
+            passes?.Failed(HistoryJobKind.Retention, ex);
             return false;
         }
     }

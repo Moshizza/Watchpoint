@@ -17,6 +17,10 @@ using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Health.Contracts;
+using Watchpoint.Health.Internal.Collectors;
+using Watchpoint.Health.Internal.Thresholds;
+using Watchpoint.History.Internal.Retention;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.History;
@@ -681,6 +685,66 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         await using var call = new NpgsqlCommand($"CALL run_job({jobId})", connection);
         await call.ExecuteNonQueryAsync(Ct);
         return jobId;
+    }
+
+    [Fact]
+    public async Task HIS_I_025_A_retention_job_that_really_fails_is_reported_by_the_health_item()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync("his_i_025", Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+        (await store.WriteEventsAsync([EventRow(now.AddDays(-400))], Ct)).ShouldBe(1);
+
+        // A view on the old chunk: dropping it fails, as long as the view is there.
+        await ExecuteSqlAsync(db.ConnectionString, """
+            DO $$ BEGIN EXECUTE format('CREATE VIEW public.pin AS SELECT * FROM %s', (SELECT c FROM show_chunks('wp_history.events') c LIMIT 1)); END $$
+            """);
+        await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, Ct);
+        await ExecuteSqlAsync(db.ConnectionString, """
+            SELECT alter_job(job_id, schedule_interval => INTERVAL '1 second', retry_period => INTERVAL '1 second', next_start => now())
+            FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND hypertable_name = 'events'
+            """);
+
+        var maintenance = new HistoryMaintenance(store, new HistoryPassLog(new HistorySettings(), TimeProvider.System));
+        var source = new Watchpoint.Host.Modules.HistoryModule.HistoryJobsSource(maintenance);
+        var collector = new HistoryJobsCollector(source);
+        var evaluator = new ThresholdEvaluator(() => ThresholdSet.Defaults);
+        HealthReading? retention = null;
+        var deadline = Now() + Wait;
+        while (retention is null || retention.Metrics.Single(m => m.Metric == "history.jobFailures").Value < 3)
+        {
+            Now().ShouldBeLessThan(deadline, "the retention job did not fail three times");
+            await Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, Ct);
+            retention = (await collector.CollectAsync(Now(), Ct)).Single(r => r.ItemId == "history.retention");
+        }
+
+        retention!.Message!.Key.ShouldBe("health.messages.historyJobFailing");
+        retention.Message.Args["table"].ShouldBe("events");
+        retention.Message.Args["error"].ShouldBe("2BP01");
+        var start = Now();
+        evaluator.Evaluate([retention], start);
+        evaluator.Evaluate([retention], start.AddMinutes(2)).Items.ShouldHaveSingleItem().Status.ShouldNotBe(HealthStatus.Ok);
+
+        // A user who may not read the statistics: Unknown, not an exception and not all good.
+        await ExecuteSqlAsync(db.ConnectionString, "REVOKE SELECT ON _timescaledb_internal.bgw_job_stat FROM PUBLIC");
+        await ExecuteSqlAsync(db.ConnectionString, "CREATE ROLE his_i_025_reader LOGIN PASSWORD 'reader'; GRANT USAGE ON SCHEMA wp_history TO his_i_025_reader");
+        var reader = new StorageNode(new NpgsqlConnectionStringBuilder(db.ConnectionString) { Username = "his_i_025_reader", Password = "reader" }.ConnectionString);
+        _owned.Add(reader);
+        var unreadable = await new HistoryMaintenance(reader.Provider.CreateHistoryStore(reader.Database), new HistoryPassLog(new HistorySettings(), TimeProvider.System)).GetAsync(Ct);
+        unreadable.PolicyJobs.ShouldBe(HistoryPolicyJobs.Unreadable);
+    }
+
+    private static async Task ExecuteSqlAsync(string connectionString, string sql)
+    {
+        await using var connection = new NpgsqlConnection(connectionString);
+        await connection.OpenAsync(Ct);
+        await using var command = new NpgsqlCommand(sql, connection);
+        await command.ExecuteNonQueryAsync(Ct);
     }
 
     [Fact]
