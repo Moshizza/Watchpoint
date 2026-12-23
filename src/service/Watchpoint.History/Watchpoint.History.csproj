@@ -6,6 +6,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.Relational" />
     <PackageReference Include="Microsoft.Extensions.Configuration.Binder" />
     <PackageReference Include="Microsoft.Extensions.DependencyInjection.Abstractions" />
     <PackageReference Include="Microsoft.Extensions.Diagnostics" />
@@ -15,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="../Watchpoint.Kernel/Watchpoint.Kernel.csproj" />
+    <ProjectReference Include="../Watchpoint.Configuration/Watchpoint.Configuration.csproj" />
     <ProjectReference Include="../Watchpoint.Model/Watchpoint.Model.csproj" />
     <ProjectReference Include="../Watchpoint.Registry/Watchpoint.Registry.csproj" />
     <ProjectReference Include="../Watchpoint.Pipeline/Watchpoint.Pipeline.csproj" />

@@ -146,3 +146,21 @@ public interface IConfigDocumentSource
     /// <returns>The documents.</returns>
     IAsyncEnumerable<ConfigDocument> ListAsync(string type, CancellationToken ct);
 }
+
+/// <summary>
+/// The live documents of a module that brings its own source and rules, for object types described in the <c>Adapters</c> folder (SCH, IDN,
+/// HIS; spec CFG §4). The types are registered when the module registers this service, next to its <see cref="IConfigApplier"/>.
+/// </summary>
+public interface IConfigModuleDocuments : IConfigDocumentSource
+{
+    /// <summary>Gets the module, as in its object types and applier.</summary>
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "The name IConfigApplier and IConfigurableObjectType use (spec CFG §4).")]
+    string Module { get; }
+
+    /// <summary>The module's rules beyond the document schema, deletes included. Deterministic; problems without an object get the entry's.</summary>
+    /// <param name="entry">The entry.</param>
+    /// <param name="draft">The draft, so that other entries are visible.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The problems.</returns>
+    ValueTask<IReadOnlyList<Problem>> ValidateAsync(DraftEntry entry, IDraftView draft, CancellationToken ct);
+}

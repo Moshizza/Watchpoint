@@ -1,0 +1,351 @@
+using System.Text.Json;
+using Microsoft.Data.Sqlite;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging.Abstractions;
+using NodaTime;
+using Shouldly;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Kernel.Text;
+using Watchpoint.Scheduling.Internal.Configuration;
+using Watchpoint.Scheduling.Internal.Storage;
+using Watchpoint.Storage.Contracts;
+using Xunit;
+
+namespace Watchpoint.Scheduling.Tests;
+
+/// <summary>The <c>scheduling.*</c> configuration documents and their applier (spec CFG §4, T3.02b2), on SQLite.</summary>
+[Trait("layer", "U")]
+[Trait("spec", "CFG")]
+public sealed class SchedulingConfigTests : IDisposable
+{
+    private static readonly HolidaySetId _france = HolidaySetId.From(Guid.Parse("0f000000-0000-7000-8000-000000000001"));
+    private static readonly CalendarId _office = CalendarId.From(Guid.Parse("0c000000-0000-7000-8000-000000000001"));
+    private static readonly CalendarId _night = CalendarId.From(Guid.Parse("0c000000-0000-7000-8000-000000000002"));
+
+    private readonly SqliteConnection _connection = new("DataSource=:memory:");
+    private readonly References _references = new("Alarms");
+    private readonly CalendarService _calendars = new(NullLogger<CalendarService>.Instance);
+    private readonly List<string> _changed = [];
+    private readonly Contexts _contexts;
+    private readonly EfCalendarStore _store;
+    private readonly SchedulingConfigDocuments _documents;
+    private readonly SchedulingConfigApplier _applier;
+
+    public SchedulingConfigTests()
+    {
+        _connection.Open();
+        _contexts = new Contexts(_connection, TestTime.CreateProvider());
+        _store = new EfCalendarStore(_contexts);
+        _documents = new SchedulingConfigDocuments(_calendars, [_references, new References("Rights"), new References("Notifications")]);
+        _applier = new SchedulingConfigApplier(_calendars, _documents, _store);
+        _calendars.Changed += (_, e) => _changed.Add(e.CalendarKey);
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    [Fact]
+    public void CFG_U_080_Scheduling_documents_hold_the_whole_object()
+    {
+        var calendar = Office() with
+        {
+            Name = new LocalizedName("Office", new Dictionary<string, string> { ["fr"] = "Bureau" }),
+            TimeZone = "Europe/Paris",
+            Exceptions =
+            [
+                new CalendarException(new DateOnly(2026, 12, 24), ExceptionMode.Custom, [new TimeRange(new LocalTime(8, 0), new LocalTime(12, 30, 15))], "Christmas eve"),
+                new CalendarException(new DateOnly(2026, 12, 26), ExceptionMode.Open, null, null),
+            ],
+            HolidaySets = [new HolidaySetUse(_france, ExceptionMode.Closed, null)],
+            ValidFrom = new DateOnly(2026, 1, 1),
+            ValidUntil = new DateOnly(2027, 12, 31),
+        };
+        var set = new HolidaySet(_france, LocalizedName.Of("France"), "FR", [new Holiday(new DateOnly(2026, 7, 14), LocalizedName.Of("Bastille Day"), true)], 3);
+
+        var document = SchedulingDocuments.Of(calendar);
+        document.GetProperty("weekly").GetProperty("monday")[1].GetProperty("end").GetString().ShouldBe("24:00");
+        var read = SchedulingDocuments.ReadCalendar(_office.Value, calendar.Version, document);
+
+        read.Key.ShouldBe("office");
+        read.Name.Resolve("fr").ShouldBe("Bureau");
+        read.TimeZone.ShouldBe("Europe/Paris");
+        read.Weekly[IsoDayOfWeek.Monday].ShouldBe(calendar.Weekly[IsoDayOfWeek.Monday]);
+        read.Exceptions[0].Ranges!.ShouldBe(calendar.Exceptions[0].Ranges!);
+        read.Exceptions[0].Note.ShouldBe("Christmas eve");
+        read.Exceptions[1].ShouldBe(calendar.Exceptions[1]);
+        read.HolidaySets.ShouldBe(calendar.HolidaySets);
+        read.ValidFrom.ShouldBe(calendar.ValidFrom);
+        read.ValidUntil.ShouldBe(calendar.ValidUntil);
+        JsonElement.DeepEquals(SchedulingDocuments.Of(read), document).ShouldBeTrue();
+
+        var holidays = SchedulingDocuments.Of(set);
+        var readSet = SchedulingDocuments.ReadHolidaySet(_france.Value, 3, holidays);
+        readSet.CountryCode.ShouldBe("FR");
+        readSet.Holidays.Single().RecursYearly.ShouldBeTrue();
+        JsonElement.DeepEquals(SchedulingDocuments.Of(readSet), holidays).ShouldBeTrue();
+
+        // A day without a name is named by its date.
+        SchedulingDocuments.ReadHolidaySet(_france.Value, 1, Json("""{"name":{"default":"X"},"days":[{"date":"2026-05-01"}]}""")).Holidays.Single().Name.Default.ShouldBe("2026-05-01");
+    }
+
+    [Theory]
+    [InlineData("""{"key":"a1","name":{"default":"A"},"timeZone":"Mars/Base"}""", "/timeZone", SchedulingErrors.TimezoneInvalidCode)]
+    [InlineData("""{"key":"a1","name":{"default":"A"},"weekly":{"monday":[{"start":"18:00","end":"08:00"}]}}""", "/weekly/monday/0", SchedulingErrors.RangeInvalidCode)]
+    [InlineData("""{"key":"a1","name":{"default":"A"},"weekly":{"friday":[{"start":"10:00","end":"12:00"},{"start":"08:00","end":"10:01"}]}}""", "/weekly/friday/0", SchedulingErrors.RangeOverlapCode)]
+    [InlineData("""{"key":"a1","name":{"default":"A"},"exceptions":[{"date":"2026-02-30","mode":"closed"}]}""", "/exceptions/0/date", "common.value.invalid_format")]
+    [InlineData("""{"key":"a1","name":{"default":"A"},"exceptions":[{"date":"2026-02-20","mode":"open"},{"date":"2026-02-20","mode":"closed"}]}""", "/exceptions/1/date", "common.value.duplicate")]
+    [InlineData("""{"key":"a1","name":{"default":"A"},"exceptions":[{"date":"2026-02-20","mode":"custom"}]}""", "/exceptions/0/ranges", "common.value.required")]
+    [InlineData("""{"key":"a1","name":{"default":"A"},"validFrom":"2026-02-20","validUntil":"2026-02-19"}""", "/validUntil", SchedulingErrors.RangeInvalidCode)]
+    [InlineData("""{"key":"a1","name":{"default":"A","translations":{"fr":3}}}""", "/name/translations/fr", "common.value.invalid_format")]
+    public async Task CFG_U_081_Calendar_rules_are_problems_at_the_value(string json, string path, string code)
+    {
+        var problem = (await _documents.ValidateAsync(Entry(_night, EntryOperation.Create, json), new View(), Ct)).Single();
+
+        problem.Path.ShouldBe(path);
+        problem.Code.ShouldBe(code);
+    }
+
+    [Fact]
+    public async Task CFG_U_081_A_key_is_unique_and_a_calendar_in_use_is_neither_deleted_nor_renamed()
+    {
+        await PublishAsync(Entry(_office, EntryOperation.Create, OfficeJson()));
+        var sameKey = Entry(_night, EntryOperation.Create, OfficeJson());
+        var office = new ConfigObjectRef(SchedulingDocuments.CalendarType, _office.Value);
+        var rename = Entry(_office, EntryOperation.Update, OfficeJson("renamed"), 1);
+        var delete = Entry(_office, EntryOperation.Delete, null, 1);
+        var live = new View { [office] = new(DraftObjectSource.Live, SchedulingConfigDocuments.Document(_calendars.Find(_office)!), 1) };
+
+        (await _documents.ValidateAsync(sameKey, live, Ct)).Select(p => (p.Code, p.Path)).ShouldBe([(SchedulingErrors.CalendarKeyTakenCode, "/key")]);
+
+        // The key is free when the draft deletes or renames its holder.
+        (await _documents.ValidateAsync(sameKey, new View { [office] = new(DraftObjectSource.Deleted, null, 1) }, Ct)).ShouldBeEmpty();
+        (await _documents.ValidateAsync(sameKey, new View { [office] = new(DraftObjectSource.Draft, new ConfigDocument(office, 2, Json(OfficeJson("renamed"))), 1) }, Ct)).ShouldBeEmpty();
+
+        (await _documents.ValidateAsync(rename, live, Ct)).ShouldBeEmpty();
+        (await _documents.ValidateAsync(delete, live, Ct)).ShouldBeEmpty();
+        _references.Users[_office] = ["alarm rule door.forced"];
+        (await _documents.ValidateAsync(rename, live, Ct)).Single().Code.ShouldBe(SchedulingErrors.CalendarInUseCode);
+        (await _documents.ValidateAsync(delete, live, Ct)).Single().Code.ShouldBe(SchedulingErrors.CalendarInUseCode);
+        (await _documents.ValidateAsync(Entry(_office, EntryOperation.Update, OfficeJson(), 1), live, Ct)).ShouldBeEmpty("editing it without renaming it is allowed");
+
+        // A module that uses calendars but cannot say which: a warning names it.
+        var unsure = new SchedulingConfigDocuments(_calendars, [new References("Alarms")]);
+        foreach (var entry in new[] { delete, rename })
+        {
+            var warning = (await unsure.ValidateAsync(entry, live, Ct)).Single();
+            warning.Severity.ShouldBe(ProblemSeverity.Warning);
+            warning.Code.ShouldBe(SchedulingErrors.CalendarReferencesUnknownCode);
+            warning.Args["modules"].ShouldBe("Rights, Notifications");
+        }
+
+        // The applier refuses what a draft could not see.
+        (await RefusedAsync(delete)).ShouldBe(SchedulingErrors.CalendarInUseCode);
+        (await RefusedAsync(rename)).ShouldBe(SchedulingErrors.CalendarInUseCode);
+        (await RefusedAsync(Entry(_night, EntryOperation.Create, OfficeJson("twice")), Entry(CalendarId.New(), EntryOperation.Create, OfficeJson("twice"))))
+            .ShouldBe(SchedulingErrors.CalendarKeyTakenCode);
+    }
+
+    [Fact]
+    public async Task CFG_U_082_Entries_are_written_in_the_transaction_and_take_effect_after_the_commit()
+    {
+        var monday = new DateTimeOffset(2026, 7, 13, 10, 0, 0, TimeSpan.Zero);
+        var context = Context();
+        IReadOnlyList<AppliedEntry> applied;
+        await using (var transaction = await _connection.BeginTransactionAsync(Ct))
+        {
+            applied = (await _applier.PrepareApplyAsync([FranceEntry(), Entry(_office, EntryOperation.Create, OfficeJson(holidays: true))], _connection, transaction, context, Ct)).Value;
+            _calendars.Get("office").IsSuccess.ShouldBeFalse("nothing is in force before the commit");
+            await transaction.CommitAsync(Ct);
+        }
+
+        await _applier.CompleteApplyAsync(applied, context, Ct);
+
+        applied.Select(a => (a.Ref.Type, a.NewVersion)).ShouldBe([(SchedulingDocuments.HolidaySetType, 1L), (SchedulingDocuments.CalendarType, 1L)]);
+        applied.ShouldAllBe(a => a.Before == null && a.After != null);
+        _calendars.IsActive("office", monday).ShouldBeTrue();
+        _calendars.IsActive("office", monday.AddDays(1)).ShouldBeFalse("14 July is in the holiday set");
+        _changed.ShouldBe(["office"]);
+
+        // A changed holiday set changes the calendars that use it.
+        _changed.Clear();
+        var update = (await PublishAsync(Entry(_france, EntryOperation.Update, """{"name":{"default":"France"},"country":"FR","days":[]}""", 1))).Single();
+        update.NewVersion.ShouldBe(2);
+        update.Before!.Value.GetProperty("days").GetArrayLength().ShouldBe(1);
+        _calendars.IsActive("office", monday.AddDays(1)).ShouldBeTrue();
+        _changed.ShouldBe(["office"]);
+
+        // Two calendars exchange their keys; then one is deleted and its key taken again, in one publish.
+        await PublishAsync(Entry(_night, EntryOperation.Create, OfficeJson("night")));
+        await PublishAsync(Entry(_office, EntryOperation.Update, OfficeJson("night"), 1), Entry(_night, EntryOperation.Update, OfficeJson("office"), 1));
+        _calendars.Get("night").Value.Id.ShouldBe(_office);
+        _calendars.Get("office").Value.Id.ShouldBe(_night);
+        var third = CalendarId.New();
+        await PublishAsync(Entry(third, EntryOperation.Create, OfficeJson("office")), Entry(_night, EntryOperation.Delete, null, 2));
+        _calendars.Get("office").Value.Id.ShouldBe(third);
+        _calendars.Find(_night).ShouldBeNull();
+
+        var (stored, _) = await _store.LoadAsync(Ct);
+        stored.Select(c => (c.Id, c.Key, c.Version)).ShouldBe([(_office, "night", 2L), (third, "office", 1L)], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task CFG_U_082_A_rolled_back_publish_leaves_nothing()
+    {
+        await PublishAsync(Entry(_office, EntryOperation.Create, OfficeJson()));
+        _changed.Clear();
+        var context = Context();
+        await using (var transaction = await _connection.BeginTransactionAsync(Ct))
+        {
+            (await _applier.PrepareApplyAsync([Entry(_office, EntryOperation.Update, OfficeJson("renamed"), 1)], _connection, transaction, context, Ct)).IsSuccess.ShouldBeTrue();
+            await _applier.AbortApplyAsync(context, Ct);
+            await transaction.RollbackAsync(Ct);
+        }
+
+        await _applier.CompleteApplyAsync([], context, Ct);
+
+        _calendars.Get("office").Value.Version.ShouldBe(1);
+        _changed.ShouldBeEmpty();
+        (await _store.LoadAsync(Ct)).Calendars.Single().Key.ShouldBe("office");
+        (await PublishAsync(Entry(_office, EntryOperation.Update, OfficeJson("renamed"), 1))).Single().NewVersion.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task CFG_U_082_Entries_that_do_not_fit_the_live_objects_are_refused()
+    {
+        await PublishAsync(Entry(_office, EntryOperation.Create, OfficeJson()));
+
+        (await RefusedAsync(Entry(_office, EntryOperation.Create, OfficeJson("other")))).ShouldBe(ConfigurationErrors.EntryInvalid);
+        (await RefusedAsync(Entry(_night, EntryOperation.Update, OfficeJson("other"), 1))).ShouldBe(SchedulingErrors.CalendarNotFoundCode);
+        (await RefusedAsync(Entry(_france, EntryOperation.Delete, null, 1))).ShouldBe(SchedulingErrors.HolidaySetNotFoundCode);
+        (await RefusedAsync(Entry(_night, EntryOperation.Create, """{"key":"night"}"""))).ShouldBe(ConfigurationErrors.EntryInvalid);
+
+        // Another node wrote the calendar and this one has not reloaded yet: the row version stops the write.
+        await using (var db = _contexts.CreateDbContext())
+        {
+            await db.Calendars.ExecuteUpdateAsync(c => c.SetProperty(x => x.RowVersion, 7L), Ct);
+        }
+
+        await using var transaction = await _connection.BeginTransactionAsync(Ct);
+        var conflict = await Should.ThrowAsync<StorageException>(() =>
+            _applier.PrepareApplyAsync([Entry(_office, EntryOperation.Update, OfficeJson(), 1)], _connection, transaction, Context(), Ct));
+        conflict.Error.Code.Value.ShouldBe("storage.concurrency.conflict");
+    }
+
+    [Fact]
+    public async Task CFG_U_083_Reload_reads_what_another_node_published()
+    {
+        await PublishAsync(FranceEntry(), Entry(_office, EntryOperation.Create, OfficeJson(holidays: true)));
+        var other = new CalendarService(NullLogger<CalendarService>.Instance);
+        var changed = new List<string>();
+        other.Changed += (_, e) => changed.Add(e.CalendarKey);
+        var applier = new SchedulingConfigApplier(other, new SchedulingConfigDocuments(other, []), _store);
+        ConfigObjectRef[] objects = [new(SchedulingDocuments.CalendarType, _office.Value)];
+
+        await applier.ReloadAsync(objects, Ct);
+        other.Get("office").Value.HolidaySets.Single().Set.ShouldBe(_france);
+        other.FindHolidaySet(_france)!.Version.ShouldBe(1);
+        changed.ShouldBe(["office"]);
+
+        await applier.ReloadAsync(objects, Ct);
+        changed.ShouldBe(["office"], "an unchanged calendar is not announced again");
+
+        await PublishAsync(Entry(_office, EntryOperation.Delete, null, 1));
+        await applier.ReloadAsync(objects, Ct);
+        other.Get("office").IsSuccess.ShouldBeFalse();
+        changed.ShouldBe(["office", "office"]);
+    }
+
+    public void Dispose() => _connection.Dispose();
+
+    private static ConfigApplyContext Context() => new(UserId.New(), ChangeSetId.New(), 1, null);
+
+    private static JsonElement Json(string json)
+    {
+        using var document = JsonDocument.Parse(json);
+        return document.RootElement.Clone();
+    }
+
+    private static Calendar Office() => new(_office, "office", LocalizedName.Of("Office"), null,
+        new Dictionary<IsoDayOfWeek, IReadOnlyList<TimeRange>>
+        {
+            [IsoDayOfWeek.Monday] = [new TimeRange(new LocalTime(8, 0), new LocalTime(18, 0)), TimeRange.UntilMidnight(new LocalTime(22, 0))],
+        },
+        [], [], null, null, 4);
+
+    private static string OfficeJson(string key = "office", bool holidays = false)
+    {
+        var uses = holidays ? $$"""[{"set":"{{_france.Value}}","mode":"closed"}]""" : "[]";
+        return $$"""
+            {"key":"{{key}}","name":{"default":"Office"},"weekly":{"monday":[{"start":"08:00","end":"18:00"}],"tuesday":[{"start":"08:00","end":"18:00"}]},"holidaySets":{{uses}}}
+            """;
+    }
+
+    private static DraftEntry FranceEntry() => Entry(_france, EntryOperation.Create,
+        """{"name":{"default":"France"},"country":"FR","days":[{"date":"2020-07-14","name":{"default":"Bastille Day"},"yearly":true}]}""");
+
+    private static DraftEntry Entry(CalendarId id, EntryOperation operation, string? json, long? baseVersion = null) =>
+        Entry(new ConfigObjectRef(SchedulingDocuments.CalendarType, id.Value), operation, json, baseVersion);
+
+    private static DraftEntry Entry(HolidaySetId id, EntryOperation operation, string? json, long? baseVersion = null) =>
+        Entry(new ConfigObjectRef(SchedulingDocuments.HolidaySetType, id.Value), operation, json, baseVersion);
+
+    private static DraftEntry Entry(ConfigObjectRef reference, EntryOperation operation, string? json, long? baseVersion) =>
+        new(Guid.CreateVersion7(), reference, operation, baseVersion, json is null ? null : Json(json), default);
+
+    private async Task<IReadOnlyList<AppliedEntry>> PublishAsync(params DraftEntry[] entries)
+    {
+        var context = Context();
+        IReadOnlyList<AppliedEntry> applied;
+        await using (var transaction = await _connection.BeginTransactionAsync(Ct))
+        {
+            var result = await _applier.PrepareApplyAsync(entries, _connection, transaction, context, Ct);
+            result.IsSuccess.ShouldBeTrue(result.IsSuccess ? null : result.Error.Code.Value);
+            applied = result.Value;
+            await transaction.CommitAsync(Ct);
+        }
+
+        await _applier.CompleteApplyAsync(applied, context, Ct);
+        return applied;
+    }
+
+    private async Task<string> RefusedAsync(params DraftEntry[] entries)
+    {
+        await using var transaction = await _connection.BeginTransactionAsync(Ct);
+        var result = await _applier.PrepareApplyAsync(entries, _connection, transaction, Context(), Ct);
+        result.IsSuccess.ShouldBeFalse();
+        return result.Error.Code.Value;
+    }
+
+    private sealed class View : Dictionary<ConfigObjectRef, DraftObjectState>, IDraftView
+    {
+        public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) =>
+            ValueTask.FromResult(TryGetValue(reference, out var state) ? state : new DraftObjectState(DraftObjectSource.Missing, null, null));
+    }
+
+    private sealed class References(string module) : ICalendarReferenceProvider
+    {
+        public string ModuleName => module;
+
+        public Dictionary<CalendarId, IReadOnlyList<string>> Users { get; } = [];
+
+        public ValueTask<IReadOnlyList<string>> GetReferencesAsync(CalendarId calendarId, CancellationToken ct) =>
+            ValueTask.FromResult(Users.GetValueOrDefault(calendarId) ?? []);
+    }
+
+    private sealed class Contexts : IDbContextFactory<SchedulingDbContext>
+    {
+        private readonly DbContextOptions _options;
+        private readonly StorageContextInfo _info;
+
+        public Contexts(SqliteConnection connection, TimeProvider time)
+        {
+            _options = new DbContextOptionsBuilder().UseSqlite(connection).UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking).Options;
+            _info = new StorageContextInfo(SchedulingDbContext.ModuleName, StorageNaming.TablePrefixes, time);
+            using var db = CreateDbContext();
+            db.Database.EnsureCreated();
+        }
+
+        public SchedulingDbContext CreateDbContext() => new(_options, _info);
+    }
+}

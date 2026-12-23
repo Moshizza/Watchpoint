@@ -2,6 +2,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal;
+using Watchpoint.History.Internal.Configuration;
 using Watchpoint.History.Internal.Policies;
 using Watchpoint.History.Internal.Retention;
 using Watchpoint.History.Internal.Writers;
@@ -27,6 +28,7 @@ internal sealed class HistoryService : BackgroundService
     private readonly CompressionManager _compression;
     private readonly AggregatesManager _aggregates;
     private readonly ILogger<HistoryService> _logger;
+    private readonly HistorySchemaGate? _gate;
 
     public HistoryService(
         IHistoryStore store,
@@ -38,7 +40,9 @@ internal sealed class HistoryService : BackgroundService
         HistoryMetrics metrics,
         ILogger<HistoryService> logger,
         ILoggerFactory loggers,
-        IPeriodicPropertySource? periodicSource = null)
+        IPeriodicPropertySource? periodicSource = null,
+        HistoryConfigSignal? signal = null,
+        HistorySchemaGate? gate = null)
     {
         _store = store;
         _writers = writers;
@@ -47,7 +51,8 @@ internal sealed class HistoryService : BackgroundService
         _time = time;
         _logger = logger;
         _sampler = periodicSource is null ? null : new PeriodicSampler(periodicSource, store, time, loggers.CreateLogger<PeriodicSampler>());
-        _retention = new RetentionManager(store, settings, time, metrics, loggers.CreateLogger<RetentionManager>());
+        _gate = gate;
+        _retention = new RetentionManager(store, settings, time, metrics, loggers.CreateLogger<RetentionManager>(), signal);
         _compression = new CompressionManager(store, settings, time, loggers.CreateLogger<CompressionManager>());
         _aggregates = new AggregatesManager(store, settings, time, loggers.CreateLogger<AggregatesManager>());
 
@@ -57,6 +62,11 @@ internal sealed class HistoryService : BackgroundService
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
+        if (_gate is not null)
+        {
+            await _gate.WaitAsync(stoppingToken).ConfigureAwait(false);
+        }
+
         await EnsureSchemaAsync(stoppingToken).ConfigureAwait(false);
         await _compression.ApplyAsync(stoppingToken).ConfigureAwait(false);
         List<Task> tasks =

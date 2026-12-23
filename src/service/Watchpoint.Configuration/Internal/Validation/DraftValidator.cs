@@ -95,6 +95,11 @@ internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicencePr
                     ConfigurationErrors.ReferenceInUse, entry.Ref, null, ("count", referrers.Count), ("referrers", referrers.Take(MaxListedReferrers).Select(r => r.ToString()).ToList())));
             }
 
+            if (live is not null)
+            {
+                problems.AddRange(await ModuleProblemsAsync(type, entry, view, ct).ConfigureAwait(false));
+            }
+
             return problems;
         }
 
@@ -115,10 +120,7 @@ internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicencePr
             problems.Add(Problem(ConfigurationErrors.SecretRequired, entry.Ref, path));
         }
 
-        foreach (var problem in await type.ValidateAsync(entry, view, ct).ConfigureAwait(false))
-        {
-            problems.Add(problem with { Object = problem.Object ?? entry.Ref });
-        }
+        problems.AddRange(await ModuleProblemsAsync(type, entry, view, ct).ConfigureAwait(false));
 
         foreach (var reference in type.GetReferences(content).Distinct())
         {
@@ -137,6 +139,9 @@ internal sealed class DraftValidator(IConfigObjectTypeRegistry types, ILicencePr
 
         return problems;
     }
+
+    private static async Task<IEnumerable<Problem>> ModuleProblemsAsync(IConfigurableObjectType type, DraftEntry entry, DraftView view, CancellationToken ct) =>
+        (await type.ValidateAsync(entry, view, ct).ConfigureAwait(false)).Select(p => p with { Object = p.Object ?? entry.Ref });
 
     private static Problem Problem(string code, ConfigObjectRef subject, string? path, params (string Name, object? Value)[] args) =>
         new(ProblemSeverity.Error, code, Args.Of(args), subject, path, []);

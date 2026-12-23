@@ -29,7 +29,7 @@ internal sealed record HistoryAlarmTimelineBody(AlarmHistoryState State, int Pri
 /// <param name="AutomationRun">The automation run.</param>
 internal sealed record HistoryCorrelation(Guid? Command, Guid? Alarm, Guid? AutomationRun);
 
-/// <summary>A policy document of <c>wp_history.policy_overrides</c>.</summary>
+/// <summary>A policy document of <c>wp_historyconfig.policy_overrides</c>.</summary>
 /// <param name="Mode">The mode.</param>
 /// <param name="Type"><c>absolute</c> or <c>percent</c>.</param>
 /// <param name="Threshold">The deadband threshold.</param>

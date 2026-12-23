@@ -12,6 +12,7 @@ using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
+using Watchpoint.Scheduling;
 using Watchpoint.State.Contracts;
 using Watchpoint.State.Internal;
 using Watchpoint.Storage.Contracts;
@@ -104,13 +105,15 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
 
     /// <summary>
     /// Every <see cref="IVersioned"/> entity of every module: two contexts load the same row, the first update wins and the
-    /// second raises <c>storage.concurrency.conflict</c>. The rows come from the dev seed, plus a connection for IRT.
+    /// second raises <c>storage.concurrency.conflict</c>. The rows come from the dev seed, plus a connection for IRT and a
+    /// calendar and a holiday set for SCH.
     /// </summary>
     [Fact]
     public async Task X_ALL_STO_C_002_Every_versioned_entity_raises_a_concurrency_conflict_on_stale_update()
     {
         await using var node = await ContractNode.StartAsync(postgres, nameof(X_ALL_STO_C_002_Every_versioned_entity_raises_a_concurrency_conflict_on_stale_update), Ct);
         await CreateConnectionAsync(node, "contract-token-c002");
+        await CreateCalendarAsync(node);
 
         var tested = new List<string>();
         var empty = new List<string>();
@@ -408,6 +411,14 @@ public sealed class StorageContractTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>A simulator connection (not started) with its <c>token</c> secret.</summary>
+    private static async Task CreateCalendarAsync(ContractNode node)
+    {
+        await using var db = await node.Get<IDbContextFactory<SchedulingDbContext>>().CreateDbContextAsync(Ct);
+        db.Calendars.Add(new CalendarEntity { Id = CalendarId.New(), Key = "contract", Name = LocalizedName.Of("Contract"), RowVersion = 1 });
+        db.HolidaySets.Add(new HolidaySetEntity { Id = HolidaySetId.New(), Name = LocalizedName.Of("Contract"), RowVersion = 1 });
+        await db.SaveChangesAsync(Ct);
+    }
+
     private static async Task<ConnectionId> CreateConnectionAsync(ContractNode node, string token)
     {
         using var settings = JsonDocument.Parse("""{ "profile": "office", "doors": 2, "zonesPerArea": 1, "areas": 1, "seed": 1 }""");

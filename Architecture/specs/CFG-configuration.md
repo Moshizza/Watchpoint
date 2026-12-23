@@ -104,8 +104,39 @@ public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, lon
 and servers are created by their integration, so configuration updates (name, location, tags, enabled, maintenance) and
 deletes them (`type`, `serverId`/`connectionId`, `parentId` are owned by the integration and must not change); sites are
 updated; locations, tag families, tags, custom fields and links are created, updated and deleted. Location kinds and link
-kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, IDN, HIS) and T3.02c
+kinds use the registry's values (camelCase). The other modules' appliers come with T3.02b (IRT), T3.02b2 (SCH, HIS, RGT groups; IDN: T3.02e) and T3.02c
 (ALM).
+
+**Modules that bring their documents (T3.02b2).** SCH and HIS (later IDN) implement `IConfigModuleDocuments`: the live documents
+(`LoadAsync`, `ListAsync`) and the module rules (`ValidateAsync`) of the types described in `ModuleObjectTypes`. `RegisterPublishableTypes`
+registers their types when the module has registered that service, next to its `IConfigApplier`. Module rules run for deletes too.
+In a reference pointer, `*` stands for every item of an array (`/holidaySets/*/set`).
+
+**Scheduling (T3.02b2).** `scheduling.calendar` is `{ key, name, timeZone?, weekly: { monday…sunday: [{ start, end }] }, exceptions:
+[{ date, mode, ranges?, note? }], holidaySets: [{ set, mode, ranges? }], validFrom?, validUntil? }` (`mode` `closed`, `open` or `custom`,
+which needs `ranges`; times `HH:mm` or `HH:mm:ss`, `end` also `24:00`); `scheduling.holidaySet` is `{ name, country?, days: [{ date, name?,
+yearly }] }` (a day without a name is named by its date). They hold the whole object, so a rollback loses nothing. Rules beyond the schema:
+readable dates, known time zone, `scheduling.range.invalid` / `scheduling.range.overlap` at the range, one exception per date, a unique key
+(`scheduling.calendar.key_taken`), and a calendar in use (`ICalendarReferenceProvider`) is neither deleted nor renamed
+(`scheduling.calendar.in_use`); while a module that uses calendars has no provider, deleting or renaming one is a warning that names the
+module (`scheduling.calendar.references_unknown`). `SchedulingConfigApplier` writes `wp_scheduling` in the publish transaction; publishing is the only writer of
+these tables, so nothing is locked. A row version that differs from the live one fails the publish (`storage.concurrency.conflict`).
+
+**History (T3.02b2).** `history.settings` is one document of the site (fixed id `b157b157-5e77-4000-8000-000000000001`),
+`{ retentionDays: { events, alarms, commands, propertyChanges, aggregates, personalFields } }` with the days in force, defaults included;
+it is updated only (create and delete are `config.publish.not_supported`) and its problems are `history.retention.invalid` at the category.
+`history.policyOverride` is `{ scope: device | type, deviceId | typeId, path, mode, kind?, threshold?, interval? }`: `deadband` needs
+`threshold`, `periodic` needs `interval` (PT1S to P1D), and there is one override per device or type and property. The rows are in the
+**configuration store** (`wp_historyconfig`, HIS §4), because the history store may be another database and a publish is one transaction. After the commit the
+history service reads the overrides again with its next batch and applies the retention at once. A shorter retention deletes
+history that a rollback does not bring back: the draft has a warning per category (`history.retention.shortened`), which the publish dialog shows.
+
+**Rights (T3.02b2).** `rights.userGroup` is `{ name, description?, members, managers }` (references to `identity.user`, which the type
+checks itself while that type is not registered; permissions `config.users.view` / `edit`); a group holds no rights. `rights.grants` documents (T3.04) are listed, and their version is a hash of the
+grants (52 bits; the same grants in any order have the same version), so an edit that keeps their number is a conflict too.
+`RightsConfigApplier` applies both; every change of grants passes the escalation guard for the publishing user (RGT §10), and direct writes
+of groups and grants (REST, directory sign-in) wait from the prepare to the complete or abort. The server sets `createdBy` and `createdAt` of a grant: the document's values count only for a
+grant that had them, with the same id and content, in an earlier version (rollback) or has them now; any other gets the publisher and the time.
 
 **Integrations (T3.02b).** `IntegrationsConfigApplier` writes `integrations.connection` entries through
 `IConnectionTransactionalWriter.PrepareAsync` (IRT: validates as `UpdateAsync` does, writes the row in the publish transaction
@@ -615,6 +646,18 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-077 | U | Bundle export, dry run and import into a draft, invalid bundle, CSV export and table dry run over HTTP |
 | CFG-U-078 | U | Validation of a large draft as an API job with its result; small drafts validate inline |
 | CFG-U-079 | U | `drafts` topic: snapshot, deltas on entries/validation/collaborators/approval, approvers only with publish rights, last delta on discard, ids filter, refused filters and client kinds |
+| CFG-U-080 | U | SCH documents hold the whole calendar and holiday set (round trip) |
+| CFG-U-081 | U | SCH rules as problems at the value; key unique across the draft; a calendar in use is neither deleted nor renamed |
+| CFG-U-082 | U | SCH applier: written in the transaction, in force after the commit, calendars of a changed holiday set announced, keys exchanged; rollback, misfits and row version conflict |
+| CFG-U-083 | U | SCH reload announces only what differs |
+| CFG-U-084 | U | HIS settings document shows the retention in force; limits; update only |
+| CFG-U-085 | U | HIS policy override rules; one policy per target |
+| CFG-U-086 | U | HIS applier: written in the transaction with versions, targets exchanged; rollback, misfits and version conflict |
+| CFG-U-087 | U | HIS publish in force without waiting for the next refresh (policies and retention) |
+| CFG-U-088 | U | RGT user group document, references to users, permissions |
+| CFG-U-089 | U | RGT applier: groups and grants after the commit, direct writes wait; a refused escalation and an abort leave nothing |
+| CFG-U-090 | U | RGT grants version changes with every edit, whatever the number and order of grants; documents listed; delete allowed |
+| CFG-U-091 | U | RGT: a publisher cannot name someone else as the creator of a grant; a rollback keeps the original one |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -624,6 +667,10 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-I-007 | I | Quick edit via `PATCH /devices/{id}` creates version |
 | CFG-I-008 | I | Approval end-to-end |
 | CFG-I-009 | I | Draft edited, published and rolled back over HTTP on a composed node (REST API, T3.02d) |
+| CFG-I-010 | I | SCH: apply, reload after a restart, conflict, version rollback, nothing left when a later applier refuses |
+| CFG-I-011 | I | HIS: the same, also with the history store in its own database |
+| CFG-I-012 | I | RGT: the same for user groups and grants |
+| CFG-I-013 | I | Upgrade: a database from before T3.02b2 keeps its history, and its retention and policy overrides become documents |
 
 ## 14. Tasks
 
@@ -632,7 +679,8 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.01 | §4–§6 | CFG-U-001…CFG-U-030 |
 | T3.02 | §7–§8 | CFG-U-031…CFG-U-050, CFG-I-001 (REG), CFG-I-002…CFG-I-006, CFG-I-008 |
 | T3.02b | §4, §6.4 (IRT applier; quick edit through `PATCH /devices/{id}`) | CFG-I-007, CFG-I-001 (IRT part) |
-| T3.02b2 | §4 (SCH, IDN, HIS appliers) | — |
+| T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
+| T3.02e | §4 (IDN documents and applier) | — |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |

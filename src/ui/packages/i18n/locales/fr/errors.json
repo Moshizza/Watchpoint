@@ -315,7 +315,8 @@
       "too_many_points": "La requête renvoie trop de points ({max} au plus) ; réduisez-la ou utilisez un intervalle plus grand."
     },
     "retention": {
-      "invalid": "Le paramètre de rétention pour {category} n'est pas valide ({reason})."
+      "invalid": "Le paramètre de rétention pour {category} n'est pas valide ({reason}).",
+      "shortened": "{category} : l'historique est conservé {newDays} jours au lieu de {currentDays}. Tout ce qui a plus de {newDays} jours est supprimé après la publication, et un retour en arrière ne le restaure pas."
     }
   },
   "host": {
@@ -473,10 +474,14 @@
     "calendar": {
       "in_use": "Le calendrier {id} est encore utilisé ({references}).",
       "key_taken": "Un calendrier avec la clé {key} existe déjà.",
-      "not_found": "Le calendrier {calendar} est introuvable."
+      "not_found": "Le calendrier {calendar} est introuvable.",
+      "references_unknown": "Le calendrier {calendar} est peut-être encore utilisé : {modules} ne peuvent pas le dire. Ce qui l'utilise deviendra inactif."
     },
     "cron": {
       "invalid": "La planification {expression} n'est pas valide ({reason})."
+    },
+    "holiday_set": {
+      "not_found": "Le jeu de jours fériés {id} est introuvable."
     },
     "ics": {
       "invalid": "Le fichier de calendrier n'est pas valide ({reason})."

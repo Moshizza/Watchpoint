@@ -70,10 +70,13 @@ public static class RightsModule
             new DirectoryMappingTarget(sp.GetRequiredService<IDirectoryRightsMapping>(), sp.GetRequiredService<UserGroupService>()));
         services.TryAddSingleton<DriftService>();
         services.TryAddSingleton<IDriftService>(sp => sp.GetRequiredService<DriftService>());
-        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, RightsConfigApplier>());
-        services.TryAddSingleton(sp => new GrantsObjectType(sp.GetRequiredService<IGrantStore>(), sp.GetRequiredService<IPermissionCatalogue>(),
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, RightsConfigApplier>(sp => new RightsConfigApplier(
+            sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<UserGroupService>(), sp.GetRequiredService<IRightsPersistence>(),
+            sp.GetRequiredService<EscalationGuard>(), sp.GetRequiredService<TimeProvider>(), sp.GetService<IVersionService>)));
+        services.TryAddSingleton(sp => new GrantsObjectType(sp.GetRequiredService<GrantStore>(), sp.GetRequiredService<IPermissionCatalogue>(),
             key => sp.GetRequiredService<IRightsCalendars>().Exists(key),
             id => sp.GetRequiredService<IUserGroupService>().Get(UserGroupId.From(id)).IsSuccess));
+        services.TryAddSingleton<UserGroupObjectType>();
 
         // These replace the fallbacks the API and CMD register with TryAdd.
         services.Replace(ServiceDescriptor.Singleton<IPermissionEvaluator, PermissionEvaluatorAdapter>());
@@ -98,6 +101,11 @@ public static class RightsModule
     private static void Register(IServiceProvider sp)
     {
         var registry = sp.GetService<IConfigObjectTypeRegistry>();
+        if (registry is not null && registry.Find(UserGroupObjectType.TypeName) is null)
+        {
+            registry.Register(sp.GetRequiredService<UserGroupObjectType>());
+        }
+
         if (registry is not null && registry.Find(GrantsObjectType.TypeName) is null)
         {
             registry.Register(sp.GetRequiredService<GrantsObjectType>());
