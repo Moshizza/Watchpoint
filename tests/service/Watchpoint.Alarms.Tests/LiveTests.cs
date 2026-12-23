@@ -15,6 +15,7 @@ namespace Watchpoint.Alarms.Tests;
 /// <summary>The <c>alarms</c> live topic and popups (spec ALM §8, §14, ALM-U-064…066, ALM-U-117).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "ALM")]
+[Collection(BusyThreads.Name)]
 public sealed class LiveTests : AlarmRig
 {
     private readonly RecordingNotices _notices = new();
@@ -103,6 +104,47 @@ public sealed class LiveTests : AlarmRig
         sink.Deltas.Select(d => (d.Id, d.State)).ShouldBe([(added.Id.Value, "active"), (added.Id.Value, "acknowledged")]);
         sink.Deltas[0].Band.ShouldBe("medium");
         _topic.Coalescable.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task ALM_U_141_Snapshots_and_filter_changes_work_while_alarms_are_raised()
+    {
+        var rule = Load();
+        var open = Raise(rule, Ids.D1);
+        var ct = TestContext.Current.CancellationToken;
+        using var done = new CancellationTokenSource();
+        var worker = Task.Run(() =>
+        {
+            var lifecycle = _runtime.Partition(open.Partition);
+            while (!done.IsCancellationRequested)
+            {
+                for (var i = 0; i < 100; i++)
+                {
+                    lifecycle.Load(open with { Id = AlarmId.New(), State = AlarmState.Closed, ClosedAt = _t0 });
+                }
+
+                lifecycle.PurgeClosed(_t0.AddSeconds(1));
+            }
+        }, ct);
+
+        try
+        {
+            for (var i = 0; i < 300; i++)
+            {
+                var (subscription, sink) = await Subscribe("{}");
+                await subscription.ResyncAsync("test", ct);
+                (await subscription.UpdateFilterAsync(JsonDocument.Parse("""{"states":["acknowledged"]}""").RootElement, ct)).IsSuccess.ShouldBeTrue();
+                await subscription.DisposeAsync();
+
+                sink.Snapshot_.Select(a => a.Id).ShouldBe([open.Id.Value, open.Id.Value]);
+                sink.Deltas.Select(d => (d.Id, d.Removed)).ShouldBe([(open.Id.Value, true)]);
+            }
+        }
+        finally
+        {
+            await done.CancelAsync();
+            await worker;
+        }
     }
 
     [Fact]
