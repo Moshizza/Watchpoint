@@ -711,6 +711,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-135 | A rule reading `device.overall` (the STA state summary) is evaluated on any property or health change of the device; `device.overall` is the summary in the library names (`"alarm"`, `"normalActive"`…) (T2.16b, found by X-ALM-STA-C-001) |
 | ALM-U-136 | Scope preview: count of matching devices, first 50 by name (id, name, type, location); empty and system-only scopes match none (T3.13) |
 | ALM-U-137 | Test condition: compiled against the device's type, evaluated with its current values → value + type; compile and evaluation errors as diagnostics; unknown device → `registry.device.not_found` (T3.13) |
+| ALM-U-138 | Stored rule read when jsonb moved the `type` discriminators after the other properties (T2.10c, found by ALM-I-002) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Crash during alarm actions → no duplicate actions |
@@ -725,6 +726,12 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-I-012 | Alarm action command opens a door (simulator): `source` target, the alarm-actions identity granted `commands.openable.open`, outcome `succeeded` on the timeline, `openable.opened` in the journal |
 | ALM-I-013 | Escalation end-to-end on a real host: a short real-time step (`After` 5 s, not acknowledged) raises the priority and runs the `Escalated` notify action; `alarm.escalated` and `alarm.actionExecuted` on the HIS timeline (the host has no injectable clock) |
 | ALM-I-014 | Alarms consumed into HIS history and timeline |
+| ALM-I-015 | REST: counters of active alarms (T2.10c) |
+| ALM-I-016 | REST: acknowledging an unknown alarm → 404 (T2.10c) |
+| ALM-I-017 | REST: a comment appears in the alarm timeline (T2.10c) |
+| ALM-I-018 | REST: rule validation reports diagnostics without saving (T2.10c) |
+| ALM-I-019 | REST: creating a rule with an empty scope → 400 with diagnostics (T2.10c) |
+| ALM-I-020 | REST: alarm endpoints require authentication (T2.10c) |
 
 ## 19. Tasks
 
