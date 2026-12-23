@@ -6,8 +6,8 @@ const run = promisify(execFile);
 
 /** Connection settings of the compose stack (compose/e2e.yml). Development defaults, loopback only. */
 export const infra = {
-  postgres: { host: '127.0.0.1', port: 55432, user: 'watchpoint', password: 'watchpoint' },
-  nats: { url: 'nats://127.0.0.1:54222', token: 'devtoken' },
+  postgres: { host: '127.0.0.1', port: 15432, user: 'watchpoint', password: 'watchpoint' },
+  nats: { url: 'nats://127.0.0.1:14222', token: 'devtoken' },
 } as const;
 
 export async function compose(...args: string[]): Promise<string> {
