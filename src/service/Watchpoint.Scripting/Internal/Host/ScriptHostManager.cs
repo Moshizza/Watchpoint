@@ -327,18 +327,7 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         finally
         {
             link.End();
-            lock (_gate)
-            {
-                if (ReferenceEquals(_link, link))
-                {
-                    _link = null;
-                    if (_ready.Task.IsCompleted)
-                    {
-                        _ready = NewReady();
-                    }
-                }
-            }
-
+            DropLink(link);
             if (!_stopping.IsCancellationRequested)
             {
                 _supervisor.LinkLost(generation);
@@ -677,8 +666,32 @@ internal sealed class ScriptHostManager : IScriptHost, IAsyncDisposable
         }
     }
 
+    /// <summary>Forgets a session (<see langword="null"/>: the current one); until the next one, invocations are buffered.</summary>
+    private void DropLink(HostLink? link)
+    {
+        lock (_gate)
+        {
+            if (_link is null || (link is not null && !ReferenceEquals(_link, link)))
+            {
+                return;
+            }
+
+            _link = null;
+            if (_ready.Task.IsCompleted)
+            {
+                _ready = NewReady();
+            }
+        }
+    }
+
     private void OnSupervisorChanged(object? sender, SupervisorEventArgs e)
     {
+        if (e.State != HostState.Ready)
+        {
+            // The host is gone, though its session may take a moment to end: nothing is deployed any more.
+            DropLink(null);
+        }
+
         switch (e.Event.Kind)
         {
             case "exited":
