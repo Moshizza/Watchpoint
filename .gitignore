@@ -15,6 +15,7 @@ BenchmarkDotNet.Artifacts/
 # --- CI (written by .github/workflows/ci.yml) ---
 ci-output/
 E2eResults/
+__pycache__/
 
 # --- Node / UI ---
 node_modules/

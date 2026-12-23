@@ -23,7 +23,7 @@ import sys
 import xml.etree.ElementTree as ElementTree
 
 TIMINGS = pathlib.Path(__file__).with_name("test-timings.json")
-SHARDED_ASSEMBLY = "Watchpoint.IntegrationTests"
+SHARDED = {"Watchpoint.IntegrationTests": "integration", "Watchpoint.ContractTests": "contract"}  # Assembly → key in the timings.
 
 
 def plan(times, shards):
@@ -69,8 +69,8 @@ def read_test_list(path):
 
 
 def classes(args):
-    tests = read_test_list(pathlib.Path(args.tests))
-    for name in select({t["Class"] for t in tests}, "integration", args):
+    path = pathlib.Path(args.tests)
+    for name in select({t["Class"] for t in read_test_list(path)}, SHARDED[path.stem], args):
         print("--filter-class")
         print(name)
 
@@ -186,24 +186,25 @@ def class_seconds(tests):
 
 def timings(args):
     """New contents of test-timings.json from the reports of a run; the slowest tests go to stderr."""
-    data = json.loads(TIMINGS.read_text(encoding="utf-8")) if TIMINGS.exists() else {"integration": {}, "e2e": {}}
-    measured = collections.Counter()
+    data = json.loads(TIMINGS.read_text(encoding="utf-8")) if TIMINGS.exists() else {}
+    measured = collections.defaultdict(collections.Counter)
     slowest = []
     for path in pathlib.Path(args.reports).rglob("*.xml"):
         for assembly in ElementTree.parse(path).getroot().iter("assembly"):
             tests = [t for t in assembly.iter("test") if t.get("result") != "NotRun"]
             slowest += [(float(t.get("time")), t.get("name")) for t in tests]
-            if pathlib.PurePath(assembly.get("name").replace("\\", "/")).stem == SHARDED_ASSEMBLY:
+            kind = SHARDED.get(pathlib.PurePath(assembly.get("name").replace("\\", "/")).stem)
+            if kind and tests:
                 zero = datetime.datetime.fromisoformat(assembly.get("start-rtf"))
 
                 def at(text, zero=zero):
                     return (datetime.datetime.fromisoformat(text) - zero).total_seconds()
 
-                measured.update(class_seconds([(t.get("type"), at(t.get("start-rtf")), at(t.get("finish-rtf"))) for t in tests]))
+                measured[kind].update(class_seconds([(t.get("type"), at(t.get("start-rtf")), at(t.get("finish-rtf"))) for t in tests]))
     for seconds, name in sorted(slowest, reverse=True)[:40]:
         print(f"{seconds:7.1f} s  {name}", file=sys.stderr)
-    if measured:
-        data["integration"] = {name: round(max(seconds, 0.1), 1) for name, seconds in sorted(measured.items())}
+    for kind, seconds in measured.items():
+        data[kind] = {name: round(max(value, 0.1), 1) for name, value in sorted(seconds.items())}
     e2e = collections.Counter()
 
     def walk(suite, file):

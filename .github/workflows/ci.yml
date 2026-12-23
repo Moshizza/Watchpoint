@@ -182,13 +182,17 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
-  # Contract tests between modules and processes (Architecture/tests/integration-matrix.md).
+  # Contract tests between modules and processes (Architecture/tests/integration-matrix.md), split the same way.
   contract:
-    name: Contract tests
+    name: Contract tests (${{ matrix.shard }})
     needs: [changes, build]
     if: ${{ needs.changes.outputs.code == 'true' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -198,14 +202,18 @@ jobs:
         env:
           WATCHPOINT_REQUIRE_CONTAINERS: "1"
         run: |
+          python3 tools/ci/shards.py classes --tests ci-output/tests/Watchpoint.ContractTests.json \
+            --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }} > ci-output/filter
+          mapfile -t filter < ci-output/filter
+          printf '%s\n' "${filter[@]}" | grep -v '^--'
           dotnet test --test-modules tests/service/Watchpoint.ContractTests/bin/Release/net10.0/Watchpoint.ContractTests.dll \
-            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml
+            --results-directory "$GITHUB_WORKSPACE/TestResults" --report-xunit-xml "${filter[@]}"
 
       - name: Upload test results
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: reports-contract
+          name: reports-contract-${{ matrix.shard }}
           path: TestResults
           if-no-files-found: ignore
           retention-days: 7
