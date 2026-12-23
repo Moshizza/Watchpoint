@@ -148,6 +148,65 @@ internal sealed class RuleEvaluator
         return requests;
     }
 
+    /// <summary>
+    /// An alarm record is replayed at recovery: the evaluation state becomes the one it had when it was written. Ticks are not in the log, so
+    /// this is how a delay or a window that ended between two records is known; without it the first tick would raise the alarm again.
+    /// </summary>
+    /// <param name="kind">The record kind.</param>
+    /// <param name="ruleId">The rule of the alarm.</param>
+    /// <param name="source">The source of the alarm.</param>
+    /// <param name="at">The time of the transition.</param>
+    public void Recorded(string kind, AlarmRuleId ruleId, DeviceId? source, DateTimeOffset at)
+    {
+        var raised = kind is "alarm.raised" or "alarm.occurred";
+        if ((!raised && kind != "alarm.resolved") || _index().Rules.FirstOrDefault(r => r.Rule.Id == ruleId)?.Rule is not { } rule)
+        {
+            return;
+        }
+
+        var key = new Key(ruleId, source);
+        if (rule.Trigger is RuleTrigger.OnState or RuleTrigger.OnHealth)
+        {
+            if (!raised)
+            {
+                _states.Remove(key);
+            }
+            else if (_states.GetValueOrDefault(key)?.Phase != Phase.Active)
+            {
+                _states[key] = new StateEntry(Phase.Active, at, rule.Trigger is RuleTrigger.OnState ? "state" : "health");
+            }
+
+            return;
+        }
+
+        if (!raised)
+        {
+            _open.Remove(key);
+            return;
+        }
+
+        if (_pending.TryGetValue(key, out var pending) && pending.Since <= at)
+        {
+            _pending.Remove(key);
+        }
+
+        if (rule.Trigger is RuleTrigger.OnSequence q)
+        {
+            // The window of a sequence that ends with an absent step closed on a tick. Times in the log have milliseconds, a snapshot has more.
+            var progressKey = new Key(ruleId, q.SameDevice ? source : null);
+            if (_sequences.GetValueOrDefault(progressKey) is { } progress && progress.Position == q.Steps.Count - 1 && q.Steps[progress.Position].Absent
+                && (progress.StartedAt + q.Within - at).Duration() < TimeSpan.FromMilliseconds(1))
+            {
+                _sequences.Remove(progressKey);
+            }
+        }
+
+        if (EndOf(rule.Trigger) is not EndMode.Immediate)
+        {
+            _open.Add(key);
+        }
+    }
+
     // ---- Events ----
 
     private void OnEvent(AlarmInput.EventInput e, List<AlarmRequest> requests)
