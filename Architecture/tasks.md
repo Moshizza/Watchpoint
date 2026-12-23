@@ -115,6 +115,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-mimosa` | Mohcine (Moshizza) / claude-architect | 2026-12-18 |
 | `claude-regulus` | Mohcine (Moshizza) | 2026-12-17 |
 | `claude-procyon` | Mohcine (Moshizza) / claude-architect | 2026-12-18 |
+| `claude-alcor` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -195,7 +196,7 @@ spec that must exist and pass.
 | T1.17 | Simulator connector (types, scenarios, random and scripted changes, commands with configurable outcomes) | C-SIM | T1.14 | SIM-U-001…SIM-U-030, SIM-I-002, SIM-I-003 | [#28](https://github.com/Moshizza/Watchpoint/issues/28) | jules-2365140055605449599-7f8a9063 | done |
 | T1.17b | Simulator, Modbus and MQTT end-to-end tests | C-SIM, C-MODBUS, C-MQTT | T1.16, T1.07, T1.09, T4.05, T4.06, T2.03 | SIM-I-001, SIM-I-005, SIM-I-006 (renumbered from a duplicate SIM-I-004, docs-mismatch), MODB-I-002, MQTT-I-004 | [#331](https://github.com/Moshizza/Watchpoint/issues/331) | claude-rigel/T1.17b-sim-modbus-mqtt-e2e | done |
 | T1.17c | (fix) Contract tests staged the simulator with the manifest of whichever connector was copied last to the shared test output (regression of T1.17b: about 20 contract tests failed with `irt.package.not_found`) | C-SIM §3 | T1.17b | the existing contract tests | [#340](https://github.com/Moshizza/Watchpoint/issues/340) | claude-architect/T1.17c-simulator-manifest-staging | done |
-| T1.17d | (fix) The simulator emits events the type library does not define (`zone.active`, `armable.alarm`) and an unknown denial reason (`unauthorizedZone`), so the pipeline rejects them and SIM-I-005 fails (found with T1.17c) | C-SIM §6 | T1.17c | SIM-I-005 | [#342](https://github.com/Moshizza/Watchpoint/issues/342) | — | todo |
+| T1.17d | (fix) The simulator emits events the type library does not define (`zone.active`, `armable.alarm`) and an unknown denial reason (`unauthorizedZone`), so the pipeline rejects them and SIM-I-005 fails (found with T1.17c) | C-SIM §6 | T1.17c | SIM-I-005 | [#342](https://github.com/Moshizza/Watchpoint/issues/342) | claude-alcor/T1.17d-simulator-event-names | in progress |
 | T1.18 | Identity minimal: local users, Argon2id, sign-in, access/refresh tokens, bootstrap admin, session registry | IDN §4–§7 | T1.04 | IDN-U-001…IDN-U-030, IDN-I-001…IDN-I-006 | [#29](https://github.com/Moshizza/Watchpoint/issues/29) | jules-14674020379193774426-43566f4b | done |
 | T1.18r | Identity security review and fixes (T1.18 code) | IDN §4–§7 | T1.18 | IDN-U-*, IDN-I-*, new tests (IDN-U-101…IDN-U-124) | — | claude-sirius/T1.18r-identity-security-review | done |
 | T1.18s | Identity settings binding (§7.1) and per-site token issuer | IDN §6–§7 | T1.18r | IDN-U-125…IDN-U-129, HST-U-046, HST-U-047 | — | claude-polaris/T3.08-identity-mfa-lockout (with T3.08, #172) | done |
