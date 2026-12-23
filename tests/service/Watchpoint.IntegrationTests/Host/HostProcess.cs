@@ -15,7 +15,7 @@ internal sealed class HostProcess : IAsyncDisposable
     private readonly string _tempDir;
     private readonly bool _keepData;
     private NatsContainerFixture? _nats;
-    private System.Collections.Concurrent.ConcurrentQueue<string> _output = new();
+    private OutputLines _output = new();
 
     private HostProcess(Process process, string tempDir, bool keepData, int mainPort, int managementPort)
     {
@@ -39,7 +39,7 @@ internal sealed class HostProcess : IAsyncDisposable
     public bool HasExited => _process.HasExited;
 
     /// <summary>Gets the last lines (at most 200) the host wrote to its standard output and error, for diagnostics.</summary>
-    public string Output => string.Join(Environment.NewLine, _output);
+    public string Output => _output.ToString();
 
     public int ExitCode => _process.ExitCode;
 
@@ -69,7 +69,7 @@ internal sealed class HostProcess : IAsyncDisposable
     }
 
     /// <summary>Why a host that stopped is worth reading: its exit code and the last lines it wrote.</summary>
-    public string StoppedDescription() => $"the host stopped (exit code {(HasExited ? ExitCode.ToString(CultureInfo.InvariantCulture) : "running")}). Host output (tail):{Environment.NewLine}{Output}";
+    public string StoppedDescription() => $"the host stopped (exit code {(HasExited ? ExitCode.ToString(CultureInfo.InvariantCulture) : "running")}). Host output:{Environment.NewLine}{Output}";
 
     /// <summary>The <c>Database</c> section in the <c>StorageSettings.Bind</c> format for one PostgreSQL database.</summary>
     public static JsonObject DatabaseSection(string connectionString, string startupWait = "PT30S")
@@ -215,23 +215,10 @@ internal sealed class HostProcess : IAsyncDisposable
             process.StartInfo.EnvironmentVariables[key] = value;
         }
 
-        // Drain the redirected streams so the child never blocks on a full pipe; the last lines are kept for diagnostics.
-        var output = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        void Keep(string? line)
-        {
-            if (line is null)
-            {
-                return;
-            }
-
-            output.Enqueue(line);
-            while (output.Count > 200 && output.TryDequeue(out _))
-            {
-            }
-        }
-
-        process.OutputDataReceived += (_, e) => Keep(e.Data);
-        process.ErrorDataReceived += (_, e) => Keep(e.Data);
+        // Drain the redirected streams so the child never blocks on a full pipe; the first and last lines are kept for diagnostics.
+        var output = new OutputLines();
+        process.OutputDataReceived += (_, e) => output.Add(e.Data);
+        process.ErrorDataReceived += (_, e) => output.Add(e.Data);
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
@@ -293,5 +280,52 @@ internal sealed class HostProcess : IAsyncDisposable
         }
 
         return hostDll;
+    }
+
+    /// <summary>
+    /// The first and last lines a process wrote. The start matters as much as the end: a host that is asked for its health
+    /// while it starts logs so much that the last lines alone no longer show when it started and what it did first.
+    /// </summary>
+    internal sealed class OutputLines
+    {
+        private const int First = 60;
+        private const int Last = 200;
+        private readonly Lock _gate = new();
+        private readonly List<string> _first = [];
+        private readonly Queue<string> _last = new();
+        private int _leftOut;
+
+        public void Add(string? line)
+        {
+            if (line is null)
+            {
+                return;
+            }
+
+            lock (_gate)
+            {
+                if (_first.Count < First)
+                {
+                    _first.Add(line);
+                    return;
+                }
+
+                _last.Enqueue(line);
+                if (_last.Count > Last)
+                {
+                    _last.Dequeue();
+                    _leftOut++;
+                }
+            }
+        }
+
+        public override string ToString()
+        {
+            lock (_gate)
+            {
+                IEnumerable<string> gap = _leftOut == 0 ? [] : [string.Create(CultureInfo.InvariantCulture, $"... {_leftOut} lines left out ...")];
+                return string.Join(Environment.NewLine, [.. _first, .. gap, .. _last]);
+            }
+        }
     }
 }
