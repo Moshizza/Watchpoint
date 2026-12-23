@@ -36,17 +36,10 @@ public sealed class MqttEndToEndTests(PostgresContainerFixture postgres)
         var relayDevice = await Mqtt.WaitForDeviceAsync(node, connection, "relay-1");
         var states = node.Get<IStateReader>();
 
-        // The connector's first (retained) delivery of relay-1's state can race the device's own import — dropped as
-        // an unknown device (C-MQTT §6.1) if it wins — so keep republishing until the connector's own device map
-        // (rebuilt off the registry asynchronously after each import, independently of this test's own registry
-        // reads) has caught up and the property actually reaches STA.
-        var deadline = DateTimeOffset.UtcNow + TestTimeouts.Container;
-        while (On(states, relayDevice) != WpValue.Bool(false))
-        {
-            await relay.RepublishStateAsync(Ct);
-            (DateTimeOffset.UtcNow < deadline).ShouldBeTrue($"the relay starts off in STA: {node.Problems()}");
-            await Task.Delay(TimeSpan.FromMilliseconds(200), TimeProvider.System, Ct);
-        }
+        // The connector's one (retained) delivery of relay-1's state comes before the import it causes (C-MQTT §6.1): the
+        // sink holds it until the device map contains the device (IRT §7.4). Nothing publishes the state again.
+        await Eventually.UntilAsync(() => On(states, relayDevice) == WpValue.Bool(false), TestTimeouts.Container,
+            "the relay starts off in STA", ct: Ct);
 
         // End to end: API -> CMD -> IRT -> the connector publishes to relays/relay-1/set -> the simulated relay
         // "firmware" (RelayMqttDevice) applies it and republishes its state -> the connector reports the property

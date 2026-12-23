@@ -32,7 +32,7 @@ internal sealed class ConnectionCounterSource
 
     public void AddRejected(long count) => Interlocked.Add(ref _rejected, count);
 
-    public void AddUnknown() => Interlocked.Increment(ref _unknown);
+    public void AddUnknown(long count = 1) => Interlocked.Add(ref _unknown, count);
 
     public void CountCommand(bool success, TimeSpan duration)
     {
@@ -65,15 +65,26 @@ internal sealed class ConnectionCounterSource
 /// batch at a time to <see cref="IObservationIngest"/> every 50 ms or 500 items, so the ingest's back-pressure stalls the
 /// flusher, not the connector. Beyond <c>SinkBuffer</c> the reports spill into an overflow as large again; beyond that,
 /// property reports are coalesced latest-per-(target, path) in place and events and health are kept. A report whose
-/// target does not resolve against the device map is deferred, not counted unknown, while the connection's first
-/// connect reconcile and map rebuild (IRT §7.2, §7.4) have not completed yet — ConnectorBase's own post-connect
-/// refresh/catch-up (INT §9) otherwise races that rebuild and every such report would be lost as "unknown".
+/// target is not in the device map is held, not counted unknown at once, and replayed in order by the rebuild that
+/// contains the target (IRT §7.4): before the connection's first rebuild because ConnectorBase's post-connect
+/// refresh/catch-up (INT §9) races it, afterwards because a connector reports a device it has just discovered before the
+/// reconcile that imports it (C-MQTT §6.1). After the first rebuild the hold is bounded by
+/// <see cref="ConnectionsOptions.UnknownDeviceHold"/>, <see cref="MaxHeld"/> and <see cref="MaxHeldPerTarget"/>.
 /// </summary>
 internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IAsyncDisposable
 {
     public const int BatchSize = 500;
     public static readonly TimeSpan FlushInterval = TimeSpan.FromMilliseconds(50);
+
+    /// <summary>The reports held after the first rebuild (at most the buffer's capacity): one first report for each device of
+    /// a large discovery (C-MQTT's default <c>maxDevices</c>).</summary>
+    public const int MaxHeld = 10_000;
+
+    /// <summary>The reports held for one target after the first rebuild: a chatty device cannot fill the hold alone.</summary>
+    public const int MaxHeldPerTarget = 100;
+
     private static readonly TimeSpan _retryDelay = TimeSpan.FromSeconds(1);
+    private static readonly TimeSpan _minHoldCheck = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan _unknownLogInterval = TimeSpan.FromMinutes(1);
 
     private readonly ConnectionId _connection;
@@ -84,9 +95,20 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly int _capacity;
+    private readonly TimeSpan _holdTime;
     private readonly Lock _lock = new();
     private readonly LinkedList<Entry> _queue = new();
-    private readonly List<Action> _deferredUntilMapped = [];
+
+    // Reports whose target is not in the map (guarded by _lock): in report order, with the count per target.
+    private readonly LinkedList<HeldReport> _held = new();
+    private readonly Dictionary<Target, int> _heldPerTarget = [];
+
+    // Targets whose hold ended without an import: their next reports are unknown at once, until a rebuild contains them.
+    private readonly HashSet<Target> _knownUnknown = [];
+    private readonly ITimer _holdTimer;
+    private bool _holdTimerArmed;
+    private int _heldCount;
+    private bool _mapRebuilt;
     private readonly Dictionary<(Guid Target, string Path), Entry> _coalescible = [];
     private readonly List<(long Seq, TaskCompletionSource Done)> _waiters = [];
     private readonly Dictionary<string, Connectivity> _serverConnectivity = new(StringComparer.Ordinal);
@@ -106,7 +128,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
     private long _lastReport;
 
     public ObservationSink(ConnectionId connection, IObservationIngest ingest, DeviceMap map, ConnectionCounterSource counters,
-        Action<InventorySnapshot> onInventory, int bufferSize, TimeProvider time, ILogger logger)
+        Action<InventorySnapshot> onInventory, int bufferSize, TimeSpan holdTime, TimeProvider time, ILogger logger)
     {
         _connection = connection;
         _ingest = ingest;
@@ -115,9 +137,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
         _onInventory = onInventory;
         _time = time;
         _logger = logger;
+        _holdTime = holdTime;
         _capacity = Math.Max(1, bufferSize) * 2;
         _lastUnknownLog = time.GetTimestamp();
-        _map.BecameReady += OnMapReady;
+        _holdTimer = time.CreateTimer(_ => OnHoldTimer(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+        _map.Rebuilt += OnMapRebuilt;
+        _mapRebuilt = _map.Ready;
         _flusher = Task.Run(() => RunAsync(_stop.Token), CancellationToken.None);
     }
 
@@ -128,7 +153,19 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
         {
             lock (_lock)
             {
-                return _queue.Count + _inFlight.Count + _deferredUntilMapped.Count;
+                return _queue.Count + _inFlight.Count + _held.Count;
+            }
+        }
+    }
+
+    /// <summary>Gets the targets remembered as unknown (tests).</summary>
+    internal int RememberedUnknown
+    {
+        get
+        {
+            lock (_lock)
+            {
+                return _knownUnknown.Count;
             }
         }
     }
@@ -225,7 +262,13 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
             _serverConnectivity[serverNativeId] = connectivity;
         }
 
-        if (!TryServer(serverNativeId, () => ReportServerHealth(serverNativeId, connectivity, faults, reason), out var server))
+        ServerHealth(serverNativeId, connectivity, faults, reason);
+    }
+
+    // Apart from ReportServerHealth: a replayed report must not overwrite the last connectivity with its older one.
+    private void ServerHealth(string serverNativeId, Connectivity connectivity, IReadOnlyList<string>? faults, string? reason)
+    {
+        if (!TryServer(serverNativeId, () => ServerHealth(serverNativeId, connectivity, faults, reason), out var server))
         {
             return;
         }
@@ -358,7 +401,8 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
             _closed = true;
         }
 
-        _map.BecameReady -= OnMapReady;
+        _map.Rebuilt -= OnMapRebuilt;
+        await _holdTimer.DisposeAsync().ConfigureAwait(false);
         if (!_stop.IsCancellationRequested)
         {
             await _stop.CancelAsync().ConfigureAwait(false);
@@ -374,16 +418,36 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
         }
 
         int dropped;
+        var unknown = 0;
         List<TaskCompletionSource> waiters;
         lock (_lock)
         {
-            dropped = _queue.Count + _inFlight.Count + _deferredUntilMapped.Count;
+            dropped = _queue.Count + _inFlight.Count;
+            if (_mapRebuilt)
+            {
+                // Not in a rebuilt map: unknown, as when their hold ends.
+                unknown = _held.Count;
+            }
+            else
+            {
+                dropped += _held.Count;
+            }
+
             _queue.Clear();
             _inFlight = [];
             _coalescible.Clear();
-            _deferredUntilMapped.Clear();
+            _held.Clear();
+            _heldPerTarget.Clear();
+            _heldCount = 0;
+            _knownUnknown.Clear();
             waiters = [.. _waiters.Select(w => w.Done)];
             _waiters.Clear();
+        }
+
+        if (unknown > 0)
+        {
+            _counters.AddUnknown(unknown);
+            IntegrationLog.HeldReportsDropped(_logger, _connection.Value, unknown);
         }
 
         if (dropped > 0)
@@ -400,14 +464,26 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
 
     private bool TryDevice(DeviceKey device, Action retry, out DeviceId id)
     {
+        var target = new Target(device.ServerNativeId, device.NativeId);
         if (_map.Snapshot.Ids.TryGetValue(device, out id))
         {
+            ReplayHeldBefore(target);
             return true;
         }
 
-        if (Defer(retry))
+        lock (_lock)
         {
-            return false;
+            // Again under the lock: a rebuild that ended meanwhile has already replayed what was held.
+            if (_map.Snapshot.Ids.TryGetValue(device, out id))
+            {
+                ReplayHeldBefore(target);
+                return true;
+            }
+
+            if (Hold(target, retry))
+            {
+                return false;
+            }
         }
 
         Unknown();
@@ -416,71 +492,143 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
 
     private bool TryServer(string nativeId, Action retry, out MappedServer server)
     {
+        var target = new Target(nativeId, null);
         if (_map.Snapshot.Servers.TryGetValue(nativeId, out server!))
         {
+            ReplayHeldBefore(target);
             return true;
         }
 
-        if (Defer(retry))
+        lock (_lock)
         {
-            return false;
+            if (_map.Snapshot.Servers.TryGetValue(nativeId, out server!))
+            {
+                ReplayHeldBefore(target);
+                return true;
+            }
+
+            if (Hold(target, retry))
+            {
+                return false;
+            }
         }
 
         Unknown();
         return false;
     }
 
-    /// <summary>
-    /// Buffers <paramref name="retry"/> (a replay of the original <c>Report*</c> call) instead of counting its target
-    /// unknown, while the connection's device map has never been rebuilt since connect (<see cref="DeviceMap.Ready"/>);
-    /// bounded by the sink's own capacity, oldest dropped first. Once rebuilt, <see cref="OnMapReady"/> replays every
-    /// deferred call, which by then either resolves or is genuinely unknown.
-    /// </summary>
-    private bool Defer(Action retry)
-    {
-        bool deferred;
-        var evicted = false;
-        lock (_lock)
-        {
-            deferred = !_closed && !_map.Ready;
-            if (deferred)
-            {
-                _lastReport = _time.GetTimestamp();
-                if (_deferredUntilMapped.Count >= _capacity)
-                {
-                    _deferredUntilMapped.RemoveAt(0);
-                    evicted = true;
-                }
+    private static bool InMap(DeviceMapSnapshot map, Target target) =>
+        target.Device is { } device ? map.Ids.ContainsKey(new DeviceKey(target.Server, device)) : map.Servers.ContainsKey(target.Server);
 
-                _deferredUntilMapped.Add(retry);
+    /// <summary>
+    /// Keeps <paramref name="retry"/> (a replay of the original <c>Report*</c> call) until a rebuild contains its target;
+    /// <see langword="false"/> when the report is unknown now. Before the first rebuild since connect: bounded by the sink's
+    /// own capacity, oldest dropped first. Afterwards: bounded in time and count, and a full hold refuses the new report
+    /// rather than losing the first one of another device. Called with the lock held.
+    /// </summary>
+    private bool Hold(Target target, Action retry)
+    {
+        if (_closed)
+        {
+            return false;
+        }
+
+        if (!_mapRebuilt)
+        {
+            if (_held.Count >= _capacity)
+            {
+                RemoveHeld(_held.First!);
+                _counters.AddRejected(1);
             }
         }
-
-        if (evicted)
+        else if (_held.Count >= Math.Min(MaxHeld, _capacity) || _heldPerTarget.GetValueOrDefault(target) >= MaxHeldPerTarget || _knownUnknown.Contains(target))
         {
-            // Rare (the race window is short): capacity-bounded, like the main buffer's overflow; no log per item.
-            _counters.AddRejected(1);
+            return false;
         }
 
-        return deferred;
+        _lastReport = _time.GetTimestamp();
+        _held.AddLast(new HeldReport(target, retry, _lastReport));
+        _heldPerTarget[target] = _heldPerTarget.GetValueOrDefault(target) + 1;
+        Volatile.Write(ref _heldCount, _held.Count);
+        if (_mapRebuilt && !_holdTimerArmed)
+        {
+            _holdTimerArmed = true;
+            _holdTimer.Change(_holdTime, Timeout.InfiniteTimeSpan);
+        }
+
+        return true;
     }
 
-    /// <summary>Replays every report deferred by <see cref="Defer"/> once the device map has been rebuilt.</summary>
-    private void OnMapReady()
+    private void RemoveHeld(LinkedListNode<HeldReport> node)
     {
-        List<Action> deferred;
+        var target = node.Value.Target;
+        _held.Remove(node);
+        Volatile.Write(ref _heldCount, _held.Count);
+        if (--_heldPerTarget[target] == 0)
+        {
+            _heldPerTarget.Remove(target);
+        }
+    }
+
+    /// <summary>
+    /// Replays what is held before a newer report of <paramref name="target"/> goes on: it can resolve between the map's
+    /// swap and <see cref="OnMapRebuilt"/>, and must not overtake the older ones.
+    /// </summary>
+    private void ReplayHeldBefore(Target target)
+    {
+        if (Volatile.Read(ref _heldCount) == 0)
+        {
+            return;
+        }
+
         lock (_lock)
         {
-            if (_closed || _deferredUntilMapped.Count == 0)
+            if (!_closed && _heldPerTarget.ContainsKey(target))
+            {
+                ReplayHeld(all: false);
+            }
+        }
+    }
+
+    /// <summary>
+    /// Replays the held reports whose target the rebuilt map contains; the others wait for a later rebuild until their hold
+    /// ends. The first rebuild since connect replays everything: what still does not resolve is held anew, within the limits.
+    /// </summary>
+    private void OnMapRebuilt()
+    {
+        lock (_lock)
+        {
+            if (_closed)
             {
                 return;
             }
 
-            deferred = [.. _deferredUntilMapped];
-            _deferredUntilMapped.Clear();
+            var first = !_mapRebuilt;
+            _mapRebuilt = true;
+            var map = _map.Snapshot;
+            _knownUnknown.RemoveWhere(t => InMap(map, t));
+            ReplayHeld(all: first);
+        }
+    }
+
+    /// <summary>Takes the held reports that resolve (or all), then replays them in order; the lock is held throughout, so no newer report gets between.</summary>
+    private void ReplayHeld(bool all)
+    {
+        var map = _map.Snapshot;
+        List<Action> replay = [];
+        for (var node = _held.First; node is not null;)
+        {
+            var next = node.Next;
+            if (all || InMap(map, node.Value.Target))
+            {
+                replay.Add(node.Value.Retry);
+                RemoveHeld(node);
+            }
+
+            node = next;
         }
 
-        foreach (var retry in deferred)
+        foreach (var retry in replay)
         {
             try
             {
@@ -488,8 +636,49 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
             }
             catch (Exception ex)
             {
-                IntegrationLog.RuntimeOperationFailed(_logger, ex, _connection.Value, "deferred observation");
+                IntegrationLog.RuntimeOperationFailed(_logger, ex, _connection.Value, "held observation");
             }
+        }
+    }
+
+    /// <summary>Counts the reports whose hold ended as unknown and arms the timer for the next one.</summary>
+    private void OnHoldTimer()
+    {
+        var expired = 0;
+        lock (_lock)
+        {
+            _holdTimerArmed = false;
+            if (_closed)
+            {
+                return;
+            }
+
+            while (_held.First is { } node)
+            {
+                var left = _holdTime - _time.GetElapsedTime(node.Value.HeldAt);
+                if (left > TimeSpan.Zero)
+                {
+                    // Never below the timer's resolution, else it could fire again at once.
+                    _holdTimerArmed = true;
+                    _holdTimer.Change(left < _minHoldCheck ? _minHoldCheck : left, Timeout.InfiniteTimeSpan);
+                    break;
+                }
+
+                if (_knownUnknown.Count >= MaxHeld)
+                {
+                    // Bounded: forgetting them only means that their next reports are held once more.
+                    _knownUnknown.Clear();
+                }
+
+                _knownUnknown.Add(node.Value.Target);
+                RemoveHeld(node);
+                expired++;
+            }
+        }
+
+        for (var i = 0; i < expired; i++)
+        {
+            Unknown();
         }
     }
 
@@ -709,6 +898,11 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
 
         done.ForEach(d => d.TrySetResult());
     }
+
+    /// <summary>What a report is about: a device of a server, or the server itself (<see cref="Device"/> null).</summary>
+    private readonly record struct Target(string Server, string? Device);
+
+    private sealed record HeldReport(Target Target, Action Retry, long HeldAt);
 
     private sealed class Entry(Observation observation, long seq, long enqueuedAt, (Guid, string)? coalesceKey)
     {
