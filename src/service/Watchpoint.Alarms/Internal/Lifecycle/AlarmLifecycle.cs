@@ -160,15 +160,8 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
             };
         }
 
-        Alarms = Alarms.SetItem(id, alarm);
-        if (alarm.IsOpen)
-        {
-            Index(alarm);
-        }
-        else if (_open.TryGetValue((alarm.RuleId, alarm.Source.Device), out var ids) && ids.Remove(id) && ids.Count == 0)
-        {
-            _open.Remove((alarm.RuleId, alarm.Source.Device));
-        }
+        // Changed since the last snapshot, like a transition: the next checkpoint is past this record.
+        Store(alarm);
     }
 
     /// <summary>Applies a raise request.</summary>
@@ -707,7 +700,12 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
 
     private AlarmTransition Store(AlarmTransition t)
     {
-        var alarm = t.Alarm;
+        Store(t.Alarm);
+        return t;
+    }
+
+    private void Store(Alarm alarm)
+    {
         Alarms = Alarms.SetItem(alarm.Id, alarm);
         _changed.Add(alarm.Id);
         if (alarm.IsOpen)
@@ -724,8 +722,6 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
 
             _removed.Add(alarm.Id);
         }
-
-        return t;
     }
 
     private void Index(Alarm alarm)

@@ -143,6 +143,12 @@ public static class HostingErrors
     /// </summary>
     public const string ConnectorExceptionTypeKey = "watchpoint.connectorExceptionType";
 
+    /// <summary>Gets whether a call failed because the connector's host could not be reached, not because of the connector.</summary>
+    /// <param name="exception">What the call threw.</param>
+    /// <returns><see langword="true"/> for <see cref="HostUnavailable"/> and <see cref="LinkLost"/>.</returns>
+    public static bool IsHostUnavailable(Exception exception) =>
+        exception is Internal.Protocol.HostLinkException { Code: HostUnavailable or LinkLost };
+
     /// <summary>The type name to show for a connector exception: the connector's own type when it ran in an isolated host.</summary>
     /// <param name="exception">The exception.</param>
     /// <returns>The type name.</returns>
