@@ -1,4 +1,6 @@
 using System.Net.Sockets;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Integration.Modbus.Protocol;
 
 namespace Watchpoint.Integration.Modbus.Transport;
@@ -14,6 +16,7 @@ public sealed class ModbusTcpClient : ITransport
     private readonly SemaphoreSlim _inFlightGate;
     private readonly SemaphoreSlim _writeGate = new(1, 1);
     private readonly TimeProvider _timeProvider;
+    private readonly ILogger _logger;
 
     private readonly object _pendingLock = new();
     private readonly Dictionary<ushort, TaskCompletionSource<ModbusPdu>> _pending = new();
@@ -34,7 +37,8 @@ public sealed class ModbusTcpClient : ITransport
         TimeSpan? connectTimeout = null,
         TimeSpan? requestTimeout = null,
         int maxInFlight = 1,
-        TimeProvider? timeProvider = null)
+        TimeProvider? timeProvider = null,
+        ILogger? logger = null)
     {
         _host = host;
         _port = port;
@@ -44,6 +48,7 @@ public sealed class ModbusTcpClient : ITransport
         var effectiveMaxInFlight = _rtuOverTcp ? 1 : Math.Max(1, maxInFlight);
         _inFlightGate = new SemaphoreSlim(effectiveMaxInFlight, effectiveMaxInFlight);
         _timeProvider = timeProvider ?? TimeProvider.System;
+        _logger = logger ?? NullLogger.Instance;
     }
 
     /// <inheritdoc />
@@ -157,6 +162,7 @@ public sealed class ModbusTcpClient : ITransport
             await _writeGate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
+                ModbusTrace.Sent(_logger, unitId, request);
                 await _stream.WriteAsync(encoded, cancellationToken).ConfigureAwait(false);
                 await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
             }
@@ -185,7 +191,13 @@ public sealed class ModbusTcpClient : ITransport
             try
             {
                 var response = await tcs.Task.ConfigureAwait(false);
+                ModbusTrace.Received(_logger, unitId, request, response);
                 return response;
+            }
+            catch (Exception ex)
+            {
+                ModbusTrace.Failed(_logger, unitId, request, ex);
+                throw;
             }
             finally
             {

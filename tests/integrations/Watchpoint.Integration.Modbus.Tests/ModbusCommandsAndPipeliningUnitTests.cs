@@ -1,4 +1,5 @@
 using System.Buffers.Binary;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Modbus.Engine;
@@ -128,5 +129,50 @@ public sealed class ModbusCommandsAndPipeliningUnitTests
 
         await Should.ThrowAsync<IOException>(() => sendTask);
         await client.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task MODB_U_031_Protocol_trace_of_requests_and_responses()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var server = new ModbusTestServer();
+        server.HoldingRegisters[10] = 0x1234;
+        var logger = new SwitchedLogger();
+        await using var client = new ModbusTcpClient("127.0.0.1", server.Port, logger: logger);
+        await client.ConnectAsync(ct);
+
+        // Off: nothing is logged, nor formatted.
+        await client.SendAsync(1, ModbusPdu.BuildReadRequest(FunctionCodes.ReadHoldingRegisters, 10, 1), ct);
+        logger.Lines.ShouldBeEmpty();
+
+        // On, on the running transport: one line for the request, one for its response, one for an exception.
+        logger.Tracing = true;
+        await client.SendAsync(1, ModbusPdu.BuildReadRequest(FunctionCodes.ReadHoldingRegisters, 10, 1), ct);
+        logger.Lines.ShouldBe(["PROTOCOL SENT: unit 1 function 3 address 10, 5 bytes: 03000A0001", "PROTOCOL RECEIVED: unit 1 function 3 address 10, 4 bytes: 03021234"]);
+        server.InjectedExceptionCode = 2;
+        await Should.ThrowAsync<ModbusException>(() => client.SendAsync(1, ModbusPdu.BuildWriteSingleRegister(11, 1), ct));
+        logger.Lines[^1].ShouldBe("PROTOCOL RECEIVED: unit 1 function 6 address 11, exception code 2");
+
+        // The payload shown is bounded, its size is not.
+        await client.SendAsync(1, ModbusPdu.BuildReadRequest(FunctionCodes.ReadHoldingRegisters, 0, 100), ct);
+        logger.Lines[^1].ShouldStartWith("PROTOCOL RECEIVED: unit 1 function 3 address 0, 202 bytes: 03C8");
+        logger.Lines[^1].ShouldEndWith("…");
+        logger.Lines[^1].Length.ShouldBeLessThan(220);
+    }
+
+    /// <summary>A logger whose trace level the test switches, as the runtime does (IRT §8.1).</summary>
+    private sealed class SwitchedLogger : ILogger
+    {
+        public bool Tracing { get; set; }
+
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel > LogLevel.Trace || Tracing;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter) =>
+            Lines.Add(formatter(state, exception));
     }
 }
