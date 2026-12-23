@@ -2,10 +2,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
 import { ConfirmDialog } from '@watchpoint/ui';
-import { useState } from 'react';
-import Markdown from 'react-markdown';
+import { lazy, Suspense, useState } from 'react';
 import { useParams } from 'react-router';
-import rehypeSanitize from 'rehype-sanitize';
 import { useNameText } from '../registry/queries.ts';
 import { ConfigPage, PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass } from '../shared/Dialog.tsx';
@@ -16,6 +14,8 @@ import { compareVersions, connectionsOf, docFor, shownState } from './packageSta
 import { Fact, PackageProblems, PackageStateMark, SignatureMark } from './parts.tsx';
 import { integrationKeys, useConnections, useIntegrationsApi, usePackage, usePackages } from './queries.ts';
 import { useIntegrationTexts } from './texts.ts';
+
+const PackageMarkdown = lazy(() => import('./PackageMarkdown.tsx'));
 
 /** The package's documentation in the user's language, as sanitised Markdown (no HTML, no scripts, no remote images). */
 export function PackageDocs(props: { record: PackageDetailsRecord }) {
@@ -56,24 +56,9 @@ export function PackageDocs(props: { record: PackageDetailsRecord }) {
       ) : null}
       {doc.error === null ? null : <PageError error={doc.error} />}
       <article className="prose max-w-none text-sm" dir="auto" data-testid="package-docs">
-        <Markdown
-          skipHtml
-          rehypePlugins={[rehypeSanitize]}
-          components={{
-            // Relative links point into the package and remote images would leak that the page was opened.
-            a: ({ href, children }) =>
-              href !== undefined && /^https?:/.test(href) ? (
-                <a href={href} target="_blank" rel="noreferrer noopener" className="underline">
-                  {children}
-                </a>
-              ) : (
-                <span>{children}</span>
-              ),
-            img: ({ alt }) => <span>{alt}</span>,
-          }}
-        >
-          {doc.data ?? ''}
-        </Markdown>
+        <Suspense fallback={null}>
+          <PackageMarkdown text={doc.data ?? ''} />
+        </Suspense>
       </article>
     </div>
   );
