@@ -838,5 +838,25 @@
     "footprint": {
       "container_without_hostid": "Ce conteneur n'a pas de fichier d'identifiant hôte monté ({path}) ; seules les licences validées en ligne fonctionnent ici."
     }
+  },
+  "health": {
+    "item": {
+      "not_found": "L’élément de santé {id} est introuvable."
+    },
+    "bundle": {
+      "not_found": "Le paquet de diagnostic {id} est introuvable ou a expiré.",
+      "too_large": "Le paquet de diagnostic serait trop volumineux ({bytes} octets) : réduisez la période ou incluez moins d’éléments."
+    },
+    "thresholds": {
+      "invalid": "Les seuils ne sont pas valides.",
+      "required": "Une valeur est requise.",
+      "unknown_metric": "{metric} n’est pas une mesure connue.",
+      "duplicate_metric": "{metric} apparaît plusieurs fois.",
+      "direction_fixed": "Le sens de cette mesure est fixe ({expected}).",
+      "no_threshold": "Indiquez un seuil d’avertissement ou d’erreur.",
+      "negative": "Les seuils ne peuvent pas être négatifs.",
+      "order": "Le seuil d’erreur ({error}) doit dépasser le seuil d’avertissement ({warning}).",
+      "sustain_range": "La durée doit être comprise entre 0 et {max}."
+    }
   }
 }
