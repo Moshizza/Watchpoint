@@ -33,6 +33,7 @@ import {
   settingsData,
   type IntegrationOptions,
 } from './test-support/integrations.tsx';
+import { tagsData } from './test-support/registry.tsx';
 
 type Harness = Awaited<ReturnType<typeof renderIntegrations>>;
 
@@ -647,7 +648,7 @@ describe('connection wizard', () => {
     await user.click(within(review).getByRole('checkbox', { name: named('Select Roof') }));
     await user.selectOptions(within(review).getByRole('combobox', { name: 'Location' }), 'store');
     await user.click(await button('Set the location'));
-    await user.click(within(review).getByRole('checkbox', { name: 'Camera' }));
+    await user.click(await within(review).findByRole('checkbox', { name: 'Camera' }));
     await user.click(await button('Set the tags'));
     expect(row('Roof')).toContain('Campus › Store');
     expect(row('Roof')).toContain('Camera');
@@ -660,6 +661,31 @@ describe('connection wizard', () => {
       overrides: { 'cam-3': { locationId: 'store', tags: ['t-cam'] } },
       defaultLocation: 'bldg',
     });
+  });
+
+  it('UIF-U-041 discovery review keeps a row control while data arrives and after a choice', async () => {
+    let answerTags = () => {};
+    const tags = new Promise<void>((resolve) => {
+      answerTags = resolve;
+    });
+    const user = userEvent.setup();
+    const { review } = await toReview(user, {
+      routes: {
+        'GET /api/v1/tags': async () => {
+          await tags;
+          return { items: tagsData, nextCursor: null };
+        },
+      },
+    });
+    const box = () => within(review).getByRole<HTMLInputElement>('checkbox', { name: named('Select Roof') });
+    const roof = box();
+    answerTags();
+    await within(review).findByRole('checkbox', { name: 'Camera' });
+    // A click that began before the tags arrived still lands, and keyboard focus stays on the row.
+    await user.click(roof);
+    expect(box()).toBe(roof);
+    expect(roof.checked).toBe(true);
+    expect(document.activeElement).toBe(roof);
   });
 
   it('UIF-U-042 unknown types flagged and not importable', async () => {
