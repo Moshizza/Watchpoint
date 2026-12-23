@@ -17,4 +17,8 @@ public sealed record CapturedLog(
     string MessageTemplate,
     IReadOnlyDictionary<string, object?> Properties,
     string RenderedMessage,
-    Exception? Exception);
+    Exception? Exception)
+{
+    /// <summary>Gets when the entry was logged.</summary>
+    public DateTimeOffset At { get; init; }
+}

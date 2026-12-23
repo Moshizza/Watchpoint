@@ -1,3 +1,5 @@
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Licensing.Contracts;
@@ -24,7 +26,9 @@ internal sealed class UsageCalculator : IDisposable
     private readonly IRemoteHostsSource _remoteHosts;
     private readonly IFeatureUsageSource _featureUsage;
     private readonly TimeProvider _time;
+    private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _computing = new(1, 1);
     private readonly ITimer _debounceTimer;
     private bool _disposed;
 
@@ -36,6 +40,7 @@ internal sealed class UsageCalculator : IDisposable
     /// <param name="remoteHosts">Enabled remote host count.</param>
     /// <param name="featureUsage">Feature/option keys currently in use.</param>
     /// <param name="time">Time provider (UTC "now" and the debounce timer).</param>
+    /// <param name="logger">Logger of a failed recompute.</param>
     public UsageCalculator(
         IRegistryReader registry,
         IDeviceLicenceClassResolver licenceClassResolver,
@@ -43,8 +48,10 @@ internal sealed class UsageCalculator : IDisposable
         IMobileUserSightings mobileSightings,
         IRemoteHostsSource remoteHosts,
         IFeatureUsageSource featureUsage,
-        TimeProvider time)
+        TimeProvider time,
+        ILogger<UsageCalculator>? logger = null)
     {
+        _logger = logger ?? NullLogger<UsageCalculator>.Instance;
         _registry = registry;
         _licenceClassResolver = licenceClassResolver;
         _sessions = sessions;
@@ -59,9 +66,23 @@ internal sealed class UsageCalculator : IDisposable
     /// <summary>Raised once, after <see cref="RecomputeDebounce"/> of quiet following one or more <see cref="ScheduleRecompute"/> calls.</summary>
     public event Action<Usage>? Recomputed;
 
-    /// <summary>Computes the current usage snapshot synchronously (spec LIC §6's counting rules).</summary>
+    /// <summary>Computes the current usage snapshot (spec LIC §6's counting rules); one computation runs at a time.</summary>
+    /// <param name="ct">Cancellation token.</param>
     /// <returns>The usage snapshot.</returns>
-    public Usage Compute()
+    public async Task<Usage> ComputeAsync(CancellationToken ct)
+    {
+        await _computing.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await ComputeCoreAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _computing.Release();
+        }
+    }
+
+    private async Task<Usage> ComputeCoreAsync(CancellationToken ct)
     {
         var now = _time.GetUtcNow();
         var deviceUnits = ComputeDeviceUnits();
@@ -70,10 +91,10 @@ internal sealed class UsageCalculator : IDisposable
         var webSeats = active.Where(s => s.ClientKind == ClientKind.Web).Select(s => s.ClientInstanceId).Distinct(StringComparer.Ordinal).Count();
         foreach (var session in active.Where(s => s.ClientKind == ClientKind.Mobile))
         {
-            _mobileSightings.RecordSeen(session.UserId, now);
+            await _mobileSightings.RecordSeenAsync(session.UserId, now, ct).ConfigureAwait(false);
         }
 
-        var mobileUsers = _mobileSightings.CountSince(now - MobileUserWindow);
+        var mobileUsers = await _mobileSightings.CountSinceAsync(now - MobileUserWindow, ct).ConfigureAwait(false);
         return new Usage(deviceUnits, desktopSeats, webSeats, mobileUsers, Nodes: 1, _remoteHosts.CountEnabled(), _featureUsage.InUse(), now);
     }
 
@@ -127,6 +148,20 @@ internal sealed class UsageCalculator : IDisposable
         return total;
     }
 
-    // ScheduleRecompute's timer callback recomputes and raises Recomputed; wired here so Compute() (above) stays pure and testable on its own.
-    private void OnDebounceElapsed() => Recomputed?.Invoke(Compute());
+    // ScheduleRecompute's timer callback recomputes and raises Recomputed; wired here so ComputeAsync (above) stays pure and testable on its own.
+    // A failure is logged: thrown in the timer callback it would end the process; the next change or validation computes again.
+    private void OnDebounceElapsed() => _ = RecomputeAsync();
+
+    private async Task RecomputeAsync()
+    {
+        try
+        {
+            var usage = await ComputeAsync(CancellationToken.None).ConfigureAwait(false);
+            Recomputed?.Invoke(usage);
+        }
+        catch (Exception ex)
+        {
+            LicensingLog.UsageRecomputeFailed(_logger, ex);
+        }
+    }
 }

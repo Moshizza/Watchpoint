@@ -583,6 +583,81 @@
       "saved": "Note ajoutée"
     }
   },
+  "events": {
+    "identity": {
+      "signedIn": {
+        "title": "Utilisateur connecté"
+      },
+      "signInFailed": {
+        "title": "Échec de connexion"
+      },
+      "accountLocked": {
+        "title": "Compte verrouillé"
+      },
+      "breakGlassUsed": {
+        "title": "Compte d’urgence utilisé"
+      }
+    },
+    "integrations": {
+      "connectionStateChanged": {
+        "title": "État de la connexion modifié"
+      },
+      "connectionFaulted": {
+        "title": "Connexion en défaut"
+      },
+      "hostCrashLoop": {
+        "title": "Arrêts répétés d’un hôte d’intégration"
+      },
+      "packageInstalled": {
+        "title": "Paquet d’intégration installé"
+      }
+    },
+    "pipeline": {
+      "flooding": {
+        "title": "Une connexion envoie trop d’enregistrements"
+      }
+    },
+    "host": {
+      "childProcessFailed": {
+        "title": "Échec d’un processus du service"
+      }
+    },
+    "history": {
+      "lagWarning": {
+        "title": "Retard d’écriture de l’historique"
+      }
+    },
+    "rights": {
+      "changed": {
+        "title": "Droits des utilisateurs modifiés"
+      }
+    },
+    "maintenance": {
+      "started": {
+        "title": "Maintenance démarrée"
+      },
+      "ended": {
+        "title": "Maintenance terminée"
+      },
+      "overdue": {
+        "title": "Maintenance en retard"
+      },
+      "reminder": {
+        "title": "Fin de maintenance proche"
+      }
+    },
+    "health": {
+      "warning": {
+        "title": "Avertissement sur la santé du système"
+      },
+      "error": {
+        "title": "Erreur de santé du système"
+      },
+      "recovered": {
+        "title": "Santé du système rétablie"
+      }
+    }
+  },
   "signIn": {
     "title": "Connexion",
     "login": "Identifiant",

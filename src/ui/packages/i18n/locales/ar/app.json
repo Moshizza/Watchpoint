@@ -583,6 +583,81 @@
       "saved": "تمت إضافة الملاحظة"
     }
   },
+  "events": {
+    "identity": {
+      "signedIn": {
+        "title": "سجّل مستخدم الدخول"
+      },
+      "signInFailed": {
+        "title": "فشل تسجيل الدخول"
+      },
+      "accountLocked": {
+        "title": "تم قفل الحساب"
+      },
+      "breakGlassUsed": {
+        "title": "تم استخدام حساب الطوارئ"
+      }
+    },
+    "integrations": {
+      "connectionStateChanged": {
+        "title": "تغيّرت حالة الاتصال"
+      },
+      "connectionFaulted": {
+        "title": "عطل في الاتصال"
+      },
+      "hostCrashLoop": {
+        "title": "تعطّل متكرر لمضيف التكامل"
+      },
+      "packageInstalled": {
+        "title": "تم تثبيت حزمة التكامل"
+      }
+    },
+    "pipeline": {
+      "flooding": {
+        "title": "اتصال يرسل عددًا كبيرًا جدًا من السجلات"
+      }
+    },
+    "host": {
+      "childProcessFailed": {
+        "title": "فشلت إحدى عمليات الخدمة"
+      }
+    },
+    "history": {
+      "lagWarning": {
+        "title": "تأخّر في كتابة السجل التاريخي"
+      }
+    },
+    "rights": {
+      "changed": {
+        "title": "تغيّرت صلاحيات المستخدمين"
+      }
+    },
+    "maintenance": {
+      "started": {
+        "title": "بدأت الصيانة"
+      },
+      "ended": {
+        "title": "انتهت الصيانة"
+      },
+      "overdue": {
+        "title": "تجاوزت الصيانة موعدها"
+      },
+      "reminder": {
+        "title": "ستنتهي الصيانة قريبًا"
+      }
+    },
+    "health": {
+      "warning": {
+        "title": "تحذير بشأن سلامة النظام"
+      },
+      "error": {
+        "title": "خطأ في سلامة النظام"
+      },
+      "recovered": {
+        "title": "عادت سلامة النظام إلى طبيعتها"
+      }
+    }
+  },
   "signIn": {
     "title": "تسجيل الدخول",
     "login": "اسم المستخدم",

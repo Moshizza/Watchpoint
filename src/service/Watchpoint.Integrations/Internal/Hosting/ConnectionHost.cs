@@ -36,9 +36,25 @@ internal interface IConnectionHost
     /// <summary>Why a connection of <paramref name="mode"/> cannot be placed on <paramref name="hostId"/>, if it cannot (IHO §9).</summary>
     Error? CheckPlacement(HostMode mode, HostId? hostId) => null;
 
-    /// <summary>The connection was restarted, started or changed by hand: a failover is forgotten (IHO §9, no automatic move back).</summary>
+    /// <summary>The connection was restarted or started by hand: a failover is forgotten (IHO §9, no automatic move back).</summary>
     void Forget(ConnectionId id)
     {
+    }
+
+    /// <summary>
+    /// How long until the connection, started again, would move to its backup host (zero: now); <see langword="null"/> when it
+    /// would not (IHO §9): its host is connected, it has no connected backup, or it already moved.
+    /// </summary>
+    TimeSpan? FailoverDue(Connection connection) => null;
+
+    /// <summary>The connected host the connection would start on now, if it is one that connects by itself (a remote host).</summary>
+    HostId? ReadyHost(Connection connection) => null;
+
+    /// <summary>A host connected, went away or changed its settings: <see cref="FailoverDue"/> may differ. Handlers must not block.</summary>
+    event Action<HostInfo>? HostChanged
+    {
+        add { }
+        remove { }
     }
 }
 
@@ -137,7 +153,13 @@ internal sealed class IsolatedHost(PackageCatalog catalog, IIsolatedHosts hosts)
 internal sealed class RemoteConnectionHost(PackageCatalog catalog, IRemoteHosts hosts, HostRegistry registry, HostingOptions options, TimeProvider time,
     Microsoft.Extensions.Logging.ILogger logger) : IConnectionHost
 {
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<ConnectionId, Guid> _failedOver = new();
+    private readonly System.Collections.Concurrent.ConcurrentDictionary<ConnectionId, (Guid Primary, Guid Backup)> _failedOver = new();
+
+    public event Action<HostInfo>? HostChanged
+    {
+        add => registry.Changed += value;
+        remove => registry.Changed -= value;
+    }
 
     public HostMode Mode => HostMode.Remote;
 
@@ -159,26 +181,33 @@ internal sealed class RemoteConnectionHost(PackageCatalog catalog, IRemoteHosts 
     public Guid? Placement(Connection connection)
     {
         ArgumentNullException.ThrowIfNull(connection);
-        if (_failedOver.TryGetValue(connection.Id, out var moved))
+        if (MovedTo(connection) is { } moved)
         {
             return moved;
         }
 
-        if (connection.HostId is not { } primary)
+        if (Candidate(connection) is { } candidate && Remaining(candidate.Since) == TimeSpan.Zero)
         {
-            return null;
+            _failedOver[connection.Id] = (candidate.Primary, candidate.Backup);
+            IntegrationLog.ConnectionFailedOver(logger, connection.Id.Value, candidate.Backup, candidate.Primary, candidate.Since);
+            return candidate.Backup;
         }
 
-        if (registry.Get(primary).TryGetValue(out var info, out _) && info.BackupHost is { } backup
-            && hosts.Find(primary.Value) is not { State: HostState.Ready } && UnavailableLongEnough(primary.Value)
-            && hosts.Find(backup.Value) is { State: HostState.Ready })
-        {
-            _failedOver[connection.Id] = backup.Value;
-            IntegrationLog.ConnectionFailedOver(logger, connection.Id.Value, backup.Value);
-            return backup.Value;
-        }
+        return connection.HostId?.Value;
+    }
 
-        return primary.Value;
+    public TimeSpan? FailoverDue(Connection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.HostMode == HostMode.Remote && MovedTo(connection) is null && Candidate(connection) is { } candidate ? Remaining(candidate.Since) : null;
+    }
+
+    public HostId? ReadyHost(Connection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return connection.HostMode == HostMode.Remote && (MovedTo(connection) ?? connection.HostId?.Value) is { } id && hosts.Find(id) is { State: HostState.Ready }
+            ? HostId.From(id)
+            : null;
     }
 
     public Result<HostedConnector> Create(Connection connection)
@@ -201,9 +230,25 @@ internal sealed class RemoteConnectionHost(PackageCatalog catalog, IRemoteHosts 
         return new HostedConnector(hosts.CreateConnector(hostId, spec), spec.Permissions, null) { Limits = specOf.Limits };
     }
 
-    /// <summary>Unavailable for the failover delay (a host never seen since the node started counts from the node's start).</summary>
-    private bool UnavailableLongEnough(Guid hostId) =>
-        hosts.Find(hostId)?.UnavailableSince is not { } since || time.GetUtcNow() - since >= options.FailoverDelay;
+    /// <summary>The backup the connection moved to; a move away from another host than its present one no longer counts.</summary>
+    private Guid? MovedTo(Connection connection) =>
+        _failedOver.TryGetValue(connection.Id, out var moved) && moved.Primary == connection.HostId?.Value ? moved.Backup : null;
+
+    /// <summary>
+    /// The connected backup of a connection whose own host is unavailable, and since when it is. A host the node has not seen yet
+    /// (it has just started, or the host was just paired) is not known to be down: the connection is placed on it, which creates
+    /// it unavailable from then on, so the delay counts from there. The host is read once: read twice, it could connect in between.
+    /// </summary>
+    private (Guid Primary, Guid Backup, DateTimeOffset Since)? Candidate(Connection connection) =>
+        connection.HostId is { } primary
+            && hosts.Find(primary.Value) is { State: not HostState.Ready, UnavailableSince: { } since }
+            && registry.Get(primary).TryGetValue(out var info, out _) && info.BackupHost is { } backup
+            && hosts.Find(backup.Value) is { State: HostState.Ready }
+            ? (primary.Value, backup.Value, since)
+            : null;
+
+    private TimeSpan Remaining(DateTimeOffset since) =>
+        since + options.FailoverDelay - time.GetUtcNow() is { Ticks: > 0 } left ? left : TimeSpan.Zero;
 }
 
 /// <summary>Chooses the host of a connection from its <see cref="Connection.HostMode"/> (IHO §4); remote hosts arrive with T4.02.</summary>
@@ -213,7 +258,25 @@ internal sealed class ConnectionHostRouter(IEnumerable<IConnectionHost> hosts) :
 
     public HostMode Mode => HostMode.InProcess;
 
+    public event Action<HostInfo>? HostChanged
+    {
+        add => Array.ForEach(_hosts, h => h.HostChanged += value);
+        remove => Array.ForEach(_hosts, h => h.HostChanged -= value);
+    }
+
     public bool Supports(HostMode mode) => Array.Exists(_hosts, h => h.Supports(mode));
+
+    public TimeSpan? FailoverDue(Connection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return Array.Find(_hosts, h => h.Supports(connection.HostMode))?.FailoverDue(connection);
+    }
+
+    public HostId? ReadyHost(Connection connection)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        return Array.Find(_hosts, h => h.Supports(connection.HostMode))?.ReadyHost(connection);
+    }
 
     public Result<HostedConnector> Create(Connection connection)
     {

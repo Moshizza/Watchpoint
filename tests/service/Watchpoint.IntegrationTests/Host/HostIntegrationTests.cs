@@ -1,9 +1,11 @@
 using System.Diagnostics;
 using System.Net;
+using System.Net.Http.Json;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
 using System.Text.Json.Nodes;
 using NATS.Net;
+using Npgsql;
 using Shouldly;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
@@ -33,6 +35,112 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         });
 
         ready.ShouldBeTrue(host.StoppedDescription());
+    }
+
+    /// <summary>
+    /// Without connection pooling every database access opens a connection, which the password provider allows only
+    /// asynchronously (STO): a synchronous access anywhere on the start-up path fails here every time, instead of only when
+    /// the pool happens to have no free connection (#369).
+    /// </summary>
+    [Fact]
+    public async Task HST_I_011_Host_starts_without_a_synchronous_database_connection()
+    {
+        await using var db = await postgres.CreateDatabaseAsync(nameof(HostIntegrationTests), Ct);
+        var database = HostProcess.DatabaseSection(db.ConnectionString);
+        database["Databases"]!["default"]!["ExtraOptions"] = "Pooling=false";
+        var data = HostProcess.NewDataDirectory("i011");
+        await using var cleanup = new DeleteOnDispose(data);
+        var seed = Path.Combine(data, "seed.json");
+        await File.WriteAllTextAsync(seed, """
+            { "site": { "name": "Site", "timeZone": "Europe/Paris" }, "locations": [ { "key": "hq", "name": "HQ", "kind": "site" } ], "users": [ { "login": "admin", "password": "Dev-Watchpoint-1!", "administrator": true } ] }
+            """, Ct);
+        await using var host = await HostProcess.StartWithNatsAsync("i011", new Dictionary<string, JsonNode>
+        {
+            ["Database"] = database,
+            ["Dev"] = new JsonObject { ["SeedFile"] = seed },
+            ["Identity"] = new JsonObject { ["Mfa"] = new JsonObject { ["RequireFor"] = "none" } },
+        }, Ct, dataDirectory: data);
+
+        using var http = new HttpClient();
+        var ready = await PollAsync(TimeSpan.FromSeconds(30), host, async () =>
+        {
+            using var resp = await http.GetAsync($"http://127.0.0.1:{host.MainPort}/health/ready", Ct);
+            return resp.StatusCode == HttpStatusCode.OK;
+        });
+
+        ready.ShouldBeTrue(host.StoppedDescription());
+
+        // The seed looks its users up synchronously: refused, it created none and the first sign-in answered invalid_credentials.
+        using var signIn = await http.PostAsJsonAsync(
+            $"http://127.0.0.1:{host.MainPort}/api/v1/auth/sign-in",
+            new { login = "admin", password = "Dev-Watchpoint-1!", clientKind = "desktop", clientInstanceId = "desktop-i011" }, Ct);
+        signIn.StatusCode.ShouldBe(HttpStatusCode.OK, host.StoppedDescription());
+
+        // Nor was one refused and only logged (the whole log file: the captured output keeps its last lines only).
+        var log = new System.Text.StringBuilder();
+        foreach (var file in Directory.GetFiles(Path.Combine(host.DataDirectory, "logs")))
+        {
+            using var reader = new StreamReader(new FileStream(file, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete));
+            log.Append(await reader.ReadToEndAsync(Ct));
+        }
+
+        log.ToString().ShouldContain("Registry: load");
+        log.ToString().ShouldNotContain("opens database connections asynchronously only");
+        log.ToString().ShouldNotContain("InvalidOperationException: The registry is not loaded yet");
+    }
+
+    /// <summary>Until the users and sessions are in memory every request is refused, whatever its token (#369).</summary>
+    [Fact]
+    public async Task HST_I_012_Requests_are_refused_until_the_sessions_are_loaded()
+    {
+        await using var db = await postgres.CreateDatabaseAsync(nameof(HostIntegrationTests), Ct);
+        var data = HostProcess.NewDataDirectory("i012");
+        try
+        {
+            var sections = new Dictionary<string, JsonNode> { ["Database"] = HostProcess.DatabaseSection(db.ConnectionString) };
+            using var http = new HttpClient();
+            async Task<HttpStatusCode> StatusAsync(HostProcess host, string path)
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, $"http://127.0.0.1:{host.MainPort}{path}");
+                if (path.StartsWith("/api/", StringComparison.Ordinal))
+                {
+                    request.Headers.Authorization = new("Bearer", "any");
+                }
+
+                using var response = await http.SendAsync(request, Ct);
+                return response.StatusCode;
+            }
+
+            // The first start creates the schema.
+            await using (var first = await HostProcess.StartWithNatsAsync("i012", sections, Ct, dataDirectory: data))
+            {
+                (await PollAsync(TimeSpan.FromSeconds(30), first, async () => await StatusAsync(first, "/health/ready") == HttpStatusCode.OK)).ShouldBeTrue(first.StoppedDescription());
+                (await StatusAsync(first, "/api/v1/auth/me")).ShouldBe(HttpStatusCode.Unauthorized);
+            }
+
+            // The second one waits for the sessions' table.
+            await using var connection = new NpgsqlConnection(db.ConnectionString);
+            await connection.OpenAsync(Ct);
+            await using var transaction = await connection.BeginTransactionAsync(Ct);
+            await using (var command = new NpgsqlCommand("LOCK TABLE wp_identity.sessions IN ACCESS EXCLUSIVE MODE", connection, transaction))
+            {
+                await command.ExecuteNonQueryAsync(Ct);
+            }
+
+            await using var host = await HostProcess.StartWithNatsAsync("i012", sections, Ct, dataDirectory: data);
+            (await PollAsync(TimeSpan.FromSeconds(30), host, () => Task.FromResult(
+                host.Output.Contains("Identity: load users and sessions (phase Configuration) starting", StringComparison.Ordinal)))).ShouldBeTrue(host.StoppedDescription());
+            (await StatusAsync(host, "/api/v1/auth/me")).ShouldBe(HttpStatusCode.ServiceUnavailable);
+            (await StatusAsync(host, "/health/ready")).ShouldBe(HttpStatusCode.ServiceUnavailable);
+
+            await transaction.RollbackAsync(Ct);
+            (await PollAsync(TimeSpan.FromSeconds(30), host, async () => await StatusAsync(host, "/health/ready") == HttpStatusCode.OK)).ShouldBeTrue(host.StoppedDescription());
+            (await StatusAsync(host, "/api/v1/auth/me")).ShouldBe(HttpStatusCode.Unauthorized);
+        }
+        finally
+        {
+            Directory.Delete(data, recursive: true);
+        }
     }
 
     [Fact]
@@ -180,6 +288,16 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         finally
         {
             File.Delete(socketPath);
+        }
+    }
+
+    /// <summary>Deletes a data folder once the host on it is disposed (declared before the host).</summary>
+    private sealed class DeleteOnDispose(string path) : IAsyncDisposable
+    {
+        public ValueTask DisposeAsync()
+        {
+            Directory.Delete(path, recursive: true);
+            return ValueTask.CompletedTask;
         }
     }
 

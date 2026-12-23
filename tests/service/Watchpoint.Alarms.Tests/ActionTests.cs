@@ -159,6 +159,19 @@ public sealed class ActionTests : IDisposable
     }
 
     [Fact]
+    public void ALM_U_148_A_transition_applied_after_the_replay_runs_no_actions()
+    {
+        var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Notify, "{}"));
+        var after = new FakeEmitter(Partitioning.Of(Ids.D1), _t0, _partitions.Records, effects: _partitions.Effects);
+
+        // The request comes from a replayed record; the partition no longer replays when it is applied (ALM §9).
+        _runtime.Handle(after, [new AlarmRequest.Raise(rule.Id, Ids.D1, _t0, true, 400, "event")]);
+
+        _partitions.Records.Select(r => r.Kind).ShouldBe(["alarm.raised"]);
+        _partitions.Effects.ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task ALM_U_119_Action_failure_recorded_in_timeline()
     {
         var rule = Use(Action(AlarmActionOn.Raised, AlarmActionKind.Command, """{ "target": "source", "command": "lockable.lock" }"""),

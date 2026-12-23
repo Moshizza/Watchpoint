@@ -23,6 +23,7 @@
   </ItemGroup>
 
   <ItemGroup>
+    <InternalsVisibleTo Include="Watchpoint.Alarms.Tests" />
     <InternalsVisibleTo Include="Watchpoint.Pipeline.Tests" />
     <InternalsVisibleTo Include="Watchpoint.IntegrationTests" />
     <InternalsVisibleTo Include="Watchpoint.ContractTests" />

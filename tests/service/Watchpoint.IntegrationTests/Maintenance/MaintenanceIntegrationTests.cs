@@ -233,6 +233,8 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
 
         var provider = services.BuildServiceProvider();
         await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        await provider.LoadIdentityAsync(Ct);
+        await RegistryModule.LoadAsync(provider, Ct);
         return new Node(provider, live, events, sink);
     }
 
@@ -259,8 +261,15 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
 
         var provider = services.BuildServiceProvider();
         await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        await provider.LoadIdentityAsync(Ct);
+        await RegistryModule.LoadAsync(provider, Ct);
 
-        // Registers maintenance.started/ended/overdue/reminder into the catalogue, as the host does after migrations.
+        // The catalogue of this test is built by hand: it takes the events the module declares, as EVT's own does.
+        foreach (var definition in provider.GetServices<SystemEventDefinition>())
+        {
+            catalogue.Register(definition);
+        }
+
         await Watchpoint.Maintenance.MaintenanceModule.LoadAsync(provider, Ct);
 
         return new Node(provider, live, publisher, sink, pipeline);

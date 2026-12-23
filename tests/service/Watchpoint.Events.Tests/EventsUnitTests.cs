@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal;
@@ -132,6 +134,23 @@ public sealed class SystemEventTests
 
     private static SystemEventDefinition Def(string kind, bool deviceBound = false) =>
         new(kind, Severity.Warning, T.TextSchema, $"events.{kind}.title", ["user"], deviceBound);
+
+    [Fact]
+    public void EVT_U_030_Events_declared_by_a_module_are_in_the_catalogue_from_its_creation()
+    {
+        var services = new ServiceCollection();
+        services.AddWatchpointEvents(Path.GetTempPath());
+        services.AddSystemEvents(SystemEventDefinition.Create("module.happened", Severity.Fault, ["user"], ("user", "string"), ("count", "integer")));
+        using var provider = services.BuildServiceProvider();
+
+        var definition = provider.GetRequiredService<ISystemEventCatalogue>().Find("module.happened").ShouldNotBeNull();
+
+        definition.Severity.ShouldBe(Severity.Fault);
+        definition.TitleKey.ShouldBe("events.module.happened.title");
+        definition.PersonalDataFields.ShouldBe(["user"]);
+        definition.DeviceBound.ShouldBeFalse();
+        definition.Payload.Validate(JsonSerializer.SerializeToElement(new { user = "ana", count = "many" })).ShouldHaveSingleItem().Path.ShouldBe("/count");
+    }
 
     [Fact]
     public async Task EVT_U_006_Registration_and_publishing_goes_to_WP_SYS_or_the_device_partition()

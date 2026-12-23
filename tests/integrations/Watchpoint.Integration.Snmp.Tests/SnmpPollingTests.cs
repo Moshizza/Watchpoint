@@ -74,7 +74,7 @@ public sealed class SnmpPollingTests
         Switch(agent, (1, 6), (2, 6), (3, 24));
         agent.Set("1.3.6.1.2.1.4.1.0", SnmpValue.Int(1));
         var time = TestTime.CreateProvider();
-        await using var client = new UdpSnmpClient(time);
+        await using var client = new UdpSnmpClient(TimeProvider.System);
         var ct = TestContext.Current.CancellationToken;
 
         var v2 = await new AgentPoller(client, Session(agent, maxVarbinds: 4, maxRepetitions: 2), profiles, time).PollAsync(ct);
@@ -102,7 +102,7 @@ public sealed class SnmpPollingTests
         await using var agent = new TestAgent();
         Switch(agent, (1, 6), (2, 117), (3, 24));
         var time = TestTime.CreateProvider();
-        await using var client = new UdpSnmpClient(time);
+        await using var client = new UdpSnmpClient(TimeProvider.System);
         var profiles = new[] { Profiles["generic-mib2"], Profiles["if-mib-ports"] };
         var poller = new AgentPoller(client, Session(agent), profiles, time);
         var mapper = new AgentMapper(Mibs, profiles);
@@ -157,7 +157,7 @@ public sealed class SnmpPollingTests
         await using var agent = new TestAgent();
         Switch(agent);
         var time = TestTime.CreateProvider();
-        await using var client = new UdpSnmpClient(time);
+        await using var client = new UdpSnmpClient(TimeProvider.System);
         var profiles = new[] { Profiles["generic-mib2"], Profiles["ups-mib-rfc1628"] };
         var poller = new AgentPoller(client, Session(agent), profiles, time);
         var mapper = new AgentMapper(Mibs, profiles);

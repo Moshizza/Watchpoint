@@ -93,12 +93,32 @@ public sealed class AlarmFloodIntegrationTests(AlarmFloodFixture node) : IClassF
     }
 }
 
-/// <summary>Open alarms across a host crash (spec ALM §10).</summary>
+/// <summary>The alarm node with a snapshot interval longer than the tests: after a kill, every record of the log is replayed.</summary>
+public class AlarmRecoveryFixture(PostgresContainerFixture postgres) : AlarmNodeFixture(postgres)
+{
+    /// <summary>A timeline whose only step is a day away: nothing happens, also on the node restarted later (C-SIM §6.5).</summary>
+    private const string Quiet = """{"steps":[{"at":"PT24H","device":"door-0001","set":{"doorPosition.position":"closed"}}]}""";
+
+    internal static Task SetQuietAsync(HttpClient admin, CancellationToken ct) => SetScenarioAsync(admin, Quiet, ct);
+
+    internal static Task SetLoopAsync(HttpClient admin, CancellationToken ct) => SetScenarioAsync(admin, Scenario, ct);
+
+    protected override void Configure(Dictionary<string, JsonNode> sections)
+    {
+        base.Configure(sections);
+        sections["State"] = new JsonObject { ["SnapshotInterval"] = "PT5M" };
+    }
+
+    private static Task SetScenarioAsync(HttpClient admin, string scenario, CancellationToken ct) =>
+        PatchSimulatorSettingsAsync(admin, new Dictionary<string, object> { ["scenario"] = scenario }, ct);
+}
+
+/// <summary>Open alarms across a host crash (spec ALM §9).</summary>
 [SuppressMessage("Naming", "CA1707:Identifiers should not contain underscores", Justification = "Test naming convention")]
 [Trait("layer", "I")]
 [Trait("spec", "ALM")]
 [Collection(SerialHostProcesses.Name)]
-public sealed class AlarmRecoveryIntegrationTests(AlarmNodeFixture node) : IClassFixture<AlarmNodeFixture>
+public sealed class AlarmRecoveryIntegrationTests(AlarmRecoveryFixture node) : IClassFixture<AlarmRecoveryFixture>
 {
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -129,18 +149,67 @@ public sealed class AlarmRecoveryIntegrationTests(AlarmNodeFixture node) : IClas
         after.Priority.ShouldBe(before.Priority);
     }
 
-    [Fact]
-    public async Task ALM_I_003_A_crash_while_an_alarm_is_open_does_not_duplicate_it_or_its_effects()
+    /// <summary>What must survive a kill, per open alarm of the event rules: its state, count and times, and the records of its timeline.</summary>
+    private async Task<IReadOnlyList<string>> EventAlarmsAsync()
     {
-        var before = await UntilOpenAsync(a => a.RuleKey == "it.door.forced");
-        int forced = before.Count(a => a.RuleKey == "it.door.forced" && a.Device == before.First(b => b.RuleKey == "it.door.forced").Device);
+        using var admin = node.Client(await node.SignInAsync("desktop", Ct));
+        var open = (await admin.GetFromJsonAsync<List<AlarmDto>>("api/v1/alarms", AlarmNodeFixture.Json, Ct))!;
+        var result = new List<string>();
+        foreach (var alarm in open.Where(a => a.RuleKey is "it.door.forced" or "it.denied.burst" or "it.forced.nogrant").OrderBy(a => a.Id))
+        {
+            var timeline = JsonNode.Parse(await admin.GetStringAsync($"api/v1/alarms/{alarm.Id}", Ct))!["timeline"]!.AsArray();
+            var records = string.Join(", ", timeline.Select(e => $"{e!["kind"]} {e["recordId"]}"));
+            result.Add($"{alarm.RuleKey} {alarm.Id} {alarm.Device} {alarm.State} x{alarm.Count} raised {alarm.RaisedAt:O} last {alarm.LastOccurrenceAt:O}: {records}");
+        }
 
-        await node.RestartHostAsync(Ct);
+        return result;
+    }
 
-        var after = await UntilOpenAsync(a => a.RuleKey == "it.door.forced");
-        // Replayed forced events and the recovered engine state must not open a second alarm for the same (rule, device) while one is open,
-        // and the occurrence counter of the recovered alarm must not exceed what was recorded before plus genuinely new events.
-        forced.ShouldBe(1);
-        after.Count(a => a.RuleKey == "it.door.forced" && a.Device == before.First(b => b.RuleKey == "it.door.forced").Device).ShouldBeLessThanOrEqualTo(1);
+    /// <summary>Waits until the alarms are the same for 12 s: longer than the 10 s window of the sequence rule and the delay of the history.</summary>
+    private async Task<IReadOnlyList<string>> SettledAsync()
+    {
+        IReadOnlyList<string> last = [];
+        var since = DateTimeOffset.UtcNow;
+        await ApiNodeFixture.PollAsync(async () =>
+        {
+            var now = await EventAlarmsAsync();
+            if (!now.SequenceEqual(last))
+            {
+                (last, since) = (now, DateTimeOffset.UtcNow);
+            }
+
+            return DateTimeOffset.UtcNow - since > TimeSpan.FromSeconds(12);
+        }, TimeSpan.FromSeconds(120), "the alarms no longer change", Ct);
+        return last;
+    }
+
+    [Fact]
+    public async Task ALM_I_003_A_crash_while_alarms_are_open_changes_neither_their_count_nor_their_timeline()
+    {
+        await UntilOpenAsync(a => a.RuleKey == "it.door.forced");
+        await UntilOpenAsync(a => a.RuleKey == "it.denied.burst");
+        using (var admin = node.Client(await node.SignInAsync("desktop", Ct)))
+        {
+            // Nothing happens from here on, before and after the kill: a difference can only come from the replay.
+            await AlarmRecoveryFixture.SetQuietAsync(admin, Ct);
+        }
+
+        try
+        {
+            var before = await SettledAsync();
+            before.ShouldContain(a => a.StartsWith("it.door.forced", StringComparison.Ordinal));
+
+            await node.RestartHostAsync(Ct);
+            (await SettledAsync()).ShouldBe(before);
+
+            // The restored alarms are kept by a second kill too.
+            await node.RestartHostAsync(Ct);
+            (await SettledAsync()).ShouldBe(before);
+        }
+        finally
+        {
+            using var admin = node.Client(await node.SignInAsync("desktop", Ct));
+            await AlarmRecoveryFixture.SetLoopAsync(admin, Ct);
+        }
     }
 }

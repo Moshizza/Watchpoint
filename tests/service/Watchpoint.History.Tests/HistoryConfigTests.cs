@@ -170,6 +170,34 @@ public sealed class HistoryConfigTests : IDisposable
         await loop;
     }
 
+    [Fact]
+    public async Task HIS_U_056_A_failed_retention_pass_is_retried_with_backoff_not_at_the_next_interval()
+    {
+        using var h = new HistoryHarness();
+        var failures = 3;
+        h.Store.RetentionResult = (_, _) => failures-- > 0
+            ? throw new InvalidOperationException("tuple concurrently deleted")
+            : new HistoryRetentionResult(new Dictionary<string, int>(StringComparer.Ordinal));
+        using var stop = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        var loop = new RetentionManager(h.Store, h.Settings, h.Time, h.Metrics, NullLogger<RetentionManager>.Instance, _signal).RunAsync(stop.Token);
+
+        var start = h.Time.GetUtcNow();
+        while (h.Store.RetentionCalls.Count < 4 && h.Time.GetUtcNow() - start < TimeSpan.FromHours(1))
+        {
+            h.Time.Advance(h.Settings.RetryDelayMin);
+            await Task.Delay(TimeSpan.FromMilliseconds(5), TimeProvider.System, Ct);
+        }
+
+        h.Store.RetentionCalls.Count.ShouldBe(4);
+
+        // Once a pass succeeded, the next one is a full interval away.
+        h.Time.Advance(TimeSpan.FromHours(1));
+        await Task.Delay(TimeSpan.FromMilliseconds(50), TimeProvider.System, Ct);
+        h.Store.RetentionCalls.Count.ShouldBe(4);
+        await stop.CancelAsync();
+        await loop;
+    }
+
     public void Dispose()
     {
         _signal.Dispose();

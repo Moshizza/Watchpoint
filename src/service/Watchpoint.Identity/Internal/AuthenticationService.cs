@@ -267,6 +267,7 @@ internal sealed class AuthenticationService : IAuthenticationService
             var newHash = await _hasher.HashPasswordAsync(request.Password, ct).ConfigureAwait(false);
             userEntity.PasswordHash = newHash;
             await SaveBestEffortAsync(db, ct).ConfigureAwait(false);
+            (_userDirectory as UserDirectory)?.Written(userEntity);
         }
 
         var now = _clock.GetUtcNow();
@@ -324,6 +325,7 @@ internal sealed class AuthenticationService : IAuthenticationService
 
         userEntity.LastSignInAt = now;
         await SaveBestEffortAsync(db, ct).ConfigureAwait(false);
+        (_userDirectory as UserDirectory)?.Written(userEntity);
 
         var updatedUser = user with { LastSignInAt = now };
         await AuditSignedInAsync(user, request.Client, tokenPair.Session, "password", ct).ConfigureAwait(false);
