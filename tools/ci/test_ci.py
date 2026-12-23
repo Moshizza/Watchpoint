@@ -1,0 +1,101 @@
+#!/usr/bin/env python3
+"""Tests of the CI helpers: python3 tools/ci/test_ci.py (run by the job "changes")."""
+
+import argparse
+import contextlib
+import io
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(pathlib.Path(__file__).parent))
+import changes  # noqa: E402
+import ci_ok  # noqa: E402
+import shards  # noqa: E402
+
+
+def case(name, method="M", explicit=False):
+    return {"Class": name, "Method": method, "Explicit": explicit}
+
+
+class Plan(unittest.TestCase):
+    def test_every_name_is_in_exactly_one_shard(self):
+        times = {f"C{i}": float(i % 7 + 1) for i in range(50)}
+        assigned, loads = shards.plan(times, 4)
+        self.assertEqual(sorted(n for shard in assigned for n in shard), sorted(times))
+        self.assertLess(max(loads) - min(loads), 7.1)
+
+    def test_unmeasured_name_gets_the_average(self):
+        with contextlib.redirect_stderr(io.StringIO()):
+            self.assertEqual(shards.times_for({"new", "a"}, {"a": 4.0, "gone": 8.0}), {"a": 4.0, "new": 6.0})
+
+
+class VerifyDotnet(unittest.TestCase):
+    def verify(self, expected, *reports):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            (root / "lists").mkdir()
+            (root / "lists" / "A.Tests.json").write_text("log line\n" + json.dumps(expected) + "\n", encoding="utf-8")
+            for index, tests in enumerate(reports):
+                (root / f"job{index}").mkdir()
+                rows = "".join(f'<test type="{c}" method="{m}" result="{r}" time="1"/>' for c, m, r in tests)
+                (root / f"job{index}" / "r.xml").write_text(
+                    f'<assemblies><assembly name="/x/A.Tests.dll"><collection>{rows}</collection></assembly></assemblies>', encoding="utf-8")
+            out = io.StringIO()
+            with contextlib.redirect_stdout(out):
+                try:
+                    shards.verify_dotnet(argparse.Namespace(lists=root / "lists", reports=root))
+                except SystemExit:
+                    return out.getvalue()
+            return None
+
+    def test_complete_run_passes(self):
+        self.assertIsNone(self.verify([case("A"), case("B"), case("E", explicit=True)], [("A", "M", "Pass")], [("B", "M", "Skip")]))
+
+    def test_missing_test_fails(self):
+        self.assertIn("B.M ran in no job", self.verify([case("A"), case("B")], [("A", "M", "Pass")]))
+
+    def test_not_run_counts_as_missing(self):
+        self.assertIn("A.M ran in no job", self.verify([case("A")], [("A", "M", "NotRun")]))
+
+    def test_test_run_twice_fails(self):
+        self.assertIn("A.M ran in 2 jobs", self.verify([case("A")], [("A", "M", "Pass")], [("A", "M", "Pass")]))
+
+    def test_missing_theory_row_fails(self):
+        self.assertIn("1 of 2 test cases", self.verify([case("A"), case("A")], [("A", "M", "Pass")]))
+
+
+class Changes(unittest.TestCase):
+    def decide(self, *files, event="pull_request"):
+        return tuple(changes.decide(event, list(files)).values())
+
+    def test_decisions(self):
+        self.assertEqual(self.decide("README.md", "docs/a.png", "Architecture/tasks.md"), (False, False, False))
+        self.assertEqual(self.decide("Architecture/specs/TST-test-infrastructure.md"), (False, True, False))
+        self.assertEqual(self.decide("README.md", "src/a.cs"), (True, False, True))
+        self.assertEqual(self.decide("src/integrations/X/docs/setup.md"), (True, False, True))
+        self.assertEqual(self.decide("tests/service/a.cs"), (True, False, False))
+        self.assertEqual(self.decide("README.md", event="push"), (True, False, True))
+        self.assertEqual(self.decide(), (True, False, True))
+
+
+class CiOk(unittest.TestCase):
+    def problems(self, changes_result="success", code="true", **results):
+        needs = {"changes": {"result": changes_result, "outputs": {"code": code, "e2e": code, "specs": "false"}}}
+        needs.update({job: {"result": result, "outputs": {}} for job, result in results.items()})
+        return ci_ok.problems(needs)
+
+    def test_results(self):
+        self.assertEqual(self.problems(integration="success", specs="skipped"), [])
+        self.assertEqual(self.problems(code="false", integration="skipped", e2e="skipped"), [])
+        self.assertEqual(self.problems(integration="skipped"), ["integration: skipped"])
+        self.assertEqual(self.problems(integration="cancelled"), ["integration: cancelled"])
+        self.assertEqual(self.problems(code="false", integration="failure"), ["integration: failure"])
+        self.assertEqual(self.problems(code="false", semgrep="skipped"), ["semgrep: skipped"])
+        self.assertEqual(self.problems(changes_result="failure", code="", unit="skipped"), ["changes: failure", "unit: skipped"])
+
+
+if __name__ == "__main__":
+    unittest.main()

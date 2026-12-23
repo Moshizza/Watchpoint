@@ -1,0 +1,223 @@
+#!/usr/bin/env python3
+"""Test shards of the ci workflow (Architecture/README.md §10.1).
+
+Every shard computes the same plan from the same inputs: the list of tests and the measured times in
+tools/ci/test-timings.json. A test class or scenario file without a measured time gets a default time, so a new
+one always lands in a shard. After the run, "verify" compares the reports of all jobs with the list of all tests.
+
+  shards.py classes   --tests tests.json --shards 4 --shard 0     xunit filter options of one .NET shard
+  shards.py scenarios --list DIR --shards 3 --shard 0       scenario files of one E2E shard
+  shards.py verify-dotnet --lists DIR --reports DIR               every .NET test ran exactly once
+  shards.py verify-e2e --reports DIR                              every E2E scenario ran exactly once
+  shards.py timings --reports DIR [--e2e DIR] [--write]           new times from the reports of a run
+
+Standard library only: it runs on the runner's Python.
+"""
+
+import argparse
+import collections
+import json
+import pathlib
+import sys
+import xml.etree.ElementTree as ElementTree
+
+TIMINGS = pathlib.Path(__file__).with_name("test-timings.json")
+SHARDED_ASSEMBLY = "Watchpoint.IntegrationTests"
+
+
+def plan(times, shards):
+    """Longest first, each to the shard with the least work: deterministic, within 4/3 of the best plan."""
+    loads = [0.0] * shards
+    assigned = [[] for _ in range(shards)]
+    for name in sorted(times, key=lambda n: (-times[n], n)):
+        target = min(range(shards), key=lambda i: (loads[i], i))
+        loads[target] += times[name]
+        assigned[target].append(name)
+    return assigned, loads
+
+
+def times_for(names, measured):
+    """Measured seconds per name; the average for a name that was never measured."""
+    default = sum(measured.values()) / len(measured) if measured else 1.0
+    for name in sorted(set(names) - set(measured)):
+        print(f"No measured time for {name}: planned with {default:.0f} s.", file=sys.stderr)
+    for name in sorted(set(measured) - set(names)):
+        print(f"{name} is in {TIMINGS.name} but does not exist any more.", file=sys.stderr)
+    return {name: measured.get(name, default) for name in names}
+
+
+def select(names, kind, args):
+    if not 0 <= args.shard < args.shards:
+        raise SystemExit(f"Shard {args.shard} is not one of 0..{args.shards - 1}.")
+    if not names:
+        raise SystemExit("The list of tests is empty.")
+    measured = json.loads(TIMINGS.read_text(encoding="utf-8"))[kind]
+    assigned, loads = plan(times_for(names, measured), args.shards)
+    print("Planned seconds per shard: " + ", ".join(f"{load:.0f}" for load in loads), file=sys.stderr)
+    if not assigned[args.shard]:
+        raise SystemExit(f"Shard {args.shard} has nothing to run: use fewer shards.")
+    return sorted(assigned[args.shard])
+
+
+def read_test_list(path):
+    """The JSON array written by `<test assembly> -list full/json` (some assemblies print log lines around it)."""
+    for line in path.read_text(encoding="utf-8-sig").splitlines():
+        if line.startswith("["):
+            return json.loads(line)
+    raise SystemExit(f"{path} holds no list of tests.")
+
+
+def classes(args):
+    tests = read_test_list(pathlib.Path(args.tests))
+    for name in select({t["Class"] for t in tests}, "integration", args):
+        print("--filter-class")
+        print(name)
+
+
+def scenario_files(listing):
+    """Spec file → number of scenarios, from `playwright test --list --reporter=json`."""
+    counts = collections.Counter()
+
+    def walk(suite, file):
+        file = suite.get("file") or file
+        for spec in suite.get("specs", []):
+            counts[file] += len(spec["tests"])
+        for child in suite.get("suites", []):
+            walk(child, file)
+
+    for suite in listing["suites"]:
+        walk(suite, None)
+    return counts
+
+
+CONTRACT = "ui-contract"  # The UI contract tests are one unit of the E2E plan.
+
+
+def e2e_files(folder, kind):
+    """Scenario or contract file → number of tests, over every scenarios-<kind>.json and contract-<kind>.json in a folder."""
+    counts = collections.Counter()
+    for prefix, name in (("", "scenarios"), (CONTRACT + "/", "contract")):
+        for path in sorted(pathlib.Path(folder).rglob(f"{name}-{kind}.json")):
+            for file, count in scenario_files(json.loads(path.read_text(encoding="utf-8"))).items():
+                counts[prefix + file] += count
+    return counts
+
+
+def scenarios(args):
+    files = e2e_files(args.list, "list")
+    print("\n".join(select({CONTRACT if f.startswith(CONTRACT + "/") else f for f in files}, "e2e", args)))
+
+
+def executed_tests(reports):
+    """(assembly, class, method) → {report file: number of test cases that ran or were skipped with a reason}."""
+    ran = collections.defaultdict(collections.Counter)
+    for path in sorted(pathlib.Path(reports).rglob("*.xml")):
+        for assembly in ElementTree.parse(path).getroot().iter("assembly"):
+            name = pathlib.PurePath(assembly.get("name").replace("\\", "/")).stem
+            for test in assembly.iter("test"):
+                if test.get("result") != "NotRun":
+                    ran[name, test.get("type"), test.get("method")][str(path)] += 1
+    return ran
+
+
+def fail_with(problems, summary):
+    for problem in problems:
+        print(f"::error::{problem}")
+    if problems:
+        raise SystemExit(1)
+    print(summary)
+
+
+def verify_dotnet(args):
+    expected = collections.Counter()
+    lists = sorted(pathlib.Path(args.lists).glob("*.json"))
+    for path in lists:
+        for test in read_test_list(path):
+            if not test["Explicit"]:
+                expected[path.stem, test["Class"], test["Method"]] += 1
+    if not expected:
+        raise SystemExit("The list of tests is empty.")
+    ran = executed_tests(args.reports)
+    problems = []
+    for key in sorted(expected):
+        name = f"{key[1]}.{key[2]}"
+        if key not in ran:
+            problems.append(f"{name} ran in no job.")
+        elif len(ran[key]) > 1:
+            problems.append(f"{name} ran in {len(ran[key])} jobs.")
+        elif sum(ran[key].values()) < expected[key]:
+            problems.append(f"{name}: {sum(ran[key].values())} of {expected[key]} test cases ran.")
+    problems += [f"{key[1]}.{key[2]} ran but is not in the list of tests." for key in sorted(set(ran) - set(expected))]
+    fail_with(problems, f"All {sum(expected.values())} test cases of {len(lists)} test assemblies ran, each in one job.")
+
+
+def verify_e2e(args):
+    shard_folders = sorted({path.parent for path in pathlib.Path(args.reports).rglob("scenarios-list.json")})
+    if not shard_folders:
+        raise SystemExit("No E2E shard uploaded its list of scenarios.")
+    expected = e2e_files(shard_folders[0], "list")
+    ran = e2e_files(args.reports, "result")
+    problems = [f"{file}: {ran[file]} of {expected[file]} scenarios ran." for file in sorted(set(expected) | set(ran))
+                if ran[file] != expected[file]]
+    fail_with(problems, f"All {sum(expected.values())} scenarios and UI contract tests ran, each in one job.")
+
+
+def timings(args):
+    """Seconds per class or scenario file: the sum of its tests."""
+    data = json.loads(TIMINGS.read_text(encoding="utf-8")) if TIMINGS.exists() else {"integration": {}, "e2e": {}}
+    measured = collections.Counter()
+    for path in pathlib.Path(args.reports).rglob("*.xml"):
+        for assembly in ElementTree.parse(path).getroot().iter("assembly"):
+            if pathlib.PurePath(assembly.get("name").replace("\\", "/")).stem == SHARDED_ASSEMBLY:
+                for test in assembly.iter("test"):
+                    measured[test.get("type")] += float(test.get("time"))
+    if measured:
+        data["integration"] = {name: round(max(seconds, 0.1), 1) for name, seconds in sorted(measured.items())}
+    e2e = collections.Counter()
+
+    def walk(suite, file):
+        file = suite.get("file") or file
+        for spec in suite.get("specs", []):
+            e2e[file] += sum(result["duration"] for test in spec["tests"] for result in test["results"]) / 1000
+        for child in suite.get("suites", []):
+            walk(child, file)
+
+    for path in pathlib.Path(args.e2e or args.reports).rglob("*-result.json"):
+        for suite in json.loads(path.read_text(encoding="utf-8"))["suites"]:
+            walk(suite, None)
+    contract = [name for name in e2e if name.endswith(".contract.ts")]
+    if contract:
+        e2e[CONTRACT] = sum(e2e.pop(name) for name in contract)
+    if e2e:
+        data["e2e"] = {name: round(seconds, 1) for name, seconds in sorted(e2e.items())}
+    text = json.dumps(data, indent=2) + "\n"
+    if args.write:
+        TIMINGS.write_text(text, encoding="utf-8")
+    else:
+        print(text, end="")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    commands = parser.add_subparsers(required=True)
+
+    def command(name, action, *options):
+        sub = commands.add_parser(name)
+        for option in options:
+            sub.add_argument(option, required=True, type=int if option.startswith("--shard") else str)
+        sub.set_defaults(action=action)
+        return sub
+
+    command("classes", classes, "--tests", "--shards", "--shard")
+    command("scenarios", scenarios, "--list", "--shards", "--shard")
+    command("verify-dotnet", verify_dotnet, "--lists", "--reports")
+    command("verify-e2e", verify_e2e, "--reports")
+    update = command("timings", timings, "--reports")
+    update.add_argument("--e2e")
+    update.add_argument("--write", action="store_true")
+    args = parser.parse_args()
+    args.action(args)
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,17 @@
+{
+  "integration": {},
+  "e2e": {
+    "M1/E-001-desktop.spec.ts": 18.0,
+    "M1/E-002-desktop.spec.ts": 72,
+    "M1/E-003-desktop.spec.ts": 84,
+    "M1/E-004-desktop.spec.ts": 18.3,
+    "M2/E-010-desktop.spec.ts": 72,
+    "M2/E-011-desktop.spec.ts": 15.7,
+    "M2/E-012-desktop.spec.ts": 29,
+    "M2/E-013-desktop.spec.ts": 78,
+    "M2/E-014-desktop.spec.ts": 72,
+    "M2/E-015-api.spec.ts": 66,
+    "M2/E-016-desktop.spec.ts": 138,
+    "ui-contract": 85
+  }
+}

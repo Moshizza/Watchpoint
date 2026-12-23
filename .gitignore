@@ -12,6 +12,10 @@ coverage*.xml
 *.coverage
 BenchmarkDotNet.Artifacts/
 
+# --- CI (written by .github/workflows/ci.yml) ---
+ci-output/
+E2eResults/
+
 # --- Node / UI ---
 node_modules/
 .pnpm-store/
