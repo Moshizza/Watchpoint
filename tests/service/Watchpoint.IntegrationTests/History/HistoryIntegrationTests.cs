@@ -657,6 +657,13 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         time, id, seq, Guid.CreateVersion7(), "door.forced", 1, sourceId, 0, null, null, null, null, null, state, 3, priorityFinal, count, lastOccurrence, ack,
         ack is null ? null : Guid.CreateVersion7(), null, null, null, null, null, 0, null, null, null);
 
+    /// <summary>
+    /// Stops the TimescaleDB scheduler of this database; call it before the policy exists. A new policy is due at once, so the scheduler
+    /// otherwise runs it next to the test's own run, and the slower of the two fails because the chunk is already compressed.
+    /// </summary>
+    private static async Task StopSchedulerAsync(string connectionString) =>
+        (await ScalarAsync<bool>(connectionString, "SELECT _timescaledb_functions.stop_background_workers()")).ShouldBeTrue();
+
     private static async Task<int> RunJobAsync(string connectionString, string hypertable, string procNameLike)
     {
         await using var connection = new NpgsqlConnection(connectionString);
@@ -686,6 +693,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         _owned.Add(storage);
         var store = storage.Provider.CreateHistoryStore(storage.Database);
         var now = Now();
+        await StopSchedulerAsync(db.ConnectionString);
         await store.EnsureSchemaAsync(now, Ct);
         var oldRow = EventRow(now.AddDays(-400));
         var recentRow = EventRow(now.AddDays(-1));
@@ -754,6 +762,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         _owned.Add(storage);
         var store = storage.Provider.CreateHistoryStore(storage.Database);
         var now = Now();
+        await StopSchedulerAsync(db.ConnectionString);
         await store.EnsureSchemaAsync(now, Ct);
         var old = now.AddDays(-10);
         var rows = Enumerable.Range(0, 5).Select(i => EventRow(old.AddMinutes(i), kind: "door.forced")).ToList();
@@ -778,6 +787,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         _owned.Add(storage);
         var store = storage.Provider.CreateHistoryStore(storage.Database);
         var now = Now();
+        await StopSchedulerAsync(db.ConnectionString);
         await store.EnsureSchemaAsync(now, Ct);
         var raised = now.AddDays(-45);
         var id = Guid.CreateVersion7();
@@ -806,6 +816,7 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         _owned.Add(storage);
         var store = storage.Provider.CreateHistoryStore(storage.Database);
         var now = Now();
+        await StopSchedulerAsync(db.ConnectionString);
         await store.EnsureSchemaAsync(now, Ct);
         await store.EnsureAggregatesSchemaAsync(Ct);
         var location = Guid.CreateVersion7();
@@ -815,24 +826,12 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
             .ToList();
         (await store.WriteEventsAsync(rows, Ct)).ShouldBe(30);
 
-        // The aggregate's own refresh policy (added by EnsureAggregatesSchemaAsync) schedules an initial run right away,
-        // which can still be executing when the manual refresh below starts (55P03, "concurrent refresh"); retried briefly.
-        var refreshed = await WaitForAsync(async () =>
+        await using (var connection = new NpgsqlConnection(db.ConnectionString))
         {
-            try
-            {
-                await using var connection = new NpgsqlConnection(db.ConnectionString);
-                await connection.OpenAsync(Ct);
-                await using var refresh = new NpgsqlCommand("CALL refresh_continuous_aggregate('wp_history.events_hourly', NULL, NULL)", connection);
-                await refresh.ExecuteNonQueryAsync(Ct);
-                return true;
-            }
-            catch (PostgresException ex) when (string.Equals(ex.SqlState, "55P03", StringComparison.Ordinal))
-            {
-                return false;
-            }
-        });
-        refreshed.ShouldBeTrue("the manual refresh must eventually succeed once the concurrent policy run finishes");
+            await connection.OpenAsync(Ct);
+            await using var refresh = new NpgsqlCommand("CALL refresh_continuous_aggregate('wp_history.events_hourly', NULL, NULL)", connection);
+            await refresh.ExecuteNonQueryAsync(Ct);
+        }
 
         var expected = await PairsAsync(
             db.ConnectionString,
@@ -999,5 +998,75 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
 
         var filter = new HistoryEventFilter(now.AddDays(-2), now.AddDays(1), null, null, null, null, null, null, null, null, null, null, "x", HistoryScopeClause.Unrestricted, true, null);
         await Should.ThrowAsync<HistoryQueryTimeoutException>(() => store.QueryEventsAsync(filter, 100, TimeSpan.FromMilliseconds(1), Ct));
+    }
+
+    [Fact]
+    public async Task HIS_I_021_Nodes_applying_retention_together_do_not_collide_and_an_unchanged_policy_keeps_its_job()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_021_Nodes_applying_retention_together_do_not_collide_and_an_unchanged_policy_keeps_its_job), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        await StopSchedulerAsync(db.ConnectionString);
+        await store.EnsureSchemaAsync(Now(), Ct);
+        await store.EnsureAggregatesSchemaAsync(Ct);
+        string[] tables =
+        [
+            "events", "alarms", "alarm_timeline", "commands", "property_changes",
+            HistoryAggregates.EventsHourly, HistoryAggregates.AlarmsDaily, HistoryAggregates.PropertyHourly,
+        ];
+
+        async Task<Dictionary<string, string>> ApplyOnFourNodesAsync(int days)
+        {
+            var retention = tables.ToDictionary(t => t, _ => TimeSpan.FromDays(days));
+            await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => store.ApplyRetentionAsync(retention, Now(), Ct)));
+            (await ScalarAsync<int>(
+                db.ConnectionString,
+                $"SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention' AND (config->>'drop_after')::interval = INTERVAL '{days} days'")).ShouldBe(tables.Length);
+            return await PairsAsync(db.ConnectionString, "SELECT hypertable_name::text, job_id::text FROM timescaledb_information.jobs WHERE proc_name = 'policy_retention'");
+        }
+
+        var first = await ApplyOnFourNodesAsync(40);
+        first.Keys.ShouldBe(tables, ignoreOrder: true);
+
+        // A replaced job would stop a run in progress and lose its statistics.
+        (await ApplyOnFourNodesAsync(40)).ShouldBe(first, ignoreOrder: true);
+
+        var changed = await ApplyOnFourNodesAsync(50);
+        changed.Keys.ShouldBe(tables, ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task HIS_I_022_A_node_start_does_not_wait_for_a_running_compression_job()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_022_A_node_start_does_not_wait_for_a_running_compression_job), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        await StopSchedulerAsync(db.ConnectionString);
+        await store.EnsureSchemaAsync(Now(), Ct);
+        await Task.WhenAll(store.ApplyCompressionAsync(Ct), store.ApplyCompressionAsync(Ct));
+
+        // The lock a compression job holds on the table while it works through the chunks.
+        await using var job = new NpgsqlConnection(db.ConnectionString);
+        await job.OpenAsync(Ct);
+        await using var running = await job.BeginTransactionAsync(Ct);
+        await using (var hold = new NpgsqlCommand("LOCK TABLE wp_history.events IN ACCESS SHARE MODE", job, running))
+        {
+            await hold.ExecuteNonQueryAsync(Ct);
+        }
+
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        limit.CancelAfter(TimeSpan.FromSeconds(15));
+        await store.ApplyCompressionAsync(limit.Token);
+
+        (await ScalarAsync<int>(db.ConnectionString, "SELECT count(*) FROM timescaledb_information.jobs WHERE proc_name = 'policy_compression'")).ShouldBe(HistoryCompression.Tables.Count);
+        (await ScalarAsync<int>(
+            db.ConnectionString,
+            "SELECT count(*) FROM timescaledb_information.compression_settings WHERE hypertable_schema = 'wp_history' AND (segmentby_column_index = 1 OR (attname = 'time' AND NOT orderby_asc))")).ShouldBe(2 * HistoryCompression.Tables.Count);
     }
 }
