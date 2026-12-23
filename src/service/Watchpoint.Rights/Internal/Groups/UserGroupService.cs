@@ -8,18 +8,40 @@ using Watchpoint.Rights.Internal.Storage;
 namespace Watchpoint.Rights.Internal.Groups;
 
 /// <summary>User groups: organisation only, no rights (spec RGT §7).</summary>
-internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEvaluator evaluator, IUserBulkActions bulk, TimeProvider time) : IUserGroupService
+internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEvaluator evaluator, IUserBulkActions bulk, TimeProvider time) : IUserGroupService, IDisposable
 {
     private static readonly PermissionCode EditUsers = PermissionCode.FromTrusted("config.users.edit");
     private readonly ConcurrentDictionary<UserGroupId, UserGroup> _groups = new();
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>Holds the other writes back until the lease is disposed: a publish keeps it from its prepare to its complete or abort (CFG §7.1).</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The lease.</returns>
+    public Task<IDisposable> LockAsync(CancellationToken ct) => WriteLease.EnterAsync(_gate, ct);
+
+    /// <summary>Sets groups already persisted (configuration publish, after the commit).</summary>
+    /// <param name="groups">The groups created or changed.</param>
+    /// <param name="deleted">The groups deleted.</param>
+    public void SetCommitted(IReadOnlyList<UserGroup> groups, IReadOnlyList<UserGroupId> deleted)
+    {
+        ArgumentNullException.ThrowIfNull(groups);
+        ArgumentNullException.ThrowIfNull(deleted);
+        foreach (var group in groups)
+        {
+            _groups[group.Id] = group;
+        }
+
+        foreach (var id in deleted)
+        {
+            _groups.TryRemove(id, out _);
+        }
+    }
 
     public async Task LoadAsync(CancellationToken ct)
     {
-        _groups.Clear();
-        foreach (var g in await persistence.LoadGroupsAsync(ct).ConfigureAwait(false))
-        {
-            _groups[g.Id] = g;
-        }
+        var stored = await persistence.LoadGroupsAsync(ct).ConfigureAwait(false);
+        var kept = stored.Select(g => g.Id).ToHashSet();
+        SetCommitted(stored, [.. _groups.Keys.Where(id => !kept.Contains(id))]);
     }
 
     public Result<UserGroup> Get(UserGroupId id) => _groups.TryGetValue(id, out var g) ? g : RightsErrors.GroupNotFound(id);
@@ -33,6 +55,7 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
             return CommonErrors.Forbidden(EditUsers);
         }
 
+        using var lease = await LockAsync(ct).ConfigureAwait(false);
         var group = new UserGroup(UserGroupId.New(), name, description, [.. members.Distinct()], [.. managers.Distinct()], 1);
         await persistence.SaveGroupAsync(group, ct).ConfigureAwait(false);
         _groups[group.Id] = group;
@@ -42,6 +65,7 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
     public async Task<Result<UserGroup>> UpdateAsync(UserGroupId id, UserGroupUpdate update, long expectedVersion, UserId actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(update);
+        using var lease = await LockAsync(ct).ConfigureAwait(false);
         if (!_groups.TryGetValue(id, out var group))
         {
             return RightsErrors.GroupNotFound(id);
@@ -78,33 +102,28 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
     /// <returns>The groups that did not exist.</returns>
     public async Task<IReadOnlyList<UserGroupId>> SetDirectoryMembershipAsync(UserId user, IReadOnlyList<UserGroupId> add, IReadOnlyList<UserGroupId> remove, CancellationToken ct)
     {
+        using var lease = await LockAsync(ct).ConfigureAwait(false);
         var missing = new List<UserGroupId>();
         foreach (var (id, member) in add.Select(g => (g, true)).Concat(remove.Where(g => !add.Contains(g)).Select(g => (g, false))))
         {
-            while (true)
+            if (!_groups.TryGetValue(id, out var group))
             {
-                if (!_groups.TryGetValue(id, out var group))
-                {
-                    missing.Add(id);
-                    break;
-                }
-
-                if (group.Members.Contains(user) == member)
-                {
-                    break;
-                }
-
-                var updated = group with
-                {
-                    Members = member ? [.. group.Members, user] : [.. group.Members.Where(m => m != user)],
-                    Version = group.Version + 1,
-                };
-                if (_groups.TryUpdate(id, updated, group))
-                {
-                    await persistence.SaveGroupAsync(updated, ct).ConfigureAwait(false);
-                    break;
-                }
+                missing.Add(id);
+                continue;
             }
+
+            if (group.Members.Contains(user) == member)
+            {
+                continue;
+            }
+
+            var updated = group with
+            {
+                Members = member ? [.. group.Members, user] : [.. group.Members.Where(m => m != user)],
+                Version = group.Version + 1,
+            };
+            await persistence.SaveGroupAsync(updated, ct).ConfigureAwait(false);
+            _groups[id] = updated;
         }
 
         return missing;
@@ -117,12 +136,14 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
             return CommonErrors.Forbidden(EditUsers);
         }
 
-        if (!_groups.TryRemove(id, out _))
+        using var lease = await LockAsync(ct).ConfigureAwait(false);
+        if (!_groups.ContainsKey(id))
         {
             return RightsErrors.GroupNotFound(id);
         }
 
         await persistence.DeleteGroupAsync(id, ct).ConfigureAwait(false);
+        _groups.TryRemove(id, out _);
         return Result.Success();
     }
 
@@ -151,4 +172,6 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
     }
 
     private bool CanEdit(UserId actor) => evaluator.HasPermission(actor, EditUsers, time.GetUtcNow());
+
+    public void Dispose() => _gate.Dispose();
 }

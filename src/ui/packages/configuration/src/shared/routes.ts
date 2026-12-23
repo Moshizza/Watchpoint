@@ -24,6 +24,7 @@ export const configPermissions = {
   maintenance: 'config.maintenance',
   sessionsView: 'admin.sessions.view',
   auditView: 'admin.audit.view',
+  healthView: 'admin.health.view',
 } as const;
 
 /** True for any `config.*` permission: the side switch shows (UIF §4). */
@@ -62,6 +63,7 @@ export const configSections: readonly ConfigSection[] = [
   { id: 'rightsCopy', group: 'usersRights', path: '/config/rights-copy', visible: holds(configPermissions.rightsView) },
   { id: 'sessions', group: 'sessions', path: '/config/sessions', visible: holds(configPermissions.sessionsView) },
   { id: 'audit', group: 'audit', path: '/config/audit', visible: holds(configPermissions.auditView) },
+  { id: 'health', group: 'system', path: '/config/health', visible: holds(configPermissions.healthView) },
   { id: 'drafts', group: 'history', path: '/config/drafts', visible: editsAnything },
   { id: 'versions', group: 'history', path: '/config/versions', visible: editsAnything },
 ];

@@ -105,6 +105,8 @@
       "file_name_invalid": "اسم الملف {fileName} غير مسموح؛ استخدم name.wpkg."
     },
     "connection": {
+      "action_unknown": "لا يوفّر هذا الموصّل الإجراء {action}.",
+      "confirmation_required": "يغيّر {action} جهازًا: أكّد أولاً.",
       "isolation_required": "يجب تشغيل هذه الحزمة في عملية معزولة ({package}).",
       "location_unknown": "الموقع {locationId} غير موجود.",
       "not_found": "تعذر العثور على الاتصال {connection}.",
@@ -313,7 +315,8 @@
       "too_many_points": "يُرجع الاستعلام نقاطًا كثيرة جدًا ({max} كحد أقصى)؛ ضيّقه أو استخدم فاصلًا أكبر."
     },
     "retention": {
-      "invalid": "إعداد الاحتفاظ لـ {category} غير صالح ({reason})."
+      "invalid": "إعداد الاحتفاظ لـ {category} غير صالح ({reason}).",
+      "shortened": "{category}: يُحتفظ بالسجل لمدة {newDays} يومًا بدلاً من {currentDays}. يُحذف كل ما هو أقدم من {newDays} يومًا بعد النشر، ولا يمكن استعادته بالتراجع."
     }
   },
   "host": {
@@ -471,10 +474,14 @@
     "calendar": {
       "in_use": "التقويم {id} لا يزال مستخدمًا ({references}).",
       "key_taken": "يوجد بالفعل تقويم بالمفتاح {key}.",
-      "not_found": "تعذر العثور على التقويم {calendar}."
+      "not_found": "تعذر العثور على التقويم {calendar}.",
+      "references_unknown": "قد يكون التقويم {calendar} لا يزال مستخدمًا: لا يمكن لـ {modules} تأكيد ذلك. كل ما يستخدمه سيصبح غير نشط."
     },
     "cron": {
       "invalid": "الجدول {expression} غير صالح ({reason})."
+    },
+    "holiday_set": {
+      "not_found": "تعذر العثور على مجموعة العطل {id}."
     },
     "ics": {
       "invalid": "ملف التقويم غير صالح ({reason})."
@@ -837,6 +844,26 @@
     },
     "footprint": {
       "container_without_hostid": "لا يحتوي هذا الحاوية على ملف معرّف المضيف ({path}); تعمل هنا فقط التراخيص التي يتم التحقق منها عبر الإنترنت."
+    }
+  },
+  "health": {
+    "item": {
+      "not_found": "عنصر الحالة {id} غير موجود."
+    },
+    "bundle": {
+      "not_found": "حزمة التشخيص {id} غير موجودة أو انتهت صلاحيتها.",
+      "too_large": "ستكون حزمة التشخيص كبيرة جدًا ({bytes} بايت): قصّر الفترة أو ضمّن أجزاء أقل."
+    },
+    "thresholds": {
+      "invalid": "الحدود غير صالحة.",
+      "required": "القيمة مطلوبة.",
+      "unknown_metric": "{metric} ليس مقياسًا معروفًا.",
+      "duplicate_metric": "{metric} مكرر أكثر من مرة.",
+      "direction_fixed": "اتجاه هذا المقياس ثابت ({expected}).",
+      "no_threshold": "حدّد حد تحذير أو حد خطأ.",
+      "negative": "لا يمكن أن تكون الحدود سالبة.",
+      "order": "يجب أن يتجاوز حد الخطأ ({error}) حد التحذير ({warning}).",
+      "sustain_range": "يجب أن تكون المدة بين 0 و {max}."
     }
   }
 }

@@ -213,7 +213,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 |---|---|---|
 | `get` | `{ agentId, oids[] }` | Values with types, MIB names, enum labels |
 | `walk` | `{ agentId, rootOid, max = 1000 }` | Varbinds (helps writing profiles) |
-| `set` | `{ agentId, oid, type, value }` | Audited (log 5440 with agent, OID, type and value; the API records who), confirmation in UI |
+| `set` | `{ agentId, oid, type, value }` | Audited (log 5440 with agent, OID, type and value; the API records who), confirmation in UI (`writesToDevice` in the manifest, SCM §5.3) |
 | `importMib` | `{ text }` | Parse result and problems (with the site MIBs of the settings); the UI adds it to the settings (draft) |
 | `lookup` | `{ nameOrOid }` | MIB node details |
 | `traps` | `{ last = 50 }` | Recent traps received (decoded, matched or not) |

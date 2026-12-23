@@ -4,12 +4,13 @@ using Watchpoint.Cluster.Internal.Membership;
 using Watchpoint.Cluster.Tests.Support;
 using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
 using Watchpoint.Testing.Time;
 using Xunit;
 
 namespace Watchpoint.Cluster.Tests;
 
-/// <summary>Split brain protection at the lease level (spec CLU §8, CLU-U-046…050).</summary>
+/// <summary>Split brain protection at the lease level (spec CLU §8, CLU-U-046…050, CLU-U-083, CLU-U-084).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "CLU")]
 public sealed class SplitBrainTests
@@ -245,6 +246,260 @@ public sealed class SplitBrainTests
         }
 
         elapsed.ShouldBeLessThan(a.Settings.LocalValidity, "before the local deadline (CLU §5)");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CLU_U_083_Conflicts_of_an_isolated_stream_leader_do_not_keep_the_quorum(bool readsUncommitted)
+    {
+        var cluster = new TestCluster();
+        var clock = new TestClock();
+        var a = new TestNode(cluster, clock);
+        var b = new TestNode(cluster, clock);
+        await TestNodes.RunAsync(clock, [a, b], rounds: 6, _step, Ct);
+        var ofA = a.Ownership.OwnedPartitions.ToList();
+        ofA.ShouldNotBeEmpty();
+        var cutAt = clock.GetUtcNow();
+
+        // A is cut off together with the leader of wp_leases, which keeps answering its writes with conflicts.
+        a.LeaseStore.ReadsUncommitted = readsUncommitted;
+        a.IsolatedWithLeader = true;
+        for (var i = 0; i < 15; i++)
+        {
+            await TestNodes.RunAsync(clock, [a, b], rounds: 1, _step, Ct);
+            a.Ownership.OwnedPartitions.Intersect(b.Ownership.OwnedPartitions).ShouldBeEmpty("one owner per partition");
+            if (clock.GetUtcNow() - cutAt >= a.Settings.QuorumLossTimeout + _step)
+            {
+                a.Membership.HasQuorum.ShouldBeFalse("no write was committed since the cut");
+                a.Ownership.OwnedPartitions.ShouldBeEmpty();
+            }
+        }
+
+        a.LeaseStore.Conflicts.ShouldBeGreaterThan(0);
+        b.Ownership.OwnedPartitions.Count.ShouldBe(64);
+
+        // Healed: a committed write brings the quorum back.
+        a.IsolatedWithLeader = false;
+        await TestNodes.RunAsync(clock, [a, b], rounds: 1, _step, Ct);
+        a.Membership.HasQuorum.ShouldBeTrue();
+    }
+
+    [Theory]
+    [InlineData("acquire")]
+    [InlineData("renew")]
+    [InlineData("release")]
+    public async Task CLU_U_083_A_conflict_neither_keeps_nor_regains_the_quorum(string operation)
+    {
+        var clock = new TestClock();
+        var a = new TestNode(new TestCluster(), clock);
+        var key = LeaseKey.Partition(1);
+        var lease = (await a.Leases.TryAcquireAsync(key, a.Settings.LeaseTtl, Ct)).ShouldBeSuccess();
+        a.IsolatedWithLeader = true;
+        await a.Leases.RenewAsync(lease, Ct); // proposed, not acknowledged: every later write conflicts
+        clock.Advance(a.Settings.QuorumLossTimeout - TimeSpan.FromSeconds(1));
+        var lastCommit = a.Quorum.LastSuccess;
+
+        await WriteAsync();
+        a.LeaseStore.Conflicts.ShouldBeGreaterThan(0);
+        a.Quorum.LastSuccess.ShouldBe(lastCommit, "a conflict is not a committed write");
+
+        clock.Advance(TimeSpan.FromSeconds(1));
+        a.Quorum.Check();
+        a.Quorum.HasQuorum.ShouldBeFalse();
+        await WriteAsync();
+        a.Quorum.HasQuorum.ShouldBeFalse("a conflict does not end the isolation");
+
+        async Task WriteAsync()
+        {
+            switch (operation)
+            {
+                case "acquire":
+                    (await a.Leases.TryAcquireAsync(key, a.Settings.LeaseTtl, Ct)).IsSuccess.ShouldBeFalse();
+                    break;
+                case "renew":
+                    (await a.Leases.RenewAsync(lease, Ct)).IsSuccess.ShouldBeFalse();
+                    break;
+                default:
+                    await a.Leases.ReleaseAsync(lease, Ct);
+                    break;
+            }
+        }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CLU_U_084_A_conflict_of_an_isolated_leader_does_not_stretch_the_local_deadline(bool readsUncommitted)
+    {
+        var clock = new TestClock();
+        var a = new TestNode(new TestCluster(), clock);
+        var handle = (await a.Renewer.AcquireAsync(LeaseKey.Partition(1), Ct)).ShouldBeSuccess();
+        var committed = handle.Lease;
+        var deadline = handle.Deadline;
+        a.LeaseStore.ReadsUncommitted = readsUncommitted;
+        a.IsolatedWithLeader = true;
+
+        for (var i = 0; i < 6; i++)
+        {
+            clock.Advance(_step);
+            (await a.Renewer.RenewAllAsync(Ct)).ShouldBe(0, "nothing was committed");
+            handle.Lease.ShouldBe(committed);
+            handle.Deadline.ShouldBe(deadline);
+            handle.IsHeld.ShouldBeTrue("held until the deadline already proven");
+            a.Leases.Find(handle.Key).ShouldBe(committed, "the cache does not show the unproven renewal");
+        }
+
+        a.LeaseStore.Conflicts.ShouldBeGreaterThan(0);
+        clock.Advance(TimeSpan.FromSeconds(1));
+        clock.GetUtcNow().ShouldBe(deadline);
+        handle.IsHeld.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task CLU_U_084_A_lease_still_held_after_a_short_isolation_is_renewed_by_a_committed_write()
+    {
+        var clock = new TestClock();
+        var a = new TestNode(new TestCluster(), clock);
+        var handle = (await a.Renewer.AcquireAsync(LeaseKey.Partition(1), Ct)).ShouldBeSuccess();
+        var token = handle.Token;
+        a.IsolatedWithLeader = true;
+        for (var i = 0; i < 3; i++)
+        {
+            clock.Advance(_step);
+            await a.Renewer.RenewAllAsync(Ct);
+        }
+
+        a.IsolatedWithLeader = false;
+        clock.Advance(_step);
+        (await a.Renewer.RenewAllAsync(Ct)).ShouldBe(1);
+
+        handle.Token.ShouldBe(token);
+        handle.Deadline.ShouldBe(clock.GetUtcNow() + a.Settings.LocalValidity);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CLU_U_084_A_release_answered_by_an_isolated_leader_ends(bool readsUncommitted)
+    {
+        var a = new TestNode(new TestCluster(), new TestClock());
+        var lease = (await a.Leases.TryAcquireAsync(LeaseKey.Partition(1), a.Settings.LeaseTtl, Ct)).ShouldBeSuccess();
+        a.LeaseStore.ReadsUncommitted = readsUncommitted;
+        a.IsolatedWithLeader = true;
+        await a.Leases.RenewAsync(lease, Ct);
+
+        await a.Leases.ReleaseAsync(lease, Ct);
+
+        a.LeaseStore.Conflicts.ShouldBeInRange(1, 2);
+    }
+
+    [Fact]
+    public async Task CLU_U_083_A_node_that_only_sees_conflicts_keeps_its_quorum_by_its_heartbeats()
+    {
+        var clock = new TestClock();
+        var a = new TestNode(new TestCluster(), clock);
+
+        // A holds nothing and loses every acquisition for three times the quorum loss timeout.
+        a.LeaseStore.LosesCreates = true;
+        for (var elapsed = TimeSpan.Zero; elapsed < a.Settings.QuorumLossTimeout * 3; elapsed += _step)
+        {
+            clock.Advance(_step);
+            (await a.Leases.TryAcquireAsync(LeaseKey.Partition(1), a.Settings.LeaseTtl, Ct)).ShouldFailWith(ClusterErrors.LeaseHeldCode);
+            (await a.Membership.HeartbeatAsync(Ct)).ShouldBeTrue();
+            a.Quorum.Check();
+            a.Quorum.HasQuorum.ShouldBeTrue("its heartbeat is a committed write");
+            a.Quorum.LastSuccess.ShouldBe(clock.GetUtcNow());
+        }
+
+        a.Renewer.Held.ShouldBeEmpty();
+        a.LeaseStore.Conflicts.ShouldBeGreaterThan(0);
+        a.Logs.WithEventId(3502).ShouldBeEmpty();
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CLU_U_084_The_deadline_counts_from_before_the_write_was_sent(bool retried)
+    {
+        var clock = new TestClock();
+        var a = new TestNode(new TestCluster(), clock);
+        var handle = (await a.Renewer.AcquireAsync(LeaseKey.Partition(1), Ct)).ShouldBeSuccess();
+        if (retried)
+        {
+            // Stored, but the holder never heard of it: its next renewal conflicts, then goes on from the stored revision.
+            (await a.Leases.RenewAsync(handle.Lease, Ct)).ShouldBeSuccess();
+        }
+
+        clock.Advance(_step);
+        var sentAt = clock.GetUtcNow();
+        a.LeaseStore.OnUpdate = () => clock.Advance(TimeSpan.FromMilliseconds(500));
+        (await a.Renewer.RenewAllAsync(Ct)).ShouldBe(1);
+
+        clock.GetUtcNow().ShouldBe(sentAt + TimeSpan.FromSeconds(retried ? 2 : 1));
+        handle.Deadline.ShouldBe(sentAt + a.Settings.LocalValidity);
+    }
+
+    [Fact]
+    public async Task CLU_U_084_An_older_holding_of_this_node_does_not_adopt_a_newer_one()
+    {
+        var clock = new TestClock();
+        var a = new TestNode(new TestCluster(), clock);
+        var old = (await a.Leases.TryAcquireAsync(LeaseKey.Partition(1), a.Settings.LeaseTtl, Ct)).ShouldBeSuccess();
+        var current = (await a.Leases.TryAcquireAsync(LeaseKey.Partition(1), a.Settings.LeaseTtl, Ct)).ShouldBeSuccess();
+        current.Token.ShouldBeGreaterThan(old.Token);
+
+        (await a.Leases.RenewAsync(old, Ct)).ShouldFailWith(ClusterErrors.LeaseLostCode);
+        await a.Leases.ReleaseAsync(old, Ct);
+
+        (await a.Leases.RenewAsync(current, Ct)).ShouldBeSuccess().Token.ShouldBe(current.Token);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CLU_U_084_A_retry_that_fails_or_comes_too_late_leaves_the_deadline(bool tooLate)
+    {
+        var clock = new TestClock();
+        var a = new TestNode(new TestCluster(), clock);
+        var handle = (await a.Renewer.AcquireAsync(LeaseKey.Partition(1), Ct)).ShouldBeSuccess();
+        var deadline = handle.Deadline;
+        var stored = (await a.Leases.RenewAsync(handle.Lease, Ct)).ShouldBeSuccess();
+        var calls = 0;
+        a.LeaseStore.OnUpdate = () =>
+        {
+            // 1 = sent, 2 = conflict answered, 3 = retry sent.
+            calls++;
+            if (tooLate && calls == 2)
+            {
+                clock.Advance(a.Settings.LocalValidity);
+            }
+
+            a.LeaseStore.Unavailable = calls == 3;
+        };
+
+        (await a.Leases.RenewAsync(handle.Lease, Ct)).ShouldFailWith(ClusterErrors.NoQuorumCode);
+
+        calls.ShouldBe(tooLate ? 2 : 4, "one retry at most, none after the deadline");
+        handle.Deadline.ShouldBe(deadline);
+        a.LeaseStore.Unavailable = false;
+        (await a.LeaseStore.GetAsync(handle.Key.Value, Ct)).ShouldNotBeNull().Revision.ShouldBe(stored.Revision);
+    }
+
+    [Fact]
+    public async Task CLU_U_084_A_released_lease_ends_locally_whatever_the_server_answers()
+    {
+        var a = new TestNode(new TestCluster(), new TestClock());
+        var handle = (await a.Renewer.AcquireAsync(LeaseKey.Partition(1), Ct)).ShouldBeSuccess();
+        a.IsolatedWithLeader = true;
+        await a.Renewer.RenewAllAsync(Ct); // in flight: the release conflicts
+
+        var release = a.Renewer.ReleaseAsync(handle, Ct);
+
+        handle.IsHeld.ShouldBeFalse();
+        await release;
+        a.Renewer.Find(LeaseKey.Partition(1)).ShouldBeNull();
+        a.LeaseStore.Conflicts.ShouldBeGreaterThan(0);
     }
 
     /// <summary>A clock set by hand whose timers never fire (a starved thread pool, at the extreme).</summary>

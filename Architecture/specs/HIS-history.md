@@ -148,14 +148,27 @@ CREATE INDEX ON wp_history.property_changes (device_id, path, time DESC);
 
 ```sql
 -- policy_overrides: per device or type (written by configuration, CFG M3; read by the property writer, §6)
-CREATE TABLE wp_history.policy_overrides (
+CREATE TABLE wp_historyconfig.policy_overrides (
+  id uuid PRIMARY KEY,      -- id of the configuration document
+  version bigint NOT NULL,
   scope text NOT NULL,      -- 'device' | 'type'
   key text NOT NULL,        -- device id | type id (without version)
   path text NOT NULL,
   policy jsonb NOT NULL,    -- { "mode": "deadband", "type": "absolute", "threshold": 2, "interval": "PT1M" }
-  PRIMARY KEY (scope, key, path)
+  UNIQUE (scope, key, path)
+);
+-- settings: retention days per category (§8)
+CREATE TABLE wp_historyconfig.settings (
+  category text PRIMARY KEY,
+  retention_days int NOT NULL,
+  version bigint NOT NULL   -- version of the settings document that wrote the row
 );
 ```
+
+These two tables are configuration. They are in the module schema **`wp_historyconfig` of the configuration store**, written in the
+transaction of the publish (CFG §7.1), because the history store (`wp_history`) may be another database. The migration takes over rows that
+were written by hand in tables of the same names in `wp_history`; those tables remain and the node does not read them. The history service
+starts once the migrations have run.
 
 Value mapping: Bool → `v_bool`; Int/Decimal → `v_num`; Enum/String → `v_text`;
 Timestamp → `v_text` (ISO 8601 UTC, ms); Duration → `v_num` (seconds); Geo/List/Object → `v_json` (the WpValue JSON form); Null → no
@@ -229,7 +242,7 @@ listed in the event definition's `PersonalDataFields` (system events: `SysEventB
 ## 6. Property history policies
 
 Per property definition (MOD `HistoryPolicy`), overridable per device type/device in configuration
-(CFG, M3; `wp_history.policy_overrides`, reloaded every minute); precedence device override > type override > definition:
+(CFG §4 `history.policyOverride`; `wp_historyconfig.policy_overrides`, reloaded every minute and after a publish); precedence device override > type override > definition:
 
 | Mode | Writer behaviour |
 |---|---|
@@ -295,7 +308,7 @@ EVT §7.1). History stores events, health events, system events and operator not
 
 ## 8. Retention (T5.01)
 
-Settings (`wp_history.settings`, editable in configuration, CFG):
+Settings (`wp_historyconfig.settings`, published as `history.settings`, CFG §4; a change is applied right after the publish):
 
 | Category | Default | Min–max |
 |---|---|---|
@@ -367,14 +380,15 @@ reads the raw table).
 ## 13. Settings, errors, observability
 
 Settings: `History:BatchSize` (5,000; 1–10,000), `History:LagWarning` (`PT5M`; PT1S–P1D), `History:QueryTimeout`
-(`PT30S`; PT1S–PT10M), `History:Archive:*`, retention settings (§8, in `wp_history.settings`, not `appsettings`). Fixed by the
+(`PT30S`; PT1S–PT10M), `History:Archive:*`, retention settings (§8, in `wp_historyconfig.settings`, not `appsettings`). Fixed by the
 module (tests shorten them): consumer `MaxWait` 1 s, retry back-off 1 s → 60 s, policy override reload 1 min, last-stored cache
 500,000 keys, schema upkeep every 6 h, retention re-applied every 24 h (a fixed interval, not pinned to 03:30 site time),
 fallback aggregate jobs tick every 15 min.
 
 Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query.range_too_large`
 (> 366 days for counts, > 31 days for raw events), `history.query.invalid` (args `field`, `reason`: `not_whitelisted`,
-`value`, `range`, `too_small`, `pattern`, `not_an_object`), `history.archive.failed`, `history.retention.invalid`.
+`value`, `range`, `too_small`, `pattern`, `not_an_object`), `history.archive.failed`, `history.retention.invalid`,
+`history.retention.shortened` (warning of a draft, args `category`, `currentDays`, `newDays`: the publish deletes older history for good).
 
 | EventId | Level | Message |
 |---|---|---|
@@ -455,3 +469,4 @@ by table; T5.01). The error text of a database failure is never logged (it can c
 | T2.13 | §4–§7 | HIS-U-001…HIS-U-020, HIS-I-001…HIS-I-010 |
 | T5.01 | §8–§10 | HIS-U-021…HIS-U-040, HIS-I-011…HIS-I-020 |
 | T5.02 | §11–§12 | HIS-U-041…HIS-U-055 |
+| T3.02b2 | §4, §6, §8 (configuration documents and applier, CFG §4) | CFG-U-084…CFG-U-087, CFG-I-011 |

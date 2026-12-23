@@ -33,6 +33,9 @@ public sealed class ConnectionsOptions
     /// <summary>Gets or sets the time <c>TestAsync</c> has (INT L5). Not a setting.</summary>
     public TimeSpan TestTimeout { get; set; } = TimeSpan.FromSeconds(30);
 
+    /// <summary>Gets or sets the time limit of one diagnostic action (<c>Connections:DiagnosticActionTimeout</c>).</summary>
+    public TimeSpan DiagnosticActionTimeout { get; set; } = TimeSpan.FromSeconds(90);
+
     /// <summary>Gets or sets the time <c>DescribeAsync</c> has. Not a setting.</summary>
     public TimeSpan DescribeTimeout { get; set; } = TimeSpan.FromMinutes(5);
 

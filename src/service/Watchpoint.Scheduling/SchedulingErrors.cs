@@ -12,6 +12,9 @@ public static class SchedulingErrors
     /// <summary><c>scheduling.calendar.key_taken</c></summary>
     public const string CalendarKeyTakenCode = "scheduling.calendar.key_taken";
 
+    /// <summary><c>scheduling.holiday_set.not_found</c></summary>
+    public const string HolidaySetNotFoundCode = "scheduling.holiday_set.not_found";
+
     /// <summary><c>scheduling.range.overlap</c></summary>
     public const string RangeOverlapCode = "scheduling.range.overlap";
 
@@ -20,6 +23,9 @@ public static class SchedulingErrors
 
     /// <summary><c>scheduling.calendar.in_use</c></summary>
     public const string CalendarInUseCode = "scheduling.calendar.in_use";
+
+    /// <summary><c>scheduling.calendar.references_unknown</c> (a warning)</summary>
+    public const string CalendarReferencesUnknownCode = "scheduling.calendar.references_unknown";
 
     /// <summary><c>scheduling.ics.invalid</c></summary>
     public const string IcsInvalidCode = "scheduling.ics.invalid";
@@ -38,6 +44,10 @@ public static class SchedulingErrors
     public static Error CalendarNotFound(CalendarId id) =>
         Error.Create(ErrorKind.NotFound, CalendarNotFoundCode, ("id", id.ToString()));
 
+    /// <summary>Holiday set not found by id.</summary>
+    public static Error HolidaySetNotFound(HolidaySetId id) =>
+        Error.Create(ErrorKind.NotFound, HolidaySetNotFoundCode, ("id", id.ToString()));
+
     /// <summary>Calendar key is already taken.</summary>
     public static Error CalendarKeyTaken(string key) =>
         Error.Create(ErrorKind.Conflict, CalendarKeyTakenCode, ("key", key));
@@ -53,6 +63,10 @@ public static class SchedulingErrors
     /// <summary>Calendar cannot be deleted because it is in use.</summary>
     public static Error CalendarInUse(CalendarId id, IReadOnlyList<string> references) =>
         Error.Create(ErrorKind.PreconditionFailed, CalendarInUseCode, ("id", id.ToString()), ("references", string.Join("; ", references)));
+
+    /// <summary>Whether a calendar that goes is in use cannot be told: these modules use calendars and do not say which.</summary>
+    public static Error CalendarReferencesUnknown(string key, IReadOnlyList<string> modules) =>
+        Error.Create(ErrorKind.PreconditionFailed, CalendarReferencesUnknownCode, ("calendar", key), ("modules", string.Join(", ", modules)));
 
     /// <summary>ICS data is invalid or empty.</summary>
     public static Error IcsInvalid(string reason) =>

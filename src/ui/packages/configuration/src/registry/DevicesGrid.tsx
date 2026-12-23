@@ -3,6 +3,7 @@ import { useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
 import { DataGrid } from '@watchpoint/ui';
 import { useMemo, useState, type ReactNode } from 'react';
+import { useSearchParams } from 'react-router';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useDraftMark } from '../drafts/DraftProvider.tsx';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
@@ -186,11 +187,17 @@ export function DevicesTable(props: {
 
 /**
  * `/config/devices` (UIF §8): the devices grid with the REG filters as query parameters and server paging, the draft
- * markers of the active draft, selection for bulk edit, import/export.
+ * markers of the active draft, selection for bulk edit, import/export. `?server=` opens it on the devices of a server.
  */
 export function DevicesPage() {
   const t = useT('app');
-  const [filters, setFilters] = useState<DeviceFilters>({});
+  const server = useSearchParams()[0].get('server') ?? '';
+  const [filters, setFilters] = useState<DeviceFilters>(server === '' ? {} : { server });
+  const [linked, setLinked] = useState(server);
+  if (linked !== server) {
+    setLinked(server);
+    setFilters(server === '' ? {} : { server });
+  }
   const [selected, setSelected] = useState<DeviceRecord[]>([]);
   const [dialog, setDialog] = useState<'bulk' | 'import' | undefined>(undefined);
   const pages = useDevicePages(filters);

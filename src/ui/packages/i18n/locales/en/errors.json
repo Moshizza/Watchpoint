@@ -105,6 +105,8 @@
       "file_name_invalid": "The file name {fileName} is not allowed; use name.wpkg."
     },
     "connection": {
+      "action_unknown": "This connector offers no action {action}.",
+      "confirmation_required": "{action} changes a device: confirm it first.",
       "isolation_required": "This package must run in an isolated process ({package}).",
       "location_unknown": "The location {locationId} does not exist.",
       "not_found": "Connection {connection} was not found.",
@@ -313,7 +315,8 @@
       "too_many_points": "The query returns too many points (at most {max}); narrow it or use a larger interval."
     },
     "retention": {
-      "invalid": "The retention setting for {category} is not valid ({reason})."
+      "invalid": "The retention setting for {category} is not valid ({reason}).",
+      "shortened": "{category}: history is kept {newDays} days instead of {currentDays}. Everything older than {newDays} days is deleted after the publish, and a rollback does not bring it back."
     }
   },
   "host": {
@@ -471,10 +474,14 @@
     "calendar": {
       "in_use": "Calendar {id} is still used ({references}).",
       "key_taken": "A calendar with the key {key} already exists.",
-      "not_found": "Calendar {calendar} was not found."
+      "not_found": "Calendar {calendar} was not found.",
+      "references_unknown": "Calendar {calendar} may still be used: {modules} cannot say. What uses it becomes inactive."
     },
     "cron": {
       "invalid": "The schedule {expression} is not valid ({reason})."
+    },
+    "holiday_set": {
+      "not_found": "The holiday set {id} was not found."
     },
     "ics": {
       "invalid": "The calendar file is not valid ({reason})."
@@ -837,6 +844,26 @@
     },
     "footprint": {
       "container_without_hostid": "This container has no host-id file mounted ({path}); only online-validated licences work here."
+    }
+  },
+  "health": {
+    "item": {
+      "not_found": "Health item {id} was not found."
+    },
+    "bundle": {
+      "not_found": "The diagnostic bundle {id} was not found or has expired.",
+      "too_large": "The diagnostic bundle would be too large ({bytes} bytes): shorten the range or include fewer parts."
+    },
+    "thresholds": {
+      "invalid": "The thresholds are invalid.",
+      "required": "A value is required.",
+      "unknown_metric": "{metric} is not a known metric.",
+      "duplicate_metric": "{metric} appears more than once.",
+      "direction_fixed": "The direction of this metric is fixed ({expected}).",
+      "no_threshold": "Give a warning or an error threshold.",
+      "negative": "Thresholds cannot be negative.",
+      "order": "The error threshold ({error}) must be beyond the warning threshold ({warning}).",
+      "sustain_range": "The duration must be between 0 and {max}."
     }
   }
 }

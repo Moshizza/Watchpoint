@@ -162,6 +162,7 @@ message NodeToHost {
     DeviceMapUpdate device_map = 14; // full on start, then deltas
     InboundCall inbound = 15;       // forwarded inbound HTTP request (§5.3)
     Shutdown shutdown = 16;
+    ProtocolTraceUpdate protocol_trace = 18; // the trace of a running instance starts, is prolonged or stops (IRT §8.1)
   }
 }
 ```
@@ -216,7 +217,7 @@ and reports the connection `Disconnected` (`hostRestarted`); commands may have b
 | Device map | Node pushes full map at start, deltas on `Changed` |
 | Store | `ContextRequest store.get/set/delete` → node `IConnectionStore` (authoritative, replicated) |
 | Secrets | `ContextRequest secret_get(fieldId)` → node checks the field id is declared for that connection (else `iho.secret.undeclared`, event 1959; the connector gets `UnauthorizedAccessException`), returns the value **only over the link** (local socket/pipe for isolated hosts; mTLS for remote); the host copies it into the `ConnectorSecret` and clears the received bytes; never cached longer than the `Use*` call. The host masks every secret value read in its logs |
-| Health, metrics, logging | Streamed; node re-emits through the connection's context (its tags, category `Watchpoint.Connector.<packageId>`). Log text is masked in the host; events are capped at `log_events_per_second` (200) per instance and second; the next event shipped carries the count dropped (event 1958) |
+| Health, metrics, logging | Streamed; node re-emits through the connection's context (its tags, category `Watchpoint.Connector.<packageId>`). Log text is masked in the host; events are capped at `log_events_per_second` (200) per instance and second; the next event shipped carries the count dropped (event 1958, logged as the connector's). Trace level only while the protocol trace is on (IRT §8.1): `Initialize.protocol_trace_until_us`, then `ProtocolTraceUpdate` without a restart. Both are in the node's clock; the host corrects its own by the node time of `Welcome`. A remote host too old to know the message ignores it: its trace starts at the next initialization |
 | Inbound HTTP (T4.01c) | The connector's `RegisterHttpAsync` in the host sends `ContextRequest inbound_register` (path, auth as JSON); the node registers the route with its own `InboundRouter` (`https://<node>/integrations/<connectionId>/<path>`) and replies with the address, or `iho.inbound.path_in_use` / `iho.inbound.refused`. The node authenticates as declared (secrets never leave the node), forwards each call as `InboundCall` (method, path, query, headers, body, remote address) and waits ≤ `InboundTimeout` (30 s) for `InboundReply` (status, body, content type): none in time → 504, link down → 502, no session → 503. Routes are dropped when the link is lost or the instance disposed; the re-initialized instance registers them again. `inbound_unregister` removes one |
 | Inbound TCP/UDP (T4.01c) | Isolated: listener runs in the host process (port declared by manifest). Remote: listener runs on the **remote machine** (that is the point of running near the devices) |
 | Scheduler, gate, HTTP, time | Local to the host |
