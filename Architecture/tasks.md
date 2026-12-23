@@ -121,11 +121,14 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-alioth` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-merak` | Mohcine (Moshizza) | 2026-12-23 |
 | `claude-dubhe` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-talitha` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-alkaid` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-tania` | Mohcine (Moshizza) | 2026-12-23 |
 | `claude-phecda` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-algol` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-markab` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-kochab` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-albireo` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -291,11 +294,13 @@ spec that must exist and pass.
 | T4.01b | Isolated hosts: process supervisor (ready/liveness, restart delays, crash loop, stderr tail, shutdown), session resume, idle stop, resource limiters (Job Object, cgroup v2, managed heap limit fallback), x86 hosts | IHO §5.4, §6.2–§6.4 | T4.01 | IHO-U-015, IHO-U-017…IHO-U-025, IHO-I-002…IHO-I-004, IHO-I-008 | — | claude-ezza4/T4.01b-isolated-host-supervision | done |
 | T4.01c | Host registry and API: `IHostRegistry`, `wp_integrations.hosts`/`host_events`, `/api/v1/hosts`, live topic, timeline, inbound HTTP forwarding; development-signed packages default to `Isolated` (IHO §4, moved from T4.01b) | IHO §5.3 (inbound HTTP), §7 | T4.01b | IHO-U-012, IHO-U-028, IHO-U-029, IHO-I-005…IHO-I-007 | [#242](https://github.com/Moshizza/Watchpoint/issues/242) | claude-ezza5/T4.01c-host-registry-api | done |
 | T4.01d | (fix) A connection moves to its backup host only once its host has been unavailable for the failover delay, also when the node has not seen that host since it started | IHO §9 | T4.02 | IHO-U-039, IHO-I-013 | [#366](https://github.com/Moshizza/Watchpoint/issues/366) | claude-markab/T4.01d-backup-host-failover | done |
+| T4.01e | (fix) Connections that failed because their remote host was away start when it is back, staggered, not at their next retry | IHO §9, IRT §7 | T4.01d | IHO-U-051, IHO-I-015 | [#387](https://github.com/Moshizza/Watchpoint/issues/387) | claude-albireo/T4.01e-start-when-host-returns | done |
 | T4.02 | Remote integration host: pairing, mTLS, outbound connection, package push, buffering | IHO §8–§10 | T4.01c, T1.05 | IHO-U-031…IHO-U-050, IHO-I-009…IHO-I-014, ALM-U-126 | [#71](https://github.com/Moshizza/Watchpoint/issues/71) | claude-ezza5/T4.02-remote-integration-host | done |
 | T4.03 | Connector conformance suite (`Watchpoint.Integration.Testing`) applied to C-SIM | INT §12 | T1.17 | INT-C-001…INT-C-040 | [#72](https://github.com/Moshizza/Watchpoint/issues/72) | jules-1/T4.03-connector-conformance-suite-4547813729490188497 | done |
 | T4.04 | Ping / HTTP check connector | C-PING | T4.03 | PING-U-001…PING-U-020, PING-I-001…PING-I-004, conformance | [#73](https://github.com/Moshizza/Watchpoint/issues/73) | claude-ezza5/T4.04-ping-http-connector | done |
 | T4.05 | Modbus TCP connector with mapping templates | C-MODBUS | T4.03 | MODB-U-001…MODB-U-030, MODB-I-004, MODB-I-005, conformance (MODB-I-001, -003, -006 redone in T4.05c; MODB-I-002 in T1.17b) | [#74](https://github.com/Moshizza/Watchpoint/issues/74) | jules-4/T4.05-modbus-tcp-connector-275718167346246961 | done |
 | T4.05c | Modbus integration tests to spec: MODB-I-001 (3 units, 200 points, polling), MODB-I-003 (server restart/reset, qualities, recovery), MODB-I-006 (50 units × 100 registers load benchmark); the T4.05 versions test other things | C-MODBUS §tests | T4.05 | MODB-I-001, MODB-I-003, MODB-I-006 | — | claude-achernar/T4.05c-modbus-integration-tests | done |
+| T4.05e | (fix) The SNMP connector tests can hang forever or fail now and then: SNMP-U-010, SNMP-U-018, INT-C-013, INT-C-016; same for MODB-I-003 | C-SNMP §6.2, C-MODBUS §tests, INT §6 | T4.05c, T4.07 | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024, SNMP-C, MODB-I-003 | [#370](https://github.com/Moshizza/Watchpoint/issues/370) | claude-algol/T4.05e-snmp-tests-hang | done |
 | T4.06 | MQTT connector | C-MQTT | T4.03 | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance | [#75](https://github.com/Moshizza/Watchpoint/issues/75) | jules-4049734125398880372-2291d2a8 | done |
 | T4.06b | (fix) MQTT connector lacks the diagnostics its spec and manifest promise | C-MQTT §8 | T1.16e | MQTT-U-020 | [#351](https://github.com/Moshizza/Watchpoint/issues/351) | — | todo |
 | T4.07 | SNMP connector (polling, traps, MIB import, inbound UDP contract) | C-SNMP | T4.03 | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance | [#76](https://github.com/Moshizza/Watchpoint/issues/76) | claude-ezza5/T4.07-snmp-connector | done |
@@ -307,6 +312,7 @@ spec that must exist and pass.
 | ID | Task | Spec | Deps | Tests | Issue | Owner | Status |
 |---|---|---|---|---|---|---|---|
 | T5.01 | History part 2: retention policies, compression, continuous aggregates / aggregation jobs | HIS §8–§10 | T2.13 | HIS-U-021…HIS-U-040, HIS-I-011…HIS-I-020 | [#79](https://github.com/Moshizza/Watchpoint/issues/79) | claude-procyon/T5.01-history-retention-aggregates | done |
+| T5.01b | (fix) Priority: HIS_I_013/HIS_I_014 fail with 'columnstore policy failure' | HIS | T5.01 | HIS-I-013, HIS-I-014, HIS-I-021…HIS-I-024, HIS-U-056 | [#368](https://github.com/Moshizza/Watchpoint/issues/368) | claude-talitha/T5.01b-columnstore-policy-failure | done |
 | T5.02 | History: archive export (Parquet), privacy purge and pseudonymisation | HIS §11–§12 | T5.01 | HIS-U-041…HIS-U-055 | [#80](https://github.com/Moshizza/Watchpoint/issues/80) | — | todo |
 | T5.03 | File store (local + replication interface), file references, quotas | FIL | T1.04, T1.19 | FIL-U-001…FIL-U-020, FIL-I-001…FIL-I-005 | [#81](https://github.com/Moshizza/Watchpoint/issues/81) | — | todo |
 | T5.04 | Notifications core: router, recipients, templates, delivery queue, e-mail and webhook channels | NOT §4–§8 | T2.12, T3.02, T3.04 | NOT-U-001…NOT-U-040, NOT-I-001…NOT-I-006 | [#82](https://github.com/Moshizza/Watchpoint/issues/82) | claude-arcturus/T5.04-notifications-core | done |

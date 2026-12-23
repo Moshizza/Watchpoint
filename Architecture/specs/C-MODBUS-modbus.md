@@ -280,5 +280,6 @@ while the trace is off. It is the reference for the other connectors (T1.16g).
 |---|---|---|
 | T4.05 | all | MODB-U-001…MODB-U-030, MODB-I-004, MODB-I-005, conformance (MODB-I-001, -003, -006 redone in T4.05c; MODB-I-002 moved to T1.17b) |
 | T4.05c | §11 | MODB-I-001, MODB-I-003, MODB-I-006 (to spec; the T4.05 versions test other things) |
+| T4.05e | §11 | MODB-I-003 (baseline taken once the outage is visible) |
 | T1.17b | §11 | MODB-I-002 (end-to-end through the integration runtime) |
 | T1.16e | §10 | MODB-U-031, MODB-I-007 |
