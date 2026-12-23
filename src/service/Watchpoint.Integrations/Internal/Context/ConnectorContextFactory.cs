@@ -56,7 +56,8 @@ internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegist
 
     public InstanceServices Create(Connection connection, ConnectionSettingsSchema schema, HostedConnector hosted, IConnectionStore store,
         ConnectionCounterSource counters, Action<Integration.Abstractions.Context.ConnectionStatus, ConnectorMessage?> health, Action<InventorySnapshot> inventory,
-        CancellationToken stopping, IReadOnlyDictionary<string, string>? plainSecrets = null, bool loadDevices = true)
+        CancellationToken stopping, IReadOnlyDictionary<string, string>? plainSecrets = null, bool loadDevices = true,
+        ProtocolTrace? trace = null)
     {
         var id = connection.Id;
         var package = connection.PackageId.Value;
@@ -84,8 +85,7 @@ internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegist
         var inbound = new InboundEndpoints(id, router, secrets, schema.Secrets.Select(s => s.Id).ToHashSet(StringComparer.Ordinal),
             hosted.Permissions.Contains(InboundEndpoints.InboundTcpPermission), Flag(settings, InboundTcpSetting), logger, udp,
             hosted.Permissions.Contains(InboundEndpoints.InboundUdpPermission));
-        var traceUntil = connection.ProtocolTraceUntil;
-        var logging = new ConnectorLoggerFactory(loggers, id.Value, package, redaction, () => traceUntil is { } until && until > time.GetUtcNow());
+        var logging = new ConnectorLoggerFactory(loggers, id.Value, package, redaction, trace ?? new ProtocolTrace(time));
         var context = new ConnectorContext(
             new ConnectionInfo(id.Value, connection.Name.Default, package, connection.PackageVersion.ToString(), connection.ServerType, options.Culture),
             settings, secrets, sink, map, store, scheduler, gate, new ConnectionHealthReporter(health), http, inbound,

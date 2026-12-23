@@ -650,7 +650,10 @@ public sealed class DocumentReader : IDocumentReader
                 settingsPath,
                 inlineSettings,
                 secrets,
-                limits));
+                limits)
+            {
+                DiagnosticActions = ReadDiagnosticActions(c, $"/connectors/{connIdx}/diagnosticActions", features, semanticErrors),
+            });
 
             connIdx++;
         }
@@ -705,6 +708,41 @@ public sealed class DocumentReader : IDocumentReader
                 : null,
             root.TryGetProperty("permissions", out var perms) ? perms.EnumerateArray().Select(x => x.GetString()!).ToList() : [],
             root.TryGetProperty("hostArchitecture", out var arch) ? arch.GetString() : null);
+    }
+
+    private static List<DiagnosticActionDoc> ReadDiagnosticActions(JsonElement connector, string path, List<string> features, List<FieldError> errors)
+    {
+        var actions = new List<DiagnosticActionDoc>();
+        if (!connector.TryGetProperty("diagnosticActions", out var declared))
+        {
+            return actions;
+        }
+
+        if (declared.GetArrayLength() > 0 && !features.Contains("diagnostics"))
+        {
+            errors.Add(FieldError.Create(path, ErrorCode.FromTrusted(Library.ProblemCodes.ManifestActionsRequireDiagnostics)));
+        }
+
+        var ids = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var action in declared.EnumerateArray())
+        {
+            var item = $"{path}/{actions.Count}";
+            var id = action.GetProperty("id").GetString()!;
+            if (!ids.Add(id))
+            {
+                errors.Add(CommonErrors.DuplicateAt(item + "/id", id));
+            }
+
+            ParameterSchema? parameters = null;
+            if (action.TryGetProperty("parameters", out var schema) && !ParameterSchema.Parse(schema).TryGetValue(out parameters, out var invalid))
+            {
+                errors.AddRange(invalid.FieldErrors.Select(e => e with { Path = item + "/parameters" + e.Path }));
+            }
+
+            actions.Add(new DiagnosticActionDoc(id, parameters));
+        }
+
+        return actions;
     }
 
     private static Result<TimeSpan> ParseIsoDuration(string input)

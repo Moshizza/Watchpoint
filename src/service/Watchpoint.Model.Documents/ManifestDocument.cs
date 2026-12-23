@@ -20,6 +20,11 @@ public sealed record ConnectorLimitsDoc(
     int? MemoryLimitMb = null,
     string? CpuWeight = null);
 
+/// <summary>An action a connector's <c>IDiagnostics.RunActionAsync</c> supports (SCM §5.3).</summary>
+/// <param name="Id">The action id, unique in the connector.</param>
+/// <param name="Parameters">The parameter schema of its arguments (SCM §4.4); <see langword="null"/> when it takes none.</param>
+public sealed record DiagnosticActionDoc(string Id, ParameterSchema? Parameters = null);
+
 public sealed record ConnectorDefinitionDoc(
     string Class,
     string ServerType,
@@ -28,7 +33,11 @@ public sealed record ConnectorDefinitionDoc(
     string? SettingsSchemaPath = null,
     ParameterSchema? InlineSettingsSchema = null,
     SecretsSchemaDoc? SecretsSchema = null,
-    ConnectorLimitsDoc? Limits = null);
+    ConnectorLimitsDoc? Limits = null)
+{
+    /// <summary>Gets the diagnostic actions the connector declares; empty when the manifest has none.</summary>
+    public IReadOnlyList<DiagnosticActionDoc> DiagnosticActions { get; init; } = [];
+}
 
 public sealed record PackagePrivacyDoc(IReadOnlyList<string>? PersonalData = null);
 

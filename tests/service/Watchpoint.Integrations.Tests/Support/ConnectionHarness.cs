@@ -227,6 +227,11 @@ internal sealed class FakeConnector : IConnector, ICommandExecutor, Watchpoint.I
     /// <summary>Plays the host of an isolated instance reporting that it cannot run it (crash loop).</summary>
     public void RaiseHostFaulted(string code) => HostFaulted?.Invoke(this, new Watchpoint.Integrations.Hosting.Contracts.HostFaultedEventArgs(code));
 
+    /// <summary>Gets what the runtime told the instance's host about the protocol trace, in order.</summary>
+    public ConcurrentQueue<DateTimeOffset?> Traces { get; } = new();
+
+    public void SetProtocolTrace(DateTimeOffset? until) => Traces.Enqueue(until);
+
     public FakeConnector() => Number = Interlocked.Increment(ref _count);
 
     public int Number { get; }

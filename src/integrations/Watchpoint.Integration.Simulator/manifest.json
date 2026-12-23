@@ -6,7 +6,10 @@
   "category": "generic",
   "contract": "^1.0",
   "minWatchpointVersion": "1.0.0",
-  "platforms": ["win-x64", "linux-x64"],
+  "platforms": [
+    "win-x64",
+    "linux-x64"
+  ],
   "nativeCode": false,
   "isolation": "inProcessAllowed",
   "licence": {
@@ -33,7 +36,66 @@
             "required": false
           }
         ]
-      }
+      },
+      "diagnosticActions": [
+        {
+          "id": "injectEvent",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "event": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "device",
+              "event"
+            ]
+          }
+        },
+        {
+          "id": "setProperty",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "device": {
+                "type": "string"
+              },
+              "path": {
+                "type": "string"
+              },
+              "value": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "device",
+              "path",
+              "value"
+            ]
+          }
+        },
+        {
+          "id": "pauseActivity"
+        },
+        {
+          "id": "resumeActivity"
+        },
+        {
+          "id": "regenerate",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "seed": {
+                "type": "integer"
+              }
+            }
+          }
+        }
+      ]
     }
   ],
   "types": [

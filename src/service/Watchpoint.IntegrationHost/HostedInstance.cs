@@ -20,6 +20,7 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
     private SecretRedaction _redaction = new([]);
     private HostInbound? _inbound;
     private int _disposed;
+    private long _traceUntilUs;
 
     public string Id { get; } = id;
 
@@ -28,10 +29,19 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
     /// <summary>Gets the connection this instance runs (set first thing in <see cref="InitializeAsync"/>).</summary>
     public string? ConnectionId { get; private set; }
 
+    /// <summary>Starts, prolongs or stops the protocol trace.</summary>
+    /// <param name="untilUs">Until when it is on: microseconds in the node's clock, 0 = off.</param>
+    public void SetProtocolTrace(long untilUs) => Volatile.Write(ref _traceUntilUs, untilUs);
+
+    private bool IsTraceOn() =>
+        Volatile.Read(ref _traceUntilUs) is > 0 and var until && until > WpValueProto.ToMicroseconds(session.Time.GetUtcNow() + session.NodeClockOffset);
+
     public async Task<InitializeReply> InitializeAsync(Initialize init, CancellationToken ct)
     {
         var info = init.Info.ToModel();
         ConnectionId = init.Info.Id;
+
+        SetProtocolTrace(init.ProtocolTraceUntilUs);
 
         // First: the instance is registered already, and device map updates sent after Initialize are applied to Map as
         // they come. Resetting after the package download (a remote host fetching it) dropped those that came meanwhile.
@@ -55,8 +65,7 @@ internal sealed class HostedInstance(string id, HostSession session) : IAsyncDis
             scheduler.SetConnected(status is Integration.Abstractions.Context.ConnectionStatus.Connected or Integration.Abstractions.Context.ConnectionStatus.Degraded);
             session.Send(new HostToNode { Health = new HealthReport { InstanceId = Id, Status = status.ToProto(), Reason = reason.ToProto() } });
         });
-        var traceUntil = init.ProtocolTraceUntilUs == 0 ? (DateTimeOffset?)null : WpValueProto.FromMicroseconds(init.ProtocolTraceUntilUs);
-        var logging = new HostLoggerFactory(Id, info.PackageId, _redaction, () => traceUntil is { } until && until > session.Time.GetUtcNow(), session.Logs, session.Time);
+        var logging = new HostLoggerFactory(Id, info.PackageId, _redaction, IsTraceOn, session.Logs, session.Time);
         using var settings = JsonDocument.Parse(init.SettingsJson.Length == 0 ? "{}" : init.SettingsJson);
         var context = new ConnectorContext(
             info, settings.RootElement.Clone(), new HostSecrets(Id, session, _redaction), sink, Map, new HostStore(Id, session), scheduler, _gate, health,

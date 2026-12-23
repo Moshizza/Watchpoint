@@ -119,11 +119,11 @@ internal sealed class ConnectorMetrics(ConnectorMeter meter, string connection, 
 
 /// <summary>
 /// Loggers of a connector (spec IRT §8): category <c>Watchpoint.Connector.&lt;packageId&gt;</c>, scope
-/// <c>ConnectionId</c> and <c>Package</c>, secret fields and the secret values the connection read masked, and the
-/// trace level only while the protocol trace is on.
+/// <c>ConnectionId</c> and <c>Package</c>, secret fields and the secret values the connection read masked. While the
+/// protocol trace is on, every level is enabled and also goes to the trace's buffer, whatever the node's log level.
 /// </summary>
 internal sealed class ConnectorLoggerFactory(ILoggerFactory inner, Guid connectionId, string package, SecretRedaction redaction,
-    Func<bool> protocolTrace) : ILoggerFactory
+    ProtocolTrace trace) : ILoggerFactory
 {
     private Guid ConnectionId => connectionId;
 
@@ -131,7 +131,7 @@ internal sealed class ConnectorLoggerFactory(ILoggerFactory inner, Guid connecti
 
     private SecretRedaction Redaction => redaction;
 
-    private bool ProtocolTrace => protocolTrace();
+    private ProtocolTrace Trace => trace;
 
     public string Category => "Watchpoint.Connector." + package;
 
@@ -150,7 +150,7 @@ internal sealed class ConnectorLoggerFactory(ILoggerFactory inner, Guid connecti
             where TState : notnull => inner.BeginScope(state);
 
         public bool IsEnabled(LogLevel logLevel) =>
-            logLevel != LogLevel.None && (logLevel > LogLevel.Trace || owner.ProtocolTrace) && inner.IsEnabled(logLevel);
+            logLevel != LogLevel.None && (owner.Trace.IsOn || (logLevel > LogLevel.Trace && inner.IsEnabled(logLevel)));
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
         {
@@ -163,6 +163,12 @@ internal sealed class ConnectorLoggerFactory(ILoggerFactory inner, Guid connecti
             // The structured state may hold secret values: only the masked text is passed on.
             var text = owner.Redaction.Mask(formatter(state, exception));
             var masked = exception is null ? null : new RedactedException(owner.Redaction.Mask(exception.GetType().FullName + ": " + exception.Message));
+            owner.Trace.Add(logLevel, eventId, masked is null ? text : text + Environment.NewLine + masked.Message, owner.Redaction);
+            if (!inner.IsEnabled(logLevel))
+            {
+                return;
+            }
+
             using (inner.BeginScope(new Dictionary<string, object?> { ["ConnectionId"] = owner.ConnectionId, ["Package"] = owner.Package }))
             {
                 inner.Log(logLevel, eventId, text, masked, static (s, _) => s);

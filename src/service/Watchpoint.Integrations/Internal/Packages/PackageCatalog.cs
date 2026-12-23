@@ -636,7 +636,10 @@ internal sealed class PackageCatalog : IPackageCatalog, IDisposable
     private static PackageInfo BuildInfo(ManifestDocument manifest, PackageState state, PackageSource source, IReadOnlyList<DocumentProblem> problems,
         bool developmentKey, DateTimeOffset discoveredAt, IReadOnlyDictionary<string, bool> hasLocator) =>
         new(manifest.Id, manifest.Version, state, manifest.Vendor, Camel(manifest.Category.ToString()), source.Source, source.Path,
-            [.. manifest.Connectors.Select(c => new ConnectorInfo(c.ServerType, c.Features, c.SupportedVendorVersions, hasLocator.GetValueOrDefault(c.ServerType)))],
+            [.. manifest.Connectors.Select(c => new ConnectorInfo(c.ServerType, c.Features, c.SupportedVendorVersions, hasLocator.GetValueOrDefault(c.ServerType))
+            {
+                DiagnosticActions = [.. c.DiagnosticActions.Select(a => new ConnectorDiagnosticAction(a.Id, a.Parameters?.RawElement))],
+            })],
             new LicenceRequirement(Camel(manifest.Licence.Class.ToString()), manifest.Licence.FeatureKey),
             manifest.Platforms, Camel(manifest.Isolation.ToString()), problems, developmentKey, discoveredAt);
 
