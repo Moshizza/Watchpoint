@@ -129,6 +129,70 @@ public sealed class AnalyzerTests
         }
         """);
 
+    private const string DatabaseStubs = """
+        namespace Microsoft.EntityFrameworkCore
+        {
+            public class DbSet<T> : System.Linq.EnumerableQuery<T> { public DbSet() : base(new T[0]) { } public T Find(object id) => default; public System.Threading.Tasks.Task<T> FindAsync(object id) => null; public void Add(T t) { } public System.Threading.Tasks.Task AddAsync(T t) => null; }
+            public class DbContext : System.IDisposable { public void Dispose() { } public virtual int SaveChanges() => 0; public virtual System.Threading.Tasks.Task<int> SaveChangesAsync() => null; }
+            public static class RelationalExtensions { public static void Migrate(this DbContext db) { } public static System.Threading.Tasks.Task MigrateAsync(this DbContext db) => null; }
+        }
+        namespace Microsoft.Data.Sqlite
+        {
+            public class SqliteConnection : System.Data.Common.DbConnection
+            {
+                public override string ConnectionString { get; set; } public override string Database => ""; public override string DataSource => ""; public override string ServerVersion => "";
+                public override System.Data.ConnectionState State => default; public override void ChangeDatabase(string name) { } public override void Close() { } public override void Open() { }
+                protected override System.Data.Common.DbTransaction BeginDbTransaction(System.Data.IsolationLevel level) => null; protected override System.Data.Common.DbCommand CreateDbCommand() => null;
+            }
+        }
+        """;
+
+    [Fact]
+    public Task TST_U_015_WP0006_reports_synchronous_database_access() => AnalyzerHarness.VerifyAsync(
+        new SyncDatabaseAccessAnalyzer(),
+        """
+        using System.Collections.Generic;
+        using System.Data.Common;
+        using System.Linq;
+        using System.Threading.Tasks;
+        using Microsoft.EntityFrameworkCore;
+        public class Db : DbContext
+        {
+            public DbSet<string> Names = new();
+            public override int SaveChanges() => base.SaveChanges();
+        }
+        public static class C
+        {
+            public static async Task M(Db db, DbConnection connection, DbCommand command, DbDataSource source, Microsoft.Data.Sqlite.SqliteConnection file, List<string> memory)
+            {
+                [|db.SaveChanges()|];
+                [|db.Migrate()|];
+                [|db.Names.Find(1)|];
+                [|db.Names.Where(n => n != "").ToList()|];
+                [|db.Names.FirstOrDefault()|];
+                [|db.Names.AsEnumerable()|].Where(n => n != "").ToList();
+                foreach (var n in [|db.Names|]) { }
+                [|connection.Open()|];
+                [|source.OpenConnection()|];
+                using var reader = [|command.ExecuteReader()|];
+                [|command.ExecuteNonQuery()|];
+
+                db.Names.Add("a");
+                await db.SaveChangesAsync();
+                await connection.OpenAsync();
+                var nested = db.Names.Where(n => db.Names.Any(o => o == n));
+                file.Open();
+                memory.Where(n => n != "").ToList();
+                foreach (var n in memory) { }
+            }
+        }
+        """ + DatabaseStubs);
+
+    [Fact]
+    public async Task TST_U_015_WP0006_does_not_apply_to_tests() =>
+        (await AnalyzerHarness.GetDiagnosticsAsync(
+            new SyncDatabaseAccessAnalyzer(), "public static class C { public static void M(System.Data.Common.DbConnection c) => c.Open(); }", testCode: true)).ShouldBeEmpty();
+
     [Fact]
     public Task TST_U_013_WP0005_reports_Thread_Sleep_in_a_test_project() => AnalyzerHarness.VerifyAsync(
         new SleepInTestsAnalyzer(),

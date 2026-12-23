@@ -10,3 +10,4 @@ WP0002 | Watchpoint | Error | TestNamingAnalyzer
 WP0003 | Watchpoint | Error | WallClockAnalyzer
 WP0004 | Watchpoint | Error | BlockingWaitAnalyzer
 WP0005 | Watchpoint | Error | SleepInTestsAnalyzer
+WP0006 | Watchpoint | Error | SyncDatabaseAccessAnalyzer

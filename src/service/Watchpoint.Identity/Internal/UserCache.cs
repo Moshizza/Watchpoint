@@ -13,13 +13,19 @@ namespace Watchpoint.Identity.Internal;
 /// Loaded and refreshed asynchronously (<see cref="UserCacheRefresher"/>); local writes update it at once; a refresh picks
 /// up the writes of other nodes.
 /// </summary>
-internal sealed class UserCache
+internal sealed class UserCache : IDisposable
 {
     private readonly IDbContextFactory<IdentityDbContext> _dbFactory;
     private readonly Lock _gate = new();
 
-    // Local writes (null entry: deleted) since the start of a refresh win over what that refresh read (it may predate them).
-    private readonly Dictionary<UserId, (long At, Entry? Entry)> _written = [];
+    private readonly SemaphoreSlim _refreshing = new(1, 1);
+
+    // Local writes since the start of a refresh: it may have read the rows before them. The higher row version wins.
+    private readonly Dictionary<UserId, (long At, Entry Entry)> _written = [];
+
+    // The row version each deleted user was deleted at: a write or a read from before the deletion never brings the user back. Only a
+    // published configuration that restores the account does (IDN §4.1), with a higher version.
+    private readonly Dictionary<UserId, long> _deleted = [];
     private long _sequence;
     private Snapshot? _snapshot;
     private int _refreshRequested;
@@ -35,19 +41,41 @@ internal sealed class UserCache
     /// <summary>The users not deleted, or <see langword="null"/> until the first load completed.</summary>
     public Snapshot? Current => Volatile.Read(ref _snapshot);
 
-    /// <summary>Records a user just written by this node (deleted users leave the cache).</summary>
+    /// <summary>The users not deleted.</summary>
+    /// <exception cref="InvalidOperationException">The first load has not completed.</exception>
+    public Snapshot Loaded => Current
+        ?? throw new InvalidOperationException("The users are not loaded yet: they are read after the start-up task that loads them (IDN §4).");
+
+    /// <inheritdoc />
+    public void Dispose() => _refreshing.Dispose();
+
+    /// <summary>
+    /// Records a user just written by this node (deleted users leave the cache). Two writers can arrive here in the other order
+    /// than they saved: an older row version never replaces a newer one, nor a deletion.
+    /// </summary>
     /// <param name="entity">The saved row.</param>
     public void Put(UserEntity entity)
     {
         ArgumentNullException.ThrowIfNull(entity);
         lock (_gate)
         {
-            var entry = entity.DeletedAt is null ? Entry.Of(entity) : null;
-            _written[entity.Id] = (++_sequence, entry);
-            if (_snapshot is { } current)
+            if (entity.DeletedAt is not null)
             {
-                _snapshot = entry is not null ? current.With(entry) : current.Without(entity.Id);
+                Deleted(entity.Id, entity.RowVersion);
+                _written.Remove(entity.Id);
+                _snapshot = _snapshot?.Without(entity.Id);
+                return;
             }
+
+            var known = _snapshot?.ById.GetValueOrDefault(entity.Id) ?? _written.GetValueOrDefault(entity.Id).Entry;
+            if (IsDeleted(entity.Id, entity.RowVersion) || known?.User.Version > entity.RowVersion)
+            {
+                return;
+            }
+
+            var entry = Entry.Of(entity);
+            _written[entity.Id] = (++_sequence, entry);
+            _snapshot = _snapshot?.With(entry);
         }
     }
 
@@ -65,6 +93,20 @@ internal sealed class UserCache
     /// <returns>The users added, changed or removed compared to the previous cache (none on the first load).</returns>
     public async Task<IReadOnlyList<UserChangedEventArgs>> RefreshAsync(CancellationToken ct)
     {
+        // One at a time: a read that started earlier never replaces the result of a later one.
+        await _refreshing.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await RefreshCoreAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _refreshing.Release();
+        }
+    }
+
+    private async Task<IReadOnlyList<UserChangedEventArgs>> RefreshCoreAsync(CancellationToken ct)
+    {
         Interlocked.Exchange(ref _refreshRequested, 0);
         long start;
         lock (_gate)
@@ -73,30 +115,30 @@ internal sealed class UserCache
         }
 
         List<UserEntity> rows;
+        Dictionary<UserId, long> deleted;
         await using (var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))
         {
             rows = await db.Users.AsNoTracking().Where(u => u.DeletedAt == null).ToListAsync(ct).ConfigureAwait(false);
+            deleted = await db.Users.AsNoTracking().Where(u => u.DeletedAt != null).Select(u => new { u.Id, u.RowVersion }).ToDictionaryAsync(u => u.Id, u => u.RowVersion, ct)
+                .ConfigureAwait(false);
         }
 
         var loaded = rows.Select(Entry.Of).ToDictionary(e => e.User.Id);
         lock (_gate)
         {
             var previous = _snapshot;
-            var byId = loaded.ToImmutableDictionary().ToBuilder();
+            foreach (var (id, version) in deleted)
+            {
+                Deleted(id, version);
+            }
 
-            // What this node wrote during the read stays as written (including users it created or deleted).
+            var byId = loaded.Where(u => !IsDeleted(u.Key, u.Value.User.Version)).ToImmutableDictionary().ToBuilder();
+
+            // What this node wrote during the read stays, unless the read found a newer version or this node created the user
+            // before the read and the row is gone.
             foreach (var (id, (at, local)) in _written)
             {
-                if (at <= start)
-                {
-                    continue;
-                }
-
-                if (local is null)
-                {
-                    byId.Remove(id);
-                }
-                else
+                if (byId.TryGetValue(id, out var read) ? local.User.Version > read.User.Version : at > start && !IsDeleted(id, local.User.Version))
                 {
                     byId[id] = local;
                 }
@@ -109,9 +151,23 @@ internal sealed class UserCache
                 _written.Remove(id);
             }
 
-            return previous is null ? [] : Differences(previous, next);
+            if (previous is null)
+            {
+                return [];
+            }
+
+            foreach (var (id, gone) in previous.ById.Where(u => !next.ById.ContainsKey(u.Key)))
+            {
+                Deleted(id, gone.User.Version);
+            }
+
+            return Differences(previous, next);
         }
     }
+
+    private void Deleted(UserId id, long version) => _deleted[id] = Math.Max(version, _deleted.GetValueOrDefault(id));
+
+    private bool IsDeleted(UserId id, long version) => _deleted.TryGetValue(id, out var at) && version <= at;
 
     private static List<UserChangedEventArgs> Differences(Snapshot before, Snapshot after)
     {

@@ -86,6 +86,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private KernelMessage? _stopReason;
     private ITimer? _restartTimer;
     private int _restartToken;
+    private ITimer? _failoverTimer;
     private int _backoffAttempt;
     private ITimer? _faultAfterTimer;
     private int _faultAfterToken;
@@ -325,6 +326,9 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     });
 
+    /// <summary>A host changed (it went away, a backup connected): the connection fails over when that is due (IHO §9).</summary>
+    public void CheckFailover() => Post("failover", FailOverWhenDue);
+
     /// <summary>The periodic watchdog check (spec IRT §7.3): hung commands, silence, describe interval.</summary>
     public void Check() => Post("watchdog", () =>
     {
@@ -466,6 +470,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         await _teardown.ConfigureAwait(false);
         await _records.DisposeAsync().ConfigureAwait(false);
         _restartTimer?.Dispose();
+        _failoverTimer?.Dispose();
         _faultAfterTimer?.Dispose();
         _store.Dispose();
         _inventoryGate.Dispose();
@@ -761,6 +766,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         _restartTimer = _time.CreateTimer(_ => Post("restart timer", () => OnRestartTimer(token)), null, delay, Timeout.InfiniteTimeSpan);
         IntegrationLog.RestartScheduled(_logger, _connection.Id.Value, delay, attempt);
         Transition(ConnectionState.Faulted, KernelMessage.Of("irt.connection.faulted", ("operation", operation), ("exception", HostingErrors.ExceptionTypeOf(exception))));
+        FailOverWhenDue();
     });
 
     internal TimeSpan Backoff(int attempt)
@@ -784,6 +790,37 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         _restartTimer = null;
         Interlocked.Increment(ref _restartCount);
         Converge();
+    }
+
+    /// <summary>
+    /// Starts the connection again when its failover to a backup host is due (IHO §9), without waiting for the back-off: now, or
+    /// by a timer that asks again when it fires, as the host may be back by then. An instance being started is left to succeed or
+    /// fail (<see cref="Fault"/> asks again).
+    /// </summary>
+    private void FailOverWhenDue()
+    {
+        _failoverTimer?.Dispose();
+        _failoverTimer = null;
+        if (!_connection.Enabled || _deleting || _state is ConnectionState.Stopping or ConnectionState.Disabled or ConnectionState.Starting
+            || _services.Host.FailoverDue(_connection) is not { } due)
+        {
+            return;
+        }
+
+        if (due > TimeSpan.Zero)
+        {
+            _failoverTimer = _time.CreateTimer(_ => CheckFailover(), null, due, Timeout.InfiniteTimeSpan);
+        }
+        else if (_instance is { } instance)
+        {
+            OnHostFaulted(instance, HostingErrors.HostUnavailable, relaunch: true);
+        }
+        else if (_restartTimer is not null)
+        {
+            CancelRestartTimer();
+            Interlocked.Increment(ref _restartCount);
+            Converge();
+        }
     }
 
     private void CancelRestartTimer()

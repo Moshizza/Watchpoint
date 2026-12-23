@@ -127,6 +127,24 @@ public static class IdentityServiceCollectionExtensions
 
         return services;
     }
+
+    /// <summary>
+    /// Loads the users and sessions into memory; the host calls it after the schema migrations, before anything reads them
+    /// synchronously (spec IDN §4).
+    /// </summary>
+    /// <param name="services">The node service provider.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>A task representing the asynchronous operation.</returns>
+    public static async Task LoadIdentityAsync(this IServiceProvider services, CancellationToken cancellationToken)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        await services.GetRequiredService<SessionRegistry>().LoadAsync(cancellationToken).ConfigureAwait(false);
+        var users = services.GetRequiredService<UserCache>();
+        if (users.Current is null)
+        {
+            await users.RefreshAsync(cancellationToken).ConfigureAwait(false);
+        }
+    }
 }
 
 /// <summary>Builder for configuring identity module options.</summary>

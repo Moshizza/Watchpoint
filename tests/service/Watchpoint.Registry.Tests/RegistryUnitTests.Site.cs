@@ -26,7 +26,7 @@ public sealed partial class RegistryUnitTests
         RegistrySnapshot snapshot;
         using (var db = _factory.CreateDbContext())
         {
-            snapshot = RegistrySnapshotLoader.Load(db, configured, collector.CreateLogger("registry"));
+            snapshot = await RegistrySnapshotLoader.LoadAsync(db, configured, collector.CreateLogger("registry"), TestContext.Current.CancellationToken);
         }
 
         snapshot.Site.Id.ShouldBe(configured);
@@ -77,7 +77,7 @@ public sealed partial class RegistryUnitTests
         RegistrySnapshot snapshot;
         using (var db = _factory.CreateDbContext())
         {
-            snapshot = RegistrySnapshotLoader.Load(db, configured, collector.CreateLogger("registry"));
+            snapshot = await RegistrySnapshotLoader.LoadAsync(db, configured, collector.CreateLogger("registry"), TestContext.Current.CancellationToken);
         }
 
         snapshot.Site.Id.ShouldBe(stored);
@@ -99,7 +99,7 @@ public sealed partial class RegistryUnitTests
             row.UpdatedAt.ShouldBe(now);
 
             collector.Clear();
-            RegistrySnapshotLoader.Load(db, stored, collector.CreateLogger("registry")).Site.Id.ShouldBe(stored);
+            (await RegistrySnapshotLoader.LoadAsync(db, stored, collector.CreateLogger("registry"), TestContext.Current.CancellationToken)).Site.Id.ShouldBe(stored);
             collector.Entries.ShouldBeEmpty();
         }
     }

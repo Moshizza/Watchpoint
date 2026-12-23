@@ -571,6 +571,29 @@ internal sealed class RemoteConnector(IsolatedConnectorSpec spec, IConnectorHost
         {
             // The host failed again: the next restart tries again.
         }
+        finally
+        {
+            // Disposed meanwhile (the connection moves to its backup just as this host is back): that Dispose may have gone to the
+            // old session, or before this Initialize. Without this one the instance would run here next to its successor.
+            if (Volatile.Read(ref _disposed) == 1 && !session.HasEnded)
+            {
+                await DisposeAgainAsync(session).ConfigureAwait(false);
+            }
+        }
+    }
+
+    private async Task DisposeAgainAsync(NodeHostSession session)
+    {
+        try
+        {
+            await session.RequestAsync(new Request { InstanceId = InstanceId, Dispose = new Empty() }, RequestTimeouts.Dispose, null, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (HostLinkException)
+        {
+            // Already disposed of there, or the host is gone and the instance with it.
+        }
+
+        session.Unregister(this);
     }
 
     private static string ErrorCodeOrDefault(string code) =>

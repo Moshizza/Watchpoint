@@ -29,6 +29,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
     private readonly DeviceEnrichmentCache? _enrichmentCache;
     private readonly RegistryChangeFeed? _feed;
     private readonly IRegistryRecordLimit? _recordLimit;
+    private readonly RegistrySnapshotStore? _store;
 
     public RegistryWriter(
         IDbContextFactory<RegistryDbContext> dbFactory,
@@ -41,7 +42,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         Func<RegistrySnapshot> snapshotProvider,
         DeviceEnrichmentCache? enrichmentCache = null,
         RegistryChangeFeed? feed = null,
-        IRegistryRecordLimit? recordLimit = null)
+        IRegistryRecordLimit? recordLimit = null,
+        RegistrySnapshotStore? store = null)
     {
         _dbFactory = dbFactory;
         _typeCatalog = typeCatalog;
@@ -54,6 +56,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         _enrichmentCache = enrichmentCache;
         _feed = feed;
         _recordLimit = recordLimit;
+        _store = store;
     }
 
     public void Dispose()
@@ -110,8 +113,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         await _gate.WaitAsync(ct);
         try
         {
-            // The snapshot loads lazily on first use, on its own connection: before this write's transaction holds one.
-            _ = _snapshotProvider();
+            // A write before the start-up load loads the snapshot, on its own connection: before this write's transaction holds one.
+            await EnsureLoadedAsync(ct);
 
             // 4. Persist to database in a single transaction
             await using var db = await _dbFactory.CreateDbContextAsync(ct);
@@ -151,7 +154,7 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
         await _gate.WaitAsync(ct);
         try
         {
-            _ = _snapshotProvider(); // loaded before the caller's transaction is used (see ApplyAsync)
+            await EnsureLoadedAsync(ct); // before the caller's transaction is used (see ApplyAsync)
             Result<Staged> staged;
             await using (var db = await _dbFactory.CreateDbContextAsync(ct))
             {
@@ -174,6 +177,8 @@ internal sealed class RegistryWriter : IRegistryWriter, IRegistryTransactionalWr
             throw;
         }
     }
+
+    private Task EnsureLoadedAsync(CancellationToken ct) => _store?.LoadAsync(ct) ?? Task.CompletedTask;
 
     /// <summary>Steps 1–4 without the commit: stage, check the invariants, persist with the revision and the outbox record.</summary>
     private async Task<Result<Staged>> StageAndPersistAsync(RegistryDbContext db, RegistryChangeBatch batch, ChangeContext context, CancellationToken ct)

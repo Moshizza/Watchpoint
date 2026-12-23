@@ -226,6 +226,7 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         services.AddWatchpointRights();
         var provider = services.BuildServiceProvider();
         await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
+        await RegistryModule.LoadAsync(provider, Ct);
         var store = provider.GetRequiredService<GrantStore>();
         await store.LoadAsync(Ct);
         return new Node(provider, users, sink, time);

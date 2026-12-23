@@ -24,8 +24,8 @@ public sealed class IdentityConfigurationTests : IDisposable
 
     public IdentityConfigurationTests()
     {
-        _directory = new UserDirectory(_h.DbFactory, _h.SessionRegistry, _h.PasswordPolicy, _h.FastHasher, _h.Clock, _h.LockoutService, null, _h.Auditor, gate: _gate);
-        _config = new IdentityConfiguration(_h.DbFactory, new UserCache(_h.DbFactory), _directory, _h.Providers, _h.SessionRegistry, _gate, _h.Clock, _h.Auditor);
+        _directory = new UserDirectory(_h.DbFactory, _h.SessionRegistry, _h.PasswordPolicy, _h.FastHasher, _h.Clock, _h.LockoutService, null, _h.Auditor, cache: _h.UserCache, gate: _gate);
+        _config = new IdentityConfiguration(_h.DbFactory, _h.UserCache, _directory, _h.Providers, _h.SessionRegistry, _gate, _h.Clock, _h.Auditor);
         _directory.Changed += (_, e) => _changes.Add(e);
     }
 
@@ -38,7 +38,7 @@ public sealed class IdentityConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task IDN_U_146_A_published_local_account_has_no_password_and_a_restored_one_loses_its_own()
+    public async Task IDN_U_149_A_published_local_account_has_no_password_and_a_restored_one_loses_its_own()
     {
         var admin = await AdminAsync("admin");
         var id = UserId.New();
@@ -72,6 +72,8 @@ public sealed class IdentityConfigurationTests : IDisposable
         _directory.Get(id).IsSuccess.ShouldBeFalse();
         (await PublishAsync(admin, create)).IsSuccess.ShouldBeTrue();
         _directory.Get(id).Value.LastSignInAt.ShouldBeNull();
+        await _h.UserCache.RefreshAsync(Ct);
+        _directory.Get(id).Value.Login.ShouldBe("New.User", "restored, also for the refresh of this and every other node");
         await using var db = await _h.DbFactory.CreateDbContextAsync(Ct);
         (await db.Users.SingleAsync(u => u.Id == id, Ct)).PasswordHash.ShouldBeNull();
         (await SignInAsync("New.User")).IsSuccess.ShouldBeFalse();
@@ -80,7 +82,7 @@ public sealed class IdentityConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task IDN_U_147_The_last_administrator_is_judged_on_all_the_changes_together()
+    public async Task IDN_U_150_The_last_administrator_is_judged_on_all_the_changes_together()
     {
         var one = await AdminAsync("one");
         var two = await AdminAsync("two");
@@ -109,7 +111,7 @@ public sealed class IdentityConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task IDN_U_148_The_publisher_is_held_to_U4_U5_U8_and_U9()
+    public async Task IDN_U_151_The_publisher_is_held_to_U4_U5_U8_and_U9()
     {
         var admin = await AdminAsync("admin");
         var other = await AdminAsync("other");
@@ -164,7 +166,7 @@ public sealed class IdentityConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task IDN_U_149_Values_logins_and_versions_are_checked()
+    public async Task IDN_U_152_Values_logins_and_versions_are_checked()
     {
         var admin = await AdminAsync("admin");
         var guard = await UserAsync("guard");
@@ -198,7 +200,7 @@ public sealed class IdentityConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task IDN_U_150_Sessions_end_after_the_commit_and_direct_changes_wait_for_a_publish()
+    public async Task IDN_U_153_Sessions_end_after_the_commit_and_direct_changes_wait_for_a_publish()
     {
         var admin = await AdminAsync("admin");
         var second = await AdminAsync("second");
@@ -233,7 +235,7 @@ public sealed class IdentityConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task IDN_U_151_Provider_secrets_are_exchanged_at_the_commit_and_never_named()
+    public async Task IDN_U_154_Provider_secrets_are_exchanged_at_the_commit_and_never_named()
     {
         var admin = await AdminAsync("admin");
         var id = Guid.NewGuid();
