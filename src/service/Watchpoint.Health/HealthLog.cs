@@ -6,7 +6,7 @@ namespace Watchpoint.Health;
 internal static partial class HealthLog
 {
     [LoggerMessage(EventId = 3700, Level = LogLevel.Warning, Message = "Health {Item} {Status}: {Metric}={Value}{Unit} (threshold {Threshold})")]
-    public static partial void Degraded(ILogger logger, string item, string status, string metric, decimal value, string? unit, decimal? threshold);
+    public static partial void Degraded(ILogger logger, string item, string status, string metric, decimal value, string unit, string threshold);
 
     [LoggerMessage(EventId = 3701, Level = LogLevel.Information, Message = "Health {Item} recovered")]
     public static partial void Recovered(ILogger logger, string item);
@@ -18,10 +18,16 @@ internal static partial class HealthLog
     public static partial void PublishFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(EventId = 3704, Level = LogLevel.Warning, Message = "Health event {Kind} for {Item} could not be published")]
-    public static partial void EventFailed(ILogger logger, string kind, string item, Exception exception);
+    public static partial void EventFailed(ILogger logger, string kind, string item, Exception? exception);
 
     [LoggerMessage(EventId = 3705, Level = LogLevel.Warning, Message = "Health loop failed")]
     public static partial void LoopFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 3706, Level = LogLevel.Warning, Message = "Health receiver {Receiver} failed")]
+    public static partial void ReceiverFailed(ILogger logger, string receiver, Exception exception);
+
+    [LoggerMessage(EventId = 3707, Level = LogLevel.Warning, Message = "Event log unavailable: {Count} health events wait for it")]
+    public static partial void EventsWaiting(ILogger logger, int count, Exception exception);
 
     [LoggerMessage(EventId = 3710, Level = LogLevel.Information, Message = "Capacity recommendation: {Rule}")]
     public static partial void Recommended(ILogger logger, string rule);
