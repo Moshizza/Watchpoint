@@ -21,6 +21,10 @@ internal static class Simulators
     /// <summary>The first door of a simulated site.</summary>
     public const string Door = "door-0001";
 
+    /// <summary>The connector's own project source: the shared test output holds the <c>manifest.json</c> of whichever
+    /// connector was copied last.</summary>
+    public static string ContentSource => Path.Combine(ContractNode.RepositoryRoot(), "src", "integrations", "Watchpoint.Integration.Simulator");
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     public static Task<ConnectionId> ConnectRemoteAsync(ContractNode node, Wpsim sim) =>
