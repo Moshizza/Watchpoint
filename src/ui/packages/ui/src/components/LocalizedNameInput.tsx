@@ -1,6 +1,6 @@
 import { useT } from '@watchpoint/i18n';
 import { Globe } from 'lucide-react';
-import { useState } from 'react';
+import { useId, useState } from 'react';
 import { cn } from '../utils.ts';
 
 export interface LocalizedNameInputProps {
@@ -10,10 +10,14 @@ export interface LocalizedNameInputProps {
   };
   onChange: (value: { default: string; translations?: Record<string, string> }) => void;
   className?: string;
+  /** Text of the default-language label ("Default name" otherwise), e.g. to tell several inputs apart. */
+  label?: string;
 }
 
-export function LocalizedNameInput({ value, onChange, className }: LocalizedNameInputProps) {
+export function LocalizedNameInput({ value, onChange, className, label }: LocalizedNameInputProps) {
   const t = useT('app');
+  // Unique per instance: a form can hold several localized names (procedure steps, choices…).
+  const inputId = useId();
   const [selectedLang, setSelectedLang] = useState<string>('fr');
 
   const supportedLanguages = ['fr', 'ar', 'de', 'es'];
@@ -51,11 +55,11 @@ export function LocalizedNameInput({ value, onChange, className }: LocalizedName
   return (
     <div data-testid="localized-name-input" className={cn('space-y-2', className)}>
       <div className="flex flex-col gap-1">
-        <label htmlFor="default-name-input" className="text-xs font-medium text-wp-text-muted">
-          {t('form.defaultLanguage')}
+        <label htmlFor={inputId} className="text-xs font-medium text-wp-text-muted">
+          {label ?? t('form.defaultLanguage')}
         </label>
         <input
-          id="default-name-input"
+          id={inputId}
           type="text"
           data-testid="localized-default-input"
           value={value.default}

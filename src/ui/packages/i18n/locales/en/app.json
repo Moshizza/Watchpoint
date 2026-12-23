@@ -1400,6 +1400,327 @@
         "familyId": "Family",
         "color": "Colour"
       }
+    },
+    "alarms": {
+      "types": {
+        "rule": "Alarm rule",
+        "override": "Rule override",
+        "procedure": "Procedure"
+      },
+      "procedure": "Procedure",
+      "noProcedure": "No procedure",
+      "sections": {
+        "general": "General",
+        "scope": "Scope",
+        "trigger": "Trigger",
+        "lifecycle": "Lifecycle",
+        "escalation": "Escalation",
+        "actions": "Actions",
+        "audience": "Audience",
+        "overrides": "Overrides"
+      },
+      "general": {
+        "key": "Key",
+        "name": "Name",
+        "description": "Description",
+        "enabled": "Enabled",
+        "priority": "Priority",
+        "priorityNumber": "Priority value",
+        "priorityValue": "{value} ({band})",
+        "activeCalendar": "Active calendar",
+        "activeCalendarInverted": "Active outside the calendar",
+        "evaluateInMaintenance": "Evaluate devices in maintenance"
+      },
+      "bands": {
+        "critical": "Critical",
+        "high": "High",
+        "medium": "Medium",
+        "low": "Low",
+        "info": "Information"
+      },
+      "scope": {
+        "title": "Scope",
+        "systemEvents": "System events",
+        "types": "Device types",
+        "categories": "Categories",
+        "devices": "Devices",
+        "locations": "Locations (with sub-locations)",
+        "tagsAny": "With any of the tags",
+        "tagsAll": "With all the tags",
+        "tagsExclude": "Without the tags",
+        "add": "Add",
+        "addLocation": "Add location",
+        "searchDevices": "Search devices",
+        "removeDevice": "Remove {name}",
+        "removeLocation": "Remove {name}",
+        "counting": "Counting matching devices…",
+        "matches": "{count, plural, =0 {No matching device} one {# matching device} other {# matching devices}}",
+        "empty": "All devices",
+        "devicesCount": "{count, plural, one {# device} other {# devices}}",
+        "typesList": "types {list}",
+        "categoriesList": "categories {list}",
+        "locationsList": "in {list}",
+        "tagsAllList": "tagged {list}",
+        "tagsAnyList": "tagged any of {list}",
+        "tagsExcludeList": "not tagged {list}"
+      },
+      "categories": {
+        "accessControl": "Access control",
+        "video": "Video",
+        "intrusion": "Intrusion",
+        "fire": "Fire",
+        "intercomAudio": "Intercom and audio",
+        "perimeter": "Perimeter",
+        "buildingManagement": "Building management",
+        "smartCity": "Smart city",
+        "itInfrastructure": "IT infrastructure",
+        "generic": "Generic",
+        "system": "System"
+      },
+      "connectivity": {
+        "online": "online",
+        "degraded": "degraded",
+        "offline": "offline",
+        "unknown": "unknown"
+      },
+      "trigger": {
+        "kind": "Trigger kind",
+        "kinds": {
+          "state": "State",
+          "event": "Event",
+          "health": "Health",
+          "count": "Count",
+          "sequence": "Sequence"
+        },
+        "condition": "Condition",
+        "advanced": "Advanced (CEL)",
+        "notRepresentable": "This expression cannot be shown in the builder; edit it as CEL.",
+        "join": "Combine rows",
+        "all": "All rows (and)",
+        "any": "Any row (or)",
+        "property": "Property of row {index}",
+        "operator": "Operator of row {index}",
+        "value": "Value of row {index}",
+        "operators": {
+          "eq": "equals",
+          "ne": "differs from",
+          "lt": "less than",
+          "le": "at most",
+          "gt": "greater than",
+          "ge": "at least"
+        },
+        "yes": "Yes",
+        "no": "No",
+        "addRow": "Add condition",
+        "removeRow": "Remove condition",
+        "kindsLabel": "Events",
+        "otherKind": "Other event kind",
+        "payloadCondition": "Payload condition",
+        "connectivity": "Connectivity",
+        "faults": "Any fault",
+        "count": "Count",
+        "within": "Within",
+        "perDevice": "Count per device",
+        "sameDevice": "On the same device",
+        "stepKinds": "Events of step {index}",
+        "addStep": "Add step",
+        "removeStep": "Remove step",
+        "absent": "Absent (must not happen)",
+        "end": "End",
+        "ends": {
+          "immediate": "Immediately",
+          "event": "On an event",
+          "condition": "When a condition holds",
+          "manual": "Manually"
+        },
+        "endKinds": "End events",
+        "endCondition": "End condition",
+        "extraCondition": "Extra condition"
+      },
+      "summary": {
+        "state": "When {condition}",
+        "event": "On {kinds}",
+        "health": "When {states} or {faults, plural, =0 {no fault} one {# fault} other {any of # faults}}",
+        "count": "{count} × {kinds} within {within}",
+        "sequence": "{steps, plural, one {# step} other {# steps}} within {within}"
+      },
+      "lifecycle": {
+        "acknowledgeRequired": "Acknowledgement required",
+        "reportRequired": "Report required",
+        "autoCloseWhenResolvedAndAcknowledged": "Close automatically once resolved and acknowledged",
+        "allowCloseWhileActive": "Allow closing while active",
+        "repeat": "When it happens again",
+        "repeats": {
+          "counter": "Count on the open alarm",
+          "newAlarm": "Raise a new alarm"
+        },
+        "startDelay": "Start delay",
+        "endDelay": "End delay",
+        "maxShelve": "Maximum shelve time"
+      },
+      "duration": {
+        "unit": "Unit of {field}",
+        "units": {
+          "seconds": "seconds",
+          "minutes": "minutes",
+          "hours": "hours"
+        },
+        "invalid": "Enter a positive number.",
+        "tooLong": "At most {max} {unit}."
+      },
+      "escalation": {
+        "after": "Step {index} after",
+        "when": "When",
+        "whens": {
+          "notAcknowledged": "Not acknowledged",
+          "notResolved": "Not resolved",
+          "notClosed": "Not closed",
+          "repeatedCount": "Repeated"
+        },
+        "repeatCount": "Repeat count",
+        "raisePriorityTo": "Raise priority to",
+        "notifyGroups": "Notify groups",
+        "louderSound": "Louder sound",
+        "add": "Add step",
+        "outOfOrder": "Steps are not in increasing order of delay.",
+        "sort": "Sort by delay"
+      },
+      "actions": {
+        "add": "Add action",
+        "on": "On",
+        "ons": {
+          "raised": "Raised",
+          "acknowledged": "Acknowledged",
+          "resolved": "Resolved",
+          "closed": "Closed",
+          "escalated": "Escalated"
+        },
+        "kind": "Kind",
+        "kinds": {
+          "command": "Device command",
+          "automation": "Automation",
+          "notify": "Notification",
+          "snapshot": "Camera snapshot",
+          "popup": "Pop-up",
+          "bookmark": "Video bookmark",
+          "script": "Script"
+        },
+        "popupGroups": "Pop up for groups",
+        "fields": {
+          "target": "Target",
+          "deviceId": "Device",
+          "command": "Command",
+          "arguments": "Arguments (JSON)",
+          "automationId": "Automation",
+          "parameters": "Parameters (JSON)",
+          "channels": "Channels",
+          "recipients": "Recipients",
+          "template": "Template",
+          "cameras": "Cameras",
+          "text": "Text",
+          "scriptId": "Script",
+          "function": "Function",
+          "targetSource": "The alarm's device",
+          "targetDevice": "Another device"
+        }
+      },
+      "audience": {
+        "everyone": "Everyone who sees the devices",
+        "groups": "Only these groups"
+      },
+      "overrides": {
+        "explanation": "The most specific override wins: device, then tag, then the deepest location.",
+        "appliesTo": "Applies to",
+        "level": "Level",
+        "levels": {
+          "device": "Device",
+          "tag": "Tag",
+          "location": "Location",
+          "none": "Everywhere"
+        },
+        "enabled": "Enabled",
+        "priority": "Priority",
+        "actions": "Actions",
+        "inherit": "Inherit",
+        "on": "On",
+        "off": "Off",
+        "tags": "Tags",
+        "add": "Add override",
+        "edit": "Edit",
+        "newTitle": "New override",
+        "editTitle": "Edit override",
+        "save": "Save"
+      },
+      "list": {
+        "search": "Search rules",
+        "enabledFilter": "Enabled",
+        "all": "All",
+        "enabledOnly": "Enabled only",
+        "disabledOnly": "Disabled only",
+        "kindFilter": "Trigger kind",
+        "allKinds": "All kinds",
+        "trigger": "Trigger",
+        "scope": "Scope",
+        "overrides": "Overrides",
+        "yes": "Yes",
+        "no": "No",
+        "new": "New rule",
+        "duplicate": "Duplicate",
+        "copyName": "{name} (copy)",
+        "moveUp": "Move up",
+        "moveDown": "Move down",
+        "remove": "Remove"
+      },
+      "cel": {
+        "loading": "Loading the editor…",
+        "testDevice": "Test against device",
+        "pickDevice": "Choose a device",
+        "test": "Test",
+        "testValue": "Result: {value} ({type})"
+      },
+      "procedures": {
+        "new": "New procedure",
+        "steps": "Steps",
+        "preview": "Preview",
+        "resetPreview": "Restart preview",
+        "addStep": "Add step",
+        "kind": "Kind of step {position}",
+        "kinds": {
+          "instruction": "Instruction",
+          "checklist": "Checklist",
+          "question": "Question",
+          "input": "Input",
+          "call": "Call",
+          "action": "Action",
+          "wait": "Wait"
+        },
+        "mandatory": "Mandatory",
+        "handle": "Step {position}: {step}. Alt+Up or Alt+Down to move.",
+        "moved": "{step} moved to position {position} of {count}.",
+        "addItem": "Add item",
+        "addChoice": "Add choice",
+        "choiceValue": "Value of choice {index}",
+        "inputType": "Input type",
+        "inputTypes": {
+          "text": "Text",
+          "number": "Number",
+          "choice": "Choice",
+          "photo": "Photo"
+        },
+        "contactSource": "Contact",
+        "contactLocation": "Contact of the location",
+        "contactFixed": "Fixed number",
+        "phone": "Phone number",
+        "command": "Command path",
+        "wait": "Wait",
+        "branchesHelp": "Skip ahead depending on the answer:",
+        "branchAnswer": "Answer of branch {index}",
+        "branchTarget": "Go to step (branch {index})",
+        "addBranch": "Add branch",
+        "choiceLabel": "Text of choice {index}",
+        "itemText": "Item {index}",
+        "stepText": "Text of step {position}"
+      }
     }
   }
 }
