@@ -401,7 +401,9 @@ filter (live) — see §13.
 
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =
-false`), plus `removed` marker when an alarm no longer matches (closed or out of filter). Popup
+false`), plus `removed` marker when an alarm no longer matches (closed or out of filter; a new filter removes all of them in one delta).
+The partition worker only numbers and queues a transition; matching, deltas and the popup of a raised alarm
+are the subscription's own task (API §8.4), so a slow subscriber never delays an alarm. Popup
 actions are delivered as `Notice` messages (`alarm.popup`) to targeted sessions.
 
 ## 9. Persistence of active state

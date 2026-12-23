@@ -8,6 +8,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Testing.Live;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -35,9 +36,13 @@ public sealed class LiveTests : AlarmRig
 
     private sealed class RecordingNotices : IAlarmNoticeSender
     {
-        public List<(SessionId Session, NoticeMessage Notice)> Sent { get; } = [];
+        private readonly System.Collections.Concurrent.ConcurrentQueue<(SessionId Session, NoticeMessage Notice)> _sent = new();
 
-        public void Send(SessionId session, NoticeMessage notice) => Sent.Add((session, notice));
+        public IReadOnlyList<(SessionId Session, NoticeMessage Notice)> Sent => [.. _sent];
+
+        public void Clear() => _sent.Clear();
+
+        public void Send(SessionId session, NoticeMessage notice) => _sent.Enqueue((session, notice));
     }
 
     private sealed class Viewers : IAlarmViewerDirectory
@@ -74,7 +79,7 @@ public sealed class LiveTests : AlarmRig
 
         public void Snapshot(long sequence, IReadOnlyList<object> items, bool last) => Snapshot_.AddRange(items.Cast<AlarmDto>());
 
-        public void Delta(long sequence, object item, string? coalesceKey) => Deltas.Add((AlarmDto)item);
+        public void Delta(long sequence, object item, string? coalesceKey) => Deltas.AddRange((item is ILiveDeltaBatch batch ? batch.Items : [item]).Cast<AlarmDto>());
 
         public void Resync(string reason)
         {
@@ -95,11 +100,12 @@ public sealed class LiveTests : AlarmRig
     {
         var rule = Load();
         var existing = Raise(rule, Ids.D1);
-        var (_, sink) = await Subscribe("{}");
+        var (subscription, sink) = await Subscribe("{}");
 
         sink.Snapshot_.Select(a => a.Id).ShouldBe([existing.Id.Value]);
         var added = Raise(rule, Ids.D2);
         await _service.AcknowledgeAsync(added.Id, _op, TestContext.Current.CancellationToken);
+        await subscription.SettledAsync();
 
         sink.Deltas.Select(d => (d.Id, d.State)).ShouldBe([(added.Id.Value, "active"), (added.Id.Value, "acknowledged")]);
         sink.Deltas[0].Band.ShouldBe("medium");
@@ -134,6 +140,7 @@ public sealed class LiveTests : AlarmRig
                 var (subscription, sink) = await Subscribe("{}");
                 await subscription.ResyncAsync("test", ct);
                 (await subscription.UpdateFilterAsync(JsonDocument.Parse("""{"states":["acknowledged"]}""").RootElement, ct)).IsSuccess.ShouldBeTrue();
+                await subscription.SettledAsync();
                 await subscription.DisposeAsync();
 
                 sink.Snapshot_.Select(a => a.Id).ShouldBe([open.Id.Value, open.Id.Value]);
@@ -151,15 +158,17 @@ public sealed class LiveTests : AlarmRig
     public async Task ALM_U_065_An_alarm_leaving_the_filter_is_announced_as_removed()
     {
         var rule = Load();
-        var (_, sink) = await Subscribe("""{"states":["active"]}""");
+        var (subscription, sink) = await Subscribe("""{"states":["active"]}""");
         var alarm = Raise(rule, Ids.D1);
         await _service.AcknowledgeAsync(alarm.Id, _op, TestContext.Current.CancellationToken);
+        await subscription.SettledAsync();
 
         sink.Deltas.Select(d => (d.State, d.Removed)).ShouldBe([("active", false), ("acknowledged", true)]);
 
-        var (_, scoped) = await Subscribe("{}", new Scope(Ids.D3));
+        var (elsewhere, scoped) = await Subscribe("{}", new Scope(Ids.D3));
         var other = Raise(rule, Ids.D2);
         await _service.AcknowledgeAsync(other.Id, _op, TestContext.Current.CancellationToken);
+        await elsewhere.SettledAsync();
         scoped.Deltas.ShouldBeEmpty();
     }
 
@@ -171,12 +180,14 @@ public sealed class LiveTests : AlarmRig
         _rules.Replace(Internal.Rules.RuleIndex.Build(_h.IndexRules));
         var quiet = Load("quiet");
         var mine = SessionId.New();
-        await Subscribe("{}", session: mine);
-        await Subscribe("{}", new Scope(Ids.D3));
+        var (seeing, _) = await Subscribe("{}", session: mine);
+        var (elsewhere, _) = await Subscribe("{}", new Scope(Ids.D3));
 
         Raise(quiet, Ids.D1);
+        await Task.WhenAll(seeing.SettledAsync(), elsewhere.SettledAsync());
         _notices.Sent.ShouldBeEmpty();
         var alarm = Raise(popup, Ids.D1);
+        await Task.WhenAll(seeing.SettledAsync(), elsewhere.SettledAsync());
 
         var (session, notice) = _notices.Sent.Single();
         session.ShouldBe(mine);
@@ -191,10 +202,11 @@ public sealed class LiveTests : AlarmRig
         var member = SessionId.New();
         var other = SessionId.New();
         var elsewhere = SessionId.New();
-        await Subscribe("{}", session: member);
-        await Subscribe("{}", session: other, user: UserId.New());
-        await Subscribe("{}", new Scope(Ids.D3), session: elsewhere);
+        var (first, _) = await Subscribe("{}", session: member);
+        var (second, _) = await Subscribe("{}", session: other, user: UserId.New());
+        var (third, _) = await Subscribe("{}", new Scope(Ids.D3), session: elsewhere);
         var alarm = Raise(rule, Ids.D1);
+        await Task.WhenAll(first.SettledAsync(), second.SettledAsync(), third.SettledAsync());
         _notices.Sent.ShouldBeEmpty("the rule's display asks for no popup");
         var handler = new Internal.Actions.PopupActionHandler(_popups);
 
@@ -208,7 +220,7 @@ public sealed class LiveTests : AlarmRig
         notice.Args["priority"].ShouldBe("400");
 
         // No groups: everyone who sees the alarm.
-        _notices.Sent.Clear();
+        _notices.Clear();
         var everyone = new AlarmActionSpec(AlarmActionOn.Raised, AlarmActionKind.Popup, JsonDocument.Parse("{}").RootElement);
         (await handler.ExecuteAsync(new Internal.Actions.AlarmActionRequest(alarm, rule, everyone, 0), TestContext.Current.CancellationToken)).IsSuccess.ShouldBeTrue();
         _notices.Sent.Select(n => n.Session).ShouldBe([member, other], ignoreOrder: true);
