@@ -213,7 +213,10 @@ public sealed class SystemEventTests : IDisposable
 
         public List<(string Kind, string Item)> Published { get; } = [];
 
-        public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
+        public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct) =>
+            PublishAsync(Guid.CreateVersion7(), kind, payload, relatedEntity, origin, ct);
+
+        public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
         {
             Attempts++;
             var item = payload["item"].AsString();

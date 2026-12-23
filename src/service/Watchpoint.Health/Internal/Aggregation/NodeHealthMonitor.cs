@@ -28,7 +28,8 @@ internal interface IHealthSnapshotObserver
 /// <summary>
 /// Takes this node's snapshot (spec HLT §6): runs every collector, applies the thresholds, publishes the snapshot on the
 /// channel and hands the transitions to the sinks. A failing collector does not stop the others: the items it reported
-/// last are kept as <see cref="HealthStatus.Unknown"/>. A failing sink or observer stops neither the others nor the snapshot.
+/// last are kept as <see cref="HealthStatus.Unknown"/>. The transitions of the site-wide items go to the
+/// <see cref="SiteHealthReporter"/> instead of the sinks: one node of the cluster raises their events. A failing sink or observer stops neither the others nor the snapshot.
 /// </summary>
 internal sealed class NodeHealthMonitor(
     HealthNode node,
@@ -37,7 +38,8 @@ internal sealed class NodeHealthMonitor(
     IHealthSnapshotChannel channel,
     IEnumerable<IHealthTransitionSink> sinks,
     IEnumerable<IHealthSnapshotObserver> observers,
-    ILogger<NodeHealthMonitor> logger) : IDisposable
+    ILogger<NodeHealthMonitor> logger,
+    SiteHealthReporter? site = null) : IDisposable
 {
     /// <summary>How often the snapshot is taken.</summary>
     public static readonly TimeSpan Interval = TimeSpan.FromSeconds(10);
@@ -62,11 +64,17 @@ internal sealed class NodeHealthMonitor(
         {
             var readings = new List<HealthReading>();
             var failed = new List<string>();
+            var siteItems = new HashSet<string>(StringComparer.Ordinal);
             foreach (var collector in _collectors)
             {
                 try
                 {
-                    readings.AddRange(await collector.CollectAsync(at, ct).ConfigureAwait(false));
+                    var collected = await collector.CollectAsync(at, ct).ConfigureAwait(false);
+                    readings.AddRange(collected);
+                    if (site is not null && collector.Scope == HealthScope.Site)
+                    {
+                        siteItems.UnionWith(collected.Select(r => r.ItemId));
+                    }
                 }
                 catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
@@ -84,11 +92,24 @@ internal sealed class NodeHealthMonitor(
             Latest = snapshot;
 
             Log(transitions);
+
+            // The snapshot leaves before the events: another node that takes over knows the events this one is about to publish.
+            try
+            {
+                var report = site?.Update(siteItems, [.. transitions.Where(t => siteItems.Contains(t.ItemId))], at);
+                await channel.PublishAsync(snapshot with { SiteReport = report }, ct).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+            {
+                HealthLog.PublishFailed(logger, e);
+            }
+
+            IReadOnlyList<HealthTransition> own = siteItems.Count == 0 ? transitions : [.. transitions.Where(t => !siteItems.Contains(t.ItemId))];
             foreach (var sink in _sinks)
             {
                 try
                 {
-                    await sink.OnTransitionsAsync(transitions, ct).ConfigureAwait(false);
+                    await sink.OnTransitionsAsync(own, ct).ConfigureAwait(false);
                 }
                 catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
                 {
@@ -108,13 +129,9 @@ internal sealed class NodeHealthMonitor(
                 }
             }
 
-            try
+            if (site is not null)
             {
-                await channel.PublishAsync(snapshot, ct).ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
-            {
-                HealthLog.PublishFailed(logger, e);
+                await site.PublishAsync(ct).ConfigureAwait(false);
             }
 
             return snapshot;

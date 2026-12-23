@@ -29,6 +29,12 @@ internal static partial class HealthLog
     [LoggerMessage(EventId = 3707, Level = LogLevel.Warning, Message = "Event log unavailable: {Count} health events wait for it")]
     public static partial void EventsWaiting(ILogger logger, int count, Exception exception);
 
+    [LoggerMessage(EventId = 3708, Level = LogLevel.Information, Message = "This node now reports the site-wide health items")]
+    public static partial void SiteReportStarted(ILogger logger);
+
+    [LoggerMessage(EventId = 3709, Level = LogLevel.Information, Message = "This node no longer reports the site-wide health items")]
+    public static partial void SiteReportStopped(ILogger logger);
+
     [LoggerMessage(EventId = 3710, Level = LogLevel.Information, Message = "Capacity recommendation: {Rule}")]
     public static partial void Recommended(ILogger logger, string rule);
 

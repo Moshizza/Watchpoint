@@ -222,7 +222,7 @@ Integration points (implemented in the owning modules by T9.01/T9.02):
 | IRT | `ConnectionManager` runs only owned connections; on gain: start connection (resync, catch-up); on loss: stop within the deadline (stop reason `irt.connection.notOwned`) |
 | CMD | Command queues are per partition → follow partition ownership; dispatch carries the connection lease token |
 | ALM/AUT timers | In partition state → restored by replay on gain |
-| Singletons | `scheduler` (SCH triggers), `retention` (HIS/AUD/FIL jobs), `reports.schedules`, `maintenance.timers`, `licensing.checkin`, `notifications.dispatch` (workers can run on all nodes thanks to SKIP LOCKED — singleton only for summariser windows) |
+| Singletons | `scheduler` (SCH triggers), `site-health` (HLT §6 events of the site-wide items), `retention` (HIS/AUD/FIL jobs), `reports.schedules`, `maintenance.timers`, `licensing.checkin`, `notifications.dispatch` (workers can run on all nodes thanks to SKIP LOCKED — singleton only for summariser windows) |
 
 ## 7. Failover (T9.02)
 
