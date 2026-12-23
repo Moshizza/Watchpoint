@@ -166,6 +166,7 @@ Run the generated client and live client against a real node (compose stack).
 | X-ALM-SCH-C-001 | Rule with ActiveCalendar switches at calendar edges with real SCH triggers |
 | X-ALM-CMD-C-001 | Alarm action Command creates a CMD command with AlarmAction issuer and correlation |
 | X-EVT-HIS-C-001 | Events written by HIS are returned by EVT journal queries with identical DTOs as the live topic |
+| X-EVT-ALL-C-001 | Every system event kind a module raises is registered, titled in en/fr/ar and reaches WP_SYS through the real publisher |
 | X-HIS-PIP-C-001 | HIS durable consumers resume after node restart without loss or duplicates |
 | X-API-ALM-C-001 | Live `alarms` topic snapshot equals `GET /alarms` for the same filter |
 | X-API-CMD-C-001 | Live `commands` topic delivers every transition of a REST-requested command in order |
@@ -274,6 +275,7 @@ Run the generated client and live client against a real node (compose stack).
 | X-CLU-FIL-C-001 | File replication through Object Store visible on all nodes |
 | X-CLU-LIC-C-001 | Node footprints licensing: unlicensed node Standby, then refused after grace |
 | X-HLT-ALL-C-001 | Every module exposes its health items/metrics expected by HLT collectors (catalogue test) |
+| X-HLT-EVT-C-001 | The health loops of a real node run from its start without a failed snapshot, event, receiver or loop |
 | X-FED-PIP-C-001 | Outbound durable consumer acks only after peer ack; resume exactness over 1,000 random cuts (property test) |
 | X-FED-RGT-C-001 | Site scopes on central and federation identity on child agree with RGT evaluator for all request kinds |
 | X-FED-ALM-C-001 | Ownership changes recorded in child alarm state and mirrored at central |

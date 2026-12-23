@@ -573,6 +573,81 @@
       "saved": "Note ajoutée"
     }
   },
+  "events": {
+    "identity": {
+      "signedIn": {
+        "title": "Utilisateur connecté"
+      },
+      "signInFailed": {
+        "title": "Échec de connexion"
+      },
+      "accountLocked": {
+        "title": "Compte verrouillé"
+      },
+      "breakGlassUsed": {
+        "title": "Compte d’urgence utilisé"
+      }
+    },
+    "integrations": {
+      "connectionStateChanged": {
+        "title": "État de la connexion modifié"
+      },
+      "connectionFaulted": {
+        "title": "Connexion en défaut"
+      },
+      "hostCrashLoop": {
+        "title": "Arrêts répétés d’un hôte d’intégration"
+      },
+      "packageInstalled": {
+        "title": "Paquet d’intégration installé"
+      }
+    },
+    "pipeline": {
+      "flooding": {
+        "title": "Une connexion envoie trop d’enregistrements"
+      }
+    },
+    "host": {
+      "childProcessFailed": {
+        "title": "Échec d’un processus du service"
+      }
+    },
+    "history": {
+      "lagWarning": {
+        "title": "Retard d’écriture de l’historique"
+      }
+    },
+    "rights": {
+      "changed": {
+        "title": "Droits des utilisateurs modifiés"
+      }
+    },
+    "maintenance": {
+      "started": {
+        "title": "Maintenance démarrée"
+      },
+      "ended": {
+        "title": "Maintenance terminée"
+      },
+      "overdue": {
+        "title": "Maintenance en retard"
+      },
+      "reminder": {
+        "title": "Fin de maintenance proche"
+      }
+    },
+    "health": {
+      "warning": {
+        "title": "Avertissement sur la santé du système"
+      },
+      "error": {
+        "title": "Erreur de santé du système"
+      },
+      "recovered": {
+        "title": "Santé du système rétablie"
+      }
+    }
+  },
   "signIn": {
     "title": "Connexion",
     "login": "Identifiant",
@@ -2116,6 +2191,9 @@
       "fileCategory": "Fichiers : {category}",
       "fileIntegrity": "Intégrité des fichiers",
       "gateway": "Passerelle vidéo {name}",
+      "historyAggregates": "Agrégats de l’historique",
+      "historyCompression": "Compression de l’historique",
+      "historyRetention": "Rétention de l’historique",
       "host": "Hôte d’intégration {name}",
       "licence": "Licence",
       "load": "Charge de {node}",
@@ -2138,6 +2216,12 @@
       "eventLogAtFloor": "Le flux du journal est à sa taille minimale : la rétention est courte.",
       "eventLogMembersDown": "{up} serveurs du journal sur {total} sont actifs.",
       "gatewayDown": "La passerelle est arrêtée.",
+      "historyJobFailing": "La tâche pour {table} a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
+      "historyJobPaused": "La tâche pour {table} est désactivée.",
+      "historyJobsUnreadable": "Les statistiques des tâches d’historique sont illisibles : la base de données est injoignable ou son utilisateur n’a pas le droit nécessaire.",
+      "historyNoCompression": "Pas de compression sans TimescaleDB.",
+      "historyNoJob": "Aucune tâche d’historique de ce type n’a été trouvée dans la base de données.",
+      "historyPassFailing": "Cette passe du nœud a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
       "hostState": "L’hôte est {state, select, connected {prêt} degraded {dégradé} reconnecting {en redémarrage} faulted {en défaut} other {arrêté}} depuis {since}.",
       "licenceGrace": "La licence est en période de grâce jusqu’au {until}.",
       "licenceRestricted": "La licence restreint le produit.",
@@ -2236,6 +2320,11 @@
       "backups": {
         "ageHours": "Âge (heures)",
         "sizeBytes": "Taille"
+      },
+      "history": {
+        "jobFailures": "Échecs consécutifs",
+        "jobHoursSinceSuccess": "Heures depuis la dernière réussite",
+        "jobMissedRuns": "Exécutions manquées"
       }
     },
     "ui": {

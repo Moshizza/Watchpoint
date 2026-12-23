@@ -1,4 +1,3 @@
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
@@ -17,8 +16,6 @@ using Watchpoint.Health.Internal.Collectors;
 using Watchpoint.Health.Internal.History;
 using Watchpoint.Health.Internal.Sources;
 using Watchpoint.Health.Internal.Thresholds;
-using Watchpoint.Model.Contracts;
-using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
 
@@ -54,6 +51,7 @@ public static class HealthModule
         services.AddSingleton<IHealthCollector>(sp => new NodeResourcesCollector(Self(sp), sp.GetService<INodeResourceSource>(), sp.GetService<INodeLoadSource>()));
         services.AddSingleton<IHealthCollector>(sp => new ClockCollector(Self(sp), sp.GetService<IClockOffsetSource>()));
         services.AddSingleton<IHealthCollector>(sp => new DatabaseCollector(sp.GetService<IDatabaseHealthSource>()));
+        services.AddSingleton<IHealthCollector>(sp => new HistoryJobsCollector(sp.GetService<IHistoryJobsHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new EventLogCollector(sp.GetService<IEventLogHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new PipelineCollector(Self(sp), sp.GetService<IPipelineHealthSource>()));
         services.AddSingleton<IHealthCollector>(sp => new IntegrationsCollector(sp.GetService<IIntegrationHealthSource>()));
@@ -69,6 +67,7 @@ public static class HealthModule
         services.TryAddSingleton<IHealthHistoryStore, HealthHistoryStore>();
         services.TryAddSingleton(sp => new HealthHistory(sp.GetRequiredService<IHealthHistoryStore>()));
         services.AddSingleton<IHealthSnapshotObserver>(sp => sp.GetRequiredService<HealthHistory>());
+        services.AddSystemEvents(HealthEventKinds.Definitions);
         services.AddSingleton<IHealthTransitionSink, SystemEventTransitionSink>();
         services.TryAddSingleton(sp => new NodeHealthMonitor(Self(sp), sp.GetServices<IHealthCollector>(), sp.GetRequiredService<ThresholdEvaluator>(),
             sp.GetRequiredService<IHealthSnapshotChannel>(), sp.GetServices<IHealthTransitionSink>(), sp.GetServices<IHealthSnapshotObserver>(),
@@ -85,13 +84,13 @@ public static class HealthModule
         services.TryAddSingleton<HealthService>();
         services.TryAddSingleton<HealthLiveState>();
         services.AddLiveTopic<HealthTopic>();
+        services.TryAddSingleton<HealthStartGate>();
         services.AddHostedService<HealthLoops>();
         return services;
     }
 
     /// <summary>
-    /// Registers the <c>health.*</c> system events into the catalogue and loads the thresholds document; the host calls it
-    /// after the schema migrations.
+    /// Loads the thresholds document; the host calls it after the schema migrations.
     /// </summary>
     /// <param name="services">The node service provider.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
@@ -99,27 +98,18 @@ public static class HealthModule
     public static async Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(services);
-        if (services.GetService<ISystemEventCatalogue>() is { } catalogue)
-        {
-            Register(catalogue);
-        }
-
         await services.GetRequiredService<HealthThresholdsStore>().LoadAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    internal static void Register(ISystemEventCatalogue catalogue)
+    /// <summary>
+    /// Lets the health loops start; the host calls it at the end of its start-up. Before that the streams, the thresholds and
+    /// the licence are not loaded: an earlier snapshot would report faults that do not exist and raise their system events.
+    /// </summary>
+    /// <param name="services">The node service provider.</param>
+    public static void Start(IServiceProvider services)
     {
-        (string Name, string Type)[] fields = [("item", "string"), ("metric", "string"), ("value", "number"), ("from", "string"), ("to", "string"), ("threshold", "number"), ("unit", "string")];
-        Add(catalogue, HealthEventKinds.Warning, Severity.Warning, fields);
-        Add(catalogue, HealthEventKinds.Error, Severity.Fault, fields);
-        Add(catalogue, HealthEventKinds.Recovered, Severity.Normal, fields);
-    }
-
-    private static void Add(ISystemEventCatalogue catalogue, string kind, Severity severity, (string Name, string Type)[] fields)
-    {
-        var properties = fields.ToDictionary(f => f.Name, f => new { type = f.Type });
-        var schema = JsonSerializer.SerializeToElement(new { type = "object", properties });
-        catalogue.Register(new SystemEventDefinition(kind, severity, new ParameterSchema(schema), kind + ".title", [], DeviceBound: false));
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<HealthStartGate>().Open();
     }
 
     /// <summary>Starts and stops the snapshot channel when it runs in the background (NATS).</summary>

@@ -573,6 +573,81 @@
       "saved": "تمت إضافة الملاحظة"
     }
   },
+  "events": {
+    "identity": {
+      "signedIn": {
+        "title": "سجّل مستخدم الدخول"
+      },
+      "signInFailed": {
+        "title": "فشل تسجيل الدخول"
+      },
+      "accountLocked": {
+        "title": "تم قفل الحساب"
+      },
+      "breakGlassUsed": {
+        "title": "تم استخدام حساب الطوارئ"
+      }
+    },
+    "integrations": {
+      "connectionStateChanged": {
+        "title": "تغيّرت حالة الاتصال"
+      },
+      "connectionFaulted": {
+        "title": "عطل في الاتصال"
+      },
+      "hostCrashLoop": {
+        "title": "تعطّل متكرر لمضيف التكامل"
+      },
+      "packageInstalled": {
+        "title": "تم تثبيت حزمة التكامل"
+      }
+    },
+    "pipeline": {
+      "flooding": {
+        "title": "اتصال يرسل عددًا كبيرًا جدًا من السجلات"
+      }
+    },
+    "host": {
+      "childProcessFailed": {
+        "title": "فشلت إحدى عمليات الخدمة"
+      }
+    },
+    "history": {
+      "lagWarning": {
+        "title": "تأخّر في كتابة السجل التاريخي"
+      }
+    },
+    "rights": {
+      "changed": {
+        "title": "تغيّرت صلاحيات المستخدمين"
+      }
+    },
+    "maintenance": {
+      "started": {
+        "title": "بدأت الصيانة"
+      },
+      "ended": {
+        "title": "انتهت الصيانة"
+      },
+      "overdue": {
+        "title": "تجاوزت الصيانة موعدها"
+      },
+      "reminder": {
+        "title": "ستنتهي الصيانة قريبًا"
+      }
+    },
+    "health": {
+      "warning": {
+        "title": "تحذير بشأن سلامة النظام"
+      },
+      "error": {
+        "title": "خطأ في سلامة النظام"
+      },
+      "recovered": {
+        "title": "عادت سلامة النظام إلى طبيعتها"
+      }
+    }
+  },
   "signIn": {
     "title": "تسجيل الدخول",
     "login": "اسم المستخدم",
@@ -2116,6 +2191,9 @@
       "fileCategory": "الملفات: {category}",
       "fileIntegrity": "سلامة الملفات",
       "gateway": "بوابة الفيديو {name}",
+      "historyAggregates": "تجميعات السجل",
+      "historyCompression": "ضغط السجل",
+      "historyRetention": "الاحتفاظ بالسجل",
       "host": "مضيف التكامل {name}",
       "licence": "الترخيص",
       "load": "حِمل {node}",
@@ -2138,6 +2216,12 @@
       "eventLogAtFloor": "تدفق سجل الأحداث في حده الأدنى: مدة الاحتفاظ قصيرة.",
       "eventLogMembersDown": "{up} من {total} من خوادم سجل الأحداث تعمل.",
       "gatewayDown": "البوابة متوقفة.",
+      "historyJobFailing": "فشلت مهمة {table} {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
+      "historyJobPaused": "مهمة {table} متوقفة.",
+      "historyJobsUnreadable": "تتعذر قراءة إحصاءات مهام السجل: قاعدة البيانات غير متاحة أو مستخدمها لا يملك الصلاحية.",
+      "historyNoCompression": "لا يوجد ضغط بدون TimescaleDB.",
+      "historyNoJob": "لم يُعثر في قاعدة البيانات على أي مهمة سجل من هذا النوع.",
+      "historyPassFailing": "فشلت هذه العملية على العقدة {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
       "hostState": "حالة المضيف: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
       "licenceGrace": "الترخيص في فترة السماح حتى {until}.",
       "licenceRestricted": "الترخيص يقيّد المنتج.",
@@ -2236,6 +2320,11 @@
       "backups": {
         "ageHours": "العمر (ساعات)",
         "sizeBytes": "الحجم"
+      },
+      "history": {
+        "jobFailures": "الإخفاقات المتتالية",
+        "jobHoursSinceSuccess": "الساعات منذ آخر نجاح",
+        "jobMissedRuns": "عمليات التشغيل الفائتة"
       }
     },
     "ui": {
