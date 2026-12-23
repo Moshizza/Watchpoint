@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Values;
 using Watchpoint.State.Internal;
@@ -117,5 +118,46 @@ public sealed class ChangeFeedTests
         Parallel.For(0, 20_000, i => sequences.Add(concurrent.Append(Guid.NewGuid(), [], false, null, DateTimeOffset.UnixEpoch, floor: i % 7 == 0 ? i : 0).Sequence));
         sequences.Distinct().Count().ShouldBe(20_000);
         concurrent.LastSequence.ShouldBe(sequences.Max());
+    }
+
+    [Fact]
+    public async Task STA_U_057_Changes_of_concurrent_partitions_reach_a_listener_in_sequence_order()
+    {
+        // A server that becomes unavailable updates its devices on many partition workers at once (STA §6.1). A client
+        // ignores a delta at or below the last sequence it applied (API §8.4), so a change overtaken on its way to the
+        // listener would be lost for good: numbering and publishing are one step (STA §6.5).
+        const int Workers = 32;
+        const int ChangesPerWorker = 2_000;
+        var ring = new RecentChangesRing(1_000);
+        var fanout = new ChangeFanout(ring, NullLogger<ChangeFanout>.Instance);
+        using var listener = fanout.Subscribe("test", Workers * ChangesPerWorker);
+        using var start = new Barrier(Workers);
+
+        await Task.WhenAll(Enumerable.Range(0, Workers).Select(_ => Task.Factory.StartNew(
+            () =>
+            {
+                var entity = Guid.NewGuid();
+                start.SignalAndWait();
+                for (var i = 0; i < ChangesPerWorker; i++)
+                {
+                    fanout.Append(entity, [], true, null, DateTimeOffset.UnixEpoch);
+                }
+            },
+            TestContext.Current.CancellationToken,
+            TaskCreationOptions.LongRunning,
+            TaskScheduler.Default)));
+
+        var received = 0;
+        var overtaken = 0;
+        long last = 0;
+        while (listener.Changes.TryRead(out var change))
+        {
+            received++;
+            overtaken += change.Sequence <= last ? 1 : 0;
+            last = Math.Max(last, change.Sequence);
+        }
+
+        received.ShouldBe(Workers * ChangesPerWorker);
+        overtaken.ShouldBe(0);
     }
 }

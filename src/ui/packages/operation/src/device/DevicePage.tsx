@@ -49,7 +49,7 @@ export function DevicePage() {
     return chain;
   }, [locations.data, device.data?.locationId]);
 
-  if (device.isError) {
+  if (device.error !== null) {
     const error = errorText(device.error);
     return error.code === 'registry.device.not_found' ? (
       <NotFoundPage title={t('device.notFound')} />
@@ -76,6 +76,7 @@ export function DevicePage() {
     !data.enabled && 'disabled',
     data.orphaned && 'orphaned',
     state?.serverUnavailable === true && 'serverUnavailable',
+    device.outdated && 'outdated',
   ].filter((flag): flag is string => flag !== false);
   const tabs = [
     { id: 'overview', label: t('device.tabs.overview'), render: () => <Overview deviceId={id} /> },
@@ -124,7 +125,7 @@ export function DevicePage() {
           <ul className="flex gap-2" aria-label={t('device.flags.title')}>
             {flags.map((flag) => (
               <li key={flag} className="rounded bg-wp-surface-raised px-2 py-0.5 text-xs">
-                {t(`device.flags.${flag}`)}
+                {flag === 'outdated' ? t('property.stale') : t(`device.flags.${flag}`)}
               </li>
             ))}
           </ul>

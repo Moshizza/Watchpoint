@@ -2,6 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
 import { useLiveCollection } from '@watchpoint/live';
 import { useMemo } from 'react';
+import { keptQuery } from '../shared/keptQuery.ts';
 import {
   decodeCommandGroupItem,
   decodeCommandItem,
@@ -16,10 +17,12 @@ const availablePath = '/api/v1/devices/{id}/commands';
 
 /** Commands the caller may run on a device, as the server confirms them (UIO §10.1, CMD `GET /devices/{id}/commands`). */
 export function useAvailableCommands(deviceId: string | undefined) {
-  return useApiQuery<AvailableCommand[]>(
-    availablePath,
-    { path: { id: deviceId } },
-    { enabled: deviceId !== undefined, staleTime: 60_000 },
+  return keptQuery(
+    useApiQuery<AvailableCommand[]>(
+      availablePath,
+      { path: { id: deviceId } },
+      { enabled: deviceId !== undefined, staleTime: 60_000 },
+    ),
   );
 }
 
