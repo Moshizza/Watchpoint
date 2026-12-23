@@ -422,6 +422,12 @@
             "label": "Configurer les notifications",
             "description": "Modifier les canaux, modèles et contacts ; relancer ou supprimer les messages en échec."
           }
+        },
+        "system": {
+          "health": {
+            "label": "Configurer les seuils de santé",
+            "description": "Modifier les seuils du tableau de bord de santé du système."
+          }
         }
       }
     }
@@ -1063,7 +1069,8 @@
       "sessions": "Sessions",
       "audit": "Audit",
       "drafts": "Brouillons",
-      "versions": "Versions"
+      "versions": "Versions",
+      "health": "État du système"
     },
     "groups": {
       "integrations": "Intégrations",
@@ -1074,7 +1081,8 @@
       "usersRights": "Utilisateurs et droits",
       "sessions": "Sessions",
       "audit": "Audit",
-      "history": "Brouillons et historique"
+      "history": "Brouillons et historique",
+      "system": "Système"
     },
     "home": {
       "title": "Configuration",
@@ -1720,6 +1728,217 @@
         "choiceLabel": "Texte du choix {index}",
         "itemText": "Élément {index}",
         "stepText": "Texte de l'étape {position}"
+      }
+    }
+  },
+  "health": {
+    "status": {
+      "ok": "OK",
+      "warning": "Avertissement",
+      "error": "Erreur",
+      "unknown": "Inconnu"
+    },
+    "categories": {
+      "node": "Nœuds",
+      "database": "Base de données",
+      "eventLog": "Journal d’événements",
+      "pipeline": "Pipeline",
+      "integrations": "Intégrations",
+      "video": "Vidéo",
+      "scripts": "Scripts",
+      "files": "Fichiers",
+      "security": "Sécurité",
+      "licence": "Licence",
+      "backups": "Sauvegardes"
+    },
+    "items": {
+      "auditChain": "Chaîne d’audit",
+      "backup": "Dernière sauvegarde",
+      "certificate": "Certificat {name} ({subject})",
+      "clock": "Horloge de {node}",
+      "connection": "Connexion {name}",
+      "cpu": "Processeur de {node}",
+      "database": "Base de données",
+      "databaseConnections": "Connexions à la base",
+      "databaseLatency": "Latence de la base",
+      "databaseReplication": "Réplication de la base",
+      "disk": "Disque {volume} de {node}",
+      "eventLogCluster": "Cluster du journal d’événements",
+      "eventLogConsumer": "Consommateur {consumer} du journal",
+      "eventLogRetention": "Rétention du journal d’événements",
+      "eventLogStorage": "Stockage du journal d’événements",
+      "failedSignIns": "Connexions échouées",
+      "fileCategory": "Fichiers : {category}",
+      "fileIntegrity": "Intégrité des fichiers",
+      "gateway": "Passerelle vidéo {name}",
+      "host": "Hôte d’intégration {name}",
+      "licence": "Licence",
+      "load": "Charge de {node}",
+      "memory": "Mémoire de {node}",
+      "pipelineBacklog": "File du pipeline sur {node}",
+      "pipelineIngest": "Ingestion du pipeline sur {node}",
+      "pipelineLatency": "Latence du pipeline sur {node}",
+      "pipelineSideEffects": "Files d’effets de bord sur {node}",
+      "runtime": "Environnement d’exécution de {node}",
+      "scriptHost": "Hôte de scripts"
+    },
+    "messages": {
+      "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
+      "backupNever": "Aucune sauvegarde réussie pour l’instant.",
+      "clockPeer": "Décalage de {offset} s par rapport à {peer}.",
+      "connectionFlooding": "La connexion submerge le pipeline.",
+      "connectionSilent": "La connexion n’a rien envoyé depuis longtemps.",
+      "connectionState": "La connexion est {state, select, connected {connectée} degraded {dégradée} reconnecting {en reconnexion} faulted {en défaut} other {arrêtée}} depuis {since}.",
+      "databaseUnreachable": "La base de données est injoignable.",
+      "eventLogAtFloor": "Le flux du journal est à sa taille minimale : la rétention est courte.",
+      "eventLogMembersDown": "{up} serveurs du journal sur {total} sont actifs.",
+      "gatewayDown": "La passerelle est arrêtée.",
+      "hostState": "L’hôte est {state, select, connected {prêt} degraded {dégradé} reconnecting {en redémarrage} faulted {en défaut} other {arrêté}} depuis {since}.",
+      "licenceGrace": "La licence est en période de grâce jusqu’au {until}.",
+      "licenceRestricted": "La licence restreint le produit.",
+      "scriptHostDown": "L’hôte de scripts est arrêté."
+    },
+    "recommendations": {
+      "pipeline": {
+        "addNode": "Ajoutez un nœud pipeline : {node} est lent aux heures chargées."
+      },
+      "integrations": {
+        "addNode": "Ajoutez un nœud d’intégration : {node} approche de sa capacité en équipements."
+      },
+      "history": {
+        "dedicatedServer": "Placez l’historique sur un serveur de base dédié : il occupe l’essentiel de la base et la ralentit."
+      },
+      "front": {
+        "addNode": "Ajoutez un nœud frontal : {node} approche de sa capacité en sessions."
+      },
+      "video": {
+        "subStreams": "Utilisez les flux secondaires pour les caméras de {item} : la passerelle est chargée."
+      },
+      "storage": {
+        "extend": "Agrandissez {item} : il sera bientôt presque plein."
+      }
+    },
+    "metrics": {
+      "node": {
+        "cpu": "Processeur",
+        "memory": "Mémoire",
+        "memoryBytes": "Mémoire utilisée",
+        "gcPauseP99": "Pause GC (p99)",
+        "threadPoolQueue": "File du pool de threads",
+        "diskFree": "Espace libre",
+        "diskFreeGb": "Espace libre (Go)",
+        "handles": "Descripteurs ouverts",
+        "devices": "Équipements",
+        "connections": "Connexions",
+        "partitions": "Partitions",
+        "webSessions": "Sessions",
+        "capacityShare": "Capacité utilisée",
+        "diskDaysToTenPercent": "Jours avant 10 % libres"
+      },
+      "clock": {
+        "offset": "Décalage"
+      },
+      "db": {
+        "latencyP95": "Latence (p95)",
+        "connections": "Connexions utilisées",
+        "replicationLag": "Retard de réplication",
+        "sizeBytes": "Taille",
+        "longestTransaction": "Plus longue transaction",
+        "historyShare": "Part de l’historique",
+        "latencyFirstDay": "Latence, premier jour",
+        "latencyLastDay": "Latence, dernier jour"
+      },
+      "log": {
+        "storage": "Stockage utilisé",
+        "membersUp": "Serveurs actifs",
+        "consumerLag": "Retard du consommateur",
+        "effectiveRetention": "Rétention effective"
+      },
+      "pipeline": {
+        "ingestRate": "Débit d’ingestion",
+        "latencyP95": "Latence (p95)",
+        "backlog": "File en attente",
+        "coalesced": "Fusionnés",
+        "quotaDropped": "Abandonnés (quota)",
+        "sideEffectQueue": "Files d’effets de bord",
+        "slowBusyHours": "Heures chargées lentes"
+      },
+      "integrations": {
+        "hostRestarts": "Redémarrages"
+      },
+      "video": {
+        "streams": "Flux",
+        "webRtcFailuresPerHour": "Échecs WebRTC par heure",
+        "cpu": "Processeur de la passerelle"
+      },
+      "scripts": {
+        "suspended": "Scripts suspendus",
+        "limitBreachesPerHour": "Dépassements de limites par heure"
+      },
+      "files": {
+        "usageBytes": "Utilisé",
+        "quota": "Quota utilisé",
+        "integrityIssues": "Problèmes d’intégrité",
+        "replicationBacklog": "Retard de réplication"
+      },
+      "security": {
+        "certificateDaysLeft": "Jours restants",
+        "failedSignInsPerHour": "Connexions échouées par heure"
+      },
+      "licence": {
+        "usage": "Utilisation"
+      },
+      "backups": {
+        "ageHours": "Âge (heures)",
+        "sizeBytes": "Taille"
+      }
+    },
+    "ui": {
+      "overall": "État général : {status}",
+      "updated": "Mis à jour {at}",
+      "nodes": "Nœuds",
+      "roles": "Rôles : {roles}",
+      "neverSeen": "Jamais vu",
+      "noItems": "Rien n’est signalé dans cette catégorie.",
+      "recommendations": "Recommandations",
+      "noRecommendations": "Aucune recommandation.",
+      "evidence": "Éléments",
+      "metrics": "Mesures",
+      "metric": "Mesure",
+      "value": "Valeur",
+      "warningAt": "Avertissement à",
+      "errorAt": "Erreur à",
+      "history": "Dernières 24 heures",
+      "noHistory": "Pas encore d’historique.",
+      "help": "Aide",
+      "chart": "{metric} sur les dernières 24 heures, de {min} à {max}",
+      "bundle": {
+        "open": "Paquet de diagnostic…",
+        "title": "Paquet de diagnostic",
+        "parts": "Inclure",
+        "from": "Du",
+        "to": "Au",
+        "redactIps": "Hacher aussi les adresses IP",
+        "preview": "Aperçu",
+        "files": "Fichiers",
+        "path": "Fichier",
+        "size": "Taille",
+        "total": "Total : {size}",
+        "redaction": "Les secrets, identifiants, adresses e-mail et numéros de téléphone sont retirés ou hachés.",
+        "confirm": "Construire le paquet",
+        "building": "Construction du paquet… {progress} %",
+        "ready": "Le paquet est prêt. Il est conservé 7 jours.",
+        "download": "Télécharger",
+        "failed": "Le paquet n’a pas pu être construit.",
+        "part": {
+          "logs": "Journaux",
+          "metrics": "Mesures",
+          "config": "Configuration (sans secrets)",
+          "health": "Historique de santé",
+          "versions": "Versions",
+          "connections": "Diagnostic des connexions",
+          "cluster": "État du cluster"
+        }
       }
     }
   }

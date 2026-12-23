@@ -1,0 +1,180 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.Logging.Abstractions;
+using Shouldly;
+using Watchpoint.Api.Contracts;
+using Watchpoint.Api.Contracts.Live;
+using Watchpoint.Audit.Contracts;
+using Watchpoint.Health.Contracts;
+using Watchpoint.Health.Internal.Aggregation;
+using Watchpoint.Health.Internal.Api;
+using Watchpoint.Health.Internal.Capacity;
+using Watchpoint.Health.Internal.History;
+using Watchpoint.Health.Internal.Thresholds;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
+using Xunit;
+using static Watchpoint.Health.Tests.Readings;
+
+namespace Watchpoint.Health.Tests;
+
+public sealed class ApiTests : IDisposable
+{
+    private static readonly HealthNode _node = new(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001"), "node-a", ["front"]);
+    private static readonly Guid _admin = Guid.CreateVersion7();
+
+    private readonly SqliteHealthDb _db = new();
+    private readonly RecordingAudit _audit = new();
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public void Dispose() => _db.Dispose();
+
+    [Theory]
+    [InlineData("GET", "/api/v1/health", HealthPermissions.View)]
+    [InlineData("GET", "/api/v1/health/items/{id}/history", HealthPermissions.View)]
+    [InlineData("GET", "/api/v1/health/recommendations", HealthPermissions.View)]
+    [InlineData("GET", "/api/v1/health/thresholds", HealthPermissions.ConfigureThresholds)]
+    [InlineData("PUT", "/api/v1/health/thresholds", HealthPermissions.ConfigureThresholds)]
+    [InlineData("POST", "/api/v1/health/bundles", HealthPermissions.ExportDiagnostics)]
+    [InlineData("POST", "/api/v1/health/bundles/{id:guid}/confirm", HealthPermissions.ExportDiagnostics)]
+    [InlineData("GET", "/api/v1/health/bundles/{id:guid}", HealthPermissions.ExportDiagnostics)]
+    [InlineData("GET", "/api/v1/health/bundles/{id:guid}/download", HealthPermissions.ExportDiagnostics)]
+    public void HLT_U_028_each_endpoint_requires_its_permission(string method, string route, string permission)
+    {
+        var app = WebApplication.CreateBuilder().Build();
+        app.MapHealthEndpoints();
+        var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
+        endpoints.Count.ShouldBe(9, "every health endpoint is listed in this theory");
+
+        var endpoint = endpoints.Single(e => e.RoutePattern.RawText == route && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(method));
+        endpoint.Metadata.GetMetadata<PermissionRequirement>().ShouldNotBeNull().Permission.Value.ShouldBe(permission);
+    }
+
+    [Fact]
+    public async Task HLT_U_028_live_topic_sends_the_snapshot_then_only_what_changed()
+    {
+        var channel = new LocalHealthSnapshotChannel();
+        using var aggregator = new ClusterHealthAggregator(channel, () => [_node]);
+        var time = TestTime.CreateProvider(T0);
+        var service = new HealthService(aggregator, new CapacityAdvisor(new HealthHistoryStore(_db), () => [_node], CapacityTable.Default, NullLogger<CapacityAdvisor>.Instance),
+            new HealthHistoryStore(_db), time);
+        var state = new HealthLiveState();
+        var topic = new HealthTopic(state, service);
+        topic.Name.ShouldBe("health");
+        topic.Permission.ShouldBe(PermissionCode.FromTrusted(HealthPermissions.View));
+
+        var cpu = 10m;
+        var disk = 50m;
+        var collector = new Collector("node", HealthCategories.Node, () =>
+            [One($"node.{_node.Id:N}.cpu", HealthMetrics.NodeCpu, cpu), One($"node.{_node.Id:N}.memory", HealthMetrics.NodeMemory, disk)]);
+        using var monitor = new NodeHealthMonitor(_node, [collector], new ThresholdEvaluator(() => ThresholdSet.Defaults), channel, [], [], NullLogger<NodeHealthMonitor>.Instance);
+        await monitor.RunOnceAsync(T0, Ct);
+        state.Publish(service.Snapshot());
+
+        var sink = new RecordingSink();
+        var subscription = (await topic.CreateAsync(null!, default, null, sink, Ct)).ShouldBeSuccess();
+        var outcome = await subscription.StartAsync(Ct);
+        outcome.Sequence.ShouldBe(1);
+        sink.Snapshots.ShouldHaveSingleItem().ShouldBeOfType<HealthSnapshot>().Items.Count.ShouldBe(2);
+
+        // Unchanged: nothing sent.
+        time.Advance(TimeSpan.FromSeconds(10));
+        await monitor.RunOnceAsync(time.GetUtcNow(), Ct);
+        state.Publish(service.Snapshot()).ShouldBeNull();
+        sink.Deltas.ShouldBeEmpty();
+
+        // CPU changes: one delta with that item only.
+        cpu = 20m;
+        time.Advance(TimeSpan.FromSeconds(10));
+        await monitor.RunOnceAsync(time.GetUtcNow(), Ct);
+        state.Publish(service.Snapshot());
+        var (sequence, delta, key) = sink.Deltas.ShouldHaveSingleItem();
+        sequence.ShouldBe(2);
+        key.ShouldBe("health");
+        var changed = delta.ShouldBeOfType<HealthDelta>();
+        changed.Changed.ShouldHaveSingleItem().Id.ShouldBe($"node.{_node.Id:N}.cpu");
+        changed.Removed.ShouldBeEmpty();
+
+        // A coalesced client gets the union, with later values winning and removals applied.
+        var later = new HealthDelta(T0, HealthStatus.Ok, [], [], [$"node.{_node.Id:N}.cpu"], []);
+        ((HealthDelta)changed.Merge(later)).ShouldSatisfyAllConditions(
+            m => m.Changed.ShouldBeEmpty(),
+            m => m.Removed.ShouldBe([$"node.{_node.Id:N}.cpu"]));
+
+        await subscription.DisposeAsync();
+        cpu = 30m;
+        time.Advance(TimeSpan.FromSeconds(10));
+        await monitor.RunOnceAsync(time.GetUtcNow(), Ct);
+        state.Publish(service.Snapshot()).ShouldNotBeNull();
+        sink.Deltas.Count.ShouldBe(1, "a disposed subscription receives nothing");
+    }
+
+    [Fact]
+    public async Task HLT_U_028_thresholds_document_is_validated_versioned_and_audited()
+    {
+        var store = new HealthThresholdsStore(_db, _audit, TestTime.CreateProvider(T0));
+        (await store.LoadAsync(Ct)).ShouldBe(new VersionedThresholds(HealthThresholds.Empty, 0));
+        store.Current.Find(HealthMetrics.NodeCpu)!.Warning.ShouldBe(80);
+
+        var cpu = new ThresholdRule(HealthMetrics.NodeCpu, ThresholdDirection.Above, 70, 90, TimeSpan.FromMinutes(5));
+        (await store.SaveAsync(new HealthThresholds([cpu with { Warning = 95 }]), 0, _admin, "Admin", Ct)).ShouldFailWith(HealthErrors.ThresholdsInvalidCode);
+        _audit.Records.ShouldBeEmpty();
+
+        var saved = (await store.SaveAsync(new HealthThresholds([cpu]), 0, _admin, "Admin", Ct)).ShouldBeSuccess();
+        saved.Version.ShouldBe(1);
+        store.Current.Find(HealthMetrics.NodeCpu)!.Warning.ShouldBe(70);
+        _audit.Records.ShouldHaveSingleItem().Action.ShouldBe(new AuditAction("health.thresholdsChanged"));
+
+        (await store.SaveAsync(new HealthThresholds([]), 0, _admin, "Admin", Ct)).ShouldFailWith("common.version.conflict");
+
+        var other = new HealthThresholdsStore(_db, _audit, TestTime.CreateProvider(T0));
+        var loaded = await other.LoadAsync(Ct);
+        loaded.Version.ShouldBe(1);
+        loaded.Document.Rules.ShouldBe([cpu]);
+        other.Current.Find(HealthMetrics.NodeCpu)!.Sustain.ShouldBe(TimeSpan.FromMinutes(5));
+    }
+
+    [Fact]
+    public void HLT_U_028_thresholds_body_maps_to_the_document()
+    {
+        var body = new HealthEndpoints.ThresholdsBody([new HealthEndpoints.ThresholdDto(HealthMetrics.NodeCpu, "above", 70, 90, 300)]);
+        body.ToDocument().ShouldBeSuccess().Rules.ShouldBe([new ThresholdRule(HealthMetrics.NodeCpu, ThresholdDirection.Above, 70, 90, TimeSpan.FromMinutes(5))]);
+
+        var wrong = new HealthEndpoints.ThresholdsBody([new HealthEndpoints.ThresholdDto(HealthMetrics.NodeCpu, "sideways", 70, 90, 0)]);
+        wrong.ToDocument().ShouldFailWith(HealthErrors.ThresholdsInvalidCode).FieldErrors.ShouldHaveSingleItem().Path.ShouldBe("/rules/0/direction");
+
+        var dto = HealthEndpoints.ThresholdsDto.Of(HealthThresholds.Empty);
+        dto.Defaults.ShouldContain(d => d.Metric == HealthMetrics.NodeCpu && d.Direction == "above" && d.Warning == 80 && d.SustainSeconds == 120);
+        JsonSerializer.Serialize(dto, ApiJson.Options).ShouldContain("\"sustainSeconds\":120");
+    }
+
+    private sealed class RecordingSink : ILiveSink
+    {
+        public List<object> Snapshots { get; } = [];
+
+        public List<(long Sequence, object Item, string? Key)> Deltas { get; } = [];
+
+        public string SubscriptionId => "s1";
+
+        public void Snapshot(long sequence, IReadOnlyList<object> items, bool last) => Snapshots.AddRange(items);
+
+        public void Delta(long sequence, object item, string? coalesceKey) => Deltas.Add((sequence, item, coalesceKey));
+
+        public void Resync(string reason)
+        {
+        }
+    }
+
+    private sealed class RecordingAudit : IAuditSink
+    {
+        public List<AuditRecord> Records { get; } = [];
+
+        public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
+        {
+            Records.Add(record);
+            return ValueTask.CompletedTask;
+        }
+    }
+}
