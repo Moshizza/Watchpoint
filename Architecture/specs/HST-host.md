@@ -193,6 +193,8 @@ health endpoints can serve 503 readiness responses while waiting for dependencie
 2. Log `HST1110` before each task and `HST1111` after with duration.
 3. A throwing task → log `HST1112` (critical) with the exception, then stop the host with
    exit code **70** (`EX_SOFTWARE`).
+   The token a task gets is cancelled when the application is stopping; a task that ends with
+   that cancellation is not a failure: no further task runs, no log 1112, no exit code.
 4. After `Edge`, mark readiness (§6.2), send `READY=1` via `ISystemdNotifier`, and log
    `HST1120 Node ready in {Duration}`.
 5. `Connections` phase runs after readiness (connections can take long; they report their
@@ -633,6 +635,7 @@ Added by T1.02 (state machine and platform behaviour in detail):
 | HST-U-048 | U | Development refused on a production install | `Node:Environment=Development` + service host (Windows service / `INVOCATION_ID`) → exit 78; + `Paths:Data` = OS default → exit 78; console run with a custom data path → starts, 1102 at Warning |
 | HST-U-049 | U | Configured lists replace the defaults | `Http:Urls`, `Management:Urls`, `Node:Roles` set in configuration → exactly the configured items (no default URL or role kept); not set → the defaults |
 | HST-U-050 | U | Desktop sign-in listener | `Http:DesktopSignIn:Port` default 8444 on the hosts of the https URLs; 0 or no https URL → no listener; out of range or equal to a port of `Http:Urls` → validation error |
+| HST-U-051 | U | Shutdown ends a waiting startup task | A task waiting on its token, then `ApplicationStopping` → the run ends; no later task, not ready, exit code 0 |
 | HST-U-045 | U | Ready line printed at once is not missed | Child whose stdout already holds the `StdoutLine` text when it starts → Running (the probe is registered before the output is read), 50 rounds |
 | HST-I-009 | I | Real child process (Linux) | Own process group; 20,000 lines drained; environment, working directory, stderr; child ignoring SIGTERM with a descendant → both killed after the grace period; exit code reported |
 | HST-I-010 | I | Development stack pinned and consistent | Compose images pinned by digest and equal to the test fixtures and `deploy/versions.env`; loopback ports; dev settings valid; sample seed valid |
@@ -655,6 +658,7 @@ above also covers the watchdog end to end.
 | T1.02 | §7, §8, §9, §11 (supervisor part) | HST-U-016…HST-U-025, HST-U-028…HST-U-045, HST-I-005…HST-I-007, HST-I-009, HST-I-010; HST-I-008 written (enabled by T1.16) |
 | T1.19 | §12 (Development refused on a production install, 1102 level) | HST-U-048 |
 | T3.16b | §4.1 `Http:DesktopSignIn:Port` (desktop mTLS listener) | HST-U-050 |
+| T9.02d | §5.3 (shutdown during a startup task) | HST-U-051 |
 
 Note: HST-I-008 needs IRT, C-SIM and IDN; it is implemented in T1.02 but enabled when those
 tasks are merged (marked `[Trait("requires","T1.16,T1.17,T1.18")]`). T1.17 and T1.18 are merged; what is
