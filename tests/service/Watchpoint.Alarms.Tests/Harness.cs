@@ -40,6 +40,8 @@ internal sealed class FakeFacts : IDeviceFactsSource
 
     public DeviceFacts? Find(DeviceId id) => Devices.GetValueOrDefault(id);
 
+    public IEnumerable<DeviceFacts> All() => Devices.Values;
+
     public void Add(DeviceId id, LocationId location, IEnumerable<LocationId>? above = null, IEnumerable<TagId>? tags = null, bool enabled = true,
         TypeId? type = null, Category category = Category.AccessControl, ServerId? server = null) =>
         Devices[id] = new DeviceFacts(id, [type ?? Ids.Door, Ids.AccessPoint], category, [location, .. above ?? []], server ?? Ids.Server,
