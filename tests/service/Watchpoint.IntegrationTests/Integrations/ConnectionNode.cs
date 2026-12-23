@@ -295,6 +295,8 @@ internal sealed record NodeOptions(IReadOnlyList<IWatchpointModule> Modules, IRe
 /// counts its starts in its store (<c>failStarts</c> first starts throw), reports five numbered events per start from a
 /// stored cursor (source time = epoch + n s; flush before the cursor is saved, INT S4), registers a webhook
 /// authenticated with its <c>password</c> secret, and its test checks that the stored secret equals <c>expectedPassword</c>.
+/// A second webhook, <c>discover</c>, creates <c>door-2</c> the way a dynamic mapping does (C-MQTT §6.1): it reports a
+/// property, an event and the health of the new door once, and only then the inventory that contains it.
 /// </summary>
 internal static class RelayPackage
 {
@@ -326,6 +328,7 @@ internal static class RelayPackage
                 private CancellationTokenSource? _cts;
                 private Task? _loop;
                 private InboundRegistration? _webhook;
+                private InboundRegistration? _discover;
 
                 public ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
                 {
@@ -357,6 +360,20 @@ internal static class RelayPackage
                     {
                         _ctx.Sink.ReportEvent(Door, "doorPosition.forced", null, DateTimeOffset.UnixEpoch.AddSeconds(1_000_000));
                         await _ctx.Sink.FlushAsync(token);
+                        return InboundResponse.NoContent;
+                    }, ct);
+                    _discover = await _ctx.Inbound.RegisterHttpAsync("discover", new InboundAuth.SharedSecretHeader("X-Webhook-Token", "password"), async (request, token) =>
+                    {
+                        var door = new DeviceKey("root", "door-2");
+                        _ctx.Sink.ReportProperty(door, "doorPosition.position", WpValue.Enum("open"));
+                        _ctx.Sink.ReportEvent(door, "doorPosition.forced");
+                        _ctx.Sink.ReportDeviceHealth(door, Connectivity.Online);
+                        await _ctx.Sink.FlushAsync(token);
+                        await Task.Delay(TimeSpan.FromMilliseconds(500), _ctx.Time, token);
+                        _ctx.Sink.ReportInventoryChanged(new InventorySnapshot(
+                            Array.Empty<InventoryServerItem>(),
+                            new[] { new InventoryDeviceItem("door-2", "root", null, "ac.door", "1.0", "Door 2", new Dictionary<string, WpValue>(), Array.Empty<string>(), Array.Empty<InventoryLinkItem>()) },
+                            false));
                         return InboundResponse.NoContent;
                     }, ct);
                     _cts = CancellationTokenSource.CreateLinkedTokenSource(_ctx.Stopping);
@@ -405,6 +422,11 @@ internal static class RelayPackage
                     if (_webhook is not null)
                     {
                         await _webhook.DisposeAsync();
+                    }
+
+                    if (_discover is not null)
+                    {
+                        await _discover.DisposeAsync();
                     }
                 }
 

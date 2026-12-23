@@ -48,6 +48,7 @@ public sealed class IrtPipContractTests(PostgresContainerFixture postgres)
     public async Task X_IRT_PIP_C_002_Unknown_native_ids_are_counted_not_rejected()
     {
         await using var node = await StartAsync(nameof(X_IRT_PIP_C_002_Unknown_native_ids_are_counted_not_rejected));
+        node.Get<ConnectionsOptions>().UnknownDeviceHold = TimeSpan.FromSeconds(5); // read when the connection starts
         var (connection, context) = await ConnectAsync(node, doors: 2);
 
         context.Sink.ReportProperty(ProbePackage.Door(0), Position, WpValue.Enum("open"));
@@ -57,7 +58,7 @@ public sealed class IrtPipContractTests(PostgresContainerFixture postgres)
 
         flushed.Accepted.ShouldBe(1);
         flushed.Rejected.ShouldBe(0);
-        flushed.UnknownDevices.ShouldBe(2);
+        flushed.UnknownDevices.ShouldBe(0, "held: a reconcile may still import them (IRT §7.4)");
         await Eventually.UntilAsync(() => node.Get<IConnectionManager>().GetStatus(connection).Counters.UnknownDevices == 2, TestTimeouts.Container,
             "the connection counts the unknown devices", ct: Ct);
         node.Get<IConnectionManager>().GetStatus(connection).Counters.ObservationsRejected.ShouldBe(0);

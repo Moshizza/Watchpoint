@@ -136,8 +136,9 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
   that, compressed list of native ids + rule ids; attributes rebuilt from rules) and calls
   `ReportInventoryChanged` (debounced 2 s, batched). Import follows the connection's auto-import
   setting (REG/IRT): with auto-import off, new devices show as *discovered* in the UI.
-- Messages for not-yet-imported devices are dropped by the sink (S3) — after import, retained
-  messages provide initial values on the next reconnect or the "refresh" command
+- Messages for not-yet-imported devices are held by the sink for at most 30 s (S3, IRT §7.4): with auto-import, a
+  new device's first messages are delivered once it is imported. Messages of a device not imported in that time are
+  dropped — after import, retained messages provide initial values on the next reconnect or the "refresh" command
   (re-subscribe to the rule's topic to receive retained values again).
 - `locationHint` is passed as a REG location suggestion attribute (`suggestedLocation`) used by
   the discovery review UI (UIF §7.2) to pre-fill locations by name.
