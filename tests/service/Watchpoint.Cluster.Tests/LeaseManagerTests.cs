@@ -236,10 +236,12 @@ public sealed class LeaseManagerTests(NatsFixture nats)
         var key = LeaseKey.Partition(11);
         var lease = (await a.TryAcquireAsync(key, _ttl, Ct)).ShouldBeSuccess();
 
-        // The first renewal was stored but A kept the old copy (lost acknowledgement): the next renewal adopts it.
+        // The first renewal was stored but A kept the old copy (lost acknowledgement): the next renewal continues from its
+        // revision with a write of its own, the only proof that a majority stored it (T9.02c).
         var stored = (await a.RenewAsync(lease, Ct)).ShouldBeSuccess();
         var adopted = (await a.RenewAsync(lease, Ct)).ShouldBeSuccess();
-        adopted.Revision.ShouldBe(stored.Revision);
+        adopted.Revision.ShouldBeGreaterThan(stored.Revision);
+        (await kv.GetAsync(key.Value, Ct)).ShouldNotBeNull().Revision.ShouldBe(adopted.Revision);
         adopted.Token.ShouldBe(lease.Token);
 
         // B takes the lease after expiry: A's renewer drops it at the next round.
