@@ -19,12 +19,12 @@ public sealed class MaintenanceModule : IWatchpointModule
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => Watchpoint.Maintenance.MaintenanceEndpoints.MapMaintenanceEndpoints(endpoints);
 
-    /// <summary>Phase <c>Configuration</c>: registers system events and restores active periods once the schema migrations have run.</summary>
+    /// <summary>Phase <c>Configuration</c>: restores active periods once the schema migrations have run.</summary>
     private sealed class MaintenanceStartupTask(IServiceProvider services) : IStartupTask
     {
         public StartupPhase Phase => StartupPhase.Configuration;
 
-        public string Name => "Maintenance: register events and restore active periods";
+        public string Name => "Maintenance: restore active periods";
 
         public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Maintenance.MaintenanceModule.LoadAsync(services, ct);
     }
