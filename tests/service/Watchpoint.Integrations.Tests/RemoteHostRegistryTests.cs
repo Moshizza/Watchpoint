@@ -171,6 +171,30 @@ public sealed class RemoteHostRegistryTests : IAsyncDisposable
         new ConnectionHostRouter([placement]).CheckPlacement(HostMode.Isolated, HostId.From(primary)).ShouldNotBeNull();
     }
 
+    [Fact]
+    public async Task IHO_U_039_A_host_the_node_has_not_seen_yet_keeps_its_connections_for_the_failover_delay()
+    {
+        await _registry.StartAsync(Ct);
+        var primary = await PairAsync("P1");
+        var backup = await PairAsync("K1");
+        (await _registry.UpdateAsync(HostId.From(primary), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(backup) }, null, Admin, Ct))
+            .IsSuccess.ShouldBeTrue();
+        var options = new HostingOptions { FailoverDelay = TimeSpan.FromMinutes(2) };
+        var placement = new RemoteConnectionHost(null!, _remote, _registry, options, _time, NullLogger.Instance);
+        var connection = RemoteConnection(primary);
+
+        // The node has just started (or the host was just paired) and the backup connected first: nothing says the primary is down.
+        _remote.Set(backup, HostState.Ready);
+        placement.Placement(connection).ShouldBe(primary, "a host not seen yet is not a host unavailable for the delay");
+
+        // Placing the connection on it creates it, unavailable from then on: the delay counts from there.
+        _remote.Set(primary, HostState.Unavailable, since: _time.GetUtcNow());
+        _time.Advance(TimeSpan.FromSeconds(119));
+        placement.Placement(connection).ShouldBe(primary);
+        _time.Advance(TimeSpan.FromSeconds(1));
+        placement.Placement(connection).ShouldBe(backup);
+    }
+
     private HostRegistry NewRegistry() =>
         new(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance, null, _remote, _pairing, () => _connections, _audit);
 
