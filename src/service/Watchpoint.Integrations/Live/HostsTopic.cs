@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MessagePack;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Integrations.Contracts;
@@ -48,9 +49,19 @@ public sealed record HostStatusItem(
 /// The <c>hosts</c> topic (IHO §7): filter <c>{}</c> (every host) or <c>{ "ids": [...] }</c>; needs the integration view permission;
 /// a delta per change (state, resources every 10 s, settings). Per-node sequence: no resume, always a snapshot.
 /// </summary>
-internal sealed class HostsTopic(IHostRegistry registry) : ILiveTopic
+internal sealed class HostsTopic : ILiveTopic
 {
-    private long _sequence;
+    private readonly IHostRegistry _registry;
+    private readonly LiveFeed<HostId> _changes;
+
+    public HostsTopic(IHostRegistry registry, ILogger<HostsTopic>? logger = null)
+    {
+        _registry = registry;
+        _changes = new LiveFeed<HostId>(Name, logger);
+
+        // For the life of the node.
+        registry.Changed += host => _changes.Publish(host.Id);
+    }
 
     public string Name => "hosts";
 
@@ -99,60 +110,39 @@ internal sealed class HostsTopic(IHostRegistry registry) : ILiveTopic
         return null;
     }
 
-    private sealed class Subscription(HostsTopic topic, HashSet<Guid>? initial, ILiveSink sink) : ILiveSubscription
+    /// <summary>
+    /// A change names the host, and its state is read when the delta is sent: the registry reads a host before it announces the
+    /// change, from several threads, so the last announcement may hold an older state than the host.
+    /// </summary>
+    private sealed class Subscription(HostsTopic topic, HashSet<Guid>? initial, ILiveSink sink) : LiveSubscription<HostId>(topic._changes, sink)
     {
         private HashSet<Guid>? _ids = initial;
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
-        {
-            topic.Registry.Changed += OnChanged;
-            return ValueTask.FromResult(new SubscribeOutcome(false, SendSnapshot()));
-        }
-
-        public ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
+        public override async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
             var ids = ParseIds(filter, out var error);
             if (error is not null)
             {
-                return ValueTask.FromResult<Result>(error);
+                return error;
             }
 
-            Volatile.Write(ref _ids, ids);
-            sink.Resync("filterInvalidated");
-            SendSnapshot();
-            return ValueTask.FromResult(Result.Success());
+            await RestartAsync("filterInvalidated", () => _ids = ids, ct).ConfigureAwait(false);
+            return Result.Success();
         }
 
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
-        {
-            sink.Resync(reason);
-            SendSnapshot();
-            return ValueTask.CompletedTask;
-        }
+        protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) =>
+            ValueTask.FromResult<IReadOnlyList<object>>([.. topic._registry.All.Where(h => Selects(h.Id.Value)).Select(h => (object)HostStatusItem.Of(h))]);
 
-        public ValueTask DisposeAsync()
+        protected override ValueTask DeliverAsync(long sequence, HostId change, CancellationToken ct)
         {
-            topic.Registry.Changed -= OnChanged;
-            return ValueTask.CompletedTask;
-        }
-
-        private long SendSnapshot()
-        {
-            var sequence = Interlocked.Read(ref topic._sequence);
-            var ids = Volatile.Read(ref _ids);
-            sink.SendSnapshot(sequence, [.. topic.Registry.All.Where(h => ids is null || ids.Contains(h.Id.Value)).Select(h => (object)HostStatusItem.Of(h))]);
-            return sequence;
-        }
-
-        private void OnChanged(HostInfo host)
-        {
-            var ids = Volatile.Read(ref _ids);
-            if (ids is null || ids.Contains(host.Id.Value))
+            if (Selects(change.Value) && topic._registry.Get(change).TryGetValue(out var host, out _))
             {
-                sink.Delta(Interlocked.Increment(ref topic._sequence), HostStatusItem.Of(host), host.Id.Value.ToString("N"));
+                Sink.Delta(sequence, HostStatusItem.Of(host), change.Value.ToString("N"));
             }
-        }
-    }
 
-    private IHostRegistry Registry => registry;
+            return ValueTask.CompletedTask;
+        }
+
+        private bool Selects(Guid id) => _ids is null || _ids.Contains(id);
+    }
 }

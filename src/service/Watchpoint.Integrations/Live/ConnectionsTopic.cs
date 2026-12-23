@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MessagePack;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Integrations.Contracts;
@@ -51,10 +52,19 @@ internal sealed class ConnectionManagerStatusFeed(IConnectionManager manager) : 
 /// The <c>connections</c> topic (spec API §8.5): filter <c>{}</c> (every connection) or <c>{ "ids": [...] }</c>; needs the
 /// configuration permission; a delta per status change. Per-node sequence: no resume, always a snapshot.
 /// </summary>
-internal sealed class ConnectionsTopic(IConnectionStatusFeed feed) : ILiveTopic
+internal sealed class ConnectionsTopic : ILiveTopic
 {
-    private readonly IConnectionStatusFeed _feed = feed;
-    private long _sequence;
+    private readonly IConnectionStatusFeed _feed;
+    private readonly LiveFeed<ConnectionStatus> _changes;
+
+    public ConnectionsTopic(IConnectionStatusFeed feed, ILogger<ConnectionsTopic>? logger = null)
+    {
+        _feed = feed;
+        _changes = new LiveFeed<ConnectionStatus>(Name, logger);
+
+        // For the life of the node: the changes of one connection come in order, from its own queue.
+        feed.StatusChanged += (_, e) => _changes.Publish(e.Status);
+    }
 
     public string Name => "connections";
 
@@ -107,58 +117,35 @@ internal sealed class ConnectionsTopic(IConnectionStatusFeed feed) : ILiveTopic
     private static ConnectionStatusItem ToItem(ConnectionStatus s) =>
         new(s.Id.Value, JsonNamingPolicy.CamelCase.ConvertName(s.State.ToString()), s.Reason?.Key, s.Since, s.RestartCount, s.LastConnectedAt);
 
-    private sealed class Subscription(ConnectionsTopic topic, HashSet<Guid>? initial, ILiveSink sink) : ILiveSubscription
+    private sealed class Subscription(ConnectionsTopic topic, HashSet<Guid>? initial, ILiveSink sink) : LiveSubscription<ConnectionStatus>(topic._changes, sink)
     {
         private HashSet<Guid>? _ids = initial;
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
-        {
-            topic._feed.StatusChanged += OnChanged;
-            return ValueTask.FromResult(new SubscribeOutcome(false, SendSnapshot()));
-        }
-
-        public ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
+        public override async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
             var ids = ParseIds(filter, out var error);
             if (error is not null)
             {
-                return ValueTask.FromResult<Result>(error);
+                return error;
             }
 
-            Volatile.Write(ref _ids, ids);
-            sink.Resync("filterInvalidated");
-            SendSnapshot();
-            return ValueTask.FromResult(Result.Success());
+            await RestartAsync("filterInvalidated", () => _ids = ids, ct).ConfigureAwait(false);
+            return Result.Success();
         }
 
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
-        {
-            sink.Resync(reason);
-            SendSnapshot();
-            return ValueTask.CompletedTask;
-        }
+        protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) =>
+            ValueTask.FromResult<IReadOnlyList<object>>([.. topic._feed.Statuses().Where(s => Selects(s.Id.Value)).Select(s => (object)ToItem(s))]);
 
-        public ValueTask DisposeAsync()
+        protected override ValueTask DeliverAsync(long sequence, ConnectionStatus change, CancellationToken ct)
         {
-            topic._feed.StatusChanged -= OnChanged;
-            return ValueTask.CompletedTask;
-        }
-
-        private long SendSnapshot()
-        {
-            var sequence = Interlocked.Read(ref topic._sequence);
-            var ids = Volatile.Read(ref _ids);
-            sink.SendSnapshot(sequence, [.. topic._feed.Statuses().Where(s => ids is null || ids.Contains(s.Id.Value)).Select(s => (object)ToItem(s))]);
-            return sequence;
-        }
-
-        private void OnChanged(object? sender, ConnectionStatusChangedEventArgs e)
-        {
-            var ids = Volatile.Read(ref _ids);
-            if (ids is null || ids.Contains(e.Status.Id.Value))
+            if (Selects(change.Id.Value))
             {
-                sink.Delta(Interlocked.Increment(ref topic._sequence), ToItem(e.Status), e.Status.Id.Value.ToString("N"));
+                Sink.Delta(sequence, ToItem(change), change.Id.Value.ToString("N"));
             }
+
+            return ValueTask.CompletedTask;
         }
+
+        private bool Selects(Guid id) => _ids is null || _ids.Contains(id);
     }
 }
