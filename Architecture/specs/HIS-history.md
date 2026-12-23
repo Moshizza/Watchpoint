@@ -149,13 +149,26 @@ CREATE INDEX ON wp_history.property_changes (device_id, path, time DESC);
 ```sql
 -- policy_overrides: per device or type (written by configuration, CFG M3; read by the property writer, §6)
 CREATE TABLE wp_history.policy_overrides (
+  id uuid NOT NULL UNIQUE,  -- id of the configuration document
+  version bigint NOT NULL,
   scope text NOT NULL,      -- 'device' | 'type'
   key text NOT NULL,        -- device id | type id (without version)
   path text NOT NULL,
   policy jsonb NOT NULL,    -- { "mode": "deadband", "type": "absolute", "threshold": 2, "interval": "PT1M" }
   PRIMARY KEY (scope, key, path)
 );
+-- settings: retention days per category (§8)
+CREATE TABLE wp_history.settings (
+  category text PRIMARY KEY,
+  retention_days int NOT NULL,
+  version bigint NOT NULL   -- version of the settings document that wrote the row
+);
 ```
+
+These two tables are configuration: they are read from and written to `wp_history` of the **configuration** database (migration
+`HistoryConfiguration`), in the transaction of the publish (CFG §7.1). With the default store mapping that is the history database too; with a
+history database of its own, the empty tables there are not used. The history service starts once the migrations have run, because both
+create the schema `wp_history`.
 
 Value mapping: Bool → `v_bool`; Int/Decimal → `v_num`; Enum/String → `v_text`;
 Timestamp → `v_text` (ISO 8601 UTC, ms); Duration → `v_num` (seconds); Geo/List/Object → `v_json` (the WpValue JSON form); Null → no
@@ -229,7 +242,7 @@ listed in the event definition's `PersonalDataFields` (system events: `SysEventB
 ## 6. Property history policies
 
 Per property definition (MOD `HistoryPolicy`), overridable per device type/device in configuration
-(CFG, M3; `wp_history.policy_overrides`, reloaded every minute); precedence device override > type override > definition:
+(CFG §4 `history.policyOverride`; `wp_history.policy_overrides`, reloaded every minute and after a publish); precedence device override > type override > definition:
 
 | Mode | Writer behaviour |
 |---|---|
@@ -295,7 +308,7 @@ EVT §7.1). History stores events, health events, system events and operator not
 
 ## 8. Retention (T5.01)
 
-Settings (`wp_history.settings`, editable in configuration, CFG):
+Settings (`wp_history.settings`, published as `history.settings`, CFG §4; a change is applied right after the publish):
 
 | Category | Default | Min–max |
 |---|---|---|
@@ -455,3 +468,4 @@ by table; T5.01). The error text of a database failure is never logged (it can c
 | T2.13 | §4–§7 | HIS-U-001…HIS-U-020, HIS-I-001…HIS-I-010 |
 | T5.01 | §8–§10 | HIS-U-021…HIS-U-040, HIS-I-011…HIS-I-020 |
 | T5.02 | §11–§12 | HIS-U-041…HIS-U-055 |
+| T3.02b2 | §4, §6, §8 (configuration documents and applier, CFG §4) | CFG-U-084…CFG-U-087, CFG-I-011 |

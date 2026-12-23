@@ -1,15 +1,22 @@
 using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
 using Shouldly;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.History.Internal.Configuration;
+using Watchpoint.History.Internal.Policies;
 using Watchpoint.Host.Modules;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Scheduling;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Model.Documents;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
 
@@ -78,10 +85,108 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         (await node.ScalarAsync<long>("SELECT count(*) FROM wp_scheduling.holiday_sets", Ct)).ShouldBe(0);
     }
 
+    [Fact]
+    public async Task CFG_I_011_Retention_and_policy_overrides_publish_reload_conflict_and_roll_back()
+    {
+        await using var node = await StartAsync("i011", new StateModule(), new HistoryModule());
+        await CheckHistoryAsync(node, sql => node.ScalarAsync<long>(sql, Ct));
+    }
+
+    [Fact]
+    public async Task CFG_I_011_History_in_its_own_database_takes_its_configuration_from_the_configuration_database()
+    {
+        await postgres.StartAsync(Ct);
+        await using var history = await postgres.CreateDatabaseAsync("cfgmod.i011.history", Ct);
+        var cs = new NpgsqlConnectionStringBuilder(history.ConnectionString);
+        await using var node = await StartAsync("i011sep", new Dictionary<string, string?>
+        {
+            ["Database:Databases:history:Host"] = cs.Host,
+            ["Database:Databases:history:Port"] = cs.Port.ToString(CultureInfo.InvariantCulture),
+            ["Database:Databases:history:Name"] = cs.Database,
+            ["Database:Databases:history:Username"] = cs.Username,
+            ["Database:Databases:history:PasswordDev"] = cs.Password,
+            ["Database:Databases:history:Tls"] = "Disable",
+            ["Database:Stores:History"] = "history",
+        }, new StateModule(), new HistoryModule());
+
+        await CheckHistoryAsync(node, async sql =>
+        {
+            await using var connection = new NpgsqlConnection(history.ConnectionString);
+            await connection.OpenAsync(Ct);
+            await using var command = new NpgsqlCommand(sql, connection);
+            return Convert.ToInt64(await command.ExecuteScalarAsync(Ct), CultureInfo.InvariantCulture);
+        });
+    }
+
+    /// <param name="node">The node.</param>
+    /// <param name="historyScalar">A query on the history database.</param>
+    private static async Task CheckHistoryAsync(ConnectionNode node, Func<string, Task<long>> historyScalar)
+    {
+        var settings = HistoryDocuments.SettingsId;
+        var policy = Guid.CreateVersion7();
+        string Retention(int events) => $$$"""
+            {"retentionDays":{"events":{{{events}}},"alarms":1095,"commands":365,"propertyChanges":90,"aggregates":1095,"personalFields":30}}
+            """;
+        string Policy(string mode) => $$"""{"scope":"type","typeId":"ac.door","path":"temperature.value","mode":"{{mode}}","kind":"absolute","threshold":2}""";
+        async Task EventsPolicyBecomesAsync(long days)
+        {
+            // Applied by the history service after the commit.
+            using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+            timeout.CancelAfter(TestTimeouts.Container);
+            using var poll = new PeriodicTimer(TestTimeouts.PollInterval, TimeProvider.System);
+            while (await historyScalar("SELECT coalesce(max(extract(day from (config->>'drop_after')::interval)), 0)::bigint FROM timescaledb_information.jobs WHERE hypertable_name = 'events' AND proc_name LIKE '%retention%'") != days)
+            {
+                await poll.WaitForNextTickAsync(timeout.Token);
+            }
+        }
+
+        async Task<HistoryMode> ModeAsync()
+        {
+            var policies = node.Services.GetRequiredService<PolicyResolver>();
+            await policies.RefreshAsync(Ct);
+            return policies.Resolve(DeviceId.New(), new TypeRef(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value), "temperature.value").Mode;
+        }
+
+        // Apply: the running service uses both at once.
+        await ModeAsync();
+        await PublishAsync(node, ("history.settings", settings, EntryOperation.Update, Retention(200)), ("history.policyOverride", policy, EntryOperation.Create, Policy("deadband")));
+        (await ModeAsync()).ShouldBe(HistoryMode.Deadband);
+        await EventsPolicyBecomesAsync(200);
+
+        // Reload: a restarted node reads what was published.
+        await node.RestartAsync(Ct);
+        (await ModeAsync()).ShouldBe(HistoryMode.Deadband);
+        var live = await node.Services.GetRequiredService<IConfigObjectTypeRegistry>().Find("history.settings")!.LoadAsync(settings, Ct);
+        live!.Version.ShouldBe(1);
+        live.Content.GetProperty("retentionDays").GetProperty("events").GetInt32().ShouldBe(200);
+
+        // Conflict: the second of two drafts of one version is refused.
+        var first = await DraftAsync(node, ("history.settings", settings, EntryOperation.Update, Retention(150)), ("history.policyOverride", policy, EntryOperation.Update, Policy("none")));
+        var second = await DraftAsync(node, ("history.settings", settings, EntryOperation.Update, Retention(120)));
+        (await TryPublishAsync(node, first)).IsSuccess.ShouldBeTrue(node.Problems());
+        (await TryPublishAsync(node, second)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
+        (await ModeAsync()).ShouldBe(HistoryMode.None);
+
+        // Rollback of the version.
+        await RollbackAsync(node, 2);
+        (await ModeAsync()).ShouldBe(HistoryMode.Deadband);
+        await EventsPolicyBecomesAsync(200);
+
+        // A later module refuses: nothing changes, and the next publish works.
+        await RefuseLaterAsync(node, ("history.settings", settings, EntryOperation.Update, Retention(50)), ("history.policyOverride", policy, EntryOperation.Delete, null));
+        (await ModeAsync()).ShouldBe(HistoryMode.Deadband);
+        (await node.ScalarAsync<int>("SELECT retention_days FROM wp_history.settings WHERE category = 'events'", Ct)).ShouldBe(200);
+        await PublishAsync(node, ("history.policyOverride", policy, EntryOperation.Delete, null));
+        (await ModeAsync()).ShouldNotBe(HistoryMode.Deadband);
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_history.policy_overrides", Ct)).ShouldBe(0);
+    }
+
     private static ICalendarService Calendars(ConnectionNode node) => node.Services.GetRequiredService<ICalendarService>();
 
-    private Task<ConnectionNode> StartAsync(string name, params Watchpoint.Hosting.IWatchpointModule[] modules) =>
-        ConnectionNode.StartAsync(postgres, "cfgmod-" + name, new NodeOptions([.. modules, new ConfigurationModule()], new Dictionary<string, string?>(), services =>
+    private Task<ConnectionNode> StartAsync(string name, params Watchpoint.Hosting.IWatchpointModule[] modules) => StartAsync(name, [], modules);
+
+    private Task<ConnectionNode> StartAsync(string name, Dictionary<string, string?> settings, params Watchpoint.Hosting.IWatchpointModule[] modules) =>
+        ConnectionNode.StartAsync(postgres, "cfgmod-" + name, new NodeOptions([.. modules, new ConfigurationModule()], settings, services =>
         {
             services.TryAddSingleton<IConfigurationAuthorizer, AllowAll>();
             services.AddSingleton<IConfigApplier, RefusingApplier>();

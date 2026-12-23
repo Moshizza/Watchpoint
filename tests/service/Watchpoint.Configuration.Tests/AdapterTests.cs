@@ -145,7 +145,7 @@ public sealed class AdapterTests
         all.Select(t => t.Type).ShouldBe(
         [
             "registry.site", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.device", "registry.link", "registry.customField",
-            "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "history.policyOverride",
+            "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "history.settings", "history.policyOverride",
         ]);
         foreach (var type in all)
         {

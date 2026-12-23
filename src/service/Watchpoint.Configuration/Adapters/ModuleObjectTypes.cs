@@ -26,7 +26,7 @@ public static class ModuleObjectTypes
     private static TabularColumn Column(string field, string en, string fr, string ar, TabularValueKind kind = TabularValueKind.Text) => new(field, Header(en, fr, ar), kind);
 
     private static string S(string schema) => schema.Replace("@NAME", Name, StringComparison.Ordinal).Replace("@UUID", Uuid, StringComparison.Ordinal)
-        .Replace("@DATE", Date, StringComparison.Ordinal).Replace("@DAYMODE", DayMode, StringComparison.Ordinal).Replace("@RANGES", Ranges, StringComparison.Ordinal);
+        .Replace("@DAYS", """{"type":"integer"}""", StringComparison.Ordinal).Replace("@DATE", Date, StringComparison.Ordinal).Replace("@DAYMODE", DayMode, StringComparison.Ordinal).Replace("@RANGES", Ranges, StringComparison.Ordinal);
 
     /// <summary>The registry types (REG): site, location, tag family, tag, server, device, link, custom field.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> Registry { get; } =
@@ -89,9 +89,10 @@ public static class ModuleObjectTypes
         },
     ];
 
-    /// <summary>The history types (HIS): per-device or per-type property history policy overrides.</summary>
+    /// <summary>The history types (HIS): the retention (one document of the site) and the property history policies per device or type.</summary>
     public static IReadOnlyList<ObjectTypeDefinition> History { get; } =
     [
+        new("history.settings", "History", "config.history", S("""{"type":"object","required":["retentionDays"],"additionalProperties":false,"properties":{"retentionDays":{"type":"object","required":["events","alarms","commands","propertyChanges","aggregates","personalFields"],"additionalProperties":false,"properties":{"events":@DAYS,"alarms":@DAYS,"commands":@DAYS,"propertyChanges":@DAYS,"aggregates":@DAYS,"personalFields":@DAYS}}}}"""), []),
         new("history.policyOverride", "History", "config.history", S("""{"type":"object","required":["scope","path","mode"],"additionalProperties":false,"properties":{"scope":{"type":"string","enum":["device","type"]},"deviceId":@UUID,"typeId":{"type":"string","minLength":1},"path":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*\\.[a-z][a-zA-Z0-9]*$"},"mode":{"type":"string","enum":["everyChange","deadband","periodic","none"]},"kind":{"type":"string","enum":["absolute","percent"]},"threshold":{"type":"number","minimum":0},"interval":{"type":"string"}}}"""), [new("/deviceId", "registry.device")]),
     ];
 
