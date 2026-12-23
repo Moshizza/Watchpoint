@@ -411,8 +411,19 @@ Popup actions are delivered as `Notice` messages (`alarm.popup`) to targeted ses
 
 `ISnapshotParticipant` (STA §8.1): consumer `alarms`, kinds `alarm` (open alarms) and
 `alarm-eval` (evaluation states with pending timers, composite windows, escalation schedule).
-Closed alarms are removed from snapshots. Recovery restores them before replay; replaying records
-re-applies transitions idempotently (alarm ids in records).
+Closed alarms are removed from snapshots. Recovery restores the alarms before the replay.
+
+**Replay after a stop without a last snapshot (kill, power loss).** The log is the truth (T2.10d):
+
+- A replayed `alarm.*` record sets the alarm to the state it carries, and the evaluation state of its (rule, source) to the one it
+  had then: ticks are not in the log, so this is how a delay or a window that had ended is known. The alarm is part of the next
+  snapshot, whose checkpoint is past the record.
+- The other replayed records are evaluated to rebuild the evaluation state (count windows, sequences, delays), but their raise and
+  resolve requests change nothing: they were applied before the stop. The replay emits no alarm record.
+- A request whose transition is not in the log was lost with the node (killed between the append of a record and of its alarm
+  records). It is applied once, by the first call of the partition after the replay, without actions (§14). Requests are matched with
+  the recorded transitions by rule, source and time; those that depend on the device state by rule and source only, because the state
+  seen while replaying is the one after the replayed batch.
 
 ## 10. Delays and composite details (T2.11)
 
@@ -725,11 +736,17 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-140 | A read that started sees the alarms of the partition as they were, whatever changes meanwhile (T2.10e) |
 | ALM-U-141 | Live topic: subscribe, resync and filter change while alarms are changed (T2.10e) |
 | ALM-U-142 | Rules and overrides listed, read and resolved while they are saved and deleted (T2.10e) |
-| ALM-U-143 | Popups: a subscriber more than 10,000 changes behind and one that resyncs → each popup once per session; the fresh snapshot holds the alarms the deltas did not bring (T1.25e) |
-| ALM-U-144 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
+| ALM-U-143 | Events replayed after a kill, with or without a snapshot, whatever the replay batches: same counts, no alarm record; new events count again (T2.10d) |
+| ALM-U-144 | Property changes replayed after a kill neither repeat nor duplicate the alarm of a state rule (T2.10d) |
+| ALM-U-145 | Alarms raised by a tick (start delays, absent step) are not raised again after a replay (T2.10d) |
+| ALM-U-146 | A transition the log lost is applied exactly once after the replay (T2.10d) |
+| ALM-U-147 | Alarms restored from the log are in the next snapshot: a second kill keeps them (T2.10d) |
+| ALM-U-148 | A transition applied after the replay runs no actions (T2.10d) |
+| ALM-U-149 | Popups: a subscriber more than 10,000 changes behind and one that resyncs → each popup once per session; the fresh snapshot holds the alarms the deltas did not bring (T1.25e) |
+| ALM-U-150 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
-| ALM-I-003 | Crash during alarm actions → no duplicate actions |
+| ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
 | ALM-I-004 | API acknowledge concurrency (two clients) |
 | ALM-I-005 | Live topic over SignalR with filters |
 | ALM-I-006 | Rule CRUD via API with diagnostics |
@@ -758,3 +775,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.12 | §14–§15 | ALM-U-111…ALM-U-125, ALM-I-011…ALM-I-014 |
 | T2.10b | §3, §4, §8 | ALM-U-127…134 (persistence, rule service, templates, REST), ALM-I-001…ALM-I-010 |
 | T2.10e | §7.2, §8 (concurrent readers) | ALM-U-139…ALM-U-142 |
+| T2.10d | §9 (replay after a kill) | ALM-U-143…ALM-U-148, ALM-I-003 |

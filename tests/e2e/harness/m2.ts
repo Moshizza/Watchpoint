@@ -163,7 +163,6 @@ export const issues = {
   names: 'https://github.com/Moshizza/Watchpoint/issues/274',
   deviceAlarmHistory: 'https://github.com/Moshizza/Watchpoint/issues/275',
   historyEndpoints: 'https://github.com/Moshizza/Watchpoint/issues/276',
-  alarmReplay: 'https://github.com/Moshizza/Watchpoint/issues/280',
 } as const;
 
 /**

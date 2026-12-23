@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Health.Internal.Thresholds;
@@ -7,7 +8,7 @@ namespace Watchpoint.Health.Internal.Aggregation;
 /// <summary>Receives the status transitions of this node's items (system events, history).</summary>
 internal interface IHealthTransitionSink
 {
-    /// <summary>Handles the transitions of one snapshot.</summary>
+    /// <summary>Handles the transitions of one snapshot; called for every snapshot, also without transitions.</summary>
     /// <param name="transitions">The transitions, in item order.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that completes once they are handled.</returns>
@@ -27,7 +28,7 @@ internal interface IHealthSnapshotObserver
 /// <summary>
 /// Takes this node's snapshot (spec HLT §6): runs every collector, applies the thresholds, publishes the snapshot on the
 /// channel and hands the transitions to the sinks. A failing collector does not stop the others: the items it reported
-/// last are kept as <see cref="HealthStatus.Unknown"/>.
+/// last are kept as <see cref="HealthStatus.Unknown"/>. A failing sink or observer stops neither the others nor the snapshot.
 /// </summary>
 internal sealed class NodeHealthMonitor(
     HealthNode node,
@@ -85,12 +86,26 @@ internal sealed class NodeHealthMonitor(
             Log(transitions);
             foreach (var sink in _sinks)
             {
-                await sink.OnTransitionsAsync(transitions, ct).ConfigureAwait(false);
+                try
+                {
+                    await sink.OnTransitionsAsync(transitions, ct).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    HealthLog.ReceiverFailed(logger, sink.GetType().Name, e);
+                }
             }
 
             foreach (var observer in _observers)
             {
-                await observer.OnSnapshotAsync(snapshot, ct).ConfigureAwait(false);
+                try
+                {
+                    await observer.OnSnapshotAsync(snapshot, ct).ConfigureAwait(false);
+                }
+                catch (Exception e) when (e is not OperationCanceledException || !ct.IsCancellationRequested)
+                {
+                    HealthLog.ReceiverFailed(logger, observer.GetType().Name, e);
+                }
             }
 
             try
@@ -122,7 +137,8 @@ internal sealed class NodeHealthMonitor(
             }
             else
             {
-                HealthLog.Degraded(logger, t.ItemId, t.To.ToString(), t.Metric, t.Value, t.Unit, t.Threshold);
+                HealthLog.Degraded(logger, t.ItemId, t.To.ToString(), t.Metric, t.Value, t.Unit ?? string.Empty,
+                    t.Threshold?.ToString(CultureInfo.InvariantCulture) ?? "none");
             }
         }
     }

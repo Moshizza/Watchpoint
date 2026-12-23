@@ -202,7 +202,7 @@ public sealed class LiveTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_143_Each_popup_goes_out_once_when_a_subscriber_falls_behind_or_resyncs()
+    public async Task ALM_U_149_Each_popup_goes_out_once_when_a_subscriber_falls_behind_or_resyncs()
     {
         const int Alarms = 11_000; // More than a subscription may be behind (API §8.4): it gets a fresh snapshot instead of the deltas.
         var ct = TestContext.Current.CancellationToken;
@@ -238,7 +238,7 @@ public sealed class LiveTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_144_A_right_taken_away_stops_the_changes_already_queued()
+    public async Task ALM_U_150_A_right_taken_away_stops_the_changes_already_queued()
     {
         var ct = TestContext.Current.CancellationToken;
         var rule = Load();

@@ -527,7 +527,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-065 | U | A change during the snapshot is not replaced by it (the topics of API-U-064, `commands`, `approvals`, `commandGroups`, `drafts`) | Snapshot held after its states were read, item changes → the client shows the new state |
 | API-U-066 | U | A new filter reaches the client | Alarms outside the new filter leave in one delta that the client applies; a wider filter shows the added ones next to those already shown; drafts outside it leave with the snapshot |
 | API-U-067 | U | Shared subscription | A delivery that fails, or 10,000 changes missed → one resync with a fresh snapshot, later changes arrive; nothing after dispose, closing the subscription or its connection ends its task at once; producers never wait for a subscriber |
-| API-U-068 | U | Rights at delivery (`commands`) | `commands.viewAll` taken away while a command of another user is queued → not sent; the resync drops the others' commands (`alarms`: ALM-U-144) |
+| API-U-068 | U | Rights at delivery (`commands`) | `commands.viewAll` taken away while a command of another user is queued → not sent; the resync drops the others' commands (`alarms`: ALM-U-150) |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |
