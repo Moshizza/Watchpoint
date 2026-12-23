@@ -47,6 +47,9 @@ internal interface IConnectionHost
     /// </summary>
     TimeSpan? FailoverDue(Connection connection) => null;
 
+    /// <summary>The connected host the connection would start on now, if it is one that connects by itself (a remote host).</summary>
+    HostId? ReadyHost(Connection connection) => null;
+
     /// <summary>A host connected, went away or changed its settings: <see cref="FailoverDue"/> may differ. Handlers must not block.</summary>
     event Action<HostInfo>? HostChanged
     {
