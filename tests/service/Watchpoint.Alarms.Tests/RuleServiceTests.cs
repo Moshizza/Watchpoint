@@ -44,6 +44,54 @@ public sealed class RuleServiceTests : IDisposable
 
     [Fact]
     [Trait("layer", "U")]
+    public async Task ALM_U_142_Rules_and_overrides_are_read_while_they_change()
+    {
+        var rule = (await _service.SaveAsync(Harness.Rule(_forced, key: "a.rule"), create: true, Ct)).Value;
+        using var done = new CancellationTokenSource();
+        Task[] readers =
+        [
+            Read(() => _service.List().Count(r => r.Id == rule.Id).ShouldBe(1)),
+            Read(() => _service.Get(rule.Id).IsSuccess.ShouldBeTrue()),
+            Read(() => _service.Overrides().ShouldAllBe(o => o.Rule == rule.Id)),
+            Read(() =>
+            {
+                // The engine resolves overrides on the partition workers.
+                _h.Overrides.Invalidate();
+                _h.Overrides.Resolve(rule, Ids.D1).ShouldNotBeNull();
+            }),
+        ];
+
+        for (var round = 0; round < 100 && !readers.Any(r => r.IsCompleted); round++)
+        {
+            var added = new List<Guid>();
+            for (var i = 0; i < 10; i++)
+            {
+                var over = new RuleOverride(Guid.Empty, rule.Id, new RuleScope(Devices: [Ids.D1]), null, 50 + i, null, null, null, 0);
+                added.Add((await _service.SaveOverrideAsync(over, create: true, Ct)).Value.Id);
+            }
+
+            var other = (await _service.SaveAsync(Harness.Rule(_forced, key: "b.rule"), create: true, Ct)).Value;
+            (await _service.DeleteAsync(other.Id, Ct)).IsSuccess.ShouldBeTrue();
+            foreach (var id in added)
+            {
+                (await _service.DeleteOverrideAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+            }
+        }
+
+        await done.CancelAsync();
+        await Task.WhenAll(readers);
+
+        Task Read(Action read) => Task.Factory.StartNew(() =>
+        {
+            while (!done.IsCancellationRequested)
+            {
+                read();
+            }
+        }, CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
     public async Task ALM_U_129_Invalid_rules_and_duplicate_keys_are_refused_with_field_errors()
     {
         await _service.SaveAsync(Harness.Rule(_forced, key: "a.rule"), create: true, Ct);
