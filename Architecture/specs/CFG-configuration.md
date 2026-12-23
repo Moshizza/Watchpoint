@@ -558,7 +558,6 @@ in en, fr and ar (CFG-U-018).
 | 1310 | Information | Rollback draft {DraftId} created from version {Version} |
 | 1320 | Warning | Soft lock of {Type} {ObjectId} held by {Holder} broken by {UserId}: {Reason} |
 | 1321 | Information | Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates |
-| 1330 | Warning | drafts live topic: could not send the change of draft {DraftId} |
 
 On `CompleteApply` failure the module is asked to reload the affected objects from the database
 (self-healing), and a system event is raised.

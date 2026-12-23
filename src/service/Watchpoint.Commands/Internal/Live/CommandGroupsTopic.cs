@@ -1,5 +1,5 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Commands.Contracts;
@@ -15,10 +15,19 @@ namespace Watchpoint.Commands.Internal.Live;
 /// time the coordinator publishes progress (at most every 500 ms per group) and on completion, coalesced by group.
 /// Per-node sequence: no resume.
 /// </summary>
-internal sealed class CommandGroupsTopic(GroupCommandCoordinator groups) : ILiveTopic
+internal sealed class CommandGroupsTopic : ILiveTopic
 {
-    private readonly LiveSequence _sequence = new();
-    private readonly GroupCommandCoordinator _groups = groups;
+    private readonly GroupCommandCoordinator _groups;
+    private readonly LiveFeed<CommandId> _feed;
+
+    public CommandGroupsTopic(GroupCommandCoordinator groups, ILogger<CommandGroupsTopic>? logger = null)
+    {
+        _groups = groups;
+        _feed = new LiveFeed<CommandId>(Name, logger);
+
+        // For the life of the node.
+        groups.Progressed += _feed.Publish;
+    }
 
     public string Name => "commandGroups";
 
@@ -52,70 +61,36 @@ internal sealed class CommandGroupsTopic(GroupCommandCoordinator groups) : ILive
         return ids;
     }
 
-    private sealed class Subscription(CommandGroupsTopic topic, UserId user, bool viewAll, HashSet<Guid> initial, ILiveSink sink) : ILiveSubscription
+    private sealed class Subscription(CommandGroupsTopic topic, UserId user, bool viewAll, HashSet<Guid> initial, ILiveSink sink) : LiveSubscription<CommandId>(topic._feed, sink)
     {
-        private readonly ConcurrentDictionary<CommandId, byte> _ids = new(initial.Select(i => new KeyValuePair<CommandId, byte>(CommandId.From(i), 0)));
-        private bool _observing;
+        private HashSet<Guid> _ids = initial;
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
-        {
-            topic._groups.Progressed += OnProgress;
-            _observing = true;
-            return ValueTask.FromResult(new SubscribeOutcome(false, SendSnapshot()));
-        }
-
-        public ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
+        public override async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
             var ids = Parse(filter, out var error);
             if (error is not null)
             {
-                return ValueTask.FromResult<Result>(error);
+                return error;
             }
 
-            _ids.Clear();
-            foreach (var id in ids!)
-            {
-                _ids[CommandId.From(id)] = 0;
-            }
-
-            sink.Resync("filterInvalidated");
-            SendSnapshot();
-            return ValueTask.FromResult(Result.Success());
+            await RestartAsync("filterInvalidated", () => _ids = ids!, ct).ConfigureAwait(false);
+            return Result.Success();
         }
 
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
-        {
-            sink.Resync(reason);
-            SendSnapshot();
-            return ValueTask.CompletedTask;
-        }
+        protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) =>
+            ValueTask.FromResult<IReadOnlyList<object>>([.. _ids.Select(id => topic._groups.View(CommandId.From(id))).OfType<CommandGroup>().Where(Visible)
+                .Select(g => (object)CommandGroupLiveItem.Of(g))]);
 
-        public ValueTask DisposeAsync()
+        protected override ValueTask DeliverAsync(long sequence, CommandId change, CancellationToken ct)
         {
-            if (_observing)
+            if (_ids.Contains(change.Value) && topic._groups.View(change) is { } group && Visible(group))
             {
-                topic._groups.Progressed -= OnProgress;
+                Sink.Delta(sequence, CommandGroupLiveItem.Of(group), change.Value.ToString("N"));
             }
 
             return ValueTask.CompletedTask;
-        }
-
-        private long SendSnapshot()
-        {
-            var sequence = topic._sequence.Current;
-            var items = _ids.Keys.Select(topic._groups.View).OfType<CommandGroup>().Where(Visible).Select(g => (object)CommandGroupLiveItem.Of(g)).ToList();
-            sink.SendSnapshot(sequence, items);
-            return sequence;
         }
 
         private bool Visible(CommandGroup group) => viewAll || group.Issuer.Identity == user;
-
-        private void OnProgress(CommandId id)
-        {
-            if (_ids.ContainsKey(id) && topic._groups.View(id) is { } group && Visible(group))
-            {
-                topic._sequence.Next(sequence => sink.Delta(sequence, CommandGroupLiveItem.Of(group), id.Value.ToString("N")));
-            }
-        }
     }
 }
