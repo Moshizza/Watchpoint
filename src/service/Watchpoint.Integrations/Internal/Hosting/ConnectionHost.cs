@@ -170,11 +170,11 @@ internal sealed class RemoteConnectionHost(PackageCatalog catalog, IRemoteHosts 
         }
 
         if (registry.Get(primary).TryGetValue(out var info, out _) && info.BackupHost is { } backup
-            && hosts.Find(primary.Value) is not { State: HostState.Ready } && UnavailableLongEnough(primary.Value)
+            && UnavailableForTheDelay(primary.Value) is { } since
             && hosts.Find(backup.Value) is { State: HostState.Ready })
         {
             _failedOver[connection.Id] = backup.Value;
-            IntegrationLog.ConnectionFailedOver(logger, connection.Id.Value, backup.Value);
+            IntegrationLog.ConnectionFailedOver(logger, connection.Id.Value, backup.Value, primary.Value, since);
             return backup.Value;
         }
 
@@ -201,9 +201,14 @@ internal sealed class RemoteConnectionHost(PackageCatalog catalog, IRemoteHosts 
         return new HostedConnector(hosts.CreateConnector(hostId, spec), spec.Permissions, null) { Limits = specOf.Limits };
     }
 
-    /// <summary>Unavailable for the failover delay (a host never seen since the node started counts from the node's start).</summary>
-    private bool UnavailableLongEnough(Guid hostId) =>
-        hosts.Find(hostId)?.UnavailableSince is not { } since || time.GetUtcNow() - since >= options.FailoverDelay;
+    /// <summary>
+    /// Since when the host is unavailable, once that is the failover delay or longer; else <see langword="null"/>. A host the node
+    /// has not seen yet (it has just started, or the host was just paired) is not known to be down: the connection is placed on
+    /// it, which creates it unavailable from then on, so the delay counts from there. The host is read once: read twice, it could
+    /// connect in between.
+    /// </summary>
+    private DateTimeOffset? UnavailableForTheDelay(Guid hostId) =>
+        hosts.Find(hostId) is { State: not HostState.Ready, UnavailableSince: { } since } && time.GetUtcNow() - since >= options.FailoverDelay ? since : null;
 }
 
 /// <summary>Chooses the host of a connection from its <see cref="Connection.HostMode"/> (IHO §4); remote hosts arrive with T4.02.</summary>
