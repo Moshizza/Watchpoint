@@ -636,4 +636,50 @@ public sealed class ConnectorContextTests
         // FlushAsync reports deltas since the last call: the 2 overflow drops (not reported yet) and the 4 accepted.
         (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(4, 2, 0));
     }
+
+    [Fact]
+    public async Task IRT_U_070_Reports_of_a_device_created_after_the_map_is_ready_are_replayed_in_order()
+    {
+        await using var h = new ConnectionHarness();
+        var (sink, map, counters) = SinkWithEmptyMap(h, out var id);
+        await using var disposableSink = sink;
+        var server = h.Registry.AddServer(id, "root");
+        Rebuild(h, map, id);
+        map.Ready.ShouldBeTrue("rebuilt once since connect");
+
+        // Like a C-MQTT mapping (§6.1): the reports come first, the inventory that creates the device later.
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"));
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        sink.ReportDeviceHealth(_d1, Connectivity.Online);
+        sink.ReportServerHealth("dynamic", Connectivity.Online);
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("closed"));
+        (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(0, 0, 0), "held, not counted unknown");
+        sink.Buffered.ShouldBe(5);
+
+        // A rebuild for another reason does not contain them yet: still held.
+        h.Registry.AddDevice(server, "other");
+        Rebuild(h, map, id);
+        counters.Unknown.ShouldBe(0);
+        sink.Buffered.ShouldBe(5);
+
+        var device = h.Registry.AddDevice(server, "d1");
+        var dynamicServer = h.Registry.AddServer(id, "dynamic");
+        Rebuild(h, map, id);
+
+        (await sink.FlushAsync(Ct)).ShouldBe(new SinkFlushResult(5, 0, 0));
+        counters.Unknown.ShouldBe(0);
+        sink.Buffered.ShouldBe(0);
+        var all = h.Ingest.All;
+        all.Select(o => o.Kind).ShouldBe([ObservationKind.Property, ObservationKind.Event, ObservationKind.Health, ObservationKind.Health, ObservationKind.Property]);
+        all[0].Value.ShouldBe(WpValue.Enum("open"));
+        all[4].Value.ShouldBe(WpValue.Enum("closed"));
+        all[3].Server.ShouldBe(dynamicServer.Id);
+        all.Where((_, i) => i != 3).ShouldAllBe(o => o.Device == device.Id);
+    }
+
+    private static void Rebuild(ConnectionHarness h, DeviceMap map, ConnectionId id)
+    {
+        map.Update(DeviceMapSnapshot.Load(h.Registry, id));
+        map.MarkReady();
+    }
 }
