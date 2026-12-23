@@ -10,7 +10,7 @@ namespace Watchpoint.Integration.Sdk.Logging;
 public static partial class RedactionExtensions
 {
     private static readonly Regex _defaultSecretRegex = new(
-        @"(?i)(""(?:password|secret|token|apikey|authorization|bearer|cookie)""\s*:\s*"")[^""]*("")|((?:password|secret|token|apikey|authorization)\s*=\s*)[^\s&;]+",
+        @"(?i)(""(?:password|secret|token|apikey|authorization|bearer|cookie)""\s*:\s*"")(?:[^""\\]|\\.)*("")|((?:password|secret|token|apikey|authorization)\s*=\s*)[^\s&;]+",
         RegexOptions.Compiled);
 
     /// <summary>
@@ -48,7 +48,7 @@ public static partial class RedactionExtensions
                     continue;
                 }
 
-                var customPattern = $@"(?i)(""{Regex.Escape(field)}""\s*:\s*"")[^""]*("")|({Regex.Escape(field)}\s*=\s*)[^\s&;]+";
+                var customPattern = $@"(?i)(""{Regex.Escape(field)}""\s*:\s*"")(?:[^""\\]|\\.)*("")|({Regex.Escape(field)}\s*=\s*)[^\s&;]+";
                 masked = Regex.Replace(masked, customPattern, match =>
                 {
                     if (match.Groups[1].Success)

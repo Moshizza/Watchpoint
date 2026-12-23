@@ -182,17 +182,25 @@ public sealed class EngineBehaviourTests
         areaState.AreaState = "full";
         areaState.Properties["armable.armState"] = "full";
 
+        var events = new List<SimEventRecord>();
+        site.EventEmitted += e => events.Add(e);
+
         var zoneState = site.GetDeviceState("zone-001-01")!;
         var time = TestTime.CreateProvider();
+        var rates = ActivityRates.ForActivity(SiteActivity.Stress);
 
-        zoneState.ZoneActiveTimer = TimeSpan.FromSeconds(5);
-        zoneState.Properties["zoneInput.state"] = "active";
-        areaState.AreaState = "alarm";
-        areaState.Properties["armable.armState"] = "alarm";
-        site.EmitEvent(areaState.Device.NativeId, "armable.alarm", new Dictionary<string, object?> { ["causeZone"] = zoneState.Device.NativeId }, time.GetUtcNow());
+        // An hour-long tick makes the activation certain.
+        IntrusionBehaviour.TickZone(zoneState, TimeSpan.FromHours(1), time.GetUtcNow(), rates, 1.0, site);
 
         areaState.AreaState.ShouldBe("alarm");
         areaState.Properties["armable.armState"].ShouldBe("alarm");
+        events.Select(e => e.Event).ShouldBe(["zoneInput.activated"]);
+
+        // Activations last at most 10 s.
+        IntrusionBehaviour.TickZone(zoneState, TimeSpan.FromSeconds(11), time.GetUtcNow(), rates, 1.0, site);
+
+        zoneState.Properties["zoneInput.state"].ShouldBe("normal");
+        events.Select(e => e.Event).ShouldBe(["zoneInput.activated", "zoneInput.restored"]);
     }
 
     [Fact]

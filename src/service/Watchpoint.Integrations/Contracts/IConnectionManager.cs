@@ -96,6 +96,16 @@ public interface IConnectionManager
     /// <returns>Success, <c>irt.connection.not_found</c> or a validation error.</returns>
     Task<Result> SetProtocolTraceAsync(ConnectionId id, TimeSpan duration, CancellationToken ct);
 
+    /// <summary>What a connection's connector logged while its protocol trace was on, as text (spec IRT §8): masked, bounded, from memory.</summary>
+    /// <param name="id">The connection.</param>
+    /// <returns>The text (a header alone when there is nothing), or <c>irt.connection.not_found</c>.</returns>
+    Result<string> GetProtocolTrace(ConnectionId id);
+
+    /// <summary>The diagnostic actions the manifest declares for a connection's connector (SCM §5.3), running or not.</summary>
+    /// <param name="id">The connection.</param>
+    /// <returns>The actions in the manifest's order, <c>irt.connection.not_found</c> or <c>irt.package.not_found</c>.</returns>
+    Result<IReadOnlyList<ConnectorDiagnosticAction>> GetDiagnosticActions(ConnectionId id);
+
     /// <summary>Lists the state timeline of a connection.</summary>
     /// <param name="id">The connection.</param>
     /// <param name="from">The earliest time (inclusive).</param>
@@ -112,15 +122,21 @@ public interface IConnectionManager
 
     /// <summary>
     /// Runs a diagnostic action of a running connector that implements <see cref="IDiagnostics"/>, within
-    /// <see cref="ConnectionsOptions.DiagnosticActionTimeout"/>. Every run is audited (<c>integrations.diagnosticActionRun</c>).
+    /// <see cref="ConnectionsOptions.DiagnosticActionTimeout"/>. Only an action the manifest declares runs, with arguments its
+    /// parameter schema accepts (defaults filled in) and, when it writes to a device, only confirmed. Every run is audited
+    /// (<c>integrations.diagnosticActionRun</c>).
     /// </summary>
     /// <param name="id">The connection.</param>
     /// <param name="actionId">The action id of the connector.</param>
     /// <param name="args">The action arguments (a JSON object).</param>
+    /// <param name="confirmed">Whether the user confirmed that the action changes a device.</param>
     /// <param name="context">Who runs it.</param>
     /// <param name="ct">Cancels the call.</param>
-    /// <returns>The connector's message, its refusal, <c>irt.connection.not_running</c>, or <c>irt.connection.not_supported</c>.</returns>
-    Task<Result<ConnectorMessage>> RunDiagnosticActionAsync(ConnectionId id, string actionId, JsonElement args, ChangeContext context, CancellationToken ct);
+    /// <returns>
+    /// The connector's message, its refusal, <c>irt.connection.not_running</c>, <c>irt.connection.not_supported</c>,
+    /// <c>irt.connection.action_unknown</c>, <c>irt.connection.confirmation_required</c>, or a validation error with paths under <c>/args</c>.
+    /// </returns>
+    Task<Result<ConnectorMessage>> RunDiagnosticActionAsync(ConnectionId id, string actionId, JsonElement args, bool confirmed, ChangeContext context, CancellationToken ct);
 
     /// <summary>Raised after every state change, in order per connection.</summary>
     event EventHandler<ConnectionStatusChangedEventArgs>? StatusChanged;

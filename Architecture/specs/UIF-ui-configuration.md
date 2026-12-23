@@ -226,10 +226,11 @@ counters; actions start/stop/restart (`config.integrations.operate`), rediscover
 grid filtered by it (`/config/devices?server=`); state timeline (one bar per period of 1 hour, 24 hours or
 7 days, with its legend and the changes as a table; the time before the first known change is "not known").
 
-Diagnostics (`config.integrations.operate`): items of the connector, its actions (`actions` of
-`GET …/diagnostics`; parameters as a form; an action with `writesToDevice` asks for a confirmation that names
-the connection), the message each answers, and the protocol trace (duration, download). Actions and download
-are hidden while the server does not answer `actions` (T1.16e); an empty list shows "no actions".
+Diagnostics (`config.integrations.operate`): items of the connector and the actions its package declares
+(IRT §10; parameters as a form; listed but not runnable while the connection is stopped; none → "no actions"),
+with the message each answers. An action with `writesToDevice` asks for a confirmation that names the action and
+the connection, and is sent with `confirm: true`; the server refuses it otherwise. Protocol trace: duration, then
+the download of the recording (IRT §8.1).
 
 Name, location, auto-import, interval, host mode and settings are edited like any object (draft or quick edit,
 type `integrations.connection`), with the same settings form and test. A connection on a remote host stays

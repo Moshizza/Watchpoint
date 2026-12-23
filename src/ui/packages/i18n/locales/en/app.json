@@ -2031,7 +2031,6 @@
         "title": "Diagnostics",
         "refresh": "Refresh",
         "notRunning": "Available while the connection works.",
-        "unsupported": "This system offers no diagnostics.",
         "levels": {
           "warning": "Warning",
           "error": "Error"

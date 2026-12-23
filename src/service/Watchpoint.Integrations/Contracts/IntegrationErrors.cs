@@ -37,6 +37,8 @@ public static class IntegrationErrors
     public const string LocationUnknown = "irt.connection.location_unknown";
     public const string NotSupported = "irt.connection.not_supported";
     public const string InventoryInvalid = "irt.inventory.invalid";
+    public const string DiagnosticActionUnknown = "irt.connection.action_unknown";
+    public const string ConfirmationRequired = "irt.connection.confirmation_required";
 #pragma warning restore CS1591
 
     /// <summary>Package version (or connector) not in the catalogue.</summary>

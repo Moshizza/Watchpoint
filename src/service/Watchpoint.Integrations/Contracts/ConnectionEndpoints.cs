@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text;
 using System.Text.Json;
 using System.Xml;
 using Microsoft.AspNetCore.Builder;
@@ -133,19 +134,21 @@ public static class ConnectionEndpoints
 
             return Status(manager, id, await manager.SetProtocolTraceAsync(ConnectionId.From(id), value, ct).ConfigureAwait(false));
         }).WithName("Connections_StartProtocolTrace").WithSummary("Enable the protocol trace for a duration");
-        group.MapGet("{id:guid}/diagnostics", async (Guid id, IConnectionManager manager, CancellationToken ct) =>
+
+        // Reads: not limited to the desktop client as the changes above.
+        var inspect = group.MapGroup(string.Empty).RequirePermission(OperatePermission);
+        inspect.MapGet("{id:guid}/protocol-trace", (Guid id, HttpContext http, IConnectionManager manager) =>
         {
-            var connectionId = ConnectionId.From(id);
-            if (!manager.Get(connectionId).TryGetValue(out var connection, out var error))
+            if (!manager.GetProtocolTrace(ConnectionId.From(id)).TryGetValue(out var text, out var error))
             {
                 return EndpointResults.Problem(error);
             }
 
-            var read = await manager.GetDiagnosticsAsync(connectionId, ct).ConfigureAwait(false);
-            return read.TryGetValue(out var items, out error)
-                ? EndpointResults.Json(StatusCodes.Status200OK, writer => WriteDiagnostics(writer, items, connection.PackageId.Value))
-                : EndpointResults.Problem(error);
-        }).RequirePermission(OperatePermission).WithName("Connections_GetDiagnostics").WithSummary("Diagnostics of the running connector");
+            http.Response.Headers.CacheControl = "no-store";
+            return Results.File(Encoding.UTF8.GetBytes(text), "text/plain; charset=utf-8", $"protocol-trace-{id:D}.txt");
+        }).WithName("Connections_DownloadProtocolTrace").WithSummary("Download the protocol trace (text, secrets masked)");
+        inspect.MapGet("{id:guid}/diagnostics", GetDiagnosticsAsync)
+            .WithName("Connections_GetDiagnostics").WithSummary("Diagnostics of the running connector and the actions it offers");
         operate.MapPost("{id:guid}/diagnostics/{actionId}", RunDiagnosticActionAsync)
             .WithName("Connections_RunDiagnosticAction").WithSummary("Run a diagnostic action of the running connector");
         return endpoints;
@@ -292,6 +295,30 @@ public static class ConnectionEndpoints
         });
     }
 
+    private static async Task<IResult> GetDiagnosticsAsync(Guid id, IConnectionManager manager, CancellationToken ct)
+    {
+        var connectionId = ConnectionId.From(id);
+        if (!manager.Get(connectionId).TryGetValue(out var connection, out var error) ||
+            !manager.GetDiagnosticActions(connectionId).TryGetValue(out var actions, out error))
+        {
+            return EndpointResults.Problem(error);
+        }
+
+        // The actions are known without the connector: a stopped connection, or one without diagnostics, has no items.
+        var read = await manager.GetDiagnosticsAsync(connectionId, ct).ConfigureAwait(false);
+        if (!read.TryGetValue(out var items, out error))
+        {
+            if (error.Code.Value is not (IntegrationErrors.ConnectionNotRunning or IntegrationErrors.NotSupported))
+            {
+                return EndpointResults.Problem(error);
+            }
+
+            items = [];
+        }
+
+        return EndpointResults.Json(StatusCodes.Status200OK, writer => WriteDiagnostics(writer, items, actions, connection.PackageId.Value));
+    }
+
     private static async Task<IResult> RunDiagnosticActionAsync(Guid id, string actionId, HttpContext http, IConnectionManager manager, CancellationToken ct)
     {
         var connectionId = ConnectionId.From(id);
@@ -313,7 +340,8 @@ public static class ConnectionEndpoints
             return EndpointResults.Problem(CommonErrors.ValidationFailed([CommonErrors.InvalidFormatAt("/args", "JSON object")]));
         }
 
-        var ran = await manager.RunDiagnosticActionAsync(connectionId, actionId, args.Clone(), new ChangeContext(http.CurrentUser().UserId, "api"), ct).ConfigureAwait(false);
+        var confirmed = body.RootElement.TryGetProperty("confirm", out var confirm) && confirm.ValueKind == JsonValueKind.True;
+        var ran = await manager.RunDiagnosticActionAsync(connectionId, actionId, args.Clone(), confirmed, new ChangeContext(http.CurrentUser().UserId, "api"), ct).ConfigureAwait(false);
         return ran.TryGetValue(out var message, out error)
             ? EndpointResults.Json(StatusCodes.Status200OK, writer =>
             {
@@ -597,7 +625,7 @@ public static class ConnectionEndpoints
         writer.WriteEndObject();
     }
 
-    private static void WriteDiagnostics(Utf8JsonWriter writer, IReadOnlyList<DiagnosticItem> items, string package)
+    private static void WriteDiagnostics(Utf8JsonWriter writer, IReadOnlyList<DiagnosticItem> items, IReadOnlyList<ConnectorDiagnosticAction> actions, string package)
     {
         writer.WriteStartObject();
         writer.WriteStartArray("items");
@@ -609,6 +637,22 @@ public static class ConnectionEndpoints
             writer.WritePropertyName("value");
             JsonSerializer.Serialize(writer, item.Value, ApiJson.Options);
             writer.WriteString("level", JsonNamingPolicy.CamelCase.ConvertName(item.Level.ToString()));
+            writer.WriteEndObject();
+        }
+
+        writer.WriteEndArray();
+        writer.WriteStartArray("actions");
+        foreach (var action in actions)
+        {
+            writer.WriteStartObject();
+            writer.WriteString("id", action.Id);
+            if (action.Parameters is { } parameters)
+            {
+                writer.WritePropertyName("parameters");
+                parameters.WriteTo(writer);
+            }
+
+            writer.WriteBoolean("writesToDevice", action.WritesToDevice);
             writer.WriteEndObject();
         }
 

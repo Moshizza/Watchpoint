@@ -9,7 +9,7 @@ import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, Dialog, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { ConnectionRecord, DiagnosticAction, DiagnosticItem, Message } from './integrationsApi.ts';
 import { Mark } from './parts.tsx';
-import { integrationKeys, isNotOffered, useIntegrationsApi } from './queries.ts';
+import { integrationKeys, useIntegrationsApi } from './queries.ts';
 import { SettingsForm } from './SettingsForm.tsx';
 import { useIntegrationTexts } from './texts.ts';
 import { useSettings } from './useSettings.ts';
@@ -48,18 +48,18 @@ function ActionDialog(props: { connection: ConnectionRecord; action: DiagnosticA
     if (blocked) {
       return;
     }
-    if (action.writesToDevice === true) {
+    if (action.writesToDevice) {
       setConfirming(true);
     } else {
-      void run();
+      void run(false);
     }
   };
-  const run = async () => {
+  const run = async (confirmed: boolean) => {
     setBusy(true);
     setError(undefined);
     setResult(undefined);
     try {
-      setResult(await integrations.runDiagnostic(connection.id, action.id, settings.document));
+      setResult(await integrations.runDiagnostic(connection.id, action.id, settings.document, confirmed));
     } catch (failure) {
       setError(failure);
     } finally {
@@ -111,7 +111,7 @@ function ActionDialog(props: { connection: ConnectionRecord; action: DiagnosticA
         onOpenChange={setConfirming}
         onConfirm={() => {
           setConfirming(false);
-          void run();
+          void run(true);
         }}
         title={t('config.integrations.diagnostics.writesTitle')}
         description={t('config.integrations.diagnostics.writesText', {
@@ -128,7 +128,7 @@ function ActionDialog(props: { connection: ConnectionRecord; action: DiagnosticA
 const traceMinutes = [5, 15, 60] as const;
 
 /** Protocol trace (UIF §7.3): records for a while, then the file. */
-function ProtocolTrace(props: { connection: ConnectionRecord; canDownload: boolean; onChanged(): void }) {
+function ProtocolTrace(props: { connection: ConnectionRecord; onChanged(): void }) {
   const t = useT('app');
   const { culture } = useCulture();
   const timeZone = useUserTimeZone();
@@ -182,7 +182,7 @@ function ProtocolTrace(props: { connection: ConnectionRecord; canDownload: boole
             })}
           </span>
         )}
-        {props.canDownload && until !== null ? (
+        {until !== null ? (
           <button
             type="button"
             className={buttonClass}
@@ -219,13 +219,12 @@ export function DiagnosticsSection(props: { connection: ConnectionRecord; runnin
     queryFn: () => integrations.diagnostics(connection.id),
     retry: false,
   });
-  const unsupported = isNotOffered(query.error);
   const actions = query.data?.actions;
   return (
     <section aria-label={t('config.integrations.diagnostics.title')} className="flex flex-col gap-3">
       <header className="flex items-center gap-3">
         <h2 className="font-medium">{t('config.integrations.diagnostics.title')}</h2>
-        {running && !unsupported ? (
+        {running ? (
           <button type="button" className={buttonClass} onClick={() => void query.refetch()}>
             {t('config.integrations.diagnostics.refresh')}
           </button>
@@ -233,8 +232,6 @@ export function DiagnosticsSection(props: { connection: ConnectionRecord; runnin
       </header>
       {!running ? (
         <p className="text-sm text-wp-text-muted">{t('config.integrations.diagnostics.notRunning')}</p>
-      ) : unsupported ? (
-        <p className="text-sm text-wp-text-muted">{t('config.integrations.diagnostics.unsupported')}</p>
       ) : query.error !== null ? (
         <PageError error={query.error} />
       ) : (
@@ -271,8 +268,7 @@ export function DiagnosticsSection(props: { connection: ConnectionRecord; runnin
           ))}
         </div>
       )}
-      {/* The server that lists the actions also answers the trace file (T1.16e): one sign for both. */}
-      <ProtocolTrace connection={connection} canDownload={actions !== undefined} onChanged={props.onChanged} />
+      <ProtocolTrace connection={connection} onChanged={props.onChanged} />
       {action === undefined ? null : (
         <ActionDialog
           connection={connection}

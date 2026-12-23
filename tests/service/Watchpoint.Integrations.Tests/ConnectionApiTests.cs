@@ -29,7 +29,7 @@ public sealed class ConnectionApiTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task IRT_U_071_Diagnostics_are_listed_and_actions_run_audited_with_their_result()
+    public async Task IRT_U_076_Diagnostics_are_listed_and_actions_run_audited_with_their_result()
     {
         await using var h = new ConnectionHarness();
         var connector = new WizardConnector();
@@ -41,9 +41,21 @@ public sealed class ConnectionApiTests
         var id = await h.CreateAsync();
         var path = $"/api/v1/connections/{id.Value:D}/diagnostics";
 
-        // Not running yet, unknown connection, missing permission, wrong client.
-        (await CodeAsync(await admin.GetAsync(path, Ct))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.ConnectionNotRunning));
-        (await CodeAsync(await RunAsync(admin, path + "/check", new { }))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.ConnectionNotRunning));
+        h.Packages.Actions =
+        [
+            new("check", ConnectionHarness.Json("""{"type":"object","required":["target"],"properties":{"target":{"type":"string"},"times":{"type":"integer","default":3}}}""")),
+            new("nope", null),
+            new("open", null, WritesToDevice: true),
+        ];
+
+        // Not running yet: the actions are known, the values are not; an action does not run.
+        var stopped = await admin.GetFromJsonAsync<JsonElement>(path, Ct);
+        stopped.GetProperty("items").GetArrayLength().ShouldBe(0);
+        stopped.GetProperty("actions").EnumerateArray().Select(a => (a.GetProperty("id").GetString(), a.GetProperty("writesToDevice").GetBoolean(), a.TryGetProperty("parameters", out _)))
+            .ShouldBe([("check", false, true), ("nope", false, false), ("open", true, false)]);
+
+        // Unknown connection, missing permission, wrong client.
+        (await CodeAsync(await RunAsync(admin, path + "/nope", new { }))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.ConnectionNotRunning));
         await h.Manager.ActivateAsync(Ct);
         await h.WaitForAsync(id, ConnectionState.Connected);
         var unknown = $"/api/v1/connections/{Guid.CreateVersion7():D}/diagnostics";
@@ -53,6 +65,20 @@ public sealed class ConnectionApiTests
         (await CodeAsync(await RunAsync(user, path + "/check", new { }))).ShouldBe((HttpStatusCode.Forbidden, "common.forbidden"));
         (await CodeAsync(await RunAsync(web, path + "/check", new { }))).ShouldBe((HttpStatusCode.Forbidden, "api.client_kind.not_allowed"));
         (await CodeAsync(await RunAsync(admin, path + "/check", new { args = 3 }))).Status.ShouldBe(HttpStatusCode.BadRequest);
+
+        // What the manifest does not declare, arguments its schema refuses, a write nobody confirmed.
+        (await CodeAsync(await RunAsync(admin, path + "/hidden", new { confirm = true }))).ShouldBe((HttpStatusCode.NotFound, IntegrationErrors.DiagnosticActionUnknown));
+        using (var refused = await RunAsync(admin, path + "/check", new { args = new { target = 5 } }))
+        {
+            refused.StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+            (await refused.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("errors").EnumerateArray().Single().GetProperty("path").GetString().ShouldBe("/args/target");
+        }
+
+        foreach (var unconfirmed in new object[] { new { }, new { confirm = false }, new { confirm = "true" } })
+        {
+            (await CodeAsync(await RunAsync(admin, path + "/open", unconfirmed))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.ConfirmationRequired));
+        }
+
         connector.Runs.ShouldBeEmpty();
         h.Audit.Records.ShouldBeEmpty("nothing reached the connector");
 
@@ -66,14 +92,17 @@ public sealed class ConnectionApiTests
         ran.StatusCode.ShouldBe(HttpStatusCode.OK);
         var message = (await ran.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("message");
         (message.GetProperty("key").GetString(), message.GetProperty("args").GetProperty("target").GetString()).ShouldBe(("packages.vendor.acme.diag.checked", "d1"));
-        connector.Runs.ShouldBe([("check", """{"target":"d1"}""")]);
+        connector.Runs.ShouldBe([("check", """{"target":"d1","times":3}""")], "defaults are filled in");
         (await CodeAsync(await RunAsync(admin, path + "/nope", new { }))).ShouldBe((HttpStatusCode.UnprocessableEntity, "acme.unknown_action"));
 
-        // Each run is one audit record, with who, what and the outcome.
-        h.Audit.Records.Select(r => (r.Action.Value, r.Outcome, r.Details!.Value.GetProperty("action").GetString(), r.Details!.Value.GetProperty("error").GetString())).ShouldBe(
+        (await RunAsync(admin, path + "/open", new { confirm = true })).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        // Each run is one audit record, with who, what, whether it writes to a device, and the outcome.
+        h.Audit.Records.Select(r => (r.Action.Value, r.Outcome, r.Details!.Value.GetProperty("action").GetString(), r.Details!.Value.GetProperty("writesToDevice").GetBoolean(), r.Details!.Value.GetProperty("error").GetString())).ShouldBe(
         [
-            ("integrations.diagnosticActionRun", AuditOutcome.Success, "check", null),
-            ("integrations.diagnosticActionRun", AuditOutcome.Failure, "nope", "acme.unknown_action"),
+            ("integrations.diagnosticActionRun", AuditOutcome.Success, "check", false, null),
+            ("integrations.diagnosticActionRun", AuditOutcome.Failure, "nope", false, "acme.unknown_action"),
+            ("integrations.diagnosticActionRun", AuditOutcome.Success, "open", true, null),
         ]);
         h.Audit.Records.ShouldAllBe(r => r.Objects.Single() == new AuditObjectRef("integrations.connection", id.Value));
         h.Audit.Records[0].Details!.Value.GetProperty("args").GetProperty("target").GetString().ShouldBe("d1");
@@ -81,20 +110,21 @@ public sealed class ConnectionApiTests
     }
 
     [Fact]
-    public async Task IRT_U_072_Diagnostics_of_a_connector_without_them_are_not_supported()
+    public async Task IRT_U_077_A_connector_without_diagnostics_has_no_items_and_runs_no_action()
     {
         await using var h = new ConnectionHarness();
         await using var api = await ApiAsync(h);
         using var admin = api.Client(admin: true);
         var path = $"/api/v1/connections/{(await h.StartedAsync()).Value:D}/diagnostics";
 
-        (await CodeAsync(await admin.GetAsync(path, Ct))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.NotSupported));
+        var read = await admin.GetFromJsonAsync<JsonElement>(path, Ct);
+        (read.GetProperty("items").GetArrayLength(), read.GetProperty("actions").GetArrayLength()).ShouldBe((0, 0));
         (await CodeAsync(await RunAsync(admin, path + "/check", new { }))).ShouldBe((HttpStatusCode.UnprocessableEntity, IntegrationErrors.NotSupported));
         h.Audit.Records.ShouldBeEmpty();
     }
 
     [Fact]
-    public async Task IRT_U_073_Connection_test_returns_the_identity_of_the_system()
+    public async Task IRT_U_078_Connection_test_returns_the_identity_of_the_system()
     {
         await using var h = new ConnectionHarness();
         await using var api = await ApiAsync(h);
@@ -115,7 +145,7 @@ public sealed class ConnectionApiTests
     }
 
     [Fact]
-    public async Task IRT_U_074_Discovery_job_reports_the_connectors_progress_and_the_parent_of_each_device()
+    public async Task IRT_U_079_Discovery_job_reports_the_connectors_progress_and_the_parent_of_each_device()
     {
         await using var h = new ConnectionHarness();
         h.Host.OtherFactory = () => new WizardConnector();
@@ -230,9 +260,12 @@ public sealed class ConnectionApiTests
         public ValueTask<Result<ConnectorMessage>> RunActionAsync(string actionId, JsonElement args, CancellationToken ct)
         {
             Runs.Add((actionId, args.GetRawText()));
-            return ValueTask.FromResult<Result<ConnectorMessage>>(actionId == "check"
-                ? ConnectorMessage.Of("diag.checked", ("target", args.GetProperty("target").GetString()))
-                : Error.Unprocessable("acme.unknown_action"));
+            return ValueTask.FromResult<Result<ConnectorMessage>>(actionId switch
+            {
+                "check" => ConnectorMessage.Of("diag.checked", ("target", args.GetProperty("target").GetString())),
+                "open" => ConnectorMessage.Of("diag.opened"),
+                _ => Error.Unprocessable("acme.unknown_action"),
+            });
         }
 
         public ValueTask<InventorySnapshot> DiscoverAsync(IProgress<DiscoveryProgress> progress, CancellationToken ct)

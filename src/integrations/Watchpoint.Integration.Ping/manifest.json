@@ -35,6 +35,59 @@
           }
         ]
       },
+      "diagnosticActions": [
+        {
+          "id": "checkNow",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "targetId": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "targetId"
+            ]
+          }
+        },
+        {
+          "id": "traceroute",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "targetId": {
+                "type": "string"
+              },
+              "maxHops": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 64,
+                "default": 20
+              }
+            },
+            "required": [
+              "targetId"
+            ]
+          }
+        },
+        {
+          "id": "resolve",
+          "parameters": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "string"
+              }
+            },
+            "required": [
+              "address"
+            ]
+          }
+        },
+        {
+          "id": "summary"
+        }
+      ],
       "limits": {
         "maxConcurrency": 64
       }

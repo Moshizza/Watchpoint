@@ -570,6 +570,22 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         }, ct).ConfigureAwait(false);
     }
 
+    public Result<string> GetProtocolTrace(ConnectionId id) =>
+        _runtimes.TryGetValue(id, out var runtime) ? runtime.Trace.Render(id.Value) : IntegrationErrors.ConnectionNotFoundError(id);
+
+    public Result<IReadOnlyList<ConnectorDiagnosticAction>> GetDiagnosticActions(ConnectionId id)
+    {
+        if (!_runtimes.TryGetValue(id, out var runtime))
+        {
+            return IntegrationErrors.ConnectionNotFoundError(id);
+        }
+
+        var connection = runtime.Connection;
+        return _packages.Get(connection.PackageId, connection.PackageVersion).TryGetValue(out var package, out var error)
+            ? Result.Success(package.Connectors.FirstOrDefault(c => c.ServerType == connection.ServerType)?.DiagnosticActions ?? [])
+            : error;
+    }
+
     public Task<IReadOnlyList<ConnectionEvent>> GetEventsAsync(ConnectionId id, DateTimeOffset from, DateTimeOffset until, CancellationToken ct) =>
         _repository.ListEventsAsync(id, from, until, ct);
 
@@ -589,7 +605,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
             .ConfigureAwait(false);
     }
 
-    public async Task<Result<ConnectorMessage>> RunDiagnosticActionAsync(ConnectionId id, string actionId, JsonElement args, ChangeContext context, CancellationToken ct)
+    public async Task<Result<ConnectorMessage>> RunDiagnosticActionAsync(ConnectionId id, string actionId, JsonElement args, bool confirmed, ChangeContext context, CancellationToken ct)
     {
         ArgumentException.ThrowIfNullOrEmpty(actionId);
         ArgumentNullException.ThrowIfNull(context);
@@ -601,6 +617,34 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
         if (runtime.Running is { Hosted: { } diagnosed } && !ConnectorFeatures.Has<IDiagnostics>(diagnosed.Connector))
         {
             return Error.Unprocessable(IntegrationErrors.NotSupported, ("feature", "diagnostics"));
+        }
+
+        if (!GetDiagnosticActions(id).TryGetValue(out var actions, out var unavailable))
+        {
+            return unavailable;
+        }
+
+        // An action the manifest does not declare is refused: nobody could tell whether it writes to a device.
+        if (actions.FirstOrDefault(a => a.Id == actionId) is not { } action)
+        {
+            return Error.NotFound(IntegrationErrors.DiagnosticActionUnknown, ("action", actionId));
+        }
+
+        // Checked before the call: arguments a connector cannot read could fault the running connection.
+        if (action.Parameters is { } parameters)
+        {
+            var schema = new ParameterSchema(parameters);
+            args = schema.ApplyDefaults(args);
+            var problems = schema.Validate(args);
+            if (problems.Count > 0)
+            {
+                return CommonErrors.ValidationFailed([.. problems.Select(p => p with { Path = "/args" + p.Path })]);
+            }
+        }
+
+        if (action.WritesToDevice && !confirmed)
+        {
+            return Error.Unprocessable(IntegrationErrors.ConfirmationRequired, ("action", actionId));
         }
 
         // Audited once the connector was asked, whatever came of it: a caller who goes away does not undo the action.
@@ -624,7 +668,7 @@ internal sealed class ConnectionManager : IConnectionManager, IConnectionTransac
                 await _audit.WriteAsync(new AuditRecord(new AuditAction("integrations.diagnosticActionRun"), refusal is null ? AuditOutcome.Success : AuditOutcome.Failure,
                     context.Actor is { } actor ? AuditActor.User(actor.Value, actor.Value.ToString("D")) : AuditActor.System(context.Origin),
                     [new AuditObjectRef("integrations.connection", id.Value)], null,
-                    JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["action"] = actionId, ["args"] = args, ["error"] = refusal })), CancellationToken.None)
+                    JsonSerializer.SerializeToElement(new Dictionary<string, object?> { ["action"] = actionId, ["args"] = args, ["writesToDevice"] = action.WritesToDevice, ["error"] = refusal })), CancellationToken.None)
                     .ConfigureAwait(false);
             }
         }

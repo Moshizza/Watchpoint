@@ -267,6 +267,10 @@ Secrets are **never** in parameter schemas; they are declared separately (§5.3)
       "features": ["discovery", "liveObservation", "stateRefresh", "commandExecution", "eventCatchUp", "diagnostics"],
       "settingsSchema": "settings/simulator.settings.json",
       "secretsSchema": { "fields": [] },
+      "diagnosticActions": [
+        { "id": "pauseActivity" },
+        { "id": "regenerate", "parameters": { "type": "object", "properties": { "seed": { "type": "integer" } } } }
+      ],
       "limits": { "devicesPerConnection": 50000, "commandsPerSecond": 500, "maxConcurrency": 4, "silenceTimeout": "PT30M" }
     }
   ],
@@ -295,6 +299,7 @@ Secrets are **never** in parameter schemas; they are declared separately (§5.3)
 | `features` | Subset of: `discovery`, `liveObservation`, `stateRefresh`, `commandExecution`, `eventCatchUp`, `videoProvider`, `timeSync`, `lookup`, `configurationPush`, `diagnostics` |
 | `settingsSchema` | Path (relative) to a parameter schema file, or inline schema |
 | `secretsSchema.fields` | `[{ "id": "password", "kind": "password" | "apiKey" | "certificate" | "privateKey" | "token", "required": true, "pattern": false }]`; `pattern: true` (T4.07, C-SNMP) declares a family of fields `<id>:<suffix>` (suffix `[A-Za-z0-9._-]{1,64}`), e.g. `community:default`; a pattern field is never required as such |
+| `connectors[].diagnosticActions` | Optional (T1.16e): the actions the connector's `IDiagnostics.RunActionAsync` supports, `[{ "id", "parameters"?, "writesToDevice"? }]`, at most 64. `id`: `^[a-z][a-zA-Z0-9]{0,63}$`, unique in the connector (`common.value.duplicate`); `parameters`: parameter schema (§4.4) of the arguments, absent when the action takes none; `writesToDevice` (default false): running it changes a device, so the UI asks for a confirmation. Needs the feature `diagnostics` (`scm.manifest.actions_require_diagnostics`). An action whose arguments §4.4 cannot describe is not declared |
 | `files` | Every file of the package except `manifest.json` and `signature.sig`, with SHA-256; the validator checks completeness when given a package folder |
 
 Signature format and verification are specified in IRT §5.
@@ -421,6 +426,7 @@ Cross-document checks (`ILibraryValidator`):
 | `scm.manifest.file_hash_mismatch` / `file_unlisted` / `file_missing` | Package folder checks |
 | `scm.manifest.native_requires_isolation` | |
 | `scm.manifest.connector_assembly_unlisted` | |
+| `scm.manifest.actions_require_diagnostics` | `diagnosticActions` of a connector without the feature `diagnostics` (reported by the reader) |
 | `scm.rule.template_unresolved` | Warning only until ALM exists |
 | `scm.type.missing` | `extends` names a type not in the set |
 | `scm.document.invalid` | A translation bundle is not valid JSON |
@@ -501,6 +507,8 @@ exist, on every package folder.
 | SCM-U-038 | `wptypes` exit codes | errors → 1; bad path → 2; JSON output parses and lists problems |
 | SCM-U-039 | `wptypes doc` output stable | snapshot test of generated Markdown for a small fixture library |
 | SCM-U-040 | `wptypes gen-ts` compiles | generated TypeScript of `types/` compiled with `tsc --noEmit --strict` (`npx -p typescript@6.0.3`) in the test; skipped where Node.js is absent (it is present in CI) |
+| SCM-U-041 | Manifest: `diagnosticActions` (T1.16e) | read with and without `parameters`; absent → none; bad or repeated id, unknown member, missing feature, invalid schema → refused with their path |
+| SCM-U-042 | Manifests of the shipped connectors declare the actions they run (T1.16e) | ping, SNMP, simulator (in their test projects): the declared ids are the connector's, each one runs or asks for a declared required argument |
 
 ## 11. Tasks
 
@@ -508,3 +516,4 @@ exist, on every package folder.
 |---|---|---|
 | T0.06 | §3, §4, §5 (schemas + document parsing in `Watchpoint.Model.Documents`) | SCM-U-001…SCM-U-020 |
 | T0.07 | §6, §7 (cross-document validator), §8 (`wptypes`) | SCM-U-021…SCM-U-040 |
+| T1.16e | §5.3 `diagnosticActions` | SCM-U-041, SCM-U-042 |

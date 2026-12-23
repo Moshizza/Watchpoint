@@ -258,4 +258,35 @@ public sealed class PingConnectorTests
         items.Single(i => i.Id == "unknown").Value.ShouldBe(WpValue.Int(2));
         items.ShouldAllBe(i => PingMessages.All.Contains(i.Label.Key));
     }
+
+    [Fact]
+    public async Task SCM_U_042_Manifest_declares_the_actions_the_connector_runs()
+    {
+        var declared = DeclaredActions();
+        declared.Select(a => a.Id).ShouldBe([PingConnector.CheckNowAction, PingConnector.TracerouteAction, PingConnector.ResolveAction, PingConnector.SummaryAction], ignoreOrder: true);
+
+        // Each one is known, and asks for exactly the arguments declared as required.
+        await using var h = await PingHarness.CreateAsync(Targets(new { id = "a", address = "10.0.0.9" }));
+        await h.StartAsync();
+        foreach (var (id, parameters) in declared)
+        {
+            var result = await h.Connector.RunActionAsync(id, JsonSerializer.SerializeToElement(new { }), CancellationToken.None);
+            var required = parameters is { } p && p.TryGetProperty("required", out var r) ? r.EnumerateArray().Select(n => "/" + n.GetString()).ToList() : [];
+            (result.IsSuccess ? [] : result.Error.FieldErrors.Select(e => e.Path)).ShouldBe(required, id);
+        }
+    }
+
+    /// <summary>The connector's <c>diagnosticActions</c> in the package's manifest.</summary>
+    private static List<(string Id, JsonElement? Parameters)> DeclaredActions()
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "global.json")))
+        {
+            root = root.Parent!;
+        }
+
+        using var manifest = JsonDocument.Parse(File.ReadAllText(Path.Combine(root.FullName, "src", "integrations", "Watchpoint.Integration.Ping", "manifest.json")));
+        return [.. manifest.RootElement.GetProperty("connectors")[0].GetProperty("diagnosticActions").EnumerateArray()
+            .Select(a => (a.GetProperty("id").GetString()!, a.TryGetProperty("parameters", out var p) ? p.Clone() : (JsonElement?)null))];
+    }
 }

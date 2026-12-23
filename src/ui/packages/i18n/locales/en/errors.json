@@ -105,6 +105,8 @@
       "file_name_invalid": "The file name {fileName} is not allowed; use name.wpkg."
     },
     "connection": {
+      "action_unknown": "This connector offers no action {action}.",
+      "confirmation_required": "{action} changes a device: confirm it first.",
       "isolation_required": "This package must run in an isolated process ({package}).",
       "location_unknown": "The location {locationId} does not exist.",
       "not_found": "Connection {connection} was not found.",

@@ -2031,7 +2031,6 @@
         "title": "Diagnostic",
         "refresh": "Actualiser",
         "notRunning": "Disponible lorsque la connexion fonctionne.",
-        "unsupported": "Ce système n'offre pas de diagnostic.",
         "levels": {
           "warning": "Avertissement",
           "error": "Erreur"

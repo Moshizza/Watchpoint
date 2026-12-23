@@ -1315,7 +1315,8 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        get?: never;
+        /** Download the protocol trace (text, secrets masked) */
+        get: operations["Connections_DownloadProtocolTrace"];
         put?: never;
         /** Enable the protocol trace for a duration */
         post: operations["Connections_StartProtocolTrace"];
@@ -1349,7 +1350,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Diagnostics of the running connector */
+        /** Diagnostics of the running connector and the actions it offers */
         get: operations["Connections_GetDiagnostics"];
         put?: never;
         post?: never;
@@ -9864,6 +9865,71 @@ export interface operations {
         };
     };
     Connections_RestartConnection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Connections_DownloadProtocolTrace: {
         parameters: {
             query?: never;
             header?: never;

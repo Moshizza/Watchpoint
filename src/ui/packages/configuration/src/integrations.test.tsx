@@ -822,7 +822,7 @@ describe('connection details', () => {
             },
           ],
           actions: [
-            { id: 'ping' },
+            { id: 'ping', writesToDevice: false },
             {
               id: 'relay',
               writesToDevice: true,
@@ -858,7 +858,10 @@ describe('connection details', () => {
     expect(sent(h, 'POST', '/api/v1/connections/c1/diagnostics/relay')).toHaveLength(0);
     await user.click(within(confirm).getByRole('button', { name: 'Run' }));
     expect(plain((await screen.findByTestId('diagnostic-result')).textContent)).toBe('Relay 3 switched.');
-    expect(sent(h, 'POST', '/api/v1/connections/c1/diagnostics/relay')[0]?.body).toEqual({ args: { relay: 3 } });
+    expect(sent(h, 'POST', '/api/v1/connections/c1/diagnostics/relay')[0]?.body).toEqual({
+      args: { relay: 3 },
+      confirm: true,
+    });
     expectNoUntranslatedText(document.body);
     await user.click(within(dialog).getByText('Close'));
 
@@ -867,30 +870,35 @@ describe('connection details', () => {
     const second = await screen.findByTestId('diagnostic-dialog');
     await user.click(within(second).getByRole('button', { name: 'Run' }));
     expect(plain((await within(second).findByRole('alert')).textContent)).toContain('is not running');
+    expect(sent(h, 'POST', '/api/v1/connections/c1/diagnostics/ping')[0]?.body).toEqual({ args: {} });
   });
 
-  it('UIF-U-046 no actions: hidden when the server lists none, an empty state when the connector has none', async () => {
+  it('UIF-U-046 a connector without actions shows an empty state; a stopped connection lists them without running', async () => {
     const h = await renderIntegrations({ initialEntries: [connectionPage] });
-    await screen.findByTestId('diagnostics');
+    expect(await screen.findByText('This system offers no actions.')).toBeTruthy();
     expect(screen.queryByTestId('diagnostic-actions')).toBeNull();
-    expect(screen.queryByText('This system offers no actions.')).toBeNull();
     h.unmount();
     await renderIntegrations({
       initialEntries: [connectionPage],
-      routes: { 'GET /api/v1/connections/{id}/diagnostics': () => ({ items: [], actions: [] }) },
+      connections: [connection({ enabled: false, status: { ...connection().status, state: 'disabled' } })],
+      routes: {
+        'GET /api/v1/connections/{id}/diagnostics': () => ({
+          items: [],
+          actions: [{ id: 'ping', writesToDevice: false }],
+        }),
+      },
     });
-    expect(await screen.findByText('This system offers no actions.')).toBeTruthy();
+    expect((await button('Ping the recorder')).hasAttribute('disabled')).toBe(true);
   });
 
   it('UIF-U-047 protocol trace duration and download', async () => {
     const createUrl = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:trace');
     vi.spyOn(URL, 'revokeObjectURL').mockReturnValue(undefined);
     const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockReturnValue(undefined);
-    let actions: object = {};
     const options = (): IntegrationOptions => ({
       initialEntries: [connectionPage],
       routes: {
-        'GET /api/v1/connections/{id}/diagnostics': () => ({ items: [], ...actions }),
+        'GET /api/v1/connections/{id}/diagnostics': () => ({ items: [], actions: [] }),
         'GET /api/v1/connections/{id}/protocol-trace': () =>
           new Response('> GET', {
             status: 200,
@@ -902,19 +910,11 @@ describe('connection details', () => {
     const h = await renderIntegrations(options());
     const user = userEvent.setup();
     await user.selectOptions(await screen.findByRole('combobox', { name: 'Duration' }), '15');
+    expect(screen.queryByRole('button', { name: 'Download the trace' })).toBeNull();
     h.setConnections([connection({ protocolTraceUntil: '2026-12-23T10:15:00.000Z' })]);
     await user.click(await button('Record'));
     expect(await screen.findByTestId('trace-until')).toBeTruthy();
     expect(sent(h, 'POST', '/api/v1/connections/c1/protocol-trace')[0]?.body).toEqual({ duration: 'PT15M' });
-    // This server does not give the file: no button.
-    expect(screen.queryByRole('button', { name: 'Download the trace' })).toBeNull();
-    h.unmount();
-
-    actions = { actions: [] };
-    await renderIntegrations({
-      ...options(),
-      connections: [connection({ protocolTraceUntil: '2026-12-23T10:15:00.000Z' })],
-    });
     await user.click(await button('Download the trace'));
     await waitFor(() => {
       expect(click).toHaveBeenCalledTimes(1);

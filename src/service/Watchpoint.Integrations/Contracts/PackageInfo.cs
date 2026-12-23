@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Model.Documents;
 using Watchpoint.Model.Documents.Library;
@@ -38,7 +39,17 @@ public sealed record PackageInfo(PackageId Id, SemVersion Version, PackageState 
 /// <param name="SupportedVendorVersions">The vendor versions supported.</param>
 /// <param name="HasLocator">Whether the connector class implements <c>IServerLocator</c>.</param>
 public sealed record ConnectorInfo(string ServerType, IReadOnlyList<string> Features,
-    string SupportedVendorVersions, bool HasLocator);
+    string SupportedVendorVersions, bool HasLocator)
+{
+    /// <summary>Gets the diagnostic actions the manifest declares (SCM §5.3); empty when it declares none.</summary>
+    public IReadOnlyList<ConnectorDiagnosticAction> DiagnosticActions { get; init; } = [];
+}
+
+/// <summary>An action of a connector's diagnostics (<c>IDiagnostics.RunActionAsync</c>), as its manifest declares it.</summary>
+/// <param name="Id">The action id.</param>
+/// <param name="Parameters">The parameter schema of its arguments (SCM §4.4); <see langword="null"/> when it takes none.</param>
+/// <param name="WritesToDevice">Whether running it changes a device: the UI asks for a confirmation.</param>
+public sealed record ConnectorDiagnosticAction(string Id, JsonElement? Parameters, bool WritesToDevice = false);
 
 /// <summary>The licence a package needs.</summary>
 /// <param name="Class">The licence class (<c>included</c>, <c>standard</c>, <c>advanced</c>).</param>

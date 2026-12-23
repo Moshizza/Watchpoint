@@ -133,7 +133,7 @@ public static class DoorBehaviour
             {
                 ["holderRef"] = hRef,
                 ["holderName"] = hName,
-                ["reason"] = "unauthorizedZone",
+                ["reason"] = "noRights",
             }, now);
             return;
         }

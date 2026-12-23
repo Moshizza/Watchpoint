@@ -173,13 +173,13 @@ export interface DiagnosticAction {
   id: string;
   parameters?: SettingsSchema | null;
   /** The action changes the equipment itself: the user confirms it first. */
-  writesToDevice?: boolean;
+  writesToDevice: boolean;
 }
 
 /** `GET /connections/{id}/diagnostics`; `actions` is absent while the server does not list them (T1.16e). */
 export interface Diagnostics {
   items: DiagnosticItem[];
-  actions?: DiagnosticAction[];
+  actions: DiagnosticAction[];
 }
 
 export interface InventoryItem {
@@ -304,8 +304,11 @@ export function integrationsApi(api: ApiClient) {
     events: async (id: string, from: string, to: string) =>
       (await get<Items<ConnectionEventRecord>>(`${connectionPath(id)}/events?from=${part(from)}&to=${part(to)}`)).items,
     diagnostics: (id: string) => get<Diagnostics>(`${connectionPath(id)}/diagnostics`),
-    runDiagnostic: (id: string, actionId: string, args: Record<string, unknown>) =>
-      post<{ message: Message | null }>(`${connectionPath(id)}/diagnostics/${part(actionId)}`, { args }),
+    runDiagnostic: (id: string, actionId: string, args: Record<string, unknown>, confirm: boolean) =>
+      post<{ message: Message | null }>(`${connectionPath(id)}/diagnostics/${part(actionId)}`, {
+        args,
+        ...(confirm ? { confirm } : {}),
+      }),
     startTrace: (id: string, duration: string) =>
       post<ConnectionRecord>(`${connectionPath(id)}/protocol-trace`, { duration }),
     downloadTrace: (id: string): Promise<DownloadedFile> => api.download('GET', `${connectionPath(id)}/protocol-trace`),
