@@ -339,6 +339,7 @@ Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.lice
 | LIC-U-079 | UI: request form online/file and import drag-and-drop |
 | LIC-U-080 | Translations coverage en/fr/ar |
 | LIC-U-081 | A failed usage recompute is logged (3422) and the next change computes again (T1.10c) |
+| LIC-U-082 | One usage computation runs at a time (T1.10c) |
 | LIC-I-001 | Real footprint collection on CI Windows and Linux runners (values stable across two runs) |
 | LIC-I-002 | Footprint in Docker with mounted host-id |
 | LIC-I-003 | Online activation round-trip against the LPT test portal (docker compose): request → approve in portal API → licence auto-imported |
@@ -352,4 +353,4 @@ Metrics: `watchpoint.licensing.units.used` / `.limit` (gauges), `watchpoint.lice
 |---|---|---|
 | T7.01 | §4–§7 | LIC-U-001…LIC-U-045 |
 | T7.02 | §8–§12 | LIC-U-046…LIC-U-080, LIC-I-001…LIC-I-006 |
-| T1.10c | §6 (usage read asynchronously), §12 (3422) | LIC-U-081 |
+| T1.10c | §6 (usage read asynchronously), §12 (3422) | LIC-U-081, LIC-U-082 |

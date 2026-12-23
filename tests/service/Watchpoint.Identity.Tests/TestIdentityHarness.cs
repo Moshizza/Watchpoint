@@ -1,6 +1,7 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
+using Shouldly;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal;
 using Watchpoint.Identity.Internal.Audit;
@@ -33,6 +34,7 @@ internal sealed class TestIdentityHarness : IDisposable
     public JwtTokenService TokenService { get; }
     public LockoutService LockoutService { get; }
     public SignInRateLimiter RateLimiter { get; }
+    public UserCache UserCache { get; }
     public UserDirectory UserDirectory { get; }
     public FakeSecretVault Vault { get; } = new();
     public RecordingAuditSink Audit { get; } = new();
@@ -95,7 +97,12 @@ internal sealed class TestIdentityHarness : IDisposable
         LockoutService = new LockoutService(DbFactory, Clock, lockoutOptions, auditor: Auditor);
         RateLimiter = new SignInRateLimiter(Clock);
 
-        UserDirectory = new UserDirectory(DbFactory, SessionRegistry, PasswordPolicy, FastHasher, Clock, LockoutService, policyOptions, Auditor);
+        // Loaded as the start-up task does; in-memory SQLite completes at once.
+        UserCache = new UserCache(DbFactory);
+        UserCache.RefreshAsync(CancellationToken.None).IsCompletedSuccessfully.ShouldBeTrue();
+        SessionRegistry.LoadAsync(CancellationToken.None).IsCompletedSuccessfully.ShouldBeTrue();
+
+        UserDirectory = new UserDirectory(DbFactory, SessionRegistry, PasswordPolicy, FastHasher, Clock, LockoutService, policyOptions, Auditor, cache: UserCache);
         WebAuthn = new WebAuthnService(DbFactory, Clock, webAuthnOptions);
         Mfa = new MfaService(DbFactory, UserDirectory, FastHasher, Clock, WebAuthn, Auditor, mfaOptions, Permissions, Vault);
         Providers = new IdentityProviderStore(DbFactory, UserDirectory, Clock, Auditor, Vault);

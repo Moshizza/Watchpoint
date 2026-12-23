@@ -32,15 +32,14 @@ public sealed class UserCacheTests : IDisposable
         var alice = (await directory.CreateAsync(new NewUser("alice", "Alice Martin"), Password, _ctx, Ct)).Value;
         await directory.CreateAsync(new NewUser("bob", "Bob Durand"), Password, _ctx, Ct);
 
-        // Watchpoint's data sources refuse a synchronous open (PostgresDataSources): the old reads failed like this.
+        // Watchpoint's data sources refuse a synchronous open (PostgresDataSources). Before the load a read is refused, and opens none.
         _guard.Armed = true;
-        Should.Throw<NotSupportedException>(() => directory.Get(alice));
+        Should.Throw<InvalidOperationException>(() => directory.Get(alice));
+        Should.Throw<InvalidOperationException>(() => directory.FindByLogin("alice"));
+        Should.Throw<InvalidOperationException>(() => directory.Query(new UserQuery(), new PageRequest(10)));
 
-        Should.Throw<NotSupportedException>(() => _harness.SessionRegistry.IsRevoked(SessionId.New()));
-
-        // The background loads read asynchronously; the reads are then served from memory.
+        // The loads read asynchronously; the reads are then served from memory.
         await refresher.RefreshOnceAsync(Ct);
-        await _harness.SessionRegistry.LoadAsync(Ct);
         _harness.SessionRegistry.IsRevoked(SessionId.New()).ShouldBeFalse();
         directory.Get(alice).Value.DisplayName.ShouldBe("Alice Martin");
         directory.FindByLogin(" ALICE ").Value.Id.ShouldBe(alice);
@@ -58,7 +57,19 @@ public sealed class UserCacheTests : IDisposable
         (await directory.DeleteAsync(carol, _ctx, Ct)).IsSuccess.ShouldBeTrue();
         directory.Get(carol).IsSuccess.ShouldBeFalse();
         directory.FindByLogin("carol").IsSuccess.ShouldBeFalse();
-        _guard.SynchronousOpens.ShouldBe(2);
+        _guard.SynchronousOpens.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task IDN_U_146_A_password_sign_in_updates_the_cached_user()
+    {
+        var bob = (await _harness.UserDirectory.CreateAsync(new NewUser("bob", "Bob Durand"), Password, _ctx, Ct)).Value;
+        (await _harness.CreateAuthService().SignInLocalAsync(new SignInRequest("bob", Password, new ClientContext(ClientKind.Desktop, "d-1")), Ct)).IsSuccess.ShouldBeTrue();
+
+        // The sign-in wrote the row: its new version is the one the next update needs.
+        var cached = _harness.UserDirectory.Get(bob).Value;
+        cached.LastSignInAt.ShouldBe(_harness.Clock.GetUtcNow());
+        (await _harness.UserDirectory.UpdateAsync(bob, new UserUpdate(DisplayName: "Bob D."), cached.Version, _ctx, Ct)).IsSuccess.ShouldBeTrue();
     }
 
     [Fact]

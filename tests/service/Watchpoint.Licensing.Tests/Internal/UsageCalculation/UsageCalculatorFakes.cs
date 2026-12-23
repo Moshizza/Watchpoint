@@ -34,7 +34,18 @@ internal sealed class FakeMobileUserSightings : IMobileUserSightings
         return Task.CompletedTask;
     }
 
-    public Task<int> CountSinceAsync(DateTimeOffset since, CancellationToken ct) => Task.FromResult(LastSeen.Values.Count(v => v >= since));
+    /// <summary>Holds the counts until completed.</summary>
+    public TaskCompletionSource? Hold { get; set; }
+
+    /// <summary>The number of counts started.</summary>
+    public int Counting { get; private set; }
+
+    public async Task<int> CountSinceAsync(DateTimeOffset since, CancellationToken ct)
+    {
+        Counting++;
+        await (Hold?.Task ?? Task.CompletedTask);
+        return LastSeen.Values.Count(v => v >= since);
+    }
 }
 
 internal sealed class FakeRemoteHostsSource(int count = 0) : IRemoteHostsSource

@@ -1,4 +1,6 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
@@ -8,6 +10,7 @@ using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Registry.Internal;
+using Watchpoint.Registry.Internal.Storage;
 using Xunit;
 
 namespace Watchpoint.Registry.Tests;
@@ -53,6 +56,37 @@ public sealed partial class RegistryUnitTests
         var loaded = store.Current;
         await store.LoadAsync(TestContext.Current.CancellationToken);
         store.Current.ShouldBeSameAs(loaded);
+    }
+
+    [Fact]
+    public async Task REG_U_072_A_write_during_the_load_is_applied_to_the_loaded_registry()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var opened = new TaskCompletionSource();
+        using var store = new RegistrySnapshotStore(new HeldFactory(_factory, opened.Task), SiteId.New());
+        using var writer = new RegistryWriter(_factory, _types, _values, _outbox, _clock, NullLogger<RegistryWriter>.Instance, store.Replace, () => store.Current, store: store);
+        var root = new Location(LocationId.New(), null, new LocalizedName("HQ", new Dictionary<string, string>()), LocationKind.Site, "/HQ", 0, null, null, null, 0, 0);
+
+        var load = store.LoadAsync(ct);
+        var write = writer.ApplyAsync(new RegistryChangeBatch([new RegistryChange.UpsertLocation(root)]), _context, ct);
+        write.IsCompleted.ShouldBeFalse();
+        store.IsLoaded.ShouldBeFalse();
+
+        opened.SetResult();
+        await load;
+        (await write).IsSuccess.ShouldBeTrue();
+        store.Current.Locations.ShouldContainKey(root.Id);
+    }
+
+    private sealed class HeldFactory(IDbContextFactory<RegistryDbContext> inner, Task opened) : IDbContextFactory<RegistryDbContext>
+    {
+        public RegistryDbContext CreateDbContext() => inner.CreateDbContext();
+
+        public async Task<RegistryDbContext> CreateDbContextAsync(CancellationToken cancellationToken = default)
+        {
+            await opened;
+            return inner.CreateDbContext();
+        }
     }
 
     [Fact]

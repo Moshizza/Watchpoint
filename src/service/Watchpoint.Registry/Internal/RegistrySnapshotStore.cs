@@ -1,3 +1,4 @@
+using System.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -42,6 +43,10 @@ internal sealed class RegistrySnapshotStore(IDbContextFactory<RegistryDbContext>
             if (!IsLoaded)
             {
                 await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+
+                // One database snapshot for all the queries: a commit of another node meanwhile is read whole or not at all.
+                // The writes of this node wait for the load (RegistryWriter), so they are applied to its result.
+                await using var transaction = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct).ConfigureAwait(false);
                 _current = await RegistrySnapshotLoader.LoadAsync(db, configuredSiteId, _logger, ct).ConfigureAwait(false);
             }
         }

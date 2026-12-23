@@ -106,19 +106,14 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
         Apply(entities.Where(s => s.ExpiresAt > now));
     }
 
-    // The synchronous reads before the first load (unit tests, or a request racing the start of the node).
+    // Fails closed: until the revocations are in memory no session is answered for, neither as valid nor as revoked. The node
+    // refuses requests until then (HST §6.1).
     private void EnsureLoaded()
     {
-        if (_loaded)
+        if (!_loaded)
         {
-            return;
+            throw new InvalidOperationException("The sessions are not loaded yet: they are read after the start-up task that loads them (IDN §6.3).");
         }
-
-        var now = _clock.GetUtcNow();
-        using var db = _dbFactory.CreateDbContext();
-#pragma warning disable WP0006 // Synchronous contract; only before the sessions are loaded at start-up (IDN §6.3).
-        Apply(db.Sessions.AsNoTracking().AsEnumerable().Where(s => s.ExpiresAt > now).ToList());
-#pragma warning restore WP0006
     }
 
     // Keeps the first load only: sessions registered or revoked since are already in memory, and newer than the rows read.
@@ -217,6 +212,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 
     public Result<Session> Get(SessionId id)
     {
+        EnsureLoaded();
         if (_activeSessions.TryGetValue(id, out var session))
         {
             return session;

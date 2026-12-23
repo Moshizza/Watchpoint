@@ -29,7 +29,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     internal const string BreakGlassLogin = "breakglass";
     private readonly Audit.IdentityAuditor _auditor;
     private readonly ILogger<UserDirectory>? _logger;
-    private readonly UserCache? _cache;
+    private readonly UserCache _cache;
 
     public UserDirectory(
         IDbContextFactory<IdentityDbContext> dbFactory,
@@ -43,12 +43,12 @@ internal sealed partial class UserDirectory : IUserDirectory
         ILogger<UserDirectory>? logger = null,
         UserCache? cache = null)
     {
-        _cache = cache;
         _auditor = auditor ?? new Audit.IdentityAuditor(clock ?? throw new ArgumentNullException(nameof(clock)));
         _logger = logger;
         _lockout = lockout;
         _historyCount = (policyOptions ?? new PasswordPolicyOptions()).HistoryCount;
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
+        _cache = cache ?? new UserCache(dbFactory);
         _sessionRegistry = sessionRegistry ?? throw new ArgumentNullException(nameof(sessionRegistry));
         _passwordPolicy = passwordPolicy ?? throw new ArgumentNullException(nameof(passwordPolicy));
         _passwordHasher = passwordHasher ?? throw new ArgumentNullException(nameof(passwordHasher));
@@ -57,28 +57,14 @@ internal sealed partial class UserDirectory : IUserDirectory
 
     public Result<User> Get(UserId id)
     {
-        // The cache once loaded (#272: never a synchronous connection open); the database only before the first load.
-        if (_cache?.Current is { } snapshot)
+        // From memory only (#272, #369): never a synchronous connection open.
+        if (_cache.Loaded.ById.TryGetValue(id, out var cached))
         {
-            if (snapshot.ById.TryGetValue(id, out var cached))
-            {
-                return cached.User;
-            }
-
-            _cache.RequestRefresh();
-            return IdentityErrors.UserNotFound(id);
+            return cached.User;
         }
 
-        using var db = _dbFactory.CreateDbContext();
-#pragma warning disable WP0006 // Synchronous contract; only before the users are loaded at start-up (IDN §4).
-        var entity = db.Users.Find(id);
-#pragma warning restore WP0006
-        if (entity is null || entity.DeletedAt is not null)
-        {
-            return IdentityErrors.UserNotFound(id);
-        }
-
-        return MapToUser(entity);
+        _cache.RequestRefresh();
+        return IdentityErrors.UserNotFound(id);
     }
 
     public Result<User> FindByLogin(string login)
@@ -88,73 +74,20 @@ internal sealed partial class UserDirectory : IUserDirectory
             return Error.NotFound("identity.user.not_found", ("login", login ?? ""));
         }
 
-        var loginNorm = login.Trim().ToLowerInvariant();
-        if (_cache?.Current is { } snapshot)
+        var snapshot = _cache.Loaded;
+        if (snapshot.ByLogin.TryGetValue(login.Trim().ToLowerInvariant(), out var id) && snapshot.ById.TryGetValue(id, out var cached))
         {
-            if (snapshot.ByLogin.TryGetValue(loginNorm, out var cachedId) && snapshot.ById.TryGetValue(cachedId, out var cached))
-            {
-                return cached.User;
-            }
-
-            _cache.RequestRefresh();
-            return Error.NotFound("identity.user.not_found", ("login", login));
+            return cached.User;
         }
 
-        using var db = _dbFactory.CreateDbContext();
-#pragma warning disable WP0006 // Synchronous contract; only before the users are loaded at start-up (IDN §4).
-        var entity = db.Users.FirstOrDefault(u => u.LoginNorm == loginNorm && u.DeletedAt == null);
-#pragma warning restore WP0006
-        if (entity is null)
-        {
-            return Error.NotFound("identity.user.not_found", ("login", login));
-        }
-
-        return MapToUser(entity);
+        _cache.RequestRefresh();
+        return Error.NotFound("identity.user.not_found", ("login", login));
     }
 
     public Page<User> Query(UserQuery query, PageRequest page)
     {
         var limit = page.Limit <= 0 ? 100 : Math.Min(page.Limit, 1000);
-        if (_cache?.Current is { } snapshot)
-        {
-            return new Page<User>(QueryCache(snapshot, query, limit), null);
-        }
-
-        using var db = _dbFactory.CreateDbContext();
-        IQueryable<UserEntity> q = db.Users.Where(u => u.DeletedAt == null);
-
-        if (!string.IsNullOrWhiteSpace(query.Text))
-        {
-            var text = query.Text.Trim();
-            q = q.Where(u => u.LoginNorm.Contains(text, StringComparison.OrdinalIgnoreCase) || u.DisplayName.Contains(text, StringComparison.OrdinalIgnoreCase));
-        }
-
-        if (query.Kind is { } kind)
-        {
-            var kindStr = kind.ToString();
-            q = q.Where(u => u.Kind == kindStr);
-        }
-
-        if (query.Enabled is { } enabled)
-        {
-            q = q.Where(u => u.Enabled == enabled);
-        }
-
-        if (query.AuthSource is { } authSource)
-        {
-            var authStr = authSource.ToString();
-            q = q.Where(u => u.AuthSource == authStr);
-        }
-
-        if (query.Administrator is { } admin)
-        {
-            q = q.Where(u => u.Administrator == admin);
-        }
-
-#pragma warning disable WP0006 // Synchronous contract; only before the users are loaded at start-up (IDN §4).
-        var items = q.OrderBy(u => u.LoginNorm).Take(limit).ToList().Select(MapToUser).ToList();
-#pragma warning restore WP0006
-        return new Page<User>(items, null);
+        return new Page<User>(QueryCache(_cache.Loaded, query, limit), null);
     }
 
     public async Task<Result<UserId>> CreateAsync(NewUser user, string? initialPassword, ChangeContext ctx, CancellationToken ct)
@@ -325,7 +258,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         }
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        _cache?.Put(entity);
+        _cache.Put(entity);
         if (isBreakGlass)
         {
             await AuditBreakGlassAccountAsync("created", id, ctx, ct).ConfigureAwait(false);
@@ -476,7 +409,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         entity.UpdatedAt = now;
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        _cache?.Put(entity);
+        _cache.Put(entity);
 
         if (breakGlassEnabled)
         {
@@ -525,7 +458,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         entity.RowVersion++;
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        _cache?.Put(entity);
+        _cache.Put(entity);
 
         // U7: Deleting a user revokes all sessions
         await _sessionRegistry.RevokeAllAsync(id, "User deleted", ctx.Actor, ct).ConfigureAwait(false);
@@ -580,7 +513,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         await AddToHistoryAsync(db, id, newHash, now, ct).ConfigureAwait(false);
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        _cache?.Put(entity);
+        _cache.Put(entity);
 
         if (entity.Kind == nameof(UserKind.BreakGlass))
         {
@@ -674,7 +607,7 @@ internal sealed partial class UserDirectory : IUserDirectory
         await AddToHistoryAsync(db, id, newHash, now, ct).ConfigureAwait(false);
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        _cache?.Put(entity);
+        _cache.Put(entity);
 
         if (_lockout is not null)
         {
@@ -715,7 +648,7 @@ internal sealed partial class UserDirectory : IUserDirectory
     internal void RaiseChanged(UserChangedEventArgs change) => Changed?.Invoke(this, change);
 
     /// <summary>Records a user row written outside this class (e.g. the last sign-in time) in the cache.</summary>
-    internal void Written(UserEntity entity) => _cache?.Put(entity);
+    internal void Written(UserEntity entity) => _cache.Put(entity);
 
     /// <summary><see cref="Query"/> on the cache: the same filters and order as the database query.</summary>
     private static List<User> QueryCache(UserCache.Snapshot snapshot, UserQuery query, int limit)

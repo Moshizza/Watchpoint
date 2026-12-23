@@ -35,6 +35,11 @@ internal sealed class UserCache
     /// <summary>The users not deleted, or <see langword="null"/> until the first load completed.</summary>
     public Snapshot? Current => Volatile.Read(ref _snapshot);
 
+    /// <summary>The users not deleted.</summary>
+    /// <exception cref="InvalidOperationException">The first load has not completed.</exception>
+    public Snapshot Loaded => Current
+        ?? throw new InvalidOperationException("The users are not loaded yet: they are read after the start-up task that loads them (IDN §4).");
+
     /// <summary>Records a user just written by this node (deleted users leave the cache).</summary>
     /// <param name="entity">The saved row.</param>
     public void Put(UserEntity entity)

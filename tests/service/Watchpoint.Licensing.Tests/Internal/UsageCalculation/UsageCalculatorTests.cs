@@ -185,4 +185,19 @@ public class UsageCalculatorTests
         time.Advance(UsageCalculator.RecomputeDebounce);
         raised.ShouldHaveSingleItem().MobileUsers.ShouldBe(1);
     }
+
+    [Fact]
+    public async Task LIC_U_082_One_computation_runs_at_a_time()
+    {
+        var (calculator, _, _, mobile, _, _, _) = Build();
+        mobile.Hold = new TaskCompletionSource();
+        var first = calculator.ComputeAsync(TestContext.Current.CancellationToken);
+        var second = calculator.ComputeAsync(TestContext.Current.CancellationToken);
+        mobile.Counting.ShouldBe(1);
+        second.IsCompleted.ShouldBeFalse();
+
+        mobile.Hold.SetResult();
+        await Task.WhenAll(first, second);
+        mobile.Counting.ShouldBe(2);
+    }
 }

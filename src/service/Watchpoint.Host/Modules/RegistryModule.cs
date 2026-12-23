@@ -2,6 +2,7 @@ using Watchpoint.Hosting;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Registry;
 using Watchpoint.Registry.Contracts;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Host.Modules;
 
@@ -30,7 +31,7 @@ public sealed class RegistryModule : IWatchpointModule
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapRegistryEndpoints();
 
     /// <summary>Phase <c>Schema</c>, order 5: loads the registry once the migrations have run, before the history start and every other reader (REG §7.1).</summary>
-    private sealed class RegistryStartupTask(IServiceProvider services) : IStartupTask
+    private sealed class RegistryStartupTask(IServiceProvider services, IStorageStartup storage) : IStartupTask
     {
         public StartupPhase Phase => StartupPhase.Schema;
 
@@ -38,6 +39,7 @@ public sealed class RegistryModule : IWatchpointModule
 
         public string Name => "Registry: load";
 
-        public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Registry.RegistryModule.LoadAsync(services, ct);
+        public Task ExecuteAsync(CancellationToken ct) =>
+            StorageStartupExitCode.RunAsync(() => storage.LoadAsync(token => Watchpoint.Registry.RegistryModule.LoadAsync(services, token), ct));
     }
 }

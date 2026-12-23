@@ -28,6 +28,7 @@ internal sealed class UsageCalculator : IDisposable
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly Lock _gate = new();
+    private readonly SemaphoreSlim _computing = new(1, 1);
     private readonly ITimer _debounceTimer;
     private bool _disposed;
 
@@ -65,10 +66,23 @@ internal sealed class UsageCalculator : IDisposable
     /// <summary>Raised once, after <see cref="RecomputeDebounce"/> of quiet following one or more <see cref="ScheduleRecompute"/> calls.</summary>
     public event Action<Usage>? Recomputed;
 
-    /// <summary>Computes the current usage snapshot (spec LIC §6's counting rules).</summary>
+    /// <summary>Computes the current usage snapshot (spec LIC §6's counting rules); one computation runs at a time.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The usage snapshot.</returns>
     public async Task<Usage> ComputeAsync(CancellationToken ct)
+    {
+        await _computing.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await ComputeCoreAsync(ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _computing.Release();
+        }
+    }
+
+    private async Task<Usage> ComputeCoreAsync(CancellationToken ct)
     {
         var now = _time.GetUtcNow();
         var deviceUnits = ComputeDeviceUnits();

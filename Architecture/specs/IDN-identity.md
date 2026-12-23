@@ -116,7 +116,8 @@ and never open a database connection: Watchpoint's data sources open connections
 only (STO), so a synchronous query fails whenever the pool has no idle connection (#272). The
 cache is loaded by the start-up task `Identity: load users and sessions` (phase `Configuration`,
 order -20, with the sessions of §6.3, #369) or by the background refresh when that comes first (retried every second
-until it succeeds, log 2750; before the first load the reads still go to the database) and refreshed every 30 s and
+until it succeeds, log 2750). Before the first load a read of users or sessions throws, and the node answers 503 (HST §6.1):
+no token is accepted while the revocations are unknown. The cache is refreshed every 30 s and
 about a second after a read missed, so that users written by another node arrive; each change a
 refresh finds (created, updated — `Version` differs —, deleted) raises `Changed`, which the
 rights evaluator follows. The node's own writes (including `LastSignInAt`) update the cache at
@@ -928,6 +929,7 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-140 | U | Certificate check: enrolled certificate accepted (last seen and shell version updated); another CA, expired, unknown workstation, other serial for the same id, revoked, no client usage → the same `workstation_certificate_invalid` |
 | IDN-U-141 | U | Revoke: listed with `revokedAt`, certificate refused from then on, sessions carrying the workstation revoked, audited (sensitive); unknown id → `workstation.not_found` |
 | IDN-U-142 | U | Kiosk exit check: valid local administrator → ok; wrong password, unknown login, non-administrator, disabled, directory account → the same `identity.kiosk.exit_refused`; a wrong password counts for the lockout and a locked account is refused; rate-limited; audited success and failure |
+| IDN-U-146 | U | A password sign-in updates the cached user | After the sign-in the cache has `LastSignInAt` and the new version; an update with that version succeeds (T1.10c) |
 
 ## 16. Tasks
 
@@ -941,3 +943,4 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T1.18t | §4 user cache, §6.3 session registry load, §14 (#272) | IDN-U-135, IDN-U-136 |
 | T0.21 | §4–§7 (persistence of edits; contexts do not track, STO §5) | IDN-I-013, IDN-U-009 and IDN-U-017 (stored rehash, failure reset); Identity unit harness does not track (ARCH-12) |
 | T3.16b | §12.1 (node side of DSK §11.1) | IDN-U-137…IDN-U-142, IDN-I-014 |
+| T1.10c | §4, §6.3 (loaded at start-up, refused before) | IDN-U-109, IDN-U-135 (extended), IDN-U-146 |

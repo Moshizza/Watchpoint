@@ -459,6 +459,39 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
     internal static TimeSpan SnapshotLoadLimit(Func<string, string?> environment) =>
         TimingLimits.For(TimeSpan.FromSeconds(3), TimeSpan.FromSeconds(10), environment);
 
+    /// <summary>A commit of another node while the snapshot loads is read whole or not at all (#369).</summary>
+    [Fact]
+    public async Task REG_I_013_A_commit_during_the_load_is_never_half_read()
+    {
+        var db = await DatabaseAsync(nameof(REG_I_013_A_commit_during_the_load_is_never_half_read));
+        await using var other = await NodeAsync(db);
+        await using var node = await NodeAsync(db, load: false);
+        var root = new Location(LocationId.New(), null, new LocalizedName("Root", new Dictionary<string, string>()), LocationKind.Site, "", 0, null, null, null, 0, 0);
+        var server = new Server(ServerId.New(), new TypeRef(TypeId.FromTrusted("generic.server"), SemVersion.Parse("1.0.0").Value), ConnectionId.New(), null, "srv-1", null, "VendorSrv", root.Id, [], new Dictionary<string, WpValue>(), true, false, 0);
+
+        // The other node commits a location and its server while the load, past the locations, waits for the servers' table.
+        await using var connection = new NpgsqlConnection(db.ConnectionString);
+        await connection.OpenAsync(Ct);
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        await using (var command = new NpgsqlCommand("LOCK TABLE wp_registry.servers IN ACCESS EXCLUSIVE MODE", connection, transaction))
+        {
+            await command.ExecuteNonQueryAsync(Ct);
+        }
+
+        var load = RegistryModule.LoadAsync(node.Services, Ct);
+        await Eventually.UntilAsync(
+            async () => await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM pg_locks WHERE NOT granted AND relation = 'wp_registry.servers'::regclass") > 0,
+            TimeSpan.FromSeconds(10), "the load waits for the servers' table", TimeSpan.FromMilliseconds(50), Ct);
+        var prepared = (await other.Services.GetRequiredService<IRegistryTransactionalWriter>().PrepareAsync(
+            new RegistryChangeBatch([new RegistryChange.UpsertLocation(root), new RegistryChange.UpsertServer(server)]), _context, connection, transaction, Ct)).Value;
+        await transaction.CommitAsync(Ct);
+        prepared.Complete();
+        await load;
+
+        node.Reader.GetLocation(root.Id).IsSuccess.ShouldBe(node.Reader.GetServer(server.Id).IsSuccess);
+        node.Reader.Revision.ShouldBe(node.Reader.GetServer(server.Id).IsSuccess ? other.Reader.Revision : 0);
+    }
+
     private async Task<PostgresDatabase> DatabaseAsync(string name)
     {
         var db = await postgres.CreateDatabaseAsync(nameof(RegistryIntegrationTests) + "." + name, Ct);
