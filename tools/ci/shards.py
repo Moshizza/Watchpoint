@@ -52,7 +52,7 @@ def select(names, kind, args):
         raise SystemExit(f"Shard {args.shard} is not one of 0..{args.shards - 1}.")
     if not names:
         raise SystemExit("The list of tests is empty.")
-    measured = json.loads(TIMINGS.read_text(encoding="utf-8"))[kind]
+    measured = json.loads(TIMINGS.read_text(encoding="utf-8")).get(kind, {})
     assigned, loads = plan(times_for(names, measured), args.shards)
     print("Planned seconds per shard: " + ", ".join(f"{load:.0f}" for load in loads), file=sys.stderr)
     if not assigned[args.shard]:

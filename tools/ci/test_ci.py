@@ -32,6 +32,13 @@ class Plan(unittest.TestCase):
             self.assertEqual(shards.times_for({"new", "a"}, {"a": 4.0, "gone": 8.0}), {"a": 4.0, "new": 6.0})
 
 
+    def test_kind_without_measured_times_is_planned(self):
+        names = {"A", "B", "C"}
+        with contextlib.redirect_stderr(io.StringIO()):
+            parts = [shards.select(names, "never-measured", argparse.Namespace(shards=2, shard=i)) for i in range(2)]
+        self.assertEqual(sorted(parts[0] + parts[1]), sorted(names))
+
+
 class ClassSeconds(unittest.TestCase):
     def test_classes_add_up_to_the_wall_time(self):
         # A and B overlap from 2 to 4; C needs a fixture from 5 to 8.
