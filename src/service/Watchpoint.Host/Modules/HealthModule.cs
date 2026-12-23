@@ -2,6 +2,8 @@ using System.Reflection;
 using Watchpoint.Cluster.Contracts;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Hosting;
+using Watchpoint.Integrations.Contracts;
+using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Licensing.Contracts;
 
 namespace Watchpoint.Host.Modules;
@@ -22,6 +24,7 @@ public sealed class HealthModule : IWatchpointModule
         var version = Assembly.GetExecutingAssembly().GetName().Version?.ToString() ?? "1.0.0";
         services.AddSingleton<IHealthEnvironment>(sp => new HostHealthEnvironment(self, node.Site.Id, version, sp.GetService<IClusterMembership>()));
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
+        services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         Watchpoint.Health.HealthModule.AddWatchpointHealth(services, Path.Combine(context.Paths.Data, "diagnostics"),
             [.. new[] { context.Paths.Data, context.Paths.Logs }.Distinct(StringComparer.Ordinal)]);
@@ -88,5 +91,39 @@ public sealed class HealthModule : IWatchpointModule
                 .ToList();
             return new LicenceSample(state, graceUntil == default ? null : graceUntil, quotas);
         }
+    }
+
+    /// <summary>The connections and integration hosts (spec IRT, IHO) as the integrations collector reads them.</summary>
+    internal sealed class IntegrationSource(IConnectionManager? connections, IHostRegistry? hosts, TimeProvider time) : IIntegrationHealthSource
+    {
+        public IReadOnlyList<ConnectionSample> Connections() => connections is null ? [] :
+        [
+            .. connections.List().Select(c => (Connection: c, Status: connections.GetStatus(c.Id)))
+                .Where(x => x.Status.State is not (ConnectionState.Configured or ConnectionState.Disabled))
+                .Select(x => new ConnectionSample(x.Connection.Id.Value, x.Connection.Name.Default, Map(x.Status.State), x.Status.Since, x.Status.Reason?.Key, false, false)),
+        ];
+
+        public IReadOnlyList<HostSample> Hosts() => hosts is null ? [] :
+        [
+            .. hosts.All.Where(h => h.Enabled)
+                .Select(h => new HostSample(h.Id.Value, h.Name.Default, Map(h.State), h.UnavailableSince ?? h.LastSeen ?? time.GetUtcNow(), h.Restarts)),
+        ];
+
+        internal static IntegrationState Map(ConnectionState state) => state switch
+        {
+            ConnectionState.Connected => IntegrationState.Connected,
+            ConnectionState.Degraded => IntegrationState.Degraded,
+            ConnectionState.Starting or ConnectionState.Reconnecting => IntegrationState.Reconnecting,
+            ConnectionState.Faulted => IntegrationState.Faulted,
+            _ => IntegrationState.Stopped,
+        };
+
+        internal static IntegrationState Map(HostState state) => state switch
+        {
+            HostState.Ready => IntegrationState.Connected,
+            HostState.Starting or HostState.Backoff => IntegrationState.Reconnecting,
+            HostState.Faulted or HostState.Unavailable => IntegrationState.Faulted,
+            _ => IntegrationState.Stopped,
+        };
     }
 }
