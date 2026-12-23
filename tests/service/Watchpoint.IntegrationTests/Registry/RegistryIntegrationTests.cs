@@ -422,9 +422,10 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
             await writer.CompleteAsync(Ct);
         }
 
-        // Measure reload time
+        // Measure the snapshot load alone, not the migration check before it
+        await using var reloadNode = await NodeAsync(db, load: false);
         var sw = System.Diagnostics.Stopwatch.StartNew();
-        await using var reloadNode = await NodeAsync(db);
+        await RegistryModule.LoadAsync(reloadNode.Services, Ct);
         sw.Stop();
 
         reloadNode.Reader.QueryDevices(new DeviceQuery(), new PageRequest(10)).Items.Count.ShouldBe(10);

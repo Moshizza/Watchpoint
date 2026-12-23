@@ -54,18 +54,26 @@ public class ApiNodeFixture(PostgresContainerFixture postgres) : IAsyncLifetime
         _host = await HostProcess.StartWithNatsAsync("api", _sections, ct, dataDirectory: _data);
 
         using var anonymous = Client();
-        await PollAsync(async () =>
+        try
         {
-            try
+            await PollAsync(async () =>
             {
-                using var ready = await anonymous.GetAsync("health/ready", ct);
-                return ready.IsSuccessStatusCode;
-            }
-            catch (HttpRequestException)
-            {
-                return false;
-            }
-        }, TestTimeouts.Container * 3, "the host is ready", ct);
+                _host.HasExited.ShouldBeFalse(_host.StoppedDescription());
+                try
+                {
+                    using var ready = await anonymous.GetAsync("health/ready", ct);
+                    return ready.IsSuccessStatusCode;
+                }
+                catch (HttpRequestException)
+                {
+                    return false;
+                }
+            }, TestTimeouts.Container * 3, "the host is ready", ct);
+        }
+        catch (Watchpoint.Testing.TestAssertionException ex)
+        {
+            throw new Watchpoint.Testing.TestAssertionException($"{ex.Message} {_host.StoppedDescription()}", ex);
+        }
 
         AdminToken = await SignInAsync("desktop", ct);
         using var admin = Client(AdminToken);
