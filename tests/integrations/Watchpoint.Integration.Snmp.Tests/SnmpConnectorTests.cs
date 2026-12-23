@@ -283,4 +283,21 @@ public sealed class SnmpConnectorTests
         h.Connector.Describe().Servers[0].VendorAttributes["sysName"].ShouldBe(WpValue.String("renamed"), "the running poll had read the old name");
         h.Connector.Agents["sw1"].Polls.ShouldBe(2, "all the waiting refreshes share one poll");
     }
+
+    [Fact]
+    public void SNMP_U_024_A_poll_completed_since_it_was_asked_for_counts_but_a_cancelled_one_does_not()
+    {
+        var runtime = new AgentRuntime(SnmpTransportTests.Agent(161, SnmpVersionCode.V2c), 0, [], SnmpPollingTests.Mibs);
+        runtime.Enter(runtime.LastStarted, out _).ShouldBe(PollTurn.Started);
+        var asked = runtime.LastStarted;
+        runtime.Enter(asked, out var first).ShouldBe(PollTurn.Busy);
+        runtime.Exit(completed: true);
+        first.IsCompleted.ShouldBeTrue();
+
+        runtime.Enter(asked, out _).ShouldBe(PollTurn.Started, "the first poll had started before");
+        runtime.Exit(completed: false);
+        runtime.Enter(asked, out _).ShouldBe(PollTurn.Started, "the second was cancelled");
+        runtime.Exit(completed: true);
+        runtime.Enter(asked, out _).ShouldBe(PollTurn.Done, "a slow waiter does not poll once more");
+    }
 }

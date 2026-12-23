@@ -537,29 +537,32 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             return;
         }
 
-        var asked = runtime.LastRun;
-        while (!runtime.TryEnter())
+        var asked = runtime.LastStarted;
+        while (true)
         {
-            if (priority != CommandPriority.Background)
+            var turn = runtime.Enter(asked, out var running);
+            if (turn == PollTurn.Started)
             {
-                if (runtime.Running is { } running)
-                {
-                    await running.Ended.WaitAsync(ct).ConfigureAwait(false);
-                    if (running.Number > asked)
-                    {
-                        return;   // started after this refresh was asked for
-                    }
-                }
-
-                continue;
+                break;
             }
 
-            var skipped = Interlocked.Increment(ref _skipped);
-            SnmpLog.PollSkipped(Logger, runtime.Agent.Id);
-            Context.Metrics.SetGauge("polls_skipped", skipped);
-            return;
+            if (turn == PollTurn.Done)
+            {
+                return;
+            }
+
+            if (priority == CommandPriority.Background)
+            {
+                var skipped = Interlocked.Increment(ref _skipped);
+                SnmpLog.PollSkipped(Logger, runtime.Agent.Id);
+                Context.Metrics.SetGauge("polls_skipped", skipped);
+                return;
+            }
+
+            await running.WaitAsync(ct).ConfigureAwait(false);
         }
 
+        var completed = false;
         try
         {
             var started = Context.Time.GetTimestamp();
@@ -584,10 +587,12 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             {
                 Fail(runtime, failure!);
             }
+
+            completed = true;
         }
         finally
         {
-            runtime.Exit();
+            runtime.Exit(completed);
         }
     }
 

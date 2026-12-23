@@ -55,6 +55,11 @@ internal sealed class TrapReceiver(UserRegistry users, OctetString engineId, int
 
     public TrapDecodeResult Decode(ReadOnlyMemory<byte> data)
     {
+        if (!BerGuard.IsWellFormed(data.Span))
+        {
+            return new TrapDecodeResult(null, null, "undecodable: wrong lengths");
+        }
+
         ISnmpMessage message;
         try
         {

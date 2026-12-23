@@ -321,7 +321,7 @@ internal sealed class UdpSnmpClient : ISnmpClient, IAsyncDisposable
             }
 
             var key = Key((IPEndPoint)received.RemoteEndPoint);
-            if (!_byEndpoint.TryGetValue(key, out var session))
+            if (!_byEndpoint.TryGetValue(key, out var session) || !BerGuard.IsWellFormed(buffer.AsSpan(0, received.ReceivedBytes)))
             {
                 Drop(key);
                 continue;
