@@ -4,6 +4,7 @@ using Watchpoint.ContractTests.Commands;
 using Watchpoint.Integrations.Testing;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
@@ -23,8 +24,6 @@ public sealed class MqttEndToEndTests(PostgresContainerFixture postgres)
     public async Task MQTT_I_004_Commands_to_a_simulated_relay_with_verification_end_to_end()
     {
         await using var broker = await MosquittoContainer.StartAsync(Ct);
-        await using var relay = await RelayMqttDevice.StartAsync(broker, "relay-1", Ct);
-
         await using var node = await ContractNode.StartAsync(postgres, nameof(MQTT_I_004_Commands_to_a_simulated_relay_with_verification_end_to_end), Ct,
             new ContractNodeOptions
             {
@@ -33,20 +32,20 @@ public sealed class MqttEndToEndTests(PostgresContainerFixture postgres)
         using var admin = await node.AdminAsync(Ct);
 
         var connection = await Mqtt.ConnectAsync(node, broker);
+
+        // The relay appears well after the connect: the first reconcile (it imports the broker) and its map rebuild are done.
+        // Before that, the connect-time hold (IRT-U-067) would keep its first report anyway.
+        await Eventually.UntilAsync(() => node.Get<IRegistryReader>().GetServersOfConnection(connection).Count > 0, TestTimeouts.Container,
+            "the broker imported", ct: Ct);
+        await Task.Delay(TimeSpan.FromSeconds(1), TimeProvider.System, Ct);
+        await using var relay = await RelayMqttDevice.StartAsync(broker, "relay-1", Ct);
         var relayDevice = await Mqtt.WaitForDeviceAsync(node, connection, "relay-1");
         var states = node.Get<IStateReader>();
 
-        // The connector's first (retained) delivery of relay-1's state can race the device's own import — dropped as
-        // an unknown device (C-MQTT §6.1) if it wins — so keep republishing until the connector's own device map
-        // (rebuilt off the registry asynchronously after each import, independently of this test's own registry
-        // reads) has caught up and the property actually reaches STA.
-        var deadline = DateTimeOffset.UtcNow + TestTimeouts.Container;
-        while (On(states, relayDevice) != WpValue.Bool(false))
-        {
-            await relay.RepublishStateAsync(Ct);
-            (DateTimeOffset.UtcNow < deadline).ShouldBeTrue($"the relay starts off in STA: {node.Problems()}");
-            await Task.Delay(TimeSpan.FromMilliseconds(200), TimeProvider.System, Ct);
-        }
+        // The connector's one delivery of relay-1's state comes before the import it causes (C-MQTT §6.1): the
+        // sink holds it until the device map contains the device (IRT §7.4). Nothing publishes the state again.
+        await Eventually.UntilAsync(() => On(states, relayDevice) == WpValue.Bool(false), TestTimeouts.Container,
+            "the relay starts off in STA", ct: Ct);
 
         // End to end: API -> CMD -> IRT -> the connector publishes to relays/relay-1/set -> the simulated relay
         // "firmware" (RelayMqttDevice) applies it and republishes its state -> the connector reports the property
