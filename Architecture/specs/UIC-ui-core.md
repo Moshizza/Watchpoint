@@ -99,6 +99,7 @@ export interface LiveClient {
   subscribe<TItem, TDelta>(topic: string, filter: unknown, handlers: SubscriptionHandlers<TItem, TDelta>): LiveSubscription;
   status: LiveStatus;
   serverTimeOffsetMs: number;             // from Ping
+  outOfOrderResyncs: number;              // diagnostics: fresh snapshots asked for after an out-of-order delta
 }
 export interface SubscriptionHandlers<TItem, TDelta> {
   onSnapshot(items: TItem[], sequence: number, complete: boolean): void;
@@ -115,7 +116,8 @@ Behaviour:
   10, 30 s then every 30 s), `accessTokenFactory` from `AuthProvider`.
 - Renews the token on the hub (`RenewToken`) at 80 % of its lifetime.
 - On reconnect, re-subscribes every active subscription with `ResumeFrom = lastSequence`.
-- Ignores deltas with sequence ≤ last applied; applies snapshot chunks in order; on `Resync`,
+- Ignores deltas with sequence ≤ the last snapshot; one ≤ the last applied delta was overtaken, so the client subscribes
+  again for a fresh snapshot, with a back-off (API §8.4, T1.25d). Applies snapshot chunks in order; on `Resync`,
   clears local state and waits for the new snapshot.
 - `Closing` reasons: `sessionRevoked`/`maintenance` → stop reconnecting and notify the app
   (sign-out or maintenance screen); `tokenExpired` → refresh then reconnect; `overloaded`/
@@ -275,7 +277,7 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 | UIC-U-010 | api-client | Idempotency-Key generated for idempotent operations, reused on retry |
 | UIC-U-011 | api-client | Upload reports progress |
 | UIC-U-012 | live | Subscribe receives chunked snapshot in order, `complete` on last chunk |
-| UIC-U-013 | live | Deltas with sequence ≤ last ignored |
+| UIC-U-013 | live | Deltas with sequence ≤ last ignored (their content is never applied) |
 | UIC-U-014 | live | Reconnect resubscribes with ResumeFrom |
 | UIC-U-015 | live | Resync clears subscription state |
 | UIC-U-016 | live | Closing sessionRevoked stops reconnecting and notifies |

@@ -137,7 +137,8 @@ describe('live client', () => {
       const { hub, client } = await outOfOrder();
       client.subscribe('aggregates', {}, recorder().handlers);
       await vi.advanceTimersByTimeAsync(0);
-      const asked = () => hub.calls('Subscribe').filter((c) => (c[0] as { Topic: string }).Topic === 'devices').length - 1;
+      const asked = () =>
+        hub.calls('Subscribe').filter((c) => (c[0] as { Topic: string }).Topic === 'devices').length - 1;
 
       // One fault every 500 ms for a minute: at 0, 2, 7, 17 and 47 s, not 120 times.
       let sequence = 100;
