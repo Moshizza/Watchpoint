@@ -35,6 +35,7 @@
     <ProjectReference Include="../../../src/service/Watchpoint.Rights/Watchpoint.Rights.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.History/Watchpoint.History.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Events/Watchpoint.Events.csproj" />
+    <ProjectReference Include="../../../src/service/Watchpoint.Files/Watchpoint.Files.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Alarms/Watchpoint.Alarms.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Audit/Watchpoint.Audit.csproj" />
     <ProjectReference Include="../../../src/service/Watchpoint.Pipeline/Watchpoint.Pipeline.csproj" />

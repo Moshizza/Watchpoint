@@ -51,8 +51,14 @@ internal sealed class IngestItem
     /// <summary>Gets whether the event is a late replay from a remote host's buffer (<see cref="Contracts.Observation.Replayed"/>).</summary>
     public bool Replayed { get; init; }
 
-    /// <summary>The ingest call waiting for this observation.</summary>
-    public required IngestCall Call { get; init; }
+    /// <summary>Who waits for the outcome of this observation.</summary>
+    public required IIngestReceiver Call { get; init; }
+
+    /// <summary>The place of the observation in its <see cref="ObservationDelivery"/> (cluster only).</summary>
+    public int Index { get; init; }
+
+    /// <summary>The lease token under which this node ran the connection when it took the observation (cluster only).</summary>
+    public ulong? Token { get; set; }
 
     /// <summary>Whether the outcome was reported to <see cref="Call"/>; an observation reports exactly once.</summary>
     public bool Settled { get; private set; }
@@ -62,7 +68,7 @@ internal sealed class IngestItem
         if (!Settled)
         {
             Settled = true;
-            Call.Complete(outcome);
+            Call.Complete(this, outcome);
         }
     }
 
@@ -71,9 +77,52 @@ internal sealed class IngestItem
         if (!Settled)
         {
             Settled = true;
-            Call.Reject(Id, error);
+            Call.Reject(this, error);
         }
     }
+
+    /// <summary>The same observation for one attempt of a delivery, which gets its outcome.</summary>
+    public IngestItem For(IIngestReceiver receiver, int index) => new()
+    {
+        Id = Id,
+        Kind = Kind,
+        Device = Device,
+        Server = Server,
+        Target = Target,
+        Partition = Partition,
+        Property = Property,
+        Value = Value,
+        Quality = Quality,
+        Event = Event,
+        Payload = Payload,
+        Severity = Severity,
+        Health = Health,
+        ReceivedTime = ReceivedTime,
+        SourceTime = SourceTime,
+        DriftedSourceTime = DriftedSourceTime,
+        Connection = Connection,
+        Command = Command,
+        Replayed = Replayed,
+        Call = receiver,
+        Index = index,
+    };
+}
+
+/// <summary>Gets the outcome of observations: the ingest call, or one attempt of a delivery in a cluster.</summary>
+internal interface IIngestReceiver
+{
+    /// <summary>When the call started, or <see langword="null"/> when the partition worker does not measure the latency.</summary>
+    long? StartedTimestamp { get; }
+
+    /// <summary>
+    /// Whether an earlier observation of the same delivery was not taken: the ones after it are not processed, so that they keep
+    /// their order when they are sent again.
+    /// </summary>
+    bool IsBroken { get; }
+
+    void Complete(IngestItem item, IngestOutcome outcome);
+
+    void Reject(IngestItem item, Error error);
 }
 
 /// <summary>What happened to an observation.</summary>
@@ -90,7 +139,7 @@ internal enum IngestOutcome
 /// One <c>IngestAsync</c> call: counts the outcome of its observations and completes when the last one is known. Every
 /// observation reports exactly once, from any thread.
 /// </summary>
-internal sealed class IngestCall
+internal sealed class IngestCall : IIngestReceiver
 {
     private readonly TaskCompletionSource<IngestResult> _done = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private readonly PipelineMetrics _metrics;
@@ -113,6 +162,14 @@ internal sealed class IngestCall
     public long StartedTimestamp { get; }
 
     public Task<IngestResult> Completion => _done.Task;
+
+    long? IIngestReceiver.StartedTimestamp => StartedTimestamp;
+
+    bool IIngestReceiver.IsBroken => false;
+
+    void IIngestReceiver.Complete(IngestItem item, IngestOutcome outcome) => Complete(outcome);
+
+    void IIngestReceiver.Reject(IngestItem item, Error error) => Reject(item.Id, error);
 
     public void Complete(IngestOutcome outcome)
     {

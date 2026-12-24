@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { translateOr } from '../commands/text.ts';
-import { useAlarms, useUserName } from './AlarmsContext.tsx';
+import { useAlarms } from './AlarmsContext.tsx';
 import type { TimelineEntry } from './hooks.ts';
 import { useAlarmText } from './text.ts';
 
@@ -31,10 +31,10 @@ function Payload({ body }: { body: Record<string, unknown> | null }) {
 function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: string): string }) {
   const { t, time } = useAlarmText();
   const { siteZone } = useAlarms();
-  const actor = useUserName(entry.actorUser);
   const short = entry.kind.startsWith('alarm.') ? entry.kind.slice('alarm.'.length) : entry.kind;
   const label = translateOr(t, `alarms.timeline.kinds.${short}`, entry.kind);
   const body = entry.body;
+  const workstation = entry.actorWorkstationName ?? undefined;
   let detail: string | undefined;
   switch (short) {
     case 'commented':
@@ -69,7 +69,8 @@ function Entry({ entry, stepLabel }: { entry: TimelineEntry; stepLabel(id: strin
         <time dateTime={entry.time}>{time(entry.time, siteZone)}</time>
         {entry.actorUser === null
           ? null
-          : ` · ${t('alarms.timeline.by', { name: actor ?? t('alarms.unknownUser', { id: entry.actorUser }) })}`}
+          : ` · ${t('alarms.timeline.by', { name: entry.actorUserName ?? t('alarms.unknownUser') })}`}
+        {workstation === undefined ? null : ` · ${t('alarms.timeline.workstation', { name: workstation })}`}
       </span>
       <span className="text-sm font-medium">{label}</span>
       {detail === undefined ? null : (

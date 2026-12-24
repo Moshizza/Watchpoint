@@ -37,4 +37,10 @@ internal static partial class HistoryLog
 
     [LoggerMessage(EventId = 3213, Level = LogLevel.Warning, Message = "History retention setting {Category} '{Value}' is invalid ({Reason}); using the default")]
     public static partial void RetentionSettingInvalid(ILogger logger, string category, int value, string reason);
+
+    [LoggerMessage(EventId = 3230, Level = LogLevel.Information, Message = "Privacy purge removed the personal data of {Rows} rows in {Days} days of history")]
+    public static partial void PrivacyPurged(ILogger logger, long rows, int days);
+
+    [LoggerMessage(EventId = 3231, Level = LogLevel.Warning, Message = "Privacy purge failed ({Error}); retrying")]
+    public static partial void PrivacyFailed(ILogger logger, string error);
 }

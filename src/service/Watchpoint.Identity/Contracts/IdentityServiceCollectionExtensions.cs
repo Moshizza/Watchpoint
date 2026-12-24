@@ -90,6 +90,7 @@ public static class IdentityServiceCollectionExtensions
         services.AddSingleton<UserWriteGate>();
         services.AddSingleton<UserDirectory>();
         services.AddSingleton<IUserDirectory>(sp => sp.GetRequiredService<UserDirectory>());
+        services.AddSingleton<IUserNames>(sp => sp.GetRequiredService<UserDirectory>());
         services.AddHostedService<UserCacheRefresher>();
 
         // External providers (spec IDN §8, §9); RGT registers IDirectoryMappingTarget to apply group mappings.

@@ -52,7 +52,7 @@ internal sealed class AlarmRecordCodec(ILogRecordTypeRegistry registry)
             a.LastOccurrenceAt, a.Source.Device?.Value, a.Source.Device is null ? (short)1 : (short)0, a.AcknowledgedAt, a.AcknowledgedBy?.Value, a.ResolvedAt,
             a.ClosedAt, a.ClosedBy?.Value, a.Report, a.Owner is { } o ? JsonSerializer.SerializeToElement(o, AlarmJson.Info<AlarmOwner>()) : null,
             a.EscalationLevel, a.Procedure?.Value, a.ProcedureVersion, a.ProcedureAnswers.Values.Any(p => p.FalseAlarm) ? true : null,
-            new HistoryActor(t.Actor.User?.Value, t.Actor.Session?.Value, (short)t.Actor.ClientKind), detail);
+            new HistoryActor(t.Actor.User?.Value, t.Actor.Session?.Value, (short)t.Actor.ClientKind, t.Actor.WorkstationId), detail);
     }
 
     /// <summary>

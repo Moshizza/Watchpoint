@@ -1,0 +1,44 @@
+namespace Watchpoint.Files.Contracts;
+
+/// <summary>Error codes of the file store (spec FIL §10).</summary>
+public static class FileErrors
+{
+    /// <summary>No such file.</summary>
+    public const string FileNotFound = "files.file.not_found";
+
+    /// <summary>The category is not registered.</summary>
+    public const string CategoryUnknown = "files.category.unknown";
+
+    /// <summary>The file is larger than its category allows.</summary>
+    public const string SizeTooLarge = "files.size.too_large";
+
+    /// <summary>The category does not take this type.</summary>
+    public const string TypeNotAllowed = "files.content.type_not_allowed";
+
+    /// <summary>The bytes are not of the declared type.</summary>
+    public const string TypeMismatch = "files.content.type_mismatch";
+
+    /// <summary>A validator refused the file; the <c>check</c> argument says which check.</summary>
+    public const string ContentInvalid = "files.content.invalid";
+
+    /// <summary>The scanner found a threat.</summary>
+    public const string Infected = "files.content.infected";
+
+    /// <summary>The scanner did not answer and uploads are refused then.</summary>
+    public const string ScannerUnavailable = "files.scanner.unavailable";
+
+    /// <summary>The requested part is outside the file.</summary>
+    public const string RangeInvalid = "files.content.range_invalid";
+
+    /// <summary>The category's quota is used up.</summary>
+    public const string QuotaExceeded = "files.quota.exceeded";
+
+    /// <summary>Not enough free disk space.</summary>
+    public const string DiskFull = "files.disk.full";
+
+    /// <summary>The content is lost on the node that stored it.</summary>
+    public const string BlobMissing = "files.blob.missing";
+
+    /// <summary>The content is on another node.</summary>
+    public const string BlobElsewhere = "files.blob.elsewhere";
+}

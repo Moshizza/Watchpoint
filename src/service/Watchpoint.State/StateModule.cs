@@ -56,6 +56,7 @@ public static class StateModule
         services.AddSingleton<IPartitionSubscriber>(sp => sp.GetRequiredService<StateSubscriber>());
         services.AddSingleton<ILastValueSource>(sp => sp.GetRequiredService<StateStore>());
         services.AddSingleton<Snapshotter>();
+        services.AddSingleton<ILostRecordsStatus>(sp => sp.GetRequiredService<Snapshotter>());
         services.AddSingleton<StateMetrics>();
         services.AddSingleton<StateRecovery>();
         services.AddSingleton<IStateLifecycle>(sp =>

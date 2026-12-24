@@ -95,8 +95,9 @@ public sealed record ConsumerLagSample(string Consumer, long Lag);
 /// <param name="Retention">The configured <c>Log:Retention</c>.</param>
 /// <param name="SnapshotInterval">The configured <c>State:SnapshotInterval</c>.</param>
 /// <param name="AtFloor">Whether the stream is sized at its 64 MB floor.</param>
+/// <param name="SnapshotsOfALostLog">Whether a snapshot still holds positions of a lost or restored event log (spec STA §8.4).</param>
 public sealed record EventLogSample(int MembersUp, int MembersTotal, long StorageUsedBytes, long? StorageMaxBytes, IReadOnlyList<ConsumerLagSample> Consumers,
-    long ReservedBytes, double? IngestBytesPerSecond, TimeSpan Retention, TimeSpan SnapshotInterval, bool AtFloor);
+    long ReservedBytes, double? IngestBytesPerSecond, TimeSpan Retention, TimeSpan SnapshotInterval, bool AtFloor, bool SnapshotsOfALostLog = false);
 
 /// <summary>Measures the event log.</summary>
 public interface IEventLogHealthSource
@@ -330,6 +331,9 @@ public enum HistoryJobGroup
 
     /// <summary>Aggregate refresh.</summary>
     Aggregates,
+
+    /// <summary>Removal of personal data; always a pass of the node.</summary>
+    Privacy,
 }
 
 /// <summary>One history job.</summary>

@@ -117,6 +117,10 @@ public interface IUserDirectory
 }
 ```
 
+`IUserNames.NameOf(id)` (T2.16c) gives other modules the display name for an answer that carries a record with a user in it (an alarm, a
+command). It only reads the cache: `null` for an unknown or deleted user, no database access and no request for a refresh, so a list full of
+deleted users costs nothing. It is no API: no endpoint takes ids from a client to look names up.
+
 The synchronous reads (`Get`, `FindByLogin`, `Query`) are served from an in-memory **user cache**
 and never open a database connection: Watchpoint's data sources open connections asynchronously
 only (STO), so a synchronous query fails whenever the pool has no idle connection (#272). The

@@ -244,6 +244,8 @@ public sealed class WorkstationEndpointTests
             new Workstation(Guid.NewGuid(), "PC-2", "win32", null, "1.3.0", DateTimeOffset.UtcNow, UserId.New(), DateTimeOffset.UtcNow, DateTimeOffset.UtcNow.AddYears(2), DateTimeOffset.UtcNow),
         ]);
 
+        public Task<IReadOnlyDictionary<Guid, string>> NamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct) => throw new NotSupportedException();
+
         public Task<Result> RevokeAsync(Guid id, UserId actor, CancellationToken ct)
         {
             if (id != Id)

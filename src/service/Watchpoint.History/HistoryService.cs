@@ -4,6 +4,7 @@ using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal;
 using Watchpoint.History.Internal.Configuration;
 using Watchpoint.History.Internal.Policies;
+using Watchpoint.History.Internal.Privacy;
 using Watchpoint.History.Internal.Retention;
 using Watchpoint.History.Internal.Writers;
 using Watchpoint.Pipeline.Contracts;
@@ -14,7 +15,7 @@ namespace Watchpoint.History;
 /// <summary>
 /// Hosted service of history (spec HIS §5–§6, §8–§10): creates the schema, runs the five consumers (events from
 /// <c>WP_LOG</c> and <c>WP_SYS</c>, alarms, commands, properties), the periodic sampler (when a state source is registered),
-/// and retention, compression and the aggregates.
+/// retention, compression and the aggregates, and the privacy purge.
 /// </summary>
 internal sealed class HistoryService : BackgroundService
 {
@@ -29,6 +30,7 @@ internal sealed class HistoryService : BackgroundService
     private readonly AggregatesManager _aggregates;
     private readonly ILogger<HistoryService> _logger;
     private readonly HistorySchemaGate? _gate;
+    private readonly PrivacyPurger? _purger;
 
     public HistoryService(
         IHistoryStore store,
@@ -43,7 +45,8 @@ internal sealed class HistoryService : BackgroundService
         IPeriodicPropertySource? periodicSource = null,
         HistoryConfigSignal? signal = null,
         HistorySchemaGate? gate = null,
-        HistoryPassLog? passes = null)
+        HistoryPassLog? passes = null,
+        PrivacyPurger? purger = null)
     {
         _store = store;
         _writers = writers;
@@ -53,6 +56,7 @@ internal sealed class HistoryService : BackgroundService
         _logger = logger;
         _sampler = periodicSource is null ? null : new PeriodicSampler(periodicSource, store, time, loggers.CreateLogger<PeriodicSampler>());
         _gate = gate;
+        _purger = purger;
         _retention = new RetentionManager(store, settings, time, metrics, loggers.CreateLogger<RetentionManager>(), signal, passes);
         _compression = new CompressionManager(store, settings, time, loggers.CreateLogger<CompressionManager>(), passes);
         _aggregates = new AggregatesManager(store, settings, time, loggers.CreateLogger<AggregatesManager>(), passes);
@@ -80,6 +84,11 @@ internal sealed class HistoryService : BackgroundService
         if (!compressed)
         {
             tasks.Add(_compression.ApplyAsync(stoppingToken));
+        }
+
+        if (_purger is not null)
+        {
+            tasks.Add(_purger.RunAsync(stoppingToken));
         }
 
         if (_sampler is not null)
