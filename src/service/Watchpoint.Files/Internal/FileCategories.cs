@@ -16,5 +16,7 @@ internal sealed class FileCategories : IFileCategories
         }
     }
 
+    public IReadOnlyList<FileCategory> All() => [.. _byCode.Values.OrderBy(c => c.Code, StringComparer.Ordinal)];
+
     public FileCategory? Find(string code) => _byCode.GetValueOrDefault(code);
 }
