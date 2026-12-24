@@ -961,7 +961,6 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-063 | U | Placement refused while the cluster forms is retried | 10005 on creation (three times) and on update (once) → streams created / updated; log 1616 once per 5 s |
 | PIP-U-064 | U | Too few peers after the placement timeout | 10005 for ever → `pipeline.stream.too_few_peers` after 5 min (fake time), not ready; a cancellation ends the wait at once |
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
-| PIP-U-075 | U | Streams of a cluster reserve no more than there is (T9.02j) | Reservation known 1 s late, 11 GB: streams of 32 GB → 8, 2 and 1 GB, also when another node has just created the first; the next start does not wait |
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
 | PIP-U-068 | U | Subscribers told once per recovery (T1.25g) | At the start, and for partitions gained together: one `OnPartitionsRecovered` after the last `OnRecoveryCompleted`; one that throws does not stop the partitions; none for a lost partition |
@@ -991,7 +990,6 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-I-018 | I | Node restart with unsent records resumes from the oldest | Node without pipeline commits 3 batches; next node with the pipeline publishes them, then a 4th → consumer receives 1…4 in order; no unsent row |
 | PIP-I-019 | I | Duplicate publish after a crash between publish and mark deduplicated | Revision 1 published; `sent_at` reset (crash before the mark); new node publishes again → `WP_CFG` holds one message, row sent |
 | PIP-I-020 | I | Start-up waits while the cluster is forming | Three `nats-server` processes, two back after a stop: provisioning with 3 replicas waits (log 1616); third server starts → streams ready |
-| PIP-I-025 | I | Streams of a cluster reserve no more than there is (T9.02j) | Servers that have just reported, sizes far too big → after the start every server's reservation is within its limit |
 | PIP-I-021 | I | Lack of storage in a cluster | Two up, a size that fits not even at the floor → waits (log 1616); third up → `pipeline.stream.incompatible` (cannot reserve); with a floor that fits → size halved (log 1604), streams ready |
 | PIP-I-022 | I | A record lost between the server and a consumer comes again, in order | Relay holds the server's data until the client gives its request up, `AckWait` 10 min; with a newer record following and without → all received once, in order, and one 1617 per loss (both rewind modes) |
 | PIP-I-023 | I | A lost record that has left the stream does not hold the consumer up | As PIP-I-022, but retention removes the lost record before the connection is back → the records still in the stream arrive once, in order; one rewind |
@@ -1012,4 +1010,3 @@ with real NATS (Testcontainers, scoped prefixes).
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
 | T9.02g | §5.4 (follower), §7.4 (`OnPartitionsGainedAsync`), §12 (1618) | PIP-U-071…PIP-U-074 |
 | T9.02i | §7.4 (ownership changes between recovery and start) | PIP-U-069, PIP-U-070 |
-| T9.02j | §5.1 (reservations in a cluster) | PIP-U-075, PIP-I-025 |
