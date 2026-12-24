@@ -94,7 +94,7 @@ internal sealed class IngestHarness : IAsyncDisposable
         SideEffects = new SideEffectQueue(Options, Time, Metrics, LoggerFactory.CreateLogger<SideEffectQueue>());
         Router = new PartitionRouter(
             Options, Log.Options, Log.Writer, Log.Reader, Log.Registry, subscribers, lastValues ?? [], SideEffects, Time, Metrics,
-            LoggerFactory.CreateLogger<PartitionRouter>(), ownership);
+            LoggerFactory.CreateLogger<PartitionRouter>(), ownership, subscribers.Any(s => s is IPartitionFollower) ? Log.Consumers : null);
         _ids = otherNode is null ? 0 : 500_000;
         Transport = otherNode?.Transport ?? new InMemoryObservationTransport(Time);
         if (ownership is { IsClustered: true })

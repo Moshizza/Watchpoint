@@ -299,11 +299,11 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
   record; for `connections`/`system`/`jobs` a per-node counter (resume not supported: always
   snapshot).
 - **Feed epoch** (T9.02, CLU §7): these sequences belong to one server process — in a cluster each node has its own change
-  feed and holds only the state of its partitions. Every accepted `Subscribe`/`UpdateSubscription` result carries the
+  feed (it holds the state of every partition, STA §8.5, but numbers the changes on its own). Every accepted `Subscribe`/`UpdateSubscription` result carries the
   process's `FeedEpoch` (random per process start); the client keeps it with the subscription and sends it back with
   `ResumeFrom`. A `ResumeFrom` without an epoch, or with another one (another node after a failover, a restarted process),
   is ignored: snapshot, `Resumed=false` — never a resume against an unrelated sequence range. Continuous resume across
-  nodes (cluster-wide live fan-out) is not provided (T9.02b if needed).
+  nodes is not provided: the client gets a snapshot of the other node.
 - `ResumeFrom` given with the current epoch and the topic can serve changes since that sequence (STA
   `GetChangesSince`) → `Resumed=true`, then deltas; otherwise snapshot.
 - Deltas of one subscription are delivered **in sequence order**; the client ignores deltas with a
