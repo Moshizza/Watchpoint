@@ -926,6 +926,10 @@ contracts return values, not `Result`.
 | 1673 | Warning | Observations of another node could not be answered; that node asks again |
 | 1674 | Warning | This node cannot listen for the observations of partition {Partition} yet: {Reason} |
 | 1675 | Warning | The partitions of the other nodes cannot be followed at the moment; this node shows them late |
+| 1676 | Warning | The NATS {Name} connection did not close cleanly: {Reason} |
+
+Closing never fails a stop: a client that cannot write its last messages (the server does not keep up, or is gone,
+with writes waiting) throws after it closed the socket; that is logged (1676) and the other connections are closed.
 
 Metrics (`Watchpoint.Pipeline`):
 
