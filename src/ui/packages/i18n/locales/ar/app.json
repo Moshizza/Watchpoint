@@ -737,7 +737,10 @@
     "servers": "الخوادم",
     "favourites": "المفضلة",
     "connection": "اتصال",
-    "noFavourites": "لا توجد مفضلات بعد"
+    "noFavourites": "لا توجد مفضلات بعد",
+    "journals": "السجلات",
+    "events": "الأحداث",
+    "commands": "الأوامر"
   },
   "deviceList": {
     "title": "الأجهزة",

@@ -25,7 +25,8 @@ internal sealed record EntityMeta(IReadOnlyList<AggregateScope> Scopes, DeviceFl
 internal sealed class PartitionStateStore(int partition, PartitionAggregates aggregates)
 {
     private readonly ConcurrentDictionary<Guid, DeviceState> _entities = new();
-    private readonly Dictionary<Guid, EntityMeta> _meta = [];
+    // Also read by VisibleAggregates on any thread (spec STA §6.4).
+    private readonly ConcurrentDictionary<Guid, EntityMeta> _meta = new();
     private readonly Dictionary<(Guid Entity, PropertyPath Path), Quality> _preStaleQuality = [];
     private HashSet<Guid> _dirty = [];
     private HashSet<Guid> _deleted = [];
@@ -59,7 +60,7 @@ internal sealed class PartitionStateStore(int partition, PartitionAggregates agg
     /// <summary>Removes an entity and its bookkeeping; returns its last state, if any.</summary>
     public bool Remove(Guid id, out DeviceState state)
     {
-        _meta.Remove(id);
+        _meta.TryRemove(id, out _);
         foreach (var key in _preStaleQuality.Keys.Where(k => k.Entity == id).ToList())
         {
             _preStaleQuality.Remove(key);

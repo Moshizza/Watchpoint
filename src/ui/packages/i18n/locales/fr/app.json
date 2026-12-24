@@ -737,7 +737,10 @@
     "servers": "Serveurs",
     "favourites": "Favoris",
     "connection": "Connexion",
-    "noFavourites": "Aucun favori"
+    "noFavourites": "Aucun favori",
+    "journals": "Journaux",
+    "events": "Événements",
+    "commands": "Commandes"
   },
   "deviceList": {
     "title": "Équipements",

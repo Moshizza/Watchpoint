@@ -17,6 +17,7 @@ sys.path[:0] = [str(pathlib.Path(__file__).parent), str(pathlib.Path(__file__).p
 import audit  # noqa: E402
 import changes  # noqa: E402
 import ci_ok  # noqa: E402
+import proof  # noqa: E402
 import shards  # noqa: E402
 import tasks  # noqa: E402
 
@@ -137,6 +138,54 @@ class Changes(unittest.TestCase):
         self.assertEqual({"code": True, "specs": False, "e2e": True, "quick": True}, changes.decide("pull_request", ["src/a.cs"], draft=True))
         for event in ("push", "workflow_dispatch"):
             self.assertFalse(changes.decide(event, [], draft=True)["quick"], event)
+
+
+class Proof(unittest.TestCase):
+    TREE = "a" * 40
+
+    def find(self, get=None, name=None, fork=False, **run):
+        run = {"status": "completed", "conclusion": "success", "path": ".github/workflows/ci.yml", "html_url": "https://run/7"} | run
+        artifact = {"name": name or f"tested-{self.TREE}", "workflow_run": {"id": 7, "repository_id": 1, "head_repository_id": 2 if fork else 1}}
+
+        def answer(path):
+            return run if path == "actions/runs/7" else {"artifacts": [artifact]}
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            return proof.find(self.TREE, get or answer)
+
+    def test_green_full_run_of_the_same_content(self):
+        self.assertEqual("https://run/7", self.find())
+        self.assertEqual({"code": False, "specs": False, "e2e": False, "quick": False}, changes.decide("push", [], tested="https://run/7"))
+
+    def test_anything_else_is_no_proof(self):
+        for conclusion in ("failure", "cancelled", "timed_out", "skipped", "neutral", "action_required", None):
+            self.assertIsNone(self.find(conclusion=conclusion), conclusion)
+        self.assertIsNone(self.find(status="in_progress", conclusion=None))
+        self.assertIsNone(self.find(path=".github/workflows/other.yml"))
+        self.assertIsNone(self.find(name="tested-" + "b" * 40))
+        self.assertIsNone(self.find(fork=True))
+        self.assertIsNone(self.find(get=lambda path: {"artifacts": []}))
+        self.assertIsNone(self.find(get=lambda path: {}))
+
+        def broken(path):
+            raise OSError("no network")
+
+        self.assertIsNone(self.find(get=broken))
+
+    def test_only_a_push_is_ever_skipped(self):
+        self.assertEqual((True, True), tuple(changes.decide("push", [], tested=None)[k] for k in ("code", "e2e")))
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertTrue(changes.decide(event, [], tested="https://run/7")["code"], event)
+        self.assertTrue(changes.decide("pull_request", ["src/a.cs"], tested="https://run/7")["code"])
+
+    def test_proof_comes_last_and_only_from_a_full_run(self):
+        workflow = (pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        ci_ok_job = workflow.split("\n  ci-ok:\n")[1]
+        steps = re.split(r"^      - ", ci_ok_job, flags=re.MULTILINE)
+        self.assertEqual(1, workflow.count("name: tested-"))
+        self.assertIn("name: tested-", steps[-1])
+        for part in ("success()", "outputs.code == 'true'", "outputs.e2e == 'true'", "outputs.quick != 'true'"):
+            self.assertIn(part, steps[-2])
 
 
 class CiOk(unittest.TestCase):

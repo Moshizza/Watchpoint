@@ -92,8 +92,7 @@ test('E-011 open door command with verification', async () => {
   ).toEqual(millis);
 
   // Step 2: the command journal → entry with issuer, duration, verified.
-  // The shell has no menu entry for the journals yet: opened as a notification would.
-  await desktop.navigate('/commands');
+  await page.getByRole('group', { name: 'Journals' }).getByRole('button', { name: 'Commands' }).click();
   const entry = page
     .getByTestId('command-journal')
     .locator(`[data-testid="journal-row"][data-command="${command!.id}"]`);
@@ -101,12 +100,11 @@ test('E-011 open door command with verification', async () => {
   await expect(entry.getByTestId('command-status')).toHaveAttribute('data-state', 'verified');
   await expect(entry).toContainText('Open');
   await expect(entry.locator('td').last(), 'duration').toHaveText(/\d/);
-  // Device and issuer by name: the journal shows their ids (no name lookup wired; the operator cannot read user names).
+  await expect(entry).toContainText('Door 0002');
+  // Issuer by name: the journal shows their id (the operator cannot read user names).
   if (knownIssue(issues.names)) {
-    await expect(entry).toContainText('Door 0002');
     await expect(entry).toContainText('Operator');
   } else {
-    await expect(entry).toContainText(door.id);
     await expect(entry).toContainText(operator.id);
   }
 

@@ -129,8 +129,7 @@ test('E-016 event journal', async () => {
   await desktop.addSite(node.url);
   await desktop.signIn(operatorLogin, operatorPassword);
   await expect(page.getByRole('tree')).toBeVisible({ timeout: 30_000 });
-  // The shell has no menu entry for the journals yet: opened as a notification would.
-  await desktop.navigate('/events');
+  await page.getByRole('group', { name: 'Journals' }).getByRole('button', { name: 'Events' }).click();
   const journalView = page.getByTestId('event-journal');
   await expect(journalView).toBeVisible();
 
