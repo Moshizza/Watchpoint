@@ -161,6 +161,8 @@ export function commandItem(overrides: Partial<CommandItem> = {}): CommandItem {
     expiresAt: '2026-12-09T10:05:00.000Z',
     approvalExpiresAt: null,
     approvedBy: null,
+    issuerUserName: null,
+    approvedByName: null,
     attempt: 1,
     failure: null,
     ...overrides,

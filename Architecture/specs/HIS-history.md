@@ -116,7 +116,7 @@ CREATE INDEX ON wp_history.alarms USING gin (location_ids);
 -- alarm_timeline [7 days]
 CREATE TABLE wp_history.alarm_timeline (
   time timestamptz NOT NULL, alarm_id uuid NOT NULL, record_id uuid NOT NULL, kind text NOT NULL,
-  actor_user uuid NULL, actor_session uuid NULL, client_kind smallint NULL, body jsonb NOT NULL,
+  actor_user uuid NULL, actor_session uuid NULL, client_kind smallint NULL, body jsonb NOT NULL, -- body: state, priority, count, detail, workstation (of the actor's session, if any)
   UNIQUE (record_id, time)
 );
 CREATE INDEX ON wp_history.alarm_timeline (alarm_id, time);

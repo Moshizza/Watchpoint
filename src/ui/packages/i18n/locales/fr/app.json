@@ -508,6 +508,8 @@
       "result": "Résultat"
     },
     "journal": {
+      "unknownUser": "Utilisateur inconnu",
+      "unknownDevice": "Appareil inconnu",
       "title": "Journal des commandes",
       "mine": "Mes commandes",
       "all": "Toutes les commandes",
@@ -993,8 +995,8 @@
     "count": "×{count}",
     "siteTime": "Heure du site ({zone})",
     "noOwner": "—",
-    "ownerGroup": "Groupe {id}",
-    "unknownUser": "Utilisateur {id}",
+    "unknownGroup": "Groupe inconnu",
+    "unknownUser": "Utilisateur inconnu",
     "select": "Sélectionner {title}",
     "selected": "{count, plural, one {# sélectionnée} other {# sélectionnées}}",
     "filters": {
@@ -1081,6 +1083,7 @@
       "personalHidden": "Données personnelles masquées"
     },
     "timeline": {
+      "workstation": "poste {name}",
       "title": "Chronologie",
       "behind": "L’historique est peut-être incomplet.",
       "reload": "Recharger",

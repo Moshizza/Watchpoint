@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -8,6 +9,7 @@ using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Live;
 using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Documents;
@@ -190,7 +192,20 @@ public static class AlarmEndpoints
     /// <param name="Dismissed">A user deleted the site rule: the template is not installed again.</param>
     internal sealed record TemplateDto(string Key, AlarmRule Template, Guid? RuleId, bool Installed, bool Changed, bool Dismissed);
 
-    internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<AlarmTimelineEntry> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
+    /// <summary>A timeline entry of the history, with the names of the actor and of the session's workstation as they are now.</summary>
+    internal sealed record TimelineDto(DateTimeOffset Time, Guid RecordId, string Kind, Guid? ActorUser, string? ActorUserName, Guid? ActorSession, short? ClientKind,
+        string? ActorWorkstationName, JsonElement Body)
+    {
+        public static TimelineDto Of(AlarmTimelineEntry e, IUserNames names, IReadOnlyDictionary<Guid, string> workstations) =>
+            new(e.Time, e.RecordId, e.Kind, e.ActorUser, names.NameOf(e.ActorUser is { } user ? UserId.From(user) : null), e.ActorSession, e.ClientKind,
+                WorkstationOf(e) is { } workstation ? workstations.GetValueOrDefault(workstation) : null, e.Body);
+
+        public static Guid? WorkstationOf(AlarmTimelineEntry e) =>
+            e.Body.ValueKind is JsonValueKind.Object && e.Body.TryGetProperty("workstation", out var id) && id.ValueKind is JsonValueKind.String
+                && Guid.TryParse(id.GetString(), out var workstation) ? workstation : null;
+    }
+
+    internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<TimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
         IReadOnlyDictionary<string, ProcedureAnswer>? ProcedureAnswers = null);
 
     private static IReadOnlyList<TemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules, IReadOnlyDictionary<string, TemplateState> states)
@@ -237,7 +252,7 @@ public static class AlarmEndpoints
         }
 
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
-        return Results.Json(query.GetActive(f, scope).Select(a => dto.Dto(a)).ToList(), ApiJson.Options);
+        return Results.Json(query.GetActive(f, scope).Select(a => dto.Dto(a, user.Language)).ToList(), ApiJson.Options);
     }
 
     private static async Task<IResult> CountersAsync(HttpContext http, [FromServices] IAlarmQuery query)
@@ -254,7 +269,8 @@ public static class AlarmEndpoints
     }
 
     private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IAlarmQuery query, [FromServices] AlarmsTopic dto, [FromServices] IHistoryQueries history,
-        [FromServices] Internal.Procedures.IProcedureCatalog procedures, [FromServices] Internal.Procedures.IAlarmContactDirectory contacts, [FromServices] AlarmQuery visibility)
+        [FromServices] Internal.Procedures.IProcedureCatalog procedures, [FromServices] Internal.Procedures.IAlarmContactDirectory contacts, [FromServices] AlarmQuery visibility,
+        [FromServices] IUserNames names, [FromServices] IWorkstationService workstations)
     {
         var user = http.CurrentUser();
         if (!query.Get(AlarmId.From(id)).TryGetValue(out var alarm, out var error))
@@ -269,9 +285,11 @@ public static class AlarmEndpoints
         }
 
         var timeline = await history.GetAlarmTimelineAsync(alarm.Id, http.RequestAborted).ConfigureAwait(false);
+        var entries = timeline.TryGetValue(out var read, out _) ? read : [];
+        var stations = await workstations.NamesAsync([.. entries.Select(TimelineDto.WorkstationOf).OfType<Guid>().Distinct()], http.RequestAborted).ConfigureAwait(false);
         var procedure = alarm.Procedure is { } pid ? (alarm.ProcedureVersion is { } v ? procedures.Version(pid, v) : null) ?? procedures.Current(pid) : null;
         return Results.Json(
-            new DetailDto(dto.Dto(alarm), timeline.TryGetValue(out var entries, out _) ? entries : [],
+            new DetailDto(dto.Dto(alarm, user.Language), [.. entries.Select(e => TimelineDto.Of(e, names, stations))],
                 procedure is null ? null : Internal.Procedures.ProcedureDto.For(procedure, alarm, contacts), procedure is null ? null : alarm.ProcedureAnswers),
             ApiJson.Options);
     }

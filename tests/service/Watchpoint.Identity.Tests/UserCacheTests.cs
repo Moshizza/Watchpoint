@@ -139,6 +139,26 @@ public sealed class UserCacheTests : IDisposable
     }
 
     [Fact]
+    public async Task IDN_U_182_A_name_comes_from_memory_and_a_missing_user_asks_for_no_refresh()
+    {
+        var (here, refresher, cache) = CachedDirectory();
+        here.NameOf(UserId.New()).ShouldBeNull("nothing is loaded yet");
+        await refresher.RefreshOnceAsync(Ct);
+        var dora = (await here.CreateAsync(new NewUser("dora", "Dora Door"), Password, _ctx, Ct)).Value;
+        _guard.Armed = true;
+        var refreshRequests = 0;
+        cache.RefreshRequested += () => refreshRequests++;
+
+        here.NameOf(dora).ShouldBe("Dora Door");
+        here.NameOf(null).ShouldBeNull();
+        here.NameOf(UserId.New()).ShouldBeNull();
+        refreshRequests.ShouldBe(0, "a list full of deleted users must not read the database again and again");
+
+        (await here.DeleteAsync(dora, _ctx, Ct)).IsSuccess.ShouldBeTrue();
+        here.NameOf(dora).ShouldBeNull();
+    }
+
+    [Fact]
     public async Task IDN_U_136_Cache_follows_the_writes_of_another_node_and_announces_them()
     {
         var (here, refresher, cache) = CachedDirectory();

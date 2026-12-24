@@ -78,6 +78,7 @@ export interface Command {
 export interface UserSummary {
   id: string;
   login: string;
+  displayName: string;
   administrator: boolean;
 }
 
@@ -333,6 +334,10 @@ export class ApiDriver {
 
   acknowledge(id: string): Promise<unknown> {
     return this.post(`/api/v1/alarms/${id}/acknowledge`, {});
+  }
+
+  comment(id: string, text: string): Promise<unknown> {
+    return this.post(`/api/v1/alarms/${id}/comment`, { text });
   }
 
   /** Requests a command on one device (CMD §11); resolves with the accepted command id. */

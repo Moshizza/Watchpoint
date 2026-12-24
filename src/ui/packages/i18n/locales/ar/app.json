@@ -508,6 +508,8 @@
       "result": "النتيجة"
     },
     "journal": {
+      "unknownUser": "مستخدم غير معروف",
+      "unknownDevice": "جهاز غير معروف",
       "title": "سجل الأوامر",
       "mine": "أوامري",
       "all": "كل الأوامر",
@@ -993,8 +995,8 @@
     "count": "×{count}",
     "siteTime": "توقيت الموقع ({zone})",
     "noOwner": "—",
-    "ownerGroup": "المجموعة {id}",
-    "unknownUser": "المستخدم {id}",
+    "unknownGroup": "مجموعة غير معروفة",
+    "unknownUser": "مستخدم غير معروف",
     "select": "تحديد {title}",
     "selected": "{count} محدد",
     "filters": {
@@ -1081,6 +1083,7 @@
       "personalHidden": "البيانات الشخصية مخفية"
     },
     "timeline": {
+      "workstation": "محطة العمل {name}",
       "title": "التسلسل الزمني",
       "behind": "قد يكون السجل غير مكتمل.",
       "reload": "إعادة التحميل",
