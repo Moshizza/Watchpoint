@@ -25,10 +25,18 @@ public static class ModuleObjectTypes
     private static readonly ObjectTypePermissions _users = new(PermissionCode.FromTrusted("config.users.view"), PermissionCode.FromTrusted("config.users.edit"));
     private static readonly ObjectTypePermissions _history = new(PermissionCode.FromTrusted("config.history.view"), PermissionCode.FromTrusted("config.history.edit"));
 
+    private static readonly ObjectTypePermissions _automations = new(PermissionCode.FromTrusted("config.automations.view"), PermissionCode.FromTrusted("config.automations.edit"));
+
     private static readonly TabularColumn _nameColumn = Column("/name/default", "Name", "Nom", "الاسم");
 
     private static LocalizedName Header(string en, string fr, string ar) =>
         new(en, new Dictionary<string, string> { ["en"] = en, ["fr"] = fr, ["ar"] = ar }.ToFrozenDictionary(StringComparer.Ordinal));
+
+    private static IEnumerable<ReferenceRule> Selector(string at) =>
+    [
+        new(at + "/devices", "registry.device"), new(at + "/locationsSubtree", "registry.location"), new(at + "/servers", "registry.server"),
+        new(at + "/tagsAll", "registry.tag"), new(at + "/tagsAny", "registry.tag"),
+    ];
 
     private static TabularColumn Column(string field, string en, string fr, string ar, TabularValueKind kind = TabularValueKind.Text) => new(field, Header(en, fr, ar), kind);
 
@@ -106,8 +114,19 @@ public static class ModuleObjectTypes
         new("history.policyOverride", "History", _history, S("""{"type":"object","required":["scope","path","mode"],"additionalProperties":false,"properties":{"scope":{"type":"string","enum":["device","type"]},"deviceId":@UUID,"typeId":{"type":"string","minLength":1},"path":{"type":"string","pattern":"^[a-z][a-zA-Z0-9]*\\.[a-z][a-zA-Z0-9]*$"},"mode":{"type":"string","enum":["everyChange","deadband","periodic","none"]},"kind":{"type":"string","enum":["absolute","percent"]},"threshold":{"type":"number","minimum":0},"interval":{"type":"string"}}}"""), [new("/deviceId", "registry.device")]),
     ];
 
+    /// <summary>AUT: the automations. The module reads the document itself (AUT §4): a flow has more forms than the schema subset can say.</summary>
+    public static IReadOnlyList<ObjectTypeDefinition> Automations { get; } =
+    [
+        new("automations.automation", "Automations", _automations, """{"type":"object"}""",
+            [
+                new("/identity", "identity.user"), new("/location", "registry.location"), new("/trigger/rules", "alarms.rule"),
+                .. Selector("/trigger/scope"), new("/nodes/*/target/deviceId", "registry.device"), .. Selector("/nodes/*/target/selector"),
+            ])
+        { SupportsSoftLock = true, MatchKey = "/key" },
+    ];
+
     /// <summary>All the types, in the order publishing applies them (catalogue order: registry first).</summary>
-    public static IReadOnlyList<ObjectTypeDefinition> All { get; } = [.. Registry, .. Integrations, .. Scheduling, .. Identity, .. History];
+    public static IReadOnlyList<ObjectTypeDefinition> All { get; } = [.. Registry, .. Integrations, .. Scheduling, .. Identity, .. History, .. Automations];
 
     /// <summary>Describes the object types of the existing modules over a document source.</summary>
     /// <param name="source">The live documents.</param>
