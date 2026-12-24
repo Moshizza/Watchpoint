@@ -5,6 +5,7 @@ using Watchpoint.Hosting;
 using Watchpoint.Integrations.Contracts;
 using Watchpoint.Integrations.Hosting.Contracts;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Scheduling.Contracts;
 
 namespace Watchpoint.Host.Modules;
 
@@ -25,6 +26,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IHealthEnvironment>(sp => new HostHealthEnvironment(self, node.Site.Id, version, sp.GetService<IClusterMembership>()));
         services.AddSingleton<INodeLoadSource>(sp => new ClusterLoadSource(sp.GetService<IClusterMembership>()));
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
+        services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         Watchpoint.Health.HealthModule.AddWatchpointHealth(services, Path.Combine(context.Paths.Data, "diagnostics"),
             [.. new[] { context.Paths.Data, context.Paths.Logs }.Distinct(StringComparer.Ordinal)]);
@@ -107,6 +109,18 @@ public sealed class HealthModule : IWatchpointModule
                 .Select(c => new QuotaUsageSample(Camel(c.Quota.ToString()), (long)Math.Ceiling(c.Used), (long)c.Limit!.Value))
                 .ToList();
             return new LicenceSample(state, graceUntil == default ? null : graceUntil, quotas);
+        }
+    }
+
+    /// <summary>The objects whose calendar does not exist (spec SCH §8) as the configuration collector reads them.</summary>
+    internal sealed class CalendarSource(ICalendarFaults? faults) : ICalendarHealthSource
+    {
+        public async ValueTask<CalendarFaultsSample> SampleAsync(CancellationToken ct)
+        {
+            var found = faults is null ? [] : await faults.FindAsync(ct).ConfigureAwait(false);
+            int Count(string module) => found.Where(f => f.Kind.StartsWith(module, StringComparison.Ordinal)).DistinctBy(f => (f.Kind, f.Id)).Count();
+            return new CalendarFaultsSample([.. found.Select(f => f.Calendar).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)],
+                Count("alarms."), Count("rights."));
         }
     }
 

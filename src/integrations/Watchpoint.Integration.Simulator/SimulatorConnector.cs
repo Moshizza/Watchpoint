@@ -182,26 +182,18 @@ public sealed class SimulatorConnector : ConnectorBase,
         if (_embeddedTransport != null)
         {
             var deviceIds = scope.Devices?.Select(d => d.Key.NativeId).ToList();
-            var snapshot = _embeddedTransport.Site.GetSnapshot(deviceIds);
-            var now = Context.Time.GetUtcNow();
-
-            foreach (var (devId, props) in snapshot)
+            _embeddedTransport.Site.ReadSnapshot(deviceIds, snapshot =>
             {
-                var key = new DeviceKey("sim-root", devId);
-                foreach (var d in Context.Devices.All)
+                var now = Context.Time.GetUtcNow();
+                foreach (var (devId, props) in snapshot)
                 {
-                    if (d.Key.NativeId == devId)
+                    var key = _embeddedTransport.FindDeviceKey(devId);
+                    foreach (var (propName, propVal) in props)
                     {
-                        key = d.Key;
-                        break;
+                        Context.Sink.ReportProperty(key, propName, SimMapping.ToWpValue(propVal), Quality.Good, now);
                     }
                 }
-
-                foreach (var (propName, propVal) in props)
-                {
-                    Context.Sink.ReportProperty(key, propName, SimMapping.ToWpValue(propVal), Quality.Good, now);
-                }
-            }
+            });
         }
         else if (_remoteTransport != null)
         {
@@ -233,16 +225,7 @@ public sealed class SimulatorConnector : ConnectorBase,
                     continue;
                 }
 
-                var key = new DeviceKey("sim-root", ev.Device);
-                foreach (var d in Context.Devices.All)
-                {
-                    if (d.Key.NativeId == ev.Device)
-                    {
-                        key = d.Key;
-                        break;
-                    }
-                }
-
+                var key = _embeddedTransport.FindDeviceKey(ev.Device);
                 Context.Sink.ReportEvent(key, ev.Event, SimMapping.ToWpValueDict(ev.Payload), ev.At);
                 reported.Add((ev.Seq, key));
             }

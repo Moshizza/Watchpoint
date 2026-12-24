@@ -284,6 +284,7 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 | SNMP-U-022 | U | Translations coverage; manifest validates (incl. secret patterns) |
 | SNMP-U-023 | U | Lost datagram → sent again after the timeout; odd answers (empty, garbage, cut off, echo, other request id, version, engine, user or port, v1/v2c trap, random bytes) → timeout, and the client goes on working; dropped datagrams reported at most every 10 min |
 | SNMP-U-024 | U | Stopping ends although a refresh polled before the connection was up; refreshes during a poll share one more poll |
+| SNMP-U-025 | U | A poll that read before a command does not replace the value read back | Poll held right before it reports, SET and read-back run, poll goes on → the read-back value comes last (INT §6.1) |
 | SNMP-I-001 | I | net-snmp `snmpd` container: v2c and v3 authPriv polling of IF-MIB ports and HOST-RESOURCES |
 | SNMP-I-002 | I | `snmptrap` linkDown/linkUp → events on the right port devices |
 | SNMP-I-003 | I | Informs v2c/v3 acknowledged |
@@ -298,4 +299,5 @@ encrypted" warning; trap port binding test ("UDP 162 available" or "in use by an
 |---|---|---|
 | T4.07 | all (plus INT `RegisterUdpAsync` and manifest secret patterns) | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance |
 | T4.05e | §6.2 (every request ends, refresh during a poll, stopping) | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024 |
+| T4.05g | §6.4 (read-back and poll, INT §6.1) | SNMP-U-025, INT-C-041 |
 | T4.05f | §6.2 (lengths of a decrypted PDU), §6.3 (unknown source log) | SNMP-U-014 |

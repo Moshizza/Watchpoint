@@ -12,6 +12,7 @@ using Watchpoint.Integration.Abstractions.Context;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Sdk;
+using Watchpoint.Integration.Sdk.Polling;
 using Watchpoint.Integration.Snmp.Commands;
 using Watchpoint.Integration.Snmp.Mib;
 using Watchpoint.Integration.Snmp.Polling;
@@ -62,6 +63,9 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private readonly List<IDisposable> _jobs = [];
     private readonly ConcurrentDictionary<Task, byte> _inFlight = new();
     private readonly Lock _stateLock = new();
+
+    // A poll can have read a value before a command changed it, and report it after the read-back.
+    private readonly ReadOrder _readOrder = new();
     private SnmpSettings _settings = SnmpSettings.Empty;
     private MibRepository _mibs = null!;
     private IReadOnlyList<MibImportResult> _imports = [];
@@ -569,10 +573,15 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         {
             var started = Context.Time.GetTimestamp();
             PollResult? result = null;
+            var read = 0L;
             SnmpRequestException? failure = null;
             try
             {
-                result = await Context.Gate.RunAsync(priority, poller.PollAsync, ct).ConfigureAwait(false);
+                result = await Context.Gate.RunAsync(priority, c =>
+                {
+                    read = _readOrder.Begin();
+                    return poller.PollAsync(c);
+                }, ct).ConfigureAwait(false);
             }
             catch (SnmpRequestException ex)
             {
@@ -583,7 +592,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             Context.Metrics.CountRequest("poll", result is not null, elapsed);
             if (result is not null)
             {
-                Process(runtime, result, elapsed, ct);
+                Process(runtime, result, read, elapsed, ct);
             }
             else
             {
@@ -600,7 +609,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
 
     // ------------------------------------------------------------------ reports
 
-    private void Process(AgentRuntime runtime, PollResult result, TimeSpan elapsed, CancellationToken ct)
+    private void Process(AgentRuntime runtime, PollResult result, long read, TimeSpan elapsed, CancellationToken ct)
     {
         var agent = runtime.Agent;
         var now = Context.Time.GetUtcNow();
@@ -620,7 +629,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
 
         foreach (var update in observation.Properties)
         {
-            Context.Sink.ReportProperty(new DeviceKey(agent.Id, update.Device ?? ProfileLoader.AgentDeviceId), update.Path, update.Value);
+            _readOrder.Report(Context.Sink, read, new DeviceKey(agent.Id, update.Device ?? ProfileLoader.AgentDeviceId), update.Path, update.Value);
         }
 
         if (observation.Restarted)
@@ -1004,9 +1013,14 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         IReadOnlyList<SnmpVarbind> varbinds, ConnectorCommand command, CancellationToken ct)
     {
         SnmpResponse response;
+        var read = 0L;
         try
         {
-            response = await Context.Gate.RunAsync(command.Priority, c => _client.SendAsync(session, SnmpRequest.Get(varbinds.Select(v => v.Oid)), c), ct)
+            response = await Context.Gate.RunAsync(command.Priority, c =>
+                {
+                    read = _readOrder.Begin();
+                    return _client.SendAsync(session, SnmpRequest.Get(varbinds.Select(v => v.Oid)), c);
+                }, ct)
                 .ConfigureAwait(false);
         }
         catch (SnmpRequestException)
@@ -1027,7 +1041,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
                 if (SnmpCatalog.Default.Properties.TryGetValue(column.Property!, out var target)
                     && ValueMapper.ToProperty(column, target, varbind.Value, null, runtime.Mapper.Rates, key.NativeId + "|" + column.Property, now, out _) is { } value)
                 {
-                    Context.Sink.ReportProperty(key, column.Property!, value, causedByCommand: command.CommandId);
+                    _readOrder.Report(Context.Sink, read, key, column.Property!, value, causedByCommand: command.CommandId);
                 }
             }
         }

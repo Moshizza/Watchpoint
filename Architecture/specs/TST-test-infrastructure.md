@@ -42,6 +42,7 @@ tests/service/
 │   ├── Async/Eventually.cs               condition polling driven by a signal or clock
 │   ├── Async/TestTimeouts.cs
 │   ├── Async/TimingLimits.cs             strict vs shared-CI limits for wall-clock tests
+│   ├── Net/TestPorts.cs                  free ports for servers that need one beforehand
 │   └── Json/JsonAssert.cs                semantic JSON comparison
 ├── Watchpoint.Testing.Containers/
 │   ├── PostgresContainerFixture.cs
@@ -166,6 +167,13 @@ numbers. Only the timing limit changes: correctness assertions are identical in 
 Unit tests never measure wall-clock time: they use `TestClock`. Timeouts that only bound a wait
 (`Eventually`, polling deadlines followed by a correctness assertion) are not timing limits.
 
+### 4.8 `TestPorts`
+
+A test server binds **port 0** and tells its port afterwards. When the port must be known before the start (a node's
+configuration, a server that comes back on the same port, a port nobody listens on), it comes from `TestPorts.Free()`: free for TCP
+and UDP, handed out once per process, from 20000 to 32767. A port looked up with "bind 0, read, release" is in
+the range of outgoing connections (Linux: from 32768 up), so any connection can take it before the server binds it.
+
 ## 5. Containers (`Watchpoint.Testing.Containers`)
 
 ### 5.1 Images (pinned)
@@ -252,6 +260,7 @@ every `src/service/Watchpoint.*` and `src/integrations/Watchpoint.*` project by 
 | ARCH-10 | Every `LoggerMessage` event id of a module lies in its README §8 range and appears in its spec's observability table (T0.17) |
 | ARCH-11 | Every `Permission("…")` literal is a code of RGT §4.1 or registered by its module (RGT §4) (T0.17) |
 | ARCH-12 | Every statement under `src/` or `tests/` that calls `UseSqlite(…)` also sets `UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)`, as production contexts do (STO §5): a test harness that tracks hides edit-in-place saves that write nothing on PostgreSQL (T0.21) |
+| ARCH-13 | A module other than SCH with a property or positional record parameter `…Calendar`, `…CalendarKey` or `…CalendarId` of type `string` or `CalendarId` has a class that implements `ICalendarReferenceProvider` (SCH §7.1): otherwise the calendar can be deleted while it is used (T3.02f) |
 
 The module list is discovered by assembly name pattern so new modules are covered
 automatically.
@@ -332,6 +341,8 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | TST-U-014 | U | `TimingLimits` picks the strict limit except on shared CI | `CI` unset/`false` → strict; `CI=true` → ceiling; `CI=true` + `WATCHPOINT_STRICT_TIMING=1` → strict; ceiling below strict → `ArgumentOutOfRangeException` |
 | TST-U-015 | U | WP0006 reports synchronous database access | `SaveChanges`, `Find`, `Migrate`, `ToList`/`FirstOrDefault`/`foreach` on a query, `Open`, `ExecuteReader` → diagnostic; async calls, expression trees, in-memory LINQ, SQLite and test projects → none |
 | TST-U-016 | U | `Eventually` awaits an asynchronous condition | `async () => …` true after 3 polls → completes then, not at once; a probe returning a plain task → `ArgumentException` |
+| TST-U-017 | U | `TestPorts` hands out free ports, each once, below those of outgoing connections | 200 calls in parallel → all different, 20000–32767, can be bound |
+| TST-U-018 | U | `TestPorts` passes over a port in use | The next two are taken, one for TCP and one for UDP → neither is returned |
 | TST-I-001 | I | PostgreSQL container starts with TimescaleDB | `SELECT extname FROM pg_extension` contains `timescaledb` |
 | TST-I-002 | I | Per-class databases are isolated | Two databases; table created in one not visible in the other |
 | TST-I-003 | I | Database creation from template under 500 ms | One warm-up creation, then measure 20 creations → p95 < 500 ms on a developer machine or with `WATCHPOINT_STRICT_TIMING=1` (benchmark run); on shared CI runners (`CI=true`) p95 < 2 s (§4.7), and the measured p95 is written to the test output. Shared-runner disk I/O noise alone exceeds 500 ms (seen 557 ms); 2 s still catches a broken template copy |
@@ -339,7 +350,7 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | TST-I-005 | I | NATS container has JetStream | Create stream with scope prefix → succeeds |
 | TST-I-006 | I | NATS scopes isolate subjects | Publish on scope A not received by consumer of scope B |
 | TST-I-007 | I | Missing Docker locally → skip; with `WATCHPOINT_REQUIRE_CONTAINERS=1` → fail | Simulated by fixture option |
-| TST-I-008 | I | ARCH-1…ARCH-8 pass on the solution (ARCH-9…ARCH-11 from T0.17, ARCH-12 from T0.21) | Architecture tests green |
+| TST-I-008 | I | ARCH-1…ARCH-8 pass on the solution (ARCH-9…ARCH-11 from T0.17, ARCH-12 from T0.21, ARCH-13 from T3.02f) | Architecture tests green |
 | TST-I-009 | I | ARCH-3 detects a violation | A test-only fixture assembly referencing another module's `Internal` type → rule fails |
 | TST-I-010 | I | Parallel test classes do not interfere | 8 classes in parallel each create/drop DB and NATS scope → all pass |
 | TST-I-011 | I | The output of a test host keeps its first and last lines | 262 lines → the first 60, "2 lines left out", the last 200 (a slow start shows when it began, not only how it ended) |
@@ -353,5 +364,6 @@ Not applicable (test-only), except `SecretLeakDetector` (§4.4).
 | T0.17 | §6 (ARCH-9, ARCH-10, ARCH-11) | ARCH-9…ARCH-11 |
 | T0.23 | §8.1 | `tools/ci/test_ci.py` |
 | T0.21 | §6 (ARCH-12) | ARCH-12 (TST-I-008, and its violation test with TST-I-009) |
+| T3.02f | §6 (ARCH-13) | ARCH-13 (TST-I-008, and its violation test with TST-I-009) |
 | T1.10c | §7 (WP0006) | TST-U-015 |
-| T0.20f | §4.5 (asynchronous conditions) | TST-U-016, TST-I-011 |
+| T0.20f | §4.5 (asynchronous conditions), §4.8 (ports) | TST-U-016…TST-U-018, TST-I-011 |

@@ -43,13 +43,3 @@ public interface ITimeTriggerService
     /// <summary>Returns the next scheduled fire time for a registered trigger.</summary>
     DateTimeOffset? NextFire(string owner, string key);
 }
-
-/// <summary>Provider interface implemented by modules that reference calendars to prevent deletion (spec SCH §7).</summary>
-public interface ICalendarReferenceProvider
-{
-    /// <summary>Gets the module that refers to calendars, e.g. <c>Alarms</c>: who has no provider is named when a calendar goes.</summary>
-    string ModuleName { get; }
-
-    /// <summary>Returns descriptions of any objects referencing the specified calendar.</summary>
-    ValueTask<IReadOnlyList<string>> GetReferencesAsync(CalendarId calendarId, CancellationToken ct);
-}

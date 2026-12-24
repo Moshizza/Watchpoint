@@ -1,6 +1,5 @@
-using System.Net;
-using System.Net.Sockets;
 using Testcontainers.Nats;
+using Watchpoint.Testing.Net;
 
 namespace Watchpoint.Testing.Containers;
 
@@ -28,7 +27,7 @@ public sealed class RestartableNatsContainer : IAsyncDisposable
     public static async Task<RestartableNatsContainer> StartNewAsync(CancellationToken ct)
     {
         DockerAvailability.Ensure(new ContainerFixtureOptions());
-        var port = FreePort();
+        var port = TestPorts.Free();
         var container = new NatsBuilder(ContainerImages.Nats).WithCommand("-js").WithPortBinding(port, 4222).Build();
         try
         {
@@ -55,11 +54,4 @@ public sealed class RestartableNatsContainer : IAsyncDisposable
 
     /// <inheritdoc />
     public ValueTask DisposeAsync() => _container.DisposeAsync();
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
-    }
 }

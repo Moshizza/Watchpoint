@@ -21,6 +21,9 @@ internal static class DefaultThresholds
         new(DbLatencyP95, ThresholdDirection.Above, 50, 200, _sustain),
         new(DbConnections, ThresholdDirection.Above, 80, 95, _sustain),
         new(DbReplicationLag, ThresholdDirection.Above, 5, 30, _sustain),
+        // A single failure (a busy table, a restart) is nothing; a run is missed only in units of the job's own schedule.
+        new(HistoryJobFailures, ThresholdDirection.Above, 3, 20, _sustain),
+        new(HistoryJobMissedRuns, ThresholdDirection.Above, 2, 4, _sustain),
         new(LogStorage, ThresholdDirection.Above, 80, 90, _sustain),
         new(LogConsumerLag, ThresholdDirection.Above, 10_000, 100_000, _sustain),
 

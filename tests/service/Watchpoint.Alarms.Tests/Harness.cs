@@ -91,6 +91,10 @@ internal sealed class FakeCalendars : ICalendarProbe
 {
     public HashSet<string> Active { get; } = [];
 
+    public event EventHandler? Changed;
+
+    public void RaiseChanged() => Changed?.Invoke(this, EventArgs.Empty);
+
     public bool IsActive(string calendar, DateTimeOffset at) => Active.Contains(calendar);
 
     public bool Exists(string calendar) => Active.Contains(calendar);

@@ -1,13 +1,12 @@
 using System.Diagnostics;
 using System.Globalization;
-using System.Net;
-using System.Net.Sockets;
 using System.Text;
 using System.Text.Json;
 using NATS.Client.Core;
 using NATS.Client.JetStream;
 using NATS.Client.JetStream.Models;
 using Watchpoint.IntegrationTests.Host;
+using Watchpoint.Testing.Net;
 
 namespace Watchpoint.IntegrationTests.Cluster;
 
@@ -346,27 +345,7 @@ internal sealed class NatsTestCluster : IAsyncDisposable
         }
     }
 
-    private static int[] FreePorts(int count)
-    {
-        var listeners = new TcpListener[count];
-        try
-        {
-            for (var i = 0; i < count; i++)
-            {
-                listeners[i] = new TcpListener(IPAddress.Loopback, 0);
-                listeners[i].Start();
-            }
-
-            return [.. listeners.Select(l => ((IPEndPoint)l.LocalEndpoint).Port)];
-        }
-        finally
-        {
-            foreach (var listener in listeners)
-            {
-                listener?.Stop();
-            }
-        }
-    }
+    private static int[] FreePorts(int count) => [.. Enumerable.Range(0, count).Select(_ => TestPorts.Free())];
 
     private static string Name(int node) => string.Create(CultureInfo.InvariantCulture, $"n{node}");
 

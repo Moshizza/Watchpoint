@@ -219,7 +219,7 @@ public sealed class RemoteSimulatorTests
         var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
         var settings = JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" });
         var context = new TestConnectorContext(settings, new FakeTimeProvider());
-        context.Sink.Hold(new DeviceKey("sim-root", "door-0001"));
+        context.Sink.Hold(new DeviceKey("sim-ctrl-01", "door-0001"));
         using var client = new HttpClient { BaseAddress = new Uri(address) };
 
         await using (var first = new SimulatorConnector())
@@ -245,6 +245,73 @@ public sealed class RemoteSimulatorTests
         context.Sink.Events.ToArray().Count(e => e.EventPath == "test.held").ShouldBe(2);
         context.Sink.Events.ToArray().Count(e => e.EventPath == "test.known").ShouldBe(1, "delivered before the stop: not again");
         await second.StopAsync(ct);
+    }
+
+    [Fact]
+    public async Task SIM_I_008_Remote_reports_before_the_import_name_the_server_of_their_device()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = WpsimApp.Build(0, new SimulatorSettings(Doors: 3, Areas: 1, Inputs: 1, Outputs: 0, Analogs: 0));
+        await app.StartAsync(ct);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        var settings = JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" });
+
+        // Nothing is imported yet: the platform's device map is empty.
+        var context = new TestConnectorContext(settings, new FakeTimeProvider());
+        await using var connector = new SimulatorConnector();
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await UntilAsync(() => !context.Sink.Properties.IsEmpty, "the refresh after connecting", ct);
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+        await client.PostAsJsonAsync("/control/inject", new { device = "door-0001", @event = "test.first" }, ct);
+        await UntilAsync(() => context.Sink.Events.ToArray().Any(e => e.EventPath == "test.first"), "the first event", ct);
+
+        // A report for another server is held for a device that never comes, and lost.
+        context.Sink.Events.ToArray().Single(e => e.EventPath == "test.first").Device.ShouldBe(new DeviceKey("sim-ctrl-01", "door-0001"));
+        var known = (await connector.DescribeAsync(ct)).Devices.Select(d => new DeviceKey(d.ServerNativeId, d.NativeId)).ToHashSet();
+        context.Sink.Properties.ToArray().Select(r => r.Device).Distinct().ShouldBeSubsetOf(known);
+        await connector.StopAsync(ct);
+    }
+
+    [Fact]
+    public async Task SIM_I_009_Remote_changes_and_snapshots_arrive_in_the_order_of_the_site()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = WpsimApp.Build(0, new SimulatorSettings(Doors: 50, Areas: 0, Inputs: 0, Outputs: 0, Analogs: 0, Scenario: """{ "loop": false, "steps": [] }"""));
+        await app.StartAsync(ct);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        var settings = JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" });
+        var context = new TestConnectorContext(settings, new FakeTimeProvider());
+        await using var connector = new SimulatorConnector();
+        await connector.InitializeAsync(context, ct);
+        await connector.StartAsync(ct);
+        await UntilAsync(() => ((TestConnectionHealth)context.Health).Status == ConnectionStatus.Connected, "connected", ct);
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+
+        // Every door counts up, all at once, while snapshots are asked for: for no door a number comes after a higher one.
+        const int Changes = 40;
+        static string Number(int i) => i.ToString("D2", System.Globalization.CultureInfo.InvariantCulture);
+        List<string> doors = [.. Enumerable.Range(1, 50).Select(d => $"door-00{Number(d)}")];
+        await Task.WhenAll(doors.Select(async door =>
+        {
+            for (var i = 1; i <= Changes; i++)
+            {
+                await client.PostAsJsonAsync("/control/inject", new { device = door, props = new Dictionary<string, string> { ["test.count"] = Number(i) } }, ct);
+                if (i % 10 == 0)
+                {
+                    await connector.RefreshAsync(RefreshScope.All, ct);
+                }
+            }
+        }));
+
+        ILookup<string, string> Counts() => context.Sink.Properties.ToArray().Where(p => p.PropertyPath == "test.count").ToLookup(p => p.Device.NativeId, p => p.Value.AsString());
+        await UntilAsync(() => Counts() is var counts && doors.All(d => counts[d].Contains(Number(Changes))), "the last change of every door", ct);
+        foreach (var door in Counts())
+        {
+            door.ShouldBeInOrder(SortDirection.Ascending, StringComparer.Ordinal, door.Key);
+        }
+
+        await connector.StopAsync(ct);
     }
 
     [Fact]

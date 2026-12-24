@@ -194,9 +194,10 @@ public sealed class SimulatedSite
             {
                 _eventLog.RemoveAt(0);
             }
+
+            EventEmitted?.Invoke(record);
         }
 
-        EventEmitted?.Invoke(record);
         return record.Seq;
     }
 
@@ -213,9 +214,11 @@ public sealed class SimulatedSite
                     devState.Properties[k] = v;
                 }
             }
+
+            // Under the lock, as ReadSnapshot: who listens sees changes and snapshots in the order of the site.
+            ChangeEmitted?.Invoke(record);
         }
 
-        ChangeEmitted?.Invoke(record);
         return record.Seq;
     }
 
@@ -251,6 +254,32 @@ public sealed class SimulatedSite
         lock (_sync)
         {
             return _deviceStates.TryGetValue(deviceId, out var s) ? s : null;
+        }
+    }
+
+    /// <summary>
+    /// Hands the current values to <paramref name="report"/> while no value can change: a change is seen before the snapshot, which
+    /// then contains it, or after it. A snapshot reported later could replace a newer value with an older one.
+    /// </summary>
+    public void ReadSnapshot(IReadOnlyList<string>? deviceIds, Action<Dictionary<string, IReadOnlyDictionary<string, object?>>> report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        lock (_sync)
+        {
+            report(GetSnapshot(deviceIds));
+        }
+    }
+
+    /// <summary>
+    /// Hands the events after <paramref name="afterSeq"/> to <paramref name="report"/> while no event can be emitted: who counts the
+    /// events never sees a newer one between them.
+    /// </summary>
+    public void ReadEventsAfter(ulong afterSeq, Action<IReadOnlyList<SimEventRecord>> report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        lock (_sync)
+        {
+            report([.. GetEventsAfter(afterSeq)]);
         }
     }
 
@@ -324,6 +353,9 @@ public sealed class SimulatedSite
             return new CommandExecutionResult(false, "DeviceOffline", "sim.errors.offline");
         }
 
-        return devState.ExecuteCommand(command, args, now, this);
+        lock (_sync)
+        {
+            return devState.ExecuteCommand(command, args, now, this);
+        }
     }
 }

@@ -1309,6 +1309,16 @@
       "severity": {
         "error": "Erreur",
         "warning": "Avertissement"
+      },
+      "usedBy": "Utilisé par",
+      "usedByMore": "{count, plural, one {Et # autre qui ne vous est pas montré} other {Et # autres qui ne vous sont pas montrés}}",
+      "kinds": {
+        "alarms": {
+          "rule": "Règle d'alarme"
+        },
+        "rights": {
+          "grants": "Droits de"
+        }
       }
     },
     "validation": {
@@ -2732,7 +2742,8 @@
       "files": "Fichiers",
       "security": "Sécurité",
       "licence": "Licence",
-      "backups": "Sauvegardes"
+      "backups": "Sauvegardes",
+      "configuration": "Configuration"
     },
     "items": {
       "auditChain": "Chaîne d’audit",
@@ -2754,6 +2765,12 @@
       "fileCategory": "Fichiers : {category}",
       "fileIntegrity": "Intégrité des fichiers",
       "gateway": "Passerelle vidéo {name}",
+      "historyAggregates": "Agrégats de l’historique",
+      "historyAggregatesNode": "Agrégats de l’historique sur {node}",
+      "historyCompression": "Compression de l’historique",
+      "historyCompressionNode": "Compression de l’historique sur {node}",
+      "historyRetention": "Rétention de l’historique",
+      "historyRetentionNode": "Rétention de l’historique sur {node}",
       "host": "Hôte d’intégration {name}",
       "licence": "Licence",
       "load": "Charge de {node}",
@@ -2763,7 +2780,8 @@
       "pipelineLatency": "Latence du pipeline sur {node}",
       "pipelineSideEffects": "Files d’effets de bord sur {node}",
       "runtime": "Environnement d’exécution de {node}",
-      "scriptHost": "Hôte de scripts"
+      "scriptHost": "Hôte de scripts",
+      "calendars": "Calendriers utilisés"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -2776,10 +2794,17 @@
       "eventLogAtFloor": "Le flux du journal est à sa taille minimale : la rétention est courte.",
       "eventLogMembersDown": "{up} serveurs du journal sur {total} sont actifs.",
       "gatewayDown": "La passerelle est arrêtée.",
+      "historyJobFailing": "La tâche pour {table} a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
+      "historyJobPaused": "La tâche pour {table} est désactivée.",
+      "historyJobsUnreadable": "Les statistiques des tâches d’historique sont illisibles : la base de données est injoignable ou son utilisateur n’a pas le droit nécessaire.",
+      "historyNoCompression": "Pas de compression sans TimescaleDB.",
+      "historyNoJob": "Aucune tâche d’historique de ce type n’a été trouvée dans la base de données.",
+      "historyPassFailing": "Cette passe du nœud a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",
       "hostState": "L’hôte est {state, select, connected {prêt} degraded {dégradé} reconnecting {en redémarrage} faulted {en défaut} other {arrêté}} depuis {since}.",
       "licenceGrace": "La licence est en période de grâce jusqu’au {until}.",
       "licenceRestricted": "La licence restreint le produit.",
-      "scriptHostDown": "L’hôte de scripts est arrêté."
+      "scriptHostDown": "L’hôte de scripts est arrêté.",
+      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres."
     },
     "recommendations": {
       "pipeline": {
@@ -2874,6 +2899,11 @@
       "backups": {
         "ageHours": "Âge (heures)",
         "sizeBytes": "Taille"
+      },
+      "history": {
+        "jobFailures": "Échecs consécutifs",
+        "jobHoursSinceSuccess": "Heures depuis la dernière réussite",
+        "jobMissedRuns": "Exécutions manquées"
       }
     },
     "ui": {

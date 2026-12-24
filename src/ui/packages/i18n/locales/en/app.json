@@ -1309,6 +1309,16 @@
       "severity": {
         "error": "Error",
         "warning": "Warning"
+      },
+      "usedBy": "Used by",
+      "usedByMore": "And {count} more that you are not shown",
+      "kinds": {
+        "alarms": {
+          "rule": "Alarm rule"
+        },
+        "rights": {
+          "grants": "Rights of"
+        }
       }
     },
     "validation": {
@@ -2732,7 +2742,8 @@
       "files": "Files",
       "security": "Security",
       "licence": "Licence",
-      "backups": "Backups"
+      "backups": "Backups",
+      "configuration": "Configuration"
     },
     "items": {
       "auditChain": "Audit chain",
@@ -2754,6 +2765,12 @@
       "fileCategory": "Files: {category}",
       "fileIntegrity": "File integrity",
       "gateway": "Video gateway {name}",
+      "historyAggregates": "History aggregates",
+      "historyAggregatesNode": "History aggregates on {node}",
+      "historyCompression": "History compression",
+      "historyCompressionNode": "History compression on {node}",
+      "historyRetention": "History retention",
+      "historyRetentionNode": "History retention on {node}",
       "host": "Integration host {name}",
       "licence": "Licence",
       "load": "Load of {node}",
@@ -2763,7 +2780,8 @@
       "pipelineLatency": "Pipeline latency on {node}",
       "pipelineSideEffects": "Side-effect queues on {node}",
       "runtime": "Runtime of {node}",
-      "scriptHost": "Script host"
+      "scriptHost": "Script host",
+      "calendars": "Calendars in use"
     },
     "messages": {
       "auditChainBroken": "The audit chain is broken: records may have been altered.",
@@ -2776,10 +2794,17 @@
       "eventLogAtFloor": "The event log stream is at its minimum size: retention is short.",
       "eventLogMembersDown": "{up} of {total} event log servers are up.",
       "gatewayDown": "The gateway is down.",
+      "historyJobFailing": "The job for {table} has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
+      "historyJobPaused": "The job for {table} is switched off.",
+      "historyJobsUnreadable": "The history job statistics cannot be read: the database is unreachable or its user lacks the right.",
+      "historyNoCompression": "No compression without TimescaleDB.",
+      "historyNoJob": "No history job of this kind was found in the database.",
+      "historyPassFailing": "This pass of the node has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
       "hostState": "The host is {state, select, connected {ready} degraded {degraded} reconnecting {restarting} faulted {faulted} other {stopped}} since {since}.",
       "licenceGrace": "The licence is in its grace period until {until}.",
       "licenceRestricted": "The licence restricts the product.",
-      "scriptHostDown": "The script host is down."
+      "scriptHostDown": "The script host is down.",
+      "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others."
     },
     "recommendations": {
       "pipeline": {
@@ -2874,6 +2899,11 @@
       "backups": {
         "ageHours": "Age (hours)",
         "sizeBytes": "Size"
+      },
+      "history": {
+        "jobFailures": "Consecutive failures",
+        "jobHoursSinceSuccess": "Hours since the last success",
+        "jobMissedRuns": "Missed runs"
       }
     },
     "ui": {

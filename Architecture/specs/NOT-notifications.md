@@ -139,6 +139,10 @@ Per user: calendar key (SCH) during which only `Critical` priority is delivered 
 **dropped**, or **delayed** to the end of the quiet period if the user chose "deliver later";
 default drop for alarm kinds, delay for report kinds).
 
+The calendar must exist (`400`, field `/quietCalendar`, `notifications.calendar.unknown`). Only the user can change these settings, so they do
+not keep a calendar from being deleted: who deletes it is warned with the number of users (SCH §7.1). The quiet hours then count as **none**, everything is
+delivered, and the user is told: `quietCalendarMissing` is true in `GET /me/notification-settings` and `/me/subscriptions` (T3.02f).
+
 ## 5. Contacts, user addresses
 
 - `ExternalContact`: name, e-mail, phone (E.164), language, time zone, preferred channels, notes;
@@ -210,6 +214,8 @@ rendered subject/body per culture with real data.
 - Claims are leases (`claimed_until`, default 2 min): a message claimed by a worker that stopped is
   claimed again after the lease (delivered once after a restart). Webhook requests carry
   `X-Watchpoint-Message-Id` so receivers can deduplicate a retried delivery.
+- An instance has one live channel, shared by its worker and the test endpoint. When the instance is changed, the next use creates
+  the new channel, and the old one is closed when its last use ends: a send in progress is never cut off (T5.04b).
 - Critical fallback candidates are the recipient's other channels with a usable address (preferred
   channels first, then e-mail, SMS) not already used by the request.
 - Delivery callbacks in T5.04: provider `webhook` (`?instance=<endpoint>`), body
@@ -354,7 +360,7 @@ Errors: `notifications.channel.not_found`, `notifications.channel.unavailable`,
 `notifications.channel.invalid` (args reason), `notifications.template.not_found`,
 `notifications.message.not_found`, `notifications.message.not_dead_letter`,
 `notifications.contact.not_found`, `notifications.contact.invalid`,
-`notifications.subscription.not_found`, `notifications.subscription.invalid`,
+`notifications.subscription.not_found`, `notifications.subscription.invalid`, `notifications.calendar.unknown` (arg `calendar`),
 `notifications.verification.expired`, `notifications.verification.invalid_code`,
 `notifications.verification.too_many_attempts`, `notifications.preview.no_sample`.
 
@@ -452,6 +458,10 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-059 | Per-recipient quota; Critical exceeds recipient quota only |
 | NOT-U-060 | Quota reached system event once per hour |
 | NOT-U-061…070 | Subscriptions API for self and for others, permission checks, filters UI contract (JSON schema), time-zone edge cases for quiet hours (DST), delayed delivery at end of quiet period |
+| NOT-U-071 | Quiet hours need a calendar that exists and report it, for subscriptions and user settings, without deleted accounts; the user is told when it is gone (T3.02f) |
+| NOT-U-072 | Concurrent uses of an instance share one channel; nothing is closed (T5.04b) |
+| NOT-U-073 | Instance changed during a send: the send ends on the old channel, which is closed after its last use; the next use has the new settings (T5.04b) |
+| NOT-U-074 | An instance deleted and created again under the same name, or read before a change, never uses the older settings (T5.04b) |
 | NOT-I-001 | SMTP to a MailHog-compatible test server (Mailpit container, MIT): alarm e-mail content, attachments, RTL |
 | NOT-I-002 | Webhook to a test receiver: signature verified, retries on 503 |
 | NOT-I-003 | Node restart with queued messages: delivered once after restart |
@@ -464,4 +474,6 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | Task | Sections | Tests |
 |---|---|---|
 | T5.04 | §4–§8, §12–§14 | NOT-U-001…NOT-U-040, NOT-I-001…NOT-I-006 |
+| T5.04b | §7 (channels in use) | NOT-U-072…NOT-U-074, NOT-I-005 |
 | T5.05 | §9–§11 | NOT-U-041…NOT-U-070 |
+| T3.02f | §4.2 (calendars of quiet hours) | NOT-U-071 |

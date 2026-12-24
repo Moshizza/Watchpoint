@@ -21,7 +21,7 @@ using Watchpoint.Kernel.Values;
 namespace Watchpoint.Integration.Mqtt;
 
 [Connector("mqtt.broker")]
-public sealed class MqttConnector : ConnectorBase, ICommandExecutor
+public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDiagnostics
 {
     private MqttSettings _settings = null!;
     private readonly List<MappingRule> _rules = new();
@@ -30,6 +30,7 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
     private DynamicInventory _inventory = null!;
     private MqttSession? _session;
     private readonly HeldAcknowledgements _heldAcks = new();
+    private MqttCounters _counters = new();
     private DateTimeOffset _heldAckLogged = DateTimeOffset.MinValue;
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastMessageTime = new(StringComparer.Ordinal);
@@ -48,6 +49,7 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
 
         _settings = settingsRes.Value;
         _rules.Clear();
+        _counters = new();
 
         if (context.Settings.TryGetProperty("mappings", out var mappingsEl) && mappingsEl.ValueKind == JsonValueKind.Array)
         {
@@ -402,6 +404,15 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
         }
 
         var matchingRules = _trie.Match(topic);
+        if (matchingRules.Count > 0)
+        {
+            _counters.Message();
+            foreach (var rule in matchingRules)
+            {
+                _counters.Matched(rule.Id);
+            }
+        }
+
         if (matchingRules.Count == 0)
         {
             await FlushAndAckAsync(e).ConfigureAwait(false);
@@ -413,21 +424,30 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
         if (!CheckRateLimit(topic, now))
         {
             MqttLog.MqttRateLimitExceeded(Logger, topic);
+            var kept = false;
 
             foreach (var rule in matchingRules)
             {
                 if (rule.PropertyPath != null && rule.Pattern.TryMatch(topic, out var caps))
                 {
-                    var nativeId = !string.IsNullOrEmpty(rule.DeviceNativeIdTemplate)
-                        ? ValueMapper.Substitute(rule.DeviceNativeIdTemplate, caps!)
-                        : caps!.Values.FirstOrDefault() ?? "unknown";
+                    var nativeId = NativeIdOf(rule, caps!);
 
                     if (PayloadDecoder.TryDecode(payloadBytes, rule, out var val, out var srcTime, out _, out _))
                     {
                         var key = $"{nativeId}:{rule.PropertyPath}";
                         _coalescedProperties[key] = (val, srcTime);
+                        kept = true;
                     }
                 }
+            }
+
+            if (kept)
+            {
+                _counters.Coalesce();
+            }
+            else
+            {
+                _counters.Drop();
             }
 
             await FlushAndAckAsync(e).ConfigureAwait(false);
@@ -439,11 +459,14 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
         {
             if (!rule.Pattern.TryMatch(topic, out var captures)) continue;
 
-            var nativeId = !string.IsNullOrEmpty(rule.DeviceNativeIdTemplate)
-                ? ValueMapper.Substitute(rule.DeviceNativeIdTemplate, captures!)
-                : (captures!.Values.FirstOrDefault() ?? "unknown");
+            var nativeId = NativeIdOf(rule, captures!);
 
-            if (!_inventory.TryTrackDevice(nativeId, rule, captures!, out var devItem) && devItem == null)
+            var created = _inventory.TryTrackDevice(nativeId, rule, captures!, out var devItem);
+            if (created)
+            {
+                _counters.DeviceCreated();
+            }
+            else if (devItem == null)
             {
                 MqttLog.MqttMaxDevicesExceeded(Logger, nativeId);
                 continue;
@@ -455,6 +478,7 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
             if (!PayloadDecoder.TryDecode(payloadBytes, rule, out var val, out var sourceTime, out var evtPayload, out var decodeError))
             {
                 MqttLog.MqttPayloadDecodeFailed(Logger, topic, decodeError ?? "Decode failed");
+                _counters.DecodeFailed(rule.Id, decodeError ?? "Decode failed");
                 continue;
             }
 
@@ -481,6 +505,11 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
 
         await FlushAndAckAsync(e, reported).ConfigureAwait(false);
     }
+
+    private static string NativeIdOf(MappingRule rule, IReadOnlyDictionary<string, string> captures) =>
+        !string.IsNullOrEmpty(rule.DeviceNativeIdTemplate)
+            ? ValueMapper.Substitute(rule.DeviceNativeIdTemplate, captures)
+            : captures.Values.FirstOrDefault() ?? "unknown";
 
     /// <summary>
     /// Acknowledges a QoS 1/2 message once its reports are durable. While the sink holds some of them (a device not imported
@@ -537,6 +566,9 @@ public sealed class MqttConnector : ConnectorBase, ICommandExecutor
 
     /// <summary>Gets the messages whose acknowledgement waits for the sink (tests).</summary>
     internal int WaitingAcknowledgements => _heldAcks.Waiting;
+
+    /// <summary>Gets the settled messages of an earlier link that the broker has yet to send again (tests).</summary>
+    internal int SettledForRedelivery => _heldAcks.SettledForRedelivery;
 
     /// <summary>A new link is about to open. Before it does: the broker may send again what waits at once.</summary>
     internal void OnConnecting() => _heldAcks.OnConnecting();
