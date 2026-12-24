@@ -305,7 +305,7 @@ EVT §7.1). History stores events, health events, system events and operator not
   Buckets are `date_bin` from 2000-01-01 UTC and at least one second.
 - **Statistics** (T5.06): `QueryAlarmStatsAsync` and `QueryEventStatsAsync` group in the database, per hour, day, week or month **of a
   time zone** (or the whole range), and by rule, source, location, priority band, acknowledging user (alarms) or kind, category,
-  severity, location (events). Alarms: numbers raised, acknowledged, closed, false; mean, 90th percentile and maximum of the time to
+  severity, location, source (events). Alarms: numbers raised, acknowledged, closed, false; mean, 90th percentile and maximum of the time to
   acknowledge, mean and 90th percentile to close. They read the raw tables, so every restriction of the lists applies. Limits:
   10,000 rows, 366 days for alarms (31 per hour), 32 days for events, the statement timeout.
 - **Series**: raw points are limited to 10,000, buckets to 10,000: above that `history.query.too_many_points` (`max`), "ask for a

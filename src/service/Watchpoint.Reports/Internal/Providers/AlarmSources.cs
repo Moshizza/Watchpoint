@@ -86,7 +86,7 @@ internal sealed class AlarmListSource(IAlarmHistoryReader alarms, LocationNames 
             rows.AddRange(alarmsOfPage.Items.Select(a => new object?[]
             {
                 a.RaisedAt, AlarmStatsSource.RuleName(alarms, a.RuleKey, context), a.SourceName, locations.NameOf(a.LocationId, context.Culture), (long)a.FinalPriority,
-                AlarmStatsSource.BandKey(bands.Last(b => b.From <= Math.Max(a.FinalPriority, bands[0].From)).Name), "alarms.states." + Camel(a.State.ToString()), a.AcknowledgedAt,
+                AlarmStatsSource.BandKey(bands.Last(b => b.From <= Math.Max(a.FinalPriority, bands[0].From)).Name), "alarms.states." + Terms.Camel(a.State.ToString()), a.AcknowledgedAt,
                 Name(a.AcknowledgedBy), (a.AcknowledgedAt - a.RaisedAt)?.TotalSeconds, a.ClosedAt, Name(a.ClosedBy), a.Report, a.FalseAlarm,
             }));
             cursor = alarmsOfPage.NextCursor;
@@ -96,8 +96,6 @@ internal sealed class AlarmListSource(IAlarmHistoryReader alarms, LocationNames 
         return new DataSet([.. Descriptor.Columns.Select(c => c.Name == "band" ? c with { Values = [.. bands.Select(b => AlarmStatsSource.BandKey(b.Name))] } : c)],
             rows.Count > context.RowLimit ? rows[..context.RowLimit] : rows, rows.Count > context.RowLimit);
     }
-
-    private static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
 
     private string? Name(Guid? user) => users.NameOf(user is { } id ? UserId.From(id) : null);
 }

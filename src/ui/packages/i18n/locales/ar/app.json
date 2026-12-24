@@ -170,6 +170,9 @@
         "checkpointCreated": "إنشاء نقطة تحقق للتدقيق",
         "retentionPurged": "تطهير سجلات التدقيق",
         "exported": "تصدير سجل التدقيق"
+      },
+      "reports": {
+        "run": "تم إنشاء تقرير"
       }
     }
   },
@@ -463,6 +466,10 @@
         "run": {
           "label": "إنشاء التقارير",
           "description": "إنشاء التقارير. يعرض كل تقرير فقط ما يمكن للشخص رؤيته."
+        },
+        "operators": {
+          "label": "عرض عمل المشغلين",
+          "description": "عرض عدد الإنذارات التي عالجها كل شخص وسرعته. يتم تدقيق كل تقرير يعرض ذلك."
         }
       }
     },
@@ -511,7 +518,8 @@
       "unverified": "لم يتم التحقق",
       "expired": "منتهي الصلاحية",
       "cancelled": "أُلغي",
-      "withReason": "{status}: {reason}"
+      "withReason": "{status}: {reason}",
+      "requested": "مطلوب"
     },
     "approval": {
       "hint": "يجب أن يوافق مشغّل آخر مخوَّل على هذا الأمر قبل {time}.",
@@ -3095,7 +3103,38 @@
       "kind": "الحدث",
       "category": "الفئة",
       "severity": "الخطورة",
-      "count": "العدد"
+      "count": "العدد",
+      "time": "الوقت",
+      "granted": "مسموح",
+      "denied": "مرفوض",
+      "duress": "تحت الإكراه",
+      "deniedShare": "نسبة الرفض",
+      "reason": "السبب",
+      "holder": "الحامل",
+      "outages": "الانقطاعات",
+      "offline": "غير متصل",
+      "longest": "أطول انقطاع",
+      "availability": "التوفر",
+      "faults": "الأعطال",
+      "by": "بواسطة",
+      "expectedAt": "الوقت المتوقع",
+      "result": "النتيجة",
+      "armedAt": "وقت التفعيل",
+      "delay": "التأخير",
+      "operator": "المشغل",
+      "command": "الأمر",
+      "user": "المستخدم",
+      "completedAt": "وقت الاكتمال",
+      "failed": "فاشلة",
+      "unverified": "غير مؤكدة",
+      "action": "الإجراء",
+      "object": "العنصر",
+      "outcome": "النتيجة",
+      "startedAt": "البداية",
+      "endedAt": "النهاية",
+      "duration": "المدة",
+      "author": "الكاتب",
+      "note": "الملاحظة"
     },
     "sources": {
       "alarms": {
@@ -3109,8 +3148,74 @@
       "events": {
         "counts": {
           "label": "أعداد الأحداث"
+        },
+        "list": {
+          "label": "الأحداث"
+        }
+      },
+      "notes": {
+        "list": {
+          "label": "ملاحظات المشغلين"
+        }
+      },
+      "access": {
+        "summary": {
+          "label": "المرور حسب الباب"
+        },
+        "denials": {
+          "label": "حالات المرور المرفوضة"
+        }
+      },
+      "devices": {
+        "availability": {
+          "label": "توفر الأجهزة"
+        }
+      },
+      "intrusion": {
+        "list": {
+          "label": "التفعيل والإلغاء"
+        },
+        "arming": {
+          "label": "التفعيل في الوقت"
+        }
+      },
+      "operators": {
+        "performance": {
+          "label": "عمل المشغلين"
+        }
+      },
+      "commands": {
+        "list": {
+          "label": "الأوامر"
+        },
+        "stats": {
+          "label": "أعداد الأوامر"
+        }
+      },
+      "audit": {
+        "list": {
+          "label": "سجل التدقيق"
+        }
+      },
+      "maintenance": {
+        "periods": {
+          "label": "فترات الصيانة"
         }
       }
+    },
+    "denials": {
+      "noRights": "لا يوجد حق",
+      "outsideSchedule": "خارج الأوقات المسموحة",
+      "expired": "منتهي الصلاحية",
+      "blocked": "محظور",
+      "unknownCredential": "بطاقة غير معروفة",
+      "antipassback": "منع المرور المزدوج",
+      "other": "سبب آخر"
+    },
+    "arming": {
+      "onTime": "في الوقت",
+      "late": "متأخر",
+      "missed": "لم يتم التفعيل"
     }
   }
 }

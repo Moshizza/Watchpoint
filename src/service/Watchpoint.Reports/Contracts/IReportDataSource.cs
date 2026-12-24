@@ -23,12 +23,13 @@ public interface IReportDataSource
 
 /// <summary>What a data source offers.</summary>
 /// <param name="Key">The key.</param>
-/// <param name="Permissions">What the reader must hold, all of them.</param>
+/// <param name="Permissions">What the reader must hold, all of them unless <paramref name="AnyPermission"/>; none when everybody sees something.</param>
 /// <param name="Arguments">The arguments.</param>
 /// <param name="Columns">The columns.</param>
 /// <param name="Aggregated">Whether the rows are numbers of a limited size of their own: <see cref="ReportContext.RowLimit"/> does not cut them, only what a table shows of them.</param>
 /// <param name="Sensitive">Whether each run is audited: personal data, or the work of named people.</param>
-public sealed record DataSourceDescriptor(string Key, IReadOnlyList<string> Permissions, IReadOnlyList<DataArgument> Arguments, IReadOnlyList<DataColumn> Columns, bool Aggregated = false, bool Sensitive = false)
+/// <param name="AnyPermission">Whether one of the permissions is enough.</param>
+public sealed record DataSourceDescriptor(string Key, IReadOnlyList<string> Permissions, IReadOnlyList<DataArgument> Arguments, IReadOnlyList<DataColumn> Columns, bool Aggregated = false, bool Sensitive = false, bool AnyPermission = false)
 {
     /// <summary>Gets the translation key of the name.</summary>
     public string LabelKey => "reports.sources." + Key + ".label";

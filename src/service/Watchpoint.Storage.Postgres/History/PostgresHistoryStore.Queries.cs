@@ -325,10 +325,11 @@ internal sealed partial class PostgresHistoryStore
         }
 
         var columns = string.Join(", ", Key(HistoryEventGroup.Kind, "kind", "text"), Key(HistoryEventGroup.Category, "category", "smallint"),
-            Key(HistoryEventGroup.Severity, "severity", "smallint"), Key(HistoryEventGroup.Location, "location_id", "uuid"));
+            Key(HistoryEventGroup.Severity, "severity", "smallint"), Key(HistoryEventGroup.Location, "location_id", "uuid"), Key(HistoryEventGroup.Source, "entity_id", "uuid"));
+        var name = request.GroupBy.Contains(HistoryEventGroup.Source) ? "(array_agg(source_name ORDER BY time DESC))[1]" : "NULL::text";
         q.Param("limit", request.Limit, NpgsqlDbType.Integer);
         var sql = $"""
-            SELECT {period} AS period, {columns}, count(*) AS n
+            SELECT {period} AS period, {columns}, count(*) AS n, {name}
             FROM wp_history.events{q.WhereSql}
             {(keys.Count == 0 ? "HAVING count(*) > 0" : "GROUP BY " + string.Join(", ", keys))}
             ORDER BY period NULLS FIRST, n DESC{string.Concat(keys.Skip(request.Period is null ? 0 : 1).Select(k => ", " + k))}
@@ -336,7 +337,8 @@ internal sealed partial class PostgresHistoryStore
             """;
         return await ReadAsync(sql, q, timeout, r => new HistoryEventStatsRow(
             r.IsDBNull(0) ? null : Time(r, 0), r.IsDBNull(1) ? null : r.GetString(1), r.IsDBNull(2) ? null : r.GetInt16(2),
-            r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetGuid(4), r.GetInt64(5)), ct).ConfigureAwait(false);
+            r.IsDBNull(3) ? null : r.GetInt16(3), r.IsDBNull(4) ? null : r.GetGuid(4), r.GetInt64(6), r.IsDBNull(5) ? null : r.GetGuid(5),
+            r.IsDBNull(7) ? null : r.GetString(7)), ct).ConfigureAwait(false);
     }
 
     public async Task<IReadOnlyList<HistoryBucketRow>> CountAsync(HistoryCountRequest request, TimeSpan timeout, CancellationToken ct)

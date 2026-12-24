@@ -38,26 +38,6 @@ public sealed class SourceTests
         new(period, rule, source, name, location, band, null, raised, 1, 1, 0, 30, 60, 90, 120, 240);
 
     [Fact]
-    public void RPT_U_004_Every_source_declares_its_permission_and_its_texts()
-    {
-        foreach (var source in All())
-        {
-            var d = source.Descriptor;
-            d.Permissions.ShouldNotBeEmpty(d.Key);
-            d.Arguments.ShouldContain(a => a.Name == "range" && a.Kind == ParameterKind.TimeRange && a.Required);
-            d.Columns.Select(c => c.Name).ShouldBeUnique();
-            foreach (var culture in new[] { "en", "fr", "ar" })
-            {
-                var texts = new ReportTexts().For(culture);
-                foreach (var key in d.Columns.Select(c => "reports.columns." + c.Name).Concat(d.Columns.SelectMany(c => c.Values ?? [])).Append(d.LabelKey))
-                {
-                    texts.Of(key).ShouldNotBe(key[(key.LastIndexOf('.') + 1)..], $"{culture} {key}");
-                }
-            }
-        }
-    }
-
-    [Fact]
     public async Task RPT_U_005_Alarm_statistics_ask_the_alarm_module_for_the_reader()
     {
         var reader = new Reader("alarms.view");

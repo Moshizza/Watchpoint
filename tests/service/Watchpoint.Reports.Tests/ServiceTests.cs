@@ -10,6 +10,7 @@ using Watchpoint.Reports.Internal.Configuration;
 using Watchpoint.Reports.Internal.Model;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Storage;
+using Watchpoint.Testing.Identity;
 using Watchpoint.Testing.Time;
 using Xunit;
 using TestIds = Watchpoint.Testing.Ids.TestIds;
@@ -24,6 +25,7 @@ public sealed class ServiceTests : IDisposable
     private readonly FakeSource _stats = new("test", R.Columns, "alarms.view") { Rows = [.. Enumerable.Range(0, 300).Select(i => new object?[] { null, "Door " + i, null, 1L, 1L, null })] };
     private readonly MemoryTemplates _db = new();
     private readonly TestClock _clock = new(R.Now);
+    private readonly FakeAudit _audit = new();
     private readonly TemplateStore _store;
     private readonly ReportService _service;
     private readonly ReportTemplateObjectType _type;
@@ -32,7 +34,7 @@ public sealed class ServiceTests : IDisposable
     {
         _store = new TemplateStore(_db);
         var catalogue = new DataSourceCatalogue([_stats]);
-        _service = new ReportService(_store, R.Executor([_stats], _clock), new HtmlRenderer(new ReportTexts()), _clock);
+        _service = new ReportService(_store, R.Executor([_stats], _clock), new HtmlRenderer(new ReportTexts()), _clock, _audit, new FakeUserNames((TestIds.User(1), "Ana Lopez")));
         _type = new ReportTemplateObjectType(_store, new TemplateValidator(catalogue), catalogue);
     }
 
@@ -98,6 +100,28 @@ public sealed class ServiceTests : IDisposable
         _stats.Answer = null;
         (await Preview(1)).ShouldBeSuccess();
         (await Preview(2)).ShouldBeSuccess();
+    }
+
+    [Fact]
+    public async Task RPT_U_025_A_report_about_named_people_is_audited_before_it_is_shown()
+    {
+        var sensitive = new FakeSource("people", R.Columns, sensitive: true);
+        using var service = new ReportService(_store, R.Executor([_stats, sensitive], _clock), new HtmlRenderer(new ReportTexts()), _clock, _audit, new FakeUserNames((TestIds.User(1), "Ana Lopez")));
+        var id = Guid.CreateVersion7();
+        _db.Add(id, R.Template(new TableBlock("t", R.Data()), new GroupBlock("g", R.Data(), "source", [new TableBlock("p", R.Data("people"))])) with { Key = "site.people" });
+        _db.Add(Guid.CreateVersion7(), Doors);
+        (await service.PreviewAsync("site.test", _none, "en", "UTC", new Reader("alarms.view"), R.Ct)).ShouldBeSuccess();
+        _audit.Written.ShouldBeEmpty();
+
+        (await service.PreviewAsync("site.people", _none, "en", "UTC", new Reader("alarms.view"), R.Ct)).ShouldBeSuccess();
+        var record = _audit.Written.ShouldHaveSingleItem();
+        (record.Action.Value, record.Actor.Id, record.Actor.DisplayName, record.Severity).ShouldBe(("reports.run", TestIds.User(1).Value, "Ana Lopez", Audit.Contracts.AuditSeverity.Sensitive));
+        record.Objects.ShouldHaveSingleItem().Id.ShouldBe(id);
+        record.Details!.Value.GetProperty("sources").EnumerateArray().Select(s => s.GetString()).ShouldBe(["people"]);
+
+        // No record, no report.
+        _audit.Failure = new InvalidOperationException("no audit");
+        await Should.ThrowAsync<InvalidOperationException>(service.PreviewAsync("site.people", _none, "en", "UTC", new Reader("alarms.view"), R.Ct));
     }
 
     [Fact]

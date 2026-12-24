@@ -71,6 +71,14 @@ public sealed partial class HtmlTests
     }
 
     [Theory]
+    [InlineData(1, "100%")]
+    [InlineData(0.999999, "99.99%")]
+    [InlineData(0.9512, "95.1%")]
+    [InlineData(-0.5, "-50%")]
+    public void RPT_U_015_A_share_near_the_whole_is_not_the_whole(double value, string text) =>
+        new ValueFormatter("en", "UTC", new ReportTexts().For("en")).Number(value, DataType.Percent).ShouldBe(text);
+
+    [Theory]
     [InlineData("en")]
     [InlineData("ar")]
     public async Task RPT_U_015_The_document_is_the_reference(string culture) => R.Golden($"document-{culture}.html", await R.HtmlAsync(All(), Doors(), culture, parameters: """{"note":"All & sundry"}"""));

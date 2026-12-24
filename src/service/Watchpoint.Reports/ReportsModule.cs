@@ -31,6 +31,18 @@ public static class ReportsModule
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, AlarmStatsSource>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, AlarmListSource>());
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, EventCountsSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, EventListSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, NotesSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, AccessSummarySource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, AccessDenialsSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, AvailabilitySource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, IntrusionListSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, IntrusionArmingSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, OperatorsSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, CommandListSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, CommandStatsSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, AuditSource>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IReportDataSource, MaintenanceSource>());
         services.TryAddSingleton<DataSourceCatalogue>();
         services.TryAddSingleton<TemplateValidator>();
         services.TryAddSingleton(sp => new ReportTexts(sp.GetService<ITypeResources>()));

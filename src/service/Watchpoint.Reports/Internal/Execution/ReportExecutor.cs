@@ -24,17 +24,18 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
     {
         foreach (var source in Sources(template.Blocks).Distinct(StringComparer.Ordinal))
         {
-            foreach (var permission in catalogue.Find(source)?.Descriptor.Permissions ?? [])
+            if (catalogue.Find(source)?.Descriptor is { } descriptor && !await MayReadAsync(descriptor, reader, ct).ConfigureAwait(false))
             {
-                if (!await reader.HasPermissionAsync(PermissionCode.FromTrusted(permission), ct).ConfigureAwait(false))
-                {
-                    return source;
-                }
+                return source;
             }
         }
 
         return null;
     }
+
+    /// <summary>The sources of a template whose runs are audited.</summary>
+    public IReadOnlyList<string> SensitiveSources(ReportTemplate template) =>
+        [.. Sources(template.Blocks).Distinct(StringComparer.Ordinal).Where(s => catalogue.Find(s)?.Descriptor.Sensitive == true)];
 
     public async Task<Result<ReportData>> RunAsync(ReportRequest request, ICurrentUser reader, CancellationToken ct)
     {
@@ -102,6 +103,20 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
         }
 
         return new ReportData(template, request.Culture, request.TimeZone, now, parameters, shown, range, names.Site.Resolve(request.Culture), request.RowLimit, data, keys);
+    }
+
+    private static async Task<bool> MayReadAsync(DataSourceDescriptor source, ICurrentUser reader, CancellationToken ct)
+    {
+        foreach (var permission in source.Permissions)
+        {
+            if (await reader.HasPermissionAsync(PermissionCode.FromTrusted(permission), ct).ConfigureAwait(false) == source.AnyPermission)
+            {
+                return source.AnyPermission;
+            }
+        }
+
+        // None was missing, or none of several was held.
+        return !source.AnyPermission;
     }
 
     private static (DateTimeOffset From, DateTimeOffset To)? Times(JsonElement value) => ReportRange.Parse(value) is { From: { } from, To: { } to } ? (from, to) : null;

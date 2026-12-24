@@ -151,6 +151,9 @@ public enum HistoryEventGroup
 
     /// <summary>The location of the source.</summary>
     Location,
+
+    /// <summary>The source, with its latest name.</summary>
+    Source,
 }
 
 /// <summary>A request for event statistics.</summary>
@@ -169,7 +172,10 @@ public sealed record HistoryEventStatsRequest(HistoryEventFilter Filter, bool So
 /// <param name="Severity">The severity.</param>
 /// <param name="LocationId">The location.</param>
 /// <param name="Count">The number of events.</param>
-public sealed record HistoryEventStatsRow(DateTimeOffset? Period, string? Kind, short? Category, short? Severity, Guid? LocationId, long Count);
+/// <param name="SourceId">The source.</param>
+/// <param name="SourceName">The name the source had at its latest event.</param>
+public sealed record HistoryEventStatsRow(DateTimeOffset? Period, string? Kind, short? Category, short? Severity, Guid? LocationId, long Count, Guid? SourceId = null,
+    string? SourceName = null);
 
 /// <summary>Filters of a commands query.</summary>
 /// <param name="From">Inclusive start of the request time.</param>

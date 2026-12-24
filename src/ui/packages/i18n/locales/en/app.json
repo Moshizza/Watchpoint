@@ -170,6 +170,9 @@
         "checkpointCreated": "Audit checkpoint created",
         "retentionPurged": "Audit records purged",
         "exported": "Audit trail exported"
+      },
+      "reports": {
+        "run": "Report created"
       }
     }
   },
@@ -463,6 +466,10 @@
         "run": {
           "label": "Run reports",
           "description": "Create reports. Each one shows only what the person may see."
+        },
+        "operators": {
+          "label": "See the work of the operators",
+          "description": "See how many alarms each person handled and how fast. Every report with it is audited."
         }
       }
     },
@@ -511,7 +518,8 @@
       "unverified": "Not verified",
       "expired": "Expired",
       "cancelled": "Cancelled",
-      "withReason": "{status}: {reason}"
+      "withReason": "{status}: {reason}",
+      "requested": "Requested"
     },
     "approval": {
       "hint": "Another authorised operator must approve this command before {time}.",
@@ -3095,7 +3103,38 @@
       "kind": "Event",
       "category": "Category",
       "severity": "Severity",
-      "count": "Number"
+      "count": "Number",
+      "time": "Time",
+      "granted": "Granted",
+      "denied": "Refused",
+      "duress": "Duress",
+      "deniedShare": "Refused share",
+      "reason": "Reason",
+      "holder": "Holder",
+      "outages": "Outages",
+      "offline": "Offline",
+      "longest": "Longest outage",
+      "availability": "Availability",
+      "faults": "Faults",
+      "by": "By",
+      "expectedAt": "Expected at",
+      "result": "Result",
+      "armedAt": "Armed at",
+      "delay": "Delay",
+      "operator": "Operator",
+      "command": "Command",
+      "user": "User",
+      "completedAt": "Completed at",
+      "failed": "Failed",
+      "unverified": "Not verified",
+      "action": "Action",
+      "object": "Object",
+      "outcome": "Outcome",
+      "startedAt": "Start",
+      "endedAt": "End",
+      "duration": "Duration",
+      "author": "Author",
+      "note": "Note"
     },
     "sources": {
       "alarms": {
@@ -3109,8 +3148,74 @@
       "events": {
         "counts": {
           "label": "Numbers of events"
+        },
+        "list": {
+          "label": "Events"
+        }
+      },
+      "notes": {
+        "list": {
+          "label": "Operator notes"
+        }
+      },
+      "access": {
+        "summary": {
+          "label": "Passages per door"
+        },
+        "denials": {
+          "label": "Refused passages"
+        }
+      },
+      "devices": {
+        "availability": {
+          "label": "Availability of devices"
+        }
+      },
+      "intrusion": {
+        "list": {
+          "label": "Arming and disarming"
+        },
+        "arming": {
+          "label": "Arming on time"
+        }
+      },
+      "operators": {
+        "performance": {
+          "label": "Work of the operators"
+        }
+      },
+      "commands": {
+        "list": {
+          "label": "Commands"
+        },
+        "stats": {
+          "label": "Numbers of commands"
+        }
+      },
+      "audit": {
+        "list": {
+          "label": "Audit trail"
+        }
+      },
+      "maintenance": {
+        "periods": {
+          "label": "Maintenance periods"
         }
       }
+    },
+    "denials": {
+      "noRights": "No right",
+      "outsideSchedule": "Outside the allowed hours",
+      "expired": "Expired",
+      "blocked": "Blocked",
+      "unknownCredential": "Unknown credential",
+      "antipassback": "Anti-passback",
+      "other": "Other reason"
+    },
+    "arming": {
+      "onTime": "On time",
+      "late": "Late",
+      "missed": "Not armed"
     }
   }
 }

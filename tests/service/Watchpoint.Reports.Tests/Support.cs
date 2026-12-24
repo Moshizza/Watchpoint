@@ -60,6 +60,9 @@ internal sealed class Reader(params string[] permissions) : ICurrentUser, IVisib
 /// <summary>A source that answers what it is told and remembers what it was asked.</summary>
 internal sealed class FakeSource(string key, IReadOnlyList<DataColumn> columns, params string[] permissions) : IReportDataSource
 {
+    public FakeSource(string key, IReadOnlyList<DataColumn> columns, bool sensitive)
+        : this(key, columns) => Descriptor = Descriptor with { Sensitive = sensitive };
+
     private readonly Lock _gate = new();
     private int _running;
 
@@ -219,7 +222,28 @@ internal sealed class FakeEvents : IEventReader, IEventTypeLister
 
     public Task<EventQuery> WithinAsync(ICurrentUser reader, EventQuery query, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<Result<Page<JournalEvent>>> QueryAsync(ICurrentUser reader, EventQuery query, PageRequest page, CancellationToken ct) => throw new NotSupportedException();
+    /// <summary>The events of the journal, in any order.</summary>
+    public List<JournalEvent> Journal { get; } = [];
+
+    public List<(ICurrentUser Reader, EventQuery Query)> Lists { get; } = [];
+
+    public Task<Result<Page<JournalEvent>>> QueryAsync(ICurrentUser reader, EventQuery query, PageRequest page, CancellationToken ct)
+    {
+        Lists.Add((reader, query));
+        if (query.To - query.From > TimeSpan.FromDays(EventJournalLimits.MaxQueryDays))
+        {
+            return Task.FromResult<Result<Page<JournalEvent>>>(EventErrors.RangeTooLarge(EventJournalLimits.MaxQueryDays));
+        }
+
+        var from = page.Cursor is null ? 0 : int.Parse(page.Cursor, System.Globalization.CultureInfo.InvariantCulture);
+        var rows = Journal.Where(e => e.ReceivedTime >= query.From && e.ReceivedTime < query.To && (query.MinSeverity is null || e.Severity >= query.MinSeverity)
+                && (query.Categories is null || query.Categories.Contains(e.Category))
+                && (query.Kinds is null || query.Kinds.Any(k => k.EndsWith('*') ? e.Kind.StartsWith(k[..^1], StringComparison.Ordinal) : e.Kind == k)))
+            .OrderByDescending(e => e.ReceivedTime).ToList();
+        var next = from + page.Limit;
+        return Task.FromResult<Result<Page<JournalEvent>>>(new Page<JournalEvent>([.. rows.Skip(from).Take(page.Limit)],
+            next < rows.Count ? next.ToString(System.Globalization.CultureInfo.InvariantCulture) : null));
+    }
 
     public Task<Result<IReadOnlyList<HistoryEventStatsRow>>> StatsAsync(ICurrentUser reader, EventQuery query, string? period, string timeZone, IReadOnlyList<HistoryEventGroup> groupBy, int limit,
         CancellationToken ct)

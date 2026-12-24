@@ -97,11 +97,12 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
     [Fact]
     public async Task RPT_I_006_A_published_template_shows_each_person_only_what_they_may_see()
     {
-        await PublishAsync("site.week", """
+        await PublishAsync("reports.template", "report", """
+            {"key":"site.week","name":{"default":"The week"},"page":{},"parameters":[{"name":"range","kind":"timeRange","label":{"default":"Period"},"required":true}],"blocks":[
             {"type":"table","id":"alarms","data":{"source":"alarms.list","arguments":{"range":"{{param.range}}"}},"columns":[{"name":"source"}]},
             {"type":"kpi","id":"figures","items":[
               {"label":{"default":"Alarms"},"data":{"source":"alarms.stats","arguments":{"range":"{{param.range}}"}},"column":"raised"},
-              {"label":{"default":"Events"},"data":{"source":"events.counts","arguments":{"range":"{{param.range}}","groupBy":"kind"}},"column":"count","aggregate":"max"}]}
+              {"label":{"default":"Events"},"data":{"source":"events.counts","arguments":{"range":"{{param.range}}","groupBy":"kind"}},"column":"count","aggregate":"max"}]}]}
             """);
 
         var (status, everything) = await PreviewAsync(node.AdminToken, "site.week");
@@ -117,10 +118,10 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         part.ShouldNotContain("Hidden door");
         part.ShouldContain("<div class=\"value\">3</div>");
         part.ShouldContain("<div class=\"value\">5</div>");
-        (await KeysAsync(node.Partial)).ShouldBe(["site.week", "std.alarmStatistics"]);
+        (await KeysAsync(node.Partial)).ShouldContain("site.week");
 
         // Without a right on the data there is no report, and it is not offered; without the right to run there is nothing.
-        (await KeysAsync(node.Runner)).ShouldBeEmpty();
+        (await KeysAsync(node.Runner)).ShouldBe(["std.commandReport"]); // Everybody sees the own commands.
         (status, var refused) = await PreviewAsync(node.Runner, "site.week");
         (status, JsonNode.Parse(refused)!["code"]!.GetValue<string>()).ShouldBe((HttpStatusCode.Forbidden, "reports.datasource.forbidden"));
         (await PreviewAsync(node.Operator, "site.week")).Status.ShouldBe(HttpStatusCode.Forbidden);
@@ -137,6 +138,35 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         html.ShouldNotContain("Hidden door");
     }
 
+    [Fact]
+    public async Task RPT_I_008_Every_standard_template_answers_and_the_ones_about_people_are_audited()
+    {
+        var keys = await KeysAsync(node.AdminToken);
+        keys.Where(k => k.StartsWith("std.", StringComparison.Ordinal)).Count().ShouldBe(8);
+        using var admin = node.Client(node.AdminToken);
+        await PublishAsync("scheduling.calendar", "calendar", """
+            {"key":"report-opening","name":{"default":"Opening hours"},"timeZone":"UTC","weekly":{"monday":[{"start":"08:00","end":"18:00"}]},"exceptions":[],"holidaySets":[]}
+            """);
+        foreach (var key in keys.Where(k => k.StartsWith("std.", StringComparison.Ordinal)))
+        {
+            var (status, html) = await PreviewAsync(node.AdminToken, key, more: key == "std.intrusionSummary" ? ("calendar", "report-opening") : null);
+            status.ShouldBe(HttpStatusCode.OK, $"{key}: {html}");
+            html.ShouldContain("</html>");
+        }
+
+        // The partial user has none of the sensitive ones, and of the others only those with rights on every source.
+        (await KeysAsync(node.Partial)).Where(k => k.StartsWith("std.", StringComparison.Ordinal))
+            .ShouldBe(["std.accessSummary", "std.alarmStatistics", "std.commandReport", "std.deviceAvailability", "std.intrusionSummary", "std.shiftReport"]);
+        JsonArray? runs = null;
+        await ApiNodeFixture.PollAsync(async () =>
+        {
+            var now = DateTimeOffset.UtcNow;
+            runs = JsonNode.Parse(await admin.GetStringAsync($"api/v1/audit?action=reports.run&from={now.AddHours(-1):yyyy-MM-ddTHH:mm:ssZ}&to={now.AddHours(1):yyyy-MM-ddTHH:mm:ssZ}", Ct))!["items"]!.AsArray();
+            return runs.Count >= 2;
+        }, TimeSpan.FromSeconds(30), "the runs are in the audit trail", Ct);
+        runs!.Select(r => r!["details"]!["template"]!.GetValue<string>()).Distinct().ShouldBe(["std.auditReport", "std.operatorPerformance"], ignoreOrder: true);
+    }
+
     private static int Count(string html, string text) => html.Split($"<bdi>{text}</bdi>").Length - 1;
 
     private async Task<List<string>> KeysAsync(string token)
@@ -145,25 +175,27 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
         return [.. JsonNode.Parse(await client.GetStringAsync("api/v1/report-templates", Ct))!["items"]!.AsArray().Select(t => t!["key"]!.GetValue<string>())];
     }
 
-    private async Task<(HttpStatusCode Status, string Body)> PreviewAsync(string token, string template, string? culture = null)
+    private async Task<(HttpStatusCode Status, string Body)> PreviewAsync(string token, string template, string? culture = null, (string Name, string Value)? more = null)
     {
         using var client = node.Client(token);
-        using var response = await client.PostAsJsonAsync("api/v1/reports/preview", new { template, culture, parameters = new { range = JsonNode.Parse(Range) } }, Ct);
+        var parameters = new JsonObject { ["range"] = JsonNode.Parse(Range) };
+        if (more is { } extra)
+        {
+            parameters[extra.Name] = extra.Value;
+        }
+
+        using var response = await client.PostAsJsonAsync("api/v1/reports/preview", new { template, culture, parameters }, Ct);
         var body = await response.Content.ReadAsStringAsync(Ct);
         return (response.StatusCode, response.IsSuccessStatusCode ? JsonNode.Parse(body)!["html"]!.GetValue<string>() : body);
     }
 
-    private async Task PublishAsync(string key, string blocks)
+    private async Task PublishAsync(string type, string name, string content)
     {
         using var admin = node.Client(node.AdminToken);
-        using var created = await admin.PostAsJsonAsync("api/v1/drafts", new { name = key }, Ct);
+        using var created = await admin.PostAsJsonAsync("api/v1/drafts", new { name }, Ct);
         var draft = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<Guid>();
-        var content = JsonNode.Parse($$"""
-            {"key":"{{key}}","name":{"default":"The week"},"page":{},"blocks":[{{blocks}}],
-             "parameters":[{"name":"range","kind":"timeRange","label":{"default":"Period"},"required":true}]}
-            """);
         var tag = await SendAsync(HttpMethod.Put, $"api/v1/drafts/{draft}/entries", created.Headers.ETag!.Tag,
-            new { @ref = new { type = "reports.template", id = Guid.CreateVersion7() }, operation = "create", content });
+            new { @ref = new { type, id = Guid.CreateVersion7() }, operation = "create", content = JsonNode.Parse(content) });
         await SendAsync(HttpMethod.Post, $"api/v1/drafts/{draft}/publish", tag, new { comment = "a report" });
 
         async Task<string> SendAsync(HttpMethod method, string url, string etag, object body)

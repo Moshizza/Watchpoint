@@ -95,25 +95,31 @@ public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<ob
 owns the data for that person (`IAlarmHistoryReader`, `IEventReader`…): the endpoints of the module use the same code, so the rule is written
 once. Rights are read at the run: who lost one since the request gets the report of the rights of now, or `reports.datasource.forbidden`.
 
-Catalogue v1 (providers live in RPT and call module query interfaces; each declares the
-permission needed — the identity must hold it):
+Catalogue v1 (sources live in RPT and call the module that owns the data; all permissions are needed unless it says "or"):
 
-| Key | Output | Backed by | Permission |
-|---|---|---|---|
-| `alarms.stats` | bucket, location, rule, priority band, raised, acknowledged, mean/max time to ack, mean time to close, false alarms | HIS `alarms_daily` | `alarms.view` |
-| `alarms.list` | alarm rows with times, operator, outcome | HIS alarms | `alarms.view` |
-| `alarms.topSources` | source, count | HIS alarms counts | `alarms.view` |
-| `operators.performance` | user, shift, alarms handled, mean/p90 time to ack/close | HIS alarms + timeline | `alarms.view` + `config.users.view` |
-| `devices.availability` | device/server/connection, offline duration, availability %, fault occurrences | HIS health events | `operate.devices.view` |
-| `access.summary` | door, granted, denied by reason, top holders (personal data masked without `operate.personalData.view`) | HIS events (`accessEvents.*`) | `operate.events.view` |
-| `intrusion.summary` | area, arm/disarm times, by whom, late/missed arming vs calendar | HIS events (`armable.*`) + SCH | `operate.events.view` |
-| `commands.list` / `commands.stats` | commands per user/device/result, unverified | HIS commands | `commands.viewAll` or own |
-| `events.counts` / `events.list` | counts by kind/severity/location; rows | HIS events | `operate.events.view` |
-| `shift.journal` | events, alarms and operator notes of the range, handover text | HIS + notes | `operate.events.view` |
-| `audit.list` | audit entries (configuration and rights changes) | AUD | `admin.audit.view` |
-| `maintenance.periods` | maintenance periods with initiator, reason, duration | MNT | `config.maintenance` or `admin.audit.view` |
-| `property.series` | time, min/avg/max of a property (≤ 20 devices) | HIS series | `operate.history.view` |
+| Key | Rows | Permission |
+|---|---|---|
+| `alarms.stats` | per period, rule, band, location, source: raised, acknowledged, closed, false; time to acknowledge (mean, 90%, longest) and to close (mean, 90%) | `alarms.view` |
+| `alarms.list` | alarms with times, people, report, outcome | `alarms.view` |
+| `operators.performance` | per person: alarms acknowledged, closed, times to acknowledge and close. **Sensitive** | `alarms.view` and `reports.operators` (given to nobody by default) |
+| `events.counts` / `events.list` | numbers per period, kind, category, severity, location / events | `operate.events.view` |
+| `notes.list` | notes of the operators | `operate.events.view` |
+| `access.summary` | per door, or per period: granted, refused, share refused, duress | `operate.events.view` |
+| `access.denials` | refused passages with the reason; the holder is masked without `operate.personalData.view` | `operate.events.view` |
+| `devices.availability` | per device or server: outages, time offline, longest, availability, faults | `operate.events.view` |
+| `intrusion.list` | arming and disarming | `operate.events.view` |
+| `intrusion.arming` | per area and end of an open period of a calendar: on time, late, not armed | `operate.events.view` |
+| `commands.list` / `commands.stats` | commands / numbers per command, device, user, state | none: the own ones; with `commands.viewAll` those of others |
+| `audit.list` | audit trail. **Sensitive** | `admin.audit.view` |
+| `maintenance.periods` | maintenance periods | `config.maintenance` or `admin.audit.view` |
 
+- A run with a **sensitive** source is written to the audit trail (`reports.run`: who, template, sources, range) before it is shown; without the
+  record there is no report.
+- `devices.availability`: an outage is cut at the range. What was offline before is looked for 31 days back; coming back without having left
+  counts from the start of the range. What had neither outage nor fault is not listed. While a server is away its devices have no
+  events (EVT §5): the server is listed, not each device.
+- `intrusion.arming`: armed within 30 minutes after the end is on time. Before its first known change an area was in the other state.
+- `property.series` (values of a property) comes with the template editor (T5.07), which can choose devices.
 - `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
   `thenBy`; they are computed by the database (HIS §7), at most 10,000 rows. Events: at most 32 days.
 - Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML and PDF, 200 in a preview; what was cut says so in the output. A source has
@@ -175,10 +181,9 @@ public sealed record ReportRunRequest(ReportTemplateId Template, IReadOnlyDictio
 
 ## 7. Standard templates and BI views (T5.06)
 
-Standard templates (keys `std.*`): `std.alarmStatistics`, `std.operatorPerformance`,
-`std.deviceAvailability`, `std.accessSummary`, `std.intrusionSummary`, `std.commandReport`,
-`std.shiftReport`, `std.auditReport` — each with parameters (time range, scope) and layout
-documented in `Standard/README.md`; labels in en/fr/ar; golden HTML snapshots in tests.
+Standard templates (keys `std.*`): `std.alarmStatistics`, `std.operatorPerformance`, `std.deviceAvailability`, `std.accessSummary`,
+`std.intrusionSummary` (needs the calendar of the opening hours), `std.commandReport`, `std.shiftReport`, `std.auditReport`: JSON in
+`Internal/Standard`, texts in en, fr, ar, reference documents in the tests.
 
 BI: migration creates schema `wp_bi` with views over HIS/AUD tables (`alarms`, `alarm_timeline`,
 `events` without personal-data columns unless `Reports:Bi:IncludePersonalData`, `commands`,
@@ -232,7 +237,7 @@ completed active period of a calendar — shift reports). DST-safe (NodaTime loc
   data source picker with argument forms (schemas) and column pickers, live preview with sample
   parameters, duplicate standard template.
 
-Permissions added to RGT catalogue: `reports.run` (None), `reports.schedule` (None — own
+Permissions added to RGT catalogue: `reports.run` (None), `reports.operators` (None; Sensitive), `reports.schedule` (None — own
 schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 `admin.bi.manage` (None).
 

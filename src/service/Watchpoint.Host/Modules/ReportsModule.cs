@@ -1,5 +1,8 @@
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Watchpoint.Hosting;
 using Watchpoint.Reports;
+using Watchpoint.Reports.Contracts;
+using Watchpoint.Scheduling;
 
 namespace Watchpoint.Host.Modules;
 
@@ -13,12 +16,20 @@ public sealed class ReportsModule : IWatchpointModule
     public void ConfigureServices(IServiceCollection services, ModuleContext context)
     {
         ArgumentNullException.ThrowIfNull(services);
+        services.TryAddSingleton<IOpeningHours>(sp => new SchedulingOpeningHours(sp.GetService<ICalendarService>()));
         services.AddWatchpointReports();
         services.AddStartupTask<ReportsStartupTask>();
     }
 
     /// <inheritdoc />
     public void MapEndpoints(IEndpointRouteBuilder endpoints) => endpoints.MapReportsEndpoints();
+
+    /// <summary>Opening hours from SCH calendars.</summary>
+    private sealed class SchedulingOpeningHours(ICalendarService? calendars) : IOpeningHours
+    {
+        public IReadOnlyList<OpenPeriod>? PeriodsOf(string calendar, DateTimeOffset after, DateTimeOffset before) =>
+            calendars?.Get(calendar).IsSuccess == true ? [.. calendars.GetPeriods(calendar, after, before).Select(p => new OpenPeriod(p.Start, p.End))] : null;
+    }
 
     /// <summary>Phase <c>Configuration</c>: registers the object type, loads the templates after the migrations.</summary>
     private sealed class ReportsStartupTask(IServiceProvider services) : IStartupTask

@@ -37,7 +37,7 @@ public sealed class EventStatsTests(PostgresContainerFixture postgres)
         var random = new Random(20261224);
         var events = Enumerable.Range(0, 4000).Select(i => new HistoryEventRow(from.AddSeconds(random.Next((int)(to - from).TotalSeconds)), Guid.CreateVersion7(), i,
             "door." + (i % 3), (short)random.Next(3), (short)random.Next(5), null, random.Next(10) == 0 ? null : Id(random.Next(1, 9)), null, null, Id(300 + random.Next(4)), null, null, null,
-            0, null, "{}", null, null, "events.door.title", "{}", null, null, null)).ToList();
+            0, null, "{}", null, null, "events.door.title", "{}", "Name " + i, null, null)).ToList();
         (await store.WriteEventsAsync(events, Ct)).ShouldBe(events.Count);
         var queries = new HistoryQueries(store, new NoTags(), HistoryNode.FastSettings);
 
@@ -59,6 +59,11 @@ public sealed class EventStatsTests(PostgresContainerFixture postgres)
         (await queries.QueryEventStatsAsync(new EventStatsQuery(all, true, null, "UTC", []), Ct)).ShouldBeSuccess().ShouldHaveSingleItem().Count.ShouldBe(events.Count(e => e.EntityId is not null));
         (await queries.QueryEventStatsAsync(new EventStatsQuery(all, false, null, "UTC", [HistoryEventGroup.Location], 2), Ct)).ShouldBeSuccess().Select(r => r.Count)
             .ShouldBe(events.GroupBy(e => e.LocationId).Select(g => (long)g.Count()).OrderDescending().Take(2));
+
+        // Per source, with the name of its latest event; the events without one together.
+        var sources = (await queries.QueryEventStatsAsync(new EventStatsQuery(all, false, null, "UTC", [HistoryEventGroup.Source]), Ct)).ShouldBeSuccess();
+        sources.ToDictionary(r => (r.SourceId, r.SourceName), r => r.Count).ShouldBe(
+            events.GroupBy(e => e.EntityId).ToDictionary(g => (g.Key, g.MaxBy(e => e.Time)!.SourceName), g => (long)g.Count()), ignoreOrder: true);
 
         // Nothing visible; too long; an unknown period or zone.
         (await queries.QueryEventStatsAsync(new EventStatsQuery(all with { Scope = new HistoryScope(null, []) }, true, null, "UTC", []), Ct)).ShouldBeSuccess().ShouldBeEmpty();

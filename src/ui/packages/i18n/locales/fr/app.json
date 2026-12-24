@@ -170,6 +170,9 @@
         "checkpointCreated": "Point de contrôle d’audit créé",
         "retentionPurged": "Enregistrements d’audit purgés",
         "exported": "Journal d’audit exporté"
+      },
+      "reports": {
+        "run": "Rapport créé"
       }
     }
   },
@@ -463,6 +466,10 @@
         "run": {
           "label": "Créer des rapports",
           "description": "Créer des rapports. Chacun ne montre que ce que la personne peut voir."
+        },
+        "operators": {
+          "label": "Voir le travail des opérateurs",
+          "description": "Voir combien d'alarmes chaque personne a traitées et en combien de temps. Chaque rapport qui le montre est audité."
         }
       }
     },
@@ -511,7 +518,8 @@
       "unverified": "Non vérifiée",
       "expired": "Expirée",
       "cancelled": "Annulée",
-      "withReason": "{status} : {reason}"
+      "withReason": "{status} : {reason}",
+      "requested": "Demandée"
     },
     "approval": {
       "hint": "Un autre opérateur habilité doit approuver cette commande avant {time}.",
@@ -3095,7 +3103,38 @@
       "kind": "Événement",
       "category": "Catégorie",
       "severity": "Gravité",
-      "count": "Nombre"
+      "count": "Nombre",
+      "time": "Date et heure",
+      "granted": "Autorisés",
+      "denied": "Refusés",
+      "duress": "Sous contrainte",
+      "deniedShare": "Part refusée",
+      "reason": "Motif",
+      "holder": "Titulaire",
+      "outages": "Interruptions",
+      "offline": "Hors ligne",
+      "longest": "Interruption la plus longue",
+      "availability": "Disponibilité",
+      "faults": "Défauts",
+      "by": "Par",
+      "expectedAt": "Attendu à",
+      "result": "Résultat",
+      "armedAt": "Armé à",
+      "delay": "Retard",
+      "operator": "Opérateur",
+      "command": "Commande",
+      "user": "Utilisateur",
+      "completedAt": "Terminée le",
+      "failed": "En échec",
+      "unverified": "Non vérifiées",
+      "action": "Action",
+      "object": "Objet",
+      "outcome": "Résultat",
+      "startedAt": "Début",
+      "endedAt": "Fin",
+      "duration": "Durée",
+      "author": "Auteur",
+      "note": "Note"
     },
     "sources": {
       "alarms": {
@@ -3109,8 +3148,74 @@
       "events": {
         "counts": {
           "label": "Nombres d'événements"
+        },
+        "list": {
+          "label": "Événements"
+        }
+      },
+      "notes": {
+        "list": {
+          "label": "Notes des opérateurs"
+        }
+      },
+      "access": {
+        "summary": {
+          "label": "Passages par porte"
+        },
+        "denials": {
+          "label": "Passages refusés"
+        }
+      },
+      "devices": {
+        "availability": {
+          "label": "Disponibilité des équipements"
+        }
+      },
+      "intrusion": {
+        "list": {
+          "label": "Armements et désarmements"
+        },
+        "arming": {
+          "label": "Armement à l'heure"
+        }
+      },
+      "operators": {
+        "performance": {
+          "label": "Travail des opérateurs"
+        }
+      },
+      "commands": {
+        "list": {
+          "label": "Commandes"
+        },
+        "stats": {
+          "label": "Nombres de commandes"
+        }
+      },
+      "audit": {
+        "list": {
+          "label": "Journal d'audit"
+        }
+      },
+      "maintenance": {
+        "periods": {
+          "label": "Périodes de maintenance"
         }
       }
+    },
+    "denials": {
+      "noRights": "Aucun droit",
+      "outsideSchedule": "Hors des heures permises",
+      "expired": "Expiré",
+      "blocked": "Bloqué",
+      "unknownCredential": "Identifiant inconnu",
+      "antipassback": "Anti-retour",
+      "other": "Autre motif"
+    },
+    "arming": {
+      "onTime": "À l'heure",
+      "late": "En retard",
+      "missed": "Non armé"
     }
   }
 }

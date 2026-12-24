@@ -64,8 +64,8 @@ internal sealed partial class ReportTexts(ITypeResources? types = null)
     /// <summary>The texts of one language.</summary>
     internal sealed partial class Language(IReadOnlyList<IReadOnlyDictionary<string, string>> bundles)
     {
-        /// <summary>The text of a key, or the last part of the key when there is none.</summary>
-        public string Of(string key) => Find(key) ?? key[(key.LastIndexOf('.') + 1)..];
+        /// <summary>The text of a key, or the part of the key that names the thing when there is none.</summary>
+        public string Of(string key) => Find(key) ?? key.Split('.').Last(part => part is not ("title" or "name" or "label"));
 
         /// <summary>The text of a key with its arguments filled in.</summary>
         public string Of(string key, params (string Name, string Value)[] arguments) =>

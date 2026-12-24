@@ -55,10 +55,13 @@ internal sealed class ValueFormatter
     public string Number(double value, DataType type) => type switch
     {
         DataType.Duration => Duration(value),
-        DataType.Percent => (value * 100).ToString("#,##0.#", _numbers) + (Culture == "fr" ? "\u00a0%" : "%"),
+        DataType.Percent => Percent(value * 100).ToString("#,##0.##", _numbers) + (Culture == "fr" ? "\u00a0%" : "%"),
         DataType.WholeNumber => value.ToString("#,##0.#", _numbers),
         _ => value.ToString(Math.Abs(value) >= 100 ? "#,##0.#" : "#,##0.##", _numbers),
     };
+
+    /// <summary>One decimal; two near the whole, which is only written when it is reached: 99.99% is not 100%.</summary>
+    private static double Percent(double value) => value is > 99 and < 100 ? Math.Floor(value * 100) / 100 : Math.Round(value, 1, MidpointRounding.AwayFromZero);
 
     public string Time(DateTimeOffset time) => Local(time).ToString(_english ? "dd MMM yyyy, HH:mm:ss" : "dd/MM/yyyy HH:mm:ss", CultureInfo.InvariantCulture);
 

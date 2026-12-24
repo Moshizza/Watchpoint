@@ -13,7 +13,7 @@ namespace Watchpoint.Reports.Internal.Providers;
 internal sealed class EventCountsSource(IEventReader events, IEventTypeLister types, LocationNames locations) : IReportDataSource
 {
     private static readonly IReadOnlyList<string> _groups = ["kind", "category", "severity", "location"];
-    private static readonly IReadOnlyList<string> _severities = [.. Enum.GetNames<Severity>().Select(Camel)];
+    private static readonly IReadOnlyList<string> _severities = [.. Enum.GetNames<Severity>().Select(Terms.Camel)];
 
     public DataSourceDescriptor Descriptor { get; } = new("events.counts", [EventPermissions.View],
         [
@@ -22,8 +22,8 @@ internal sealed class EventCountsSource(IEventReader events, IEventTypeLister ty
             new("minSeverity", ParameterKind.Enum, Options: _severities),
         ],
         [
-            new("period", DataType.Date), new("kind", DataType.Term), new("category", DataType.Term, [.. Enum.GetNames<EventCategory>().Select(c => CategoryKey(Camel(c)))]),
-            new("severity", DataType.Term, [.. _severities.Select(SeverityKey)]), new("location", DataType.Text), new("count", DataType.WholeNumber),
+            new("period", DataType.Date), new("kind", DataType.Term), new("category", DataType.Term, [.. Enum.GetNames<EventCategory>().Select(c => Terms.Category(Terms.Camel(c)))]),
+            new("severity", DataType.Term, [.. _severities.Select(Terms.Severity)]), new("location", DataType.Text), new("count", DataType.WholeNumber),
         ], Aggregated: true);
 
     public async Task<Result<DataSet>> ReadAsync(IReadOnlyDictionary<string, JsonElement> arguments, ReportContext context, CancellationToken ct)
@@ -45,15 +45,9 @@ internal sealed class EventCountsSource(IEventReader events, IEventTypeLister ty
         return new DataSet(Descriptor.Columns,
             [.. rows.Select(r => new object?[]
             {
-                r.Period, r.Kind is { } kind ? titles.GetValueOrDefault(kind, kind) : null, r.Category is { } c ? CategoryKey(Camel(((EventCategory)c).ToString())) : null,
-                r.Severity is { } s ? SeverityKey(Camel(((Severity)s).ToString())) : null, locations.NameOf(r.LocationId, context.Culture), r.Count,
+                r.Period, r.Kind is { } kind ? titles.GetValueOrDefault(kind, kind) : null, r.Category is { } c ? Terms.Category(Terms.Camel(((EventCategory)c).ToString())) : null,
+                r.Severity is { } s ? Terms.Severity(Terms.Camel(((Severity)s).ToString())) : null, locations.NameOf(r.LocationId, context.Culture), r.Count,
             })],
             rows.Count == AlarmStatsQuery.MaxRows, SourceArguments.PeriodsOf(period, from, to, context.TimeZone));
     }
-
-    private static string Camel(string name) => char.ToLowerInvariant(name[0]) + name[1..];
-
-    private static string CategoryKey(string category) => "eventJournal.category." + category;
-
-    private static string SeverityKey(string severity) => "eventJournal.severity." + severity;
 }
