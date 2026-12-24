@@ -218,7 +218,7 @@ public sealed class DriftAndEscalationTests : IDisposable
     }
 
     [Fact]
-    public void RGT_U_094_Every_configuration_object_type_names_permissions_of_the_catalogue()
+    public void RGT_U_102_Every_configuration_object_type_names_permissions_of_the_catalogue()
     {
         foreach (var type in Watchpoint.Configuration.Adapters.ModuleObjectTypes.Create(new NoDocuments()))
         {

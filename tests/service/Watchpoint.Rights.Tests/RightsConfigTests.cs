@@ -2,8 +2,11 @@ using System.Text.Json;
 using Shouldly;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Scheduling.Contracts;
+using Watchpoint.Testing.Scheduling;
 using Xunit;
 
 namespace Watchpoint.Rights.Tests;
@@ -44,6 +47,36 @@ public sealed class RightsConfigTests : IDisposable
         var bad = new DraftEntry(Guid.NewGuid(), new ConfigObjectRef(UserGroupObjectType.TypeName, group.Id.Value), EntryOperation.Create, null, Json("""{"name":{"default":"x","translations":{"fr":3}}}"""), default);
         (await type.ValidateAsync(bad, null!, CopyHarness.Ct)).Single().Code.ShouldBe("common.value.invalid_format");
         (await type.ValidateAsync(bad with { Content = json }, null!, CopyHarness.Ct)).ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task RGT_U_095_Grants_report_their_calendars_by_user_and_hold_them_while_they_are_published()
+    {
+        var usage = new FakeCalendarUsage("office", "night");
+        var calendars = new GrantCalendars(H.Store, _h.Directory, usage);
+        var applier = new RightsConfigApplier(H.Store, _h.Groups, H.Persistence, _h.Guard, H.Time, () => _h.Versions, calendars);
+        var guard = _h.NewUser("Night guard");
+        await H.Give(guard, Harness.Grant(guard, "alarms.view", schedule: "office"), Harness.Grant(guard, "alarms.mute", schedule: "office"), Harness.Grant(guard, "alarms.acknowledge"));
+        await H.Give(UserId.New(), Harness.Grant(guard, "alarms.view", schedule: "left-behind"));
+
+        // One use per user and calendar; what a deleted account left behind does not count.
+        (await calendars.GetReferencesAsync(CopyHarness.Ct)).ShouldBe([new CalendarReference("office", "rights.grants", guard.Value, "Night guard", "config.rights.view")]);
+        var entry = Entry(GrantsObjectType.TypeName, guard.Value, EntryOperation.Update, GrantsObjectType.ToContent([Harness.Grant(guard, "alarms.view", schedule: "night")]));
+        calendars.ReferencesIn(entry).Single().Calendar.ShouldBe("night");
+        calendars.ReferencesIn(entry with { Ref = new ConfigObjectRef("rights.userGroup", guard.Value) }).ShouldBeEmpty();
+
+        // From the prepare to the abort or complete.
+        var context = new ConfigApplyContext(_h.Admin, ChangeSetId.New(), 1, null);
+        (await applier.PrepareApplyAsync([entry], null!, null!, context, CopyHarness.Ct)).IsSuccess.ShouldBeTrue();
+        usage.Open.ShouldBe(1);
+        await applier.AbortApplyAsync(context, CopyHarness.Ct);
+        usage.Open.ShouldBe(0);
+
+        // The calendar went after the draft was checked: refused, and the direct writes go on.
+        usage.Calendars.Remove("night");
+        var refused = (await applier.PrepareApplyAsync([entry], null!, null!, context, CopyHarness.Ct)).Error;
+        (refused.Code.Value, refused.Kind, refused.Args["calendar"]).ShouldBe((RightsErrors.CalendarUnknownCode, ErrorKind.Conflict, (object?)"night"));
+        await H.Store.ReplaceAsync(guard, [], CopyHarness.Ct);
     }
 
     [Fact]
@@ -91,7 +124,7 @@ public sealed class RightsConfigTests : IDisposable
     [Fact]
     public async Task CFG_U_090_The_version_of_grants_changes_with_every_edit()
     {
-        var type = new GrantsObjectType(H.Store, H.Catalogue, _ => true, _ => false);
+        var type = new GrantsObjectType(H.Store, H.Catalogue, (_, _) => true, _ => false);
         var user = _h.NewUser("user");
         var a = Harness.Grant(user, "operate.devices.view");
         var b = Harness.Grant(user, "alarms.view");

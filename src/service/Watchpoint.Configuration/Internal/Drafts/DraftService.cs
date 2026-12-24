@@ -216,7 +216,7 @@ internal sealed class DraftService(
         var errors = problems.Count(p => p.Severity == ProblemSeverity.Error);
         if (errors > 0)
         {
-            return Error.Create(ErrorKind.Unprocessable, ConfigurationErrors.PublishInvalid, ("draftId", id.Value), ("errors", errors));
+            return Publish.PublishRefusal.Of(id, problems);
         }
 
         // Creates and updates in catalogue order, deletes after them in reverse order: referrers go before what they refer to.

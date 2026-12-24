@@ -23,6 +23,9 @@ internal static partial class SchedulingLog
 
     [LoggerMessage(EventId = 2355, Level = LogLevel.Warning, Message = "ICS import contained unsupported element or property: '{Warning}'")]
     public static partial void IcsWarning(ILogger logger, string warning);
+
+    [LoggerMessage(EventId = 2356, Level = LogLevel.Warning, Message = "{Kind} {Id} uses the calendar '{CalendarKey}', which does not exist: it is not in force until the calendar is back or replaced.")]
+    public static partial void CalendarMissing(ILogger logger, string kind, Guid id, string calendarKey);
 }
 
 /// <summary>Metrics definitions for the scheduling module (spec SCH §8).</summary>

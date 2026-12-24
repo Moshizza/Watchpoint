@@ -1323,6 +1323,16 @@
       "severity": {
         "error": "Erreur",
         "warning": "Avertissement"
+      },
+      "usedBy": "Utilisé par",
+      "usedByMore": "{count, plural, one {Et # autre qui ne vous est pas montré} other {Et # autres qui ne vous sont pas montrés}}",
+      "kinds": {
+        "alarms": {
+          "rule": "Règle d'alarme"
+        },
+        "rights": {
+          "grants": "Droits de"
+        }
       }
     },
     "validation": {
@@ -2746,7 +2756,8 @@
       "files": "Fichiers",
       "security": "Sécurité",
       "licence": "Licence",
-      "backups": "Sauvegardes"
+      "backups": "Sauvegardes",
+      "configuration": "Configuration"
     },
     "items": {
       "auditChain": "Chaîne d’audit",
@@ -2777,7 +2788,8 @@
       "pipelineLatency": "Latence du pipeline sur {node}",
       "pipelineSideEffects": "Files d’effets de bord sur {node}",
       "runtime": "Environnement d’exécution de {node}",
-      "scriptHost": "Hôte de scripts"
+      "scriptHost": "Hôte de scripts",
+      "calendars": "Calendriers utilisés"
     },
     "messages": {
       "auditChainBroken": "La chaîne d’audit est rompue : des enregistrements ont pu être modifiés.",
@@ -2793,7 +2805,8 @@
       "hostState": "L’hôte est {state, select, connected {prêt} degraded {dégradé} reconnecting {en redémarrage} faulted {en défaut} other {arrêté}} depuis {since}.",
       "licenceGrace": "La licence est en période de grâce jusqu’au {until}.",
       "licenceRestricted": "La licence restreint le produit.",
-      "scriptHostDown": "L’hôte de scripts est arrêté."
+      "scriptHostDown": "L’hôte de scripts est arrêté.",
+      "calendarMissing": "Des calendriers qui n'existent pas sont encore utilisés : {calendars}. Sans effet pour cette raison : {rules, plural, one {# règle d''alarme} other {# règles d''alarme}} et les droits planifiés de {grants, plural, one {# utilisateur} other {# utilisateurs}}. Recréez ces calendriers ou choisissez-en d'autres."
     },
     "recommendations": {
       "pipeline": {
