@@ -35,7 +35,7 @@ public static class RegistryDocuments
             "registry.tagFamily" => registry.GetTagFamilies().FirstOrDefault(f => f.Id.Value == id) is { } f ? Doc(reference, f.Version, TagFamily(f)) : null,
             "registry.tag" => registry.GetTags().FirstOrDefault(t => t.Id.Value == id) is { } t ? Doc(reference, t.Version, Tag(t)) : null,
             "registry.server" => registry.GetServer(ServerId.From(id)).TryGetValue(out var s, out _) ? Doc(reference, s.Version, Server(s)) : null,
-            "registry.device" => registry.GetDevice(DeviceId.From(id)).TryGetValue(out var d, out _) ? Doc(reference, d.Version, Device(d)) : null,
+            "registry.device" => registry.GetDevice(DeviceId.From(id)).TryGetValue(out var d, out _) ? Doc(reference, d.Version, Device(registry, d)) : null,
             "registry.link" => Links(registry).FirstOrDefault(k => k.Id.Value == id) is { } k ? Doc(reference, k.Version, Link(k)) : null,
             "registry.customField" => CustomFields(registry).FirstOrDefault(c => c.Id.Value == id) is { } c ? Doc(reference, c.Version, CustomField(c)) : null,
             _ => null,
@@ -76,8 +76,9 @@ public static class RegistryDocuments
     /// </summary>
     /// <param name="registry">The live registry.</param>
     /// <param name="entry">The entry.</param>
+    /// <param name="published">The custom field definitions as the publish leaves them (<see cref="Definitions"/>), or <see langword="null"/>: the live ones.</param>
     /// <returns>The change.</returns>
-    public static Result<RegistryChange> ToChange(IRegistryReader registry, DraftEntry entry)
+    public static Result<RegistryChange> ToChange(IRegistryReader registry, DraftEntry entry, IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition>? published = null)
     {
         ArgumentNullException.ThrowIfNull(registry);
         ArgumentNullException.ThrowIfNull(entry);
@@ -107,13 +108,13 @@ public static class RegistryDocuments
                 ("registry.tag", EntryOperation.Delete) => new RegistryChange.DeleteTag(TagId.From(id)),
                 ("registry.server", EntryOperation.Update) => new RegistryChange.UpsertServer(ServerOf(registry, id, c!), expected),
                 ("registry.server", EntryOperation.Delete) => new RegistryChange.DeleteServer(ServerId.From(id), DeleteDevices: false),
-                ("registry.device", EntryOperation.Update) => DeviceChange(registry, id, c!, expected),
+                ("registry.device", EntryOperation.Update) => DeviceChange(registry, id, c!, expected, published),
                 ("registry.device", EntryOperation.Delete) => new RegistryChange.DeleteDevice(DeviceId.From(id), DeleteChildren: false),
                 ("registry.link", EntryOperation.Create or EntryOperation.Update) => new RegistryChange.UpsertLink(new DeviceLink(LinkId.From(id),
                     Enum.Parse<LinkKind>(Text(c!, "kind")!, ignoreCase: true), DeviceId.From(Guid.Parse(Text(c!, "from")!)), DeviceId.From(Guid.Parse(Text(c!, "to")!)), 0)),
                 ("registry.link", EntryOperation.Delete) => new RegistryChange.DeleteLink(LinkId.From(id)),
                 ("registry.customField", EntryOperation.Create or EntryOperation.Update) => new RegistryChange.UpsertCustomField(
-                    CustomFieldOf(registry, id, c!),
+                    CustomFieldOf(id, c!),
                     entry.Operation == EntryOperation.Create ? null : expected),
                 ("registry.customField", EntryOperation.Delete) => new RegistryChange.DeleteCustomField(CustomFieldId.From(id), expected),
                 _ => NotSupported(entry),
@@ -138,13 +139,31 @@ public static class RegistryDocuments
             Text(c, "address"), existing?.Notes, existing?.SortOrder ?? 0, existing?.Version ?? 0);
     }
 
-    // Required and the options are not in the document yet (T3.12c): they stay as they are.
-    private static CustomFieldDefinition CustomFieldOf(IRegistryReader registry, Guid id, JsonObject c)
+    private static CustomFieldDefinition CustomFieldOf(Guid id, JsonObject c) => new(
+        CustomFieldId.From(id), Enum.Parse<CustomFieldTarget>(Text(c, "target")!, ignoreCase: true), Text(c, "key")!, Name(c)!, ValueKind(Text(c, "valueType")!),
+        c["required"]?.GetValue<bool>() ?? false, c["options"] is JsonArray options ? [.. options.Select(o => o!.GetValue<string>())] : [], 0);
+
+    /// <summary>
+    /// The custom field definitions once the creates and updates among <paramref name="entries"/> are applied; an entry that cannot be read
+    /// changes nothing here (the document schema reports it). A deleted definition is still there: it goes after the devices are written.
+    /// </summary>
+    /// <param name="registry">The live registry.</param>
+    /// <param name="entries">The entries of the draft.</param>
+    /// <returns>The definitions by id.</returns>
+    public static IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> Definitions(IRegistryReader registry, IEnumerable<DraftEntry> entries)
     {
-        var existing = CustomFields(registry).FirstOrDefault(f => f.Id.Value == id);
-        var kind = ValueKind(Text(c, "valueType")!, existing);
-        return new CustomFieldDefinition(CustomFieldId.From(id), Enum.Parse<CustomFieldTarget>(Text(c, "target")!, ignoreCase: true), Text(c, "key")!, Name(c)!,
-            kind, existing?.Required ?? false, kind == CustomFieldKind.Enum ? existing?.Options ?? [] : [], 0);
+        ArgumentNullException.ThrowIfNull(registry);
+        ArgumentNullException.ThrowIfNull(entries);
+        var definitions = CustomFields(registry).ToDictionary(f => f.Id);
+        foreach (var entry in entries.Where(e => e.Ref.Type == "registry.customField" && e.Operation != EntryOperation.Delete))
+        {
+            if (ToChange(registry, entry).TryGetValue(out var change, out _) && change is RegistryChange.UpsertCustomField { Definition: var definition })
+            {
+                definitions[definition.Id] = definition;
+            }
+        }
+
+        return definitions;
     }
 
     private static Server ServerOf(IRegistryReader registry, Guid id, JsonObject c)
@@ -161,7 +180,8 @@ public static class RegistryDocuments
         };
     }
 
-    private static RegistryChange.PatchDevice DeviceChange(IRegistryReader registry, Guid id, JsonObject c, long? expected)
+    private static RegistryChange.PatchDevice DeviceChange(IRegistryReader registry, Guid id, JsonObject c, long? expected,
+        IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition>? published)
     {
         var device = registry.GetDevice(DeviceId.From(id)).Value;
         Same(device.Type.ToString(), Text(c, "type"), "type");
@@ -173,7 +193,11 @@ public static class RegistryDocuments
             TagsSet: new Optional<IReadOnlyList<TagId>>(Ids(c, "tags", TagId.From)),
             Enabled: new Optional<bool>(c["enabled"]?.GetValue<bool>() ?? true),
             Maintenance: new Optional<bool>(c["maintenance"]?.GetValue<bool>() ?? false),
-            AttributesMerge: AttributesOf(device, c));
+            AttributesMerge: AttributesOf(device, c),
+            CustomFieldsMerge: CustomFieldsOf(device, c, published ?? CustomFields(registry).ToDictionary(f => f.Id)),
+            GeometryMerge: GeometryOf(c) is { } g
+                ? new Optional<DeviceGeometryPatch?>(new DeviceGeometryPatch(new(g.Latitude), new(g.Longitude), new(g.Azimuth), new(g.FieldOfView), new(g.Range)))
+                : default);
         return new RegistryChange.PatchDevice(device.Id, patch, expected);
     }
 
@@ -200,6 +224,43 @@ public static class RegistryDocuments
         }
 
         return new Optional<IReadOnlyDictionary<string, WpValue>>(merge);
+    }
+
+    /// <summary>
+    /// The custom fields of a device document as a merge: the member is the whole set (REG §6), so a live value the document does not have is
+    /// removed; <c>null</c> counts as left out. A document without the member leaves them as they are.
+    /// </summary>
+    private static Optional<IReadOnlyDictionary<string, WpValue>> CustomFieldsOf(Device device, JsonObject c, IReadOnlyDictionary<CustomFieldId, CustomFieldDefinition> definitions)
+    {
+        if (c["customFields"] is not JsonObject fields)
+        {
+            return default;
+        }
+
+        var merge = device.CustomFields.Keys.Where(definitions.ContainsKey).ToDictionary(id => definitions[id].Key, _ => WpValue.Null, StringComparer.Ordinal);
+        foreach (var (key, value) in fields)
+        {
+            if (value is not null)
+            {
+                merge[key] = value.Deserialize<WpValue>();
+            }
+        }
+
+        return new Optional<IReadOnlyDictionary<string, WpValue>>(merge);
+    }
+
+    /// <summary>The geometry of a device document, the whole of it (an empty one for a device without), or <see langword="null"/> when the document does not have the member.</summary>
+    /// <param name="document">The document.</param>
+    /// <returns>The geometry.</returns>
+    internal static DeviceGeometry? GeometryOf(JsonObject document)
+    {
+        if (document["geometry"] is not JsonObject g)
+        {
+            return null;
+        }
+
+        double? Of(string member) => g[member]?.GetValue<double>();
+        return new DeviceGeometry(Of("latitude"), Of("longitude"), Of("azimuth"), Of("fieldOfView"), Of("range"));
     }
 
     /// <summary>Fields owned by the integration cannot change through configuration.</summary>
@@ -269,7 +330,7 @@ public static class RegistryDocuments
         return o;
     }
 
-    private static JsonObject Device(Device d)
+    private static JsonObject Device(IRegistryReader registry, Device d)
     {
         var o = new JsonObject
         {
@@ -281,6 +342,12 @@ public static class RegistryDocuments
             ["maintenance"] = d.Maintenance,
             ["attributes"] = new JsonObject([.. d.Attributes.OrderBy(a => a.Key, StringComparer.Ordinal)
                 .Select(a => KeyValuePair.Create(a.Key, JsonSerializer.SerializeToNode(a.Value)))]),
+
+            // Always there, also when empty: a document without them leaves the device's as they are, and a rollback could not clear them.
+            ["customFields"] = d.CustomFields.Count == 0 ? [] : new JsonObject([.. registry.GetCustomFields(CustomFieldTarget.Device)
+                .Where(f => d.CustomFields.ContainsKey(f.Id)).OrderBy(f => f.Key, StringComparer.Ordinal)
+                .Select(f => KeyValuePair.Create(f.Key, JsonSerializer.SerializeToNode(d.CustomFields[f.Id])))]),
+            ["geometry"] = GeometryJson(d.Geometry),
         };
         if (d.ParentId is { } parent)
         {
@@ -298,8 +365,41 @@ public static class RegistryDocuments
     private static JsonObject Link(DeviceLink k) =>
         new() { ["from"] = k.From.Value.ToString("D"), ["to"] = k.To.Value.ToString("D"), ["kind"] = Camel(k.Kind.ToString()) };
 
-    private static JsonObject CustomField(CustomFieldDefinition c) =>
-        new() { ["key"] = c.Key, ["name"] = NameJson(c.Label), ["target"] = Camel(c.Target.ToString()), ["valueType"] = ValueType(c.Kind) };
+    internal static JsonObject GeometryJson(DeviceGeometry? geometry)
+    {
+        var o = new JsonObject();
+        foreach (var (member, value) in new[]
+                 {
+                     ("latitude", geometry?.Latitude), ("longitude", geometry?.Longitude), ("azimuth", geometry?.Azimuth),
+                     ("fieldOfView", geometry?.FieldOfView), ("range", geometry?.Range),
+                 })
+        {
+            if (value is { } number)
+            {
+                o[member] = number;
+            }
+        }
+
+        return o;
+    }
+
+    private static JsonObject CustomField(CustomFieldDefinition c)
+    {
+        var o = new JsonObject
+        {
+            ["key"] = c.Key,
+            ["name"] = NameJson(c.Label),
+            ["target"] = Camel(c.Target.ToString()),
+            ["valueType"] = ValueType(c.Kind),
+            ["required"] = c.Required,
+        };
+        if (c.Kind == CustomFieldKind.Enum)
+        {
+            o["options"] = new JsonArray([.. c.Options.Select(v => (JsonNode)v)]);
+        }
+
+        return o;
+    }
 
     private static JsonObject NameJson(LocalizedName name)
     {
@@ -338,24 +438,25 @@ public static class RegistryDocuments
         CustomFieldKind.Int => "integer",
         CustomFieldKind.Decimal => "decimal",
         CustomFieldKind.Bool => "boolean",
+        CustomFieldKind.Date => "date",
         CustomFieldKind.Enum => "enum",
         _ => "string",
     };
 
-    // A date is "string" in the document until T3.12c.
-    private static CustomFieldKind ValueKind(string type, CustomFieldDefinition? existing) => type switch
+    private static CustomFieldKind ValueKind(string type) => type switch
     {
         "integer" => CustomFieldKind.Int,
         "decimal" => CustomFieldKind.Decimal,
         "boolean" => CustomFieldKind.Bool,
+        "date" => CustomFieldKind.Date,
         "enum" => CustomFieldKind.Enum,
-        _ => existing?.Kind == CustomFieldKind.Date ? CustomFieldKind.Date : CustomFieldKind.String,
+        _ => CustomFieldKind.String,
     };
 
     private static IEnumerable<Server> Servers(IRegistryReader registry) =>
         registry.QueryServers(new ServerQuery(), new Kernel.Paging.PageRequest(Kernel.Paging.PageRequest.MaxLimit)).Items;
 
-    private static IEnumerable<Device> Devices(IRegistryReader registry)
+    internal static IEnumerable<Device> Devices(IRegistryReader registry)
     {
         string? cursor = null;
         do
@@ -417,9 +518,10 @@ public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTra
         ArgumentNullException.ThrowIfNull(entries);
         ArgumentNullException.ThrowIfNull(context);
         var changes = new List<RegistryChange>(entries.Count);
+        var definitions = RegistryDocuments.Definitions(registry, entries);
         foreach (var entry in entries)
         {
-            if (!RegistryDocuments.ToChange(registry, entry).TryGetValue(out var change, out var error))
+            if (!RegistryDocuments.ToChange(registry, entry, definitions).TryGetValue(out var change, out var error))
             {
                 return error;
             }
@@ -440,10 +542,21 @@ public sealed class RegistryConfigApplier(IRegistryReader registry, IRegistryTra
             _prepared[context.ChangeSet] = prepared;
         }
 
+        // The registry shows the state before until the commit, and no other write comes between.
+        var cleared = entries.Where(e => e is { Ref.Type: "registry.customField", Operation: EntryOperation.Delete }).ToDictionary(e => e.Ref, _ => 0);
+        if (cleared.Count > 0)
+        {
+            foreach (var field in RegistryDocuments.Devices(registry).Where(d => prepared.Staged.GetDevice(d.Id).IsSuccess)
+                         .SelectMany(d => d.CustomFields.Keys).Select(f => new ConfigObjectRef("registry.customField", f.Value)).Where(cleared.ContainsKey))
+            {
+                cleared[field]++;
+            }
+        }
+
         return entries.Select(e =>
         {
             var after = e.Operation == EntryOperation.Delete ? null : RegistryDocuments.Load(prepared.Staged, e.Ref.Type, e.Ref.Id);
-            return new AppliedEntry(e.Ref, e.Operation, after?.Version ?? 0, before[e.Ref]?.Content, after?.Content);
+            return new AppliedEntry(e.Ref, e.Operation, after?.Version ?? 0, before[e.Ref]?.Content, after?.Content) { DevicesCleared = cleared.TryGetValue(e.Ref, out var count) ? count : null };
         }).ToList();
     }
 

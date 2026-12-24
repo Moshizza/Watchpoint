@@ -19,6 +19,18 @@ public sealed class ConfigAuditTrailTests
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     [Fact]
+    public async Task CFG_U_117_A_publish_that_deletes_a_custom_field_says_how_many_devices_lost_their_value()
+    {
+        var sink = new Sink();
+        var field = new ConfigObjectRef("registry.customField", Guid.CreateVersion7());
+        var version = new ConfigVersion(8, _at, UserId.New(), null, DraftId.New(), new Dictionary<string, int>());
+
+        await new ConfigAuditTrail(sink).PublishedAsync(version, null, null, [new AppliedEntry(field, EntryOperation.Delete, 0, null, null) { DevicesCleared = 12 }], Ct);
+
+        sink.Records.Single().Details!.Value.GetProperty("customFieldValuesDeleted").GetProperty(field.Id.ToString("D")).GetInt32().ShouldBe(12);
+    }
+
+    [Fact]
     public async Task CFG_U_105_The_records_name_people_and_objects_and_never_a_document()
     {
         var sink = new Sink();

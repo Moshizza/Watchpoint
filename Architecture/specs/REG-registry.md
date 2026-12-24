@@ -101,7 +101,7 @@ renamed; documents and the API name a field by its key. The registry checks what
 | `Enum` | `str` | one of `Options`: 1 to 200, unique, at most 100 characters each |
 
 A value stored before and not written by the change is not checked, so nothing old blocks a reconcile. `Required` is a rule for people: the
-publish of a device document asks for the value (CFG §4, T3.12c), the registry never does, because an integration that discovers a device cannot know it.
+publish of a device document asks for the value (CFG §4), the registry never does, because an integration that discovers a device cannot know it.
 There are no default values. The values count as configuration; without configuration rights they are seen only where the device itself is shown.
 Custom fields are no place for personal data. `Server.CustomFields` holds what an integration reports about a server, by its own keys: another thing.
 
@@ -260,7 +260,7 @@ public sealed record RegistryOutboxRecord(long Revision, DateTimeOffset CreatedA
    devices keep a value, or without an option that devices still have → `registry.custom_field.in_use` with their number; the batch may
    change those values itself. Deleting a definition deletes its values on all devices in the same transaction (their versions go up).
 
-**A draft document (T3.12c) and a direct patch differ:** in a `registry.device` document the member `customFields` is the whole set (a key left out is
+**A draft document and a direct patch differ:** in a `registry.device` document the member `customFields` is the whole set (a key left out is
 removed; a document without the member changes nothing). In a direct patch only `null` removes, a key left out stays.
 
 Size limits, checked before the transaction commits: 10,000 changes per batch, and the serialised
@@ -408,6 +408,7 @@ unless excluded).
 | `registry.server.not_empty` | Conflict | `devices` | §6 |
 | `registry.link.invalid` | Validation | `reason` (`sourceNotFound`, `targetNotFound`, `duplicate`, `selfLink`) | R9 |
 | `registry.custom_field.in_use` | Conflict | `key`, `devices` | §6 step 9 |
+| `registry.custom_field.values_deleted` | (warning) | `key`, `devices` | §6 step 9, in drafts (CFG §4) |
 | `registry.batch.too_large` | Validation | `max` (change count, T1.07c) and `bytes` (record size, T1.09c) | §6 |
 | `registry.reconcile.type_major_change` | (warning) | `nativeId`, `from`, `to` | §8 |
 | `registry.reconcile.link_unresolved` | (warning) | `nativeId`, `toNativeId` | §8 |

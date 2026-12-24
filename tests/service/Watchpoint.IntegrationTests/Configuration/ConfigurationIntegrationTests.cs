@@ -123,6 +123,71 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task CFG_I_020_Custom_fields_and_geometry_publish_roll_back_and_go_with_their_definition()
+    {
+        await using var node = await StartAsync("i020");
+        var (_, door) = await SeedAsync(node);
+        Guid state = Guid.CreateVersion7(), owner = Guid.CreateVersion7();
+        JsonElement DeviceNow() => RegistryDocuments.Load(node.Registry, "registry.device", door.Value)!.Content;
+        string FieldsNow() => DeviceNow().GetProperty("customFields").GetRawText();
+        async Task<Draft> EditDoorAsync(Draft draft, string customFields, string geometry)
+        {
+            var live = RegistryDocuments.Load(node.Registry, "registry.device", door.Value)!;
+            var edited = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(live.Content)!;
+            edited["customFields"] = JsonSerializer.Deserialize<JsonElement>(customFields);
+            edited["geometry"] = JsonSerializer.Deserialize<JsonElement>(geometry);
+            return await SetAsync(node, draft, "registry.device", door.Value, EntryOperation.Update, JsonSerializer.Serialize(edited), live.Version);
+        }
+
+        // Fields and their values in one publish, the device first in the draft.
+        FieldsNow().ShouldBe("{}");
+        var draft = await EditDoorAsync(await NewDraftAsync(node), "{}", """{"latitude":48.85,"longitude":2.35,"azimuth":90}""");
+        draft = await SetAsync(node, draft, "registry.customField", state, EntryOperation.Create,
+            """{"key":"state","name":{"default":"State"},"target":"device","valueType":"enum","options":["good","bad"]}""");
+        draft = await SetAsync(node, draft, "registry.customField", owner, EntryOperation.Create, """{"key":"owner","name":{"default":"Owner"},"target":"device","valueType":"string","required":true}""");
+        draft = await EditDoorAsync(draft, """{"state":{"k":"str","v":"good"},"owner":{"k":"str","v":"Security"}}""", """{"latitude":48.85,"longitude":2.35,"azimuth":90}""");
+        (await PublishAsync(node, draft)).Version.ShouldBe(1);
+        node.Registry.GetDevice(door).Value.CustomFields[CustomFieldId.From(state)].ShouldBe(WpValue.String("good"));
+        node.Registry.GetDevice(door).Value.Geometry.ShouldBe(new DeviceGeometry(48.85, 2.35, 90));
+
+        // Another key and other options, and the device with them; a value left out goes.
+        var field = RegistryDocuments.Load(node.Registry, "registry.customField", state)!;
+        draft = await SetAsync(node, await NewDraftAsync(node), "registry.customField", state, EntryOperation.Update,
+            """{"key":"condition","name":{"default":"Condition"},"target":"device","valueType":"enum","options":["worn"]}""", field.Version);
+        draft = await EditDoorAsync(draft, """{"condition":{"k":"str","v":"worn"},"owner":{"k":"str","v":"Security"}}""", "{}");
+        (await PublishAsync(node, draft)).Version.ShouldBe(2);
+        FieldsNow().ShouldBe("""{"condition":{"k":"str","v":"worn"},"owner":{"k":"str","v":"Security"}}""");
+        node.Registry.GetDevice(door).Value.Geometry.ShouldBeNull();
+
+        // Back to version 1: key, options, values and position.
+        var rollbackId = (await Versions(node).CreateRollbackDraftAsync(2, _bob, restore: false, Ct)).Value;
+        (await PublishAsync(node, (await Drafts(node).GetAsync(rollbackId, _bob, Ct)).Value, _bob)).Version.ShouldBe(3);
+        FieldsNow().ShouldBe("""{"owner":{"k":"str","v":"Security"},"state":{"k":"str","v":"good"}}""");
+        DeviceNow().GetProperty("geometry").GetRawText().ShouldBe("""{"latitude":48.85,"longitude":2.35,"azimuth":90}""");
+
+        // A direct patch is a version too: what it leaves out stays.
+        var router = node.Services.GetRequiredService<IRegistryQuickEditRouter>();
+        var patched = await router.PatchDeviceAsync(door, new DevicePatch(
+            CustomFieldsMerge: new Dictionary<string, WpValue> { ["state"] = WpValue.String("bad") },
+            GeometryMerge: new Optional<DeviceGeometryPatch?>(new DeviceGeometryPatch(Azimuth: 180))), null, _alice, Ct);
+        patched.ShouldBe(new RegistryQuickEditResult(true));
+        FieldsNow().ShouldBe("""{"owner":{"k":"str","v":"Security"},"state":{"k":"str","v":"bad"}}""");
+        node.Registry.GetDevice(door).Value.Geometry.ShouldBe(new DeviceGeometry(48.85, 2.35, 180));
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(4);
+
+        // Deleting the field: announced, and its value gone; a rollback brings the field back, not the value.
+        field = RegistryDocuments.Load(node.Registry, "registry.customField", state)!;
+        var deletion = (await Drafts(node).SetEntryAsync((draft = await NewDraftAsync(node)).Id, _alice, draft.Version, new EntryRequest(field.Ref, EntryOperation.Delete, field.Version, null), Ct)).Value;
+        deletion.Problems.Select(p => (p.Severity, p.Code)).ShouldBe([(ProblemSeverity.Warning, "registry.custom_field.values_deleted")]);
+        (await PublishAsync(node, deletion.Draft)).Version.ShouldBe(5);
+        FieldsNow().ShouldBe("""{"owner":{"k":"str","v":"Security"}}""");
+        rollbackId = (await Versions(node).CreateRollbackDraftAsync(5, _bob, restore: false, Ct)).Value;
+        (await PublishAsync(node, (await Drafts(node).GetAsync(rollbackId, _bob, Ct)).Value, _bob)).Version.ShouldBe(6);
+        node.Registry.GetCustomFields(CustomFieldTarget.Device).Single(f => f.Key == "state").Options.ShouldBe(["good", "bad"]);
+        FieldsNow().ShouldBe("""{"owner":{"k":"str","v":"Security"}}""");
+    }
+
+    [Fact]
     public async Task CFG_I_001_Publish_across_registry_and_integration_types_in_one_transaction()
     {
         await using var node = await StartAsync("i001irt");

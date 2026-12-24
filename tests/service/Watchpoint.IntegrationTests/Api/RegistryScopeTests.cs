@@ -278,6 +278,7 @@ public sealed class RegistryScopeTests(RegistryScopeFixture node) : IClassFixtur
 
         (status, body) = await PatchAsync(new { customFields = new { state = new { k = "str", v = "new" } } });
         status.ShouldBe(HttpStatusCode.BadRequest, body.ToJsonString());
+        body.ToJsonString().ShouldContain("\"/customFields/state\"");
         (await ApplyAsync(Define(state, "state", "enum", ["bad"]))).ShouldBe(HttpStatusCode.Conflict);
         (await ApplyAsync(new { op = "deleteCustomField", id = state })).ShouldBe(HttpStatusCode.OK);
         body = await StatusAsync(node.Partial, $"devices/{node.Seen}", HttpStatusCode.OK);

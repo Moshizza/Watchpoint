@@ -342,7 +342,23 @@ public sealed record DeviceGeometryPatch(
     Optional<double?> Longitude = default,
     Optional<double?> Azimuth = default,
     Optional<double?> FieldOfView = default,
-    Optional<double?> Range = default);
+    Optional<double?> Range = default)
+{
+    /// <summary>The geometry with this edit.</summary>
+    /// <param name="current">The geometry before, or <see langword="null"/>.</param>
+    /// <returns>The geometry after.</returns>
+    public DeviceGeometry ApplyTo(DeviceGeometry? current)
+    {
+        return new DeviceGeometry(
+            Of(Latitude, current?.Latitude),
+            Of(Longitude, current?.Longitude),
+            Of(Azimuth, current?.Azimuth),
+            Of(FieldOfView, current?.FieldOfView),
+            Of(Range, current?.Range));
+
+        static double? Of(Optional<double?> member, double? was) => member.IsSpecified ? member.Value : was;
+    }
+}
 
 /// <summary>
 /// Enrichment of a device for streaming pipelines (REG §5, §7.2): the slowly-changing fields a consumer needs per

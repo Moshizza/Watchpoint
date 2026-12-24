@@ -29,21 +29,5 @@ internal static class DeviceGeometries
     /// <summary>A geometry without any member is no geometry.</summary>
     public static DeviceGeometry? Normalize(DeviceGeometry? geometry) => geometry == new DeviceGeometry() ? null : geometry;
 
-    public static DeviceGeometry? Merge(DeviceGeometry? current, DeviceGeometryPatch? patch)
-    {
-        if (patch is null)
-        {
-            return null;
-        }
-
-        var from = current ?? new DeviceGeometry();
-        return Normalize(new DeviceGeometry(
-            Of(patch.Latitude, from.Latitude),
-            Of(patch.Longitude, from.Longitude),
-            Of(patch.Azimuth, from.Azimuth),
-            Of(patch.FieldOfView, from.FieldOfView),
-            Of(patch.Range, from.Range)));
-
-        static double? Of(Optional<double?> member, double? was) => member.IsSpecified ? member.Value : was;
-    }
+    public static DeviceGeometry? Merge(DeviceGeometry? current, DeviceGeometryPatch? patch) => Normalize(patch?.ApplyTo(current));
 }

@@ -8,6 +8,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Documents;
+using Watchpoint.Registry.Internal;
 using Watchpoint.Registry.Internal.Api;
 
 namespace Watchpoint.Registry.Contracts;
@@ -170,6 +171,14 @@ public static class RegistryEndpoints
 
         var deviceId = DeviceId.From(id);
         var user = http.CurrentUser();
+
+        // A quick edit checks its document only when it is published: too late for an answer about a field.
+        if (registry.GetDevice(deviceId).TryGetValue(out var device, out _)
+            && DeviceFieldRules.CheckPatch(device, patch, registry.GetCustomFields(CustomFieldTarget.Device).ToDictionary(f => f.Id)) is { Count: > 0 } invalid)
+        {
+            return HttpResults.Problem(CommonErrors.ValidationFailed(invalid));
+        }
+
         if (router is not null)
         {
             var routed = await router.PatchDeviceAsync(deviceId, patch, http.ExpectedVersion(), user.UserId, http.RequestAborted).ConfigureAwait(false);

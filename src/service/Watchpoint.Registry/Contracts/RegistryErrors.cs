@@ -33,6 +33,10 @@ public static class RegistryErrors
     public static Error CustomFieldInUse(string key, int devices) =>
         Error.Create(ErrorKind.Conflict, "registry.custom_field.in_use", ("key", key), ("devices", devices));
 
+    /// <summary><c>registry.custom_field.values_deleted</c>: a warning, <paramref name="devices"/> devices lose their value with the definition, and a rollback does not bring them back.</summary>
+    public static Error CustomFieldValuesDeleted(string key, int devices) =>
+        Error.Create(ErrorKind.Validation, "registry.custom_field.values_deleted", ("key", key), ("devices", devices));
+
     /// <summary><c>registry.tag_family.not_found</c>.</summary>
     public static Error TagFamilyNotFound(string id) => Error.NotFound("registry.tag_family.not_found", ("id", id));
 

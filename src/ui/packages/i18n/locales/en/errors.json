@@ -17,7 +17,8 @@
     },
     "custom_field": {
       "in_use": "{devices} devices already have a value of the custom field {key} that the change would not allow. Clear or change those values first.",
-      "not_found": "Custom field {id} was not found."
+      "not_found": "Custom field {id} was not found.",
+      "values_deleted": "{devices} devices lose their value of the custom field {key} after the publish. A rollback brings the field back, not the values."
     },
     "link": {
       "invalid": "This link is not valid ({reason}).",

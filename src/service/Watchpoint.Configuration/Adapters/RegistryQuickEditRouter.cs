@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
@@ -20,9 +21,9 @@ public sealed class RegistryQuickEditRouter(IRegistryReader registry, IQuickEdit
     public async Task<RegistryQuickEditResult> PatchDeviceAsync(DeviceId id, DevicePatch patch, long? expectedVersion, UserId actor, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(patch);
-        if (patch.AttributesMerge.IsSpecified || patch.CustomFieldsMerge.IsSpecified || patch.GeometryMerge.IsSpecified)
+        if (patch.AttributesMerge.IsSpecified)
         {
-            return RegistryQuickEditResult.NotHandled; // not merged into the configuration document (custom fields and geometry: T3.12c)
+            return RegistryQuickEditResult.NotHandled; // attributes are not part of the configuration document
         }
 
         if (RegistryDocuments.Load(registry, DeviceType, id.Value) is not { } live)
@@ -55,6 +56,24 @@ public sealed class RegistryQuickEditRouter(IRegistryReader registry, IQuickEdit
 
     private static void Apply(JsonObject document, DevicePatch patch)
     {
+        if (patch.CustomFieldsMerge.IsSpecified)
+        {
+            var fields = document["customFields"]!.AsObject();
+            foreach (var (key, value) in patch.CustomFieldsMerge.Value!)
+            {
+                fields.Remove(key);
+                if (!value.IsNull)
+                {
+                    fields[key] = JsonSerializer.SerializeToNode(value);
+                }
+            }
+        }
+
+        if (patch.GeometryMerge.IsSpecified)
+        {
+            document["geometry"] = RegistryDocuments.GeometryJson(patch.GeometryMerge.Value?.ApplyTo(RegistryDocuments.GeometryOf(document)));
+        }
+
         if (patch.Name.IsSpecified)
         {
             document.Remove("name");
