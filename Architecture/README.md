@@ -14,7 +14,7 @@ for implementation, and the discrepancy must be reported (issue labelled `docs-m
 |---|---|
 | [README.md](README.md) (this file) | Conventions: repository layout, versions, coding rules, errors, logging, testing, CI, Git workflow, definition of done |
 | [build-order.md](build-order.md) | Milestones in build order; each ends with something runnable |
-| [tasks.md](tasks.md) | Task sheet: every task, dependencies, specs, tests, owner, status |
+| [tasks.md](tasks.md) | Task sheet: how to take a task; one file per task in `tasks/` (dependencies, specs, tests, owner, status), one per agent in `agents/` |
 | [specs/](specs/) | One specification per module or connector |
 | [tests/](tests/) | Cross-module test specifications: [integration matrix](tests/integration-matrix.md), [end-to-end scenarios](tests/e2e-scenarios.md), [performance tests](tests/performance-tests.md), [security tests](tests/security-tests.md) |
 
@@ -38,6 +38,13 @@ Every spec follows the same template:
 | 11. Security | Permissions checked, data protection, threats handled |
 | 12. Tests | Test cases with ids, layer, setup, steps, expected result |
 | 13. Tasks | Task ids from [tasks.md](tasks.md) that implement the spec |
+
+The tables of sections 12 and 13 are **frozen**: edit a row there, never add one. A new row goes in
+`Architecture/specs/tests/<spec file name>/<task-id>.md` (for example `specs/tests/HLT-health/T1.02.md`), under
+`## Tests` or `## Tasks`, in a table with the columns of the spec's table. `tools/spec_tests.py table HLT` shows
+old and new rows together; `next HLT-U` and `next-event HLT` name a free test id and log event id, also
+counting what is pushed on other branches. A branch that added rows to a frozen table runs
+`tools/spec_tests.py move`, commits, then merges `main`. A new spec writes its own two tables.
 
 Code blocks in specs are **sketches**: they fix names, signatures, fields and semantics.
 Implementers may add private members, overloads and helper classes, but must not change
@@ -93,7 +100,7 @@ a documented reason), **may** (optional).
 │   ├── e2e/                        end-to-end scenarios (Playwright + test harness; M1, T1.25)
 │   ├── ui/contract/                TypeScript contract tests against a harness node (integration matrix §2.12; T1.25b)
 │   └── perf/                       k6 scripts, load scenarios and perf orchestrator (M9, T9.08)
-├── tools/                          wptypes (type validator), wpsim (simulator CLI), next-task.py, semgrep rules, spikes;
+├── tools/                          wptypes (type validator), wpsim (simulator CLI), tasks.py and next-task.py (task sheet), semgrep rules, spikes;
 │                                   wppack (package builder) and code generators later
 ├── deploy/                         docker compose, Helm chart, installer definitions
 └── .github/                        workflows, issue and pull-request templates
@@ -326,7 +333,7 @@ Workflows in `.github/workflows/`:
 
 | Workflow | Trigger | Jobs |
 |---|---|---|
-| `ci.yml` | Every pull request; pushes to `main` | See §10.1: one .NET build shared by unit, integration (shards), contract and E2E (shards) jobs; UI lint, type-check, unit tests, build; Windows-only tests; secret scan; Semgrep; `ci-ok` |
+| `ci.yml` | Every pull request; pushes to `main`; nightly; by hand | See §10.1: one .NET build shared by unit, integration (shards), contract and E2E (shards) jobs; UI lint, type-check, unit tests, build; Windows-only tests; secret scan; Semgrep; `ci-ok` |
 | `e2e.yml` | Nightly, manual, PRs labelled `e2e` | Build images, start compose stack, run Playwright scenarios |
 | `perf.yml` | Nightly (self-hosted reference runner when available) | k6 scenarios, publish results |
 | `release.yml` | Tags `v*` | Build installers and images, SBOM, sign, publish |
@@ -340,7 +347,7 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 
 | Job | Runs | Notes |
 |---|---|---|
-| `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers |
+| `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers and checks the task files (`tools/tasks.py check`) |
 | `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output` |
 | `unit` | Code changes | Every test assembly except the two below; type library validation |
 | `integration` | Code changes, not on a draft | `Watchpoint.IntegrationTests` in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
@@ -362,11 +369,29 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
   `gh api -X POST repos/Moshizza/Watchpoint/actions/workflows/ci.yml/dispatches -f ref=<branch>`. It tests the branch as it is, not merged
   with `main`.
 - **Documentation-only** means that every changed file is under `docs/`, a Markdown file under `Architecture/`, or a Markdown file at
-  the root, in `.github/` or in `deploy/`. Markdown under `src/`, `tests/`, `tools/` or `types/` is code: connectors ship theirs. A push to `main`
-  always runs everything, because it can replace a queued run whose changes were never tested.
+  the root, in `.github/` or in `deploy/`. Markdown under `src/`, `tests/`, `tools/` or `types/` is code: connectors ship theirs.
+- **Pushes to `main`** run everything, whatever changed, because a push can replace a queued run whose changes were never tested. The one
+  exception: a green full run of **exactly the same content** (the same git tree) exists, which is so when `main` did not move between the
+  last run of a pull request and its merge. Then only the scanners run. `ci-ok` of a full run leaves the artifact `tested-<tree>`;
+  `tools/ci/proof.py` looks for it and asks whether that run ended green. A red, cancelled, unfinished or draft run, a run that left out
+  a job, a run of a fork, or an error is no proof.
+- **Every night** `main` runs in full, whatever was tested before.
 - **Downloads** from GitHub releases are cached by version and checksum, and the checksum is verified on every use: nats-server
   (`tools/ci/fetch-nats-server.sh`, pins in `deploy/versions.env`) and Electron (its installer, checksums in its package).
 - Tests are never retried.
+
+### 10.2 Packages with known security holes
+
+The .NET build refuses a vulnerable package (`NuGetAudit`). For npm, the job `ui` runs `tools/ci/audit.py` (`pnpm audit`): every
+advisory is listed; severity high or critical in a package that ships fails the job, everything else is a warning. A package ships when
+it is a runtime dependency of a workspace package (the tool packages `testing` and `eslint-plugin-watchpoint` excepted) or Electron. A registry that cannot
+be asked is a warning, never a failure.
+
+To accept one advisory for a limited time, add `{"id": "GHSA-…", "reason": "why it cannot reach us", "until": "YYYY-MM-DD"}` to
+`tools/ci/audit-exceptions.json` (90 days at most). After that date it counts again.
+
+`pnpm audit` sees the packages of the lockfile, not copies that a package ships inside itself. Monaco ships DOMPurify this way:
+`apps/desktop-ui/vite.config.ts` puts the npm package in its place and fails the build if the copy gets in.
 
 ## 11. Git workflow
 
@@ -375,8 +400,8 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
   and force pushes and branch deletion are blocked. Changes reach `main` only through pull requests.
 - **One branch per task**: `<owner>/<task-id>-<short-slug>`, where `<owner>` is the agent name
   (agent registry in [tasks.md](tasks.md#agent-registry)) or the GitHub username, e.g.
-  `claude-atlas/T1.04-registry-core`. The task's **Owner** column holds that branch name.
-- AI agents follow [`CLAUDE.md`](../CLAUDE.md): push after every logical step, update the pull
+  `claude-atlas/T1.04-registry-core`. The task's **Owner** field holds that branch name.
+- AI agents follow [`CLAUDE.md`](../CLAUDE.md): commit after every logical step, push when ready for review, update the pull
   request checklist only when opening, half way and ready for review, one task per session,
   never merge without approval of the person responsible.
 - Commit messages: Conventional Commits (`feat(registry): …`, `fix(pipeline): …`,
@@ -399,5 +424,5 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
    emits is listed in the spec (ARCH-9, ARCH-10 check it).
 6. User-visible strings have translation keys in `en`, `fr`, `ar` (machine translation
    allowed for `fr`/`ar` until reviewed; marked `needs-review` in Weblate).
-7. Spec updated if anything changed; [tasks.md](tasks.md) status set to *done*.
+7. Spec updated if anything changed; status in the [task's file](tasks.md#2-tasks) set to *done*.
 8. Reviewed and approved by another team member.

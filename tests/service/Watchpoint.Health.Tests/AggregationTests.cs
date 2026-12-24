@@ -82,7 +82,7 @@ public sealed class AggregationTests
     }
 
     [Fact]
-    public async Task HLT_U_053_A_node_is_not_in_error_for_a_remote_host_that_another_node_has()
+    public async Task HLT_U_087_A_node_is_not_in_error_for_a_remote_host_that_another_node_has()
     {
         const string Host = "host.1";
         var channel = new LocalHealthSnapshotChannel();

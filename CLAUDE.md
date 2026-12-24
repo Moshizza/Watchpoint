@@ -6,9 +6,9 @@ are short on purpose: read them, then read only the spec sections your task name
 ## 1. Before you start
 
 1. **Name yourself — but only if you're actually new.** Pick a unique agent name
-   (`claude-<name>`, lowercase, e.g. `claude-atlas`) and add it to the **agent registry** in
-   [`Architecture/tasks.md`](Architecture/tasks.md#agent-registry) with the person responsible
-   for you. Reuse your name in later sessions; never use another agent's name.
+   (`claude-<name>`, lowercase, e.g. `claude-atlas`) and add it to the
+   [**agent registry**](Architecture/tasks.md#agent-registry): a file `Architecture/agents/<name>.md`
+   with the person responsible for you. Reuse your name in later sessions; never use another agent's name.
    **If you have no memory of a prior name but the person talking to you treats this as a
    continuing session** (e.g. they say "check", "check with architect", "resume", or otherwise
    act as if you've worked here before) — this is very likely a standing session whose chat
@@ -26,7 +26,7 @@ are short on purpose: read them, then read only the spec sections your task name
    `Taken by <agent>` comment or that has an open pull request (some agents, e.g. Jules,
    cannot push before they submit; their claim is that issue comment). If it prints that no
    task is available, report that and stop. One task per session.
-3. **Read only what the task needs**: its row in `tasks.md`, the spec sections it names,
+3. **Read only what the task needs**: its file `Architecture/tasks/<task-id>.md`, the spec sections it names,
    [`Architecture/README.md`](Architecture/README.md) (conventions), and the issue. Do not
    re-read the whole architecture.
 
@@ -36,10 +36,17 @@ Run `git fetch origin` and check again that no branch `*/<task-id>-*` exists, th
 has no `Taken by <agent>` comment and that no open pull request closes it (someone may have
 started meanwhile; if so, pick the next task). Create your branch `<agent-name>/<task-id>-<slug>`
 from `origin/main` (never work on `main`); the slug is 2–5 lowercase words from the task title. In your
-first commit on that branch, set the task's **Owner** to that exact branch name, for example
+first commit on that branch, set **Owner** in the task's file to that exact branch name, for example
 `claude-atlas/T0.01-repository-skeleton`, and **Status** to `in progress`. Push it, open a
 **draft** pull request titled `<task-id> <title>` with `Closes #<issue>`, and comment on the
 issue that you took it (with the branch name).
+
+**A pull request changes its own task file and no other task's file** (it may add your own file in
+`Architecture/agents/`). Never edit a row in `tasks.md`: it holds only the instructions. A new task is
+a new file; whoever assigns it creates it.
+
+New test and task rows of a spec go in `Architecture/specs/tests/<spec>/<task-id>.md`, never in the spec's own
+tables; take ids with `python3 tools/spec_tests.py next <prefix>` / `next-event <spec>` (Architecture/README.md §2).
 
 People working without an agent follow the same pattern with their GitHub username, e.g.
 `moshizza/T1.04-storage`.

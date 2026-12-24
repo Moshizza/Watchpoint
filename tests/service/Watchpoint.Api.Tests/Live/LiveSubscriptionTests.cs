@@ -251,6 +251,8 @@ public sealed class LiveSubscriptionTests
 
         public int? MaxPerConnection => null;
 
+        public IReadOnlyList<Type> ItemTypes => [];
+
         public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>
             ValueTask.FromResult(Result.Success<ILiveSubscription>(new Quiet(data, sink)));
 

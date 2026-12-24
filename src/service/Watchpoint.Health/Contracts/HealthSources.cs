@@ -88,23 +88,23 @@ public sealed record ConsumerLagSample(string Consumer, long Lag);
 /// <param name="MembersUp">NATS cluster members up.</param>
 /// <param name="MembersTotal">NATS cluster members configured.</param>
 /// <param name="StorageUsedBytes">JetStream storage used.</param>
-/// <param name="StorageMaxBytes">JetStream storage available.</param>
+/// <param name="StorageMaxBytes">JetStream storage available, or null when it is not known.</param>
 /// <param name="Consumers">The durable consumers and their lag.</param>
 /// <param name="ReservedBytes">The bytes the stream may hold (<c>MaxBytes</c> actually reserved).</param>
-/// <param name="IngestBytesPerSecond">The ingest rate in bytes per second.</param>
+/// <param name="IngestBytesPerSecond">The ingest rate in bytes per second, or null before it was measured.</param>
 /// <param name="Retention">The configured <c>Log:Retention</c>.</param>
 /// <param name="SnapshotInterval">The configured <c>State:SnapshotInterval</c>.</param>
 /// <param name="AtFloor">Whether the stream is sized at its 64 MB floor.</param>
-public sealed record EventLogSample(int MembersUp, int MembersTotal, long StorageUsedBytes, long StorageMaxBytes, IReadOnlyList<ConsumerLagSample> Consumers,
-    long ReservedBytes, double IngestBytesPerSecond, TimeSpan Retention, TimeSpan SnapshotInterval, bool AtFloor);
+public sealed record EventLogSample(int MembersUp, int MembersTotal, long StorageUsedBytes, long? StorageMaxBytes, IReadOnlyList<ConsumerLagSample> Consumers,
+    long ReservedBytes, double? IngestBytesPerSecond, TimeSpan Retention, TimeSpan SnapshotInterval, bool AtFloor);
 
 /// <summary>Measures the event log.</summary>
 public interface IEventLogHealthSource
 {
     /// <summary>Measures now.</summary>
     /// <param name="ct">The cancellation token.</param>
-    /// <returns>The sample.</returns>
-    ValueTask<EventLogSample> SampleAsync(CancellationToken ct);
+    /// <returns>The sample, or null when the event log does not answer.</returns>
+    ValueTask<EventLogSample?> SampleAsync(CancellationToken ct);
 }
 
 /// <summary>The ingest pipeline health of this node.</summary>
@@ -112,9 +112,9 @@ public interface IEventLogHealthSource
 /// <param name="LatencyP95Ms">The 95th percentile latency from reception to subscribers done, in milliseconds.</param>
 /// <param name="Backlog">Records waiting in the most loaded partition.</param>
 /// <param name="Coalesced">Observations coalesced since the last sample.</param>
-/// <param name="QuotaDropped">Observations dropped by quotas since the last sample.</param>
+/// <param name="QuotaDropped">Observations dropped by quotas since the last sample, or null where none are dropped.</param>
 /// <param name="SideEffectQueues">The depth of each side-effect queue.</param>
-public sealed record PipelineSample(double IngestPerSecond, double LatencyP95Ms, long Backlog, long Coalesced, long QuotaDropped,
+public sealed record PipelineSample(double IngestPerSecond, double LatencyP95Ms, long Backlog, long Coalesced, long? QuotaDropped,
     IReadOnlyDictionary<string, long> SideEffectQueues);
 
 /// <summary>Measures the pipeline.</summary>
@@ -231,14 +231,16 @@ public interface IFilesHealthSource
 /// <summary>A certificate the site depends on.</summary>
 /// <param name="Name">What it is: <c>node</c>, <c>ca</c>, <c>smtp</c>, <c>ldap</c>…</param>
 /// <param name="Subject">The certificate subject.</param>
-/// <param name="NotAfter">Its expiry.</param>
-public sealed record CertificateSample(string Name, string Subject, DateTimeOffset NotAfter);
+/// <param name="NotAfter">Its expiry, or null when the certificate could not be read.</param>
+/// <param name="OfNode">Whether it is this node's own certificate; otherwise every node sees the same one.</param>
+/// <param name="Title">What the dashboard calls it, when <paramref name="Name"/> is only an id.</param>
+public sealed record CertificateSample(string Name, string Subject, DateTimeOffset? NotAfter, bool OfNode = false, string? Title = null);
 
 /// <summary>The security health.</summary>
 /// <param name="Certificates">The certificates to watch.</param>
 /// <param name="AuditChainValid">Whether the last audit chain verification succeeded, or null if none ran.</param>
-/// <param name="FailedSignInsPerHour">Failed sign-ins over the last hour.</param>
-public sealed record SecuritySample(IReadOnlyList<CertificateSample> Certificates, bool? AuditChainValid, double FailedSignInsPerHour);
+/// <param name="FailedSignInsPerHour">Failed sign-ins this node refused over the last hour, or null when not counted.</param>
+public sealed record SecuritySample(IReadOnlyList<CertificateSample> Certificates, bool? AuditChainValid, double? FailedSignInsPerHour);
 
 /// <summary>Measures security-related health.</summary>
 public interface ISecurityHealthSource

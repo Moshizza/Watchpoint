@@ -1,3 +1,5 @@
+using Watchpoint.Integration.Testing.Logging;
+using Microsoft.Extensions.Logging;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Microsoft.AspNetCore.Hosting.Server;
@@ -69,6 +71,48 @@ public sealed class RemoteSimulatorTests
 
             await connector.StopAsync(ct);
             await connector.DisposeAsync();
+        }
+        finally
+        {
+            await app.StopAsync(ct);
+            await app.DisposeAsync();
+        }
+    }
+
+    [Fact]
+    public async Task SIM_I_010_The_protocol_trace_shows_the_messages_both_ways_and_never_the_token()
+    {
+        const string token = "s3cr3t-sim-token";
+        var ct = TestContext.Current.CancellationToken;
+        var app = WpsimApp.Build(0);
+        await app.StartAsync(ct);
+
+        try
+        {
+            var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+            var json = JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim", token });
+            var logs = new TestLogCollector();
+            var context = new TestConnectorContext(json, new FakeTimeProvider()) { Logging = new TestLoggerFactory(logs) };
+            var connector = new SimulatorConnector();
+            await connector.InitializeAsync(context, ct);
+            await connector.StartAsync(ct);
+
+            List<string> Trace() => [.. logs.Entries.Where(e => e.Level == LogLevel.Trace).Select(e => e.RenderedMessage)];
+            for (var i = 0; i < 100 && !Trace().Any(l => l.Contains("snapshot", StringComparison.Ordinal)); i++)
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(50), _clock, ct);
+            }
+            await connector.StopAsync(ct);
+            await connector.DisposeAsync();
+
+            foreach (var expected in new[] { "hello", "welcome", "inventory", "***" })
+            {
+                Trace().ShouldContain(l => l.Contains(expected, StringComparison.Ordinal), expected);
+            }
+
+            var leaks = new TestSecretLeakDetector();
+            leaks.Register(token);
+            leaks.AssertNoLeak(logs);
         }
         finally
         {

@@ -3,6 +3,8 @@
 
 import argparse
 import contextlib
+import datetime
+import importlib
 import io
 import json
 import pathlib
@@ -11,10 +13,16 @@ import sys
 import tempfile
 import unittest
 
-sys.path.insert(0, str(pathlib.Path(__file__).parent))
+sys.path[:0] = [str(pathlib.Path(__file__).parent), str(pathlib.Path(__file__).parents[1])]
+import audit  # noqa: E402
 import changes  # noqa: E402
 import ci_ok  # noqa: E402
+import proof  # noqa: E402
 import shards  # noqa: E402
+import spec_tests  # noqa: E402
+import tasks  # noqa: E402
+
+next_task = importlib.import_module("next-task")
 
 
 def case(name, method="M", explicit=False):
@@ -119,7 +127,7 @@ class Changes(unittest.TestCase):
         return tuple(decided.values())
 
     def test_decisions(self):
-        self.assertEqual(self.decide("README.md", "docs/a.png", "Architecture/tasks.md"), (False, False, False))
+        self.assertEqual(self.decide("README.md", "docs/a.png", "Architecture/tasks/T1.07.md"), (False, False, False))
         self.assertEqual(self.decide("Architecture/specs/TST-test-infrastructure.md"), (False, True, False))
         self.assertEqual(self.decide("README.md", "src/a.cs"), (True, False, True))
         self.assertEqual(self.decide("src/integrations/X/docs/setup.md"), (True, False, True))
@@ -131,6 +139,54 @@ class Changes(unittest.TestCase):
         self.assertEqual({"code": True, "specs": False, "e2e": True, "quick": True}, changes.decide("pull_request", ["src/a.cs"], draft=True))
         for event in ("push", "workflow_dispatch"):
             self.assertFalse(changes.decide(event, [], draft=True)["quick"], event)
+
+
+class Proof(unittest.TestCase):
+    TREE = "a" * 40
+
+    def find(self, get=None, name=None, fork=False, **run):
+        run = {"status": "completed", "conclusion": "success", "path": ".github/workflows/ci.yml", "html_url": "https://run/7"} | run
+        artifact = {"name": name or f"tested-{self.TREE}", "workflow_run": {"id": 7, "repository_id": 1, "head_repository_id": 2 if fork else 1}}
+
+        def answer(path):
+            return run if path == "actions/runs/7" else {"artifacts": [artifact]}
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            return proof.find(self.TREE, get or answer)
+
+    def test_green_full_run_of_the_same_content(self):
+        self.assertEqual("https://run/7", self.find())
+        self.assertEqual({"code": False, "specs": False, "e2e": False, "quick": False}, changes.decide("push", [], tested="https://run/7"))
+
+    def test_anything_else_is_no_proof(self):
+        for conclusion in ("failure", "cancelled", "timed_out", "skipped", "neutral", "action_required", None):
+            self.assertIsNone(self.find(conclusion=conclusion), conclusion)
+        self.assertIsNone(self.find(status="in_progress", conclusion=None))
+        self.assertIsNone(self.find(path=".github/workflows/other.yml"))
+        self.assertIsNone(self.find(name="tested-" + "b" * 40))
+        self.assertIsNone(self.find(fork=True))
+        self.assertIsNone(self.find(get=lambda path: {"artifacts": []}))
+        self.assertIsNone(self.find(get=lambda path: {}))
+
+        def broken(path):
+            raise OSError("no network")
+
+        self.assertIsNone(self.find(get=broken))
+
+    def test_only_a_push_is_ever_skipped(self):
+        self.assertEqual((True, True), tuple(changes.decide("push", [], tested=None)[k] for k in ("code", "e2e")))
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertTrue(changes.decide(event, [], tested="https://run/7")["code"], event)
+        self.assertTrue(changes.decide("pull_request", ["src/a.cs"], tested="https://run/7")["code"])
+
+    def test_proof_comes_last_and_only_from_a_full_run(self):
+        workflow = (pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        ci_ok_job = workflow.split("\n  ci-ok:\n")[1]
+        steps = re.split(r"^      - ", ci_ok_job, flags=re.MULTILINE)
+        self.assertEqual(1, workflow.count("name: tested-"))
+        self.assertIn("name: tested-", steps[-1])
+        for part in ("success()", "outputs.code == 'true'", "outputs.e2e == 'true'", "outputs.quick != 'true'"):
+            self.assertIn(part, steps[-2])
 
 
 class CiOk(unittest.TestCase):
@@ -169,6 +225,63 @@ class CiOk(unittest.TestCase):
             self.assertIn(f"needs.changes.outputs.{output} == 'true'", conditions[job], job)
 
 
+class TaskFiles(unittest.TestCase):
+    """tools/tasks.py and tools/next-task.py."""
+
+    @staticmethod
+    def files(*rows, agents=("claude-atlas",)):
+        """rows: (id, deps, owner, status)"""
+        files = {f"{tasks.AGENTS}/{name}.md": f"# {name}\n\n- Responsible: Somebody\n- Added: 2026-12-24\n" for name in agents}
+        for tid, deps, owner, status in rows:
+            files[f"{tasks.TASKS}/{tid}.md"] = (f"# {tid}\n\nSome work\n\n- Spec: REG §4\n- Deps: {deps}\n- Tests: —\n- Issue: #1, #2\n"
+                                                f"- Owner: {owner}\n- Status: {status}\n")
+        return files
+
+    def problems(self, *rows, **changed):
+        return [p.split(": ", 1)[1] for p in tasks.check(self.files(*rows, **changed))]
+
+    def test_good_files_have_no_problem(self):
+        self.assertEqual([], self.problems(
+            ("T1.07", "—", "claude-atlas/T1.07-registry", "done"), ("T1.07b", "T1.07", "claude-atlas/T1.07b-more", "in progress"),
+            ("T1.07b2", "T1.07…T1.07b", "—", "todo"), ("T12.01", "T1.07, T1.07b2", "—", "blocked (vendor docs)")))
+
+    def test_every_mistake_is_named(self):
+        done = ("T1.07", "—", "claude-atlas/T1.07-registry", "done")
+        for row, text in (
+                (("T1.08", "T1.09", "—", "todo"), "dependency T1.09 does not exist"),
+                (("T1.08", "T1.07…T1.09", "—", "todo"), "dependency T1.09 does not exist"),
+                (("T1.08", "T1.07 and more", "—", "todo"), "Deps must be"),
+                (("T1.08", "", "—", "todo"), "deps is empty"),
+                (("T1.08", "—", "—", "finished"), "is not a status"),
+                (("T1.08", "—", "—", "done"), "has an owner"),
+                (("T1.08", "—", "claude-atlas/T1.08-x", "todo"), "is not todo"),
+                (("T1.09", "—", "claude-nobody/T1.09-x", "done"), "is not a branch of anybody")):
+            self.assertTrue(any(text in p for p in self.problems(done, row)), (row, self.problems(done, row)))
+        cycle, = self.problems(done, ("T1.08", "T1.09", "—", "todo"), ("T1.09", "T1.08", "—", "todo"))
+        self.assertEqual("T1.08, T1.09.", cycle)
+
+    def test_file_that_is_not_in_the_format(self):
+        path = f"{tasks.TASKS}/T1.07.md"
+        good = self.files(("T1.07", "—", "—", "todo"))[path]
+        for name, text in ((path, good.replace("# T1.07", "# T1.08")), (path, good.replace("- Spec: REG §4\n", "")), (path, good + "- Status: done\n"),
+                           (path, good.replace("Some work", "Some work\nand more")), (path, ""), (f"{tasks.TASKS}/notes.md", good), (path + ".orig", good)):
+            self.assertEqual(1, len(tasks.check({name: text})), (name, text))
+
+    def test_next_task(self):
+        rows = [("T0.16a", "—", "claude-atlas/x", "done"), ("T1.07", "—", "claude-atlas/x", "done"), ("T1.07c", "T1.07", "—", "todo"),
+                ("T1.10", "T1.07", "claude-atlas/x", "done"), ("T1.09", "T1.10, T1.07c", "—", "todo"), ("T1.11", "T1.07…T1.10", "—", "todo"),
+                ("T10.01", "T0.16a", "—", "todo"), ("T2.01", "—", "—", "blocked")]
+        sheet, _, problems = tasks.read(self.files(*rows))
+        self.assertEqual([], problems)
+        ordered = tasks.in_order(sheet)
+        self.assertEqual(["T0.16a", "T1.07", "T1.07c", "T1.10", "T1.09", "T1.11", "T2.01", "T10.01"], [t["id"] for t in ordered])
+        self.assertEqual(["T1.07", "T1.07c", "T1.09", "T1.10"], ordered[5]["dep_ids"])
+        self.assertEqual(["T1.07c", "T10.01"], [t["id"] for t in next_task.available(ordered, set())])
+        started = next_task.started_in("refs/heads/x/T1.07c-y\nrefs/heads/T0.16a-z\nrefs/heads/jules-1/T3.02b2-q")
+        self.assertEqual({"T1.07c", "T0.16a", "T3.02b2"}, started)
+        self.assertEqual(["T10.01"], [t["id"] for t in next_task.available(ordered, started)])
+
+
 class E2ePorts(unittest.TestCase):
     """The fixed ports of the E2E stack (tests/e2e/compose/e2e.yml)."""
 
@@ -188,6 +301,64 @@ class E2ePorts(unittest.TestCase):
         used = {int(port) for port in re.findall(r"(?:port: |127\.0\.0\.1:)(\d+)", harness)}
         self.assertEqual(2, len(used))
         self.assertLessEqual(used, self.ports("tests/e2e/compose/e2e.yml"))
+
+
+class Audit(unittest.TestCase):
+    TODAY = datetime.date(2026, 1, 10)
+
+    def advisory(self, key, severity="high", module="lib", path="src__ui__packages__ui>lib"):
+        return {"github_advisory_id": key, "severity": severity, "module_name": module, "vulnerable_versions": "<2",
+                "patched_versions": ">=2", "findings": [{"paths": [path]}]}
+
+    def judge(self, everything, runtime=(), exceptions=()):
+        report = lambda advisories: {"advisories": {str(i): a for i, a in enumerate(advisories)}}
+        lines, failed = audit.judge(report(everything), report(runtime), list(exceptions), self.TODAY)
+        return "\n".join(lines), failed
+
+    def test_high_fails_in_what_ships_only(self):
+        a = self.advisory("A")
+        self.assertTrue(self.judge([a], [a])[1])
+        self.assertFalse(self.judge([a])[1], "a tool warns")
+        self.assertIn("::warning::high lib", self.judge([a])[0])
+        low = self.advisory("B", "moderate")
+        self.assertFalse(self.judge([low], [low])[1])
+
+    def test_electron_ships_and_tool_workspaces_do_not(self):
+        self.assertTrue(self.judge([self.advisory("A", module="electron")])[1])
+        for path in ("src__ui__packages__testing>happy-dom>ws", "src__ui__packages__eslint-plugin-watchpoint>eslint>cross-spawn"):
+            helper = self.advisory("B", path=path)
+            self.assertFalse(self.judge([helper], [helper])[1], path)
+
+    def test_an_exception_holds_until_its_date(self):
+        a = self.advisory("A")
+        entry = {"id": "A", "reason": "not reachable", "until": "2026-01-10"}
+        self.assertFalse(self.judge([a], [a], [entry])[1])
+        for wrong in ({"until": "2026-01-09"}, {"until": "2026-05-01"}, {"reason": " "}):
+            self.assertTrue(self.judge([a], [a], [entry | wrong])[1], wrong)
+
+    def test_the_file_of_exceptions_is_valid(self):
+        for entry in json.loads(audit.EXCEPTIONS.read_text(encoding="utf-8")):
+            self.assertEqual({"id", "reason", "until"}, set(entry))
+            datetime.date.fromisoformat(entry["until"])
+
+
+class SpecRows(unittest.TestCase):
+    TEXT = "## 12. Tests\n\n| Id | Test |\n|---|---|\n| A-U-001…003 | x |\n\n## 13. Tasks\n\n| Task | Sections | Tests |\n|---|---|---|\n| T1.01 | §1 | A-U-001 |\n"
+
+    def test_rows_of_both_tables_and_the_ids_of_a_range(self):
+        found = list(spec_tests.rows(self.TEXT))
+        self.assertEqual([("Tests", "A-U-001…003"), ("Tasks", "T1.01")], [(r[0], r[3]) for r in found])
+        self.assertEqual(["A-U-001", "A-U-002", "A-U-003"], spec_tests.ids(found[0][3]))
+
+    def test_a_moved_row_joins_the_table_of_its_columns(self):
+        header = ("| Id | Test |", "|---|---|")
+        once = spec_tests.insert("# A · T1.01\n", "Tests", header, "| A-U-004 | y |")
+        twice = spec_tests.insert(once, "Tests", header, "| A-U-005 | z |")
+        self.assertEqual(["A-U-004", "A-U-005"], [r[3] for r in spec_tests.rows(twice)])
+        self.assertEqual(1, twice.count("## Tests"))
+
+    def test_the_specs_have_no_id_defined_twice(self):
+        self.assertEqual([], spec_tests.problems(None)[1])
 
 
 if __name__ == "__main__":

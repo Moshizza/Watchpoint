@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.State.Contracts;
@@ -21,7 +22,7 @@ internal sealed class SynchronousPartitionWork : IPartitionWork
 /// <summary>Wires the state engine with fakes, for unit tests (spec STA §13).</summary>
 internal sealed class StateFixture
 {
-    public StateFixture(int ringCapacity = 10_000, StateFixture? previous = null, IReadOnlyList<ISnapshotParticipant>? participants = null)
+    public StateFixture(int ringCapacity = 10_000, StateFixture? previous = null, IReadOnlyList<ISnapshotParticipant>? participants = null, IWorkOwnership? ownership = null)
     {
         Time = previous?.Time ?? TestTime.CreateProvider();
         Registry = previous?.Registry ?? new FakeRegistryReader();
@@ -36,15 +37,19 @@ internal sealed class StateFixture
         Aggregates = new AggregateCounters();
         Ring = new RecentChangesRing(ringCapacity);
         Fanout = new ChangeFanout(Ring, NullLogger<ChangeFanout>.Instance);
+        Retention = previous?.Retention ?? new RetainedLog();
         Store = new StateStore(Types, Evaluator, Registry, RecordTypes, Aggregates, Ring, Fanout);
         Work = new SynchronousPartitionWork();
         Cascade = new ServerAvailabilityCascade(Registry, Work, Store, Time);
-        Snapshotter = new Snapshotter(Store, Work, Persistence, participants ?? [], new StateOptions(), Time, NullLogger<Snapshotter>.Instance);
-        Recovery = new StateRecovery(Store, Snapshotter, Persistence, Registry, Time, NullLogger<StateRecovery>.Instance);
+        Snapshotter = new Snapshotter(Store, Work, Persistence, participants ?? [], new StateOptions(), Time, NullLogger<Snapshotter>.Instance, ownership);
+        Recovery = new StateRecovery(Store, Snapshotter, Persistence, Registry, Time, NullLogger<StateRecovery>.Instance, Retention);
         Subscriber = new StateSubscriber(Store, Cascade, Recovery);
         Tracker = new MembershipTracker(Registry, Store, Work, Time);
         Tracker.Subscribe();
     }
+
+    /// <summary>What the retention left of the streams.</summary>
+    public RetainedLog Retention { get; }
 
     public FakeTimeProvider Time { get; }
 
@@ -120,6 +125,27 @@ internal sealed class StateFixture
 
             Subscriber.OnRecoveryCompleted(p, 0);
         }
+
+        ((IPartitionSubscriber)Subscriber).OnPartitionsRecovered([.. Enumerable.Range(0, Partitioning.PartitionCount)]);
+    }
+
+    /// <summary>
+    /// A running node gains partitions (spec CLU §7, PIP §7.4): the records another node wrote are replayed, then the
+    /// partitions are complete. Nothing else is restored.
+    /// </summary>
+    public void Gain(IReadOnlyCollection<int> partitions, params LogRecord[] tail)
+    {
+        foreach (var group in tail.GroupBy(r => r.Envelope.P))
+        {
+            Store.ApplyRecords(group.Key, Time.GetUtcNow(), true, [.. group]);
+        }
+
+        foreach (var partition in partitions)
+        {
+            Subscriber.OnRecoveryCompleted(partition, 0);
+        }
+
+        ((IPartitionSubscriber)Subscriber).OnPartitionsRecovered(partitions);
     }
 
     public MembershipTracker Tracker { get; }
@@ -146,4 +172,27 @@ internal sealed class StateFixture
     public void Tick(int partition) => Store.Tick(partition, Time.GetUtcNow());
 
     public void Touch(TouchInfo touch, int partition) => Store.ApplyTouch(partition, Time.GetUtcNow(), touch);
+}
+
+/// <summary>The first records the event log still has; only what a recovery asks about the retention.</summary>
+internal sealed class RetainedLog : IEventLogReader
+{
+    public long First { get; set; } = 1;
+
+    public long FirstSystem { get; set; } = 1;
+
+    public ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct) => ValueTask.FromResult(First);
+
+    public async IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+    {
+        await Task.Yield();
+        var body = System.Text.Json.JsonSerializer.SerializeToElement(0);
+        yield return new LogRecord(Math.Max(fromSequence, FirstSystem), new LogEnvelope(Guid.NewGuid(), "sysevent", default, null, 0, null, null, RecordOrigin.System, RecordCorrelation.None, body));
+    }
+
+    public IAsyncEnumerable<LogRecord> ReadPartitionAsync(int partition, long fromSequence, CancellationToken ct) => throw new NotSupportedException();
+
+    public IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, CancellationToken ct) => throw new NotSupportedException();
+
+    public ValueTask<long> GetLastSequenceAsync(CancellationToken ct) => throw new NotSupportedException();
 }

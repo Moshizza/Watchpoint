@@ -6,7 +6,7 @@ namespace Watchpoint.Pipeline.Contracts;
 /// <summary>
 /// An in-process consumer of the records of a partition (spec PIP §7.3), registered by a module in the service
 /// collection. Every member is called on the partition's worker, one call at a time per partition, in ascending
-/// <see cref="Order"/>; members must not do I/O and must be fast (below 1 ms typically). A member that throws is logged
+/// <see cref="Order"/>; members must not do I/O (except <see cref="OnPartitionsGainedAsync"/>) and must be fast (below 1 ms typically). A member that throws is logged
 /// (1641) and skipped for that call; the other subscribers still run.
 /// </summary>
 public interface IPartitionSubscriber
@@ -36,6 +36,16 @@ public interface IPartitionSubscriber
     {
     }
 
+    /// <summary>
+    /// Called before partitions that this running cluster node gains are recovered (spec PIP §7.4): the subscriber loads what is
+    /// stored about them, because another node may have had them since this one started. Their workers do not run; the workers of
+    /// other partitions may. The only member that may do I/O; when it fails, the subscriber keeps the state it has.
+    /// </summary>
+    /// <param name="partitions">The partitions gained together.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when the partitions can be recovered.</returns>
+    ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct) => ValueTask.CompletedTask;
+
     /// <summary>Called before the partition is recovered; the subscriber restores its own snapshot (spec PIP §7.4).</summary>
     /// <param name="partition">The partition.</param>
     void OnRecoveryStarting(int partition)
@@ -54,6 +64,17 @@ public interface IPartitionSubscriber
     /// <param name="partition">The partition.</param>
     /// <param name="lastSequence">The last sequence of the log at recovery.</param>
     void OnRecoveryCompleted(int partition, long lastSequence)
+    {
+    }
+
+    /// <summary>
+    /// Called once when every partition recovered together is complete, after the last <see cref="OnRecoveryCompleted"/> and
+    /// before their workers start: at the start of the node (also when it owns no partition yet), and each time a cluster node
+    /// gains partitions (spec PIP §7.4). For what concerns the node and not one partition, such as a fresh snapshot of the open
+    /// live lists. Unlike the other members it does not belong to a partition: the workers of other partitions may be running.
+    /// </summary>
+    /// <param name="partitions">The partitions recovered together.</param>
+    void OnPartitionsRecovered(IReadOnlyCollection<int> partitions)
     {
     }
 

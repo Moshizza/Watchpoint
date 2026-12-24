@@ -69,10 +69,14 @@ Watchpoint.Integration.Mqtt/
 | `mappings` | array (≤ 2,000) of mapping rules (§5) | required ≥ 1 | |
 | `maxMessagesPerSecond` | integer | 5,000 | above → messages coalesced per topic (latest) and warning |
 | `maxDevices` | integer ≤ 50,000 | 10,000 | dynamic device creation cap |
+| `maxPacketBytes` | integer 1024…268,435,455 | 1,048,576 | largest message taken. MQTT 5: told to the broker, which does not send larger ones. A larger message that still arrives (3.1, 3.1.1) is acknowledged, dropped and counted (`oversized`, warning 5314) |
+| `maxQueuedMessages` | integer 1…1,000,000 | 20,000 | QoS 0 messages waiting to be processed, together at most 64 MiB of payload; beyond either the oldest is dropped and counted (`queueDropped`, warning 5313) |
 | `staleAfter`, `deviceOfflineAfter` | duration | null | for every rule (§5) |
 
-The API checks the types of the top-level fields only; the connector checks what is inside `tls`, `auth` and
-`availability` and refuses unknown members there.
+Saving a connection checks the types of every field, inside `tls`, `auth` and `availability` too, and refuses unknown
+members there with their path (SCM §4.4). Rules that join several fields (a certificate for `customCa`, `allowPlain` for
+plain TCP) are checked by the connector when it starts. Settings saved before a check existed keep running; saving them
+again asks for valid ones.
 
 Secrets: `password` (password), `clientCertificate` (certificate), `clientKey` (privateKey).
 
@@ -108,7 +112,7 @@ Secrets: `password` (password), `clientCertificate` (certificate), `clientKey` (
 | `payload.map` | object raw → value (enum mapping, booleans to enums…) |
 | `timestampPath` / `timestampFormat` | `iso8601`, `unixS`, `unixMs`; absent → receive time |
 | `retainedAsInitial` | boolean, default true — retained messages give initial values on connect |
-| `staleAfter` | duration — if no message for this long, the property quality becomes `Uncertain` (devices that publish periodically) |
+| `staleAfter` | duration — if no message for this long, the property quality becomes `Uncertain` (devices that publish periodically). Default: the connection's `staleAfter`. Reported once, with the last value; the next message restores `Good` |
 | `deviceOfflineAfter` | duration — no message on any rule for the device → device offline |
 
 Rules are validated (topic syntax, captures used in templates exist, target exclusivity,
@@ -157,10 +161,12 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
   trie by level for O(levels) matching with 2,000 rules) → decode → report. Decoding errors →
   counted per rule, `lastError` diagnostic, debug log rate-limited.
 - Rate limit: above `maxMessagesPerSecond`, messages coalesced per topic in a 1 s window
-  (latest wins) for property rules; the limit never discards an event (beyond 3× the limit the connection is degraded
-  with reason `flooding`). QoS 1/2 messages are bounded by the broker's in-flight window. QoS 0 messages arriving faster
-  than they are processed pile up in the client library without a bound (#416): an event that must not be lost needs
-  QoS 1 or 2.
+  (latest wins) for property rules and reported when the window ends, with or without a new message; the limit never
+  discards an event (beyond 3× the limit the connection is degraded with reason `flooding`). QoS 1/2 messages are bounded by
+  the broker's in-flight window and never dropped here. The connector takes each message from the client library at once
+  (the library's queue has no bound) and processes them one at a time, in the order received, from its own queue; QoS 0
+  messages arriving faster than they are processed fill it up to `maxQueuedMessages` / 64 MiB, then the oldest goes: an
+  event that must not be lost needs QoS 1 or 2. Both warnings are logged at most once a minute.
 - QoS 1/2: the connector acknowledges a message (PUBACK, or PUBREC for QoS 2) **after** its reports are durable,
   rejected or dropped as unknown for good (MQTTnet manual acknowledgement, INT S4), so a node crash before the event log
   write leads to redelivery by the broker (persistent session). At-least-once: a crash between the write and the
@@ -220,9 +226,14 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | 5310 | Debug | Rule {RuleId} decode error on {Topic}: {Error} |
 | 5311 | Warning | Too many messages of devices not imported yet: acknowledged {Topic} before it is stored |
 | 5312 | Warning | The broker keeps the session {Seconds} s only, not {Asked} s |
+| 5313 | Warning | Messages arrive faster than they are processed: the oldest QoS 0 messages are dropped |
+| 5314 | Warning | Message on {Topic} over the limit of {Limit} bytes dropped |
+| 5315 | Warning | A message could not be processed |
 | 5320 | Information | {Count} new devices discovered |
 | 5330 | Warning | Device limit {Max} reached; new devices ignored |
 | 5340 | Warning | Message rate {Rate}/s above limit; coalescing |
+
+**Protocol trace** (INT §10): CONNECT/CONNACK, SUBSCRIBE/SUBACK, PUBLISH both ways, publish results and DISCONNECT, with topic, size and up to 256 characters of payload. No user name, password or key; what a peer echoes of them is masked. The connector's own acknowledgements are not traced.
 
 ## 10. Tests
 
@@ -247,7 +258,11 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | MQTT-U-017 | U | MQTT 5 request/response with correlation and timeout |
 | MQTT-U-018 | U | TLS modes and client certificate from secrets; plain TCP requires allowPlain |
 | MQTT-U-027…031 | U | Settings of §4 through the API checks and schema defaults; TLS on unless switched off; nested errors with paths; the rate limit loses no event (T4.06c) |
+| MQTT-U-034…035 | U | The incoming queue drops the oldest QoS 0 messages only, by number and by bytes (T1.16h) |
+| MQTT-U-036 | U | A message over `maxPacketBytes` is acknowledged, dropped and counted; the limit is told to an MQTT 5 broker |
+| MQTT-U-038 | U | Stopping disconnects from the broker although a message is still being processed (T1.16h) |
 | MQTT-I-007…009 | I | Mosquitto with user name, password and TLS under a custom CA; pin and client certificate; refused connections say why (T4.06c) |
+| MQTT-U-032, MQTT-U-033 | U | `staleAfter` of the connection and of a rule; a value kept by the rate limit is reported when the window ends (T4.06d) |
 | MQTT-U-019 | U | TestAsync steps and translated reason codes (3.1.1 and 5.0) |
 | MQTT-U-020 | U | Diagnostics sniff/testMapping/publish/stats; publish audited |
 | MQTT-U-021 | U | Settings validation errors with paths |
@@ -262,6 +277,7 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | MQTT-I-004 | I | Commands to a simulated relay (test publisher replying state) with CMD verification (deferred to T1.17b as CMD verification is not yet implemented) |
 | MQTT-I-005 | I | MQTT 3.1.1 broker mode compatibility |
 | MQTT-I-006 | I | Load: 10,000 messages/s across 2,000 topics — latency to state p99 < 200 ms (benchmark) |
+| MQTT-U-037 | U | Protocol trace: messages traced, secrets never shown (T1.16g) |
 | MQTT-C | C | Conformance suite with MQTTnet in-process server as `IVendorSimulator` |
 
 ## 11. Tasks
@@ -270,4 +286,5 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 |---|---|---|
 | T4.06 | all | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance |
 | T4.06c | §4, §6.2 | MQTT-U-027…031, MQTT-I-007…009 |
+| T4.06d | §4, §5, §6.2 | MQTT-U-032, MQTT-U-033, SCM-U-043, SCM-U-044, UIF-U-123, INT-U-046 |
 | T1.17b | §5.1, §10 | MQTT-I-004 (alongside SIM-I-001, SIM-I-005, SIM-I-006, MODB-I-002) |

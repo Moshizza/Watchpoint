@@ -254,7 +254,7 @@ internal sealed partial class IdentityRules
             {
                 Field(save, "/externalProvider", CommonErrorCodes.ValueRequired);
             }
-            else if (!HasProvider(state, enabledOnly: false))
+            else if (!AdministratorRule.HasProvider(state, _providersAfter, enabledOnly: false))
             {
                 Add(save, "/externalProvider", Error.Create(ErrorKind.NotFound, "identity.provider.not_found", ("id", state.ExternalProvider)));
             }
@@ -334,25 +334,14 @@ internal sealed partial class IdentityRules
         }
     }
 
-    /// <summary>U3 on the whole: an administrator stays, and one who can sign in stays when there is one now.</summary>
+    /// <summary>U3, on all the changes together.</summary>
     private void CheckAdministrators()
     {
-        var plain = _before.Values.Any(IsAdministrator) && !_after.Values.Any(IsAdministrator);
-        var able = _before.Values.Any(u => CanSignIn(u, _providersBefore)) && !_after.Values.Any(u => CanSignIn(u, _providersAfter));
-        if (plain || able)
+        if (AdministratorRule.LocksOut(_before.Values, _providersBefore, _after.Values, _providersAfter, _now))
         {
             _findings.Add(new IdentityFinding(null, null, IdentityErrors.LastAdministrator()));
         }
     }
-
-    private static bool IsAdministrator(AccountState u) => u is { Kind: UserKind.Person, Administrator: true, Enabled: true, DeletedAt: null };
-
-    private bool CanSignIn(AccountState u, IReadOnlyDictionary<Guid, ProviderState> providers) =>
-        IsAdministrator(u) && !(u.ValidFrom > _now) && !(u.ValidUntil < _now) && (u.AuthSource == AuthSource.Local ? u.HasPassword : HasProvider(u, enabledOnly: true, providers));
-
-    private bool HasProvider(AccountState u, bool enabledOnly, IReadOnlyDictionary<Guid, ProviderState>? providers = null) =>
-        u.External && Guid.TryParse(u.ExternalProvider, out var id) && (providers ?? _providersAfter).TryGetValue(id, out var provider) && (provider.Enabled || !enabledOnly)
-        && provider.Kind == (u.AuthSource == AuthSource.Directory ? IdentityProviderKind.Ldap : IdentityProviderKind.Oidc);
 
     private void WarnAffected(IdentityChange change, Guid provider)
     {

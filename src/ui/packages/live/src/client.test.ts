@@ -333,6 +333,25 @@ describe('live client', () => {
     expect(seen.deltas.at(-1)).toMatchObject({ delta: ['after'], sequence: 6 });
   });
 
+  it('UIC-U-064 a subscription ended because the right was lost is reported and not asked for again', async () => {
+    const { hub, client } = setup();
+    await client.start();
+    const seen = recorder();
+    const subscription = client.subscribe('hosts', {}, seen.handlers);
+    await vi.advanceTimersByTimeAsync(0);
+    hub.snapshot('s1', 10, [['a']], 0, 1);
+    const asked = () => hub.invocations.filter((i) => i.method === 'Subscribe').length;
+
+    hub.push('Resync', { SubscriptionId: 's1', Reason: 'common.forbidden' });
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(seen.resyncs).toEqual(['common.forbidden']);
+    expect(seen.errors).toMatchObject([{ code: 'common.forbidden' }]);
+    expect(asked()).toBe(1);
+    await subscription.close();
+    expect(hub.invocations.filter((i) => i.method === 'Unsubscribe')).toHaveLength(0);
+  });
+
   it('UIC-U-016 Closing sessionRevoked stops reconnecting and notifies the app', async () => {
     const { hub, client, onClosing, onStatus } = setup();
     await client.start();

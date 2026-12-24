@@ -247,7 +247,11 @@ public interface ILogConsumerFactory
     // Durable pull consumer (survives restarts), at-least-once, explicit ack, used by HIS and other nodes.
     ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter,
                                LogConsumerOptions options);
+    // Follower: every caller gets every record, nothing is stored in JetStream (T9.02g).
+    IAsyncEnumerable<LogFollowerBatch> FollowAsync(LogStream stream, IReadOnlyList<string> kindFilter,
+        long? fromSequence /* null = only new records */, int maxBatch, TimeSpan pollInterval, CancellationToken ct);
 }
+public sealed record LogFollowerBatch(IReadOnlyList<LogRecord> Records, long Position);
 public interface ILogConsumer : IAsyncDisposable
 {
     IAsyncEnumerable<LogRecordBatch> ReadBatchesAsync(CancellationToken ct);   // up to MaxBatch records or MaxWait
@@ -297,6 +301,18 @@ Durable consumer rules (at-least-once, **in stream order**):
   would be acknowledged first, and the late ones dropped by sequence. Nothing handled is handled again: a rewind
   happens only while no batch is open, and records up to the last acknowledged one are dropped by sequence.
 - A NATS outage is retried with back-off (log 1602); the consumer resumes by itself.
+
+Follower rules (T9.02g), for work that **every** node of a cluster does with the whole stream. A durable consumer is shared by the nodes
+that open it under one name, so each record reaches one of them; a durable per node would stay behind when a node leaves for good.
+
+- The caller keeps the position. The first batch is empty and says where the follower starts; every later one carries the position up to
+  which the stream was read, also when the last records were of other kinds. Nothing is acknowledged: a caller that failed follows
+  again from its last position, and may see records again.
+- Every `pollInterval` the follower asks for the end of the stream and reads up to it, as a replay does. A read that breaks off resumes after
+  the last record; without an answer for `Log:AppendTimeout` the follower ends with `pipeline.log.unavailable`.
+- **Behind the retention**: when records it did not read yet were removed by the retention (a node was away, or too slow, for longer than the
+  stream keeps them), it goes on with the oldest record there is and says so (log 1618). The records between are lost for this caller; waiting would
+  not bring them back.
 
 `ProcessAsync` (the way modules consume): calls the handler once per record in sequence order;
 skips records at or below the last applied sequence (`LogProcessingOptions.LastAppliedSequence`:
@@ -566,9 +582,11 @@ public interface IPartitionSubscriber
     void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records);
     void OnTouched(PartitionContext context, TouchInfo touch) { }
     void OnClockDrift(PartitionContext context, ClockDriftHint hint) { }   // §7.1 step 6
+    ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct) => default;  // running node, before the recovery (§7.4); may do I/O
     void OnRecoveryStarting(int partition) { }
     long? GetRecoveryCheckpoint(int partition) => null;         // last sequence applied; null = no replay needed (§7.4)
     void OnRecoveryCompleted(int partition, long lastSequence) { }
+    void OnPartitionsRecovered(IReadOnlyCollection<int> partitions) { }   // once for all partitions recovered together (§7.4)
     void OnTick(PartitionContext context) { }                     // every Ingest:TickInterval (1 s), on the worker thread
 }
 
@@ -653,7 +671,17 @@ not done.
 4. `LastValueCache` follows every replayed `property` and `health` record, then takes the current
    values of the registered `ILastValueSource`s (STA: `ProvideLastValues(partition, sink)`), which
    also cover what was not replayed.
-5. `OnRecoveryCompleted` for all subscribers; workers start consuming new input.
+5. `OnRecoveryCompleted` for all subscribers, partition by partition; then `OnPartitionsRecovered` once per subscriber
+   with all the partitions recovered together (T1.25g), for what concerns the node and not one partition (one fresh
+   snapshot of the open live lists, not 64); workers start consuming new input. In a cluster the same steps run for the
+   partitions a node gains, while its other partitions work. Before step 2 it then awaits `OnPartitionsGainedAsync` of every
+   subscriber, once for the partitions gained together (T9.02g): their modules load the stored snapshots again, because another node
+   had the partitions since the start (STA §8.3). One that fails keeps the state it has. A partition that was lost and gained
+   back before the changes were applied, seen by its other lease, is stopped and recovered like any other. At the start of a node the call also comes when it owns no
+   partition: the modules restored their stored snapshots. It does not come for a recovery that failed.
+6. In a cluster the partitions of the node can change between `RecoverAsync` and `StartAsync`. `StartAsync` starts only
+   the partitions that were recovered and stayed here since. One gained in between, or lost and gained back, is recovered
+   first (another node may have written to it), as in step 5; for one that is lost, the observations that wait are rejected.
 
 During the replay `PartitionContext.IsRecovering` is true:
 
@@ -795,6 +823,7 @@ contracts return values, not `Result`.
 | 1615 | Information | Registry outbox publisher lost the lease {Lease}; publishing stops until it is held again |
 | 1616 | Warning | Waiting for the NATS cluster: stream {Stream} needs {Replicas} peers and cannot be placed yet ({Reason}); giving up in {Remaining} |
 | 1617 | Warning | Consumer {Consumer} did not receive all records the log delivered to it, up to sequence {Last}; it is rewound and reads again after sequence {Acknowledged} |
+| 1618 | Warning | A follower of stream {Stream} is behind the retention: wanted {Wanted}, first available {First}; the records between are lost for it |
 | 1620 | Warning | Connection {ConnectionId} rejected {Count} observations with {Code} in the last minute; sample {Sample} |
 | 1630 | Warning | Connection {ConnectionId} over quota; coalescing active |
 | 1631 | Error | Connection {ConnectionId} flooding: {Pending} pending events |
@@ -924,6 +953,13 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
+| PIP-U-068 | U | Subscribers told once per recovery (T1.25g) | At the start, and for partitions gained together: one `OnPartitionsRecovered` after the last `OnRecoveryCompleted`; one that throws does not stop the partitions; none for a lost partition |
+| PIP-U-069 | U | Partition gained between recovery and start (T9.02i) | Another node wrote to it → its records are replayed, once, before the first new observation is processed |
+| PIP-U-070 | U | Partition lost between recovery and start (T9.02i) | Gained back → recovered again before it runs; not gained back → not started, observations that waited are rejected |
+| PIP-U-071 | U | A follower gives every record once, from its position on (T9.02g) | Three followers of one stream (from 1, from 4, only new) → each gets its records and then the new ones, also when a read breaks off; records of other kinds move the position; no durable consumer |
+| PIP-U-072 | U | A follower behind the retention, or without a log (T9.02g) | Records 1…3 removed, wanted from 2 → goes on with 4, one 1618; wanted from 4 → none; no answer for `Log:AppendTimeout` → error |
+| PIP-U-073 | U | Subscribers load a gained partition first (T9.02g) | The checkpoint loaded in `OnPartitionsGainedAsync` counts for the replay; one that throws does not stop the partition; not called at the start |
+| PIP-U-074 | U | Partition lost and gained back in one batch of changes (T9.02g) | Another node wrote to it meanwhile → recovered again, its record is replayed |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |
@@ -959,5 +995,8 @@ with real NATS (Testcontainers, scoped prefixes).
 | T1.09c | §5.5 (refused record as defence in depth; `RegistryRecordLimit`; `ILeaseGate` in the publisher, always held in M1), §12 (1615) | PIP-U-055 (adjusted), PIP-U-059, PIP-U-060 |
 | T1.10b | §7.2 (purge of deleted targets), §7.3 (subscriber budget), §10 (`Log:Retention` ≤ P30D, `Ingest:SubscriberBudget`), §12 (1646, 1647) | PIP-U-057, PIP-U-058, PIP-U-061 |
 | T9.02d | §5.1 (cluster still forming), §11 (`pipeline.stream.too_few_peers`), §12 (1616) | PIP-U-063…PIP-U-065, PIP-I-020, PIP-I-021 |
+| T1.25g | §7.3, §7.4 (`OnPartitionsRecovered`) | PIP-U-068 |
 | T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
+| T9.02g | §5.4 (follower), §7.4 (`OnPartitionsGainedAsync`), §12 (1618) | PIP-U-071…PIP-U-074 |
+| T9.02i | §7.4 (ownership changes between recovery and start) | PIP-U-069, PIP-U-070 |

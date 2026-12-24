@@ -30,10 +30,31 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <summary>Raised after every transition, on the partition worker, with the alarm after it.</summary>
     public event Action<AlarmTransition>? Transitioned;
 
+    /// <summary>
+    /// Raised once when the partitions recovered together are complete. What a stored snapshot or a replay restores raises no
+    /// <see cref="Transitioned"/>: whoever follows the alarms reads them again.
+    /// </summary>
+    public event Action? Recovered;
+
     /// <summary>Gets the lifecycle of a partition.</summary>
     /// <param name="partition">The partition.</param>
     /// <returns>The lifecycle.</returns>
     public AlarmLifecycle Partition(int partition) => _partitions.GetOrAdd(partition, p => new AlarmLifecycle(p, procedures));
+
+    /// <summary>Replaces the alarms of a partition by stored ones (recovery, before the replay).</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="alarms">The alarms.</param>
+    public void Restore(int partition, IEnumerable<Alarm> alarms)
+    {
+        var lifecycle = new AlarmLifecycle(partition, procedures);
+        foreach (var alarm in alarms)
+        {
+            lifecycle.Load(alarm);
+        }
+
+        lifecycle.TakeChanges();
+        _partitions[partition] = lifecycle;
+    }
 
     /// <summary>Gets the partitions that have alarms. Any thread, without a lock (<c>Values</c> would lock the dictionary).</summary>
     public IEnumerable<AlarmLifecycle> Partitions => _partitions.Select(p => p.Value);
@@ -61,7 +82,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             var envelope = codec.Envelope(transitions[i], key + i);
             if (transitions[i].Alarm.Source.Device is null)
             {
-                systemLog?.Append(envelope);
+                systemLog?.Append(context.Partition, envelope);
             }
             else
             {
@@ -157,6 +178,9 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
 
         lifecycle.PurgeClosed(context.Now - ClosedCache);
     }
+
+    /// <summary>The recovery of one or more partitions is complete.</summary>
+    public void OnRecovered() => Recovered?.Invoke();
 
     /// <summary>Sets an alarm to the state a replayed record says it had.</summary>
     /// <param name="partition">The partition.</param>

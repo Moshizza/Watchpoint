@@ -343,6 +343,22 @@ internal sealed class RecordingSubscriber(string name, int order) : IPartitionSu
 
     public List<(int Partition, long LastSequence)> Recovered { get; } = [];
 
+    /// <summary>The partitions recovered together, with how many had completed at that moment and the records received.</summary>
+    public List<(int[] Partitions, int Completed, int Records)> RecoveredTogether { get; } = [];
+
+    public Action? OnPartitionsRecoveredHook { get; set; }
+
+    /// <summary>Called when a running node gains partitions, before their recovery.</summary>
+    public Func<IReadOnlyCollection<int>, Task>? OnPartitionsGainedHook { get; set; }
+
+    public async ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct)
+    {
+        if (OnPartitionsGainedHook is { } hook)
+        {
+            await hook(partitions);
+        }
+    }
+
     public IReadOnlyList<LogRecord> Records => Snapshot(_records);
 
     public IReadOnlyList<TouchInfo> Touches => Snapshot(_touches);
@@ -389,6 +405,16 @@ internal sealed class RecordingSubscriber(string name, int order) : IPartitionSu
     }
 
     public long? GetRecoveryCheckpoint(int partition) => Checkpoints.TryGetValue(partition, out var checkpoint) ? checkpoint : null;
+
+    public void OnPartitionsRecovered(IReadOnlyCollection<int> partitions)
+    {
+        lock (_calls)
+        {
+            RecoveredTogether.Add(([.. partitions.Order()], Recovered.Count, _records.Count));
+        }
+
+        OnPartitionsRecoveredHook?.Invoke();
+    }
 
     public void OnRecoveryCompleted(int partition, long lastSequence)
     {

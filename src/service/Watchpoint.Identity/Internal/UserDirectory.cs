@@ -351,28 +351,27 @@ internal sealed partial class UserDirectory : IUserDirectory
             }
         }
 
-        // U3: At least one active administrator of kind Person must always exist
-        var willBeAdmin = update.Administrator ?? entity.Administrator;
-        var willBeEnabled = update.Enabled ?? entity.Enabled;
-        var willBeKind = update.Kind?.ToString() ?? entity.Kind;
+        // U3: an active administrator who can sign in must stay.
         var now = _clock.GetUtcNow();
         var clear = update.Clear;
-        var willBeValidFrom = clear.HasFlag(UserClearFields.ValidFrom) ? null : update.ValidFrom ?? entity.ValidFrom;
-        var willBeValidUntil = clear.HasFlag(UserClearFields.ValidUntil) ? null : update.ValidUntil ?? entity.ValidUntil;
-        var willBeExpired = willBeValidFrom > now || willBeValidUntil < now;
-
-        if (entity.Administrator && entity.Kind == UserKind.Person.ToString() && entity.Enabled)
+        if (entity.Administrator)
         {
-            if (!willBeAdmin || !willBeEnabled || willBeKind != UserKind.Person.ToString() || willBeExpired)
+            var account = AccountState.Of(entity);
+            var next = account with
             {
-                var otherActiveAdmins = await db.Users
-                    .CountAsync(u => u.Id != id && u.Administrator && u.Enabled && u.Kind == "Person" && u.DeletedAt == null, ct)
-                    .ConfigureAwait(false);
-
-                if (otherActiveAdmins == 0)
-                {
-                    return IdentityErrors.LastAdministrator();
-                }
+                Administrator = after.Administrator,
+                Enabled = after.Enabled,
+                Kind = after.Kind,
+                AuthSource = after.AuthSource,
+                ExternalId = after.ExternalId,
+                ExternalProvider = after.ExternalProvider,
+                HasPassword = after.AuthSource == AuthSource.Local && account.HasPassword,
+                ValidFrom = clear.HasFlag(UserClearFields.ValidFrom) ? null : update.ValidFrom ?? entity.ValidFrom,
+                ValidUntil = clear.HasFlag(UserClearFields.ValidUntil) ? null : update.ValidUntil ?? entity.ValidUntil,
+            };
+            if (await LocksOutAsync(db, next, ct).ConfigureAwait(false))
+            {
+                return IdentityErrors.LastAdministrator();
             }
         }
 
@@ -454,20 +453,13 @@ internal sealed partial class UserDirectory : IUserDirectory
             return IdentityErrors.AdminRequired();
         }
 
-        // U3: Last administrator protected
-        if (entity.Administrator && entity.Kind == UserKind.Person.ToString() && entity.Enabled)
+        // U3
+        var now = _clock.GetUtcNow();
+        if (entity.Administrator && await LocksOutAsync(db, AccountState.Of(entity) with { DeletedAt = now }, ct).ConfigureAwait(false))
         {
-            var otherActiveAdmins = await db.Users
-                .CountAsync(u => u.Id != id && u.Administrator && u.Enabled && u.Kind == "Person" && u.DeletedAt == null, ct)
-                .ConfigureAwait(false);
-
-            if (otherActiveAdmins == 0)
-            {
-                return IdentityErrors.LastAdministrator();
-            }
+            return IdentityErrors.LastAdministrator();
         }
 
-        var now = _clock.GetUtcNow();
         entity.DeletedAt = now;
         entity.UpdatedAt = now;
         entity.RowVersion++;
@@ -548,6 +540,13 @@ internal sealed partial class UserDirectory : IUserDirectory
 
         Changed?.Invoke(this, new UserChangedEventArgs(id, "PasswordReset"));
         return Result.Success();
+    }
+
+    /// <summary>U3 (<see cref="AdministratorRule"/>) for the change of one administrator.</summary>
+    private async Task<bool> LocksOutAsync(IdentityDbContext db, AccountState after, CancellationToken ct)
+    {
+        var (administrators, providers) = await AdministratorRule.LoadAsync(db, ct).ConfigureAwait(false);
+        return AdministratorRule.LocksOut(administrators.Values, providers, administrators.Values.Where(a => a.Id != after.Id).Append(after), providers, _clock.GetUtcNow());
     }
 
     /// <summary>

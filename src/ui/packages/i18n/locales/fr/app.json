@@ -737,7 +737,10 @@
     "servers": "Serveurs",
     "favourites": "Favoris",
     "connection": "Connexion",
-    "noFavourites": "Aucun favori"
+    "noFavourites": "Aucun favori",
+    "journals": "Journaux",
+    "events": "Événements",
+    "commands": "Commandes"
   },
   "deviceList": {
     "title": "Équipements",
@@ -1180,6 +1183,7 @@
       "none": "Vous n'avez aucune permission de configuration."
     },
     "notYet": "Cet éditeur n'est pas encore disponible.",
+    "accessEnded": "Votre accès à cette page a pris fin.",
     "forbidden": "Vous n'êtes pas autorisé à ouvrir cette page.",
     "drafts": {
       "active": "Brouillon actif",
@@ -2763,7 +2767,7 @@
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogRetention": "Rétention du journal d’événements",
       "eventLogStorage": "Stockage du journal d’événements",
-      "failedSignIns": "Connexions échouées",
+      "failedSignIns": "Connexions échouées sur {node}",
       "fileCategory": "Fichiers : {category}",
       "fileIntegrity": "Intégrité des fichiers",
       "gateway": "Passerelle vidéo {name}",
@@ -2911,7 +2915,7 @@
     "ui": {
       "overall": "État général : {status}",
       "updated": "Mis à jour {at}",
-      "nodes": "Nœuds",
+      "nodes": "Nœuds du cluster",
       "roles": "Rôles : {roles}",
       "neverSeen": "Jamais vu",
       "noItems": "Rien n’est signalé dans cette catégorie.",
@@ -2954,6 +2958,21 @@
           "connections": "Diagnostic des connexions",
           "cluster": "État du cluster"
         }
+      },
+      "link": "Santé du système",
+      "events": "Événements système liés (7 derniers jours)",
+      "noEvents": "Aucun événement.",
+      "sparkline": "{metric} sur les 6 dernières heures, de {min} à {max}",
+      "thresholds": {
+        "open": "Seuils…",
+        "title": "Seuils de santé",
+        "hint": "Une valeur différente de la valeur par défaut s’applique à tout le site. Un champ vide supprime ce seuil.",
+        "sustain": "Pendant (secondes)",
+        "field": "{metric} : {field}",
+        "reset": "Par défaut",
+        "resetMetric": "Rétablir la valeur par défaut de {metric}",
+        "cancel": "Annuler",
+        "save": "Enregistrer"
       }
     }
   }

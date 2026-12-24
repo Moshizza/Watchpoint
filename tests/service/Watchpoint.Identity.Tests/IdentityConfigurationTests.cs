@@ -276,6 +276,74 @@ public sealed class IdentityConfigurationTests : IDisposable
         _h.Audit.Records.SelectMany(r => r.Details.Values).ShouldNotContain(v => v != null && v.Contains("-secret", StringComparison.Ordinal));
     }
 
+    [Fact]
+    public async Task IDN_U_180_The_provider_of_the_last_administrator_is_neither_disabled_nor_deleted()
+    {
+        var confidential = Oidc() with { Oidc = Oidc().Oidc! with { ConfidentialClient = true } };
+        var provider = (await _h.Providers.CreateAsync(confidential, "in-use", _system, Ct)).Value;
+        var admin = await AdminAsync("admin");
+        await MoveAsync(admin, provider.Id);
+
+        (await _h.Providers.UpdateAsync(provider.Id, confidential with { Enabled = false }, "new", provider.Version, _system, Ct)).Error.Code.Value.ShouldBe("identity.user.last_administrator");
+        (await _h.Providers.DeleteAsync(provider.Id, _system, Ct)).Error.Code.Value.ShouldBe("identity.user.last_administrator");
+        var live = (await _h.Providers.GetAsync(provider.Id, Ct)).Value;
+        (live.Enabled, live.Version).ShouldBe((true, provider.Version));
+        Secret(provider.Id).ShouldBe("in-use");
+
+        // Other changes go through, and so do these two once another administrator can sign in.
+        live = (await _h.Providers.UpdateAsync(provider.Id, confidential with { Name = "Renamed" }, null, live.Version, _system, Ct)).Value;
+        var locked = await AdminAsync("disabled");
+        (await _directory.UpdateAsync(locked, new UserUpdate(Enabled: false), _directory.Get(locked).Value.Version, _system, Ct)).IsSuccess.ShouldBeTrue();
+        (await _h.Providers.DeleteAsync(provider.Id, _system, Ct)).IsSuccess.ShouldBeFalse("a disabled administrator does not count");
+        await AdminAsync("local");
+        live = (await _h.Providers.UpdateAsync(provider.Id, confidential with { Enabled = false }, null, live.Version, _system, Ct)).Value;
+        live.Enabled.ShouldBeFalse();
+        (await _h.Providers.DeleteAsync(provider.Id, _system, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task IDN_U_181_A_direct_change_of_a_user_counts_only_administrators_who_can_sign_in()
+    {
+        var provider = (await _h.Providers.CreateAsync(Oidc(), null, _system, Ct)).Value;
+        var admin = await AdminAsync("admin");
+        var other = await AdminAsync("other");
+        await MoveAsync(other, provider.Id);
+        provider = (await _h.Providers.UpdateAsync(provider.Id, Oidc() with { Enabled = false }, null, provider.Version, _system, Ct)).Value;
+        async Task<string?> TryAsync(UserUpdate update)
+        {
+            var result = await _directory.UpdateAsync(admin, update, _directory.Get(admin).Value.Version, _system, Ct);
+            return result.IsSuccess ? null : result.Error.Code.Value;
+        }
+
+        // The other administrator is there, but their provider is disabled.
+        const string Last = "identity.user.last_administrator";
+        (await TryAsync(new UserUpdate(Enabled: false))).ShouldBe(Last);
+        (await TryAsync(new UserUpdate(Administrator: false))).ShouldBe(Last);
+        (await TryAsync(new UserUpdate(ValidUntil: _h.Clock.GetUtcNow().AddDays(-1)))).ShouldBe(Last);
+        (await TryAsync(new UserUpdate(AuthSource: AuthSource.Oidc, ExternalProvider: provider.Id.ToString()))).ShouldBe(Last);
+        (await TryAsync(new UserUpdate(AuthSource: AuthSource.None))).ShouldBe(Last);
+        (await _directory.DeleteAsync(admin, _system, Ct)).Error.Code.Value.ShouldBe(Last);
+        (await TryAsync(new UserUpdate(DisplayName: "Still here"))).ShouldBeNull();
+
+        // Enabled again, the other one counts.
+        (await _h.Providers.UpdateAsync(provider.Id, Oidc(), null, provider.Version, _system, Ct)).IsSuccess.ShouldBeTrue();
+        (await TryAsync(new UserUpdate(AuthSource: AuthSource.None))).ShouldBeNull();
+
+        // Nobody can sign in once the provider is gone behind the rules' back: such a site can still be repaired.
+        await using (var db = await _h.DbFactory.CreateDbContextAsync(Ct))
+        {
+            await db.IdentityProviders.ExecuteDeleteAsync(Ct);
+        }
+
+        (await TryAsync(new UserUpdate(AuthSource: AuthSource.Local))).ShouldBeNull();
+        (await _directory.SetPasswordAsync(admin, Password, false, _system, Ct)).Error.FieldErrors.Single().Code.Value.ShouldBe("identity.password.reused");
+        (await _directory.SetPasswordAsync(admin, "Another" + Password, false, _system, Ct)).IsSuccess.ShouldBeTrue();
+        (await _directory.DeleteAsync(other, _system, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    private async Task MoveAsync(UserId user, Guid provider) =>
+        (await _directory.UpdateAsync(user, new UserUpdate(AuthSource: AuthSource.Oidc, ExternalProvider: provider.ToString()), _directory.Get(user).Value.Version, _system, Ct)).IsSuccess.ShouldBeTrue();
+
     private static IdentityProviderDraft Oidc() => new("Site SSO", IdentityProviderKind.Oidc, Oidc: new OidcProviderSettings("https://idp.example", "watchpoint"));
 
     private static IdentityChange.SaveUser Create(UserId id, NewUser user) => new(id, user, null);

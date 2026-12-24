@@ -438,9 +438,26 @@ Closed alarms are removed from snapshots. Recovery restores the alarms before th
 
 **System alarms** (T2.10f). `alarm-eval` also keeps the last `WP_SYS` sequence applied to the partition. When the rules are loaded and
 the partition workers run, `SystemAlarmWorker` replays `WP_SYS` after the oldest of these sequences with the same rules, then the
-durable consumer `alarms-sys` goes on; a record at or below the sequence of the partition is skipped, so a system event delivered again
+worker follows the stream (PIP §5.4, follower); a record at or below the sequence of the partition is skipped, so a system event delivered again
 is not counted again. Unlike device events, a system event that left no alarm record may have come while the node was down or starting:
-it is applied after the replay **with** its actions. A partition taken over from another node (CLU) needs the same replay.
+it is applied after the replay **with** its actions.
+
+In a cluster (T9.02g) every node reads the whole of `WP_SYS` and evaluates only the rules of the partitions it holds; a durable consumer shared
+by the nodes would give each event to one of them, mostly not the one with the rule. A partition a node gains, at start or from
+another node, is replayed as above, from its own sequence, before it is live; meanwhile the live system events of the other partitions wait. A
+partition gained again under another lease counts as gained: another node may have had it. A partition lost during the work is left to its next owner and
+is no error. The queued record of a system alarm is written only while the partition is held under the lease it was made under, otherwise
+dropped (log 2645): the next owner evaluated the event itself, and a late record would undo what it did since. An operator's action that was
+not written when the partition was lost is dropped with it. The durable `alarms-sys` of earlier versions is no longer used and can be deleted.
+
+The stored snapshot of a gained partition is loaded first (STA §8.3) and can be older than what this node wrote before it lost the partition. The
+replay of `WP_SYS` normally skips records this node wrote, because their effect is in memory; after a load it is not, so the ids of the
+partition are forgotten and its records are applied. A load during a replay starts the replay of that partition again.
+
+**Open lists** (T1.25g). A stored snapshot and a replay set alarms without a transition, so nothing is sent for each of them. When the
+partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4), and when the replay of `WP_SYS` has restored system
+alarms, every open subscription of the `alarms` topic gets **one** fresh snapshot, without a resync: the list stays on screen until it is
+replaced. An alarm that another node closed meanwhile leaves the list the same way. Restored alarms give no popup.
 
 ## 10. Delays and composite details (T2.11)
 
@@ -603,6 +620,7 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2636 | Warning | The rights of session {SessionId} could not be read for a popup; the last known ones are used |
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 | 2644 | Error | The rules could not be compiled again after a change of the calendars; the next change tries again |
+| 2645 | Information | Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
@@ -774,10 +792,19 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-157 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
 | ALM-U-158 | Popups: the rights of one session cannot be read, or its notice fails → every other session still gets the popup (T1.25e) |
 | ALM-U-159 | Transitions applied after a replay reach an open list in order, once (T1.25e) |
+| ALM-U-164 | Alarms restored by a replay or a stored snapshot reach a list already open: one fresh snapshot per recovery, one for recoveries that wait together (T1.25g) |
+| ALM-U-165 | An alarm closed on another node leaves the open list when its partition comes back (T1.25g) |
+| ALM-U-166 | System alarms restored from `WP_SYS` reach a list already open, with one fresh snapshot (T1.25g), also those of a partition gained while the node runs (T9.02g) |
+| ALM-U-180 | A `Popup` action reads rights again: the right ended since the last message → no `alarm.popup` |
 | ALM-U-160 | A rule reports every calendar it names, in force and in a draft, holds them while it is saved, and is refused when one is being deleted (T3.02f) |
 | ALM-U-161 | A calendar that does not exist is refused in a condition too (T3.02f) |
 | ALM-U-162 | A stored rule whose calendar is missing is reported; it runs again when the calendar is back (T3.02f) |
 | ALM-U-163 | A reader never sees half an escalation: priority and level change together (T0.20f) |
+| ALM-U-168 | A node evaluates the system rules of its own partitions; a gained one, also one lost and gained again, is replayed before it is live; one lost meanwhile is no error (T9.02g) |
+| ALM-U-169 | The queued record of a system alarm is dropped when its partition was lost, or lost and gained again, and the next owner's record is applied (T9.02g) |
+| ALM-U-170 | A system alarm raised, snapshotted, then acknowledged and raised again here; partition lost and gained again from that older snapshot → the records this node wrote are applied: same state, count and operator (T9.02g) |
+| ALM-U-171 | A snapshot replaces the alarms and the checkpoint of a gained partition: an alarm closed on the other node goes (T9.02g) |
+| ALM-U-172 | The position of the alarms, in memory and in a stored snapshot, has the sequences of `WP_LOG` and `WP_SYS` (T9.02g, STA §8.3) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -800,6 +827,8 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-I-020 | REST: alarm endpoints require authentication (T2.10c) |
 | ALM-I-021 | Alarm shelved, node killed: still shelved with the same end, then back at its time (T2.10f) |
 | ALM-I-022 | System alarm raised, node killed: same alarm, count 1 (T2.10f) |
+| ALM-I-023 | Cluster of two nodes: a system event raises each system alarm once, on the node that has its partition (T9.02g) |
+| ALM-I-024 | The node with a system alarm goes: the other one has the alarm with its count and state and goes on counting, in both directions (T9.02g) |
 
 ## 19. Tasks
 
@@ -813,5 +842,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10e | §7.2, §8 (concurrent readers) | ALM-U-139…ALM-U-142 |
 | T2.10d | §9 (replay after a kill) | ALM-U-143…ALM-U-148, ALM-I-003 |
 | T2.10f | §9 (what a replay restores, system alarms) | ALM-U-149…ALM-U-155, ALM-I-021, ALM-I-022 |
+| T9.02g | §9 (system alarms in a cluster), §17 (2645) | ALM-U-168…ALM-U-172, ALM-I-023, ALM-I-024 |
 | T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |
 | T0.20f | §11 (one change per escalation) | ALM-U-163 |
+| T1.25g | §9 (open lists after a recovery) | ALM-U-164…ALM-U-166 |

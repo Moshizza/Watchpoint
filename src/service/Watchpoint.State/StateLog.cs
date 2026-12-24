@@ -14,11 +14,26 @@ internal static partial class StateLog
     [LoggerMessage(EventId = 1720, Level = LogLevel.Warning, Message = "Snapshot write failed for partition {Partition}; will retry")]
     public static partial void SnapshotWriteFailed(ILogger logger, int partition, Exception exception);
 
+    [LoggerMessage(EventId = 1721, Level = LogLevel.Information, Message = "Snapshot of partition {Partition} at sequence {Sequence} not written: another node wrote a newer one")]
+    public static partial void SnapshotOutdated(ILogger logger, int partition, long sequence);
+
+    [LoggerMessage(EventId = 1722, Level = LogLevel.Information, Message = "Loaded the stored snapshots of {Partitions} gained partitions in {DurationMs} ms")]
+    public static partial void GainedLoaded(ILogger logger, int partitions, long durationMs);
+
+    [LoggerMessage(EventId = 1724, Level = LogLevel.Warning, Message = "Stored snapshots of gained partitions end before the records the log still has. Kept from memory: {Kept}. Records lost to both, the newer state taken: {Lost}")]
+    public static partial void GainedBehindTheLog(ILogger logger, string kept, string lost);
+
+    [LoggerMessage(EventId = 1723, Level = LogLevel.Warning, Message = "The stored snapshots of {Partitions} gained partitions cannot be read: they go on from the state this node has, with a longer replay")]
+    public static partial void GainedNotLoaded(ILogger logger, int partitions, Exception exception);
+
     [LoggerMessage(EventId = 1730, Level = LogLevel.Error, Message = "Aggregate drift detected for a scope: {Details}; corrected")]
     public static partial void AggregateDriftCorrected(ILogger logger, string details);
 
     [LoggerMessage(EventId = 1731, Level = LogLevel.Debug, Message = "Aggregate check skipped partition {Partition}")]
     public static partial void AggregateCheckSkipped(ILogger logger, int partition, Exception exception);
+
+    [LoggerMessage(EventId = 1750, Level = LogLevel.Warning, Message = "The counts of a live subscription cannot be read; nothing is sent until they can")]
+    public static partial void LiveCountFailed(ILogger logger, Exception exception);
 
     [LoggerMessage(EventId = 1740, Level = LogLevel.Warning, Message = "Listener {Listener} overflowed")]
     public static partial void ListenerOverflowed(ILogger logger, string listener);

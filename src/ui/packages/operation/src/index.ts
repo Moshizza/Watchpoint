@@ -9,6 +9,8 @@ export * from './alarms/extension.tsx';
 export { ProcedureRunner, type ProcedureRunnerProps } from './alarms/ProcedureRunner.tsx';
 export type { Procedure, ProcedureAnswers, ProcedureStep } from './alarms/procedure.ts';
 export * from './journals/extension.tsx';
+export { useEventTitle } from './events/EventRow.tsx';
+export type { JournalEventDto } from './events/model.ts';
 export * from './permissions/permissions.ts';
 export * from './platform.ts';
 export * from './shared/errors.ts';

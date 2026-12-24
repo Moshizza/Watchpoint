@@ -31,6 +31,24 @@
             "setFailures": "Set failure rules",
             "regenerate": "Regenerate site",
             "actionExecuted": "Action executed successfully"
+          },
+          "settings": {
+            "failures": {
+              "label": "Failures",
+              "description": "Commands the simulator makes fail.",
+              "command": {
+                "label": "Command",
+                "description": "Command that fails, for example openable.open."
+              },
+              "mode": {
+                "label": "Failure",
+                "description": "How the command fails."
+              },
+              "probability": {
+                "label": "Probability",
+                "description": "Share of the runs that fail, from 0 to 1."
+              }
+            }
           }
         }
       }

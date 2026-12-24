@@ -140,6 +140,243 @@ public sealed class RecoveryTests
         restoredParticipant.RestoredCheckpoints[partition].ShouldBe(record.Sequence);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task STA_U_063_A_failover_tells_the_open_views_which_devices_lost_or_got_back_their_server(bool ofTheServer)
+    {
+        // Another node wrote the health of the server. This node gains the partition of the server, or that of the devices
+        // (with the server's, whose record it has to replay first).
+        var fixture = new StateFixture();
+        fixture.Evaluator.StaleIsUnknown = true;
+        var (server, devices) = Seed(fixture, 8);
+        fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Online));
+        devices.ForEach(d => fixture.Apply(fixture.Records.Property(d.Id, null, TestTypes.Position, WpValue.Enum("closed"))));
+        await fixture.RecoverAsync();
+        var ofServer = Partitioning.Of(server.Id.Value);
+        int[] gained = ofTheServer ? [ofServer] : [.. devices.Select(d => Partitioning.Of(d.Id)).Append(ofServer).Distinct()];
+        using var listener = fixture.Fanout.Subscribe("view", 1_000);
+
+        foreach (var (connectivity, unavailable) in new[] { (Connectivity.Offline, true), (Connectivity.Online, false) })
+        {
+            fixture.Gain(gained, fixture.Records.Health(null, server.Id, connectivity));
+
+            var expected = unavailable ? OverallState.Unknown : OverallState.Normal;
+            foreach (var device in devices)
+            {
+                var state = fixture.Store.Get(device.Id.Value).Value;
+                state.ServerUnavailable.ShouldBe(unavailable);
+                state.Summary.State.ShouldBe(expected);
+            }
+
+            fixture.Store.Get(new AggregateScope(AggregateScopeKind.Server, server.Id.Value)).ByState[expected].ShouldBeGreaterThanOrEqualTo(devices.Count);
+            var changes = await ReadAsync(listener, devices.Count + 1);
+            foreach (var device in devices)
+            {
+                var change = changes.Single(c => c.EntityId == device.Id.Value);
+                change.ChangedProperties.ShouldContain(TestTypes.Position);
+                change.NewOverallState.ShouldBe(expected);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task STA_U_064_After_a_restart_the_devices_of_a_lost_server_have_the_state_they_had()
+    {
+        var fixture = new StateFixture();
+        fixture.Evaluator.StaleIsUnknown = true;
+        var (server, devices) = Seed(fixture, 4);
+        var scope = new AggregateScope(AggregateScopeKind.Server, server.Id.Value);
+        fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Online));
+        devices.ForEach(d => fixture.Apply(fixture.Records.Property(d.Id, null, TestTypes.Position, WpValue.Enum("closed"))));
+        fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Offline));
+        devices.ShouldAllBe(d => fixture.Store.Get(d.Id.Value).Value.Summary.State == OverallState.Unknown);
+        var counts = fixture.Store.Get(scope);
+        await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+
+        var restarted = fixture.Restart();
+        restarted.Evaluator.StaleIsUnknown = true;
+        await restarted.RecoverAsync();
+
+        devices.ShouldAllBe(d => restarted.Store.Get(d.Id.Value).Value.Summary.State == OverallState.Unknown);
+        restarted.Store.Get(scope).ShouldBeEquivalentTo(counts);
+    }
+
+    private static async Task<List<StateChange>> ReadAsync(IStateChangeListener listener, int count)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var changes = new List<StateChange>();
+        while (changes.Count < count)
+        {
+            changes.Add(await listener.Changes.ReadAsync(limit.Token));
+        }
+
+        return changes;
+    }
+
+    [Fact]
+    public async Task STA_U_070_A_gained_partition_continues_from_the_snapshot_of_the_node_that_had_it()
+    {
+        // This node knows the partitions as they were; then another one has them and snapshots what happened there.
+        var own = new TestParticipant();
+        var node = new StateFixture(participants: [own]);
+        var (server, devices) = Seed(node, 3);
+        node.Apply(node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("closed")));
+        await node.RecoverAsync();
+        node.Tracker.Unsubscribe();
+        var theirs = new TestParticipant();
+        var other = new StateFixture(previous: node, participants: [theirs]);
+        other.Log.AddRange(node.Log);
+        await other.RecoverAsync();
+        other.Registry.DeleteDevice(devices[1].Id);
+        var added = TestEntities.Door(serverId: server.Id, locationId: server.LocationId);
+        other.Registry.CreateDevice(added);
+        var record = other.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("forced"));
+        other.Apply(record);
+        other.Apply(other.Records.Property(added.Id, null, TestTypes.Position, WpValue.Enum("open")));
+        var partition = Partitioning.Of(devices[0].Id);
+        var key = Guid.NewGuid();
+        theirs.Pending[partition] = [new StateItem("thing", key, partition, "{}"u8.ToArray(), record.Sequence)];
+        await other.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        own.Restored.Clear();
+        var seen = node.Store.CurrentSequence;
+
+        await node.Recovery.LoadGainedAsync(_all, CancellationToken.None);
+
+        Guid[] ids = [devices[0].Id.Value, devices[2].Id.Value, added.Id.Value, server.Id.Value];
+        Normalised(node, ids).ShouldBe(Normalised(other, ids));
+        node.Store.Get(devices[1].Id.Value).IsSuccess.ShouldBeFalse();
+        var scope = new AggregateScope(AggregateScopeKind.Server, server.Id.Value);
+        node.Store.Get(scope).ShouldBeEquivalentTo(other.Store.Get(scope));
+        own.Restored[partition].ShouldHaveSingleItem().Key.ShouldBe(key);
+        own.RestoredCheckpoints[partition].ShouldBe(record.Sequence);
+
+        // Only what follows that snapshot is replayed, and an open view hears of what is new here.
+        node.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(other.Store.PartitionStore(partition).Sequence);
+        node.Store.CurrentSequence.ShouldBeGreaterThan(seen);
+    }
+
+    [Fact]
+    public async Task STA_U_071_Changes_collected_before_a_partition_was_loaded_are_not_written_over_the_loaded_state()
+    {
+        var participant = new TestParticipant();
+        var node = new StateFixture(participants: [participant]);
+        var (_, devices) = Seed(node, 1);
+        await node.RecoverAsync();
+        var partition = Partitioning.Of(devices[0].Id);
+        node.Apply(node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("open")));
+        participant.Pending[partition] = [new StateItem("thing", Guid.NewGuid(), partition, "{}"u8.ToArray(), 1)];
+        node.Persistence.FailNext = 1000;
+        await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        node.Persistence.FailNext = 0;
+
+        await node.Recovery.LoadGainedAsync(_all, CancellationToken.None);
+        participant.Pending.Clear();
+        await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+
+        node.Persistence.Items.ShouldNotContain(i => i.Kind == "thing");
+        node.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(0, "nothing is stored: the replay brings the record back");
+    }
+
+    [Fact]
+    public async Task STA_U_072_Without_the_database_a_gained_partition_continues_from_memory_and_the_registry()
+    {
+        var node = new StateFixture();
+        var (server, devices) = Seed(node, 2);
+        await node.RecoverAsync();
+        node.Apply(node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("open")));
+        node.Tracker.Unsubscribe();
+        node.Registry.DeleteDevice(devices[1].Id);
+        var added = TestEntities.Door(serverId: server.Id, locationId: server.LocationId);
+        node.Registry.CreateDevice(added);
+        node.Persistence.FailReads = true;
+
+        await node.Recovery.LoadGainedAsync(_all, CancellationToken.None);
+
+        node.Store.Get(devices[0].Id.Value).Value.Properties[TestTypes.Position].Value.ShouldBe(WpValue.Enum("open"));
+        node.Store.Get(devices[1].Id.Value).IsSuccess.ShouldBeFalse();
+        node.Store.Get(added.Id.Value).IsSuccess.ShouldBeTrue();
+        node.Subscriber.GetRecoveryCheckpoint(Partitioning.Of(devices[0].Id)).ShouldBe(node.Log[^1].Sequence);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task STA_U_073_A_stored_snapshot_that_ends_before_the_log_does_not_replace_newer_memory(bool written)
+    {
+        var participant = new TestParticipant();
+        var node = new StateFixture(participants: [participant]);
+        var (_, devices) = Seed(node, 2);
+        await node.RecoverAsync();
+        var partition = Partitioning.Of(devices[0].Id);
+        if (written)
+        {
+            node.Apply(node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("closed")));
+            await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        }
+
+        var stored = node.Snapshotter.Checkpoint(partition);
+        var record = node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("open"));
+        node.Apply(record);
+        participant.Positions[partition] = new SnapshotPosition(record.Sequence);
+        participant.Restored.Clear();
+        node.Retention.First = record.Sequence + 1;
+
+        await node.Recovery.LoadGainedAsync([partition], CancellationToken.None);
+
+        node.Store.Get(devices[0].Id.Value).Value.Properties[TestTypes.Position].Value.ShouldBe(WpValue.Enum("open"));
+        node.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(record.Sequence);
+        participant.Restored.ShouldBeEmpty();
+        node.Snapshotter.Checkpoint(partition).ShouldBe(stored);
+
+        // The next snapshot brings the stored one up to the memory.
+        await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        node.Snapshotter.Checkpoint(partition).ShouldBe(record.Sequence);
+        node.Persistence.Items.ShouldContain(i => i.Key == devices[0].Id.Value);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task STA_U_074_Each_consumer_and_stream_of_a_gained_partition_is_compared_on_its_own(bool system, bool storedNewer)
+    {
+        var participant = new TestParticipant();
+        var node = new StateFixture(participants: [participant]);
+        var (_, devices) = Seed(node, 1);
+        await node.RecoverAsync();
+        var partition = Partitioning.Of(devices[0].Id);
+        var record = node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("closed"));
+        node.Apply(record);
+        await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        participant.Restored.Clear();
+
+        // The state is as stored. The participant is further in one of the streams, or behind the stored one.
+        if (storedNewer)
+        {
+            participant.Positions[partition] = new SnapshotPosition(record.Sequence - 1);
+            node.Retention.First = record.Sequence + 10;
+        }
+        else if (system)
+        {
+            participant.Positions[partition] = new SnapshotPosition(record.Sequence, 7);
+            participant.StoredSystem = 3;
+            node.Retention.FirstSystem = 6;
+        }
+        else
+        {
+            participant.Positions[partition] = new SnapshotPosition(record.Sequence + 5);
+            node.Retention.First = record.Sequence + 3;
+        }
+
+        await node.Recovery.LoadGainedAsync([partition], CancellationToken.None);
+
+        participant.Restored.ContainsKey(partition).ShouldBe(storedNewer);
+        node.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(record.Sequence);
+    }
+
+    private static readonly int[] _all = [.. Enumerable.Range(0, Partitioning.PartitionCount)];
+
     private static (Server Server, List<Device> Devices) Seed(StateFixture fixture, int count)
     {
         fixture.Types.Add(TestTypes.Server());
