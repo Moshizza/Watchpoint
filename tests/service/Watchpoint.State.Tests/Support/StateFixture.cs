@@ -186,7 +186,11 @@ internal sealed class RetainedLog : IEventLogReader
 
     public LogStreamEnd? SystemEnd { get; set; }
 
-    public ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct) => ValueTask.FromResult(stream == LogStream.Sys ? SystemEnd : End);
+    public bool FailEnd { get; set; }
+
+    public ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct) => FailEnd
+        ? throw new PipelineException(PipelineErrors.LogUnavailable("No leader."))
+        : ValueTask.FromResult(stream == LogStream.Sys ? SystemEnd : End);
 
     public ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct) => ValueTask.FromResult(First);
 

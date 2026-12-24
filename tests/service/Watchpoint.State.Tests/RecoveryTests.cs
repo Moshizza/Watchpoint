@@ -421,6 +421,38 @@ public sealed class RecoveryTests
         participant.Continued[0].ShouldBe(known ? (new SnapshotPosition(0, 12, 7), true) : (new SnapshotPosition(0, 40), false));
     }
 
+    [Fact]
+    public async Task STA_U_083_An_end_that_cannot_be_read_resets_nothing()
+    {
+        var participant = new TestParticipant { StoredSystem = 40 };
+        var node = new StateFixture(participants: [participant]);
+        Seed(node, 1);
+        node.Retention.FailEnd = true;
+
+        await node.Recovery.RestoreAsync(CancellationToken.None);
+
+        participant.Continued[0].ShouldBe((new SnapshotPosition(0, 40), false));
+        node.Snapshotter.Pending.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task STA_U_084_Memory_past_the_end_of_the_log_is_not_kept_for_a_gained_partition()
+    {
+        var participant = new TestParticipant();
+        var node = new StateFixture(participants: [participant]);
+        Seed(node, 1);
+        node.Retention.End = new LogStreamEnd(1, 0);
+        await node.RecoverAsync();
+        participant.Restored.Clear();
+        participant.Positions[3] = new SnapshotPosition(500);
+        node.Retention.End = new LogStreamEnd(2, 20);
+        node.Retention.First = 10;
+
+        await node.Recovery.LoadGainedAsync([3], CancellationToken.None);
+
+        participant.Restored.ContainsKey(3).ShouldBeTrue("its records are in a log that is gone");
+    }
+
     private static readonly int[] _all = [.. Enumerable.Range(0, Partitioning.PartitionCount)];
 
     private static (Server Server, List<Device> Devices) Seed(StateFixture fixture, int count)

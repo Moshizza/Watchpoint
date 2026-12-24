@@ -350,6 +350,8 @@ internal sealed class StateRecovery : IStateLifecycle
         var gapNames = new List<string>();
         long? first = null;
         long? firstSystem = null;
+        var end = await EndAsync(LogStream.Log, ct).ConfigureAwait(false);
+        LogStreamEnd? systemEnd = null;
         var participants = _snapshotter.Participants;
         var consumers = Enumerable.Range(0, participants.Count).GroupBy(i => participants[i].Consumer).ToList();
         foreach (var partition in partitions)
@@ -380,10 +382,13 @@ internal sealed class StateRecovery : IStateLifecycle
                 if (memory.System != saved.System)
                 {
                     firstSystem ??= await FirstSystemSequenceAsync(ct).ConfigureAwait(false);
+                    systemEnd ??= await EndAsync(LogStream.Sys, ct).ConfigureAwait(false);
                     system = Gap.Of(memory.System, saved.System, firstSystem.Value);
                 }
 
-                if ((log.MemoryBetter || system.MemoryBetter) && !(log.StoredBetter || system.StoredBetter))
+                // A memory past the end is one of a log that was lost: nothing can go on from it.
+                var gone = memory.Log > end?.LastSequence || memory.System > systemEnd?.LastSequence;
+                if ((log.MemoryBetter || system.MemoryBetter) && !(log.StoredBetter || system.StoredBetter) && !gone)
                 {
                     keptNames.Add($"{consumer}/{partition}");
                     kept.UnionWith(slots.Select(s => (s, partition)));
