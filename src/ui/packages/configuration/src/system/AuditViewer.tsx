@@ -529,16 +529,19 @@ export function AuditViewer() {
   const [initial] = useState(() => defaultFilter(search));
   const [filter, setFilter] = useState(initial);
   const [selected, setSelected] = useState<AuditEntry | undefined>(undefined);
+  // Beside the filter, which *Apply* replaces; the export follows both.
+  const [sort, setSort] = useState<AuditFilter['sort']>(undefined);
+  const query = { ...filter, ...(sort === undefined ? {} : { sort }) };
   const pages = useInfiniteQuery({
-    queryKey: [...auditKey, filter],
+    queryKey: [...auditKey, query],
     enabled: view,
     initialPageParam: undefined as string | undefined,
     getNextPageParam: (last: Page<AuditEntry>) => last.nextCursor ?? undefined,
-    queryFn: ({ pageParam }) => system.audit(filter, pageParam),
+    queryFn: ({ pageParam }) => system.audit(query, pageParam),
   });
   const exporting = useMutation({
     mutationFn: async () => {
-      const file = await system.exportAudit(filter);
+      const file = await system.exportAudit(query);
       saveFile(file.blob, file.fileName ?? 'audit.csv');
     },
   });
@@ -547,6 +550,7 @@ export function AuditViewer() {
     () => [
       {
         id: 'occurredAt',
+        accessorFn: (entry) => entry.occurredAt,
         header: t('config.audit.columns.occurredAt'),
         cell: ({ row }) => formatDateTime(row.original.occurredAt, { culture, timeZone, style: 'short' }),
       },
@@ -618,6 +622,9 @@ export function AuditViewer() {
             data={entries}
             columns={columns}
             getRowId={(entry) => String(entry.id)}
+            onSortingChange={(sorting) => {
+              setSort(sorting[0] === undefined ? undefined : sorting[0].desc ? 'desc' : 'asc');
+            }}
             hasNextPage={pages.hasNextPage}
             isLoading={pages.isFetching}
             onFetchNextPage={() => void pages.fetchNextPage()}

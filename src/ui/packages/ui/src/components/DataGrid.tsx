@@ -1,6 +1,7 @@
 import {
   type ColumnDef,
   columnSizingFeature,
+  createSortedRowModel,
   flexRender,
   rowSelectionFeature,
   type RowSelectionState,
@@ -11,13 +12,18 @@ import {
   useTable,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
-import { useT } from '@watchpoint/i18n';
+import { useCulture, useT } from '@watchpoint/i18n';
 import { ArrowDown, ArrowUp, ArrowUpDown, RefreshCw } from 'lucide-react';
-import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, useEffect, useMemo, useRef, useState } from 'react';
 import { cn } from '../utils.ts';
 
 /** What the grid uses of the table library: nothing is registered that no grid needs. */
-const features = tableFeatures({ columnSizingFeature, rowSelectionFeature, rowSortingFeature });
+const features = tableFeatures({
+  columnSizingFeature,
+  rowSelectionFeature,
+  rowSortingFeature,
+  sortedRowModel: createSortedRowModel(),
+});
 
 /** A column of the grid. */
 export type DataGridColumn<TData extends object> = ColumnDef<typeof features, TData, unknown>;
@@ -30,7 +36,13 @@ export interface DataGridProps<TData extends object> {
   isLoading?: boolean;
   hasNextPage?: boolean;
   onFetchNextPage?: () => void;
+  /** The caller sorts (the server does): a header click reports the sorting and the rows stay as given. */
   onSortingChange?: (sorting: SortingState) => void;
+  /**
+   * The grid sorts the rows itself, in the order of the user's language; only for a list that is loaded completely.
+   * Without this and without `onSortingChange`, no header can be sorted.
+   */
+  sortRows?: boolean;
   onRowSelectionChange?: (selectedRows: TData[]) => void;
   getRowId?: (row: TData, index: number) => string;
   className?: string;
@@ -45,12 +57,15 @@ export function DataGrid<TData extends object>({
   hasNextPage = false,
   onFetchNextPage,
   onSortingChange,
+  sortRows = false,
   onRowSelectionChange,
   getRowId,
   className,
   rowHeight = 36,
 }: DataGridProps<TData>) {
   const t = useT('app');
+  const { culture } = useCulture();
+  const collator = useMemo(() => new Intl.Collator(culture, { numeric: true }), [culture]);
   const [sorting, setSorting] = useState<SortingState>([]);
   const [rowSelection, setRowSelection] = useState<RowSelectionState>({});
   const [focusedRowIndex, setFocusedRowIndex] = useState<number>(0);
@@ -62,6 +77,16 @@ export function DataGrid<TData extends object>({
     columns,
     state: { sorting, rowSelection },
     enableRowSelection: true,
+    enableSorting: sortRows || onSortingChange !== undefined,
+    manualSorting: !sortRows,
+    // A column may bring its own order (`sortFn`).
+    defaultColumn: {
+      sortFn: (a, b, columnId) => {
+        const x = a.getValue(columnId);
+        const y = b.getValue(columnId);
+        return typeof x === 'number' && typeof y === 'number' ? x - y : collator.compare(String(x), String(y));
+      },
+    },
     onSortingChange: (updater) => {
       const nextSorting = typeof updater === 'function' ? updater(sorting) : updater;
       setSorting(nextSorting);
@@ -110,7 +135,8 @@ export function DataGrid<TData extends object>({
   }, [virtualItems, rows.length, hasNextPage, isLoading, onFetchNextPage]);
 
   const handleKeyDown = (e: KeyboardEvent<HTMLDivElement>) => {
-    if (rows.length === 0) return;
+    // The keys of a header's sort button are its own.
+    if (rows.length === 0 || (e.target instanceof Element && e.target.closest('thead') !== null)) return;
 
     switch (e.key) {
       case 'ArrowDown': {
@@ -174,12 +200,15 @@ export function DataGrid<TData extends object>({
               {headerGroup.headers.map((header) => {
                 const canSort = header.column.getCanSort();
                 const isSorted = header.column.getIsSorted();
+                const label = flexRender(header.column.columnDef.header, header.getContext());
 
                 return (
                   <th
                     key={header.id}
                     scope="col"
-                    aria-sort={isSorted ? (isSorted === 'desc' ? 'descending' : 'ascending') : 'none'}
+                    aria-sort={
+                      !canSort ? undefined : isSorted ? (isSorted === 'desc' ? 'descending' : 'ascending') : 'none'
+                    }
                     style={{ width: header.getSize() !== 150 ? header.getSize() : undefined }}
                     onClick={header.column.getToggleSortingHandler()}
                     className={cn(
@@ -187,9 +216,13 @@ export function DataGrid<TData extends object>({
                       canSort && 'cursor-pointer hover:bg-wp-border/30',
                     )}
                   >
-                    <div className="flex items-center gap-1">
-                      {flexRender(header.column.columnDef.header, header.getContext())}
-                      {canSort && (
+                    {canSort ? (
+                      // Its click reaches the cell's handler, so the whole cell stays the mouse target.
+                      <button
+                        type="button"
+                        className="flex cursor-pointer items-center gap-1 rounded focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-wp-text"
+                      >
+                        {label}
                         <span className="text-wp-text-muted">
                           {isSorted === 'asc' ? (
                             <ArrowUp className="w-3.5 h-3.5" aria-hidden="true" />
@@ -199,8 +232,10 @@ export function DataGrid<TData extends object>({
                             <ArrowUpDown className="w-3 h-3 opacity-40" aria-hidden="true" />
                           )}
                         </span>
-                      )}
-                    </div>
+                      </button>
+                    ) : (
+                      <div className="flex items-center gap-1">{label}</div>
+                    )}
                   </th>
                 );
               })}

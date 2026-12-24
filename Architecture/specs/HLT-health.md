@@ -99,8 +99,8 @@ system events `health.warning` / `health.error` / `health.recovered { item, metr
 (severity warning/fault) with hysteresis (recover below 90 % of the threshold for 2 min),
 so default alarm rule templates (`std.system.health.error`) can alarm on them and NOT can notify
 the IT group. The kinds are declared at composition (`AddSystemEvents`, EVT §6). A transition happens
-once, so while the event log is unavailable its event waits (in order, at most 1,000, in memory) and is
-published with a later snapshot, at the time of that snapshot; an event the publisher refuses is logged (3704) and dropped.
+once, so its event waits (in order, at most 1,000, in memory) until the log has it; beyond the limit the oldest is dropped
+and logged (3704), as is one the publisher refuses. The events are published beside the health loop (§6).
 
 Each collector declares its `Scope` (a reading can name its own): `Site` for items that every node measures alike (Database,
 Event log, Files, Security, Licence, Backups), `Node` (the default) for items that one node alone reports (its resources),
@@ -153,6 +153,12 @@ reach raises none; the dashboard shows it on that node.
 - Publishing a snapshot never waits for NATS: the client holds a send when the connection is lost just before it, or takes
   no more data, and that would stop the node's health loop. One send runs at a time; meanwhile only the latest snapshot is
   kept for the next, and the node's own subscribers get every one at once. While the connection is not open nothing is sent.
+- **The health loop never waits for the event log** (T9.05i): an append can last `Log:AppendTimeout` while NATS is away,
+  and a snapshot is stale after 30 s. One pass per queue (node events, site events) publishes beside the loop, in order,
+  and the next snapshot starts it again when the log was unavailable. An event keeps its id at every attempt. A pass
+  publishes only the site events of a snapshot that has left, and gives up a send when the lease is lost. A stopping node
+  makes one last pass of at most 5 s and logs how many events it could not publish (3711): its node events are then lost
+  (they are only in memory); its site events are in the report, which the other nodes have.
 - History: 5-minute aggregates (min/avg/max per metric) stored in `wp_health.metrics_5m` for 30
   days (sparkline charts and the capacity advisor).
 
@@ -240,6 +246,7 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | 3708 | Information | This node now reports the site-wide health items |
 | 3709 | Information | This node no longer reports the site-wide health items |
 | 3710 | Information | Capacity recommendation: {Rule} |
+| 3711 | Warning | {Count} health events were not published before this node stopped |
 | 3720 | Information | Diagnostic bundle {BundleId} created ({Bytes} bytes) by {User} |
 
 ## 11. Tests
@@ -284,6 +291,11 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
 | HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
 | HLT-U-053 | An open dashboard says that access ended when the right to view it is lost (API §8.6) |
+| HLT-U-063 | A log that does not answer holds no snapshot back; the waiting events leave once, in order, when it does |
+| HLT-U-064 | A stopping node publishes what waits, or logs how many it could not |
+| HLT-U-065 | An event waiting when the `site-health` lease is lost is published once, by the next node |
+| HLT-U-066 | A running pass publishes no site event before the snapshot that lists it has left |
+| HLT-U-067 | A node event keeps its id when the answer of its append is lost |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks

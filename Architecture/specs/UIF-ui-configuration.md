@@ -171,7 +171,7 @@ actions, connector messages (keys relative to `packages.<id>.`) and validation c
 
 ### 7.1 Packages catalogue (`/config/integrations/packages`)
 
-Grid with one row per version of a package: name, version, publisher, state (Active, Disabled, Invalid,
+Grid (sorted by its headers in the browser, T3.11c; so is the connections grid) with one row per version of a package: name, version, publisher, state (Active, Disabled, Invalid,
 Superseded…), signature status, systems (connector types), connections using it. **Superseded** is worked
 out by the UI: an active version while a newer version of the same package is active too (the server
 keeps both active, IRT §4.5). Signature status: signed, delivered with Watchpoint, development key
@@ -375,7 +375,8 @@ server's problems on the fields, even when there are errors) or as quick edits.
   shows sessions to close, users locked out (list) vs keeping access, devices/alarms affected,
   what still runs; confirmation checkbox "I understand that N operators will be signed out";
   start. When active: banner with end/extend buttons (`MaintenanceBanner`).
-- **AuditViewer** (`admin.audit.view`): filters (time range, actor picker, action prefix tree
+- **AuditViewer** (`admin.audit.view`): the time header sorts on the server (`sort=asc|desc`, export too; no other
+  column sorts, T3.11c); filters (time range, actor picker, action prefix tree
   from catalogue, object type + id, outcome, min severity, text, correlation id), virtualised
   grid, detail drawer (actor info, objects with links, reason, details rendered as JSON tree,
   diffs rendered with `DiffView` when details contain a diff), chain verification status chip
@@ -513,6 +514,8 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-122 | What uses an object that cannot go: kind, name with a link to its editor, and how many more; in the refused publish and in the Problems panel (T3.02f) |
 | UIF-U-123 | A member a nested settings object no longer declares is not sent back (T4.06d) |
 | UIF-U-124 | An open connection page says that access ended when the right to view it is lost (API §8.6) |
+| UIF-U-125 | Packages and connections grids sort by their headers, by keyboard too (T3.11c) |
+| UIF-U-126 | Audit log sorts by time on the server, export included; its other columns have no sorting (T3.11c) |
 
 ## 13. Tasks
 
@@ -524,3 +527,4 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | T3.13 | §9 | UIF-U-071…UIF-U-090 |
 | T3.14 | §10–§11 (WorkstationsPage on the T3.16b API) | UIF-U-091…UIF-U-121 |
 | T3.02f | §5.4, §6 (objects in use) | UIF-U-122 |
+| T3.11c | §7, §11 (sort arrows) | UIF-U-125, UIF-U-126 |
