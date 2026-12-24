@@ -450,6 +450,10 @@ is no error. The queued record of a system alarm is written only while the parti
 dropped (log 2645): the next owner evaluated the event itself, and a late record would undo what it did since. An operator's action that was
 not written when the partition was lost is dropped with it. The durable `alarms-sys` of earlier versions is no longer used and can be deleted.
 
+The stored snapshot of a gained partition is loaded first (STA §8.3) and can be older than what this node wrote before it lost the partition. The
+replay of `WP_SYS` normally skips records this node wrote, because their effect is in memory; after a load it is not, so the ids of the
+partition are forgotten and its records are applied. A load during a replay starts the replay of that partition again.
+
 **Open lists** (T1.25g). A stored snapshot and a replay set alarms without a transition, so nothing is sent for each of them. When the
 partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4), and when the replay of `WP_SYS` has restored system
 alarms, every open subscription of the `alarms` topic gets **one** fresh snapshot, without a resync: the list stays on screen until it is
@@ -798,6 +802,9 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-163 | A reader never sees half an escalation: priority and level change together (T0.20f) |
 | ALM-U-168 | A node evaluates the system rules of its own partitions; a gained one, also one lost and gained again, is replayed before it is live; one lost meanwhile is no error (T9.02g) |
 | ALM-U-169 | The queued record of a system alarm is dropped when its partition was lost, or lost and gained again, and the next owner's record is applied (T9.02g) |
+| ALM-U-170 | A system alarm raised, snapshotted, then acknowledged and raised again here; partition lost and gained again from that older snapshot → the records this node wrote are applied: same state, count and operator (T9.02g) |
+| ALM-U-171 | A snapshot replaces the alarms and the checkpoint of a gained partition: an alarm closed on the other node goes (T9.02g) |
+| ALM-U-172 | The position of the alarms, in memory and in a stored snapshot, has the sequences of `WP_LOG` and `WP_SYS` (T9.02g, STA §8.3) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -835,7 +842,7 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10e | §7.2, §8 (concurrent readers) | ALM-U-139…ALM-U-142 |
 | T2.10d | §9 (replay after a kill) | ALM-U-143…ALM-U-148, ALM-I-003 |
 | T2.10f | §9 (what a replay restores, system alarms) | ALM-U-149…ALM-U-155, ALM-I-021, ALM-I-022 |
-| T9.02g | §9 (system alarms in a cluster), §17 (2645) | ALM-U-168, ALM-U-169, ALM-I-023, ALM-I-024 |
+| T9.02g | §9 (system alarms in a cluster), §17 (2645) | ALM-U-168…ALM-U-172, ALM-I-023, ALM-I-024 |
 | T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |
 | T0.20f | §11 (one change per escalation) | ALM-U-163 |
 | T1.25g | §9 (open lists after a recovery) | ALM-U-164…ALM-U-166 |
