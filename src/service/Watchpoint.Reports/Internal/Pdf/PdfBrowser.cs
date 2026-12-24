@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
@@ -265,7 +266,7 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
             while (true)
             {
                 var info = await session.SendAsync("SystemInfo.getProcessInfo").WaitAsync(ct).ConfigureAwait(false);
-                var used = info is { } json ? json.GetProperty("processInfo").EnumerateArray().Sum(p => WorkingSet(p.GetProperty("id").GetInt32())) : 0;
+                var used = info is { } json ? json.GetProperty("processInfo").EnumerateArray().Sum(p => Memory(p.GetProperty("id").GetInt32())) : 0;
                 if (used > options.Value.MemoryLimitMb * 1024L * 1024)
                 {
                     tooLarge();
@@ -282,14 +283,22 @@ internal sealed partial class PdfBrowser(IOptions<PdfOptions> options, TimeProvi
         }
     }
 
-    private static long WorkingSet(int pid)
+    /// <summary>The memory of a process alone: what it shares with the others would be counted once for each.</summary>
+    private static long Memory(int pid)
     {
         try
         {
+            if (OperatingSystem.IsLinux())
+            {
+                // Pages: size, resident, shared, …
+                var pages = File.ReadAllText($"/proc/{pid}/statm").Split(' ');
+                return (long.Parse(pages[1], CultureInfo.InvariantCulture) - long.Parse(pages[2], CultureInfo.InvariantCulture)) * Environment.SystemPageSize;
+            }
+
             using var process = Process.GetProcessById(pid);
-            return process.WorkingSet64;
+            return process.PrivateMemorySize64;
         }
-        catch (Exception e) when (e is ArgumentException or InvalidOperationException)
+        catch (Exception e) when (e is ArgumentException or InvalidOperationException or IOException or UnauthorizedAccessException)
         {
             return 0;
         }

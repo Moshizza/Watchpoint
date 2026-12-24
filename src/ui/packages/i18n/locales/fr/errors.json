@@ -950,6 +950,12 @@
     "busy": "Vous avez déjà des rapports en cours. Attendez qu'un rapport soit terminé.",
     "queue_full": "{waiting} rapports attendent déjà. Réessayez plus tard.",
     "interrupted": "Le service s'est arrêté pendant la création du rapport. Relancez-le.",
+    "pdf": {
+      "unavailable": "{reason, select, not_installed {Le PDF n’est pas installé sur ce serveur. Choisissez HTML, XLSX ou CSV.} sandbox {Le PDF n’est pas disponible : ce serveur ne permet pas la protection dont son navigateur a besoin. Votre administrateur trouvera plus de détails dans l’état du système.} other {Le PDF n’est pas disponible : son navigateur ne démarre pas sur ce serveur. Votre administrateur trouvera plus de détails dans l’état du système.}}"
+    },
+    "render": {
+      "failed": "{reason, select, time {La création du PDF a pris trop de temps. Choisissez une période plus courte ou moins d’emplacements.} memory {Le rapport est trop grand pour un PDF. Choisissez une période plus courte ou moins d’emplacements.} other {Le PDF n’a pas pu être créé. Réessayez.}}"
+    },
     "run": {
       "not_found": "Cette création de rapport n'existe pas."
     }

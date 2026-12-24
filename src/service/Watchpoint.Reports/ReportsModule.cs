@@ -10,6 +10,7 @@ using Watchpoint.Reports.Internal.Catalogue;
 using Watchpoint.Reports.Internal.Configuration;
 using Watchpoint.Reports.Internal.Execution;
 using Watchpoint.Reports.Internal.Model;
+using Watchpoint.Reports.Internal.Pdf;
 using Watchpoint.Reports.Internal.Providers;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
@@ -57,6 +58,9 @@ public static class ReportsModule
         services.TryAddSingleton<ReportAudit>();
         services.TryAddSingleton<CsvRenderer>();
         services.TryAddSingleton<XlsxRenderer>();
+        services.AddOptions<PdfOptions>().BindConfiguration(PdfOptions.Section);
+        services.TryAddSingleton<PdfBrowser>();
+        services.AddHostedService<PdfCheck>();
         services.TryAddSingleton<ReportQueue>();
         services.TryAddSingleton<RunStore>();
         services.TryAddSingleton(new ReportsNode(node.Value));
@@ -65,6 +69,24 @@ public static class ReportsModule
         services.TryAddSingleton<ReportTemplateObjectType>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<IConfigApplier, ReportConfigApplier>());
         return services;
+    }
+
+    /// <summary>Why PDF does not work on this node although its browser is there, for the health of the system.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <returns><c>sandbox</c> or <c>not_started</c>; <see langword="null"/> when it works or is not installed.</returns>
+    public static string? PdfProblem(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<PdfBrowser>().Unavailable is { } reason and not PdfBrowser.NotInstalled ? reason : null;
+    }
+
+    /// <summary>Whether PDF is installed on this node.</summary>
+    /// <param name="services">The node service provider.</param>
+    /// <returns><see langword="true"/> when its browser is there.</returns>
+    public static bool PdfInstalled(IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        return services.GetRequiredService<PdfBrowser>().Unavailable != PdfBrowser.NotInstalled;
     }
 
     /// <summary>Registers the object type and loads the templates; the host calls it after the schema migrations.</summary>
@@ -76,7 +98,7 @@ public static class ReportsModule
         ArgumentNullException.ThrowIfNull(services);
         services.GetService<IConfigObjectTypeRegistry>()?.Register(services.GetRequiredService<ReportTemplateObjectType>());
         services.GetRequiredService<IFileCategories>().Register(new FileCategory(RunService.FileCategory, ReportsDbContext.ModuleName, 200L * 1024 * 1024,
-            new HashSet<string>(["text/html", "text/csv", "application/zip", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"], StringComparer.Ordinal),
+            new HashSet<string>(["text/html", "application/pdf", "text/csv", "application/zip", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"], StringComparer.Ordinal),
             RunService.Retention, Sensitive: true));
         await services.GetRequiredService<TemplateStore>().LoadAsync(cancellationToken).ConfigureAwait(false);
         await services.GetRequiredService<RunStore>().CleanAsync(services.GetRequiredService<ReportsNode>().Id, services.GetRequiredService<TimeProvider>().GetUtcNow(), RunService.Retention, cancellationToken)

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Api.Contracts;
@@ -10,6 +11,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal;
+using Watchpoint.Reports.Internal.Execution;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Runs;
 using Watchpoint.Reports.Internal.Storage;
@@ -22,6 +24,7 @@ using TestIds = Watchpoint.Testing.Ids.TestIds;
 namespace Watchpoint.Reports.Tests;
 
 /// <summary>Runs and their files (spec RPT §6.1).</summary>
+[Collection("browser")]
 public sealed class RunTests : IDisposable
 {
     private static readonly Dictionary<string, JsonElement> _none = [];
@@ -38,6 +41,8 @@ public sealed class RunTests : IDisposable
     private readonly RunStore _runs;
     private readonly RunService _service;
     private readonly OutputPolicy _policy;
+    private readonly ReportExecutor _executor;
+    private readonly ReportAudit _audit;
 
     public RunTests()
     {
@@ -48,9 +53,13 @@ public sealed class RunTests : IDisposable
         _reports = new ReportService(_store, executor, new HtmlRenderer(new ReportTexts()), _clock, audit);
         _runs = new RunStore(_db);
         _policy = new OutputPolicy(executor);
-        _service = new RunService(_reports, executor, new HtmlRenderer(new ReportTexts()), new CsvRenderer(new ReportTexts()), new XlsxRenderer(new ReportTexts()), audit, _queue, _runs, _files, _jobs, _people, _people, _clock,
-            new ReportsNode(TestIds.User(99).Value), NullLogger<RunService>.Instance);
+        (_executor, _audit) = (executor, audit);
+        _service = Service(Environment.GetEnvironmentVariable("WATCHPOINT_PDF_BROWSER") ?? "none");
     }
+
+    private RunService Service(string browser) => new(_reports, _executor, new HtmlRenderer(new ReportTexts()), new CsvRenderer(new ReportTexts()), new XlsxRenderer(new ReportTexts()),
+            PdfTests.New(browser), _audit, _queue, _runs, _files, _jobs, _people, _people, _clock,
+            new ReportsNode(TestIds.User(99).Value), NullLogger<RunService>.Instance);
 
     private static RunRequest Request(params ReportFormat[] formats) => new("site.test", _none, formats, "en", "Europe/Paris");
 
@@ -87,6 +96,31 @@ public sealed class RunTests : IDisposable
         text[2].Split("\r\n").Length.ShouldBe(6002);
         var run = (await _runs.FindAsync(id, R.Ct)).ShouldNotBeNull();
         ((ReportRunStatus)run.Status, run.Rows, run.StartedAt, run.FinishedAt, run.Error).ShouldBe((ReportRunStatus.Succeeded, 6000, R.Now, R.Now, null));
+    }
+
+    [Fact]
+    public async Task RPT_U_046_A_run_makes_a_PDF_with_its_own_limit_of_rows()
+    {
+        PdfTests.Browser();
+        var (_, work) = await StartAsync(1, ReportFormat.Pdf);
+        (await work).ShouldBeSuccess();
+        var file = _files.Stored.ShouldHaveSingleItem();
+        (file.Info.Name, file.Info.ContentType).ShouldBe(("Test-report-20261224-200000.pdf", "application/pdf"));
+        using var pdf = UglyToad.PdfPig.PdfDocument.Open(file.Content);
+        var text = string.Concat(pdf.GetPages().Select(p => p.Text)).Replace(" ", string.Empty, StringComparison.Ordinal);
+        text.ShouldContain("Door1999");
+        text.ShouldNotContain("Door2000");
+        text.ShouldContain("Onlythefirst2,000rowsareshown.");
+    }
+
+    [Fact]
+    public async Task RPT_U_047_Without_a_browser_a_PDF_is_refused_at_once()
+    {
+        var service = Service("none");
+        (await service.StartAsync(Request(ReportFormat.Html, ReportFormat.Pdf), _people.Reader(1), R.Ct)).ShouldFailWith("reports.pdf.unavailable").Args["reason"].ShouldBe("not_installed");
+        _jobs.Work.ShouldBeEmpty();
+        await using var db = _db.CreateDbContext();
+        (await db.Runs.AnyAsync(R.Ct)).ShouldBeFalse();
     }
 
     [Fact]

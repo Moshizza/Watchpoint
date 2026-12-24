@@ -91,6 +91,7 @@ public sealed class ReportsNodeFixture(PostgresContainerFixture postgres) : ApiN
 public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<ReportsNodeFixture>
 {
     private static readonly string[] _formats = ["html", "xlsx", "csv"];
+    private static readonly string[] _pdf = ["pdf"];
 
     private const string Range = """{"relative":"previousDays:7"}""";
 
@@ -216,6 +217,17 @@ public sealed class ReportsHostTests(ReportsNodeFixture node) : IClassFixture<Re
 
         using var all = await runner.GetAsync("api/v1/reports/runs?all=true", Ct);
         all.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+    }
+
+    [Fact]
+    public async Task RPT_I_010_A_node_without_a_browser_says_that_it_has_no_PDF()
+    {
+        using var partial = node.Client(node.Partial);
+        var formats = JsonNode.Parse(await partial.GetStringAsync("api/v1/report-formats", Ct))!["items"]!.AsArray();
+        formats.Select(f => (f!["format"]!.GetValue<string>(), f["available"]!.GetValue<bool>(), (string?)f["reason"])).ShouldBe([("html", true, null), ("xlsx", true, null), ("csv", true, null), ("pdf", false, "not_installed")]);
+        using var refused = await partial.PostAsJsonAsync("api/v1/reports/runs", new { template = "std.alarmStatistics", formats = _pdf, parameters = new { range = JsonNode.Parse(Range) } }, Ct);
+        refused.StatusCode.ShouldBe(HttpStatusCode.ServiceUnavailable);
+        JsonNode.Parse(await refused.Content.ReadAsStringAsync(Ct))!["code"]!.GetValue<string>().ShouldBe("reports.pdf.unavailable");
     }
 
     private static int Count(string html, string text) => html.Split($"<bdi>{text}</bdi>").Length - 1;

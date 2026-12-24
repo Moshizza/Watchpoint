@@ -2968,6 +2968,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-formats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The formats of runs, and why one is not available on this node */
+        get: operations["ReportFormats_List"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/reports/preview": {
         parameters: {
             query?: never;
@@ -4079,6 +4096,14 @@ export interface components {
                 [key: string]: string;
             };
         };
+        FormatDto: {
+            format: components["schemas"]["ReportFormat"];
+            available: boolean;
+            reason: null | string;
+        };
+        FormatListDto: {
+            items: components["schemas"]["FormatDto"][];
+        };
         GrantDto: {
             /** Format: uuid */
             id: null | string;
@@ -4388,7 +4413,7 @@ export interface components {
          */
         RepeatBehaviour: "counter" | "newAlarm";
         /** @enum {unknown} */
-        ReportFormat: "html" | "xlsx" | "csv";
+        ReportFormat: "html" | "xlsx" | "csv" | "pdf";
         ReportOutput: {
             format: components["schemas"]["ReportFormat"];
             /** Format: uuid */
@@ -18534,6 +18559,71 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DataSourceListDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ReportFormats_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["FormatListDto"];
                 };
             };
             /** @description Problem details (RFC 9457) */

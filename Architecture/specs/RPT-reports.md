@@ -23,7 +23,7 @@
 
 | Uses | Used by |
 |---|---|
-| K, HIS (`IHistoryQueries`, aggregates), ALM/CMD/EVT/AUD/MNT/REG (data providers), RGT (rights of the requesting identity), FIL (outputs), NOT (delivery), SCH (calendars for shift ranges, Cronos for cron), CFG (template and schedule object types), API (jobs), PuppeteerSharp (MIT) + bundled `chrome-headless-shell` (BSD-3), ClosedXML (MIT), NodaTime (Apache-2.0) | UIO/UIF (viewer, editor), AUT (M8 "run report" action), operators and managers |
+| K, HIS (`IHistoryQueries`, aggregates), ALM/CMD/EVT/AUD/MNT/REG (data providers), RGT (rights of the requesting identity), FIL (outputs), NOT (delivery), SCH (calendars for shift ranges, Cronos for cron), CFG (template and schedule object types), API (jobs), PuppeteerSharp (MIT) with an optional `chrome-headless-shell` (§6.3), ClosedXML (MIT), NodaTime (Apache-2.0) | UIO/UIF (viewer, editor), AUT (M8 "run report" action), operators and managers |
 
 ## 3. Layout
 
@@ -38,7 +38,8 @@ Watchpoint.Reports/
 │   ├── Model/ TemplateValidator.cs, ParameterValues.cs, ReportRange.cs (relative ranges), Placeholders.cs, ReportJson.cs
 │   ├── Providers/ (one class per data source), LocationNames.cs
 │   ├── Execution/ ReportExecutor.cs, ParameterResolver.cs, BindingKeys.cs
-│   ├── Rendering/ HtmlRenderer.cs, ChartModel.cs, SvgChartRenderer.cs, MarkdownText.cs, ValueFormatter.cs, ReportTexts.cs, Html.cs, report.css
+│   ├── Rendering/ HtmlRenderer.cs, ChartModel.cs, SvgChartRenderer.cs, MarkdownText.cs, ValueFormatter.cs, ReportTexts.cs, Html.cs, Paper.cs, report.css, Fonts/
+│   ├── Pdf/ PdfBrowser.cs, PdfCheck.cs
 │   ├── Standard/ (standard templates, JSON)
 │   ├── Configuration/ReportTemplateObjectType.cs, Storage/ (ReportsDbContext.cs, TemplateStore.cs, Migrations/)
 │   └── ReportService.cs
@@ -127,7 +128,7 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
   without a number.
 - `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
   `thenBy`; they are computed by the database (HIS §7), at most 10,000 rows. Events: at most 32 days.
-- Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML and PDF, 200 in a preview; what was cut says so in the output. A source has
+- Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML, 2,000 for PDF, 200 in a preview; what was cut says so in the output. A source has
   60 s. **One** time limit covers the wait, the queries and the rendering: 60 s for a preview, 10 min for a run.
 - A node makes two previews at a time and a person one (`reports.busy`).
 
@@ -161,14 +162,20 @@ A **preview** answers at once (HTML, tables cut at 200 rows). A **run** makes fi
 
 ### 6.3 PDF
 
-- `PdfRenderer` keeps a pool of 2 headless Chromium processes (`chrome-headless-shell` shipped in
-  `<install>/chromium/`, version pinned per release), launched with `--headless`, `--no-sandbox`
-  only on Linux containers where the sandbox is unavailable (otherwise sandbox on), no network:
-  request interception aborts every request that is not `data:` or the in-memory document.
-- `page.SetContentAsync(html)` then `PdfAsync` with page size/orientation, margins, header/footer
-  templates (site name, page x/y, generation time); timeout 120 s; process recycled after 50
-  renders or on crash.
-- Fonts: bundled Noto Sans, Noto Sans Arabic, Noto Kufi (OFL) — no system font dependency.
+The HTML document of §6.2 (2,000 rows per table, 12,000 values in all, which need about 600 MB) printed by a headless Chromium (`chrome-headless-shell`), with a page of its own (`Paper`):
+size and margins of the template, site and title above, the template's footer (else the time and the zone) and "page / pages" below. A chart is
+never higher than a page. Tables repeat their head.
+
+- **PDF is optional.** The browser is not part of the service: `Reports:Pdf:Browser` names it, `<install>/chromium/` otherwise. Without it there
+  is no PDF (`reports.pdf.unavailable`, reason `not_installed`), and `GET /report-formats` says why. The version is pinned in
+  `deploy/versions.env`.
+- **The browser runs in its sandbox or not at all.** When it cannot start with it, there is no PDF (reason `sandbox`; `not_started` for
+  anything else), and the health of the node says so (HLT §5). The node tries it after its start and every 10 min while it does not work.
+- **A browser per document**, with an empty profile that is deleted afterwards and none of the service's environment variables.
+- Scripts are off. Every request that is not `data:` is refused; names resolve to nothing and the proxy leads nowhere.
+- It is ended after 120 s (`Reports:Pdf:Timeout`) or above 1 GB of its processes' own memory (`MemoryLimitMb`): `reports.render.failed`, reason `time`,
+  `memory` or `browser`. The time limit of the run (§5) counts as well.
+- Fonts: Noto Sans (Latin, Greek, Cyrillic) and Noto Sans Arabic (OFL) are in the document. Other scripts use the fonts of the server.
 
 ### 6.4 XLSX and CSV
 
@@ -252,6 +259,7 @@ culture, time_zone, status, queued_at, started_at, finished_at, outputs, rows, e
 |---|---|---|
 | `GET /api/v1/report-templates`, `{key}` | `reports.run` | Templates the user can run (all data sources permitted). They are changed in drafts (CFG) |
 | `GET /api/v1/report-data-sources` | `config.reports.edit` | Catalogue with schemas |
+| `GET /api/v1/report-formats` | `reports.run` | `{ items: [{ format, available, reason? }] }` for this node |
 | `POST /api/v1/reports/preview` `{ template, parameters, culture?, timeZone? }` | `reports.run` | `{ html }`, tables cut at 200 rows; to be shown in a sandboxed frame |
 | `POST /api/v1/reports/runs` `{ template, formats, parameters?, culture?, timeZone? }` | `reports.run` | → job; result `{ run, outputs }` |
 | `GET /api/v1/reports/runs`, `{id}` | `reports.run` (own); `?all=true` and those of others: `admin.audit.view`, without their files | |
@@ -264,18 +272,20 @@ culture, time_zone, status, queued_at, started_at, finished_at, outputs, rows, e
 Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datasource.unknown`,
 `reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`, `reports.queue_full`,
 `reports.run.not_found`, `reports.interrupted`,
-`reports.render.failed`, `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
+`reports.pdf.unavailable`, `reports.render.failed` (args reason), `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
 `reports.export.folder_not_allowed`.
 
 | EventId | Level | Message |
 |---|---|---|
 | 3250 | Information | Report {Template} run {RunId} by {Identity}: {Formats} in {ElapsedMs} ms ({Rows} rows) |
 | 3251 | Warning | Report run {RunId} failed: {Error} |
-| 3260 | Warning | Chromium process recycled ({Reason}) |
+| 3260 | Warning | The PDF browser does not start ({Reason}); there is no PDF. It said: {Words} |
+| 3261 | Warning | The PDF browser failed ({Reason}) |
+| 3262 | Warning | The PDF browser was ended ({Reason}) |
 | 3270 | Information | Scheduled report {Schedule} delivered to {Recipients} recipients |
 
 Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.reports.duration`
-(histogram), `watchpoint.reports.pdf.pool.busy` (gauge).
+(histogram).
 
 ## 11. Tests
 
@@ -299,8 +309,8 @@ Metrics: `watchpoint.reports.runs` (counter: template, outcome), `watchpoint.rep
 | RPT-U-016 | SVG charts: bar, stacked, line, area, pie, heatmap golden SVGs; RTL mirroring; accessibility titles |
 | RPT-U-017 | KPI comparison to previous period |
 | RPT-U-018 | Group blocks repeat per value |
-| RPT-U-019 | PDF renderer: network requests blocked (test page referencing external URL) |
-| RPT-U-020 | PDF pool recycling after N renders and on crash |
+| RPT-U-019 | PDF: nothing is loaded and nothing runs |
+| RPT-U-020 | PDF: a browser per document that leaves nothing; ended after its time or memory; not used without its sandbox |
 | RPT-U-021 | PDF page setup, header/footer, fonts embedded (Arabic shaping) |
 | RPT-U-022 | XLSX: sheets naming, typed cells, filters, frozen header, parameters sheet, RTL |
 | RPT-U-023 | CSV: RFC 4180 quoting, BOM option, zip for several data sets |

@@ -36,6 +36,7 @@ public sealed class HealthModule : IWatchpointModule
         services.AddSingleton<IIntegrationHealthSource>(sp => new IntegrationSource(sp.GetService<IConnectionManager>(), sp.GetService<IHostRegistry>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<ICalendarHealthSource>(sp => new CalendarSource(sp.GetService<ICalendarFaults>()));
         services.AddSingleton<IFilesHealthSource>(sp => new FilesSource(sp.GetRequiredService<IFileStatistics>()));
+        services.AddSingleton<IPdfHealthSource>(sp => new PdfSource(sp));
         services.AddSingleton<ILicenceHealthSource>(sp => new LicenceSource(sp.GetRequiredService<ILicenceGate>()));
         var snapshotInterval = Watchpoint.State.StateModule.SnapshotInterval(context.Configuration);
         var bundled = node.Nats.Mode == NatsMode.Bundled;
@@ -106,6 +107,12 @@ public sealed class HealthModule : IWatchpointModule
             var load = membership?.Members.FirstOrDefault(m => m.Id == membership.Self)?.Load ?? NodeLoad.Empty;
             return new NodeLoadSample(load.Devices, load.Connections, load.Partitions, 0);
         }
+    }
+
+    /// <summary>The PDF documents of reports (spec RPT §6.3).</summary>
+    private sealed class PdfSource(IServiceProvider services) : IPdfHealthSource
+    {
+        public PdfSample Sample() => new(Watchpoint.Reports.ReportsModule.PdfInstalled(services), Watchpoint.Reports.ReportsModule.PdfProblem(services));
     }
 
     /// <summary>The licence state and quota usage (spec LIC) as the licence collector reads them.</summary>

@@ -66,6 +66,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Integrations | Per connection state, reasons, flooding, silent connector; per host state, restarts | state Faulted → Error; Degraded/Reconnecting > 5 min → Warning |
 | Video | Gateways up, streams, WebRTC failures rate | gateway down → Error |
 | Scripts | Script host up, suspended scripts, limit breaches/h | suspended → Warning |
+| PDF | Per node with the browser of PDF reports (RPT §6.3): whether it starts | does not start, or not in its sandbox → Warning |
 | Files | Disk usage per category, quota usage, integrity issues, replication backlog | quota 80/95 %; integrity → Error |
 | Security | Certificates expiry (node, CA, SMTP/LDAP pins), audit chain status, failed sign-ins rate | cert 30/7 days; chain failure → Error |
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |

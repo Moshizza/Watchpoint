@@ -14,6 +14,7 @@ using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal;
 using Watchpoint.Reports.Internal.Catalogue;
 using Watchpoint.Reports.Internal.Model;
+using Watchpoint.Reports.Internal.Pdf;
 using Watchpoint.Reports.Internal.Runs;
 using Watchpoint.Reports.Internal.Storage;
 
@@ -42,6 +43,11 @@ public static class ReportsEndpoints
             ApiResults.Ok(new DataSourceListDto([.. catalogue.All.Select(s => s.Descriptor).OrderBy(d => d.Key, StringComparer.Ordinal).Select(DataSourceDto.Of)])))
             .RequirePermission(ReportPermissions.ConfigEdit).ConfigurationEndpoint().Produces<DataSourceListDto>().WithName("ReportDataSources_List")
             .WithSummary("The data sources of templates");
+
+        api.MapGet("/report-formats", ([FromServices] PdfBrowser pdf) =>
+            ApiResults.Ok(new FormatListDto([.. Enum.GetValues<ReportFormat>().Select(f => (Format: f, Reason: f == ReportFormat.Pdf ? pdf.Unavailable : null))
+                .Select(f => new FormatDto(f.Format, f.Reason is null, f.Reason))])))
+            .RequirePermission(ReportPermissions.Run).Produces<FormatListDto>().WithName("ReportFormats_List").WithSummary("The formats of runs, and why one is not available on this node");
 
         api.MapPost("/reports/preview", PreviewAsync).RequirePermission(ReportPermissions.Run).Heavy().Produces<PreviewDto>().WithName("Reports_Preview")
             .WithSummary("A report as an HTML document, tables cut at 200 rows");
@@ -133,6 +139,14 @@ internal sealed record TemplateDto(Guid? Id, string Key, LocalizedName Name, Loc
 {
     public static TemplateDto Of(StoredTemplate t) => new(t.Id, t.Template.Key, t.Template.Name, t.Template.Description, t.Template.Parameters, t.Standard, t.Version);
 }
+
+internal sealed record FormatListDto(IReadOnlyList<FormatDto> Items);
+
+/// <summary>A format of runs.</summary>
+/// <param name="Format">The format.</param>
+/// <param name="Available">Whether this node makes it.</param>
+/// <param name="Reason">Why not: <c>not_installed</c>, <c>sandbox</c> or <c>not_started</c>.</param>
+internal sealed record FormatDto(ReportFormat Format, bool Available, string? Reason);
 
 internal sealed record DataSourceListDto(IReadOnlyList<DataSourceDto> Items);
 

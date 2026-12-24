@@ -11,6 +11,9 @@ public enum ReportFormat
 
     /// <summary>A CSV file per table and chart; a ZIP file when there are several.</summary>
     Csv,
+
+    /// <summary>The document on paper; only on a node that has a browser for it.</summary>
+    Pdf,
 }
 
 /// <summary>Where a run is.</summary>

@@ -16,6 +16,9 @@ internal sealed class HtmlRenderer(ReportTexts texts)
     /// <summary>The most values of all tables together; later tables are cut and say so.</summary>
     public const int MaxCells = 200_000;
 
+    /// <summary>The same for paper: the browser needs about 45 MB for 1,000 values.</summary>
+    public const int MaxPaperCells = 12_000;
+
     /// <summary>The most repetitions of a group.</summary>
     public const int MaxGroups = 100;
 
@@ -49,6 +52,8 @@ internal sealed class HtmlRenderer(ReportTexts texts)
         private int _charts;
 
         public bool Print { get; init; }
+
+        private int Most => Print ? MaxPaperCells : MaxCells;
 
         public string Render()
         {
@@ -156,7 +161,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
             var data = View(table.Data);
             var columns = (table.Columns is { Count: > 0 } chosen ? chosen : [.. data.Columns.Select(c => new TableColumn(c.Name))])
                 .Select(c => (At: data.IndexOf(c.Name), Label: c.Label?.Resolve(format.Culture) ?? ColumnName(c.Name))).ToList();
-            var most = Math.Min(Math.Min(table.MaxRows ?? int.MaxValue, report.TableRows), Math.Max(0, (MaxCells - _cells) / columns.Count));
+            var most = Math.Min(Math.Min(table.MaxRows ?? int.MaxValue, report.TableRows), Math.Max(0, (Most - _cells) / columns.Count));
             var rows = Math.Min(data.Rows.Count, most);
             _cells += rows * columns.Count;
             _html.Append("<section class=\"table\"><table>");
@@ -255,7 +260,7 @@ internal sealed class HtmlRenderer(ReportTexts texts)
         private void Numbers(ChartModel model)
         {
             var cells = model.Categories.Count * (model.Series.Count + 1);
-            if (_cells + cells > MaxCells)
+            if (_cells + cells > Most)
             {
                 return;
             }

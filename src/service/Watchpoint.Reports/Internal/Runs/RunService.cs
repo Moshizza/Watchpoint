@@ -9,6 +9,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Reports.Contracts;
 using Watchpoint.Reports.Internal.Execution;
 using Watchpoint.Reports.Internal.Model;
+using Watchpoint.Reports.Internal.Pdf;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Storage;
 
@@ -31,7 +32,7 @@ internal sealed record RunRequest(string Template, IReadOnlyDictionary<string, J
 /// Makes reports in the background (spec RPT §6.1): one at a time, within one time limit for the queries and the rendering, for its reader with
 /// the rights of the moment it is made. The files belong to that reader.
 /// </summary>
-internal sealed partial class RunService(ReportService reports, ReportExecutor executor, HtmlRenderer html, CsvRenderer csv, XlsxRenderer xlsx, ReportAudit audit, ReportQueue queue, RunStore runs,
+internal sealed partial class RunService(ReportService reports, ReportExecutor executor, HtmlRenderer html, CsvRenderer csv, XlsxRenderer xlsx, PdfBrowser pdf, ReportAudit audit, ReportQueue queue, RunStore runs,
     IFileStore files, IJobRegistry jobs, IUserDirectory users, IPermissionEvaluator evaluator, TimeProvider time, ReportsNode node, ILogger<RunService> logger)
 {
     public const string JobKind = "reports.run";
@@ -43,6 +44,9 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
     /// <summary>The most rows of a table in HTML.</summary>
     public const int MaxHtmlRows = 5_000;
 
+    /// <summary>The most rows of a table in PDF.</summary>
+    public const int MaxPdfRows = 2_000;
+
     /// <summary>How long files and runs are kept.</summary>
     public static readonly TimeSpan Retention = TimeSpan.FromDays(90);
 
@@ -51,6 +55,11 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
     public async Task<Result<(Guid Run, JobInfo Job)>> StartAsync(RunRequest request, ICurrentUser user, CancellationToken ct)
     {
         // What is wrong with the request is said now, not by the job; the rights are looked at again when the report is made.
+        if (request.Formats.Contains(ReportFormat.Pdf) && pdf.Unavailable is { } missing)
+        {
+            return ReportErrors.PdfUnavailable(missing);
+        }
+
         if (!(await reports.GetAsync(request.Template, user, ct).ConfigureAwait(false)).TryGetValue(out var template, out var error))
         {
             return error;
@@ -144,7 +153,7 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
         ReportReader reader, IJobProgress progress, CancellationToken ct)
     {
         if (!(await reports.GetAsync(run.Template, reader, ct).ConfigureAwait(false)).TryGetValue(out var template, out var error)
-            || !(await executor.RunAsync(new ReportRequest(template.Template, parameters, run.Culture, run.TimeZone, formats is [ReportFormat.Html] ? MaxHtmlRows : MaxRows), reader, ct)
+            || !(await executor.RunAsync(new ReportRequest(template.Template, parameters, run.Culture, run.TimeZone, formats.All(f => f is ReportFormat.Html or ReportFormat.Pdf) ? MaxHtmlRows : MaxRows), reader, ct)
                 .ConfigureAwait(false)).TryGetValue(out var data, out error))
         {
             return error;
@@ -162,7 +171,12 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
             var content = new FileStream(path, new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.ReadWrite, Options = FileOptions.DeleteOnClose | FileOptions.Asynchronous });
             await using (content.ConfigureAwait(false))
             {
-                var (extension, type) = await RenderAsync(format, data, content, ct).ConfigureAwait(false);
+                if (!(await RenderAsync(format, data, content, ct).ConfigureAwait(false)).TryGetValue(out var made, out error))
+                {
+                    return error;
+                }
+
+                var (extension, type) = made;
                 await content.FlushAsync(ct).ConfigureAwait(false);
                 content.Position = 0;
                 var name = $"{FileNames.Safe(template.Template.Name.Resolve(run.Culture))}-{run.QueuedAt:yyyyMMdd-HHmmss}.{extension}";
@@ -183,13 +197,17 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
         return (outputs, data.Data.Values.Sum(d => (long)d.Rows.Count));
     }
 
-    private async Task<(string Extension, string Type)> RenderAsync(ReportFormat format, ReportData data, Stream output, CancellationToken ct)
+    private async Task<Result<(string Extension, string Type)>> RenderAsync(ReportFormat format, ReportData data, Stream output, CancellationToken ct)
     {
         switch (format)
         {
             case ReportFormat.Html:
                 await output.WriteAsync(Encoding.UTF8.GetBytes(html.Render(data with { TableRows = MaxHtmlRows }, ct)), ct).ConfigureAwait(false);
                 return ("html", "text/html");
+            case ReportFormat.Pdf:
+                var paper = html.RenderForPaper(data with { TableRows = MaxPdfRows }, ct);
+                var printed = await pdf.RenderAsync(paper, output, ct).ConfigureAwait(false);
+                return printed.IsSuccess ? ("pdf", "application/pdf") : printed.Error;
             case ReportFormat.Xlsx:
                 xlsx.Write(data, output, ct);
                 return ("xlsx", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet");

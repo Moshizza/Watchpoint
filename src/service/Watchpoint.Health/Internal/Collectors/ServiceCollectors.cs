@@ -102,6 +102,26 @@ internal sealed class ScriptsCollector(IScriptHostHealthSource? source) : IHealt
     }
 }
 
+/// <summary>PDF documents of reports (HLT §5): nothing when they are not installed, a warning when their browser does not start.</summary>
+internal sealed class PdfCollector(HealthNode node, IPdfHealthSource? source) : IHealthCollector
+{
+    public string Name => "Pdf";
+
+    public string Category => HealthCategories.Node;
+
+    public ValueTask<IReadOnlyList<HealthReading>> CollectAsync(DateTimeOffset at, CancellationToken ct)
+    {
+        IReadOnlyList<HealthReading> readings = source?.Sample() is { Installed: true } pdf
+            ?
+            [
+                new($"node.{node.Id:N}.pdf", Category, Texts.Item("pdf", ("node", node.Name)), [], pdf.Problem is null ? HealthStatus.Ok : HealthStatus.Warning,
+                    pdf.Problem is null ? null : Texts.Says(pdf.Problem == "sandbox" ? "pdfSandbox" : "pdfNotStarted")),
+            ]
+            : [];
+        return ValueTask.FromResult(readings);
+    }
+}
+
 /// <summary>Files (HLT §5): usage and quota per category, integrity issues (error), replication backlog.</summary>
 internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollector
 {

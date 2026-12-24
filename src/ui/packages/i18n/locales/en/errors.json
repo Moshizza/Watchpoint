@@ -950,6 +950,12 @@
     "busy": "You already have reports in progress. Wait until one is done.",
     "queue_full": "{waiting} reports are already waiting. Try again later.",
     "interrupted": "The service stopped while the report was being made. Start it again.",
+    "pdf": {
+      "unavailable": "{reason, select, not_installed {PDF is not installed on this server. Choose HTML, XLSX or CSV.} sandbox {PDF is not available: this server does not allow the protection its browser needs. Your administrator finds more in the system health.} other {PDF is not available: its browser does not start on this server. Your administrator finds more in the system health.}}"
+    },
+    "render": {
+      "failed": "{reason, select, time {Making the PDF took too long. Choose a shorter period or fewer locations.} memory {The report is too large for a PDF. Choose a shorter period or fewer locations.} other {The PDF could not be made. Try again.}}"
+    },
     "run": {
       "not_found": "There is no such report run."
     }

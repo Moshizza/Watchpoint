@@ -12173,6 +12173,58 @@
         "x-wp-config": true
       }
     },
+    "/api/v1/report-formats": {
+      "get": {
+        "tags": [
+          "Reports"
+        ],
+        "summary": "The formats of runs, and why one is not available on this node",
+        "operationId": "ReportFormats_List",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FormatListDto"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "reports.run"
+      }
+    },
     "/api/v1/reports/preview": {
       "post": {
         "tags": [
@@ -16443,6 +16495,42 @@
           }
         }
       },
+      "FormatDto": {
+        "required": [
+          "format",
+          "available",
+          "reason"
+        ],
+        "type": "object",
+        "properties": {
+          "format": {
+            "$ref": "#/components/schemas/ReportFormat"
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        }
+      },
+      "FormatListDto": {
+        "required": [
+          "items"
+        ],
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FormatDto"
+            }
+          }
+        }
+      },
       "GrantDto": {
         "required": [
           "id",
@@ -17537,7 +17625,8 @@
         "enum": [
           "html",
           "xlsx",
-          "csv"
+          "csv",
+          "pdf"
         ]
       },
       "ReportOutput": {

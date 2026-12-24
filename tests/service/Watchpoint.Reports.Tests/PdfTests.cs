@@ -12,6 +12,7 @@ using Watchpoint.Reports.Internal.Execution;
 using Watchpoint.Reports.Internal.Pdf;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Time;
 using Xunit;
 using PdfOptions = Watchpoint.Reports.Internal.Pdf.PdfOptions;
 
@@ -21,9 +22,10 @@ namespace Watchpoint.Reports.Tests;
 /// PDF (spec RPT §6.3) with the pinned browser (<c>tools/ci/fetch-chromium.sh</c>), named by <c>WATCHPOINT_PDF_BROWSER</c>. Without it these tests
 /// are skipped, never in CI. The browser needs its sandbox: on Linux it does not run as root.
 /// </summary>
+[Collection("browser")]
 public sealed class PdfTests
 {
-    private static string Browser()
+    internal static string Browser()
     {
         var path = Environment.GetEnvironmentVariable("WATCHPOINT_PDF_BROWSER");
         if (path is null)
@@ -35,7 +37,7 @@ public sealed class PdfTests
         return path!;
     }
 
-    private static PdfBrowser New(string path, Action<PdfOptions>? change = null)
+    internal static PdfBrowser New(string path, Action<PdfOptions>? change = null)
     {
         var options = new PdfOptions { Browser = path };
         change?.Invoke(options);
@@ -99,6 +101,18 @@ public sealed class PdfTests
     }
 
     [Fact]
+    public async Task RPT_U_020_The_largest_document_stays_within_the_memory()
+    {
+        var source = new FakeSource("test", R.Columns) { Rows = [.. Enumerable.Range(0, 5000).Select(i => new object?[] { R.Now, "Porte n° " + i + " بوابة", "alarms.bands.low", 1L, 1L, 60.0 })] };
+        var data = (await R.Executor([source]).RunAsync(new ReportRequest(R.Template(new TableBlock("t", R.Data()), new TableBlock("u", R.Data())), new Dictionary<string, JsonElement>(), "fr", "Europe/Paris", 5000), new Reader(), R.Ct))
+            .ShouldBeSuccess();
+        var html = new HtmlRenderer(new ReportTexts()).RenderForPaper(data, R.Ct);
+        (html.Split("<tr>").Length * R.Columns.Count).ShouldBeInRange(HtmlRenderer.MaxPaperCells, HtmlRenderer.MaxPaperCells + 30);
+        using var pdf = await PrintAsync(html);
+        pdf.NumberOfPages.ShouldBeGreaterThan(30);
+    }
+
+    [Fact]
     public async Task RPT_U_020_A_browser_that_takes_too_long_or_too_much_is_ended()
     {
         var path = Browser();
@@ -144,7 +158,7 @@ public sealed class PdfTests
     }
 
     [Fact]
-    public async Task RPT_U_021_Without_a_browser_or_its_sandbox_there_is_no_pdf_and_the_reason_is_known()
+    public async Task RPT_U_047_Without_a_browser_or_its_sandbox_there_is_no_pdf_and_the_reason_is_known()
     {
         using var output = new MemoryStream();
         var none = New(Path.Combine(AppContext.BaseDirectory, "nothing"));
@@ -176,6 +190,31 @@ public sealed class PdfTests
             (await browser.RenderAsync("<p>x</p>", output, R.Ct)).ShouldFailWith("reports.pdf.unavailable").Args["reason"].ShouldBe("not_started");
             folder.Delete(true);
         }
+    }
+
+    [Fact]
+    public async Task RPT_U_047_A_browser_that_does_not_work_is_tried_again()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Skip("The browser of this test is a script.");
+            return;
+        }
+
+        var folder = Directory.CreateTempSubdirectory("wp-fake-");
+        var (path, starts) = (Path.Combine(folder.FullName, "browser"), Path.Combine(folder.FullName, "starts"));
+        await File.WriteAllTextAsync(path, $"#!/bin/sh\necho x >> '{starts}'\nexit 1\n", R.Ct);
+        File.SetUnixFileMode(path, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+        var clock = new TestClock(R.Now);
+        using var check = new PdfCheck(New(path), clock);
+        await check.StartAsync(R.Ct);
+        await clock.WaitForTimersAsync(1, R.Ct);
+        (await File.ReadAllLinesAsync(starts, R.Ct)).Length.ShouldBe(1);
+        clock.Advance(PdfCheck.Again);
+        await clock.WaitForTimersAsync(2, R.Ct);
+        (await File.ReadAllLinesAsync(starts, R.Ct)).Length.ShouldBe(2);
+        await check.StopAsync(R.Ct);
+        folder.Delete(true);
     }
 
     [Theory]

@@ -2884,6 +2884,7 @@
       "licence": "Licence",
       "load": "Load of {node}",
       "memory": "Memory of {node}",
+      "pdf": "PDF documents on {node}",
       "pipelineBacklog": "Pipeline backlog on {node}",
       "pipelineIngest": "Pipeline ingest on {node}",
       "pipelineLatency": "Pipeline latency on {node}",
@@ -2915,6 +2916,8 @@
       "licenceRestricted": "The licence restricts the product.",
       "fileStoreNotThisDatabase": "The file directory does not belong to this database: nothing is collected or checked. Check the database connection and that the disk is mounted; the log names the setting that accepts it.",
       "fileSweepHeld": "Many stored files are unknown to the database and are kept. Check the database; the log names the setting that removes them.",
+      "pdfNotStarted": "The browser that makes PDF documents does not start; the log says why. There is no PDF on this node.",
+      "pdfSandbox": "The browser that makes PDF documents cannot use its sandbox on this node, so it is not used: there is no PDF. Allow unprivileged user namespaces for the service account.",
       "scriptHostDown": "The script host is down.",
       "calendarMissing": "Calendars that do not exist are still used: {calendars}. Not in force because of it: {rules, plural, one {# alarm rule} other {# alarm rules}} and the scheduled rights of {grants, plural, one {# user} other {# users}}. Create the calendars again or choose others."
     },
