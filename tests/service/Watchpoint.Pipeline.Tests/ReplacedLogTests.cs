@@ -34,7 +34,7 @@ public sealed class ReplacedLogTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_093_Running_consumer_reads_every_record_of_a_restored_log()
+    public async Task PIP_U_095_Running_consumer_reads_every_record_of_a_restored_log()
     {
         var watcher = Watcher();
         await using var consumer = Consumers(watcher).CreateDurable("history", LogStream.Log, [], _options);
@@ -65,7 +65,7 @@ public sealed class ReplacedLogTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_094_A_restore_the_stream_has_already_passed_is_noticed_by_the_record_at_the_position()
+    public async Task PIP_U_096_A_restore_the_stream_has_already_passed_is_noticed_by_the_record_at_the_position()
     {
         var watcher = Watcher();
         await AppendAsync(5);
@@ -99,7 +99,7 @@ public sealed class ReplacedLogTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_095_No_answer_retention_and_a_hole_are_not_a_replaced_log()
+    public async Task PIP_U_097_No_answer_retention_and_a_hole_are_not_a_replaced_log()
     {
         var watcher = Watcher();
         await AppendAsync(10);
@@ -121,7 +121,7 @@ public sealed class ReplacedLogTests : IAsyncDisposable
     }
 
     [Fact]
-    public async Task PIP_U_096_A_missing_stream_is_created_again_after_a_while_by_one_node()
+    public async Task PIP_U_098_A_missing_stream_is_created_again_after_a_while_by_one_node()
     {
         var first = Watcher();
         var second = Watcher();

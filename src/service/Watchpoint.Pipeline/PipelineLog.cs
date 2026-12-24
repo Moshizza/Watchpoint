@@ -125,7 +125,7 @@ internal static partial class PipelineLog
     [LoggerMessage(EventId = 1675, Level = LogLevel.Warning, Message = "The partitions of the other nodes cannot be followed at the moment; what this node shows of them is not up to date")]
     public static partial void FollowingInterrupted(ILogger logger, Exception exception);
 
-    [LoggerMessage(EventId = 1676, Level = LogLevel.Error, Message = "Stream {Stream} of the event log was lost or restored (generation {Generation}): records between {NewestHad} and {NewestNow} may be missing; readers start again")]
+    [LoggerMessage(EventId = 1679, Level = LogLevel.Error, Message = "Stream {Stream} of the event log was lost or restored (generation {Generation}): records between {NewestHad} and {NewestNow} may be missing; readers start again")]
     public static partial void LogReplaced(ILogger logger, string stream, int generation, DateTimeOffset? newestHad, DateTimeOffset? newestNow);
 
     [LoggerMessage(EventId = 1677, Level = LogLevel.Warning, Message = "Stream {Stream} of the event log has been missing for {Missing}; it is created again")]

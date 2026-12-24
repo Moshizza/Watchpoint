@@ -11358,6 +11358,71 @@
         "x-wp-permission": "config.system.health"
       }
     },
+    "/api/v1/health/log-replacements/{stream}/acknowledge": {
+      "post": {
+        "tags": [
+          "Health"
+        ],
+        "summary": "Acknowledges that the event log was lost or restored",
+        "operationId": "Health_AcknowledgeLogReplacement",
+        "parameters": [
+          {
+            "name": "stream",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcknowledgeReplacementBody"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "OK"
+          },
+          "401": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "403": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "400": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "429": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          },
+          "500": {
+            "description": "Problem details (RFC 9457)",
+            "content": {
+              "application/problem+json": { }
+            }
+          }
+        },
+        "x-wp-permission": "config.system.health"
+      }
+    },
     "/api/v1/health/bundles": {
       "post": {
         "tags": [
@@ -13586,6 +13651,18 @@
               "type": "string",
               "format": "uuid"
             }
+          }
+        }
+      },
+      "AcknowledgeReplacementBody": {
+        "required": [
+          "generation"
+        ],
+        "type": "object",
+        "properties": {
+          "generation": {
+            "type": "integer",
+            "format": "int32"
           }
         }
       },

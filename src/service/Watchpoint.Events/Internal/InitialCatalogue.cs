@@ -27,6 +27,7 @@ internal static class InitialCatalogue
         Add(catalogue, "host.childProcessFailed", Severity.Fault, [], ["process"], ("process", "string"), ("exitCode", "integer"));
         Add(catalogue, "history.lagWarning", Severity.Warning, [], ["consumer"], ("consumer", "string"), ("lagSeconds", "integer"));
         Add(catalogue, "eventLog.recordsLost", Severity.Fault, [], ["stream"], ("stream", "string"), ("oldPosition", "integer"), ("newPosition", "integer"));
+        Add(catalogue, "eventLog.replaced", Severity.Fault, [], ["stream"], ("stream", "string"), ("newestHad", "string"), ("newestNow", "string"));
         Add(catalogue, "rights.changed", Severity.Normal, [], ["userIds"], ("userIds", "string"));
     }
 

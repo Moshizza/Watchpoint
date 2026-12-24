@@ -44,6 +44,7 @@ public sealed class ApiTests : IDisposable
     [InlineData("GET", "/api/v1/health/recommendations", HealthPermissions.View)]
     [InlineData("GET", "/api/v1/health/thresholds", HealthPermissions.ConfigureThresholds)]
     [InlineData("PUT", "/api/v1/health/thresholds", HealthPermissions.ConfigureThresholds)]
+    [InlineData("POST", "/api/v1/health/log-replacements/{stream}/acknowledge", HealthPermissions.ConfigureThresholds)]
     [InlineData("POST", "/api/v1/health/bundles", HealthPermissions.ExportDiagnostics)]
     [InlineData("POST", "/api/v1/health/bundles/{id:guid}/confirm", HealthPermissions.ExportDiagnostics)]
     [InlineData("GET", "/api/v1/health/bundles/{id:guid}", HealthPermissions.ExportDiagnostics)]
@@ -53,7 +54,7 @@ public sealed class ApiTests : IDisposable
         var app = WebApplication.CreateBuilder().Build();
         app.MapHealthEndpoints();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();
-        endpoints.Count.ShouldBe(9, "every health endpoint is listed in this theory");
+        endpoints.Count.ShouldBe(10, "every health endpoint is listed in this theory");
 
         var endpoint = endpoints.Single(e => e.RoutePattern.RawText == route && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(method));
         endpoint.Metadata.GetMetadata<PermissionRequirement>().ShouldNotBeNull().Permission.Value.ShouldBe(permission);

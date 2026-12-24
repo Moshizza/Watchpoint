@@ -437,6 +437,30 @@ registry's transactional outbox (REG §6, §10, `IRegistryOutbox`) to `WP_CFG`:
   Until M9 the revision-derived ids make an accidental double publisher harmless within the duplicate
   window.
 
+### 5.6 A lost or restored log (T9.02o, #511)
+
+A stream can be emptied, lost or put back from an older backup under a running node. Each node looks at the three streams every 2 s
+(`IEventLogIdentity`) and keeps what it saw of each in the database (`wp_state.log_streams`, STO §7.3): the generation, the creation
+time, and the sequence, message id and time of the newest record. A node that was off reads the same row at its start, before anything
+goes on from a position (start-up phase `Recovery`, before the handshake of §7.4).
+
+The stream was **replaced** when its creation time differs, when it ends before the stored sequence, or when it holds another message id
+at it (a restore of the server's files keeps the creation time, and the stream may already have passed the old number). The same is asked
+of a record a reader saw, before it drops a delivery as already acknowledged. A record that retention removed proves nothing, nor does a
+hole. Only answers of the stream's leader count: no answer decides nothing, so an outage is never taken for a replaced log.
+
+The first node to see it raises the generation, and one system event is written (`eventLog.replaced`: stream, time of the newest record
+known, time of the newest one there is now). The health item `log.replaced.<stream>` (HLT §5) says the same on every node until an
+operator acknowledges it. A **durable consumer** carries the generation of its stream (consumer metadata `wp.generation`); one of an
+earlier generation is deleted and reads the stream from its start. History writes by record id, so a record read again adds no row.
+
+**A missing stream.** A node creates the streams at its start (§5.1). A running node creates a stream it knew again only after the leader
+has said without a break for `Log:RecreateMissingAfter` that it does not exist, and only one node of a cluster does it.
+
+**Restoring a backup of the log** (operations): stop the nodes, restore, start them. A stream restored while nodes run must be back within
+`Log:RecreateMissingAfter` of its removal. A restore that comes after a node created the stream again is refused by the server (the
+stream exists): delete the new stream and restore, which is noticed as another replacement; what was written to the deleted one is lost.
+
 ## 6. Ingest contract (used by IRT)
 
 ```csharp
@@ -846,6 +870,7 @@ public interface ISideEffectQueue
 |---|---|---|
 | `Log:Retention` | `P7D` | P1D–P30D (privacy purge completes after this window, HIS §12) |
 | `Log:MaxBytes` | 20 GB | ≥ 1 GB (bytes, or a number with `MB`, `GB`, `TB`) |
+| `Log:RecreateMissingAfter` | `PT30S` | PT0S–PT1H (§5.6) |
 | `Log:SubjectPrefix` | `wp` | `^[a-z0-9]{1,16}(\.[a-z0-9]{1,16})?$` |
 | `Log:StreamPrefix` | empty | `^[A-Z0-9_]{0,16}$` |
 | `Log:Replicas` | 1 | 1, 3, 5 |
@@ -926,6 +951,9 @@ contracts return values, not `Result`.
 | 1673 | Warning | Observations of another node could not be answered; that node asks again |
 | 1674 | Warning | This node cannot listen for the observations of partition {Partition} yet: {Reason} |
 | 1675 | Warning | The partitions of the other nodes cannot be followed at the moment; this node shows them late |
+| 1677 | Warning | Stream {Stream} of the event log has been missing for {Missing}; it is created again |
+| 1678 | Warning | The replacement of stream {Stream} could not be written to the journal |
+| 1679 | Error | Stream {Stream} of the event log was lost or restored (generation {Generation}): records between {NewestHad} and {NewestNow} may be missing; readers start again |
 
 Metrics (`Watchpoint.Pipeline`):
 
