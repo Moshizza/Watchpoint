@@ -411,6 +411,7 @@ point number, and `v_num_exact` holds the value as text when that number is not 
 - A pass cut at any step is repeated by the next one, on any node. Rows that a file of the day holds already are not written again, so nothing is lost
   or doubled; that also covers a database restored from a backup.
 - **Recording never waits** for a file. **Late rows of a sealed day are not shown by queries**, neither before nor after the drop.
+- Without TimescaleDB, rows of a month that had no partition when they came (the default partition) are not archived.
 - **Waiting rows** are archived by the next pass: those that a file holds already are thrown away, others get a further file. So an event log that is read
   again from its start brings no archived day back. An alarm or a command that changed after its day was archived is there twice, with another `seq`: the
   highest `seq` counts, or after a replaced event log the later file. If files were moved away, repeated rows cannot be recognised: a reader compares ids.
