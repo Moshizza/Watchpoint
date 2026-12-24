@@ -135,6 +135,45 @@ public sealed class LicenceImporterTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_102_A_check_that_read_before_a_reset_does_not_write_the_old_time_back()
+    {
+        using var other = new ImportHarness(_node);
+        var ahead = new ClockGuard(_node.Database, Path.Combine(Path.GetTempPath(), "wp-lic-ahead-" + Guid.NewGuid().ToString("N"), "guard.json"),
+            TestTime.CreateProvider(_node.Time.GetUtcNow().AddDays(400)));
+        await ahead.CheckAsync(Ct);
+        other.Guard.BeforeWrite = async () =>
+        {
+            other.Guard.BeforeWrite = null;
+            (await _node.Guard.ResetAsync(Ct)).ShouldBeTrue();
+        };
+
+        var late = await other.Guard.CheckAsync(Ct);
+
+        late.RolledBack.ShouldBeFalse();
+        (await _node.Guard.CheckAsync(Ct)).RolledBack.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LIC_U_103_A_caller_that_leaves_after_the_licence_is_stored_does_not_lose_its_audit()
+    {
+        using var caller = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        _node.Importer.AfterStore = caller.Cancel;
+
+        (await _node.Importer.ImportAsync(Licence("LIC-1"), _user, caller.Token)).ShouldBeSuccess();
+
+        _node.Audit.Records.ShouldHaveSingleItem().Action.Value.ShouldBe("licence.activated");
+        _node.Validator.Cached!.Licence!.LicenceId.ShouldBe("LIC-1");
+    }
+
+    [Fact]
+    public async Task LIC_U_104_A_failure_to_store_is_not_reported_as_an_import_at_the_same_moment()
+    {
+        _node.Importer.BeforeStore = () => throw new DbUpdateException("The disk is full.");
+
+        await Should.ThrowAsync<DbUpdateException>(() => _node.Importer.ImportAsync(Licence("LIC-1"), _user, Ct));
+    }
+
+    [Fact]
     public async Task LIC_U_099_Another_node_evaluates_a_licence_imported_here()
     {
         using var other = new ImportHarness(_node);

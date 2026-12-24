@@ -17,10 +17,10 @@ namespace Watchpoint.Licensing;
 public sealed record ImportLicenceBody(string? Licence, string? StepUpToken);
 
 /// <summary>One issue of the licence status.</summary>
-public sealed record LicenceIssueDto(string Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, IReadOnlyDictionary<string, object?>? Details);
+public sealed record LicenceIssueDto(LicenceIssueKind Kind, DateTimeOffset Since, DateTimeOffset? GraceUntil, IReadOnlyDictionary<string, object?>? Details);
 
 /// <summary>The licence status; everyone signed in sees the state and its issues, the rest needs <c>config.licence</c>.</summary>
-public sealed record LicenceStatusDto(string State, IReadOnlyList<LicenceIssueDto> Issues, DateTimeOffset EvaluatedAt,
+public sealed record LicenceStatusDto(LicenceState State, IReadOnlyList<LicenceIssueDto> Issues, DateTimeOffset EvaluatedAt,
     LicenceSummary? Licence, Usage? Usage);
 
 /// <summary>The hashed footprint of this node and how many components match each licensed node.</summary>
@@ -50,7 +50,7 @@ public static class LicensingEndpoints
 
         group.MapGet("footprints", ([FromServices] IFootprintCollector collector, [FromServices] ILicenceGate gate) =>
             HttpResults.From(collector.Collect(), footprint => ApiResults.Ok(new NodeFootprintDto(
-                footprint.Components.ToDictionary(c => c.Key.ToString(), c => (string?)c.Value), gate.Status.Licence?.NodeMatches ?? []))))
+                footprint.Components.ToDictionary(c => c.Key.ToString().ToLowerInvariant(), c => (string?)c.Value), gate.Status.Licence?.NodeMatches ?? []))))
             .RequirePermission(Permission).ConfigurationEndpoint().WithName("Licensing_Footprints").Produces<NodeFootprintDto>();
 
         group.MapGet("licences", async (HttpContext http, [FromServices] IDbContextFactory<LicensingDbContext> factory) =>
@@ -91,8 +91,8 @@ public static class LicensingEndpoints
             .ConfigureAwait(false);
         var status = gate.Status;
         return ApiResults.Ok(new LicenceStatusDto(
-            status.State.ToString(),
-            [.. status.Issues.Select(i => new LicenceIssueDto(i.Kind.ToString(), i.Since, i.GraceUntil, details ? i.Details : null))],
+            status.State,
+            [.. status.Issues.Select(i => new LicenceIssueDto(i.Kind, i.Since, i.GraceUntil, details ? i.Details : null))],
             status.EvaluatedAt,
             details ? status.Licence : null,
             details ? status.Usage : null));

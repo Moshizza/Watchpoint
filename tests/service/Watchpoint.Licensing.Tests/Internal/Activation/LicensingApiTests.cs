@@ -86,7 +86,7 @@ public sealed class LicensingApiTests : IAsyncLifetime
         (await client.GetAsync("/api/v1/licensing/licences", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         (await client.GetAsync("/api/v1/licensing/footprints", Ct)).StatusCode.ShouldBe(HttpStatusCode.Forbidden);
         var summary = await client.GetFromJsonAsync<JsonElement>("/api/v1/licensing/status", Ct);
-        summary.GetProperty("state").GetString().ShouldBe("Unlicensed");
+        summary.GetProperty("state").GetString().ShouldBe("unlicensed");
         summary.GetProperty("usage").ValueKind.ShouldBe(JsonValueKind.Null);
         summary.GetProperty("licence").ValueKind.ShouldBe(JsonValueKind.Null);
         _node.Audit.Records.ShouldBeEmpty();

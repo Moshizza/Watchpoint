@@ -29,17 +29,52 @@ internal sealed record ClockGuardResult(DateTimeOffset MaxSeenUtc, bool RolledBa
 /// <param name="dbFactory">Factory for the licensing database context.</param>
 /// <param name="filePath">The local file path (see <see cref="LicensingOptions.ClockGuardFilePath"/>).</param>
 /// <param name="time">Time provider.</param>
-internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory, string filePath, TimeProvider time)
+internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory, string filePath, TimeProvider time) : IDisposable
 {
     /// <summary>The rollback tolerance (spec LIC §7.6).</summary>
     public static readonly TimeSpan RollbackTolerance = TimeSpan.FromHours(24);
 
     private const int RowId = 1;
+    private const int Attempts = 3;
+
+    // One check or reset at a time on this node; the other nodes are kept apart by the row's count of resets.
+    private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>Called between the read and the write of the row, for tests of what another node does meanwhile.</summary>
+    public Func<Task>? BeforeWrite { get; set; }
+
+    /// <inheritdoc />
+    public void Dispose() => _gate.Dispose();
 
     /// <summary>Loads the current state, reconciles it with the current time, and persists the result.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The check result.</returns>
-    public async Task<ClockGuardResult> CheckAsync(CancellationToken ct)
+    public Task<ClockGuardResult> CheckAsync(CancellationToken ct) => RunAsync(() => CheckOnceAsync(ct), ct);
+
+    private async Task<T> RunAsync<T>(Func<Task<T>> action, CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            for (var attempt = 1; ; attempt++)
+            {
+                try
+                {
+                    return await action().ConfigureAwait(false);
+                }
+                catch (DbUpdateException) when (attempt < Attempts)
+                {
+                    // Another node created the row or reset it since it was read: read it again.
+                }
+            }
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    private async Task<ClockGuardResult> CheckOnceAsync(CancellationToken ct)
     {
         await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var now = time.GetUtcNow();
@@ -92,20 +127,22 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns><see langword="true"/> when a later time than now had been seen.</returns>
-    public async Task<bool> ResetAsync(CancellationToken ct)
-    {
-        var current = await CheckAsync(ct).ConfigureAwait(false);
-        var now = time.GetUtcNow();
-        if (current.MaxSeenUtc <= now)
+    public Task<bool> ResetAsync(CancellationToken ct) => RunAsync(
+        async () =>
         {
-            return false;
-        }
+            var current = await CheckOnceAsync(ct).ConfigureAwait(false);
+            var now = time.GetUtcNow();
+            if (current.MaxSeenUtc <= now)
+            {
+                return false;
+            }
 
-        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-        var row = await db.ClockGuard.AsTracking().FirstAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
-        await PersistAsync(db, row, Convert.FromBase64String(row.SigningKey), now, row.Resets + 1, ct).ConfigureAwait(false);
-        return true;
-    }
+            await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var row = await db.ClockGuard.AsTracking().FirstAsync(r => r.Id == RowId, ct).ConfigureAwait(false);
+            await PersistAsync(db, row, Convert.FromBase64String(row.SigningKey), now, row.Resets + 1, ct).ConfigureAwait(false);
+            return true;
+        },
+        ct);
 
     private async Task PersistAsync(LicensingDbContext db, ClockGuardRecord? existing, byte[] key, DateTimeOffset maxSeen, int resets, CancellationToken ct)
     {
@@ -123,15 +160,12 @@ internal sealed class ClockGuard(IDbContextFactory<LicensingDbContext> dbFactory
             existing.Resets = resets;
         }
 
-        try
+        if (BeforeWrite is { } pause)
         {
-            await db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
-        catch (DbUpdateException) when (existing is null)
-        {
-            // Another node created the row first; the next check reads it.
+            await pause().ConfigureAwait(false);
         }
 
+        await db.SaveChangesAsync(ct).ConfigureAwait(false);
         WriteFile(new ClockGuardFileRecord(maxSeen, signature, keyBase64, resets));
     }
 

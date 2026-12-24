@@ -16,6 +16,7 @@ internal sealed class RecordingAudit : IAuditSink
 
     public ValueTask WriteAsync(AuditRecord record, CancellationToken ct = default)
     {
+        ct.ThrowIfCancellationRequested();
         Records.Add(record);
         return ValueTask.CompletedTask;
     }

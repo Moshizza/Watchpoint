@@ -49,7 +49,7 @@ internal class LicensingDbContext(DbContextOptions options, StorageContextInfo i
             b.Property(e => e.MaxSeenUtc).HasColumnName("max_seen_utc");
             b.Property(e => e.Signature).HasColumnName("signature").IsRequired();
             b.Property(e => e.SigningKey).HasColumnName("signing_key").IsRequired();
-            b.Property(e => e.Resets).HasColumnName("resets");
+            b.Property(e => e.Resets).HasColumnName("resets").IsConcurrencyToken();
         });
 
         modelBuilder.Entity<StatusHistoryRecord>(b =>

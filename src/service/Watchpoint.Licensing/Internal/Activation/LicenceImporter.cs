@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.EntityFrameworkCore;
@@ -31,7 +32,14 @@ internal sealed class LicenceImporter(
     TimeProvider time,
     ILogger<LicenceImporter> logger) : IDisposable
 {
+    private const string UniqueViolation = "23505";
+
     private readonly SemaphoreSlim _gate = new(1, 1);
+
+    /// <summary>Called right before and right after the licence row is stored, for tests.</summary>
+    public Func<Task>? BeforeStore { get; set; }
+
+    public Action? AfterStore { get; set; }
 
     public async Task<Result<ImportedLicence>> ImportAsync(string content, UserId user, CancellationToken ct)
     {
@@ -106,28 +114,43 @@ internal sealed class LicenceImporter(
             });
             try
             {
-                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                if (BeforeStore is { } pause)
+                {
+                    await pause().ConfigureAwait(false);
+                }
+
+                // Once the write is on its way the caller can no longer stop it, nor what has to follow it.
+                await db.SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
             }
-            catch (DbUpdateException)
+            catch (DbUpdateException ex) when (ex.InnerException is DbException { SqlState: UniqueViolation })
             {
                 return Error.Create(ErrorKind.Conflict, LicensingErrors.ImportConflict);
             }
         }
 
+        AfterStore?.Invoke();
+
         // A clock that jumped ahead and was corrected: a licence newer than every one accepted, issued by now, proves the time.
         if ((lastIssued is null || payload.IssuedAt > lastIssued) && payload.IssuedAt <= time.GetUtcNow())
         {
-            reset = await clockGuard.ResetAsync(ct).ConfigureAwait(false);
+            try
+            {
+                reset = await clockGuard.ResetAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                LicensingLog.ValidationFailed(logger, ex);
+            }
         }
 
         await RecordAsync("licence.activated", AuditOutcome.Success, user,
-            new JsonObject { ["licenceId"] = payload.LicenceId, ["version"] = payload.Version, ["clockReset"] = reset }, ct).ConfigureAwait(false);
+            new JsonObject { ["licenceId"] = payload.LicenceId, ["version"] = payload.Version, ["clockReset"] = reset }, CancellationToken.None).ConfigureAwait(false);
         LicensingLog.LicenceImported(logger, payload.LicenceId, payload.Version, user.Value);
 
         // The licence is stored; an evaluation that fails now is repeated by the scheduler.
         try
         {
-            await validator.ValidateAsync(ct).ConfigureAwait(false);
+            await validator.ValidateAsync(CancellationToken.None).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
