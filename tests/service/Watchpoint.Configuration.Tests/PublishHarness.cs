@@ -12,6 +12,7 @@ using Watchpoint.Configuration.Internal.Versions;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Storage.Contracts;
 using Watchpoint.Testing.Logging;
 
 namespace Watchpoint.Configuration.Tests;
@@ -35,7 +36,7 @@ internal sealed class PublishHarness : IDisposable
         }
 
         Orchestrator = new PublishOrchestrator(Config.Stored, Config.Drafts, Config.Types, Appliers.Values, Store, Time,
-            _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit)
+            _loggers.CreateLogger<PublishOrchestrator>(), Sink, Audit, revisions: Revisions)
         { Node = Node };
         Publisher = NewPublisher(Scheduler);
         Versions = new VersionService(Store, Config.Drafts, _loggers.CreateLogger<VersionService>());
@@ -61,6 +62,8 @@ internal sealed class PublishHarness : IDisposable
     public FakePublishStore Store { get; } = new();
 
     public FakeSink Sink { get; } = new();
+
+    public FakeRevisions Revisions { get; } = new();
 
     public FakeAudit Audit { get; } = new();
 
@@ -237,6 +240,55 @@ internal sealed class FakeApplier(string module, FakeSource source, List<(string
                 source.Documents[entry.Ref] = new ConfigDocument(entry.Ref, entry.NewVersion, entry.After!.Value);
             }
         }
+    }
+}
+
+/// <summary>Another node that writes the configuration when a test says so.</summary>
+internal sealed class FakeRevisions : IConfigurationRevisions
+{
+    public bool HasOtherNodes => true;
+
+    public IReadOnlyList<string> Behind => [];
+
+    /// <summary>How often a publish brought its node up to date.</summary>
+    public int CaughtUp { get; private set; }
+
+    /// <summary>Publishes that have not let go of their parts.</summary>
+    public int Held { get; private set; }
+
+    /// <summary>Whether another node wrote the same parts since the given attempt began (counted over all publishes).</summary>
+    public Func<int, bool> Elsewhere { get; set; } = _ => false;
+
+    /// <summary>A part that cannot be read.</summary>
+    public string? Unread { get; set; }
+
+    public List<string> Forced { get; } = [];
+
+    public void Start()
+    {
+    }
+
+    public Task<IPublishRevisions> CatchUpAsync(IReadOnlyCollection<string> parts, CancellationToken ct)
+    {
+        CaughtUp++;
+        if (Unread is { } part)
+        {
+            throw new ConfigurationNotCurrentException(part, null);
+        }
+
+        Held++;
+        return Task.FromResult<IPublishRevisions>(new Publish(this, CaughtUp));
+    }
+
+    private sealed class Publish(FakeRevisions owner, int attempt) : IPublishRevisions
+    {
+        public Task<bool> AreCurrentAsync(DbConnection connection, DbTransaction transaction, CancellationToken ct) => Task.FromResult(!owner.Elsewhere(attempt));
+
+        public Task<bool> HaveMovedAsync(CancellationToken ct) => Task.FromResult(owner.Elsewhere(attempt));
+
+        public void InForce(string part) => owner.Forced.Add(part);
+
+        public void Dispose() => owner.Held--;
     }
 }
 

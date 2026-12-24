@@ -102,7 +102,8 @@ public static class ConfigurationModule
         services.TryAddSingleton(sp => new PublishOrchestrator(
             sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(),
             sp.GetServices<IConfigApplier>(), sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(),
-            sp.GetRequiredService<ILogger<PublishOrchestrator>>(), sp.GetService<IConfigPublishedSink>(), sp.GetService<IConfigAudit>(), sp.GetService<IMeterFactory>()));
+            sp.GetRequiredService<ILogger<PublishOrchestrator>>(), sp.GetService<IConfigPublishedSink>(), sp.GetService<IConfigAudit>(), sp.GetService<IMeterFactory>(),
+            sp.GetService<IConfigurationRevisions>()));
         services.TryAddSingleton<IPublishService>(sp => sp.GetRequiredService<PublishOrchestrator>());
         services.TryAddSingleton(sp => new DraftPublisher(
             sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<IPublishService>(),
