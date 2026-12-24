@@ -10,6 +10,12 @@ internal static partial class FilesLog
     [LoggerMessage(EventId = 2301, Level = LogLevel.Warning, Message = "Upload rejected: {Reason}")]
     public static partial void Rejected(ILogger logger, string reason);
 
+    [LoggerMessage(EventId = 2310, Level = LogLevel.Warning, Message = "File {FileId} quarantined: {Threat}")]
+    public static partial void Quarantined(ILogger logger, Guid fileId, string threat);
+
+    [LoggerMessage(EventId = 2311, Level = LogLevel.Warning, Message = "The scanner failed: {Reason}")]
+    public static partial void ScanFailed(ILogger logger, string reason);
+
     [LoggerMessage(EventId = 2331, Level = LogLevel.Error, Message = "Disk free space below minimum")]
     public static partial void DiskFull(ILogger logger);
 

@@ -15,6 +15,8 @@ internal sealed class LazyHistoryStore(Func<IHistoryStore> create, HistoryConfig
 
     private IHistoryStore Inner => _inner ??= create();
 
+    public IHistoryPrivacyStore Privacy => Inner.Privacy;
+
     public Task EnsureSchemaAsync(DateTimeOffset now, CancellationToken ct) => Inner.EnsureSchemaAsync(now, ct);
 
     public Task<int> WriteEventsAsync(IReadOnlyList<HistoryEventRow> rows, CancellationToken ct) => Inner.WriteEventsAsync(rows, ct);

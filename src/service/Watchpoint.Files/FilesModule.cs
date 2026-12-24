@@ -3,10 +3,13 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Scanning;
 using Watchpoint.Files.Internal.Storage;
+using Watchpoint.Files.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Storage.Contracts;
 
@@ -35,6 +38,11 @@ public static class FilesModule
         services.TryAddSingleton(sp => new LocalBlobStore(settings.Directory, sp.GetRequiredService<IDiskSpace>(), settings.MinFreeBytes));
         services.TryAddSingleton<IFileCategories, FileCategories>();
         services.TryAddSingleton<IFileReplicator, NoopReplicator>();
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, ImageValidator>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, SvgSanitizer>());
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<IFileValidator, PdfValidator>());
+        services.TryAddSingleton(Scanner(configuration.GetSection("Files")));
+        services.AddLoggingAuditSink();
         services.TryAddSingleton<FileStore>();
         services.TryAddSingleton<IFileStore>(sp => sp.GetRequiredService<FileStore>());
         services.TryAddSingleton<IFileReferences>(sp => sp.GetRequiredService<FileStore>());
@@ -59,7 +67,30 @@ public static class FilesModule
         var minFree = Bytes(section, "MinFreeBytes") ?? FilesSettings.DefaultMinFreeBytes;
         var quotas = section.GetSection("Quotas").GetChildren()
             .ToDictionary(c => c.Key, c => Bytes(section.GetSection("Quotas"), c.Key)!.Value, StringComparer.Ordinal);
-        return new FilesSettings(directory, node, minFree, quotas);
+        var accept = section["ScannerFailurePolicy"] switch
+        {
+            null or "" or "reject" => false,
+            "accept" => true,
+            _ => throw new InvalidOperationException($"{section.Path}:ScannerFailurePolicy must be reject or accept."),
+        };
+        return new FilesSettings(directory, node, minFree, quotas, accept);
+    }
+
+    private static IFileScanner Scanner(IConfigurationSection section)
+    {
+        switch (section["Scanner"])
+        {
+            case null or "" or "none":
+                return new NoopScanner();
+            case "clamd":
+                var address = section["ScannerAddress"] is { Length: > 0 } a ? a : "localhost:3310";
+                var colon = address.LastIndexOf(':');
+                return colon > 0 && ushort.TryParse(address.AsSpan(colon + 1), NumberStyles.None, CultureInfo.InvariantCulture, out var port)
+                    ? new ClamdScanner(address[..colon].Trim('[', ']'), port, TimeSpan.FromMinutes(2))
+                    : throw new InvalidOperationException($"{section.Path}:ScannerAddress must be host:port.");
+            default:
+                throw new InvalidOperationException($"{section.Path}:Scanner must be none or clamd.");
+        }
     }
 
     private static long? Bytes(IConfigurationSection section, string key)

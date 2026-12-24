@@ -182,22 +182,6 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         (await ScalarAsync<int>(cs, "SELECT count(*) FROM wp_history.events_default")).ShouldBe(2);
     }
 
-    private sealed class DropDatabase(string adminConnectionString, string name, string connectionString) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            await using (var pooled = new NpgsqlConnection(connectionString))
-            {
-                NpgsqlConnection.ClearPool(pooled);
-            }
-
-            await using var admin = new NpgsqlConnection(adminConnectionString);
-            await admin.OpenAsync();
-            await using var drop = new NpgsqlCommand($"DROP DATABASE IF EXISTS \"{name}\" WITH (FORCE)", admin);
-            await drop.ExecuteNonQueryAsync();
-        }
-    }
-
     [Fact]
     public async Task HIS_I_003_Events_are_written_end_to_end_and_stay_single_after_a_restart_and_a_lost_acknowledgement()
     {

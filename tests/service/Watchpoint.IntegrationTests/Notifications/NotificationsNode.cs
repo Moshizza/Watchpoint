@@ -172,6 +172,9 @@ internal sealed class NotificationsNode : IAsyncDisposable
 internal sealed class MemoryVault : ISecretVault
 {
     private readonly ConcurrentDictionary<SecretId, byte[]> _secrets = new();
+    private readonly ConcurrentDictionary<SecretId, SecretMetadata> _created = new();
+
+    public IReadOnlyList<string> Names => [.. _created.Values.Select(m => m.Name).Order(StringComparer.Ordinal)];
 
     public SecretId Add(string value)
     {
@@ -180,19 +183,30 @@ internal sealed class MemoryVault : ISecretVault
         return id;
     }
 
-    public Task<Result<SecretId>> CreateAsync(string name, SecretKind kind, SecretOwner owner, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct) =>
-        throw new NotSupportedException();
+    public Task<Result<SecretId>> CreateAsync(string name, SecretKind kind, SecretOwner owner, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct)
+    {
+        var id = SecretId.New();
+        _secrets[id] = value.ToArray();
+        _created[id] = new SecretMetadata(id, name, kind, owner, DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch, null, expiresAt, 1);
+        return Task.FromResult<Result<SecretId>>(id);
+    }
 
     public Task<Result> ReplaceAsync(SecretId id, SecretOwner caller, ReadOnlyMemory<byte> value, DateTimeOffset? expiresAt, CancellationToken ct) => throw new NotSupportedException();
 
     public Task<Result<SecretValue>> ReadAsync(SecretId id, SecretOwner caller, string purpose, CancellationToken ct) =>
         Task.FromResult(_secrets.TryGetValue(id, out var v) ? (Result<SecretValue>)SecretValue.Copy(v) : Error.NotFound("secrets.secret.not_found", ("id", id)));
 
-    public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct) => throw new NotSupportedException();
+    public Task<Result> DeleteAsync(SecretId id, SecretOwner caller, CancellationToken ct)
+    {
+        _secrets.TryRemove(id, out _);
+        _created.TryRemove(id, out _);
+        return Task.FromResult(Result.Success());
+    }
 
     public Task<Result<SecretMetadata>> GetMetadataAsync(SecretId id, CancellationToken ct) => throw new NotSupportedException();
 
-    public Task<IReadOnlyList<SecretMetadata>> ListAsync(SecretOwner? owner, CancellationToken ct) => throw new NotSupportedException();
+    public Task<IReadOnlyList<SecretMetadata>> ListAsync(SecretOwner? owner, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyList<SecretMetadata>>([.. _created.Values.Where(m => owner is null || m.Owner == owner)]);
 
     public Task<Result<int>> RewrapAllAsync(CancellationToken ct) => throw new NotSupportedException();
 }

@@ -10,6 +10,8 @@ namespace Watchpoint.Files.Contracts;
 /// <param name="CreatedByModule">The module, if a module stores it.</param>
 /// <param name="Retention">Overrides the category's retention.</param>
 /// <param name="Metadata">At most 20 entries.</param>
+/// <param name="Generated">Watchpoint wrote these bytes itself (a report, an export): a PDF is not checked for scripts and a
+/// scanner that fails does not refuse it. Never set it for anything a user or a device sent.</param>
 /// <param name="InitialReference">A reference added with the file; its <see cref="FileRef.File"/> is ignored.</param>
 public sealed record NewFile(string Name, string? ContentType, string Category, UserId? CreatedBy, string? CreatedByModule,
-    TimeSpan? Retention = null, IReadOnlyDictionary<string, string>? Metadata = null, FileRef? InitialReference = null);
+    TimeSpan? Retention = null, IReadOnlyDictionary<string, string>? Metadata = null, FileRef? InitialReference = null, bool Generated = false);

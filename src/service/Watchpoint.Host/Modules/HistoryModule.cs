@@ -59,6 +59,7 @@ public sealed class HistoryModule : IWatchpointModule
         {
             HistoryJobKind.Retention => HistoryJobGroup.Retention,
             HistoryJobKind.Compression => HistoryJobGroup.Compression,
+            HistoryJobKind.Privacy => HistoryJobGroup.Privacy,
             _ => HistoryJobGroup.Aggregates,
         };
     }
