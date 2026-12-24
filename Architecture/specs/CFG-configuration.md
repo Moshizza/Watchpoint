@@ -39,7 +39,7 @@ Watchpoint.Configuration/
 │   ├── ObjectTypeRegistry.cs
 │   ├── Validation/DocumentSchemaValidator.cs, DraftValidator.cs, DraftView.cs, JsonPatch.cs   (pure; reference checks in DraftValidator)
 │   ├── Drafts/DraftService.cs, InMemoryDraftRepository.cs, DraftSecrets.cs, ValidationJob.cs, QuickEdit.cs
-│   ├── Publish/PublishOrchestrator.cs, DraftPublisher.cs (approval, scheduled publish, rebase), PublishStore.cs, ConfigReloader.cs (M9), PublishAdapters.cs (WP_CFG sink, SCH scheduler, fallback authorizer)
+│   ├── Publish/PublishOrchestrator.cs, DraftPublisher.cs (approval, scheduled publish, rebase), PublishStore.cs, PublishAdapters.cs (WP_CFG sink, SCH scheduler, fallback authorizer)
 │   ├── Storage/ConfigDbContext.cs (wp_config + migration), PostgresDraftRepository.cs, PostgresPublishStore.cs, ConfigJson.cs
 │   ├── Versions/VersionService.cs, JsonDiff.cs, ThreeWayMerge.cs
 │   ├── Locks/SoftLockService.cs (+ in-memory store); Storage/PostgresSoftLockStore.cs (wp_config.locks)
@@ -91,7 +91,7 @@ public interface IConfigApplier
     ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct);
     // The transaction was rolled back after a successful prepare (another module refused, or a failure): forget it.
     ValueTask AbortApplyAsync(ConfigApplyContext context, CancellationToken ct) => ValueTask.CompletedTask;
-    // Other nodes (M9) and self-healing: reload the listed objects from the database into memory.
+    // Self-healing (§7.1): reload the listed objects from the database into memory.
     ValueTask ReloadAsync(IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct);
 }
 public sealed record ConfigApplyContext(UserId Actor, ChangeSetId ChangeSet, long Version, string? Comment);   // + Entries: the whole change set;   // Origin "publish:<changeSetId>"
@@ -406,6 +406,12 @@ rolled back, the draft is `Failed` with one problem `config.publish.failed` (arg
 `CompleteApplyAsync` is logged (1304) and followed by `ReloadAsync` of the affected objects (1305 if that fails too); the
 `config.published` record and the audit (`IConfigAudit`) never undo a committed version (1306). The system event `configuration.published` comes with AUD. The
 publish lock key is a constant of `wp_config` (`pg_advisory_xact_lock`). `config.published` also carries `nodeId`.
+**In a cluster (T9.02m)** a publish first brings its node up to date with what other nodes wrote (STO §7.4) and keeps the modules it touches as they are
+until it ends. If a module it touches cannot be read, nothing is published: `storage.unavailable`, the draft stays `Open` (1334). After step 4 and before
+the commit it compares the revisions its transaction sees with those it started from. If another node wrote meanwhile, or a module refused while another
+node wrote, everything is rolled back and the publish starts again from step 2 (1335), so the checks always see the configuration the version is made on.
+After three such rounds the answer is `config.publish.conflict` and the draft stays `Open`.
+
 **Audit (T3.02g).** `ConfigAuditTrail` writes AUD's `config.published`, right after the commit and before anything else of step 6, so neither a failing module or
 WP_CFG nor a caller who left loses it; and `config.approvalRequested`, `config.approved` and `config.rejected` (a failure is logged, 1309). The actor of
 `config.published` is who asked for the publish, the version's author; details: `draftId`, `version`, `summary`, `objectCount`, `requestedBy`/`requestedAt` and
@@ -420,12 +426,11 @@ Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `co
 Atomicity relies on all configuration stores being in the **same database** (STO default; the
 store mapping keeps Configuration in one database by design).
 
-### 7.2 Propagation to other nodes (M9)
+### 7.2 The other nodes (T9.02m)
 
-Nodes other than the publisher consume `config.published` from WP_CFG and call each module's
-`IConfigApplier.ReloadAsync(changes)` (reload the listed objects from the database) — same in-memory effect as
-`CompleteApplyAsync`; a node skips the records it published itself (`nodeId`). `ConfigReloader` does this (T3.02, unit
-tested); it is wired to the WP_CFG consumer with clustering (M9).
+A publish raises the revisions of the modules it touches, like any other write, and the other nodes read these modules again
+within about 2 s (STO §7.4). `config.published` in WP_CFG is for those who want to know that something was published; no node
+relies on it for its own configuration. `IConfigApplier.ReloadAsync` is only for the node that published (§7.1, step 6).
 
 ### 7.3 Versions and rollback
 
@@ -613,6 +618,9 @@ in en, fr and ar (CFG-U-018).
 | 1310 | Information | Rollback draft {DraftId} created from version {Version} |
 | 1320 | Warning | Soft lock of {Type} {ObjectId} held by {Holder} broken by {UserId}: {Reason} |
 | 1321 | Information | Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates |
+| 1334 | Warning | Publish of draft {DraftId} not started: the configuration of {Module} changed on another node and could not be read |
+| 1335 | Information | Publish of draft {DraftId}, attempt {Attempt}: the same modules were written elsewhere since the check |
+| 1336 | Warning | Could not find out whether another node caused the refusal of a publish |
 
 On `CompleteApply` failure the module is asked to reload the affected objects from the database
 (self-healing), and a system event is raised.
@@ -674,7 +682,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-047 | U | Rebase endpoint updates BaseVersion; a conflict answer carries the base, live and mine documents |
 | CFG-U-048 | U | Outdated entry warning |
 | CFG-U-049 | U | Audit record per publish, none for a refused one |
-| CFG-U-050 | U | Reload on other node from `config.published` (M9 path, unit with fake) |
+| CFG-U-050 | U | Withdrawn (T9.02m): other nodes compare revisions, CFG-I-022 |
 | CFG-U-051 | U | Soft lock acquire, renew, expire, release |
 | CFG-U-052 | U | Edit without lock refused; held-by error args |
 | CFG-U-053 | U | Break lock with permission and reason, audited |
