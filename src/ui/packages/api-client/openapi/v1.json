@@ -14662,6 +14662,12 @@
               "null",
               "string"
             ]
+          },
+          "workstationName": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },
@@ -16479,6 +16485,12 @@
             ]
           },
           "side": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "workstationName": {
             "type": [
               "null",
               "string"

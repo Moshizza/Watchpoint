@@ -110,6 +110,9 @@ internal sealed class SessionEntity
     public string? RevokedReason { get; set; }
 
     public bool WorkstationVerified { get; set; }
+
+    /// <summary>The name the client gave its workstation, not verified (spec IDN §12).</summary>
+    public string? WorkstationName { get; set; }
 }
 
 /// <summary>EF Core entity for a TOTP enrolment (spec IDN §10 table <c>mfa_totp</c>): the secret lives in the vault, only its id is here.</summary>
@@ -390,6 +393,7 @@ internal class IdentityDbContext(DbContextOptions options, StorageContextInfo in
             b.Property(s => s.RevokedAt).HasColumnName("revoked_at");
             b.Property(s => s.RevokedReason).HasColumnName("revoked_reason");
             b.Property(s => s.WorkstationVerified).HasColumnName("workstation_verified").HasDefaultValue(false);
+            b.Property(s => s.WorkstationName).HasColumnName("workstation_name").HasMaxLength(Contracts.WorkstationNames.MaxLength);
             b.HasIndex(s => s.UserId);
         });
 
@@ -895,4 +899,21 @@ internal sealed class WorkstationsMigration : Migration
         migrationBuilder.DropTable(name: "workstation_enrolment_codes", schema: "wp_identity");
         migrationBuilder.DropTable(name: "workstations", schema: "wp_identity");
     }
+}
+
+[DbContext(typeof(IdentityPostgresDbContext))]
+[Migration("20261225120000_SessionWorkstationName")]
+internal sealed class SessionWorkstationNameMigration : Migration
+{
+    protected override void Up(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.AddColumn<string>(
+            name: "workstation_name",
+            schema: "wp_identity",
+            table: "sessions",
+            type: "character varying(100)",
+            maxLength: 100,
+            nullable: true);
+
+    protected override void Down(MigrationBuilder migrationBuilder) =>
+        migrationBuilder.DropColumn(name: "workstation_name", schema: "wp_identity", table: "sessions");
 }

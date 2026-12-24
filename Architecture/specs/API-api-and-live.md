@@ -129,6 +129,7 @@ public interface ICurrentUser
     SessionId SessionId { get; }
     ClientKind ClientKind { get; }
     string? WorkstationId { get; }          // of the session (claim wks), null when it has none
+    string? WorkstationName { get; }        // what the client calls it, not verified (claim wkn): to show only
     bool IsAdministrator { get; }
     string Language { get; }
     ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct);

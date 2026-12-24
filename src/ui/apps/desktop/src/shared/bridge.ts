@@ -9,6 +9,8 @@ export interface DesktopInfo {
   profileId: string;
   clientInstanceId: string;
   workstationId?: string;
+  /** The computer's name, sent with a sign-in without certificate: shown as not verified (IDN §12). */
+  workstationName?: string;
   /** False when the OS offers no secure storage: tokens live only until the shell quits (spec DSK §7). */
   tokensPersistent: boolean;
 }

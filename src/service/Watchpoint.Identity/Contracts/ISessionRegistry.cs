@@ -6,7 +6,8 @@ namespace Watchpoint.Identity.Contracts;
 /// <summary>
 /// Active session record (spec IDN §6.3). <paramref name="WorkstationVerified"/>: the desktop workstation proved its
 /// certificate (spec IDN §12). <paramref name="Side"/>: which UI the session was signed into (spec MNT §5.1, §5.2),
-/// copied from <see cref="ClientContext.EffectiveSide"/> at sign-in.
+/// copied from <see cref="ClientContext.EffectiveSide"/> at sign-in. <paramref name="WorkstationName"/>: the name the client gave its
+/// workstation, not verified; <see langword="null"/> for a workstation that proved itself (its name comes from its enrolment).
 /// </summary>
 public sealed record Session(
     SessionId Id,
@@ -23,7 +24,8 @@ public sealed record Session(
     DateTimeOffset? RevokedAt,
     string? RevokedReason,
     bool WorkstationVerified = false,
-    SessionSide Side = SessionSide.Operation);
+    SessionSide Side = SessionSide.Operation,
+    string? WorkstationName = null);
 
 /// <summary>Query filters for active sessions.</summary>
 /// <param name="UserId">Optional user id filter.</param>

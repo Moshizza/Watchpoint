@@ -1084,6 +1084,7 @@
     },
     "timeline": {
       "workstation": "poste {name}",
+      "workstationUnverified": "poste {name} (non vérifié)",
       "title": "Chronologie",
       "behind": "L’historique est peut-être incomplet.",
       "reload": "Recharger",
@@ -2056,6 +2057,7 @@
       }
     },
     "sessions": {
+      "workstationUnverified": "{name} (non vérifié)",
       "none": "Aucune session active.",
       "select": "Sélectionner",
       "actions": "Actions",

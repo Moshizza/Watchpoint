@@ -243,6 +243,18 @@ public sealed class HistoryWriterTests : IDisposable
         (second.RootElement.TryGetProperty("workstation", out var none) && none.ValueKind != JsonValueKind.Null).ShouldBeFalse();
     }
 
+    [Fact]
+    public void HIS_U_065_Timeline_entry_keeps_the_unverified_name_of_the_workstation()
+    {
+        var record = _h.Record(20, "alarm.acknowledged", Alarm(AlarmHistoryState.Acknowledged, 1, actor: new AlarmActor(null, null, 2, WorkstationName: "OPS-PC-01")), ts: _raised);
+
+        var (_, timeline) = _h.AlarmFolder().Fold([record]);
+
+        using var body = JsonDocument.Parse(timeline[0].BodyJson);
+        body.RootElement.GetProperty("workstationName").GetString().ShouldBe("OPS-PC-01");
+        (body.RootElement.TryGetProperty("workstation", out var id) && id.ValueKind != JsonValueKind.Null).ShouldBeFalse();
+    }
+
     private static string Stamp(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     private static Task<IReadOnlyDictionary<Guid, DateTimeOffset>> NoStoredCommands(IReadOnlyList<Guid> ids, CancellationToken ct) =>

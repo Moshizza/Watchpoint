@@ -3644,6 +3644,7 @@ export interface components {
             clientInstanceId: null | string;
             workstationId: null | string;
             side?: null | string;
+            workstationName?: null | string;
         };
         ExportBody: {
             query: null | components["schemas"]["ExportQueryBody"];
@@ -4096,6 +4097,7 @@ export interface components {
             clientInstanceId: null | string;
             workstationId: null | string;
             side?: null | string;
+            workstationName?: null | string;
         };
         /**
          * @default none

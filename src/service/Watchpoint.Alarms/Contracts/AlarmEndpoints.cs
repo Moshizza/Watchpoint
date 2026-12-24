@@ -192,17 +192,20 @@ public static class AlarmEndpoints
     /// <param name="Dismissed">A user deleted the site rule: the template is not installed again.</param>
     internal sealed record TemplateDto(string Key, AlarmRule Template, Guid? RuleId, bool Installed, bool Changed, bool Dismissed);
 
-    /// <summary>A timeline entry of the history, with the names of the actor and of the session's workstation as they are now.</summary>
+    /// <summary>A timeline entry of the history, with the names of the actor and of the session's workstation as they are now, or what the client called
+    /// its workstation then, not verified.</summary>
     internal sealed record TimelineDto(DateTimeOffset Time, Guid RecordId, string Kind, Guid? ActorUser, string? ActorUserName, Guid? ActorSession, short? ClientKind,
-        string? ActorWorkstationName, JsonElement Body)
+        string? ActorWorkstationName, bool ActorWorkstationVerified, JsonElement Body)
     {
         public static TimelineDto Of(AlarmTimelineEntry e, IUserNames names, IReadOnlyDictionary<Guid, string> workstations) =>
             new(e.Time, e.RecordId, e.Kind, e.ActorUser, names.NameOf(e.ActorUser is { } user ? UserId.From(user) : null), e.ActorSession, e.ClientKind,
-                WorkstationOf(e) is { } workstation ? workstations.GetValueOrDefault(workstation) : null, e.Body);
+                WorkstationOf(e) is { } workstation ? workstations.GetValueOrDefault(workstation) : Text(e, "workstationName"), WorkstationOf(e) is not null, e.Body);
 
         public static Guid? WorkstationOf(AlarmTimelineEntry e) =>
-            e.Body.ValueKind is JsonValueKind.Object && e.Body.TryGetProperty("workstation", out var id) && id.ValueKind is JsonValueKind.String
-                && Guid.TryParse(id.GetString(), out var workstation) ? workstation : null;
+            Guid.TryParse(Text(e, "workstation"), out var workstation) ? workstation : null;
+
+        private static string? Text(AlarmTimelineEntry e, string name) =>
+            e.Body.ValueKind is JsonValueKind.Object && e.Body.TryGetProperty(name, out var value) && value.ValueKind is JsonValueKind.String ? value.GetString() : null;
     }
 
     internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<TimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
@@ -224,7 +227,7 @@ public static class AlarmEndpoints
         _ = service;
         _ = id;
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId);
+        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName);
         return HttpResults.From(await action(actor, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
     }
 
@@ -236,7 +239,7 @@ public static class AlarmEndpoints
         }
 
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId);
+        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId, user.WorkstationName);
         var result = await service.AcknowledgeManyAsync([.. ids.Select(AlarmId.From)], actor, http.RequestAborted).ConfigureAwait(false);
         return HttpResults.From(result, r => Results.Json(
             new { results = r.Items.Select(i => new { id = i.Id.Value, ok = i.Error is null, error = i.Error is null ? null : new { code = i.Error.Code.Value, args = i.Error.Args } }) }, ApiJson.Options));
