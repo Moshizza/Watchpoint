@@ -109,4 +109,16 @@ internal static partial class PipelineLog
 
     [LoggerMessage(EventId = 1670, Level = LogLevel.Error, Message = "{Count} gained partitions could not be recovered; their leases are given up")]
     public static partial void PartitionGainFailed(ILogger logger, int count, Exception exception);
+
+    [LoggerMessage(EventId = 1671, Level = LogLevel.Warning, Message = "Observations of connection {ConnectionId} have been waiting for {Seconds} s for a node that takes partition {Partition}: {Reason}")]
+    public static partial void ObservationsWaiting(ILogger logger, Guid connectionId, long seconds, int partition, string reason);
+
+    [LoggerMessage(EventId = 1672, Level = LogLevel.Information, Message = "Observations of connection {ConnectionId} are taken again by partition {Partition} after {Seconds} s")]
+    public static partial void ObservationsTakenAgain(ILogger logger, Guid connectionId, int partition, long seconds);
+
+    [LoggerMessage(EventId = 1673, Level = LogLevel.Warning, Message = "Observations of another node could not be answered; that node asks again")]
+    public static partial void ForwardedAnswerFailed(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1674, Level = LogLevel.Warning, Message = "This node cannot listen for the observations of partition {Partition} yet: {Reason}")]
+    public static partial void ListenFailed(ILogger logger, int partition, string reason);
 }

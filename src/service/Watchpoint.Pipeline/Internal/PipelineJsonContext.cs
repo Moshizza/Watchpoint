@@ -1,5 +1,6 @@
 using System.Text.Json.Serialization;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Pipeline.Internal.Ingest;
 
 namespace Watchpoint.Pipeline.Internal;
 
@@ -8,4 +9,7 @@ namespace Watchpoint.Pipeline.Internal;
 [JsonSerializable(typeof(EventRecordBody))]
 [JsonSerializable(typeof(HealthRecordBody))]
 [JsonSerializable(typeof(RegistryChangedBody))]
+[JsonSerializable(typeof(ForwardedObservation))]
+[JsonSerializable(typeof(ForwardedRequest))]
+[JsonSerializable(typeof(ForwardedAnswer))]
 internal sealed partial class PipelineJsonContext : JsonSerializerContext;
