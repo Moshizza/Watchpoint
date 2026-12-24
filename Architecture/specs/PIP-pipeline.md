@@ -322,7 +322,7 @@ that open it under one name, so each record reaches one of them; a durable per n
   the last record; without an answer for `Log:AppendTimeout` the follower ends with `pipeline.log.unavailable`.
 - **Behind the retention**: when records it did not read yet were removed by the retention (a node was away, or too slow, for longer than the
   stream keeps them), it goes on with the oldest record there is and says so (log 1618). The records between are lost for this caller; waiting would
-  not bring them back.
+  not bring them back. A start below 1 means the oldest record there is: nothing is missing then and nothing is logged.
 
 `ProcessAsync` (the way modules consume): calls the handler once per record in sequence order;
 skips records at or below the last applied sequence (`LogProcessingOptions.LastAppliedSequence`:
