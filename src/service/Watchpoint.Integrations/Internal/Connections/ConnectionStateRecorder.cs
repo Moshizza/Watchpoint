@@ -91,8 +91,11 @@ internal sealed record ConnectionStateRecordBody(Guid ConnectionId, string State
 [JsonSerializable(typeof(ConnectionStateRecordBody))]
 internal sealed partial class ConnectionJsonContext : JsonSerializerContext;
 
-/// <summary>A state change to record.</summary>
-internal sealed record ConnectionTransition(Connection Connection, ConnectionState Previous, ConnectionStatus Status);
+/// <summary>
+/// A state change to record. <see cref="Recorded"/> is <see langword="false"/> on a node that only follows a change made on
+/// another node (spec IRT §7.6): that node and the owner record it, this one only shows it.
+/// </summary>
+internal sealed record ConnectionTransition(Connection Connection, ConnectionState Previous, ConnectionStatus Status, bool Recorded = true);
 
 /// <summary>
 /// Records every transition (spec IRT §7.2): <c>StatusChanged</c>, log 1820, a <c>connection_events</c> row, a
@@ -132,7 +135,7 @@ internal sealed class ConnectionStateRecorder
 
     public async Task RecordAsync(ConnectionTransition transition, object sender)
     {
-        var (connection, previous, status) = transition;
+        var (connection, previous, status, recorded) = transition;
         var reason = status.Reason?.Key;
         try
         {
@@ -141,6 +144,11 @@ internal sealed class ConnectionStateRecorder
         catch (Exception ex)
         {
             IntegrationLog.StatusHandlerFailed(_logger, ex);
+        }
+
+        if (!recorded)
+        {
+            return;
         }
 
         IntegrationLog.ConnectionStateChanged(_logger, connection.Id.Value, connection.Name.Default, previous, status.State, reason ?? "-");

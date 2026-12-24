@@ -7,6 +7,11 @@ using Watchpoint.Scheduling.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Rules;
 
+/// <summary>A stored rule with a problem: it does not run, or runs without some device types.</summary>
+/// <param name="Rule">The rule.</param>
+/// <param name="Problems">The problems.</param>
+internal sealed record AlarmRuleFault(AlarmRuleId Rule, IReadOnlyList<AlarmRuleProblem> Problems);
+
 /// <summary>A rule problem as data (code, JSON pointer, arguments).</summary>
 /// <param name="Code">The code.</param>
 /// <param name="Path">The JSON pointer.</param>
@@ -28,6 +33,8 @@ internal sealed record AlarmRuleValidation(bool Valid, IReadOnlyList<AlarmRulePr
 internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compiler, RuleSet rules, OverrideResolver overrideResolver, TemplateStates? templates = null,
     ICalendarUsage? calendarUsage = null) : IDisposable
 {
+    private Dictionary<AlarmRuleId, string> _placeTypes = [];
+    private volatile IReadOnlyList<AlarmRuleFault> _faults = [];
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     // Written under the gate, read by requests and the engine without it: immutable, replaced at every change.
@@ -118,6 +125,31 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
             _gate.Release();
         }
     }
+
+    /// <summary>Compiles the rules again when a device change gave a rule limited to places other types (spec ALM §4.2).</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The rules with a problem after it, or none when nothing changed.</returns>
+    public async Task<IReadOnlyList<AlarmRuleFault>> PlacesChangedAsync(CancellationToken ct)
+    {
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return _placeTypes.All(p => !_all.TryGetValue(p.Key, out var rule) || TypeKey(rule) == p.Value) ? [] : Faults(Rebuild());
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    /// <summary>Gets the stored rules that do not run, or run without some types.</summary>
+    /// <returns>The rules with their problems.</returns>
+    public IReadOnlyList<AlarmRuleFault> Faults() => _faults;
+
+    private static List<AlarmRuleFault> Faults(IEnumerable<(AlarmRuleId Rule, IReadOnlyList<AlarmRuleProblem> Problems)> failed) =>
+        [.. failed.Select(f => new AlarmRuleFault(f.Rule, f.Problems))];
+
+    private string TypeKey(AlarmRule rule) => string.Join(',', compiler.TypesInScope(rule.Scope).Select(t => t.Ref.Id.Value).Order(StringComparer.Ordinal));
 
     /// <summary>Checks a rule without saving it.</summary>
     /// <param name="rule">The rule.</param>
@@ -334,6 +366,7 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         var failed = new List<(AlarmRuleId, IReadOnlyList<AlarmRuleProblem>)>();
         var calendars = new List<(AlarmRule, IReadOnlyList<string>)>();
         var withoutCalendar = new HashSet<AlarmRuleId>();
+        var placeTypes = new Dictionary<AlarmRuleId, string>();
 
         // By key: the map has no order, and the order of the rules is the order in which one record raises their alarms.
         foreach (var rule in List())
@@ -349,9 +382,19 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
                 withoutCalendar.Add(rule.Id);
             }
 
+            if (rule.Scope.NamesPlaces)
+            {
+                placeTypes[rule.Id] = TypeKey(rule);
+            }
+
             if (result.Compiled is { } c && result.Problems.Count == 0)
             {
                 compiled.Add(c);
+                if (result.LeftOut.Count > 0)
+                {
+                    var types = string.Join(", ", result.LeftOut.Select(t => t.Value));
+                    failed.Add((rule.Id, [new AlarmRuleProblem(AlarmErrors.RuleTypesLeftOut, "/scope", new Dictionary<string, object?> { ["types"] = types })]));
+                }
             }
             else
             {
@@ -361,6 +404,8 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
 
         _calendars = calendars;
         _withoutCalendar = withoutCalendar;
+        _placeTypes = placeTypes;
+        _faults = Faults(failed);
         overrideResolver.SetOverrides(_overrides);
         rules.Replace(RuleIndex.Build(compiled), _all.Keys.ToHashSet());
         return failed;

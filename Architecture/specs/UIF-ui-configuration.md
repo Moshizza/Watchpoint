@@ -516,6 +516,7 @@ Component and hook tests with Vitest + Testing Library + MSW + `FakeLiveHub`
 | UIF-U-124 | An open connection page says that access ended when the right to view it is lost (API §8.6) |
 | UIF-U-125 | Packages and connections grids sort by their headers, by keyboard too (T3.11c) |
 | UIF-U-126 | Audit log sorts by time on the server, export included; its other columns have no sorting (T3.11c) |
+| UIF-U-127 | The rules list shows the problem of a stored rule on that rule (ALM §4.2, T1.25i) |
 
 ## 13. Tasks
 

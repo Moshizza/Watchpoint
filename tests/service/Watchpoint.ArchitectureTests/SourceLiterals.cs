@@ -5,8 +5,9 @@ using Microsoft.CodeAnalysis.CSharp.Syntax;
 namespace Watchpoint.ArchitectureTests;
 
 /// <summary>One call of a <see cref="LiteralTarget"/>: its resolved string argument (<c>null</c> if not a compile-time
-/// constant, e.g. a generated or parameterised code), for diagnostics.</summary>
-internal sealed record SourceLiteral(string? Value, string File, int Line, string Method);
+/// constant, e.g. a generated or parameterised code) and the method it is in, for diagnostics. An argument that chooses between
+/// values (<c>switch</c>, <c>?:</c>) gives one each.</summary>
+internal sealed record SourceLiteral(string? Value, string File, int Line, string Method, string? Within = null);
 
 /// <summary>A call pattern whose argument at <see cref="ArgIndex"/> is a code literal (ARCH-9/ARCH-11, TST §6, T0.17).</summary>
 internal sealed record LiteralTarget(string? Receiver, string Method, int ArgIndex);
@@ -68,9 +69,12 @@ internal static class SourceLiterals
                 }
 
                 var args = invocation.ArgumentList.Arguments;
-                var value = target.ArgIndex < args.Count ? Resolve(args[target.ArgIndex].Expression, consts) : null;
                 var line = tree.GetLineSpan(invocation.Span).StartLinePosition.Line + 1;
-                results.Add(new SourceLiteral(value, file, line, target.Method));
+                var within = invocation.FirstAncestorOrSelf<MethodDeclarationSyntax>()?.Identifier.Text;
+                foreach (var branch in target.ArgIndex < args.Count ? Branches(args[target.ArgIndex].Expression) : [null])
+                {
+                    results.Add(new SourceLiteral(branch is null ? null : Resolve(branch, consts), file, line, target.Method, within));
+                }
             }
         }
 
@@ -103,6 +107,15 @@ internal static class SourceLiterals
         IdentifierNameSyntax id => id.Identifier.Text,
         MemberAccessExpressionSyntax member => member.Name.Identifier.Text,
         _ => null,
+    };
+
+    /// <summary>The values an argument can take: every arm of a <c>switch</c> and both sides of a <c>?:</c>, else the argument itself.</summary>
+    private static IEnumerable<ExpressionSyntax?> Branches(ExpressionSyntax expression) => expression switch
+    {
+        ParenthesizedExpressionSyntax paren => Branches(paren.Expression),
+        ConditionalExpressionSyntax conditional => Branches(conditional.WhenTrue).Concat(Branches(conditional.WhenFalse)),
+        SwitchExpressionSyntax choice => choice.Arms.Where(a => a.Expression is not ThrowExpressionSyntax).SelectMany(a => Branches(a.Expression)),
+        _ => [expression],
     };
 
     /// <summary>Resolves a string literal, a reference to a <c>const string</c> field, or a <c>+</c> of two such, else <c>null</c>.</summary>

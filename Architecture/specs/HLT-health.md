@@ -168,8 +168,9 @@ reach raises none; the dashboard shows it on that node.
     restart is one fault, not one per attempt.
   - An item that no node lists keeps its reported status, because a connection that moves is on no node for a while. Once every
     member has sent a snapshot in the last 30 s and none has listed the item for 2 min, its fault is over: the connection was
-    disabled or deleted, or no node can run it. This is not known sooner: a node learns of a connection changed on
-    another node only at its next start. While a member is silent, the fault stays.
+    disabled or deleted, or no node can run it. The nodes know a change of another node within seconds (IRT §7.6), but the
+    time stays: a connection between two owners, or gained while the database hangs, is on no node either. While a member is
+    silent, the fault stays.
   - The statuses are compared once per snapshot: a fault that begins and ends while no node holds the lease raises no event.
 - Publishing a snapshot never waits for NATS: the client holds a send when the connection is lost just before it, or takes
   no more data, and that would stop the node's health loop. One send runs at a time; meanwhile only the latest snapshot is

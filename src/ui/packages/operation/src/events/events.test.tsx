@@ -1,6 +1,6 @@
 import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { fakeServer, json, renderOperation, type FakeServer } from '../commands/test-utils.tsx';
+import { fakeServer, json, problem, renderOperation, type FakeServer } from '../commands/test-utils.tsx';
 import { EventJournal } from './EventJournal.tsx';
 import { decodeEventLiveItem, historyQuery, liveFilter, type JournalEventDto } from './model.ts';
 
@@ -272,5 +272,51 @@ describe('event journal', () => {
       location: 'loc-2',
     });
     expect(await screen.findByText('Note added')).toBeTruthy();
+  });
+});
+
+describe('event journal data that may not be current', () => {
+  const openHistory = async () => {
+    const server = historyServer({ first: { items: [event(), event()], nextCursor: 'c2' } });
+    const view = await renderOperation(<EventJournal now={() => now} />, { server });
+    fireEvent.click(screen.getByTestId('event-mode-history'));
+    await waitFor(() => expect(screen.getAllByTestId('event-row')).toHaveLength(2));
+    return { server, refetch: () => act(() => view.queryClient.invalidateQueries()) };
+  };
+
+  it('UIO-U-112 refused event history leaves the screen', async () => {
+    const { server, refetch } = await openHistory();
+
+    server.on('GET /api/v1/events', () => problem(403, 'common.forbidden'));
+    await refetch();
+
+    await waitFor(() => expect(screen.queryAllByTestId('event-row')).toEqual([]));
+    expect(screen.getByRole('alert')).not.toBeNull();
+    // A refusal is not an empty history.
+    expect(screen.queryByText('No events')).toBeNull();
+    expect(screen.queryByTestId('event-load-more')).toBeNull();
+  });
+
+  it('UIO-U-113 a server fault keeps the event history, marked stale', async () => {
+    const { server, refetch } = await openHistory();
+    expect(screen.queryByTestId('stale-note')).toBeNull();
+
+    server.on('GET /api/v1/events', () => problem(503, 'http.503'));
+    await refetch();
+
+    await screen.findByTestId('stale-note');
+    expect(screen.getAllByTestId('event-row')).toHaveLength(2);
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('UIO-U-114 the live event journal is marked stale', async () => {
+    const view = await renderOperation(<EventJournal now={() => now} />);
+    act(() => view.live.emitSnapshot('events', [event()], 1));
+    expect(screen.queryByTestId('stale-note')).toBeNull();
+
+    act(() => view.liveStatus.set('reconnecting'));
+
+    expect(screen.getByTestId('stale-note')).not.toBeNull();
+    expect(screen.getAllByTestId('event-row')).toHaveLength(1);
   });
 });

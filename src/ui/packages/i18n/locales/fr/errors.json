@@ -150,7 +150,8 @@
     },
     "group": {
       "too_large": "Une commande groupée peut viser au plus {max} équipements ({count} sélectionnés).",
-      "nothing_to_retry": "Aucune commande du groupe n'a échoué, expiré ou dépassé son délai ; il n'y a rien à relancer."
+      "nothing_to_retry": "Aucune commande du groupe n'a échoué, expiré ou dépassé son délai ; il n'y a rien à relancer.",
+      "key_reused": "Cette clé de requête a déjà servi à une autre demande ; renvoyez la commande avec une nouvelle clé."
     },
     "cancel": {
       "too_late": "La commande ne peut plus être annulée ({state})."
@@ -724,6 +725,7 @@
       "absent_position": "La position de l'étape d'absence n'est pas valide.",
       "action_invalid": "Une action d'alarme a des paramètres invalides.",
       "calendar_unknown": "Ce calendrier n'existe pas.",
+      "types_left_out": "La règle ne surveille pas ces types d’appareils, qui n’ont pas les valeurs qu’elle cite : {types}.",
       "condition_not_bool": "La condition doit valoir vrai ou faux.",
       "count_range": "Le nombre est hors limites.",
       "delay_range": "Le délai est hors limites.",

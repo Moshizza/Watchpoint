@@ -19,7 +19,12 @@ internal sealed class LogFollower(ILogBroker broker, string streamName, IReadOnl
         while (true)
         {
             var first = state.Messages > 0 ? state.FirstSequence : state.LastSequence + 1;
-            if (next < first)
+            if (next < first && fromSequence < 1)
+            {
+                next = first; // wanted: whatever there is
+                fromSequence = first;
+            }
+            else if (next < first)
             {
                 // The retention removed records this node had not read. They cannot come any more: go on with the oldest there is.
                 PipelineLog.FollowerBehindRetention(logger, streamName, next, first);
