@@ -237,7 +237,10 @@ internal sealed class LiveConnection : IAsyncDisposable
         return true;
     }
 
-    /// <summary>A grant that ends by its schedule changes no data, so no event announces it: asked every second.</summary>
+    /// <summary>
+    /// The rights watch announces a schedule that ends (RGT §6); asked every second all the same, so that a list that no
+    /// filter narrows does not outlive its right if that is missed. Only for the subscriptions of such topics.
+    /// </summary>
     private async Task CheckPermissionsAsync()
     {
         foreach (var entry in Snapshot())

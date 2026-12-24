@@ -106,8 +106,38 @@ public sealed class EventsLiveTopicTests
         return node;
     }
 
+    [Fact]
+    public async Task EVT_U_040_Events_hub_topic_follows_a_right_that_ends_or_begins_without_a_change_of_data()
+    {
+        var inner = Topic();
+        var live = new EventsLiveTopic(inner, NullLogger<EventsLiveTopic>.Instance);
+        var user = new User(new FakeScope(false, T.Door, TestIds.Device(77)), systemEvents: false, personalData: false);
+        var sink = new Sink();
+        await using var subscription = (await live.CreateAsync(user, Json("{}"), resumeFrom: null, sink, CancellationToken.None)).Value;
+        await subscription.StartAsync(CancellationToken.None);
+
+        // The right on the door ends: what is published from now on is not sent.
+        user.Scope = new FakeScope(false, TestIds.Device(77));
+        inner.Publish(T.Event("battery.low", source: T.Source()));
+        inner.Publish(T.Event("battery.low", source: T.Source(TestIds.Device(77))));
+        var first = await sink.NextDeltaAsync();
+        Dto((EventLiveItem)first.Item)["source"]!.ToJsonString().ShouldContain(TestIds.Device(77).Value.ToString());
+
+        // It begins again: the resync of rights.changed reads the rights anew.
+        _history.Events.Add(T.Row(time: T.Now.AddSeconds(-5)));
+        sink.Snapshots.Clear();
+        await subscription.ResyncAsync("rightsChanged", CancellationToken.None);
+        sink.Snapshots.ShouldHaveSingleItem().ShouldBeEmpty();
+        user.Scope = new FakeScope(false, T.Door);
+        sink.Snapshots.Clear();
+        await subscription.ResyncAsync("rightsChanged", CancellationToken.None);
+        sink.Snapshots.ShouldHaveSingleItem().ShouldHaveSingleItem();
+    }
+
     private sealed class User(IVisibleScope scope, bool systemEvents, bool personalData) : ICurrentUser
     {
+        public IVisibleScope Scope { get; set; } = scope;
+
         public bool IsAuthenticated => true;
 
         public UserId UserId => TestIds.User(5);
@@ -128,7 +158,7 @@ public sealed class EventsLiveTopicTests
                 _ => true,
             });
 
-        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(scope);
+        public ValueTask<IVisibleScope> GetVisibleScopeAsync(PermissionCode permission, CancellationToken ct) => ValueTask.FromResult(Scope);
     }
 
     private sealed class Sink : ILiveSink
