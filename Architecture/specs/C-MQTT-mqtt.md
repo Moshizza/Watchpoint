@@ -53,12 +53,15 @@ Watchpoint.Integration.Mqtt/
 
 | Field | Type | Default | Rules |
 |---|---|---|---|
-| `host`, `port` | string, integer | required, 1883 (8883 with TLS) | |
+| `host`, `port` | string, integer | required; port empty | without a port: 8883 with TLS, 1883 without |
 | `protocolVersion` | enum `3.1.1`, `5.0` | `5.0` | |
-| `tls.enabled` | boolean | true | plain TCP requires `allowPlain: true` + warning in the wizard |
-| `tls.mode` | `system`, `customCa`, `pin` | system | via `ISecureHttp`-equivalent TLS options helper (`SecureSockets.CreateSslOptions`) |
+| `tls.enabled` | boolean | true | TLS is on unless it is `false`; plain TCP also needs `allowPlain: true`, else `mqtt.settings.plain_not_allowed` |
+| `allowPlain` | boolean | false | permits plain TCP, does not choose it; its help text warns |
+| `tls.mode` | `system`, `customCa`, `pin` | system | `customCa` also checks the host name; no mode switches validation off |
+| `tls.customCaCertificate` | string (PEM) | null | required with `customCa` |
+| `tls.pinnedCertificateThumbprint` | string | null | SHA-256 fingerprint of the broker certificate, required with `pin` |
 | `clientId` | string ≤ 64 | `watchpoint-<connectionId short>` | unique per broker; cluster failover reuses it (M9) |
-| `cleanSession` | boolean | false | persistent session so QoS 1/2 messages queued at the broker during reconnects are not lost |
+| `cleanSession` | boolean | false | persistent session so QoS 1/2 messages queued at the broker during reconnects are not lost; MQTT 5 session expiry 24 h (warning 5312 when the broker grants less) |
 | `keepAlive` | duration | PT30S | |
 | `auth.username` | string | null | password in secret `password` |
 | `auth.clientCertificate` | boolean | false | certificate + key in secrets `clientCertificate`, `clientKey` |
@@ -66,6 +69,10 @@ Watchpoint.Integration.Mqtt/
 | `mappings` | array (≤ 2,000) of mapping rules (§5) | required ≥ 1 | |
 | `maxMessagesPerSecond` | integer | 5,000 | above → messages coalesced per topic (latest) and warning |
 | `maxDevices` | integer ≤ 50,000 | 10,000 | dynamic device creation cap |
+| `staleAfter`, `deviceOfflineAfter` | duration | null | for every rule (§5) |
+
+The API checks the types of the top-level fields only; the connector checks what is inside `tls`, `auth` and
+`availability` and refuses unknown members there.
 
 Secrets: `password` (password), `clientCertificate` (certificate), `clientKey` (privateKey).
 
@@ -150,8 +157,10 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
   trie by level for O(levels) matching with 2,000 rules) → decode → report. Decoding errors →
   counted per rule, `lastError` diagnostic, debug log rate-limited.
 - Rate limit: above `maxMessagesPerSecond`, messages coalesced per topic in a 1 s window
-  (latest wins) for property rules; event rules are never coalesced (beyond 3× the limit, events
-  are dropped and counted, connection degraded with reason `flooding`).
+  (latest wins) for property rules; the limit never discards an event (beyond 3× the limit the connection is degraded
+  with reason `flooding`). QoS 1/2 messages are bounded by the broker's in-flight window. QoS 0 messages arriving faster
+  than they are processed pile up in the client library without a bound (#416): an event that must not be lost needs
+  QoS 1 or 2.
 - QoS 1/2: the connector acknowledges a message (PUBACK, or PUBREC for QoS 2) **after** its reports are durable,
   rejected or dropped as unknown for good (MQTTnet manual acknowledgement, INT S4), so a node crash before the event log
   write leads to redelivery by the broker (persistent session). At-least-once: a crash between the write and the
@@ -210,6 +219,7 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | 5301 | Warning | MQTT disconnected: {Reason} |
 | 5310 | Debug | Rule {RuleId} decode error on {Topic}: {Error} |
 | 5311 | Warning | Too many messages of devices not imported yet: acknowledged {Topic} before it is stored |
+| 5312 | Warning | The broker keeps the session {Seconds} s only, not {Asked} s |
 | 5320 | Information | {Count} new devices discovered |
 | 5330 | Warning | Device limit {Max} reached; new devices ignored |
 | 5340 | Warning | Message rate {Rate}/s above limit; coalescing |
@@ -231,11 +241,13 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | MQTT-U-011 | U | Retained messages as initial values; refresh re-subscribes |
 | MQTT-U-012 | U | staleAfter → Uncertain; deviceOfflineAfter → offline |
 | MQTT-U-013 | U | Availability topic → server health and devices unknown |
-| MQTT-U-014 | U | Rate limiting: property coalescing, event dropping beyond 3×, degraded reason |
+| MQTT-U-014 | U | Rate limiting: property coalescing, degraded reason beyond 3× |
 | MQTT-U-015 | U | Manual acknowledgement after sink acceptance (QoS 1/2) |
 | MQTT-U-016 | U | Command mapping: placeholders, formatters, QoS ack completes command |
 | MQTT-U-017 | U | MQTT 5 request/response with correlation and timeout |
 | MQTT-U-018 | U | TLS modes and client certificate from secrets; plain TCP requires allowPlain |
+| MQTT-U-027…031 | U | Settings of §4 through the API checks and schema defaults; TLS on unless switched off; nested errors with paths; the rate limit loses no event (T4.06c) |
+| MQTT-I-007…009 | I | Mosquitto with user name, password and TLS under a custom CA; pin and client certificate; refused connections say why (T4.06c) |
 | MQTT-U-019 | U | TestAsync steps and translated reason codes (3.1.1 and 5.0) |
 | MQTT-U-020 | U | Diagnostics sniff/testMapping/publish/stats; publish audited |
 | MQTT-U-021 | U | Settings validation errors with paths |
@@ -257,4 +269,5 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | Task | Sections | Tests |
 |---|---|---|
 | T4.06 | all | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance |
+| T4.06c | §4, §6.2 | MQTT-U-027…031, MQTT-I-007…009 |
 | T1.17b | §5.1, §10 | MQTT-I-004 (alongside SIM-I-001, SIM-I-005, SIM-I-006, MODB-I-002) |

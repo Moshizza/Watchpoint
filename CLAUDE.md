@@ -46,10 +46,11 @@ People working without an agent follow the same pattern with their GitHub userna
 
 ## 3. While working (nothing may be lost)
 
-- **Push after every logical step** (one file group, one class with its tests…). Commit titles:
+- **Commit after every logical step** (one file group, one class with its tests…). Commit titles:
   `feat(<task-id>): …`, `test(<task-id>): …`, `fix(<task-id>): …`, `docs(<task-id>): …`, or
-  `wip(<task-id>): …` for unfinished steps. Work that is not pushed is lost when the session
-  ends.
+  `wip(<task-id>): …` for unfinished steps. Push when the work is ready for review (§7, CI), and
+  before you stop or wait for long with unfinished work: what is not pushed is lost when the
+  session ends.
 - **Update the pull request checklist only three times**: when opening the draft, at about
   half way, and when ready for review. Commit titles are the detailed progress record.
 - No separate progress files, except your **coordination status file** (next item).
@@ -104,7 +105,10 @@ Add a line `Agent: <agent-name>` to commit message bodies and pull request descr
   errors, code style enforced) and the tests you touched.
 - **Docker** may be unavailable in the session: Testcontainers-based tests then run only in CI.
 - **CI**: check the pull request's runs with the GitHub tools; `sleep` only in background
-  commands.
+  commands. Runners are scarce: test locally and push when the work is ready, not to save a draft.
+  A **draft** runs the quick jobs only and its `ci-ok` is red on purpose; look at the jobs
+  themselves. Mark the pull request ready to get the full run (README §10.1 also says how to start
+  it on a draft), and wait for that run before you ask for the merge.
 - **Spikes** deliver a decision record `Architecture/decisions/ADR-<nnn>-<topic>.md` (context,
   options, measurements, decision, consequences) and update the affected spec sections.
 - **Cost**: keep replies short; do not re-read files; report only the PR link, decisions you

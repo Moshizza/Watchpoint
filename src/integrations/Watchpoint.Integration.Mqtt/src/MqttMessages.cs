@@ -1,8 +1,13 @@
 namespace Watchpoint.Integration.Mqtt;
 
-/// <summary>The message keys of the diagnostics, resolved as <c>packages.watchpoint.integration.mqtt.&lt;key&gt;</c>.</summary>
+/// <summary>The message keys of the diagnostics and of connection failures, resolved as <c>packages.watchpoint.integration.mqtt.&lt;key&gt;</c>.</summary>
 internal static class MqttMessages
 {
+    public const string AuthenticationFailed = "messages.connection.authentication";
+    public const string TlsFailed = "messages.connection.tls";
+    public const string Unreachable = "messages.connection.unreachable";
+    public const string ClientCertificateMissing = "messages.connection.clientCertificateMissing";
+    public const string ConnectFailed = "messages.connection.refused";
     public const string SniffResult = "messages.diagnostics.sniff";
     public const string SniffLost = "messages.diagnostics.sniffLost";
     public const string TestMappingResult = "messages.diagnostics.testMapping";
@@ -22,7 +27,7 @@ internal static class MqttMessages
     /// <summary>Every key above, for the translation coverage test.</summary>
     public static IReadOnlyList<string> All { get; } =
     [
-        SniffResult, SniffLost, TestMappingResult, TestNoMatch, TestDecodeError, PublishResult, StatsResult, ItemConnected, ItemReceived,
+        AuthenticationFailed, TlsFailed, Unreachable, ClientCertificateMissing, ConnectFailed, SniffResult, SniffLost, TestMappingResult, TestNoMatch, TestDecodeError, PublishResult, StatsResult, ItemConnected, ItemReceived,
         ItemDecodeErrors, ItemCoalesced, ItemDropped, ItemDevicesCreated, ItemWaitingAcknowledgements, ItemLastError,
     ];
 }

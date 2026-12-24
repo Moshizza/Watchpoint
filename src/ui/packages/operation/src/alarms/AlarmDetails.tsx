@@ -9,6 +9,7 @@ import { useAcknowledge } from './actions.ts';
 import { bandColours } from './AlarmRow.tsx';
 import { useAlarms, useAlarmSource, useUserName } from './AlarmsContext.tsx';
 import { CloseDialog, CommentBox, ShelveDialog, TransferDialog, type TransferTarget } from './dialogs.tsx';
+import { entriesOfKind, historyHolds, useFollowHistory, type AwaitedEntry } from './history.ts';
 import { useAlarmAction, useAlarmDetail, useAnswerStep, useInvalidateAlarm } from './hooks.ts';
 import { isUnacknowledged, type AlarmItem } from './model.ts';
 import { missingMandatory, type ProcedureAnswers } from './procedure.ts';
@@ -117,7 +118,8 @@ const isProblem = (error: unknown): error is Problem =>
 /**
  * Alarm details (UIO §8): summary with the source's live state, procedure runner, timeline, comment box and the
  * operator actions. The live item of the `alarms` topic wins over the fetched one, so a change (resolved, taken by
- * someone…) shows at once; the timeline is re-read when the live item moves.
+ * someone…) shows at once; the timeline is re-read when the live item moves, and again until the history, written a
+ * moment later, holds the change or the user's own comment or answer.
  */
 export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void }) {
   const { t, errorText } = useAlarmText();
@@ -137,6 +139,7 @@ export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void
   const [given, setGiven] = useState<ProcedureAnswers>({});
   const [dialog, setDialog] = useState<'transfer' | 'shelve' | 'close'>();
   const [reportRequired, setReportRequired] = useState(false);
+  const [awaited, setAwaited] = useState<AwaitedEntry[]>([]);
 
   const liveItem = live.items.get(id);
   const alarm = liveItem ?? detail.data?.alarm;
@@ -159,6 +162,18 @@ export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void
     }
     void invalidate(id);
   }, [stamp, id, invalidate]);
+
+  const entries = detail.data?.timeline;
+  const pending = awaited.filter((a) => a.alarmId === id && entriesOfKind(entries ?? [], a.kind) <= a.before);
+  const behind = alarm !== undefined && entries !== undefined && (pending.length > 0 || !historyHolds(alarm, entries));
+  const reread = useCallback(() => invalidate(id), [id, invalidate]);
+  const history = useFollowHistory(behind, `${id}|${stamp}|${alarm?.priority}|${awaited.length}`, reread);
+  const awaitEntry = (kind: AwaitedEntry['kind']) =>
+    setAwaited((previous) => {
+      const earlier = previous.findLast((a) => a.alarmId === id && a.kind === kind);
+      const before = Math.max(entriesOfKind(entries ?? [], kind), earlier === undefined ? 0 : earlier.before + 1);
+      return [...previous, { alarmId: id, kind, before }];
+    });
 
   const fail = useCallback(
     (error: unknown) => ProblemToast.error(isProblem(error) ? errorText(error) : String(error)),
@@ -207,6 +222,7 @@ export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void
     answer.mutate(
       { params: { path: { id, stepId } }, body: { value } },
       {
+        onSuccess: () => awaitEntry('alarm.procedureAnswered'),
         onError: (error) => {
           setGiven((previous) => Object.fromEntries(Object.entries(previous).filter(([key]) => key !== stepId)));
           fail(error);
@@ -265,7 +281,26 @@ export function AlarmDetails({ id, onClose }: { id: string; onClose?: () => void
         <ProcedureRunner procedure={procedure} answers={answers} alarmDevice={alarm.device} onAnswer={onAnswer} />
       )}
       <Timeline entries={timeline} stepLabel={stepLabel} />
-      {open ? <CommentBox pending={comment.isPending} onSend={(value) => run(comment, { text: value })} /> : null}
+      {history.gaveUp ? (
+        <p role="status" data-testid="timeline-behind" className="text-sm text-wp-text-muted">
+          {t('alarms.timeline.behind')}{' '}
+          <button type="button" data-testid="timeline-reload" className="underline" onClick={history.retry}>
+            {t('alarms.timeline.reload')}
+          </button>
+        </p>
+      ) : null}
+      {open ? (
+        <CommentBox
+          pending={comment.isPending}
+          onSend={async (value) => {
+            const sent = await run(comment, { text: value });
+            if (sent) {
+              awaitEntry('alarm.commented');
+            }
+            return sent;
+          }}
+        />
+      ) : null}
       <TransferDialog
         open={dialog === 'transfer'}
         onOpenChange={(o) => setDialog(o ? 'transfer' : undefined)}

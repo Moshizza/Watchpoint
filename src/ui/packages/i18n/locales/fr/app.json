@@ -1060,6 +1060,8 @@
     },
     "timeline": {
       "title": "Chronologie",
+      "behind": "L’historique est peut-être incomplet.",
+      "reload": "Recharger",
       "empty": "Rien pour l'instant",
       "by": "par {name}",
       "kinds": {
