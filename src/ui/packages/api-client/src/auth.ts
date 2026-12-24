@@ -169,9 +169,9 @@ export function createAuthProvider(
       );
       return true;
     } catch (error) {
-      // 503: the node cannot check the session now (database down, spec IDN §6.2). The session is not over: the access
-      // token still opens the operation side until it ends, and the refresh token works again afterwards.
-      if (error instanceof ApiError && error.status === 503) {
+      // 5xx: the node cannot check the session now (e.g. database down, spec IDN §6.2). The session is not over: the
+      // access token still opens the operation side until it ends, and the refresh token works again afterwards.
+      if (error instanceof ApiError && error.status >= 500) {
         return false;
       }
       await clear();

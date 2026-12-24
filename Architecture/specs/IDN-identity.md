@@ -321,7 +321,7 @@ Sign-in algorithm:
   access token ends (10 min by default). *Reason:* this is a supervision product, and an outage of the database is
   when operators need their screens; a revoked session on a cut-off node can look for one token lifetime at most,
   and never act. 60 s lets a failover of the database pass unnoticed. The node recovers with the first read
-  (log 2753); clients keep their session, because a refresh refused with 503 does not end it.
+  (log 2753); clients keep their session, because a refresh that fails with 5xx does not end it.
 - A refused token gives `identity.token.invalid` (or `expired` / `revoked`) **without detail**:
   the reason is not returned to the caller.
 - Rights are **not** in the token (they can change at any time); RGT evaluates per request.
@@ -999,7 +999,7 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-167 | U | Unconfirmed: marked reads (also with POST), anonymous reads and sign-out work; everything else, refresh included, is 503 with the banner header |
 | IDN-U-168 | U | Unconfirmed: open subscriptions go on until the token ends; new or changed ones only on the operation side |
 | IDN-U-169 | U | The endpoints and live topics of the operation side are exactly the listed ones |
-| IDN-U-170 | api-client | A refresh answered 503 keeps the session; a refusal ends it |
+| IDN-U-170 | api-client | A refresh answered 503 or 500 keeps the session; a refusal ends it |
 | IDN-U-171 | U | A refresh on another node is refused before that node has read the revocation |
 
 ## 16. Tasks
