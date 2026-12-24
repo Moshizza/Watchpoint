@@ -71,8 +71,10 @@ Watchpoint.Integration.Mqtt/
 | `maxDevices` | integer ≤ 50,000 | 10,000 | dynamic device creation cap |
 | `staleAfter`, `deviceOfflineAfter` | duration | null | for every rule (§5) |
 
-The API checks the types of the top-level fields only; the connector checks what is inside `tls`, `auth` and
-`availability` and refuses unknown members there.
+Saving a connection checks the types of every field, inside `tls`, `auth` and `availability` too, and refuses unknown
+members there with their path (SCM §4.4). Rules that join several fields (a certificate for `customCa`, `allowPlain` for
+plain TCP) are checked by the connector when it starts. Settings saved before a check existed keep running; saving them
+again asks for valid ones.
 
 Secrets: `password` (password), `clientCertificate` (certificate), `clientKey` (privateKey).
 
@@ -108,7 +110,7 @@ Secrets: `password` (password), `clientCertificate` (certificate), `clientKey` (
 | `payload.map` | object raw → value (enum mapping, booleans to enums…) |
 | `timestampPath` / `timestampFormat` | `iso8601`, `unixS`, `unixMs`; absent → receive time |
 | `retainedAsInitial` | boolean, default true — retained messages give initial values on connect |
-| `staleAfter` | duration — if no message for this long, the property quality becomes `Uncertain` (devices that publish periodically) |
+| `staleAfter` | duration — if no message for this long, the property quality becomes `Uncertain` (devices that publish periodically). Default: the connection's `staleAfter`. Reported once, with the last value; the next message restores `Good` |
 | `deviceOfflineAfter` | duration — no message on any rule for the device → device offline |
 
 Rules are validated (topic syntax, captures used in templates exist, target exclusivity,
@@ -157,7 +159,7 @@ optional request/response (`responseTopic` + correlation data) — `"awaitRespon
   trie by level for O(levels) matching with 2,000 rules) → decode → report. Decoding errors →
   counted per rule, `lastError` diagnostic, debug log rate-limited.
 - Rate limit: above `maxMessagesPerSecond`, messages coalesced per topic in a 1 s window
-  (latest wins) for property rules; the limit never discards an event (beyond 3× the limit the connection is degraded
+  (latest wins) for property rules and reported when the window ends, with or without a new message; the limit never discards an event (beyond 3× the limit the connection is degraded
   with reason `flooding`). QoS 1/2 messages are bounded by the broker's in-flight window. QoS 0 messages arriving faster
   than they are processed pile up in the client library without a bound (#416): an event that must not be lost needs
   QoS 1 or 2.
@@ -248,6 +250,7 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 | MQTT-U-018 | U | TLS modes and client certificate from secrets; plain TCP requires allowPlain |
 | MQTT-U-027…031 | U | Settings of §4 through the API checks and schema defaults; TLS on unless switched off; nested errors with paths; the rate limit loses no event (T4.06c) |
 | MQTT-I-007…009 | I | Mosquitto with user name, password and TLS under a custom CA; pin and client certificate; refused connections say why (T4.06c) |
+| MQTT-U-032, MQTT-U-033 | U | `staleAfter` of the connection and of a rule; a value kept by the rate limit is reported when the window ends (T4.06d) |
 | MQTT-U-019 | U | TestAsync steps and translated reason codes (3.1.1 and 5.0) |
 | MQTT-U-020 | U | Diagnostics sniff/testMapping/publish/stats; publish audited |
 | MQTT-U-021 | U | Settings validation errors with paths |
@@ -270,4 +273,5 @@ the connector is audited, and `publish` (`writesToDevice`) needs a confirmation.
 |---|---|---|
 | T4.06 | all | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance |
 | T4.06c | §4, §6.2 | MQTT-U-027…031, MQTT-I-007…009 |
+| T4.06d | §4, §5, §6.2 | MQTT-U-032, MQTT-U-033, SCM-U-043, SCM-U-044, UIF-U-123, INT-U-046 |
 | T1.17b | §5.1, §10 | MQTT-I-004 (alongside SIM-I-001, SIM-I-005, SIM-I-006, MODB-I-002) |
