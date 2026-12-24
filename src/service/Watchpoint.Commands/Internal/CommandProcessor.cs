@@ -338,7 +338,7 @@ internal sealed class CommandProcessor
     {
         if (command.ClientCommandId is { } key)
         {
-            _directory.Reserve(command.Issuer.Identity, key, command.Id, command.RequestedAt);
+            _directory.Reserve(command.Issuer.Identity, key, command.Id, command.RequestedAt, command.ClientContent);
         }
     }
 

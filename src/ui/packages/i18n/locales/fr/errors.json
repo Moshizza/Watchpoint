@@ -136,6 +136,7 @@
       "orphaned": "L'équipement {deviceId} n'est plus signalé par son système."
     },
     "not_supported": "Cet équipement ne prend pas en charge la commande {path}.",
+    "key_reused": "Cette clé de requête a déjà servi à une autre commande ; renvoyez la commande avec une nouvelle clé.",
     "outside_schedule": "Vous ne pouvez pas exécuter cette commande en ce moment.",
     "client_kind_not_allowed": "Cette commande ne peut pas être exécutée depuis ce client ({clientKind}).",
     "reason": {
