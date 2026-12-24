@@ -241,7 +241,8 @@ public sealed class LiveConnectionTests
 
         await h.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing");
         h.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("overloaded");
-        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => h.Aborted, because: "aborted", ct: Ct);
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromMilliseconds(50), () => h.Aborted, 100);
+        h.Aborted.ShouldBeTrue();
         h.Client.Of<DeltaMessage>().ShouldBeEmpty();
     }
 
@@ -304,7 +305,8 @@ public sealed class LiveConnectionTests
         h.Sessions.Revoked.Add(h.User.SessionId);
         await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromSeconds(1), () => h.Client.Messages is var m && m.OfType<ClosingMessage>().Any());
         h.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("sessionRevoked");
-        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => h.Aborted, because: "aborted", ct: Ct);
+        await Real.AdvanceUntilAsync(h.Time, TimeSpan.FromMilliseconds(50), () => h.Aborted, 100);
+        h.Aborted.ShouldBeTrue();
     }
 
     [Fact]
@@ -322,6 +324,62 @@ public sealed class LiveConnectionTests
         await mine.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing");
         mine.Client.Of<ClosingMessage>().Single().Reason.ShouldBe("sessionRevoked");
         other.Client.Of<ClosingMessage>().ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task API_U_095_The_closing_message_gets_a_short_time_to_arrive_before_the_cut()
+    {
+        await using var h = new LiveHarness([]);
+
+        h.Connection.Close("sessionRevoked");
+        await h.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing");
+        h.Time.Advance(LiveConnection.ClosingGrace - TimeSpan.FromMilliseconds(1));
+        await Real.PauseAsync();
+        h.Aborted.ShouldBeFalse("handed over is not received yet");
+
+        h.Time.Advance(TimeSpan.FromMilliseconds(1));
+        await Watchpoint.Testing.Async.Eventually.UntilAsync(() => h.Aborted, because: "the cut", ct: Ct);
+
+        // A client that leaves on the message is gone before: nothing is left to cut.
+        var left = new LiveHarness([]);
+        left.Connection.Close("sessionRevoked");
+        await left.Client.WaitForAsync(m => m.OfType<ClosingMessage>().Any(), "closing");
+        await left.DisposeAsync();
+        left.Time.Advance(TimeSpan.FromSeconds(5));
+        await Real.PauseAsync();
+        left.Aborted.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task API_U_096_A_client_that_does_not_read_is_cut_all_the_same(bool heldUpByDelta)
+    {
+        var topic = new ScriptTopic("devices", true);
+        await using var h = new LiveHarness([topic]);
+        await h.SubscribeAsync("devices");
+        await h.Client.WaitForAsync(m => m.OfType<SnapshotMessage>().Any(), "snapshot");
+        var reads = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        h.Client.Reads = reads.Task;
+        try
+        {
+            if (heldUpByDelta)
+            {
+                topic.Subscriptions[0].Push(10, "k", 1);
+                await Real.PauseAsync();
+            }
+
+            h.Connection.Close("sessionRevoked");
+            await Real.PauseAsync();
+            h.Time.Advance(LiveConnection.ClosingGrace);
+
+            await Watchpoint.Testing.Async.Eventually.UntilAsync(() => h.Aborted, because: "the cut does not wait for the client", ct: Ct);
+            h.Client.Of<ClosingMessage>().ShouldBeEmpty();
+        }
+        finally
+        {
+            reads.SetCanceled(Ct); // what the abort does to a pending send
+        }
     }
 
     [Fact]
