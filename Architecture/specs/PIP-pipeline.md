@@ -675,6 +675,9 @@ not done.
    snapshot of the open live lists, not 64); workers start consuming new input. In a cluster the same steps run for the
    partitions a node gains, while its other partitions work. At the start of a node the call also comes when it owns no
    partition: the modules restored their stored snapshots. It does not come for a recovery that failed.
+6. In a cluster the partitions of the node can change between `RecoverAsync` and `StartAsync`. `StartAsync` starts only
+   the partitions that were recovered and stayed here since. One gained in between, or lost and gained back, is recovered
+   first (another node may have written to it), as in step 5; for one that is lost, the observations that wait are rejected.
 
 During the replay `PartitionContext.IsRecovering` is true:
 
@@ -947,6 +950,8 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
 | PIP-U-068 | U | Subscribers told once per recovery (T1.25g) | At the start, and for partitions gained together: one `OnPartitionsRecovered` after the last `OnRecoveryCompleted`; one that throws does not stop the partitions; none for a lost partition |
+| PIP-U-069 | U | Partition gained between recovery and start (T9.02i) | Another node wrote to it → its records are replayed, once, before the first new observation is processed |
+| PIP-U-070 | U | Partition lost between recovery and start (T9.02i) | Gained back → recovered again before it runs; not gained back → not started, observations that waited are rejected |
 | PIP-U-071 | U | A follower gives every record once, from its position on (T9.02g) | Three followers of one stream (from 1, from 4, only new) → each gets its records and then the new ones, also when a read breaks off; records of other kinds move the position; no durable consumer |
 | PIP-U-072 | U | A follower behind the retention, or without a log (T9.02g) | Records 1…3 removed, wanted from 2 → goes on with 4, one 1618; wanted from 4 → none; no answer for `Log:AppendTimeout` → error |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
@@ -988,3 +993,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
 | T9.02g | §5.4 (follower), §12 (1618) | PIP-U-071, PIP-U-072 |
+| T9.02i | §7.4 (ownership changes between recovery and start) | PIP-U-069, PIP-U-070 |

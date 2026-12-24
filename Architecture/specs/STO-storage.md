@@ -285,7 +285,8 @@ Entity conventions every module follows:
 public interface IStateStore
 {
     // Writes a batch of item upserts/deletes and the consumer checkpoint for one partition, atomically.
-    Task WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct);
+    // false: the stored checkpoint is newer than batch.CollectedAt (another node owns the partition), nothing written.
+    Task<bool> WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct);
 
     // Reads all items of a kind for given partitions (recovery); streamed.
     IAsyncEnumerable<StateItem> ReadItemsAsync(string kind, IReadOnlyCollection<int> partitions, CancellationToken ct);
@@ -294,7 +295,10 @@ public interface IStateStore
 }
 
 public sealed record StateSnapshotBatch(string Consumer, int Partition, long Sequence,
-    IReadOnlyList<StateItem> Upserts, IReadOnlyList<StateItemKey> Deletes);
+    IReadOnlyList<StateItem> Upserts, IReadOnlyList<StateItemKey> Deletes)
+{
+    public long CollectedAt { get; init; } = Sequence;   // higher than Sequence in the batches before the last one
+}
 
 public sealed record StateItem(string Kind, Guid Key, int Partition, ReadOnlyMemory<byte> PayloadJson, long Sequence);
 public sealed record StateItemKey(string Kind, Guid Key);
@@ -336,10 +340,12 @@ CREATE TABLE IF NOT EXISTS wp_state.checkpoints (
 );
 ```
 
-`WriteSnapshotAsync` (PostgreSQL): one transaction; upserts via a single
+`WriteSnapshotAsync` (PostgreSQL): one transaction; first the checkpoint upsert, `sequence = GREATEST(stored, new)` where the stored one is
+not newer than `CollectedAt`: no row means that another node wrote later, and nothing is written (#447). Its row lock lets one node at a
+time write a partition of a consumer. Then upserts via a single
 `INSERT … SELECT FROM unnest(@kinds, @keys, @partitions, @payloads, @sequences) ON CONFLICT
 (kind,key) DO UPDATE …`; deletes via `DELETE … WHERE (kind,key) IN (SELECT * FROM unnest(…))`;
-checkpoint upsert; commit. Several upserts of the same key in one batch: the last wins. Batches up
+commit. Several upserts of the same key in one batch: the last wins. Batches up
 to 5,000 items; larger inputs are split by the caller
 (STA) into several batches, **with the checkpoint written only in the last one**.
 
@@ -457,6 +463,7 @@ the `CertificationContext` module whose provider migration each provider supplie
 | STO-I-013 | I | Concurrency token enforced in database round-trip | Two contexts load same entity; both save → second gets `storage.concurrency.conflict` |
 | STO-I-014 | I | UTC precision | Save `…:30.1234567Z` → read `…:30.123Z` |
 | STO-I-015 | I | Certification suite skeleton runs for postgres | Abstract certification tests (this table's I tests are the first members) executed via `PostgresCertificationTests` |
+| STO-I-016 | I | A snapshot older than the stored one is not written (#447) | Checkpoint 100 stored; batch collected at 90 → false, items and checkpoint unchanged; collected at 120 with checkpoint 10 → written, checkpoint stays 100 |
 
 ## 13. Tasks
 
@@ -464,4 +471,5 @@ the `CertificationContext` module whose provider migration each provider supplie
 |---|---|---|
 | T1.03 | §4, §5, §6, §9, §10, §11 | STO-U-001…STO-U-015, STO-I-001…STO-I-006 |
 | T1.04 | §7, §8 | STO-U-016…STO-U-025, STO-I-007…STO-I-015 |
+| T9.02g | §7.2, §7.3 (checkpoint never goes back, #447) | STO-I-016 |
 | T1.10c | §6.3 (start-up loads) | STO-U-026 |
