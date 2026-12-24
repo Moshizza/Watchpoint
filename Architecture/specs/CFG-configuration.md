@@ -705,8 +705,6 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-098 | U | The requester needs the publish permission when the approval is given and when the scheduled time comes |
 | CFG-U-100 | U | Objects in use: each reader of a draft sees those they may see and how many more; 409 at publish with the same list; one nobody checked shows none (T3.02f) |
 | CFG-U-101 | U | A conflict while applying rolls back and opens the draft again; the appliers see the whole change set (T3.02f) |
-| CFG-U-102 | U | The publisher needs the edit permission of everything in the draft; the approver needs `config.approve` and is none of its makers |
-| CFG-U-106 | U | An approver reads a draft awaiting approval (list, draft, entry, diff) with the entries they may view and the number of the others; nobody else does, and it stays read-only |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -734,7 +732,6 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
 | T3.02e | §4 (IDN documents and applier), §6.3, §8 (who publishes) | CFG-U-092…CFG-U-098, CFG-I-014, CFG-I-015, IDN-U-149…IDN-U-154, RGT-I-009 |
 | T3.02f | §5, §7.1 (objects in use, conflicts while applying) | CFG-U-081, CFG-U-100, CFG-U-101, CFG-I-016 |
-| T3.02g | §4 (permissions, authorizer), §6, §8 (who publishes and approves) | CFG-U-102, CFG-U-106 |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |

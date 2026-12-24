@@ -162,8 +162,9 @@ reach raises none; the dashboard shows it on that node.
     restart is one fault, not one per attempt.
   - An item that no node lists keeps its reported status, because a connection that moves is on no node for a while. Once every
     member has sent a snapshot in the last 30 s and none has listed the item for 2 min, its fault is over: the connection was
-    disabled or deleted, or no node can run it. This is not known sooner: a node learns of a connection changed on
-    another node only at its next start. While a member is silent, the fault stays.
+    disabled or deleted, or no node can run it. The nodes know a change of another node within seconds (IRT §7.6), but the
+    time stays: a connection between two owners, or gained while the database hangs, is on no node either. While a member is
+    silent, the fault stays.
   - The statuses are compared once per snapshot: a fault that begins and ends while no node holds the lease raises no event.
 - Publishing a snapshot never waits for NATS: the client holds a send when the connection is lost just before it, or takes
   no more data, and that would stop the node's health loop. One send runs at a time; meanwhile only the latest snapshot is
@@ -242,6 +243,14 @@ partitions/connections); categories grid with items (status icon + colour + text
 drawer (metrics, thresholds, history chart, help link, related system events); recommendations
 panel; bundle wizard. RTL, accessibility as UIC.
 
+- **Sparklines** (CPU, memory, the fullest data volume) show the last six hours of the item history.
+- **Related events**: the `health.*` system events of the item over seven days (of the newest 200), for users who may
+  read the event journal; without that right the section is not shown.
+- **Operation side**: `/system-health` (`/health` is the server's own path), a top bar link for `admin.health.view`;
+  no thresholds editor and no bundle there.
+- **Thresholds editor** (`config.system.health`): one row per default; a row that differs from the default is saved as
+  an override, an empty field removes that threshold.
+
 `config.system.health` added to RGT catalogue.
 
 ## 10. Errors, observability
@@ -313,6 +322,9 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-060 | The snapshot and the delta of the `health` topic can be serialized; a delta holds only the items that changed |
 | HLT-U-061 | Deltas that wait for a slow client are merged into one |
 | HLT-U-062 | The dashboard follows the `health` topic from the bytes the server writes, without a reload |
+| HLT-U-078 | Node card sparklines; related system events in the drawer, by keyboard, without axe violations |
+| HLT-U-079 | The operation side shows the dashboard read-only |
+| HLT-U-080 | Thresholds editor: saves what differs from the defaults against the version read; needs `config.system.health` |
 | HLT-U-070 | An event log that does not answer or is not measured yet is Unknown |
 | HLT-U-071 | Own certificates and refused sign-ins are node items; an unread certificate is Unknown |
 | HLT-U-072, 073 | Pipeline and event log statistics |

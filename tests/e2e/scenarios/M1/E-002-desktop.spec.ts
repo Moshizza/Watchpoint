@@ -90,13 +90,8 @@ test('E-002 simulator devices visible and live', async () => {
   await expect(position).toContainText(/forced/i, { timeout: deadline(zero.notAfter + 40_000, 3_000) });
   await expect(badge).toHaveAttribute('data-state', 'alarm');
   await expect(page.getByTestId('state-cause')).toBeVisible();
-  // Known issue #251 (live aggregates topic misses deltas): checked only with E2E_STRICT=1 until it is fixed; the
-  // annotation keeps it visible in every report.
-  test.info().annotations.push({ type: 'issue', description: 'https://github.com/Moshizza/Watchpoint/issues/251' });
-  if (process.env['E2E_STRICT'] === '1') {
-    await expect(locationAggregate(page, 'Floor 0')).toHaveAttribute('data-state', 'alarm');
-    await expect(locationAggregate(page, 'Floor 0')).toContainText(/\b1\b/);
-  }
+  await expect(locationAggregate(page, 'Floor 0')).toHaveAttribute('data-state', 'alarm');
+  await expect(locationAggregate(page, 'Floor 0')).toContainText(/\b1\b/);
   const door = await api.state((await api.device('door-0001')).id);
   expect(door.overall).toBe('alarm');
   expect(door.cause).not.toBeNull();

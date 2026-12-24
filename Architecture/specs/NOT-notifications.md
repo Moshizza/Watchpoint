@@ -419,6 +419,7 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | NOT-U-018 | Dead letter after last retry; retry/discard API |
 | NOT-U-019 | Critical fallback to next channel |
 | NOT-U-020 | Alarm timeline status records posted to the alarm partition |
+| NOT-U-076 | Messages queued at the same time wake the worker once, and no sender fails (T5.04d) |
 | NOT-U-021 | Provider callbacks update delivered status (signature validated) |
 | NOT-U-022 | SMTP: MIME structure, headers, attachments limit, inline logo |
 | NOT-U-023 | SMTP security modes and TLS validation options |
@@ -481,3 +482,4 @@ Metrics: `watchpoint.notifications.messages` (counter: channel, outcome),
 | T5.05 | §9–§11 | NOT-U-041…NOT-U-070 |
 | T3.02f | §4.2 (calendars of quiet hours) | NOT-U-071 |
 | T5.04c | §4 (deduplication of system events) | NOT-U-075, EVT-U-032 |
+| T5.04d | §4 step 6 (waking the worker) | NOT-U-076, NOT-I-006 |

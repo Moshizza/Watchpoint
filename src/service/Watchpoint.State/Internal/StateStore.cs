@@ -18,7 +18,7 @@ namespace Watchpoint.State.Internal;
 /// <see cref="SetServerUnavailable"/>) must be called only on the worker thread of the partition it names — the
 /// single writer per partition (spec STA §6.1) — so none of them takes a lock.
 /// </summary>
-internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSource
+internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
 {
     private static readonly IReadOnlyDictionary<PropertyPath, PropertyState> _emptyProperties = new Dictionary<PropertyPath, PropertyState>();
     private static readonly IReadOnlyDictionary<EventPath, LastEvent> _emptyLastEvents = new Dictionary<EventPath, LastEvent>();
@@ -34,6 +34,8 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
     private readonly AggregateCounters _aggregates;
     private readonly RecentChangesRing _ring;
     private readonly ChangeFanout _fanout;
+    private long _membershipStarted;
+    private long _membershipFinished;
 
     public StateStore(
         ITypeCatalog typeCatalog,
@@ -236,8 +238,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         var state = new DeviceState(info.Id, info.Kind, info.Type, properties, HealthState.Unknown, summary, IsInitiallyServerUnavailable(info), _emptyLastEvents, 0, now);
         store.Set(info.Id, state);
         var scopes = MembershipScopes.Compute(_registry, info);
-        store.SetMeta(info.Id, new EntityMeta(scopes, flags, info.Attributes));
-        AdjustAggregates(store, null, null, scopes, summary.State);
+        SetMembership(store, info.Id, new EntityMeta(scopes, flags, info.Attributes), null, null, scopes, summary.State);
     }
 
     /// <summary>
@@ -259,10 +260,13 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         _ = now;
         var store = PartitionOf(id);
         var meta = store.GetMeta(id);
+        Interlocked.Increment(ref _membershipStarted);
         if (store.Remove(id, out var state) && meta is not null)
         {
             AdjustAggregates(store, meta.Scopes, state.Summary.State, null, null);
         }
+
+        Interlocked.Increment(ref _membershipFinished);
     }
 
     /// <summary>Refreshes the membership, flags and type of an updated device or server (spec STA §6.3).</summary>
@@ -296,14 +300,26 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
 
         var newState = current with { Type = info.Type, Properties = properties, Summary = summary, UpdatedAt = now };
         store.Set(info.Id, newState);
-        store.SetMeta(info.Id, new EntityMeta(newScopes, newFlags, info.Attributes));
-
         var oldScopes = oldMeta?.Scopes ?? [];
         var membershipChanged = !ScopesEqual(oldScopes, newScopes);
         var stateChanged = current.Summary.State != summary.State;
+        var meta = new EntityMeta(newScopes, newFlags, info.Attributes);
+        if (membershipChanged)
+        {
+            SetMembership(store, info.Id, meta, oldScopes, current.Summary.State, newScopes, summary.State);
+        }
+        else
+        {
+            store.SetMeta(info.Id, meta);
+        }
+
         if (membershipChanged || stateChanged)
         {
-            AdjustAggregates(store, oldScopes, current.Summary.State, newScopes, summary.State);
+            if (!membershipChanged)
+            {
+                MoveAggregates(store, newScopes, current.Summary.State, summary.State);
+            }
+
             EmitChange(info.Id, [], false, stateChanged ? summary.State : null, now);
         }
     }
@@ -618,12 +634,38 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         var state = new DeviceState(info.Id, info.Kind, info.Type, properties, persisted.Health, summary, false, persisted.LastEvents, persisted.Sequence, persisted.UpdatedAt);
         store.Set(info.Id, state);
         var scopes = MembershipScopes.Compute(_registry, info);
-        store.SetMeta(info.Id, new EntityMeta(scopes, flags, info.Attributes));
-        AdjustAggregates(store, null, null, scopes, summary.State);
+        SetMembership(store, info.Id, new EntityMeta(scopes, flags, info.Attributes), null, null, scopes, summary.State);
     }
 
     /// <summary>Whether a partition holds a server.</summary>
     public bool HasServers(int partition) => _partitions[partition].Snapshot().Any(s => s.Kind == EntityKind.Server);
+
+    /// <summary>
+    /// Replaces the state of an entity by the stored one on a running node (spec STA §8.3) and tells the change feed what is
+    /// different: views that are open here follow it. Nothing when the stored state is the older one: the replay goes past what
+    /// they show, and tells them. Runs while the partition's worker does not run.
+    /// </summary>
+    public void ReloadEntity(EntityInfo info, PersistedEntity? persisted, DateTimeOffset now, long checkpoint)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        var store = PartitionOf(info.Id);
+        store.TryGet(info.Id, out var before);
+        RestoreEntity(info, persisted, now);
+        if (checkpoint <= store.Sequence || before is null || !store.TryGet(info.Id, out var after))
+        {
+            return;
+        }
+
+        var properties = after.Properties
+            .Where(p => !before.Properties.TryGetValue(p.Key, out var old) || old.Sequence != p.Value.Sequence || old.Quality != p.Value.Quality)
+            .Select(p => p.Key).ToList();
+        var health = (after.Health.Connectivity, after.Health.Since, after.Health.LastContact) != (before.Health.Connectivity, before.Health.Since, before.Health.LastContact);
+        var overall = after.Summary.State != before.Summary.State;
+        if (properties.Count > 0 || health || overall)
+        {
+            EmitChange(info.Id, properties, health, overall ? after.Summary.State : null, now, checkpoint);
+        }
+    }
 
     /// <summary>
     /// Recomputes <see cref="DeviceState.ServerUnavailable"/> of every device of a partition from the health of its
@@ -694,10 +736,21 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         var target = envelope.Dev?.Value ?? envelope.Srv!.Value.Value;
         if (!store.TryGet(target, out var current))
         {
-            return null;
+            // The connection of a new device can report before the notice of the device reaches this partition (spec STA §6.3).
+            // Dropped, the value would never come: the pipeline has it as the last one and takes its repetitions as unchanged.
+            var info = envelope.Dev is { } device
+                ? _registry.GetDevice(device).TryGetValue(out var d, out _) ? EntityInfo.Of(d) : null
+                : _registry.GetServer(envelope.Srv!.Value).TryGetValue(out var s, out _) ? EntityInfo.Of(s) : null;
+            if (info is null)
+            {
+                return null;
+            }
+
+            InitializeEntity(info, now);
+            store.TryGet(target, out current);
         }
 
-        var properties = current.Properties;
+        var properties = current!.Properties;
         var lastEvents = current.LastEvents;
         var health = current.Health;
         PropertyPath? changedProperty = null;
@@ -800,6 +853,42 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
     // a restore, a registry change or a stale timer); the change-feed sequence is never below it (STA §6.5).
     private void EmitChange(Guid entityId, IReadOnlyList<PropertyPath> changedProperties, bool healthChanged, OverallState? newOverallState, DateTimeOffset at, long floor = 0) =>
         _fanout.Append(entityId, changedProperties, healthChanged, newOverallState, at, floor);
+
+    // A change of who belongs to which scope is framed by two counters, so that a reader can tell that none was under way.
+    private void SetMembership(PartitionStateStore store, Guid id, EntityMeta meta, IReadOnlyList<AggregateScope>? oldScopes, OverallState? oldState, IReadOnlyList<AggregateScope> newScopes, OverallState newState)
+    {
+        Interlocked.Increment(ref _membershipStarted);
+        store.SetMeta(id, meta);
+        AdjustAggregates(store, oldScopes, oldState, newScopes, newState);
+        Interlocked.Increment(ref _membershipFinished);
+    }
+
+    /// <inheritdoc />
+    public long MembershipStamp
+    {
+        get
+        {
+            // Finished first: the two are equal only when no change was under way between the reads.
+            var finished = Interlocked.Read(ref _membershipFinished);
+            return Interlocked.Read(ref _membershipStarted) == finished ? finished : -1;
+        }
+    }
+
+    /// <inheritdoc />
+    public bool TryGetScopes(Guid id, out IReadOnlyList<AggregateScope> scopes)
+    {
+        var meta = PartitionOf(id).GetMeta(id);
+        scopes = meta?.Scopes ?? [];
+        return meta is not null;
+    }
+
+    /// <inheritdoc />
+    public bool TryGetState(Guid id, out OverallState state)
+    {
+        var found = PartitionOf(id).TryGet(id, out var current);
+        state = found ? current.Summary.State : default;
+        return found;
+    }
 
     private static void AdjustAggregates(PartitionStateStore store, IReadOnlyList<AggregateScope>? oldScopes, OverallState? oldState, IReadOnlyList<AggregateScope>? newScopes, OverallState? newState)
     {

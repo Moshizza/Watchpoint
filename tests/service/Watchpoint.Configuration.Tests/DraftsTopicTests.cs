@@ -70,7 +70,7 @@ public sealed class DraftsTopicTests
         sink.Deltas.Last().Id.ShouldBe(carols.Id.Value);
         sink.Deltas.Last().Status.ShouldBe(DraftStatus.AwaitingApproval);
 
-        // An approver without the publish permission of every type does not see it.
+        // Somebody who may not approve does not see it.
         var dave = TestIds.User(4);
         config.Authorizer.Denied.Add((dave, "config.approve"));
         var daves = new Sink();

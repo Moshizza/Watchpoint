@@ -2930,7 +2930,7 @@
     "ui": {
       "overall": "Overall status: {status}",
       "updated": "Updated {at}",
-      "nodes": "Nodes",
+      "nodes": "Cluster nodes",
       "roles": "Roles: {roles}",
       "neverSeen": "Never seen",
       "noItems": "Nothing is reported in this category.",
@@ -2973,6 +2973,21 @@
           "connections": "Connection diagnostics",
           "cluster": "Cluster state"
         }
+      },
+      "link": "System health",
+      "events": "Related system events (last 7 days)",
+      "noEvents": "No event.",
+      "sparkline": "{metric} over the last 6 hours, from {min} to {max}",
+      "thresholds": {
+        "open": "Thresholds…",
+        "title": "Health thresholds",
+        "hint": "A value that differs from the default applies to the whole site. An empty field removes that threshold.",
+        "sustain": "For (seconds)",
+        "field": "{metric}: {field}",
+        "reset": "Default",
+        "resetMetric": "Restore the default of {metric}",
+        "cancel": "Cancel",
+        "save": "Save"
       }
     }
   }

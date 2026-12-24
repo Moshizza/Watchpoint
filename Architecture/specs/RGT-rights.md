@@ -545,19 +545,12 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-U-093 | Rights copy by a non-administrator skips administrators (`rights.copy.target_administrator`) even with `skipAdministrators: false`; an administrator's copy includes them |
 | RGT-U-094 | `PUT /users/{id}/grants` with a calendar that does not exist → `400 rights.grant.calendar_unknown`, nothing stored (T3.02f) |
 | RGT-U-095 | Grants report their calendars by user, without those of deleted accounts, and hold them while they are published; refused when one went meanwhile (T3.02f) |
-| RGT-U-096 | Configuration: a change needs a grant for the place before and after (move out, in, create, delete; devices, locations, servers) |
-| RGT-U-097 | Configuration: a grant for some devices (devices, tags, category) changes them, not their location, place or tags, and adds nothing |
-| RGT-U-098 | Configuration: a location created in the draft is where its parent is; a loop or an unknown location is refused |
-| RGT-U-099 | Configuration: links need both devices; objects without a place need a site-wide grant |
-| RGT-U-100 | Configuration: permissions with and without places, administrators, disabled and unknown users; `config.approve` is not part of `config.publish` |
-| RGT-U-101 | The module registers its `IConfigurationAuthorizer` in place of the fallback, whichever module comes first |
 | RGT-U-120 | The end and the beginning of a grant schedule publish `rights.changed` at that moment, not before |
 | RGT-U-121 | A calendar edited meanwhile, or a grant given afterwards, moves the moment |
 | RGT-U-122 | Nothing is published when the grants in force stay the same (overlapping grant, administrator) |
 | RGT-U-123 | The validity of a user begins and ends their rights the same way |
 | RGT-U-124 | Many users of the same moment are published in batches |
 | RGT-U-125 | The moment follows the calendar's time zone across the change to summer time (integration project) |
-| RGT-U-102 | Every configuration object type names permissions of the catalogue to view, edit and publish |
 | RGT-I-001 | Operator with Building A grants: device lists, states, alarms, events filtered end-to-end |
 | RGT-I-002 | Rights reduced while connected → live resync and 403 on next REST call |
 | RGT-I-003 | Command denied outside schedule end-to-end |
@@ -567,7 +560,6 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-I-007 | Drift statuses after template change end-to-end |
 | RGT-I-008 | Persistence of grants, groups, operations |
 | RGT-I-009 | A copy publishes user fields and groups in its version and undoes them; a changed field is a conflict |
-| RGT-I-010 | Somebody responsible for one building edits and publishes there and nowhere else; the edit permission is checked again at the publish |
 
 ## 16. Tasks
 
@@ -578,4 +570,3 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | T3.02e | §8.1 (steps 7, 8) | RGT-I-009 |
 | T3.14 | §8 copy targets of a non-administrator, §10 call sites (review of the configuration UI) | RGT-U-091…RGT-U-093 |
 | T3.02f | §5 (calendars of grants) | RGT-U-094, RGT-U-095 |
-| T3.02g | §4.1 (`config.calendars.view`, `config.history.*`), §6.2 | RGT-U-096…RGT-U-102, RGT-I-010, ARCH-11 |
