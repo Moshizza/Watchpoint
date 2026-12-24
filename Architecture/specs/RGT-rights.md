@@ -48,7 +48,7 @@ Watchpoint.Rights/
 │   ├── Escalation/EscalationGuard.cs
 │   ├── Api/RightsEndpoints.cs, RightsCopyEndpoints.cs
 │   ├── Adapters/CommandAuthorizer.cs, CurrentUserPermissions.cs
-│   └── Storage/RightsDbContext.cs (+ Postgres subclass)
+│   └── Storage/RightsDbContext.cs (+ Postgres subclass), RightsSync.cs, RightsRefresher.cs (§11.1)
 ├── RightsModule.cs
 └── RightsLog.cs                       event ids 2800–2849
 ```
@@ -416,9 +416,28 @@ change.
 | `grants` | id, user_id, permission, scope jsonb, schedule_calendar, constraints jsonb, source jsonb, identity_hash char(64), created_at, created_by — unique (user_id, identity_hash); index user_id |
 | `user_groups` | id, name jsonb, description, managers uuid[], row_version, timestamps |
 | `user_group_members` | group_id, user_id — PK both |
+| `revision` | id (always 1), value: raised by every write of this schema (§11.1) |
 | `copy_operations` | id, request jsonb, actor, at, config_version, applied jsonb (targets + grant identities given, for drift), undone_by, undo_of, awaiting_draft — index at |
 
 Previews are not persisted (in memory, 15 minutes): a restart only expires open previews.
+
+### 11.1 More than one node (T9.02q)
+
+Every node decides with the rights it holds in memory, so it has to learn what another node wrote, whichever way it was
+written: published, directly, by a rights copy or by a directory mapping at a sign-in.
+
+- **Every transaction that writes grants, groups or copy operations first raises `revision`.** The row lock keeps the writes of
+  all nodes one after the other, a publish included, until its transaction ends.
+- **Every 2 s** a node of a cluster compares the revision (`RightsRefresher`). When it moved, the node reads grants, groups and
+  copy operations again, and `GrantStore.Changed` is raised for the users whose grants differ. That goes the usual way of §6:
+  `rights.changed`, live lists closed or filtered again (API §8.6).
+- **Unread for 60 s:** the node cannot know which right was taken away (log 2806, error `rights.unconfirmed`, 503). As with unread
+  sessions (IDN §6.2), signed-in users can then only read the operation side. The first read opens everything again (2807).
+- **A write on top of something not read yet** undoes nothing. A group is saved only as the version after the stored one;
+  otherwise the caller gets `common.version.conflict`, and a directory mapping is made once more on top of the new group.
+  A publish raises the revision, reads what it does not know, and is refused with `config.publish.conflict` when that changed
+  one of its objects. `PUT /users/{id}/grants` is a full replacement without a version: the last one counts.
+- A node on its own reads once, at the start.
 
 ## 12. API
 
@@ -441,7 +460,7 @@ Previews are not persisted (in memory, 15 minutes): a restart only expires open 
 
 `rights.permission.unknown`, `rights.grant.invalid_scope`, `rights.grant.constraint_not_allowed`,
 `rights.grant.duplicate`, `rights.grant.calendar_unknown` (arg `calendar`), `rights.grant.invalid_document` (arg `reason`: `missing` or `unreadable`),
-`rights.outside_schedule`, `rights.client_kind`,
+`rights.outside_schedule`, `rights.client_kind`, `rights.unconfirmed` (Unavailable, §11.1),
 `rights.self_change_forbidden`, `rights.escalation.denied` (args `permission`, `reason`),
 `rights.copy.too_many_targets` (args `count`, `max`), `rights.copy.stale_preview` (`users`),
 `rights.copy.preview_expired`, `rights.copy.undo_conflict` (`users`), `rights.copy.not_found`,
@@ -458,6 +477,9 @@ groups). Skip reasons and warnings: §8.
 | 2802 | Warning | Could not publish rights.changed |
 | 2803 | Warning | Could not apply the grant schedules; tried again |
 | 2804 | Warning | {Count} users who are not administrators can publish configuration (config.publish) |
+| 2805 | Warning | Could not read the rights that other nodes changed; tried again |
+| 2806 | Error | Rights not read for {Seconds} s: only the operation side stays open |
+| 2807 | Information | Rights read again: everything is open again |
 | 2810 | Information | Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed} |
 | 2811 | Information | Rights copy {OperationId} undone by {Actor} |
 | 2812 | Warning | Rights copy {OperationId}: fields of {Target} not written ({Code}) |

@@ -18,7 +18,7 @@ namespace Watchpoint.Rights.Internal.Configuration;
 /// Direct writes of the entries' kind wait from the prepare to the complete or abort. Evaluator and group service see the changes after the commit.
 /// </summary>
 internal sealed class RightsConfigApplier(GrantStore store, UserGroupService groups, IRightsPersistence persistence, EscalationGuard guard, TimeProvider time,
-    Func<IVersionService?> versions, GrantCalendars? calendars = null) : IConfigApplier
+    Func<IVersionService?> versions, GrantCalendars? calendars = null, RightsSync? sync = null) : IConfigApplier
 {
     private readonly ConcurrentDictionary<ChangeSetId, Prepared> _prepared = new();
 
@@ -65,14 +65,17 @@ internal sealed class RightsConfigApplier(GrantStore store, UserGroupService gro
         var kept = false;
         try
         {
-            if (entries.Any(e => e.Ref.Type == UserGroupObjectType.TypeName))
+            prepared.Leases.Add(await groups.LockAsync(ct).ConfigureAwait(false));
+            prepared.Leases.Add(await store.LockAsync(ct).ConfigureAwait(false));
+            if (sync is not null)
             {
-                prepared.Leases.Add(await groups.LockAsync(ct).ConfigureAwait(false));
-            }
-
-            if (entries.Any(e => e.Ref.Type == GrantsObjectType.TypeName))
-            {
-                prepared.Leases.Add(await store.LockAsync(ct).ConfigureAwait(false));
+                var known = entries.Select(e => VersionOf(e.Ref)).ToList();
+                await sync.HoldAsync(connection, transaction, ct).ConfigureAwait(false);
+                if (entries.Where((e, i) => VersionOf(e.Ref) != known[i]).FirstOrDefault() is { Ref: var changed })
+                {
+                    // Another node wrote it directly since the conflict check of this publish.
+                    return Error.Create(ErrorKind.Conflict, ConfigurationErrors.PublishConflict, ("type", changed.Type), ("id", changed.Id));
+                }
             }
 
             var applied = new List<AppliedEntry>();
@@ -151,11 +154,21 @@ internal sealed class RightsConfigApplier(GrantStore store, UserGroupService gro
         ArgumentNullException.ThrowIfNull(objects);
         if (objects.Any(o => o.Type == UserGroupObjectType.TypeName))
         {
+            using var lease = await groups.LockAsync(ct).ConfigureAwait(false);
             await groups.LoadAsync(ct).ConfigureAwait(false);
         }
 
-        await store.ReloadAsync([.. objects.Where(o => o.Type == GrantsObjectType.TypeName).Select(o => UserId.From(o.Id)).Distinct()], ct).ConfigureAwait(false);
+        var users = objects.Where(o => o.Type == GrantsObjectType.TypeName).Select(o => UserId.From(o.Id)).Distinct().ToList();
+        if (users.Count > 0)
+        {
+            using var lease = await store.LockAsync(ct).ConfigureAwait(false);
+            await store.ReloadAsync(users, ct).ConfigureAwait(false);
+        }
     }
+
+    private long VersionOf(ConfigObjectRef reference) => reference.Type == GrantsObjectType.TypeName
+        ? GrantsObjectType.VersionOf(store.GetGrants(UserId.From(reference.Id)))
+        : groups.Get(UserGroupId.From(reference.Id)).TryGetValue(out var group, out _) ? group.Version : 0;
 
     private async Task<Result<AppliedEntry>> GrantsAsync(DraftEntry entry, ConfigApplyContext context, Prepared prepared, CancellationToken ct)
     {

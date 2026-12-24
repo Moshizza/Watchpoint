@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Configuration;
 
 namespace Watchpoint.Rights.Internal.Storage;
 
@@ -71,6 +72,25 @@ internal sealed class GrantStore(IRightsPersistence persistence) : IGrantStore, 
         ArgumentNullException.ThrowIfNull(users);
         var all = (await persistence.LoadGrantsAsync(ct).ConfigureAwait(false)).ToLookup(g => g.User);
         SetCommitted([.. users.Select(u => (u, (IReadOnlyList<RightGrant>)[.. all[u]]))]);
+    }
+
+    /// <summary>Reads all grants again and raises <see cref="Changed"/> for the users whose grants differ. The caller holds the lease.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task ReloadAllAsync(CancellationToken ct)
+    {
+        var stored = (await persistence.LoadGrantsAsync(ct).ConfigureAwait(false)).ToLookup(g => g.User);
+        var changes = new List<(UserId User, IReadOnlyList<RightGrant> Grants)>();
+        foreach (var user in stored.Select(g => g.Key).Union(_byUser.Keys))
+        {
+            IReadOnlyList<RightGrant> now = [.. stored[user]];
+            if (GrantsObjectType.VersionOf(now) != GrantsObjectType.VersionOf(GetGrants(user)))
+            {
+                changes.Add((user, now));
+            }
+        }
+
+        SetCommitted(changes);
     }
 
     public void Dispose() => _gate.Dispose();

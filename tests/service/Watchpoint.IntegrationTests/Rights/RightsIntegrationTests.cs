@@ -3,12 +3,16 @@ using System.Globalization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Npgsql;
 using Shouldly;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model;
@@ -19,10 +23,14 @@ using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Adapters;
+using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Rights.Internal.Copy;
 using Watchpoint.Rights.Internal.Evaluation;
+using Watchpoint.Rights.Internal.Groups;
 using Watchpoint.Rights.Internal.Storage;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Storage.Postgres;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
 using Xunit;
 using RegistryChangeContext = Watchpoint.Registry.Contracts.ChangeContext;
@@ -149,7 +157,11 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         await using (var first = await StartAsync(name, db))
         {
             await first.Store.ReplaceAsync(user, [calendarGrant, plain], Ct);
-            await first.Persistence.SaveGroupAsync(new UserGroup(groupId, new LocalizedName("Night", new Dictionary<string, string> { ["fr"] = "Nuit" }), "d", [user, other], [other], 3), Ct);
+            for (var version = 1; version <= 3; version++)
+            {
+                await first.Persistence.SaveGroupAsync(new UserGroup(groupId, new LocalizedName("Night", new Dictionary<string, string> { ["fr"] = "Nuit" }), "d", [user, other], [other], version), Ct);
+            }
+
             await first.Store.ReplaceAsync(other, [Grant(other, "alarms.view")], Ct);
             await first.Store.ReplaceAsync(other, [], Ct);
         }
@@ -191,7 +203,102 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         new ParameterSchema(System.Text.Json.JsonDocument.Parse("""{"type":"object","properties":{}}""").RootElement.Clone()), Risk.Normal,
         new Dictionary<string, IReadOnlyDictionary<string, Risk>>(), TimeSpan.FromSeconds(5), false, false, null);
 
-    private async Task<Node> StartAsync(string name, PostgresDatabase? existing = null)
+    [Fact]
+    public async Task RGT_I_012_A_right_taken_away_on_one_node_no_longer_counts_on_the_other()
+    {
+        await using var a = await StartAsync(nameof(RGT_I_012_A_right_taken_away_on_one_node_no_longer_counts_on_the_other));
+        var site = await SeedAsync(a);
+        var op = a.AddUser();
+        var open = PermissionCode.FromTrusted("commands.openable.open");
+        await a.Store.ReplaceAsync(op, [Grant(op, "commands.openable.open")], Ct);
+        await using var b = await StartAsync("b", a.Database, clustered: true);
+        b.AddUser(existing: op);
+        b.Evaluator.Authorize(op, open, new AuthorizationTarget.Device(site.DoorA), Noon).Allowed.ShouldBeTrue();
+
+        await a.Store.ReplaceAsync(op, [], Ct);
+
+        await Eventually.UntilAsync(() => !b.Evaluator.Authorize(op, open, new AuthorizationTarget.Device(site.DoorA), Noon).Allowed,
+            TimeSpan.FromSeconds(10), "the other node learns that the right is gone", ct: Ct);
+        b.Sink.Calls.ShouldContain(users => users.Contains(op), "what is open on that node is closed or filtered again (API §8.6)");
+    }
+
+    [Fact]
+    public async Task RGT_I_013_A_group_changed_on_one_node_is_changed_on_the_other()
+    {
+        await using var a = await StartAsync(nameof(RGT_I_013_A_group_changed_on_one_node_is_changed_on_the_other));
+        var member = a.AddUser();
+        var other = a.AddUser();
+        var group = (await a.Groups.CreateAsync(LocalizedName.Of("Guards"), null, [member], [], a.AddUser(admin: true), Ct)).Value;
+        await using var b = await StartAsync("b", a.Database, clustered: true);
+        b.Groups.Get(group.Id).Value.Members.ShouldBe([member]);
+
+        await a.Groups.SetDirectoryMembershipAsync(member, [], [group.Id], Ct);
+        await a.Groups.SetDirectoryMembershipAsync(other, [group.Id], [], Ct);
+
+        await Eventually.UntilAsync(() => b.Groups.Get(group.Id).Value.Members.SequenceEqual([other]), TimeSpan.FromSeconds(10), "the other node learns of the membership", ct: Ct);
+    }
+
+    [Fact]
+    public async Task RGT_I_014_A_node_that_has_not_read_a_change_yet_does_not_undo_it()
+    {
+        await using var a = await StartAsync(nameof(RGT_I_014_A_node_that_has_not_read_a_change_yet_does_not_undo_it));
+        var admin = a.AddUser(admin: true);
+        var (member, late) = (a.AddUser(), a.AddUser());
+        var group = (await a.Groups.CreateAsync(LocalizedName.Of("Guards"), null, [member], [], admin, Ct)).Value;
+        await using var b = await StartAsync("b", a.Database, clustered: true, reads: false);
+        b.AddUser(admin: true, existing: admin);
+
+        // Taken out on A; B still has the member when it saves its own change on top of the old version.
+        await a.Groups.SetDirectoryMembershipAsync(member, [], [group.Id], Ct);
+        var stale = await b.Groups.UpdateAsync(group.Id, new UserGroupUpdate(Members: [member, late]), group.Version, admin, Ct);
+        stale.Error.Code.ShouldBe(CommonErrorCodes.VersionConflict);
+        b.Groups.Get(group.Id).Value.Members.ShouldBeEmpty();
+
+        // At a sign-in nobody can be asked: the change is made on top of the other one.
+        await a.Groups.SetDirectoryMembershipAsync(member, [group.Id], [], Ct);
+        await b.Groups.SetDirectoryMembershipAsync(late, [group.Id], [], Ct);
+        b.Groups.Get(group.Id).Value.Members.ShouldBe([member, late], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task RGT_I_015_A_publish_holds_the_rights_of_every_node_and_refuses_what_changed_meanwhile()
+    {
+        await using var a = await StartAsync(nameof(RGT_I_015_A_publish_holds_the_rights_of_every_node_and_refuses_what_changed_meanwhile));
+        var (admin, op) = (a.AddUser(admin: true), a.AddUser());
+        await a.Store.ReplaceAsync(op, [Grant(op, "operate.devices.view")], Ct);
+        await using var b = await StartAsync("b", a.Database, clustered: true, reads: false);
+        b.AddUser(admin: true, existing: admin);
+        b.AddUser(existing: op);
+        var entry = new DraftEntry(Guid.NewGuid(), new ConfigObjectRef(GrantsObjectType.TypeName, op.Value), EntryOperation.Update, null,
+            GrantsObjectType.ToContent([Grant(op, "alarms.view")]), Noon);
+        await using var connection = new NpgsqlConnection(a.Database.ConnectionString);
+        await connection.OpenAsync(Ct);
+
+        await a.Store.ReplaceAsync(op, [], Ct);
+        await using (var refused = await connection.BeginTransactionAsync(Ct))
+        {
+            var context = new ConfigApplyContext(admin, ChangeSetId.New(), 1, null);
+            (await b.Applier.PrepareApplyAsync([entry], connection, refused, context, Ct)).Error.Code.Value.ShouldBe(ConfigurationErrors.PublishConflict);
+        }
+
+        b.Store.GetGrants(op).ShouldBeEmpty();
+        await using var transaction = await connection.BeginTransactionAsync(Ct);
+        var publish = new ConfigApplyContext(admin, ChangeSetId.New(), 1, null);
+        var applied = (await b.Applier.PrepareApplyAsync([entry], connection, transaction, publish, Ct)).Value;
+        var direct = a.Store.ReplaceAsync(op, [Grant(op, "alarms.view"), Grant(op, "alarms.mute")], Ct);
+        await using var watch = new NpgsqlConnection(a.Database.ConnectionString);
+        await watch.OpenAsync(Ct);
+        await using var waiting = new NpgsqlCommand("SELECT count(*) FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'", watch);
+        await Eventually.UntilAsync(async () => (long)(await waiting.ExecuteScalarAsync(Ct))! == 1, TimeSpan.FromSeconds(10), "a write on another node waits for the publish", ct: Ct);
+        direct.IsCompleted.ShouldBeFalse();
+
+        await transaction.CommitAsync(Ct);
+        await b.Applier.CompleteApplyAsync(applied, publish, Ct);
+        await direct;
+        (await b.Persistence.LoadGrantsAsync(Ct)).Count.ShouldBe(2);
+    }
+
+    private async Task<Node> StartAsync(string name, PostgresDatabase? existing = null, bool clustered = false, bool reads = true)
     {
         var db = existing ?? await postgres.CreateDatabaseAsync(nameof(RightsIntegrationTests) + "." + name, Ct);
         if (existing is null)
@@ -223,13 +330,25 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         services.AddSingleton<IRightsUserLookup>(users);
         services.AddSingleton<IRightsChangedSink>(sink);
         services.AddSingleton<IRightsCalendars, OfficeHours>();
+        services.AddSingleton<ICopyDirectory, RightsCopyIntegrationTests.TestDirectory>();
+        services.AddSingleton<IUserBulkActions, RightsCopyIntegrationTests.NoBulkActions>();
+        if (clustered)
+        {
+            services.AddSingleton<IWorkOwnership, Clustered>();
+        }
+
         services.AddWatchpointRights();
         var provider = services.BuildServiceProvider();
         await provider.GetRequiredService<IStorageStartup>().MigrateAsync(Ct);
         await RegistryModule.LoadAsync(provider, Ct);
-        var store = provider.GetRequiredService<GrantStore>();
-        await store.LoadAsync(Ct);
-        return new Node(provider, users, sink, time);
+        await provider.GetRequiredService<RightsSync>().ReadAsync(Ct);
+        var refresher = provider.GetServices<IHostedService>().OfType<RightsRefresher>().Single();
+        if (reads)
+        {
+            await refresher.StartAsync(Ct);
+        }
+
+        return new Node(provider, users, sink, time, db, refresher);
     }
 
     private static async Task<Site3> SeedAsync(Node node)
@@ -261,9 +380,13 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
 
     private sealed record Site3(LocationId BuildingA, LocationId BuildingB, DeviceId DoorA, DeviceId DoorB);
 
-    private sealed class Node(ServiceProvider provider, TestUsers users, CollectingSink sink, FixedTime time) : IAsyncDisposable
+    private sealed class Node(ServiceProvider provider, TestUsers users, CollectingSink sink, FixedTime time, PostgresDatabase database, RightsRefresher refresher) : IAsyncDisposable
     {
         public CollectingSink Sink => sink;
+
+        public PostgresDatabase Database => database;
+
+        public RightsConfigApplier Applier => provider.GetServices<IConfigApplier>().OfType<RightsConfigApplier>().Single();
 
         public FixedTime Time => time;
 
@@ -279,14 +402,20 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
 
         public IPermissionEvaluator PermissionAdapter => provider.GetRequiredService<IPermissionEvaluator>();
 
-        public UserId AddUser(bool admin = false)
+        public UserGroupService Groups => provider.GetRequiredService<UserGroupService>();
+
+        public UserId AddUser(bool admin = false, UserId? existing = null)
         {
-            var id = UserId.New();
+            var id = existing ?? UserId.New();
             users.Users[id] = new RightsUser(UserKind.Person, true, admin, null, null);
             return id;
         }
 
-        public ValueTask DisposeAsync() => provider.DisposeAsync();
+        public async ValueTask DisposeAsync()
+        {
+            await refresher.StopAsync(CancellationToken.None);
+            await provider.DisposeAsync();
+        }
     }
 
     private sealed class TestUsers : IRightsUserLookup
@@ -307,6 +436,33 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         public List<IReadOnlyCollection<UserId>> Calls { get; } = [];
 
         public void RightsChanged(IReadOnlyCollection<UserId> users) => Calls.Add(users);
+    }
+
+    private sealed class Clustered : IWorkOwnership
+    {
+        public event Action<WorkOwnershipChange>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public bool IsClustered => true;
+
+        public bool OwnsPartition(int partition) => true;
+
+        public ulong? PartitionFence(int partition) => null;
+
+        public bool OwnsConnection(ConnectionId connection) => true;
+
+        public ulong? ConnectionFence(ConnectionId connection) => null;
+
+        public void DeclareConnections(IReadOnlyCollection<ConnectionId> connections)
+        {
+        }
+
+        public void ReportFencedOut(int partition)
+        {
+        }
     }
 
     private sealed class FixedTime(DateTimeOffset now) : TimeProvider

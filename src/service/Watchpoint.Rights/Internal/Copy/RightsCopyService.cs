@@ -74,7 +74,7 @@ internal sealed class RightsCopyService : IRightsCopyService, IDirectoryRightsMa
 
     public async Task LoadAsync(CancellationToken ct)
     {
-        _operations.Clear();
+        // Operations are only added and changed, never deleted.
         foreach (var op in await _persistence.LoadOperationsAsync(ct).ConfigureAwait(false))
         {
             _operations[op.Operation.Id] = op;

@@ -576,6 +576,7 @@
       "bulk_not_supported": "This action cannot be applied to a whole group ({action})."
     },
     "outside_schedule": "You may not do this at this time.",
+    "unconfirmed": "This node cannot reach the database, so it cannot check whether your rights are still the same. You can look, but not change anything.",
     "permission": {
       "unknown": "The permission {permission} does not exist."
     },
