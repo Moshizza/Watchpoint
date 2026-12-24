@@ -141,7 +141,6 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-hamal` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-luna2` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-caph` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
-| `claude-schedar` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
 branches without an agent prefix (`jules-<session>-<hash>`: T1.08, T1.14, T1.17, T1.18, T2.08,
@@ -335,7 +334,6 @@ spec that must exist and pass.
 | T4.05f | (fix) Network input: the mDNS loop can end, the trap log can be flooded, a Modbus timeout on the test clock can wait for ever, lengths inside encrypted SNMPv3 | C-SNMP §6, C-MODBUS, HST | T4.05e | DSK-U-028, SNMP-U-014, MODB-U-032 | [#391](https://github.com/Moshizza/Watchpoint/issues/391) | claude-sabik/T4.05f-network-input | done |
 | T4.05g | (fix) An older state read by a refresh can replace a newer one: the connectors (simulator, Modbus, SNMP, Ping) report what they read in the order it was read, with the rule in INT §6.1 and a conformance test | INT §6.1, §10, §12, C-SIM §7, C-MODBUS, C-SNMP, C-PING | T4.03 | (fix) CMD-I-005; INT-C-041, INT-U-045, SIM-I-009, SNMP-U-025 | [#413](https://github.com/Moshizza/Watchpoint/issues/413) | claude-ezza5/T4.05g-stale-refresh | in review |
 | T4.05h | (fix) A command whose effect comes and goes before a slow system answers counts as not verified: watch from the dispatch (#413 part 3) | CMD §9 | T4.05g | CMD-U-067…CMD-U-070 | [#413](https://github.com/Moshizza/Watchpoint/issues/413) | claude-ezza5/T4.05h-verify-from-dispatch | in review |
-| T4.05i | (fix) Connections that start at once can leave the node with an isolated host that refuses every session (`iho.session.refused`) until it restarts: a simulator connection never connects (X-ALM-CMD-C-001) | IHO §6.2 | T4.01b | IHO-U-059, IHO-U-060 | — | claude-schedar/T4.05i-simulator-connects | done |
 | T4.06 | MQTT connector | C-MQTT | T4.03 | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance | [#75](https://github.com/Moshizza/Watchpoint/issues/75) | jules-4049734125398880372-2291d2a8 | done |
 | T4.06b | (fix) MQTT connector lacks the diagnostics its spec and manifest promise | C-MQTT §8 | T1.16e | MQTT-U-020 | [#351](https://github.com/Moshizza/Watchpoint/issues/351) | claude-nashira/T4.06b-mqtt-diagnostics | done |
 | T4.06c | (fix) MQTT: user name and TLS cannot be configured, and rate-limited events are lost | C-MQTT §4, §6.2 | T4.06b | MQTT-U-027…MQTT-U-031, MQTT-I-007…MQTT-I-009, INT-U-046 | [#423](https://github.com/Moshizza/Watchpoint/issues/423) | claude-mirach/T4.06c-mqtt-settings | done |
