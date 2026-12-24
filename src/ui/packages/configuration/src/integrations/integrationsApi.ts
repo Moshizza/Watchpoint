@@ -324,7 +324,7 @@ export function integrationsApi(api: ApiClient) {
       request: { nativeIds: string[]; overrides: Record<string, ImportOverride>; defaultLocation: string },
     ) => post<unknown>(`${connectionPath(id)}/discovered/import`, request),
     hosts: () => all<HostRecord>('/api/v1/hosts'),
-    servers: (id: string) => all<ConnectionServer>(`/api/v1/servers?connection=${part(id)}`),
+    servers: (id: string) => all<ConnectionServer>(`/api/v1/servers?connection=${part(id)}&view=configuration`),
   };
 }
 
