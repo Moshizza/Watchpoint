@@ -1,10 +1,14 @@
+using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Text;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal;
 using Watchpoint.Events.Internal.Export;
 using Watchpoint.Events.Internal.Live;
+using Watchpoint.History.Internal;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.History;
 using Watchpoint.IntegrationTests.Pipeline;
@@ -14,6 +18,7 @@ using Watchpoint.Testing.Async;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Pipeline.Internal;
 using Watchpoint.Testing.Containers;
 using Xunit;
 using EventCategory = Watchpoint.History.Contracts.EventCategory;
@@ -101,6 +106,45 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
         public required SystemEventCatalogue Catalogue { get; init; }
 
         public PipelineNode Pipeline => History.Pipeline;
+    }
+
+    private static SystemEventCatalogue Catalogue()
+    {
+        var catalogue = new SystemEventCatalogue();
+        catalogue.Register(SystemEventDefinition.Create("test.live", Severity.Warning, []));
+        return catalogue;
+    }
+
+    /// <summary>The live feed of the system stream on a node of its own; <c>Received</c> is what an open journal there gets.</summary>
+    private async Task<(PipelineNode Pipeline, ConcurrentQueue<Guid> Received)> StartFeederAsync(PipelineOptions options)
+    {
+        var pipeline = await PipelineNode.StartAsync(nats.Url, options, Ct);
+        _owned.Add(pipeline);
+        HistoryJson.RegisterKinds(pipeline.Registry);
+        var topic = new EventsTopic(null!, TimeProvider.System);
+        var subscription = topic.Subscribe(new EventFilter());
+        var received = new ConcurrentQueue<Guid>();
+        _ = Task.Run(async () =>
+        {
+            await foreach (var e in subscription.Channel.Reader.ReadAllAsync(_stop.Token))
+            {
+                received.Enqueue(e.Id);
+            }
+        }, CancellationToken.None);
+        var feeder = new SystemStreamFeeder(
+            pipeline.Consumers, pipeline.Registry, new RecordProjector(pipeline.Registry, new Sources([]), new NoCatalog()), topic, TimeProvider.System, pipeline.Services.GetRequiredService<ILogger<SystemStreamFeeder>>());
+        await feeder.StartAsync(Ct);
+        _owned.Add(new Stop(feeder));
+        return (pipeline, received);
+    }
+
+    private sealed class Stop(SystemStreamFeeder feeder) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            await feeder.StopAsync(CancellationToken.None);
+            feeder.Dispose();
+        }
     }
 
     private async Task<Rig> StartAsync(string name)
@@ -204,6 +248,40 @@ public sealed class EventsIntegrationTests(PostgresContainerFixture postgres, Na
         }
 
         return items;
+    }
+
+    [Fact]
+    public async Task EVT_I_009_Every_node_gets_a_system_event_in_its_live_journal()
+    {
+        await nats.StartAsync(Ct);
+        var options = PipelineNode.OptionsFor(nats.CreateScope("live-nodes"));
+        var a = await StartFeederAsync(options);
+        var b = await StartFeederAsync(options);
+        var publisher = new SystemEventPublisher(Catalogue(), a.Pipeline.Writer, a.Pipeline.Registry, TimeProvider.System);
+        var sent = new List<Guid>();
+        async Task PublishAsync()
+        {
+            var before = await a.Pipeline.Reader.ReadGlobalAsync(LogStream.Sys, 1, Ct).CountAsync(Ct);
+            await publisher.PublishAsync("test.live", new Dictionary<string, WpValue>(), null, RecordOrigin.System, Ct);
+            sent.Add((await a.Pipeline.Reader.ReadGlobalAsync(LogStream.Sys, 1, Ct).ToListAsync(Ct))[before].Envelope.Id);
+        }
+
+        // A node follows from the moment it started, so the first events may be too early for it.
+        while (a.Received.IsEmpty || b.Received.IsEmpty)
+        {
+            await PublishAsync();
+            await Eventually.UntilAsync(() => a.Received.Contains(sent[^1]) || b.Received.Contains(sent[^1]), Wait, "a node shows the event", ct: Ct);
+        }
+
+        sent.Clear();
+        for (var i = 0; i < 5; i++)
+        {
+            await PublishAsync();
+        }
+
+        await Eventually.UntilAsync(() => sent.TrueForAll(a.Received.Contains) && sent.TrueForAll(b.Received.Contains), Wait, "both nodes show every event", ct: Ct);
+        a.Received.ShouldBeUnique();
+        b.Received.ShouldBeUnique();
     }
 
     [Fact]

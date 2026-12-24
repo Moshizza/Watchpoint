@@ -53,6 +53,13 @@ public abstract record AuthorizationTarget
     /// <param name="Id">The location.</param>
     public sealed record Location(LocationId Id) : AuthorizationTarget;
 
+    /// <summary>
+    /// A location with everything in it, now or later: covered by grants for the location (or the site) without another limit. A grant for some of
+    /// its devices covers the <see cref="Location"/>, which is enough to see it, but not this one.
+    /// </summary>
+    /// <param name="Id">The location.</param>
+    public sealed record WholeLocation(LocationId Id) : AuthorizationTarget;
+
     /// <summary>The system.</summary>
     public sealed record System : AuthorizationTarget;
 }

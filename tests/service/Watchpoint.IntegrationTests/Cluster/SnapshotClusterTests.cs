@@ -101,5 +101,7 @@ public sealed class SnapshotClusterTests
         public IAsyncEnumerable<StateItem> ReadItemsAsync(string kind, IReadOnlyCollection<int> partitions, CancellationToken ct) => throw new NotSupportedException();
 
         public Task<IReadOnlyDictionary<int, long>> ReadCheckpointsAsync(string consumer, CancellationToken ct) => throw new NotSupportedException();
+
+        public Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct) => throw new NotSupportedException();
     }
 }

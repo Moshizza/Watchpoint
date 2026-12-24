@@ -13,7 +13,7 @@ namespace Watchpoint.Pipeline.Internal.Partitions;
 /// recovery handshake and starts and stops them. In M1 one node owns all partitions. In a cluster (spec CLU §6) only the
 /// partitions of <see cref="IWorkOwnership"/> run: a gained partition is recovered (subscriber checkpoints, replay of its
 /// tail) and started, a lost one is stopped and its backlog rejected; observations and work for a partition this node does
-/// not own are rejected with <c>pipeline.partition.not_owned</c> (forwarding to the owner is an open item, CLU §7).
+/// not own are refused with <c>pipeline.partition.not_owned</c>; <see cref="ObservationLanes"/> brings observations to their owner.
 /// </summary>
 internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle, IAsyncDisposable
 {
@@ -26,6 +26,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly IWorkOwnership _ownership;
     private readonly bool[] _started = new bool[Partitioning.PartitionCount];
+    private readonly PartitionWorker?[] _runningWorkers = new PartitionWorker?[Partitioning.PartitionCount];
 
     // The lease a partition was recovered under. Under another one, another node may have had it in between.
     private readonly ulong?[] _fences = new ulong?[Partitioning.PartitionCount];
@@ -76,6 +77,23 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     internal int MaxQueued => _workers.Max(w => w.Queued);
 
     internal PartitionWorker Worker(int partition) => _workers[partition];
+
+    /// <summary>The worker of a partition that runs on this node, or <see langword="null"/>.</summary>
+    internal PartitionWorker? RunningWorker(int partition) => Volatile.Read(ref _runningWorkers[partition]);
+
+    /// <summary>Raised when a partition started or stopped running on this node (see <see cref="RunningWorker"/>).</summary>
+    internal event Action<int>? RunningChanged;
+
+    /// <summary>Called first when the pipeline stops, with the time it may take: delivers the observations that wait.</summary>
+    internal Func<TimeSpan, CancellationToken, Task>? BeforeStop { get; set; }
+
+    private void StartWorker(int partition)
+    {
+        _workers[partition].Start();
+        _started[partition] = true;
+        Volatile.Write(ref _runningWorkers[partition], _workers[partition]);
+        RunningChanged?.Invoke(partition);
+    }
 
     /// <summary>
     /// Hands an observation to its partition; waits while the partition's queue is full (back-pressure, spec PIP §8).
@@ -137,17 +155,14 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             throw new PipelineException(PipelineErrors.PartitionNotOwned(partition));
         }
 
-        var item = new ControlItem<T>(work);
         try
         {
-            await _workers[partition].Control.WriteAsync(item, ct).ConfigureAwait(false);
+            return await _workers[partition].InvokeAsync(work, ct).ConfigureAwait(false);
         }
         catch (ChannelClosedException)
         {
             throw new PipelineException(PipelineErrors.LogUnavailable("The pipeline is stopping."));
         }
-
-        return await item.Completion.WaitAsync(ct).ConfigureAwait(false);
     }
 
     public async Task RecoverAsync(CancellationToken ct)
@@ -180,8 +195,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                     if (!_pending.ContainsKey(p) && _ownership.OwnsPartition(p))
                     {
                         _fences[p] = _ownership.PartitionFence(p);
-                        _workers[p].Start();
-                        _started[p] = true;
+                        StartWorker(p);
                     }
                 }
 
@@ -213,6 +227,13 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                 return;
             }
 
+            // The observations that wait for a partition, here or on another node, go first, within the same limit.
+            var started = _services.Time.GetTimestamp();
+            if (BeforeStop is { } deliver)
+            {
+                await deliver(_services.Options.DrainTimeout, ct).ConfigureAwait(false);
+            }
+
             _stopped = true;
             _running = false;
             foreach (var worker in _workers)
@@ -224,7 +245,8 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             var all = Task.WhenAll(_workers.Select(w => w.Completion));
             try
             {
-                await all.WaitAsync(_services.Options.DrainTimeout, _services.Time, ct).ConfigureAwait(false);
+                var left = _services.Options.DrainTimeout - _services.Time.GetElapsedTime(started);
+                await all.WaitAsync(left > TimeSpan.Zero ? left : TimeSpan.Zero, _services.Time, ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is TimeoutException or OperationCanceledException)
             {
@@ -239,6 +261,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             foreach (var worker in _workers)
             {
                 backlog += worker.RejectBacklog();
+                await worker.GiveUpAsync().ConfigureAwait(false);
             }
 
             if (backlog > 0)
@@ -529,8 +552,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
 
             foreach (var p in gaining)
             {
-                _workers[p].Start();
-                _started[p] = true;
+                StartWorker(p);
             }
         }
         finally
@@ -550,6 +572,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         }
 
         var worker = _workers[p];
+        Volatile.Write(ref _runningWorkers[p], null);
         _workers[p] = new PartitionWorker(p, _services);
         _started[p] = false;
         worker.CompleteInput();
@@ -564,6 +587,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
 
         worker.RejectBacklog();
         await worker.DisposeAsync().ConfigureAwait(false);
+        RunningChanged?.Invoke(p);
     }
 
     /// <summary>How long a lost partition's worker may finish its current batch (its appends fail without the lease).</summary>

@@ -26,7 +26,39 @@ internal sealed class DraftService(
 
     public async Task<Result<Draft>> GetAsync(DraftId id, UserId actor, CancellationToken ct) => await VisibleAsync(id, actor, ct).ConfigureAwait(false);
 
-    public Task<IReadOnlyList<Draft>> ListAsync(UserId actor, bool mine, CancellationToken ct) => repository.ListAsync(actor, mine, ct);
+    public async Task<Result<DraftReading>> ReadAsync(DraftId id, UserId reader, CancellationToken ct)
+    {
+        if ((await VisibleAsync(id, reader, ct).ConfigureAwait(false)).TryGetValue(out var own, out var notFound))
+        {
+            return new DraftReading(own, 0);
+        }
+
+        if (await repository.GetAsync(id, ct).ConfigureAwait(false) is not { Status: DraftStatus.AwaitingApproval } draft || !await MayApproveAsync(reader, ct).ConfigureAwait(false))
+        {
+            return notFound;
+        }
+
+        var view = new DraftView(types, draft.Entries, reader);
+        List<DraftEntry> shown = [];
+        foreach (var entry in draft.Entries)
+        {
+            if (types.Find(entry.Ref.Type) is { } type && await MayViewAsync(type, entry.Ref, view, reader, ct).ConfigureAwait(false))
+            {
+                shown.Add(entry);
+            }
+        }
+
+        var hidden = draft.Entries.Select(e => e.Ref).Except(shown.Select(e => e.Ref)).ToHashSet();
+        return new DraftReading(draft with { Entries = shown, Problems = [.. draft.Problems.Where(p => p.Object is not { } o || !hidden.Contains(o))] }, hidden.Count);
+    }
+
+    public async Task<IReadOnlyList<Draft>> ListAsync(UserId actor, bool mine, CancellationToken ct)
+    {
+        var drafts = await repository.ListAsync(actor, mine, ct).ConfigureAwait(false);
+        return mine || !await MayApproveAsync(actor, ct).ConfigureAwait(false)
+            ? drafts
+            : [.. drafts.Concat(await repository.ListByStatusAsync(DraftStatus.AwaitingApproval, ct).ConfigureAwait(false)).DistinctBy(d => d.Id)];
+    }
 
     public async Task<Result<EntryResult>> SetEntryAsync(DraftId id, UserId actor, long expectedVersion, EntryRequest request, CancellationToken ct)
     {
@@ -41,10 +73,9 @@ internal sealed class DraftService(
             return Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "unknown_type"), ("type", request.Ref.Type));
         }
 
-        var permission = type.PermissionFor(ConfigAccess.Edit);
-        if (!await authorizer.IsAllowedAsync(actor, permission, request.Ref, ct).ConfigureAwait(false))
+        if (await MayEditAsync(actor, AsEntry(request), new DraftView(types, [.. draft.Entries.Where(e => e.Ref != request.Ref), AsEntry(request)], actor), ct).ConfigureAwait(false) is { } forbidden)
         {
-            return ConfigurationErrors.Forbidden(permission.Value);
+            return forbidden;
         }
 
         if (await LockedByOtherAsync(type, request.Ref, actor, ct).ConfigureAwait(false) is { } lockError)
@@ -97,9 +128,9 @@ internal sealed class DraftService(
         }
 
         var type = types.Find(existing.Ref.Type);
-        if (type is not null && !await authorizer.IsAllowedAsync(actor, type.PermissionFor(ConfigAccess.Edit), existing.Ref, ct).ConfigureAwait(false))
+        if (type is not null && await MayEditAsync(actor, existing, new DraftView(types, draft.Entries, actor), ct).ConfigureAwait(false) is { } forbidden)
         {
-            return ConfigurationErrors.Forbidden(type.PermissionFor(ConfigAccess.Edit).Value);
+            return forbidden;
         }
 
         List<DraftEntry> entries = [.. draft.Entries.Where(e => e.EntryId != entryId)];
@@ -120,13 +151,10 @@ internal sealed class DraftService(
             return ConfigurationErrors.Forbidden("owner");
         }
 
-        // Same permissions required: the collaborator must be allowed to edit every type the draft touches.
-        foreach (var typeName in draft.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal))
+        // Same permissions required: the collaborator must be allowed to edit everything the draft touches.
+        if (await MayEditAllAsync(draft, collaborator, ct).ConfigureAwait(false) is { } forbidden)
         {
-            if (types.Find(typeName) is { } type && !await authorizer.IsAllowedAsync(collaborator, type.PermissionFor(ConfigAccess.Edit), null, ct).ConfigureAwait(false))
-            {
-                return ConfigurationErrors.Forbidden(type.PermissionFor(ConfigAccess.Edit).Value);
-            }
+            return forbidden;
         }
 
         if (draft.Collaborators.Contains(collaborator) || collaborator == draft.Owner)
@@ -177,10 +205,10 @@ internal sealed class DraftService(
             return Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "unknown_type"), ("type", reference.Type));
         }
 
-        var permission = type.PermissionFor(ConfigAccess.View);
-        return await authorizer.IsAllowedAsync(actor, permission, reference, ct).ConfigureAwait(false)
-            ? await new DraftView(types, draft.Entries).GetAsync(reference, ct).ConfigureAwait(false)
-            : ConfigurationErrors.Forbidden(permission.Value);
+        var view = new DraftView(types, draft.Entries, actor);
+        return await MayViewAsync(type, reference, view, actor, ct).ConfigureAwait(false)
+            ? await view.GetAsync(reference, ct).ConfigureAwait(false)
+            : ConfigurationErrors.Forbidden(type.PermissionFor(ConfigAccess.View).Value);
     }
 
     public async Task<Result<Draft>> ValidateAsync(DraftId id, UserId actor, CancellationToken ct)
@@ -264,6 +292,8 @@ internal sealed class DraftService(
             index[slots[i]!.Ref] = i;
         }
 
+        // As the draft will be with all the requests: an object may refer to a location that comes later in the list.
+        var requested = new DraftView(types, [.. requests.Reverse().Select(AsEntry).Concat(draft.Entries).DistinctBy(e => e.Ref)], actor);
         List<DraftSecretRef> created = [];
         var touched = new HashSet<ConfigObjectRef>();
         var now = time.GetUtcNow();
@@ -328,10 +358,9 @@ internal sealed class DraftService(
                 return Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", "unknown_type"), ("type", request.Ref.Type));
             }
 
-            var permission = type.PermissionFor(ConfigAccess.Edit);
-            if (!await authorizer.IsAllowedAsync(actor, permission, request.Ref, ct).ConfigureAwait(false))
+            if (await MayEditAsync(actor, AsEntry(request), requested, ct).ConfigureAwait(false) is { } forbidden)
             {
-                return ConfigurationErrors.Forbidden(permission.Value);
+                return forbidden;
             }
 
             if (await LockedByOtherAsync(type, request.Ref, actor, ct).ConfigureAwait(false) is { } lockError)
@@ -429,10 +458,11 @@ internal sealed class DraftService(
             return Error.Create(ErrorKind.NotFound, ConfigurationErrors.EntryInvalid, ("reason", "not_found"), ("entryId", entryId));
         }
 
-        var permission = types.Find(existing.Ref.Type)!.PermissionFor(ConfigAccess.Edit);
-        if (!await authorizer.IsAllowedAsync(actor, permission, existing.Ref, ct).ConfigureAwait(false))
+        var entry = existing with { Content = existing.Operation == EntryOperation.Delete ? null : content, BaseVersion = baseVersion };
+        List<DraftEntry> entries = [.. draft.Entries.Select(e => e.EntryId == entryId ? entry : e)];
+        if (await MayEditAsync(actor, entry, new DraftView(types, entries, actor), ct).ConfigureAwait(false) is { } forbidden)
         {
-            return ConfigurationErrors.Forbidden(permission.Value);
+            return forbidden;
         }
 
         if (await LockedByOtherAsync(types.Find(existing.Ref.Type)!, existing.Ref, actor, ct).ConfigureAwait(false) is { } lockError)
@@ -440,8 +470,6 @@ internal sealed class DraftService(
             return lockError;
         }
 
-        var entry = existing with { Content = existing.Operation == EntryOperation.Delete ? null : content, BaseVersion = baseVersion };
-        List<DraftEntry> entries = [.. draft.Entries.Select(e => e.EntryId == entryId ? entry : e)];
         return await CommitAsync(draft, actor, entries, entry, entry.Ref, [], ct).ConfigureAwait(false);
     }
 
@@ -513,6 +541,38 @@ internal sealed class DraftService(
         await secrets.DeleteAsync(draft.Id, oldSecrets.Where(s => !keptIds.Contains(s.Secret)), ct).ConfigureAwait(false);
         return new EntryResult(next, entry, [.. problems.Where(p => p.Object is { } o && recheck.Contains(o))]);
     }
+
+    /// <summary>Whether a user may edit every entry of a draft (the publisher needs it too, spec CFG §7); the first refusal, or <see langword="null"/>.</summary>
+    public async Task<Error?> MayEditAllAsync(Draft draft, UserId actor, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(draft);
+        var view = new DraftView(types, draft.Entries, actor);
+        foreach (var entry in draft.Entries)
+        {
+            if (await MayEditAsync(actor, entry, view, ct).ConfigureAwait(false) is { } forbidden)
+            {
+                return forbidden;
+            }
+        }
+
+        return null;
+    }
+
+    private ValueTask<bool> MayApproveAsync(UserId user, CancellationToken ct) => authorizer.IsAllowedAsync(user, Publish.DraftPublisher.ApprovePermission, null, ct);
+
+    /// <summary>An object in a draft: where it is now and where the draft puts it.</summary>
+    private ValueTask<bool> MayViewAsync(IConfigurableObjectType type, ConfigObjectRef reference, DraftView view, UserId reader, CancellationToken ct) =>
+        view.TryGetEntry(reference, out var entry)
+            ? authorizer.MayChangeAsync(reader, type.PermissionFor(ConfigAccess.View), entry!, view, ct)
+            : authorizer.IsAllowedAsync(reader, type.PermissionFor(ConfigAccess.View), reference, ct);
+
+    private static DraftEntry AsEntry(EntryRequest request) =>
+        new(Guid.Empty, request.Ref, request.Operation, request.BaseVersion, request.Operation == EntryOperation.Delete ? null : request.Content, default);
+
+    private async Task<Error?> MayEditAsync(UserId actor, DraftEntry entry, DraftView view, CancellationToken ct) =>
+        types.Find(entry.Ref.Type)?.PermissionFor(ConfigAccess.Edit) is { } permission && !await authorizer.MayChangeAsync(actor, permission, entry, view, ct).ConfigureAwait(false)
+            ? ConfigurationErrors.Forbidden(permission.Value)
+            : null;
 
     /// <summary>Edits of a soft-locked type are refused while another user holds the object's lock (CFG §9).</summary>
     private async Task<Error?> LockedByOtherAsync(IConfigurableObjectType type, ConfigObjectRef obj, UserId actor, CancellationToken ct)

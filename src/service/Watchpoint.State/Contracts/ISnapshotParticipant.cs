@@ -56,6 +56,14 @@ public interface ISnapshotParticipant
     /// <param name="items">Its items.</param>
     /// <returns>The position.</returns>
     SnapshotPosition StoredPosition(long checkpoint, IReadOnlyList<StateItem> items) => new(checkpoint);
+
+    /// <summary>Called after a stored snapshot was restored: where the partition goes on in the streams (spec STA §8.3, PIP §5.4).</summary>
+    /// <param name="partition">The partition; its worker does not run.</param>
+    /// <param name="position">The position.</param>
+    /// <param name="reset">The stored position is one of a lost or restored stream: the given one replaces it, also when it is lower.</param>
+    void GoOn(int partition, SnapshotPosition position, bool reset)
+    {
+    }
 }
 
 /// <summary>The changes of one partition of a snapshot participant (spec STA §8.1).</summary>
@@ -66,4 +74,5 @@ public sealed record SnapshotContribution(IReadOnlyList<StateItem> Upserts, IRea
 /// <summary>How far a state is in each log stream it follows (spec STA §8.3).</summary>
 /// <param name="Log">The last <c>WP_LOG</c> sequence it reflects.</param>
 /// <param name="System">The last <c>WP_SYS</c> sequence it reflects, 0 when it does not follow that stream.</param>
-public readonly record struct SnapshotPosition(long Log, long System = 0);
+/// <param name="SystemStream">Which <c>WP_SYS</c> stream that sequence belongs to; <see langword="null"/> when unknown.</param>
+public readonly record struct SnapshotPosition(long Log, long System = 0, long? SystemStream = null);

@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
@@ -83,7 +84,8 @@ public static class RightsModule
             id => sp.GetRequiredService<IUserGroupService>().Get(UserGroupId.From(id)).IsSuccess));
         services.TryAddSingleton<UserGroupObjectType>();
 
-        // These replace the fallbacks the API and CMD register with TryAdd.
+        // These replace the fallbacks the API, CMD and CFG (administrators only) register with TryAdd, whichever module comes first.
+        services.Replace(ServiceDescriptor.Singleton<IConfigurationAuthorizer, ConfigurationAuthorizer>());
         services.Replace(ServiceDescriptor.Singleton<IPermissionEvaluator, PermissionEvaluatorAdapter>());
         services.Replace(ServiceDescriptor.Singleton<ICommandAuthorizer, CommandAuthorizer>());
         return services;
@@ -102,6 +104,22 @@ public static class RightsModule
         _ = services.GetService<CommandPermissionGenerator>();
         Register(services);
         services.GetRequiredService<RightsEvaluator>().WatchSchedules();
+        ReportPublishers(services);
+    }
+
+    /// <summary>Says at every start how many users besides the administrators can change the configuration: grants give that right since T3.02g.</summary>
+    private static void ReportPublishers(IServiceProvider sp)
+    {
+        var users = sp.GetRequiredService<IRightsUserLookup>();
+        var evaluator = sp.GetRequiredService<IRightsEvaluator>();
+        var now = sp.GetRequiredService<TimeProvider>().GetUtcNow();
+        var publish = PermissionCode.FromTrusted("config.publish");
+        var count = sp.GetRequiredService<GrantStore>().All().Count(g => users.Find(g.User) is { Administrator: false } && evaluator.HasPermission(g.User, publish, now));
+        var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Rights");
+        if (count > 0)
+        {
+            RightsLog.ConfigurationPublishers(logger, count);
+        }
     }
 
     private static void Register(IServiceProvider sp)

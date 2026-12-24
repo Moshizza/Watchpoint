@@ -408,8 +408,14 @@ API:
 | `GET /api/v1/alarm-rule-templates` | `config.alarms.view` | Templates with "changed since rule creation" flags |
 | `GET/PUT /api/v1/alarm-settings` | `config.alarms.edit` | Priority bands, sounds per band |
 
-The session's workstation comes from the `X-Workstation` header (REST) or the `workstation` member of the
-filter (live) — see §13.
+The workstation of a reader and of an actor is the one of the session (token claim `wks`, IDN §12), in REST and live — see §13.
+
+**Names** (T2.16c). Whoever may read an alarm may read the names of who acted on it and of who owns it: the alarm DTO (REST and
+live) carries `acknowledgedByName`, `ownerUserName` and `ownerGroupName` (in the reader's language) next to the ids, a timeline entry
+`actorUserName` and `actorWorkstationName`. The server reads them when it answers: users (`IUserNames`, IDN §4) and groups
+(`IAlarmViewerDirectory`) from memory, workstations from their store with one query. So a rename shows with the next answer or
+change of the alarm; `null` for an unknown or deleted one. Records hold no names. The body of a timeline entry holds the id of the
+`workstation` when the session of the actor has one.
 
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =
@@ -460,6 +466,10 @@ not written when the partition was lost is dropped with it. The durable `alarms-
 The stored snapshot of a gained partition is loaded first (STA §8.3) and can be older than what this node wrote before it lost the partition. The
 replay of `WP_SYS` normally skips records this node wrote, because their effect is in memory; after a load it is not, so the ids of the
 partition are forgotten and its records are applied. A load during a replay starts the replay of that partition again.
+
+**A lost or restored stream** (T9.02k, STA §8.4). The stored evaluation state also has the `WP_SYS` stream its sequence belongs to. When
+the position is not in the stream, both sequences go to the new one, so no system event is skipped; alarms stay as stored, and the
+`alarm.*` records of the new stream are followed as in every replay, so what they record is not raised again.
 
 **Open lists** (T1.25g). A stored snapshot and a replay set alarms without a transition, so nothing is sent for each of them. When the
 partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4), and when the replay of `WP_SYS` has restored system

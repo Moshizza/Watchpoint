@@ -35,6 +35,19 @@ public interface IConfigurationAuthorizer
     /// <param name="ct">The cancellation token.</param>
     /// <returns><see langword="true"/> when allowed.</returns>
     ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct);
+
+    /// <summary>
+    /// Checks a permission for a change: for the object as it is now and as the entry leaves it. Someone who is responsible for one building can
+    /// add to it, and nobody moves an object into or out of a part of the site they are not responsible for.
+    /// </summary>
+    /// <param name="user">The user.</param>
+    /// <param name="permission">The permission.</param>
+    /// <param name="entry">The change.</param>
+    /// <param name="draft">The draft with the change, so that a location created in it is known.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns><see langword="true"/> when allowed.</returns>
+    ValueTask<bool> MayChangeAsync(UserId user, PermissionCode permission, DraftEntry entry, IDraftView draft, CancellationToken ct) =>
+        IsAllowedAsync(user, permission, (entry ?? throw new ArgumentNullException(nameof(entry))).Ref, ct);
 }
 
 /// <summary>The licence hook (LIC, M7, spec CFG §5): problems when the draft would take the site over its licence.</summary>

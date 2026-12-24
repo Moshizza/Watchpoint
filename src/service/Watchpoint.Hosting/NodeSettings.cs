@@ -294,6 +294,9 @@ public sealed class PathsSection
     /// <summary>Packages directory.</summary>
     public string? Packages { get; set; }
 
+    /// <summary>File store directory (spec FIL §5); <c>files</c> in the data folder by default.</summary>
+    public string? Files { get; set; }
+
     /// <summary>Binaries directory.</summary>
     public string? Binaries { get; set; }
 }

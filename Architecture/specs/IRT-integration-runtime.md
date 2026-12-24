@@ -328,6 +328,8 @@ Implementation rules (T1.16):
   `StartAsync` 5 s (the "hung start" of §7.3: log 1861, `Faulted`, restart with back-off), `StopAsync` 15 s then
   `DisposeAsync` 15 s. A connection never has two live instances: a new instance starts once the previous one is
   stopped or abandoned.
+- The instance accepts calls (commands, reconciliation) before `Connected` or `Degraded` is visible, and stops
+  accepting them before another state is: whoever reads the status can act on it (T4.05k).
 - `Starting` + connector reports `Connecting` stays `Starting`; `Starting` + `Disconnected` → `Reconnecting` (the
   `FaultAfter` timer runs). `Degraded` is reached from `Starting`/`Reconnecting` like `Connected`.
 - A host refusal (package not active, server type gone) is like an `InitializeAsync` failure: `Faulted`, no automatic

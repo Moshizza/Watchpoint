@@ -4,7 +4,7 @@ using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.History.Internal.Retention;
 
-/// <summary>What the retention, compression and aggregate passes of this node last did. Thread-safe.</summary>
+/// <summary>What the retention, compression, aggregate and privacy passes of this node last did. Thread-safe.</summary>
 internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time)
 {
     private readonly Lock _gate = new();
@@ -29,6 +29,15 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
         }
     }
 
+    /// <summary>How long the work of a pass has been due; zero when none is.</summary>
+    public void Behind(HistoryJobKind kind, TimeSpan late)
+    {
+        lock (_gate)
+        {
+            _passes[kind] = (_passes.TryGetValue(kind, out var last) ? last : new Pass(time.GetUtcNow(), 0, null)) with { Late = late };
+        }
+    }
+
     /// <summary>The passes that ran; the time since success counts only while a pass fails.</summary>
     public IReadOnlyList<HistoryJob> Snapshot()
     {
@@ -43,19 +52,29 @@ internal sealed class HistoryPassLog(HistorySettings settings, TimeProvider time
                 p.Value.Failures > 0 ? now - p.Value.Since : null,
                 p.Value.Failures,
                 p.Value.Error,
-                p.Value.Failures > 0 ? now - p.Value.Since : null))];
+                Late(p.Value, now)))];
         }
+    }
+
+    private static TimeSpan? Late(Pass pass, DateTimeOffset now)
+    {
+        var failing = pass.Failures > 0 ? now - pass.Since : TimeSpan.Zero;
+        var late = failing > pass.Late ? failing : pass.Late;
+        return late > TimeSpan.Zero ? late : null;
     }
 
     private TimeSpan? Interval(HistoryJobKind kind) => kind switch
     {
         HistoryJobKind.Retention => settings.RetentionInterval,
         HistoryJobKind.Aggregates => settings.AggregateRefreshInterval,
+
+        // A day becomes due per day: two missed runs are two days behind.
+        HistoryJobKind.Privacy => TimeSpan.FromDays(1),
         _ => null,
     };
 
     /// <summary><paramref name="Since"/> is the last success, or the first failure when there was none.</summary>
-    private sealed record Pass(DateTimeOffset Since, int Failures, string? Error);
+    private sealed record Pass(DateTimeOffset Since, int Failures, string? Error, TimeSpan Late = default);
 }
 
 /// <summary>The policy jobs of the store and the passes of this node.</summary>

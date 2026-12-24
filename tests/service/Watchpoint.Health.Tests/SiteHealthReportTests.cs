@@ -340,6 +340,51 @@ public sealed class SiteHealthReportTests : IDisposable
         _site.Log.Of(Integrations.ConnectionItem).ShouldBe(["health.error", "health.recovered"]);
     }
 
+    [Fact]
+    public async Task HLT_U_049_A_remote_host_connected_to_one_node_is_no_fault_on_the_others()
+    {
+        var a = _site.Node("a");
+        var b = _site.Node("b");
+        _site.Grant(b);
+
+        // The registry of a node lists every paired host; without a session it is Unavailable there (IHO §7).
+        a.Integrations.Host = IntegrationState.Connected;
+        b.Integrations.Host = IntegrationState.Faulted;
+        await _site.TicksAsync(0, 60, Ct);
+        _site.Log.Of(Integrations.HostItem).ShouldBeEmpty();
+
+        // No node has a session: one fault, not one per node.
+        a.Integrations.Host = IntegrationState.Faulted;
+        await _site.TicksAsync(70, 130, Ct);
+        _site.Log.Of(Integrations.HostItem).ShouldBe(["health.error"]);
+
+        // The host comes back on the other node.
+        b.Integrations.Host = IntegrationState.Connected;
+        await _site.TicksAsync(140, 200, Ct);
+        _site.Log.Of(Integrations.HostItem).ShouldBe(["health.error", "health.recovered"]);
+    }
+
+    [Fact]
+    public async Task HLT_U_086_A_node_that_does_not_hear_the_others_raises_no_fault_of_a_remote_host_at_once()
+    {
+        var a = _site.Node("a");
+        var b = _site.Node("b");
+        _site.Grant(a);
+        a.Integrations.Host = IntegrationState.Faulted;
+        b.Integrations.Host = IntegrationState.Connected;
+        await _site.TicksAsync(0, 30, Ct);
+
+        // NATS was down: the first snapshot after it is taken before the next one of B arrives.
+        await a.TickAsync(80, Ct);
+        await _site.TicksAsync(90, 110, Ct);
+        _site.Log.All.ShouldBeEmpty();
+
+        // B dies with the session, and the host does not come back.
+        b.Alive = false;
+        await _site.TicksAsync(120, 200, Ct);
+        _site.Log.Of(Integrations.HostItem).ShouldBe(["health.error"]);
+    }
+
     private sealed class Environment : IHealthEnvironment
     {
         public HealthNode Self { get; } = new(Guid.CreateVersion7(), "a", []);
@@ -645,7 +690,7 @@ public sealed class SiteHealthReportTests : IDisposable
         public IReadOnlyList<ConnectionSample> Connections() =>
             Connection is { } state ? [new ConnectionSample(_connection, "c", state, Since, null, false, false)] : [];
 
-        public IReadOnlyList<HostSample> Hosts() => Host is { } state ? [new HostSample(_host, "h", state, DateTimeOffset.UnixEpoch, 0)] : [];
+        public IReadOnlyList<HostSample> Hosts() => Host is { } state ? [new HostSample(_host, "h", state, DateTimeOffset.UnixEpoch, 0, Remote: true)] : [];
     }
 
     private sealed class SiteCollector(Func<IReadOnlyList<HealthReading>> read) : IHealthCollector
@@ -711,9 +756,10 @@ public sealed class SiteHealthReportTests : IDisposable
         }
     }
 
-    /// <summary>The system stream: an id is stored once.</summary>
+    /// <summary>The system stream: an id is stored once. The node's events and the site's are published at the same time.</summary>
     private sealed class EventLog : ISystemEventPublisher
     {
+        private readonly Lock _gate = new();
         private readonly HashSet<Guid> _ids = [];
         private readonly List<IReadOnlyDictionary<string, WpValue>> _payloads = [];
 
@@ -745,16 +791,19 @@ public sealed class SiteHealthReportTests : IDisposable
                 await silent.Task.WaitAsync(ct);
             }
 
-            if (!Unavailable)
+            lock (_gate)
             {
-                if (_ids.Add(eventId))
+                if (!Unavailable)
                 {
-                    All.Add((kind, payload["item"].AsString()));
-                    _payloads.Add(payload);
-                }
-                else
-                {
-                    Duplicates++;
+                    if (_ids.Add(eventId))
+                    {
+                        All.Add((kind, payload["item"].AsString()));
+                        _payloads.Add(payload);
+                    }
+                    else
+                    {
+                        Duplicates++;
+                    }
                 }
             }
 

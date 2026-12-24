@@ -15,6 +15,7 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
 using Watchpoint.IntegrationTests.Rights;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
@@ -38,9 +39,11 @@ namespace Watchpoint.IntegrationTests.Configuration;
 /// </summary>
 [Trait("layer", "I")]
 [Trait("spec", "CFG")]
-public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgres)
+public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixture postgres)
 {
     private static readonly UserId _alice = UserId.From(Guid.Parse("0a000000-0000-0000-0000-00000000a11c"));
+
+    private static readonly string[] _editorPermissions = ["config.users.edit", "config.publish"];
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -353,7 +356,7 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         IUserDirectory Users() => node.Services.GetRequiredService<IUserDirectory>();
         var admin = await UserAsync(node, "chief", administrator: true);
         var second = await UserAsync(node, "deputy", administrator: true);
-        var editor = await UserAsync(node, "editor", administrator: false);
+        var editor = await EditorAsync(node);
         var guard = UserId.New();
         var group = Guid.CreateVersion7();
         string User(string name, string more = "") => $$"""{"login":"guard","displayName":"{{name}}","language":"fr"{{more}}}""";
@@ -427,7 +430,7 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
     {
         await using var node = await StartAsync("i015", new IdentityModule(), new RightsModule());
         var admin = await UserAsync(node, "chief", administrator: true);
-        var editor = await UserAsync(node, "editor", administrator: false);
+        var editor = await EditorAsync(node);
         var provider = Guid.CreateVersion7();
         var template = UserId.New();
         const string Secret = "s3cret-of-the-client";
@@ -529,10 +532,52 @@ public sealed class ModuleConfigIntegrationTests(PostgresContainerFixture postgr
         Users().Get(target).Value.Mfa.ShouldBe(MfaPolicy.Required);
     }
 
+    [Fact]
+    public async Task CFG_I_017_The_audit_trail_says_who_published_what_on_whose_request_and_approval()
+    {
+        await using var node = await StartAsync("i017", new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "scheduling.holidaySet" }, null, new AuditModule(), new SchedulingModule());
+        var bob = UserId.New();
+        var set = Guid.CreateVersion7();
+        IDraftPublisher Publisher() => node.Services.GetRequiredService<IDraftPublisher>();
+
+        // Asked for by Alice, approved by Bob for later; a restart in between does not forget who approved.
+        var draft = await DraftAsync(node, ("scheduling.holidaySet", set, EntryOperation.Create, """{"name":{"default":"France"},"country":"FR","days":[]}"""));
+        (await Publisher().PublishDraftAsync(draft.Id, _alice, draft.Version, "bank holidays", DateTimeOffset.UtcNow.AddSeconds(5), Ct)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
+        (await Publisher().ApproveAsync(draft.Id, bob, Ct)).Value.Status.ShouldBe(DraftStatus.Scheduled);
+        await node.RestartAsync(Ct);
+
+        var query = new Watchpoint.Audit.Contracts.AuditQuery(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1), ActionPrefixes: ["config."], ObjectId: set, Sort: Watchpoint.Audit.Contracts.SortDirection.Ascending);
+        IReadOnlyList<Watchpoint.Audit.Contracts.AuditEntry> records = [];
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(Ct);
+        timeout.CancelAfter(TestTimeouts.Container);
+        using var poll = new PeriodicTimer(TestTimeouts.PollInterval, TimeProvider.System);
+        do
+        {
+            records = (await node.Services.GetRequiredService<Watchpoint.Audit.Contracts.IAuditQuery>().QueryAsync(query, new PageRequest(10), Ct)).Value.Items;
+        }
+        while (records.Count < 3 && await poll.WaitForNextTickAsync(timeout.Token));
+
+        records.Select(r => (r.Action.Value, r.Actor.Id)).ShouldBe([("config.approvalRequested", _alice.Value), ("config.approved", bob.Value), ("config.published", _alice.Value)]);
+        records.ShouldAllBe(r => r.CorrelationId == draft.Id.Value);
+        var published = records[2].Details!.Value;
+        published.GetProperty("version").GetInt64().ShouldBe(1);
+        published.GetProperty("requestedBy").GetGuid().ShouldBe(_alice.Value);
+        published.GetProperty("approvedBy").GetGuid().ShouldBe(bob.Value);
+    }
+
     private const string UserPassword = "ValidPassword123!";
 
     private static async Task<UserId> UserAsync(ConnectionNode node, string login, bool administrator) =>
         (await node.Services.GetRequiredService<IUserDirectory>().CreateAsync(new NewUser(login, login, Administrator: administrator), UserPassword, new Watchpoint.Identity.Contracts.ChangeContext(null, "test"), Ct)).Value;
+
+    /// <summary>Somebody who may edit and publish accounts, and is not an administrator.</summary>
+    private static async Task<UserId> EditorAsync(ConnectionNode node)
+    {
+        var editor = await UserAsync(node, "editor", administrator: false);
+        await node.Services.GetRequiredService<IGrantStore>().ReplaceAsync(editor, [.. _editorPermissions.Select(p =>
+            new RightGrant(RightGrantId.New(), editor, PermissionCode.FromTrusted(p), GrantScope.All, null, GrantConstraints.None, new GrantSource.Manual(), DateTimeOffset.UtcNow, editor))], Ct);
+        return editor;
+    }
 
     private static Task<Result<SignInOutcome>> SignInAsync(ConnectionNode node, string login) => node.Services.GetRequiredService<IAuthenticationService>()
         .SignInLocalAsync(new SignInRequest(login, UserPassword, new ClientContext(ClientKind.Web, login)), Ct);

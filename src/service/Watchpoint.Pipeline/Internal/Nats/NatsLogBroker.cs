@@ -173,8 +173,9 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     {
         try
         {
-            var state = (await LeaderAsync(stream, ct).ConfigureAwait(false)).Info.State;
-            return new BrokerStreamState(checked((long)state.FirstSeq), checked((long)state.LastSeq), state.Messages);
+            var info = (await LeaderAsync(stream, ct).ConfigureAwait(false)).Info;
+            var state = info.State;
+            return new BrokerStreamState(checked((long)state.FirstSeq), checked((long)state.LastSeq), state.Messages, info.Created);
         }
         catch (NatsException ex)
         {

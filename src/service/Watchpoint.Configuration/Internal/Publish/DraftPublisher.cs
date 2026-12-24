@@ -25,11 +25,18 @@ internal sealed class DraftPublisher(
     TimeProvider time,
     ILogger<DraftPublisher> logger,
     IConfigScheduler? scheduler = null,
+    IConfigAudit? audit = null,
     IPublishStepUp? stepUp = null) : IDraftPublisher, IDisposable
 {
+    /// <summary>The permission to approve or reject a draft (spec RGT §4.1); <c>config.publish</c> does not include it.</summary>
+    public static readonly PermissionCode ApprovePermission = PermissionCode.FromTrusted("config.approve");
+
     /// <summary>The comments of drafts waiting for approval or a scheduled time (kept until they are published).</summary>
     private readonly ConcurrentDictionary<DraftId, string?> _comments = new();
-    private readonly ConcurrentDictionary<DraftId, IDisposable> _schedules = new();
+    private readonly ConcurrentDictionary<DraftId, (DateTimeOffset At, IDisposable Trigger)> _schedules = new();
+
+    /// <summary>The drafts whose time has come and that are being published now.</summary>
+    private readonly ConcurrentDictionary<DraftId, bool> _firing = new();
 
     public Task<Result<PublishOutcome>> PublishDraftAsync(DraftId id, UserId actor, long expectedVersion, string? comment, DateTimeOffset? publishAt, CancellationToken ct) =>
         PublishDraftAsync(id, actor, expectedVersion, comment, publishAt, null, ct);
@@ -55,16 +62,17 @@ internal sealed class DraftPublisher(
         if (approval.RequiresApproval([.. draft.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal)]))
         {
             if (!(await drafts.SetStatusAsync(draft, DraftStatus.AwaitingApproval, publishAt, new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false))
-                .TryGetValue(out _, out var waitError))
+                .TryGetValue(out var waiting, out var waitError))
             {
                 return waitError;
             }
 
             _comments[id] = comment;
+            await audit.RecordAsync(logger, ConfigAuditStep.ApprovalRequested, waiting, actor, comment).ConfigureAwait(false);
             return new PublishOutcome(DraftStatus.AwaitingApproval, null);
         }
 
-        return await PublishOrScheduleAsync(draft, actor, comment, publishAt, ct).ConfigureAwait(false);
+        return await PublishOrScheduleAsync(draft, actor, comment, publishAt, null, ct).ConfigureAwait(false);
     }
 
     public async Task<Result<PublishOutcome>> ApproveAsync(DraftId id, UserId approver, CancellationToken ct)
@@ -79,12 +87,7 @@ internal sealed class DraftPublisher(
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
 
-        if (request.RequestedBy == approver)
-        {
-            return Error.Create(ErrorKind.Forbidden, ConfigurationErrors.ApprovalSelfForbidden, ("draftId", id.Value));
-        }
-
-        if (await MayPublishAsync(draft, approver, ct).ConfigureAwait(false) is { } forbidden)
+        if (await MayApproveAsync(draft, request, approver, ct).ConfigureAwait(false) is { } forbidden)
         {
             return forbidden;
         }
@@ -101,7 +104,9 @@ internal sealed class DraftPublisher(
         }
 
         _comments.TryRemove(id, out var comment);
-        return await PublishOrScheduleAsync(open, request.RequestedBy, comment, draft.PublishAt, ct).ConfigureAwait(false);
+        var approved = request with { ApprovedBy = approver, ApprovedAt = time.GetUtcNow() };
+        await audit.RecordAsync(logger, ConfigAuditStep.Approved, draft with { Approval = approved }, approver, null).ConfigureAwait(false);
+        return await PublishOrScheduleAsync(open, request.RequestedBy, comment, draft.PublishAt, approved, ct).ConfigureAwait(false);
     }
 
     public async Task<Result> RejectAsync(DraftId id, UserId approver, string reason, CancellationToken ct)
@@ -121,12 +126,7 @@ internal sealed class DraftPublisher(
             return ConfigurationErrors.NotOpen(id.Value, draft.Status.ToString());
         }
 
-        if (request.RequestedBy == approver)
-        {
-            return Error.Create(ErrorKind.Forbidden, ConfigurationErrors.ApprovalSelfForbidden, ("draftId", id.Value));
-        }
-
-        if (await MayPublishAsync(draft, approver, ct).ConfigureAwait(false) is { } forbidden)
+        if (await MayApproveAsync(draft, request, approver, ct).ConfigureAwait(false) is { } forbidden)
         {
             return forbidden;
         }
@@ -134,9 +134,13 @@ internal sealed class DraftPublisher(
         var rejected = new Problem(ProblemSeverity.Warning, ConfigurationErrors.ApprovalRejected,
             new Dictionary<string, object?> { ["reason"] = reason, ["by"] = approver.Value }, null, null, []);
         _comments.TryRemove(id, out _);
-        return (await drafts.SetStatusAsync(draft, DraftStatus.Open, null, null, [.. draft.Problems, rejected], ct).ConfigureAwait(false)).IsSuccess
-            ? Result.Success()
-            : ConfigurationErrors.VersionConflict(draft.Version, -1);
+        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, null, null, [.. draft.Problems, rejected], ct).ConfigureAwait(false)).IsSuccess)
+        {
+            return ConfigurationErrors.VersionConflict(draft.Version, -1);
+        }
+
+        await audit.RecordAsync(logger, ConfigAuditStep.Rejected, draft, approver, reason).ConfigureAwait(false);
+        return Result.Success();
     }
 
     public async Task<Result<RebaseResult>> RebaseEntryAsync(DraftId id, UserId actor, long expectedVersion, Guid entryId, JsonElement? resolved, CancellationToken ct)
@@ -170,12 +174,16 @@ internal sealed class DraftPublisher(
             : rebaseError;
     }
 
-    /// <summary>Re-arms the schedules of scheduled drafts (start-up).</summary>
+    /// <summary>Arms the schedules of the scheduled drafts that are not armed yet (start-up; in a cluster those another node took).</summary>
     public async Task ResumeSchedulesAsync(CancellationToken ct)
     {
         foreach (var draft in await repository.ListByStatusAsync(DraftStatus.Scheduled, ct).ConfigureAwait(false))
         {
-            Schedule(draft.Id, draft.PublishAt ?? time.GetUtcNow());
+            var at = draft.PublishAt ?? draft.UpdatedAt;
+            if (!_firing.ContainsKey(draft.Id) && !(_schedules.TryGetValue(draft.Id, out var armed) && armed.At == at))
+            {
+                Schedule(draft.Id, at);
+            }
         }
     }
 
@@ -183,14 +191,32 @@ internal sealed class DraftPublisher(
     {
         foreach (var schedule in _schedules.Values)
         {
-            schedule.Dispose();
+            schedule.Trigger.Dispose();
         }
     }
 
     /// <summary>Publishes the scheduled draft as the user who scheduled it, never with the owner's rights; a refusal leaves it open with its problems.</summary>
+    /// <remarks>
+    /// Can come twice, on two nodes: whoever changes the draft from <c>Scheduled</c> publishes it. From then on the publish is not cancelled,
+    /// also when this node stops being the one that fires the schedules: nobody else would do it.
+    /// </remarks>
     internal async ValueTask FireAsync(DraftId id, CancellationToken ct)
     {
-        _schedules.TryRemove(id, out _);
+        _firing[id] = true;
+        try
+        {
+            _schedules.TryRemove(id, out _);
+            await PublishScheduledAsync(id, ct).ConfigureAwait(false);
+        }
+        finally
+        {
+            _firing.TryRemove(id, out _);
+        }
+    }
+
+    private async Task PublishScheduledAsync(DraftId id, CancellationToken ct)
+    {
+        ct.ThrowIfCancellationRequested();
         if (await repository.GetAsync(id, ct).ConfigureAwait(false) is not { Status: DraftStatus.Scheduled } draft)
         {
             return;
@@ -201,8 +227,13 @@ internal sealed class DraftPublisher(
         var forbidden = await MayPublishAsync(draft, publisherId, ct).ConfigureAwait(false);
         IReadOnlyList<Problem>? problems = forbidden is null ? null
             : [.. draft.Problems, new Problem(ProblemSeverity.Warning, forbidden.Code.Value, forbidden.Args.ToDictionary(a => a.Key, a => a.Value, StringComparer.Ordinal), null, null, [])];
-        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, problems, ct).ConfigureAwait(false)).TryGetValue(out var open, out var error))
+        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, draft.PublishAt, null, problems, CancellationToken.None).ConfigureAwait(false)).TryGetValue(out var open, out var error))
         {
+            if (await repository.GetAsync(id, ct).ConfigureAwait(false) is not { Status: DraftStatus.Scheduled })
+            {
+                return; // another node was faster
+            }
+
             ConfigurationLog.ScheduledFailed(logger, id.Value, error.Code.Value);
             return;
         }
@@ -214,13 +245,14 @@ internal sealed class DraftPublisher(
             return;
         }
 
-        if (!(await PublishNowAsync(open, publisherId, comment, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused))
+        if (!(await PublishNowAsync(open, publisherId, comment, draft.Approval, CancellationToken.None).ConfigureAwait(false)).TryGetValue(out _, out var refused))
         {
             ConfigurationLog.ScheduledFailed(logger, id.Value, refused.Code.Value);
         }
     }
 
-    private async Task<Result<PublishOutcome>> PublishOrScheduleAsync(Draft draft, UserId actor, string? comment, DateTimeOffset? publishAt, CancellationToken ct)
+    private async Task<Result<PublishOutcome>> PublishOrScheduleAsync(
+        Draft draft, UserId actor, string? comment, DateTimeOffset? publishAt, ApprovalInfo? approved, CancellationToken ct)
     {
         if (publishAt is { } at && at > time.GetUtcNow())
         {
@@ -229,7 +261,7 @@ internal sealed class DraftPublisher(
                 return Error.Create(ErrorKind.Unavailable, CommonErrorCodes.Unavailable.Value, ("service", "scheduling"));
             }
 
-            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
+            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, approved ?? new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
             {
                 return error;
             }
@@ -239,17 +271,17 @@ internal sealed class DraftPublisher(
             return new PublishOutcome(DraftStatus.Scheduled, null);
         }
 
-        return await PublishNowAsync(draft, actor, comment, ct).ConfigureAwait(false);
+        return await PublishNowAsync(draft, actor, comment, approved, ct).ConfigureAwait(false);
     }
 
-    private async Task<Result<PublishOutcome>> PublishNowAsync(Draft draft, UserId actor, string? comment, CancellationToken ct)
+    private async Task<Result<PublishOutcome>> PublishNowAsync(Draft draft, UserId actor, string? comment, ApprovalInfo? approved, CancellationToken ct)
     {
         if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, actor, ct).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
         {
             return invalid;
         }
 
-        return (await publisher.PublishAsync(changeSet, actor, comment, ct).ConfigureAwait(false)).TryGetValue(out var version, out var error)
+        return (await publisher.PublishAsync(changeSet with { Approval = approved }, actor, comment, ct).ConfigureAwait(false)).TryGetValue(out var version, out var error)
             ? new PublishOutcome(DraftStatus.Published, version)
             : error;
     }
@@ -264,10 +296,10 @@ internal sealed class DraftPublisher(
         // The previous schedule (same key) goes first: disposing it after registering would cancel the new one.
         if (_schedules.TryRemove(id, out var previous))
         {
-            previous.Dispose();
+            previous.Trigger.Dispose();
         }
 
-        _schedules[id] = scheduler.At("draft:" + id.Value.ToString("D"), at, ct => FireAsync(id, ct));
+        _schedules[id] = (at, scheduler.At("draft:" + id.Value.ToString("D"), at, ct => FireAsync(id, ct)));
     }
 
     private async Task<Result<Draft>> OpenAsync(DraftId id, UserId actor, long expectedVersion, CancellationToken ct)
@@ -296,6 +328,18 @@ internal sealed class DraftPublisher(
         return valid.IsSuccess ? null : valid.Error;
     }
 
+    /// <summary>Four eyes: nobody approves a draft they made, own or asked to publish, and approving is a permission of its own.</summary>
+    private async Task<Error?> MayApproveAsync(Draft draft, ApprovalInfo request, UserId approver, CancellationToken ct)
+    {
+        if (request.RequestedBy == approver || draft.Owner == approver || draft.Collaborators.Contains(approver))
+        {
+            return Error.Create(ErrorKind.Forbidden, ConfigurationErrors.ApprovalSelfForbidden, ("draftId", draft.Id.Value));
+        }
+
+        return await authorizer.IsAllowedAsync(approver, ApprovePermission, null, ct).ConfigureAwait(false) ? null : ConfigurationErrors.Forbidden(ApprovePermission.Value);
+    }
+
+    /// <summary>The publisher needs the publish permission, and the edit permission of everything in the draft: who made the draft does not lend them theirs.</summary>
     private async Task<Error?> MayPublishAsync(Draft draft, UserId actor, CancellationToken ct)
     {
         foreach (var entry in draft.Entries)
@@ -306,6 +350,6 @@ internal sealed class DraftPublisher(
             }
         }
 
-        return null;
+        return await drafts.MayEditAllAsync(draft, actor, ct).ConfigureAwait(false);
     }
 }

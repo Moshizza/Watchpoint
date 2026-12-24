@@ -38,6 +38,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
     private readonly Channel<IngestItem> _input;
     private readonly Channel<ControlItem> _control;
     private readonly CancellationTokenSource _abort = new();
+    private readonly CancellationTokenSource _stopped = new();
     private readonly PartitionContext _context;
     private readonly List<IngestItem> _batch;
     private readonly bool[] _isRecord;
@@ -182,6 +183,21 @@ internal sealed class PartitionWorker : IAsyncDisposable
         _control.Writer.TryComplete();
     }
 
+    /// <summary>Runs work on the worker's loop, before the observations that wait.</summary>
+    /// <exception cref="ChannelClosedException">The worker takes no more work.</exception>
+    public async ValueTask<T> InvokeAsync<T>(Func<PartitionContext, ValueTask<T>> work, CancellationToken ct)
+    {
+        var item = new ControlItem<T>(work);
+        await _control.Writer.WriteAsync(item, ct).ConfigureAwait(false);
+        return await item.Completion.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Cancelled when the worker is given up: nothing more is to expect from it, even if a subscriber still holds it.</summary>
+    public CancellationToken Stopped => _stopped.Token;
+
+    /// <summary>Gives the worker up (see <see cref="Stopped"/>).</summary>
+    public Task GiveUpAsync() => _stopped.CancelAsync();
+
     /// <summary>Stops the worker at once; what is still queued is rejected.</summary>
     public void Abort() => _abort.Cancel();
 
@@ -214,6 +230,7 @@ internal sealed class PartitionWorker : IAsyncDisposable
         CompleteInput();
         Abort();
         RejectBacklog();
+        await GiveUpAsync().ConfigureAwait(false);
         if (_timer is not null)
         {
             await _timer.DisposeAsync().ConfigureAwait(false);
@@ -392,6 +409,15 @@ internal sealed class PartitionWorker : IAsyncDisposable
     {
         var items = _batch;
         var start = 0;
+        items.RemoveAll(static item =>
+        {
+            if (item.Call.IsBroken)
+            {
+                item.Reject(PipelineErrors.LogUnavailable("An earlier observation of the same delivery was not taken."));
+            }
+
+            return item.Settled;
+        });
         while (start < items.Count)
         {
             _envelopes.Clear();
@@ -419,9 +445,9 @@ internal sealed class PartitionWorker : IAsyncDisposable
             }
 
             items[end].Reject(failure);
-            if (IsUnavailable(failure))
+            if (StopsPartition(failure))
             {
-                // The log is not reachable: nothing after the failed record was appended either.
+                // The log is not reachable, or the partition moved to another node: nothing after the failed record was appended either.
                 for (var i = end + 1; i < items.Count; i++)
                 {
                     items[i].Reject(failure);
@@ -570,7 +596,11 @@ internal sealed class PartitionWorker : IAsyncDisposable
         for (var i = start; i < end; i++)
         {
             var item = items[i];
-            _services.Metrics.IngestCompleted(_services.Time.GetElapsedTime(item.Call.StartedTimestamp, now));
+            if (item.Call.StartedTimestamp is { } received)
+            {
+                _services.Metrics.IngestCompleted(_services.Time.GetElapsedTime(received, now));
+            }
+
             item.Settle(_isRecord[i] ? IngestOutcome.Accepted : IngestOutcome.Unchanged);
         }
     }
@@ -625,22 +655,25 @@ internal sealed class PartitionWorker : IAsyncDisposable
 
     /// <summary>Looks for records in the log after the last known sequence; 0 for a record the log does not hold.</summary>
 #pragma warning disable CA1859 // Called with lists and arrays.
-    private async ValueTask<long[]> FindStoredAsync(IReadOnlyList<LogEnvelope> envelopes, CancellationToken ct)
+    private ValueTask<long[]> FindStoredAsync(IReadOnlyList<LogEnvelope> envelopes, CancellationToken ct) =>
+        FindStoredAsync([.. envelopes.Select(e => e.Id)], Sequence + 1, ct);
 #pragma warning restore CA1859
+
+    private async ValueTask<long[]> FindStoredAsync(Guid[] ids, long from, CancellationToken ct)
     {
-        var index = new Dictionary<Guid, int>(envelopes.Count);
-        for (var i = 0; i < envelopes.Count; i++)
+        var index = new Dictionary<Guid, int>(ids.Length);
+        for (var i = 0; i < ids.Length; i++)
         {
-            index[envelopes[i].Id] = i;
+            index[ids[i]] = i;
         }
 
         var delay = _services.LogOptions.RetryDelayMin;
         while (true)
         {
-            var found = new long[envelopes.Count];
+            var found = new long[ids.Length];
             try
             {
-                await foreach (var record in _services.Reader.ReadPartitionAsync(Partition, Sequence + 1, ct).ConfigureAwait(false))
+                await foreach (var record in _services.Reader.ReadPartitionAsync(Partition, from, ct).ConfigureAwait(false))
                 {
                     if (index.TryGetValue(record.Envelope.Id, out var i))
                     {
@@ -656,6 +689,27 @@ internal sealed class PartitionWorker : IAsyncDisposable
                 delay = delay + delay < _services.LogOptions.RetryDelayMax ? delay + delay : _services.LogOptions.RetryDelayMax;
             }
         }
+    }
+
+    /// <summary>
+    /// What an earlier attempt already did with the observations of a delivery (spec PIP §8.1), read from the log after
+    /// <paramref name="after"/>: a delivery is processed in its order, so everything before its last stored record is done, also
+    /// what changed nothing. <see langword="null"/>: still to process. Runs on the worker's loop, as posted work.
+    /// </summary>
+    public async ValueTask<IngestOutcome?[]> FindProcessedAsync(IReadOnlyList<IngestItem> items, long after)
+    {
+        // A record after Sequence was not dispatched here yet: it is processed again, and the log keeps it once.
+        var stored = await FindStoredAsync([.. items.Select(i => i.Id)], after + 1, _abort.Token).ConfigureAwait(false);
+        var last = Array.FindLastIndex(stored, s => s > 0 && s <= Sequence);
+        var outcomes = new IngestOutcome?[items.Count];
+        for (var i = 0; i <= last; i++)
+        {
+            outcomes[i] = stored[i] > 0 ? IngestOutcome.Accepted
+                : items[i].Kind == ObservationKind.Event ? null
+                : IngestOutcome.Unchanged;
+        }
+
+        return outcomes;
     }
 
     /// <summary>Calls the subscribers with durable records, then appends what they emitted before anything else happens.</summary>
@@ -827,6 +881,10 @@ internal sealed class PartitionWorker : IAsyncDisposable
     }
 
     private static bool IsUnavailable(Error error) => error.Code.Value == PipelineErrors.LogUnavailableCode;
+
+    /// <summary>Whether no later record of the partition can be written by this worker either.</summary>
+    internal static bool StopsPartition(Error error) =>
+        IsUnavailable(error) || error.Code.Value is PipelineErrors.PartitionNotOwnedCode or PipelineErrors.FencedOutCode;
 }
 
 /// <summary>Work posted to a partition worker (spec PIP §7.3, <see cref="IPartitionDispatcher"/>).</summary>

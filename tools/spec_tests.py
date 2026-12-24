@@ -27,8 +27,6 @@ SPECS = "Architecture/specs"
 NEW = f"{SPECS}/tests"
 # Branches opened before the freeze may still add rows: a warning until this day, an error from it on.
 ERROR_FROM = datetime.date(2026, 12, 28)
-# Defined twice until #463 renumbers one of them.
-TWICE_FOR_NOW = {"CMD-U-067"}
 PREFIX = r"[A-Z][A-Z0-9]*(?:-[A-Z0-9]+)*"
 TID = r"T\d+\.\d\d(?:[a-z]\d?)?"
 
@@ -117,7 +115,7 @@ def problems(base):
             frozen += [f"{name}: the table is frozen, put row {row[3]} in {NEW}/{path.stem}/<task-id>.md "
                        f"(tools/spec_tests.py move does it)" for row in added(name, read(path), base)]
     other = [f"{one} is defined {len(where)} times: {', '.join(sorted(set(where)))}"
-             for one, where in sorted(defined.items()) if len(where) > 1 and one not in TWICE_FOR_NOW]
+             for one, where in sorted(defined.items()) if len(where) > 1]
     other += [f"{p.relative_to(ROOT).as_posix()}: no spec is named {p.parent.name}"
               for p in new_files() if not (ROOT / SPECS / f"{p.parent.name}.md").exists()]
     other += [f"{p.relative_to(ROOT).as_posix()}: no row under \"## Tests\" or \"## Tasks\" with an Id or Task column"

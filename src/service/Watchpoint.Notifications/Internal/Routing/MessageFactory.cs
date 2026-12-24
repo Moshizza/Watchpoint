@@ -12,9 +12,9 @@ namespace Watchpoint.Notifications.Internal.Routing;
 /// <summary>
 /// Renders the message of one recipient on one channel (spec NOT §4 step 5, §6): picks the channel instance and the template (webhook
 /// presets and body templates included), completes the model with <c>site</c>, <c>link</c> (deep links to the configured public web URL),
-/// <c>recipient</c> and the localized priority label, and renders it in the recipient's culture and time zone.
+/// <c>recipient</c>, the names the recipient may read (<see cref="RecipientNames"/>) and the localized priority label, and renders it in the recipient's culture and time zone.
 /// </summary>
-internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer renderer, IOptions<NotificationsOptions> options, Func<string> siteName)
+internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer renderer, IOptions<NotificationsOptions> options, Func<string> siteName, RecipientNames names)
 {
     public TemplateCatalog Catalog => catalog;
 
@@ -69,6 +69,7 @@ internal sealed class MessageFactory(TemplateCatalog catalog, ITemplateRenderer 
         var root = request.Model.ValueKind == JsonValueKind.Object ? (JsonObject)JsonNode.Parse(request.Model.GetRawText())! : [];
         root["site"] ??= new JsonObject { ["name"] = siteName() };
         root["recipient"] = new JsonObject { ["name"] = recipient.Label };
+        names.Apply(root, recipient, culture);
         if (root["link"] is null && Links(request) is { } links)
         {
             root["link"] = links;

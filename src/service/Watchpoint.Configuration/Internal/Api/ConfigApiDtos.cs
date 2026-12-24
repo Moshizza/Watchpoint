@@ -57,12 +57,14 @@ internal sealed record DraftDto(
     DateTimeOffset UpdatedAt,
     DateTimeOffset? PublishAt,
     ApprovalDto? Approval,
-    long Version)
+    long Version,
+    int HiddenEntries)
 {
-    public static DraftDto Of(Draft draft) => new(
+    /// <summary>A draft for its editor, or for an approver with the number of entries left out.</summary>
+    public static DraftDto Of(Draft draft, int hiddenEntries = 0) => new(
         draft.Id.Value, draft.Name, draft.Owner.Value, [.. draft.Collaborators.Select(c => c.Value)], draft.Status, [.. draft.Entries.Select(EntrySummaryDto.Of)],
         [.. draft.Problems.Select(ProblemDto.Of)], draft.Problems.Count(p => p.Severity == ProblemSeverity.Error), draft.Problems.Count(p => p.Severity == ProblemSeverity.Warning),
-        draft.CreatedAt, draft.UpdatedAt, draft.PublishAt, draft.Approval is { } a ? new ApprovalDto(a.RequestedBy.Value, a.RequestedAt) : null, draft.Version);
+        draft.CreatedAt, draft.UpdatedAt, draft.PublishAt, draft.Approval is { } a ? new ApprovalDto(a.RequestedBy.Value, a.RequestedAt) : null, draft.Version, hiddenEntries);
 }
 
 /// <summary>The summary of a draft: list items and the <c>drafts</c> live topic (spec CFG §6.1).</summary>

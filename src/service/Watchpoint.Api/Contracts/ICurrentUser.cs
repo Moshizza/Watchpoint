@@ -18,6 +18,9 @@ public interface ICurrentUser
     /// <summary>Gets the client kind of the token (<see cref="ClientKind.Api"/> when anonymous).</summary>
     ClientKind ClientKind { get; }
 
+    /// <summary>Gets the id of the workstation whose certificate signed the session in (token claim <c>wks</c>), else <see langword="null"/>.</summary>
+    string? WorkstationId => null;
+
     /// <summary>Gets a value indicating whether the user is an administrator (token claim <c>adm</c>).</summary>
     bool IsAdministrator { get; }
 
@@ -45,6 +48,12 @@ public interface IVisibleScope
 
     /// <summary>Gets the visible devices, <see langword="null"/> when <see cref="IsEverything"/>.</summary>
     IReadOnlySet<DeviceId>? Devices { get; }
+
+    /// <summary>
+    /// Gets the locations the rights cover or that hold a visible device, <see langword="null"/> when
+    /// <see cref="IsEverything"/>; none unless the implementation says otherwise.
+    /// </summary>
+    IReadOnlySet<LocationId>? Locations => IsEverything ? null : new HashSet<LocationId>();
 }
 
 /// <summary>

@@ -23,24 +23,30 @@ internal sealed class AlarmModel(IRegistryReader? registry)
             source["locationPath"] = LocationPath(device.LocationId);
         }
 
-        return new JsonObject
+        var fields = new JsonObject
         {
-            ["alarm"] = new JsonObject
-            {
-                ["id"] = alarm.Id.Value.ToString(),
-                ["title"] = title,
-                ["ruleKey"] = alarm.RuleKey,
-                ["priority"] = alarm.Priority,
-                ["priorityBand"] = PriorityMap.Band(alarm.Priority),
-                ["state"] = JsonNamingPolicy.CamelCase.ConvertName(alarm.State.ToString()),
-                ["raisedAt"] = alarm.RaisedAt.ToString("O", CultureInfo.InvariantCulture),
-                ["count"] = alarm.Count,
-                ["escalationLevel"] = alarm.EscalationLevel,
-                ["report"] = alarm.Report,
-                ["procedure"] = new JsonArray(),
-            },
-            ["source"] = source,
+            ["id"] = alarm.Id.Value.ToString(),
+            ["title"] = title,
+            ["ruleKey"] = alarm.RuleKey,
+            ["priority"] = alarm.Priority,
+            ["priorityBand"] = PriorityMap.Band(alarm.Priority),
+            ["state"] = JsonNamingPolicy.CamelCase.ConvertName(alarm.State.ToString()),
+            ["raisedAt"] = alarm.RaisedAt.ToString("O", CultureInfo.InvariantCulture),
+            ["count"] = alarm.Count,
+            ["escalationLevel"] = alarm.EscalationLevel,
+            ["report"] = alarm.Report,
+            ["procedure"] = new JsonArray(),
         };
+        if (alarm.Owner?.User is { } user)
+        {
+            fields[RecipientNames.OwnerUserId] = user.Value;
+        }
+        else if (alarm.Owner?.Group is { } group)
+        {
+            fields[RecipientNames.OwnerGroupId] = group.Value;
+        }
+
+        return new JsonObject { ["alarm"] = fields, ["source"] = source };
     }
 
     public NotificationContext Context(Alarm alarm, NotificationIssuer issuer)

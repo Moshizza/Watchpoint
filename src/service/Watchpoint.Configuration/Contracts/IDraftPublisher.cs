@@ -111,15 +111,41 @@ public interface IDraftPublisher
     Task<Result<RebaseResult>> RebaseEntryAsync(DraftId draft, UserId actor, long expectedVersion, Guid entryId, JsonElement? resolved, CancellationToken ct);
 }
 
-/// <summary>Audit of publishes (spec CFG §7.1 step 6). AUD implements it; until then publishes are only logged (1301).</summary>
+/// <summary>What happened to a draft on its way to the publish, for the audit.</summary>
+public enum ConfigAuditStep
+{
+    /// <summary>Somebody asked for the publish, and it needs approval.</summary>
+    ApprovalRequested,
+
+    /// <summary>Somebody approved it.</summary>
+    Approved,
+
+    /// <summary>Somebody rejected it.</summary>
+    Rejected,
+}
+
+/// <summary>
+/// Audit of publishes (spec CFG §7.1 step 6): who published what, on whose request and approval. The entries say which objects changed, never
+/// their documents.
+/// </summary>
 public interface IConfigAudit
 {
     /// <summary>Records a publish.</summary>
     /// <param name="version">The version.</param>
+    /// <param name="approval">Who asked for it and who approved it, when it was approved or scheduled before.</param>
     /// <param name="entries">What was applied.</param>
     /// <param name="ct">Cancels the write.</param>
     /// <returns>A task.</returns>
-    ValueTask PublishedAsync(ConfigVersion version, IReadOnlyList<AppliedEntry> entries, CancellationToken ct);
+    ValueTask PublishedAsync(ConfigVersion version, ApprovalInfo? approval, IReadOnlyList<AppliedEntry> entries, CancellationToken ct);
+
+    /// <summary>Records a step of the approval.</summary>
+    /// <param name="auditStep">What happened.</param>
+    /// <param name="draft">The draft.</param>
+    /// <param name="actor">Who did it.</param>
+    /// <param name="reason">The comment of the request or the reason of the rejection.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>A task.</returns>
+    ValueTask ApprovalAsync(ConfigAuditStep auditStep, Draft draft, UserId actor, string? reason, CancellationToken ct);
 }
 
 /// <summary>Announces a publish: <c>config.published</c> on <c>WP_CFG</c> (the pipeline's writer in the host).</summary>

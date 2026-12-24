@@ -204,9 +204,9 @@ public sealed class EscalationTests : AlarmRig
         var topic = new AlarmsTopic(_runtime, _query, _bands, new DiscardingNoticeSender());
 
         Tick(Ids.D1, 60);
-        topic.Dto(Current(alarm.Id)).LouderSound.ShouldBeFalse();
+        topic.Dto(Current(alarm.Id), "en").LouderSound.ShouldBeFalse();
         Tick(Ids.D1, 120);
-        var dto = topic.Dto(Current(alarm.Id));
+        var dto = topic.Dto(Current(alarm.Id), "en");
 
         dto.LouderSound.ShouldBeTrue();
         dto.EscalationLevel.ShouldBe(2);
