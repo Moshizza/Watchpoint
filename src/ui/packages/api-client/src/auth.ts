@@ -1,5 +1,5 @@
 import type { ApiClient } from './client.ts';
-import { apiErrorFromProblem } from './errors.ts';
+import { ApiError, apiErrorFromProblem } from './errors.ts';
 
 /** Where the app runs; decides how the refresh token is kept (spec UIC §6). */
 export interface ClientDescriptor {
@@ -8,6 +8,8 @@ export interface ClientDescriptor {
   clientInstanceId: string;
   appVersion: string;
   workstationId?: string;
+  /** What the workstation calls itself, sent with a sign-in; the server shows it as not verified (IDN §12). */
+  workstationName?: string;
 }
 
 /** The signed-in user as returned by the API (opaque to the client except for the id). */
@@ -102,6 +104,7 @@ export function createAuthProvider(
     clientInstanceId: client.clientInstanceId,
     workstationId: client.workstationId ?? null,
   });
+  const named = () => (client.workstationName === undefined ? {} : { workstationName: client.workstationName });
   // The web keeps its refresh token in memory only; desktop and mobile persist it through the platform store.
   const persists = client.kind !== 'web';
 
@@ -168,7 +171,12 @@ export function createAuthProvider(
         })) as TokensBody,
       );
       return true;
-    } catch {
+    } catch (error) {
+      // 5xx: the node cannot check the session now (e.g. database down, spec IDN §6.2). The session is not over: the
+      // access token still opens the operation side until it ends, and the refresh token works again afterwards.
+      if (error instanceof ApiError && error.status >= 500) {
+        return false;
+      }
       await clear();
       options.onUnauthorized?.();
       return false;
@@ -199,7 +207,7 @@ export function createAuthProvider(
     async signIn(login, password) {
       restored = true;
       if (options.signInWithCertificate !== undefined) {
-        const answer = await options.signInWithCertificate({ login, password, ...identity() });
+        const answer = await options.signInWithCertificate({ login, password, ...identity(), ...named() });
         if (answer.status >= 200 && answer.status < 300) {
           return outcome(answer.body as OutcomeBody);
         }
@@ -210,7 +218,7 @@ export function createAuthProvider(
       }
       return outcome(
         (await api.request('POST', '/api/v1/auth/sign-in', {
-          body: { login, password, ...identity() },
+          body: { login, password, ...identity(), ...named() },
           anonymous: true,
         })) as OutcomeBody,
       );

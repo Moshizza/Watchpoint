@@ -39,6 +39,8 @@ internal sealed class ApprovalsTopic : ILiveTopic
 
     public PermissionCode? Permission => null;
 
+    public bool OperationRead => true;
+
     public bool Coalescable => false;
 
     public int? MaxPerConnection => null;

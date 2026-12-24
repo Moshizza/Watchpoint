@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Kernel.Time;
 using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Scheduling.Internal;
 using Watchpoint.Scheduling.Internal.Configuration;
@@ -92,7 +94,28 @@ public static class SchedulingServiceCollectionExtensions
         services.AddSingleton<SchedulingConfigDocuments>();
         services.AddSingleton<IConfigModuleDocuments>(sp => sp.GetRequiredService<SchedulingConfigDocuments>());
         services.AddSingleton<IConfigApplier, SchedulingConfigApplier>();
+
+        // Last fire times survive a restart, and one node of a cluster fires (StartTimeTriggers).
+        services.Replace(ServiceDescriptor.Singleton<ITriggerStateStore, DbTriggerStateStore>());
+        services.TryAddSingleton<ILeaseGate, AlwaysHeldLeaseGate>();
+        services.AddSingleton(sp => new TimeTriggerService(sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ICalendarService>(),
+            sp.GetRequiredService<ITriggerStateStore>(), sp.GetRequiredService<ILocationGeoProvider>(), sp.GetRequiredService<ILogger<TimeTriggerService>>(),
+            sp.GetRequiredService<ITriggerDispatcher>(), active: false));
+        services.Replace(ServiceDescriptor.Singleton<ITimeTriggerService>(sp => sp.GetRequiredService<TimeTriggerService>()));
+        services.AddSingleton(sp => new SchedulerRunner(sp.GetRequiredService<TimeTriggerService>(), sp.GetRequiredService<ILeaseGate>(),
+            sp.GetServices<ITriggerOwner>, sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<SchedulerRunner>>()));
         return services;
+    }
+
+    /// <summary>
+    /// Starts firing time triggers on the node that holds the lease <c>scheduler</c> (spec SCH §5): the host calls it once the modules that
+    /// own triggers are ready. Only with <see cref="AddSchedulingStorage"/>; without it triggers fire from their registration on.
+    /// </summary>
+    /// <param name="services">The service provider.</param>
+    public static void StartTimeTriggers(this IServiceProvider services)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        services.GetRequiredService<SchedulerRunner>().Start();
     }
 
     /// <summary>Loads the stored calendars and holiday sets.</summary>

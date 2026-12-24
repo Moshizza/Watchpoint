@@ -30,13 +30,13 @@ public static class HealthEndpoints
         var api = endpoints.MapGroup("/api/v1/health").WithTags("Health");
 
         endpoints.MapGet("/api/v1/health", ([FromServices] HealthService service) => ApiResults.Ok(service.Snapshot()))
-            .WithTags("Health").RequirePermission(HealthPermissions.View).WithName("Health_Get").WithSummary("Current cluster snapshot");
+            .WithTags("Health").RequirePermission(HealthPermissions.View).OperationRead().WithName("Health_Get").WithSummary("Current cluster snapshot");
 
         // The item id is a query parameter: ids hold paths and names with "/", which a route segment cannot carry.
         api.MapGet("/history", async (string item, DateTimeOffset? from, DateTimeOffset? to, HttpContext http, [FromServices] HealthService service) =>
             HttpResults.From(await service.HistoryAsync(item, from, to, http.RequestAborted).ConfigureAwait(false),
                 rows => ApiResults.Ok(new { item, bucketMinutes = (int)HealthHistory.Bucket.TotalMinutes, points = rows.Select(HistoryPointDto.Of) })))
-            .RequirePermission(HealthPermissions.View).WithName("Health_ItemHistory").WithSummary("Five-minute series of an item");
+            .RequirePermission(HealthPermissions.View).OperationRead().WithName("Health_ItemHistory").WithSummary("Five-minute series of an item");
 
         api.MapGet("/recommendations", ([FromServices] HealthService service) => ApiResults.Ok(new { items = service.Recommendations }))
             .RequirePermission(HealthPermissions.View).WithName("Health_Recommendations").WithSummary("Capacity advisor");

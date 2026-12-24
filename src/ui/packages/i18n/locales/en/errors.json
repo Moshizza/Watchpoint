@@ -127,6 +127,10 @@
     },
     "store": {
       "limit": "The connector storage limit is reached ({limit}: at most {max})."
+    },
+    "upgrade": {
+      "migration_failed": "The settings cannot be converted to version {to} (operation {operation}, {op}).",
+      "same_version": "The connection already runs version {version}."
     }
   },
   "commands": {
@@ -381,6 +385,9 @@
       "limit_reached": "You have reached the maximum of {max} open sessions; close one first.",
       "not_found": "The session {sessionId} was not found."
     },
+    "sessions": {
+      "unconfirmed": "This node cannot reach the database, so it cannot check whether your session is still valid. You can look, but not change anything."
+    },
     "signin": {
       "client_not_allowed": "This account cannot sign in from this application.",
       "disabled": "This account is disabled.",
@@ -573,6 +580,7 @@
       "bulk_not_supported": "This action cannot be applied to a whole group ({action})."
     },
     "outside_schedule": "You may not do this at this time.",
+    "unconfirmed": "This node cannot reach the database, so it cannot check whether your rights are still the same. You can look, but not change anything.",
     "permission": {
       "unknown": "The permission {permission} does not exist."
     },
@@ -911,6 +919,18 @@
     },
     "scanner": {
       "unavailable": "The file cannot be checked for malware right now; try again later."
+    },
+    "upload": {
+      "not_found": "The upload was not found or has expired.",
+      "range_invalid": "This part does not fit the upload.",
+      "incomplete": "The upload is not complete yet.",
+      "hash_mismatch": "The received file differs from the one that was sent; send it again.",
+      "too_many": "You have too many unfinished uploads (at most {max}).",
+      "completing": "The upload is being completed; try again in a moment."
+    },
+    "url": {
+      "invalid_signature": "This download link is not valid.",
+      "expired": "This download link has expired."
     }
   }
 }

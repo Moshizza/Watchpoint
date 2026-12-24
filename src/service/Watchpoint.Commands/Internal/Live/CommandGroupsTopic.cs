@@ -37,6 +37,8 @@ internal sealed class CommandGroupsTopic : ILiveTopic
 
     public PermissionCode? Permission => null;
 
+    public bool OperationRead => true;
+
     public bool Coalescable => true;
 
     public int? MaxPerConnection => null;

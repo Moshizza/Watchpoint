@@ -54,6 +54,8 @@ internal sealed class SystemTopic(LiveSystemState state) : ILiveTopic
 
     public PermissionCode? Permission => null;
 
+    public bool OperationRead => true;
+
     public bool Coalescable => true;
 
     public int? MaxPerConnection => 1;

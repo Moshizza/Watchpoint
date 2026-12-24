@@ -1,10 +1,12 @@
 using System.Text.Json.Nodes;
 using Shouldly;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Contracts.RightsCopy;
 using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Rights.Internal.Escalation;
 using Xunit;
 
 namespace Watchpoint.Rights.Tests;
@@ -170,6 +172,29 @@ public sealed class DriftAndEscalationTests : IDisposable
     }
 
     [Fact]
+    public async Task RGT_U_131_An_identity_is_chosen_only_by_who_holds_every_right_it_has()
+    {
+        var delegation = new RightsDelegation(H.Store, H.Users, _h.Guard);
+        var actor = _h.NewUser("editor");
+        await H.Give(actor, Harness.Grant(actor, "operate.devices.view", new GrantScope(LocationsSubtree: [H.BuildingA])), Harness.Grant(actor, "alarms.comment"));
+        var robot = _h.NewUser("robot", UserKind.Script);
+        delegation.Check(actor, robot).ShouldBeNull("it has no rights at all");
+
+        await H.Give(robot, Harness.Grant(robot, "alarms.comment"), Harness.Grant(robot, "operate.devices.view", new GrantScope(LocationsSubtree: [H.Floor1])));
+        delegation.Check(actor, robot).ShouldBeNull();
+
+        await H.Give(robot, Harness.Grant(robot, "alarms.comment"), Harness.Grant(robot, "operate.devices.view"));
+        delegation.Check(actor, robot).ShouldBe(new DelegationRefusal(PermissionCode.FromTrusted("operate.devices.view"), "scope_wider"));
+
+        await H.Give(robot, Harness.Grant(robot, "config.publish"));
+        delegation.Check(actor, robot).ShouldBe(new DelegationRefusal(PermissionCode.FromTrusted("config.publish"), "permission_not_held"));
+        delegation.Check(_h.Admin, robot).ShouldBeNull();
+
+        delegation.Check(actor, _h.Admin).ShouldBe(new DelegationRefusal(null, "administrator"));
+        delegation.Check(actor, UserId.New()).ShouldBe(new DelegationRefusal(null, "identity_unknown"));
+    }
+
+    [Fact]
     public async Task RGT_U_084_Schedule_must_be_the_same_or_always()
     {
         H.Calendars.Daily("day", 8, 18);
@@ -192,7 +217,7 @@ public sealed class DriftAndEscalationTests : IDisposable
         _h.Guard.CanChange(_h.Actor, _h.Actor, _h.GrantsOf(_h.Actor), []).Error.Code.Value.ShouldBe(RightsErrors.SelfChangeForbiddenCode);
 
         var published = await _h.QuickEdit.ApplyAsync([new EntryRequest(new ConfigObjectRef(GrantsObjectType.TypeName, _h.Actor.Value), EntryOperation.Delete,
-            _h.GrantsOf(_h.Actor).Count, null)], _h.Actor, null, CopyHarness.Ct);
+            GrantsObjectType.VersionOf(_h.GrantsOf(_h.Actor)), null)], _h.Actor, null, CopyHarness.Ct);
         published.Error.Code.Value.ShouldBe(RightsErrors.SelfChangeForbiddenCode);
         _h.GrantsOf(_h.Actor).ShouldNotBeEmpty();
     }
@@ -211,7 +236,7 @@ public sealed class DriftAndEscalationTests : IDisposable
         var denied = _h.Guard.CanChange(nobody, target, before, [before[1]]);
         denied.Error.Args["reason"].ShouldBe("rights_edit_required");
 
-        var removed = await _h.QuickEdit.ApplyAsync([new EntryRequest(new ConfigObjectRef(GrantsObjectType.TypeName, target.Value), EntryOperation.Update, 2,
+        var removed = await _h.QuickEdit.ApplyAsync([new EntryRequest(new ConfigObjectRef(GrantsObjectType.TypeName, target.Value), EntryOperation.Update, GrantsObjectType.VersionOf(before),
             GrantsObjectType.ToContent([before[1]]))], _h.Actor, null, CopyHarness.Ct);
         removed.IsSuccess.ShouldBeTrue();
         _h.GrantsOf(target).ShouldBe([before[1]]);

@@ -1,4 +1,4 @@
-import type { ApiAnswer, ApiClient } from '@watchpoint/api-client';
+import { ApiError, type ApiAnswer, type ApiClient } from '@watchpoint/api-client';
 
 /** User content with optional translations (spec K §8.2). */
 export interface LocalizedName {
@@ -166,6 +166,12 @@ export interface ConfigSettings {
   approvalRequiredFor: string[];
 }
 
+/** The server wants who publishes to confirm their identity first (CFG §7.1), or refused the confirmation. */
+export const stepUpRequired = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === 'identity.stepup.required';
+export const stepUpInvalid = (error: unknown): boolean =>
+  error instanceof ApiError && error.code === 'identity.stepup.invalid';
+
 export const ifMatch = (version: number) => ({ 'If-Match': `"${version}"` });
 
 const enc = encodeURIComponent;
@@ -200,8 +206,10 @@ export function configApi(api: ApiClient) {
     diff: (draftId: string) => call<DraftDiff>('GET', `${drafts}/${enc(draftId)}/diff`),
     validate: (draftId: string): Promise<ApiAnswer<Draft | JobAccepted>> =>
       api.send<Draft | JobAccepted>('POST', `${drafts}/${enc(draftId)}/validate`),
-    publish: (draft: Pick<Draft, 'id' | 'version'>, body: { comment?: string; publishAt?: string }) =>
-      call<PublishOutcome>('POST', `${drafts}/${enc(draft.id)}/publish`, { body, headers: ifMatch(draft.version) }),
+    publish: (
+      draft: Pick<Draft, 'id' | 'version'>,
+      body: { comment?: string; publishAt?: string; stepUpToken?: string },
+    ) => call<PublishOutcome>('POST', `${drafts}/${enc(draft.id)}/publish`, { body, headers: ifMatch(draft.version) }),
     approve: (draftId: string) => call<PublishOutcome>('POST', `${drafts}/${enc(draftId)}/approve`),
     reject: (draftId: string, reason: string) =>
       call<undefined>('POST', `${drafts}/${enc(draftId)}/reject`, { body: { reason } }),

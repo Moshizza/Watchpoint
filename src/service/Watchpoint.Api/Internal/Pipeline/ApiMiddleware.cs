@@ -149,18 +149,27 @@ internal sealed class BodyLimitMiddleware(RequestDelegate next, IOptions<ApiOpti
 
 /// <summary>
 /// Read-only mode (spec API §4, CLU §4): while an <see cref="IApiWriteGate"/> refuses, mutating requests under <c>/api/</c>
-/// except <c>/api/v1/auth/</c> answer its error, and every response carries <see cref="IApiWriteGate.ReadOnlyHeader"/>.
+/// except <c>/api/v1/auth/</c> answer its error, and every response carries <see cref="IApiWriteGate.ReadOnlyHeader"/>. A gate
+/// with <see cref="IApiWriteGate.OperationReadsOnly"/> leaves signed-in users only the reads of the operation side and sign-out.
 /// </summary>
 internal sealed class WriteGateMiddleware(RequestDelegate next, IEnumerable<IApiWriteGate> gates)
 {
+    private const string SignOutPath = "/api/v1/auth/sign-out";
+    private const string RefreshPath = "/api/v1/auth/refresh";
+
     private readonly IApiWriteGate[] _gates = [.. gates];
 
     public async Task InvokeAsync(HttpContext context)
     {
         Error? refusal = null;
+        Error? readsOnly = null;
         foreach (var gate in _gates)
         {
-            refusal ??= gate.Refusal;
+            if (gate.Refusal is { } error)
+            {
+                refusal ??= error;
+                readsOnly ??= gate.OperationReadsOnly ? error : null;
+            }
         }
 
         if (refusal is null)
@@ -169,11 +178,10 @@ internal sealed class WriteGateMiddleware(RequestDelegate next, IEnumerable<IApi
             return;
         }
 
+        // The stricter gate names itself in the banner.
+        refusal = readsOnly ?? refusal;
         context.Response.Headers[IApiWriteGate.ReadOnlyHeader] = refusal.Code.Value;
-        var request = context.Request;
-        var mutating = !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method));
-        if (mutating && request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase)
-            && !request.Path.StartsWithSegments("/api/v1/auth", StringComparison.OrdinalIgnoreCase))
+        if (IsRefused(context, readsOnly is not null))
         {
             await ProblemDetailsWriter.WriteAsync(context, refusal).ConfigureAwait(false);
             return;
@@ -181,4 +189,39 @@ internal sealed class WriteGateMiddleware(RequestDelegate next, IEnumerable<IApi
 
         await next(context).ConfigureAwait(false);
     }
+
+    private static bool IsRefused(HttpContext context, bool operationReadsOnly)
+    {
+        var request = context.Request;
+        var metadata = context.GetEndpoint()?.Metadata;
+        var operationRead = metadata?.GetMetadata<OperationReadMarker>() is not null && !(operationReadsOnly && AsksForConfiguration(request));
+        if (!request.Path.StartsWithSegments("/api", StringComparison.OrdinalIgnoreCase) || operationRead)
+        {
+            return false;
+        }
+
+        var mutating = !(HttpMethods.IsGet(request.Method) || HttpMethods.IsHead(request.Method) || HttpMethods.IsOptions(request.Method));
+        if (operationReadsOnly && request.Path.Equals(RefreshPath, StringComparison.OrdinalIgnoreCase))
+        {
+            // It carries no access token, but it continues a session that may be revoked.
+            return true;
+        }
+
+        if (operationReadsOnly && metadata?.GetMetadata<OwnRightMarker>() is not null)
+        {
+            return true;
+        }
+
+        if (operationReadsOnly && context.CurrentUser().IsAuthenticated)
+        {
+            // What anyone may read without a token reveals nothing to a revoked session.
+            return !request.Path.Equals(SignOutPath, StringComparison.OrdinalIgnoreCase) && (mutating || metadata?.GetMetadata<IAllowAnonymous>() is null);
+        }
+
+        return mutating && !request.Path.StartsWithSegments("/api/v1/auth", StringComparison.OrdinalIgnoreCase);
+    }
+
+    // ?view=configuration shows more than the operation side does (REG §11), on the same endpoints.
+    private static bool AsksForConfiguration(HttpRequest request) =>
+        request.Query["view"].Contains("configuration", StringComparer.OrdinalIgnoreCase);
 }

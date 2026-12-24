@@ -107,7 +107,8 @@
         "rejected": "Configuration rejetée",
         "lockBroken": "Verrou forcé",
         "imported": "Configuration importée",
-        "exported": "Configuration exportée"
+        "exported": "Configuration exportée",
+        "changedDirectly": "Configuration modifiée directement"
       },
       "rights": {
         "grantsChanged": "Droits modifiés",
@@ -158,7 +159,9 @@
       "privacy": {
         "personalDataViewed": "Données personnelles consultées",
         "personalDataPurged": "Données personnelles de l’historique purgées",
+        "subjectSearched": "Données d’une personne recherchées",
         "subjectExported": "Données d’une personne exportées",
+        "subjectEraseRequested": "Effacement des données d’une personne demandé",
         "subjectErased": "Données d’une personne effacées",
         "eventsExported": "Événements exportés"
       },
@@ -954,6 +957,12 @@
   },
   "alarms": {
     "title": "{name}",
+    "history": {
+      "title": "Historique (30 derniers jours)",
+      "empty": "Aucune alarme fermée ces 30 derniers jours",
+      "closed": "Fermée",
+      "loadMore": "Charger plus"
+    },
     "console": "Console d'alarmes",
     "tab": "Alarmes",
     "loading": "Chargement des alarmes…",
@@ -1085,6 +1094,7 @@
     },
     "timeline": {
       "workstation": "poste {name}",
+      "workstationUnverified": "poste {name} (non vérifié)",
       "title": "Chronologie",
       "behind": "L’historique est peut-être incomplet.",
       "reload": "Recharger",
@@ -1242,6 +1252,7 @@
       }
     },
     "publish": {
+      "stepUp": "Pour publier ce brouillon, vous devez vous identifier à nouveau.",
       "title": "Publier le brouillon",
       "comment": "Commentaire",
       "when": "Quand",
@@ -1318,6 +1329,8 @@
       "delete": "Supprimer",
       "history": "Historique",
       "saved": "Enregistré et publié.",
+      "confirmNeeded": "Cette modification ne peut être publiée qu’après confirmation de votre identité. Enregistrez-la dans un brouillon, puis publiez-le.",
+      "saveInNewDraft": "Enregistrer dans un nouveau brouillon",
       "savedInDraft": "Enregistré dans le brouillon.",
       "needsDraft": "Choisissez un brouillon pour modifier cet objet.",
       "conflict": "Quelqu’un a modifié cet objet entre-temps.",
@@ -2057,6 +2070,7 @@
       }
     },
     "sessions": {
+      "workstationUnverified": "{name} (non vérifié)",
       "none": "Aucune session active.",
       "select": "Sélectionner",
       "actions": "Actions",

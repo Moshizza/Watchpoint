@@ -41,7 +41,7 @@ import { acquireSingleInstance } from './system/SingleInstance.ts';
 import { mainTexts } from './texts.ts';
 import { TokenVault } from './tokens/TokenVault.ts';
 import { desktopSignIn, httpsPost, refuseClientCertificates } from './workstation/DesktopSignIn.ts';
-import { Workstation, WorkstationStore } from './workstation/Workstation.ts';
+import { unverifiedWorkstationName, Workstation, WorkstationStore } from './workstation/Workstation.ts';
 import { refuseCertificateErrors, TrustManager } from './trust/TrustManager.ts';
 import { probeSite } from './trust/TrustProbe.ts';
 import { TrustPrompts } from './trust/TrustPrompts.ts';
@@ -347,12 +347,14 @@ async function start(): Promise<void> {
     createBridgeRoutes({
       info: (profileId) => {
         const workstationId = workstation.workstationId(profileId);
+        const workstationName = unverifiedWorkstationName(hostname());
         return {
           shellVersion: app.getVersion(),
           platform: process.platform === 'win32' || process.platform === 'darwin' ? process.platform : 'linux',
           profileId,
           clientInstanceId: instanceId,
           ...(workstationId === undefined ? {} : { workstationId }),
+          ...(workstationName === undefined ? {} : { workstationName }),
           tokensPersistent: vault.persistent,
         };
       },

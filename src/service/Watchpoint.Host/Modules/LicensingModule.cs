@@ -13,7 +13,11 @@ public sealed class LicensingModule : IWatchpointModule
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(context);
-        Watchpoint.Licensing.LicensingModule.AddWatchpointLicensing(services, options => options.DataDirectory = context.Paths.Data);
+        Watchpoint.Licensing.LicensingModule.AddWatchpointLicensing(services, options =>
+        {
+            options.DataDirectory = context.Paths.Data;
+            options.SiteId = context.Node.Site.Id;
+        });
         services.AddStartupTask<LicensingStartupTask>();
     }
 

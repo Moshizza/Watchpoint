@@ -228,6 +228,21 @@ internal sealed class DraftService(
 
     public Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId actor, CancellationToken ct) => BuildChangeSetAsync(id, actor, actor, ct);
 
+    /// <summary>Whether publishing these entries needs a step-up proof of who publishes (spec CFG §7.1).</summary>
+    public async Task<bool> RequiresStepUpAsync(IReadOnlyList<DraftEntry> entries, UserId actor, CancellationToken ct)
+    {
+        var view = new DraftView(types, entries, actor);
+        foreach (var entry in entries)
+        {
+            if (types.Find(entry.Ref.Type) is { } type && await type.RequiresStepUpAsync(entry, view, ct).ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
     /// <summary>Builds the change set of a draft <paramref name="reader"/> may see, validated for <paramref name="actor"/>, who publishes it.</summary>
     public async Task<Result<ChangeSet>> BuildChangeSetAsync(DraftId id, UserId reader, UserId actor, CancellationToken ct)
     {
@@ -358,10 +373,10 @@ internal sealed class DraftService(
     }
 
     /// <summary>Creates a draft (hidden for quick edits).</summary>
-    public async Task<Result<Draft>> CreateCoreAsync(LocalizedName name, UserId owner, bool hidden, CancellationToken ct)
+    public async Task<Result<Draft>> CreateCoreAsync(LocalizedName name, UserId owner, bool hidden, CancellationToken ct, DraftRollback? rollback = null)
     {
         var now = time.GetUtcNow();
-        var draft = new Draft(DraftId.New(), name, owner, [], DraftStatus.Open, [], [], now, now, null, null, 0);
+        var draft = new Draft(DraftId.New(), name, owner, [], DraftStatus.Open, [], [], now, now, null, null, 0) { Rollback = rollback };
         await repository.AddAsync(draft, hidden, ct).ConfigureAwait(false);
         return draft;
     }

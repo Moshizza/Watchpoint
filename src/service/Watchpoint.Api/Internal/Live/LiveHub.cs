@@ -17,6 +17,7 @@ internal sealed class LiveHub(
     ISessionRegistry sessions,
     ITokenService tokens,
     LiveMetrics metrics,
+    IEnumerable<IApiWriteGate> gates,
     ILoggerFactory loggers) : Hub<ILiveHubClient>, ILiveHubServer
 {
     public const string Path = "/hub/v1";
@@ -26,7 +27,7 @@ internal sealed class LiveHub(
         var http = Context.GetHttpContext() ?? throw new InvalidOperationException("The live hub needs HTTP.");
         var user = http.CurrentUser();
         var deps = new LiveDependencies(
-            topics.ToDictionary(t => t.Name, StringComparer.Ordinal), options.Value, time, sessions, loggers.CreateLogger("Watchpoint.Api.Live"), metrics, connections.FeedEpoch);
+            topics.ToDictionary(t => t.Name, StringComparer.Ordinal), options.Value, time, sessions, loggers.CreateLogger("Watchpoint.Api.Live"), metrics, connections.FeedEpoch, [.. gates]);
         var expires = (user as Auth.CurrentUser)?.Claims?.ExpiresAt ?? DateTimeOffset.MaxValue;
         var connection = new LiveConnection(Context.ConnectionId, user, expires, context.Clients.Client(Context.ConnectionId), Context.Abort, deps);
         if (!user.IsAuthenticated || !connections.TryAdd(connection))

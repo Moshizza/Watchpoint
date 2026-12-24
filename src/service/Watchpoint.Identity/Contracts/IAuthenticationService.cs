@@ -31,6 +31,7 @@ public sealed record SignInRequest(string Login, string Password, ClientContext 
 /// Which UI the session is for, as declared by the client (spec MNT §5.1, §5.2). Only meaningful for
 /// <see cref="ClientKind.Desktop"/>, which can sign in to either; use <see cref="EffectiveSide"/> to read it.
 /// </param>
+/// <param name="WorkstationName">The name the client gives its workstation (<see cref="WorkstationNames"/>): not verified, ignored when <paramref name="WorkstationVerified"/>.</param>
 public sealed record ClientContext(
     ClientKind Kind,
     string ClientInstanceId,
@@ -40,7 +41,8 @@ public sealed record ClientContext(
     string? AppVersion = null,
     string? BrowserOrigin = null,
     bool WorkstationVerified = false,
-    SessionSide Side = SessionSide.Operation)
+    SessionSide Side = SessionSide.Operation,
+    string? WorkstationName = null)
 {
     /// <summary>
     /// Gets the side that actually applies: <see cref="Side"/> for <see cref="ClientKind.Desktop"/>, otherwise always

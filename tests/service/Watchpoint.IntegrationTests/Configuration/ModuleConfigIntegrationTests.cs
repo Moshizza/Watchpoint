@@ -535,16 +535,18 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
     [Fact]
     public async Task CFG_I_017_The_audit_trail_says_who_published_what_on_whose_request_and_approval()
     {
-        await using var node = await StartAsync("i017", new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "scheduling.holidaySet" }, null, new AuditModule(), new SchedulingModule());
+        var scheduler = new ManualScheduler();
+        await using var node = await StartAsync("i017", new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "scheduling.holidaySet" }, services => services.AddSingleton(scheduler), new AuditModule(), new SchedulingModule());
         var bob = UserId.New();
         var set = Guid.CreateVersion7();
         IDraftPublisher Publisher() => node.Services.GetRequiredService<IDraftPublisher>();
 
         // Asked for by Alice, approved by Bob for later; a restart in between does not forget who approved.
         var draft = await DraftAsync(node, ("scheduling.holidaySet", set, EntryOperation.Create, """{"name":{"default":"France"},"country":"FR","days":[]}"""));
-        (await Publisher().PublishDraftAsync(draft.Id, _alice, draft.Version, "bank holidays", DateTimeOffset.UtcNow.AddSeconds(5), Ct)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
+        (await Publisher().PublishDraftAsync(draft.Id, _alice, draft.Version, "bank holidays", DateTimeOffset.UtcNow.AddHours(1), Ct)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
         (await Publisher().ApproveAsync(draft.Id, bob, Ct)).Value.Status.ShouldBe(DraftStatus.Scheduled);
         await node.RestartAsync(Ct);
+        await scheduler.FireAsync(Ct);
 
         var query = new Watchpoint.Audit.Contracts.AuditQuery(DateTimeOffset.UtcNow.AddHours(-1), DateTimeOffset.UtcNow.AddHours(1), ActionPrefixes: ["config."], ObjectId: set, Sort: Watchpoint.Audit.Contracts.SortDirection.Ascending);
         IReadOnlyList<Watchpoint.Audit.Contracts.AuditEntry> records = [];
@@ -563,6 +565,22 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
         published.GetProperty("version").GetInt64().ShouldBe(1);
         published.GetProperty("requestedBy").GetGuid().ShouldBe(_alice.Value);
         published.GetProperty("approvedBy").GetGuid().ShouldBe(bob.Value);
+
+        // Undone: the draft still knows what it undoes after a restart, and the trail says so.
+        var id = (await node.Services.GetRequiredService<IVersionService>().CreateRollbackDraftAsync(1, _alice, restore: false, Ct)).Value;
+        await node.RestartAsync(Ct);
+        var undo = (await node.Services.GetRequiredService<IDraftService>().GetAsync(id, _alice, Ct)).Value;
+        undo.Rollback.ShouldBe(new DraftRollback(1, Restore: false));
+        (await TryPublishAsync(node, undo)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
+        (await Publisher().ApproveAsync(id, bob, Ct)).Value.Status.ShouldBe(DraftStatus.Published);
+        do
+        {
+            records = (await node.Services.GetRequiredService<Watchpoint.Audit.Contracts.IAuditQuery>().QueryAsync(query with { ActionPrefixes = ["config.rolledBack"] }, new PageRequest(10), Ct)).Value.Items;
+        }
+        while (records.Count < 1 && await poll.WaitForNextTickAsync(timeout.Token));
+
+        records.Single().CorrelationId.ShouldBe(id.Value);
+        records.Single().Details!.Value.GetProperty("undoneVersion").GetInt64().ShouldBe(1);
     }
 
     private const string UserPassword = "ValidPassword123!";
@@ -622,6 +640,11 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
             configure?.Invoke(services);
         }, services =>
         {
+            if (services.FirstOrDefault(d => d.ServiceType == typeof(ManualScheduler))?.ImplementationInstance is ManualScheduler manual)
+            {
+                services.AddSingleton<IConfigScheduler>(manual); // after the host's own
+            }
+
             if (modules.Any(m => m is IdentityModule))
             {
                 // The test API's stand-ins have no sessions: these nodes sign users in and end their sessions.
@@ -699,6 +722,27 @@ public sealed partial class ModuleConfigIntegrationTests(PostgresContainerFixtur
     private sealed class AllowAll : IConfigurationAuthorizer
     {
         public ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct) => ValueTask.FromResult(true);
+    }
+
+    /// <summary>Scheduled publishes whose time comes when the test says so, not while the node restarts.</summary>
+    private sealed class ManualScheduler : IConfigScheduler
+    {
+        private readonly System.Collections.Concurrent.ConcurrentDictionary<string, Func<CancellationToken, ValueTask>> _pending = new(StringComparer.Ordinal);
+
+        public IDisposable At(string key, DateTimeOffset instant, Func<CancellationToken, ValueTask> callback)
+        {
+            _pending[key] = callback;
+            return new Handle();
+        }
+
+        public ValueTask FireAsync(CancellationToken ct) => _pending.Values.Single()(ct);
+
+        private sealed class Handle : IDisposable
+        {
+            public void Dispose()
+            {
+            }
+        }
     }
 
     private sealed class RefusingType : IConfigurableObjectType

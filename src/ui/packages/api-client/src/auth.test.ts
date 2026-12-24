@@ -69,6 +69,30 @@ describe('auth provider', () => {
     });
   });
 
+  it('IDN-U-170 a node that cannot check the session now (5xx) does not sign the user out; a refusal does', async () => {
+    const answers: Record<string, unknown> = {
+      '/api/v1/auth/sign-in': tokens(1),
+      '/api/v1/auth/refresh': new ApiError({ status: 503, code: 'identity.sessions.unconfirmed' }),
+    };
+    const { auth, store } = setup('desktop', answers);
+    await auth.signIn('admin', 'secret');
+
+    expect(await auth.refresh()).toBe(false);
+    answers['/api/v1/auth/refresh'] = new ApiError({ status: 500, code: 'common.internal' });
+    expect(await auth.refresh()).toBe(false);
+    expect(auth.session?.sessionId).toBe('session-1');
+    expect(await auth.getAccessToken()).toBe('access-1');
+    expect(store.saveRefreshToken).not.toHaveBeenCalledWith(undefined);
+
+    answers['/api/v1/auth/refresh'] = tokens(2);
+    expect(await auth.refresh()).toBe(true);
+    expect(await auth.getAccessToken()).toBe('access-2');
+
+    answers['/api/v1/auth/refresh'] = new ApiError({ status: 401, code: 'identity.refresh.invalid' });
+    expect(await auth.refresh()).toBe(false);
+    expect(auth.session).toBeUndefined();
+  });
+
   it('UIC-U-026 sign-in handles the mfa and changePassword outcomes', async () => {
     const mfa = setup('web', {
       '/api/v1/auth/sign-in': { next: 'mfa', mfaToken: 'm-1', methods: ['totp'] },
@@ -86,6 +110,25 @@ describe('auth provider', () => {
     expect(await change.auth.signIn('admin', 'secret')).toEqual({ status: 'changePassword', changeToken: 'c-1' });
     expect((await change.auth.changePassword('c-1', 'new-secret')).status).toBe('signed');
     expect(change.calls[1]).toMatchObject({ body: { changeToken: 'c-1', new: 'new-secret' } });
+  });
+
+  it('DSK-U-036 the name of the computer goes with a sign-in only, and only when the shell gave one', async () => {
+    const named = setup('desktop', { '/api/v1/auth/sign-in': tokens(1), '/api/v1/auth/refresh': tokens(2) });
+    const auth = createAuthProvider(
+      named.api,
+      named.store,
+      { kind: 'desktop', clientInstanceId: 'inst-1', appVersion: '1.0.0', workstationName: 'OPS-PC-01' },
+      { now: () => 2_000_000 },
+    );
+    await auth.signIn('admin', 'pw');
+    await auth.refresh();
+    expect(named.calls.map((call) => (call.body as { workstationName?: string }).workstationName)).toEqual([
+      'OPS-PC-01',
+      undefined,
+    ]);
+    const { auth: without, calls } = setup('desktop', { '/api/v1/auth/sign-in': tokens(1) });
+    await without.signIn('admin', 'pw');
+    expect(Object.keys(calls[0]?.body as object)).not.toContain('workstationName');
   });
 
   it('DSK-U-032 an enrolled desktop signs in with the workstation certificate, else the ordinary way', async () => {

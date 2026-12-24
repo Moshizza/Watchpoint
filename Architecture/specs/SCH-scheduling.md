@@ -88,16 +88,37 @@ public interface ITimeTriggerService
                          Func<TriggerFired, CancellationToken, ValueTask> callback);
     DateTimeOffset? NextFire(string owner, string key);
 }
+public interface ITriggerOwner { string Owner { get; } Task RegisterTriggersAsync(CancellationToken ct); }   // asked by the node that fires
 public sealed record TriggerFired(string Owner, string Key, DateTimeOffset ScheduledAt, DateTimeOffset FiredAt, bool CatchUp);
 ```
 
 - A single timer loop (driven by `TimeProvider`) keeps a min-heap of next fire times; callbacks
   run on the side-effect queue class `Background` (PIP §9) unless the owner passes its own
   dispatcher (ALM/AUT post to partitions).
-- `wp_scheduling.trigger_state(owner, key, last_fired_at)` persists the last fire time (updated
-  after each callback completes). At start-up, for `FireOnce` registrations whose schedule had at
-  least one occurrence between `last_fired_at` and now, the callback fires **once** with
-  `CatchUp = true`; `Skip` ignores missed occurrences.
+- **Up to when a trigger is handled** is stored in `wp_scheduling.trigger_state(owner, key, last_fired_at)`, after its callback has
+  completed (T2.08b). A recurring trigger registered for the first time gets the time of its registration, so what a node
+  misses before the first occurrence counts too. At the start, or when a node takes over, occurrences between that time and now are
+  missed, and the policy decides:
+  - `FireOnce`: fires once for all of them (`CatchUp = true`), also a one-shot `At` that was never handled. A callback that fails is
+    logged (2358) and tried again every minute.
+  - `Skip`: only an occurrence at most **2 min** old still fires (a restart or a takeover must not lose the one that falls into it);
+    older ones are dropped. A callback that fails is logged and not tried again.
+- **One node fires** (T2.08b): the one that holds the lease `scheduler` (CLU §5); on the others the registrations wait. The host starts it
+  at the end of the phase `Runtime`. When a node takes the lease, and every minute while it holds it, it asks every
+  `ITriggerOwner` to register its triggers again: another node may have taken the request that made one. A trigger made on another
+  node less than a minute ahead can therefore fire up to a minute late.
+- **At least once, with the same `ScheduledAt`.** A node that stops between the callback and the stored time leaves the
+  occurrence to the next one, which fires it again. An owner must recognise it, so that its effect happens once. A callback gets a
+  token that is cancelled when the node loses the lease.
+- What happens to an occurrence missed while no node was running, per owner:
+
+  | Owner | Policy | Missed | How a second call is recognised |
+  |---|---|---|---|
+  | `config` (scheduled publish, CFG §8) | `FireOnce` | Published late, at the start | Only a draft that is still `Scheduled` is published; who changes that first wins |
+  | Automations (AUT §6, T8.01) | `Skip` | Not started; up to 2 min late the start's own maximum age decides | Run id from the automation and `ScheduledAt` |
+  | Scheduled reports (RPT, later) | `FireOnce` | One report, made late, for the last period | Report id from schedule and `ScheduledAt` |
+
+- A wait longer than a day goes in steps: a system timer takes at most about 49 days.
 - Sunrise/sunset: NOAA solar position algorithm (own implementation, ±1 min accuracy) using the
   location's geo point (REG) or the site's; polar day/night → no event that day (logged once).
 - Clock jumps: if the wall clock moves backwards by more than 1 minute, the heap is recomputed;
@@ -164,7 +185,8 @@ Errors: `scheduling.calendar.not_found`, `scheduling.calendar.key_taken`, `sched
 problem of a draft also `references`, CFG §5), `scheduling.calendar.quiet_hours` (warning; args `calendar`, `count`),
 `scheduling.ics.invalid`, `scheduling.cron.invalid`, `scheduling.timezone.invalid`.
 
-Logs 2350–2399: trigger registered (debug), catch-up fired (info), clock jump detected (warning),
+Logs 2350–2399: trigger registered (debug), catch-up fired (info), clock jump detected (warning), last fire time not read or stored
+(2357, warning), a callback failed (2358, error), this node fires the triggers (2359, info), an owner's triggers not registered (2360, warning),
 polar day/night (info), an object uses a calendar that does not exist (2356, warning, once per object until it is repaired). Such an object is
 never silently out of force: the health item `configuration.calendars` (HLT §5) is an error that names the calendars and counts the rules and
 users, and editing the object is refused until it names another calendar. Metrics: `watchpoint.scheduling.triggers` (gauge), `…fired` (counter by

@@ -91,6 +91,8 @@ packages/configuration/src/
   without a draft → quick edit through the module endpoint (`If-Match` with the row version),
   `202` (approval required) shows "awaiting approval" notice with link. A stale version (`409` per CFG §6.4, or `412`)
   shows a prompt: **reload**, or **reload and keep my changes** (the fields the user changed go back on top of live).
+  A quick edit cannot carry a proof (CFG §7.1): refused with `identity.stepup.required`, the editor keeps the change and offers **Save in a new
+  draft**, named after the editor's title and made active; its publish asks for the proof (§5.4).
 - Objects changed in the active draft show a **draft dot** in grids and trees; deleted ones are
   struck through.
 
@@ -117,6 +119,11 @@ Comment (required if site setting says so: `GET /api/v1/config/settings` → `pu
 shows approval requirement (types needing approval: `approvalRequiredFor` of the same endpoint), blocking errors list (publish disabled
 while errors exist), warnings (acknowledge checkbox). Result: version number with link to
 version page, or "awaiting approval", or failure with problems.
+
+**Confirming the identity** (T8.02a). A publish answered `403 identity.stepup.required` (CFG §7.1), now or for later, opens the step-up dialog of
+the commands (UIO §10.1) in place of the form, then publishes again with the `stepUpToken`. A wrong password or code keeps asking; cancelled, or
+when the proof is refused, the form is back with everything that was typed and the draft is unchanged. Approving asks for nothing: the proof is
+given by who asks for the publish.
 
 ### 5.5 Approval panel
 
@@ -363,7 +370,7 @@ server's problems on the fields, even when there are errors) or as quick edits.
 
 ## 11. System pages (T3.14)
 
-- **SessionsGrid** (`admin.sessions.view`): user, client kind, workstation, IP, started, last
+- **SessionsGrid** (`admin.sessions.view`): user, client kind, workstation (by name, "(not verified)" unless its certificate proved it), IP, started, last
   activity, side; live updates; **Sign out** (`admin.sessions.manage`) single/bulk with reason.
 - **WorkstationsPage** (`admin.workstations.view`, T3.14 on the T3.16b API, DSK §11.1): enrolled desktop workstations — name, OS and
   version, shell version, enrolled (when, by), last seen, certificate expiry, state (active / revoked / certificate

@@ -14,6 +14,9 @@ internal static partial class EventsLog
     [LoggerMessage(EventId = 2520, Level = LogLevel.Information, Message = "Export {JobId} completed: {Rows} rows")]
     public static partial void ExportCompleted(ILogger logger, Guid jobId, int rows);
 
+    [LoggerMessage(EventId = 2534, Level = LogLevel.Information, Message = "Privacy request {Action} finished: {Outcome}, {Rows} rows")]
+    public static partial void SubjectRequestFinished(ILogger logger, string action, Watchpoint.Audit.Contracts.AuditOutcome outcome, long rows);
+
     [LoggerMessage(EventId = 2530, Level = LogLevel.Debug, Message = "Event record {RecordId} of kind {Kind} could not be projected")]
     public static partial void ProjectionFailed(ILogger logger, Exception exception, Guid recordId, string kind);
 

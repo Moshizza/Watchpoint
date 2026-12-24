@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -85,10 +86,13 @@ public sealed class ClusterObservationTests
             }
         }
 
-        // B writes this call, A does not hear of it, and B is gone.
+        // B writes what A sends it of this call, A does not hear of it, and B is gone. A lane sends what it has at that moment: its request can
+        // hold the first observation only, and the second one then waits behind it until the first has an answer.
         transport!.LoseAnswers = true;
         var last = ReportAsync("open");
-        await Eventually.UntilAsync(async () => await RecordsAsync(a) is { } records && records.Count == sent.Count, TimeSpan.FromSeconds(30), "B wrote the call", ct: Ct);
+        await Eventually.UntilAsync(() => transport.Lost.Count == Partitioning.PartitionCount, TimeSpan.FromSeconds(30), "B answered for every partition, unheard", ct: Ct);
+        var written = (await RecordsAsync(a)).Select(r => r.Envelope.Dev).Skip(sent.Count - (devices.Count * 2)).ToHashSet();
+        written.Count.ShouldBe(Partitioning.PartitionCount, "B wrote for every partition what A must not send twice");
         last.IsCompleted.ShouldBeFalse();
         nats.Isolate(1);
         transport.LoseAnswers = false;
@@ -130,6 +134,9 @@ public sealed class ClusterObservationTests
     {
         private volatile bool _loseAnswers;
 
+        /// <summary>The partitions of which an answer was lost: the owner had written what it answered.</summary>
+        public ConcurrentDictionary<int, bool> Lost { get; } = [];
+
         public bool LoseAnswers
         {
             get => _loseAnswers;
@@ -140,7 +147,13 @@ public sealed class ClusterObservationTests
         {
             var lose = LoseAnswers;
             var answer = await inner.RequestAsync(partition, request, timeout, ct);
-            return lose ? throw new TimeoutException("the answer is lost") : answer;
+            if (!lose)
+            {
+                return answer;
+            }
+
+            Lost[partition] = true;
+            throw new TimeoutException("the answer is lost");
         }
 
         public Task<IAsyncDisposable> ListenAsync(int partition, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, CancellationToken ct) =>
