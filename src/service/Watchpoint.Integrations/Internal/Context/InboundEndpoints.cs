@@ -200,7 +200,8 @@ internal sealed class InboundRouter(ILogger<InboundRouter> logger)
 /// <see cref="UdpDispatcher"/>. Everything registered is released when the instance stops.
 /// </summary>
 internal sealed class InboundEndpoints(ConnectionId connection, InboundRouter router, ISecretAccessor secrets, IReadOnlySet<string> secretFields,
-    bool tcpPermitted, bool tcpEnabled, ILogger logger, UdpDispatcher? udp = null, bool udpPermitted = false) : IInboundEndpoints, IAsyncDisposable
+    bool tcpPermitted, bool tcpEnabled, ILogger logger, UdpDispatcher? udp = null, bool udpPermitted = false,
+    TimeProvider? time = null, Action<long>? tcpRefused = null) : IInboundEndpoints, IAsyncDisposable
 {
     public const string InboundTcpPermission = "inboundTcp";
     public const string InboundUdpPermission = "inboundUdp";
@@ -268,7 +269,8 @@ internal sealed class InboundEndpoints(ConnectionId connection, InboundRouter ro
         var listener = new TcpListener(bindAddress, port);
         listener.Start();
         var cts = new CancellationTokenSource();
-        var loop = Task.Run(() => AcceptAsync(listener, handler, cts.Token), CancellationToken.None);
+        var limit = new InboundTcpLimit(time ?? TimeProvider.System);
+        var loop = Task.Run(() => AcceptAsync(listener, handler, limit, cts.Token), CancellationToken.None);
         var registration = new InboundRegistration(listener.LocalEndpoint.ToString()!, async () =>
         {
             await cts.CancelAsync().ConfigureAwait(false);
@@ -328,7 +330,7 @@ internal sealed class InboundEndpoints(ConnectionId connection, InboundRouter ro
         }
     }
 
-    private async Task AcceptAsync(TcpListener listener, Func<Stream, CancellationToken, ValueTask> handler, CancellationToken ct)
+    private async Task AcceptAsync(TcpListener listener, Func<Stream, CancellationToken, ValueTask> handler, InboundTcpLimit limit, CancellationToken ct)
     {
         var clients = new List<Task>();
         while (!ct.IsCancellationRequested)
@@ -361,13 +363,25 @@ internal sealed class InboundEndpoints(ConnectionId connection, InboundRouter ro
             }
 
             clients.RemoveAll(c => c.IsCompleted);
-            clients.Add(ServeAsync(client, handler, ct));
+            if (!limit.TryEnter(out var log))
+            {
+                client.Dispose();
+                tcpRefused?.Invoke(limit.Refused);
+                if (log)
+                {
+                    IntegrationLog.InboundTcpRefused(logger, connection.Value, InboundTcpLimit.MaxConnections);
+                }
+
+                continue;
+            }
+
+            clients.Add(ServeAsync(client, handler, limit, ct));
         }
 
         await Task.WhenAll(clients).ConfigureAwait(false);
     }
 
-    private async Task ServeAsync(TcpClient client, Func<Stream, CancellationToken, ValueTask> handler, CancellationToken ct)
+    private async Task ServeAsync(TcpClient client, Func<Stream, CancellationToken, ValueTask> handler, InboundTcpLimit limit, CancellationToken ct)
     {
         using (client)
         {
@@ -382,6 +396,10 @@ internal sealed class InboundEndpoints(ConnectionId connection, InboundRouter ro
             catch (OperationCanceledException)
             {
                 // Stopping.
+            }
+            finally
+            {
+                limit.Exit();
             }
         }
     }
