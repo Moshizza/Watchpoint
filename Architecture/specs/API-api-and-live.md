@@ -543,8 +543,6 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-048 | U | Rights changed → Resync("rightsChanged") with re-resolved filter |
 | API-U-049 | U | Session revoked → Closing("sessionRevoked") |
 | API-U-050 | U | Shutdown → Closing("shutdown") to all |
-| API-U-095 | U | The closing message gets 250 ms to arrive, then the cut; none if the client left; hub calls refused meanwhile |
-| API-U-096 | U | A client that does not read (a delta or the closing message held up) is cut at the same moment |
 | API-U-051 | U | Aggregates topic snapshot and deltas only for changed scopes |
 | API-U-052 | U | Connections topic requires config permission |
 | API-U-053 | U | Jobs topic pushes progress |
