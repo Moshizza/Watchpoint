@@ -7,7 +7,7 @@ using Watchpoint.Storage.Contracts;
 namespace Watchpoint.Storage.Postgres;
 
 /// <summary>State snapshots in <c>wp_state.items</c> and <c>wp_state.checkpoints</c> (spec STO §7.3).</summary>
-internal sealed class PostgresStateStore(NpgsqlDataSource source) : IStateStore
+internal sealed partial class PostgresStateStore(NpgsqlDataSource source) : IStateStore
 {
     private const string UpsertSql = """
         INSERT INTO wp_state.items (kind, key, partition, payload, sequence, updated_at)

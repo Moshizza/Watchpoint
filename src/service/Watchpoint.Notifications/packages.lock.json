@@ -534,7 +534,8 @@
           "System.IO.Hashing": "[10.0.14, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Model": "[1.0.0, )",
-          "Watchpoint.Registry": "[1.0.0, )"
+          "Watchpoint.Registry": "[1.0.0, )",
+          "Watchpoint.Storage": "[1.0.0, )"
         }
       },
       "watchpoint.registry": {

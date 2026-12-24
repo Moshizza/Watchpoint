@@ -17,12 +17,19 @@ internal sealed class LogConsumer(
     LogConsumerOptions consumerOptions,
     PipelineOptions options,
     TimeProvider timeProvider,
-    ILogger logger) : ILogConsumer
+    ILogger logger,
+    LogStream stream = LogStream.Log,
+    IEventLogIdentity? identity = null) : ILogConsumer
 {
     private readonly TimeSpan _maxWait = consumerOptions.MaxWait ?? TimeSpan.FromSeconds(1);
     private IBrokerConsumer? _consumer;
     private Unsettled? _unsettled;
     private long _lastAcked;
+
+    /// <summary>The last record acknowledged: the stream must still have it (spec PIP §5.6).</summary>
+    private LogAnchor? _seen;
+
+    private int _generation;
     private int _reading;
     private long _lastLog = long.MinValue;
 
@@ -37,6 +44,7 @@ internal sealed class LogConsumer(
         {
             while (!ct.IsCancellationRequested)
             {
+                await FollowGenerationAsync().ConfigureAwait(false);
                 if (_unsettled is { Acked: false } pending)
                 {
                     if (pending.Delivery >= consumerOptions.MaxDeliver)
@@ -68,6 +76,14 @@ internal sealed class LogConsumer(
                     continue;
                 }
 
+                // Sequences at or below the last acknowledged one are dropped, which is right for a lost acknowledgement only: on a
+                // stream that was replaced they are new records.
+                if (identity is not null && fetch.Messages[0].Sequence <= _lastAcked
+                    && await identity.CheckAsync(stream, _seen, ct).ConfigureAwait(false) != _generation)
+                {
+                    continue;
+                }
+
                 var records = new List<LogRecord>(fetch.Messages.Count);
                 foreach (var delivery in fetch.Messages)
                 {
@@ -87,7 +103,7 @@ internal sealed class LogConsumer(
                 }
 
                 var last = fetch.Messages[^1].Sequence;
-                _unsettled = new Unsettled(records, fetch, last) { Delivery = 1 };
+                _unsettled = new Unsettled(records, fetch, last, _generation) { Delivery = 1 };
                 if (records.Count == 0)
                 {
                     // Nothing to hand out (undecodable or already acknowledged): acknowledge and go on.
@@ -129,6 +145,13 @@ internal sealed class LogConsumer(
             return;
         }
 
+        // A batch of a stream that was replaced has nothing left to acknowledge: its consumer is gone.
+        if (batch.Generation != CurrentGeneration)
+        {
+            batch.Acked = true;
+            return;
+        }
+
         try
         {
             await batch.Fetch.AckAsync(ct).ConfigureAwait(false);
@@ -139,7 +162,26 @@ internal sealed class LogConsumer(
         }
 
         batch.Acked = true;
-        _lastAcked = Math.Max(_lastAcked, batch.LastSequence);
+        if (batch.LastSequence > _lastAcked)
+        {
+            _lastAcked = batch.LastSequence;
+            _seen = batch.Records.Count > 0 ? new LogAnchor(batch.Records[^1].Sequence, batch.Records[^1].Envelope.Id) : _seen;
+        }
+    }
+
+    private int CurrentGeneration => identity?.Generation(stream) ?? 0;
+
+    /// <summary>After the stream was replaced, what this consumer knows of positions is void: it reads the new one from its start.</summary>
+    private async ValueTask FollowGenerationAsync()
+    {
+        if (CurrentGeneration is var generation && generation != _generation)
+        {
+            _generation = generation;
+            _lastAcked = 0;
+            _seen = null;
+            _unsettled = null;
+            await DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     /// <summary>Acknowledges, retrying while the broker is unavailable; <see langword="false"/> when cancelled.</summary>
@@ -179,7 +221,12 @@ internal sealed class LogConsumer(
         {
             try
             {
-                _consumer ??= await broker.OpenConsumerAsync(streamName, settings, ct).ConfigureAwait(false);
+                if (CurrentGeneration != _generation)
+                {
+                    return new BrokerFetch([], _ => ValueTask.CompletedTask); // the caller starts again
+                }
+
+                _consumer ??= await broker.OpenConsumerAsync(streamName, settings with { Generation = _generation }, ct).ConfigureAwait(false);
                 return await _consumer.FetchAsync(consumerOptions.MaxBatch, _maxWait, ct).ConfigureAwait(false);
             }
             catch (BrokerUnavailableException ex)
@@ -219,8 +266,10 @@ internal sealed class LogConsumer(
         }
     }
 
-    private sealed class Unsettled(IReadOnlyList<LogRecord> records, BrokerFetch fetch, long lastSequence)
+    private sealed class Unsettled(IReadOnlyList<LogRecord> records, BrokerFetch fetch, long lastSequence, int generation)
     {
+        public int Generation { get; } = generation;
+
         public IReadOnlyList<LogRecord> Records { get; } = records;
 
         public BrokerFetch Fetch { get; } = fetch;
