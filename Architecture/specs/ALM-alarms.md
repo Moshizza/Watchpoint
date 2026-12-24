@@ -476,6 +476,21 @@ partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4),
 alarms, every open subscription of the `alarms` topic gets **one** fresh snapshot, without a resync: the list stays on screen until it is
 replaced. An alarm that another node closed meanwhile leaves the list the same way. Restored alarms give no popup.
 
+### 9.1 The alarms of other nodes (T9.02b)
+
+Every node shows every alarm, whichever node runs its partition (PIP §7.5, CLU §7). `AlarmSubscriber.OnFollowed` sets the alarm to the state
+of each `alarm.*` record, with its time and detail as in a replay, and the live lists, summaries and popups of this node get the transition.
+
+- **Showing only.** No rule is evaluated, no action, notification or record is made: the node that runs the partition does that.
+- **Records older than the node** are set as in a replay: no transition for the lists, one fresh snapshot at the end, no popup.
+- **System alarms.** Their records are in `WP_SYS`. `SystemAlarmWorker` shows those of the partitions this node does not run: at the start from
+  the sequences of the stored evaluation states to the end of the stream, then as they come. A single node reads only system events there.
+- **Taking over.** The position of the evaluation (`GetRecoveryCheckpoint`) stays where this node last evaluated the partition; only the
+  position of the alarms shown (`GetFollowedPosition`) goes on. A node that gains the partition loads the stored snapshot (STA §8.3); without
+  the database it replays from its own older position, so running delays and counts are rebuilt either way.
+- **Memory.** Closed alarms are forgotten after the same time as on the owner (`OnFollowedTick`). No snapshot is written for them.
+- Actions of an operator still need the node that runs the partition of the alarm (T9.02b, part 4).
+
 ## 10. Delays and composite details (T2.11)
 
 - StartDelay: condition must stay true continuously for the delay; a false evaluation during
@@ -576,7 +591,7 @@ The audience of a **deleted rule** is not known any more: its alarms are only fo
 | Automation | `{ automationId, parameters }` | AUT (M8); before M8 ignored with warning |
 | Notify | `{ channels, recipients, template }` | `IAlarmNotificationHook`, reason `action`, parameters passed as they are (NOT implements in M5; M2: logs) |
 | Snapshot | `{ cameras: "linked" \| [ids] }` | VID (M6); before: ignored with warning |
-| Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. `workstations` is not applied until sessions carry their workstation (WKS) |
+| Popup | `{ userGroups?, workstations? }` | Live `Notice` `alarm.popup` to the sessions that see the alarm, members of `userGroups` when given. Every node shows it to its own sessions: the others when they read the `alarm.actionExecuted` record of the popup, with the audience of the rule as it is then (§9.1). `workstations` is not applied until sessions carry their workstation (WKS) |
 | Bookmark | `{ cameras, text }` | VID (M6); before: ignored with warning |
 | Script | `{ scriptId, function }` | SCR (M8); before: ignored with warning |
 

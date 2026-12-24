@@ -51,6 +51,7 @@ public sealed class AlarmsTopic : ILiveTopic
         _changes = new LiveFeed<Change>(Name, logger);
         runtime.Transitioned += OnTransition;
         runtime.Recovered += () => _changes.Publish(new Change(null, null));
+        runtime.PopupFollowed += popup => ThreadPool.UnsafeQueueUserWorkItem(static p => _ = p.Topic.OnPopup(p.Popup), (Topic: this, Popup: popup), preferLocal: false);
         if (popups is not null)
         {
             popups.Requested += OnPopup;

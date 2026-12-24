@@ -405,7 +405,7 @@ public sealed class SystemAlarmTests : AlarmRig
             var from = await Processor.ReplayFromAsync(Ct);
             foreach (var record in stream.Where(r => r.Sequence >= from))
             {
-                await (record.Envelope.Kind == HistoryRecordKinds.SysEvent ? Processor.ProcessAsync(record, true, Ct) : Processor.ReplayAsync(record, Ct));
+                await (record.Envelope.Kind == HistoryRecordKinds.SysEvent ? Processor.ProcessAsync(record, true, Ct) : Processor.ReplayAsync(record, false, Ct));
             }
 
             await Processor.CompleteReplayAsync(Ct);
@@ -644,6 +644,78 @@ public sealed class SystemAlarmTests : AlarmRig
         await log.StopAsync(Ct);
     }
 
+    [Fact]
+    public async Task ALM_U_195_System_alarms_of_partitions_of_other_nodes_are_shown_and_never_written()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var stream = new SystemStream();
+        var ownsA = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        var ownsB = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        ownsA.Gain(partition, 1);
+        using var a = new SystemNode(this, stream, ownsA);
+        await a.StartAsync();
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => a.Current?.Count == 1 && stream.Count == 2, ct: Ct);
+
+        // B starts later: the alarm is there, without having been announced; what follows is announced.
+        using var b = new SystemNode(this, stream, ownsB);
+        await b.StartAsync();
+        await Eventually.UntilAsync(() => b.Current?.Count == 1, ct: Ct);
+        b.Announced.ShouldBeEmpty();
+        stream.Add(SysEvent(0, "identity.accountLocked", 2).Envelope);
+        await Eventually.UntilAsync(() => b.Current?.Count == 2 && stream.Count == 4, ct: Ct);
+        b.Announced.ShouldBe(["alarm.occurred"]);
+
+        // B gains the partition: the same alarm goes on there, once.
+        ownsA.Lose(partition);
+        ownsB.Gain(partition, 2);
+        stream.Add(SysEvent(0, "identity.accountLocked", 3).Envelope);
+        await Eventually.UntilAsync(() => a.Current?.Count == 3 && b.Current?.Count == 3, ct: Ct);
+        stream.Count.ShouldBe(6, "three events, one record each");
+        await a.StopAsync();
+        await b.StopAsync();
+    }
+
+    private sealed class SystemNode : IDisposable
+    {
+        private readonly GlobalSystemAlarmLog _log;
+        private readonly SystemAlarmWorker _worker;
+        private readonly AlarmRuntime _runtime;
+
+        public SystemNode(SystemAlarmTests test, SystemStream stream, IWorkOwnership ownership)
+        {
+            _log = new GlobalSystemAlarmLog(stream, ownership);
+            _runtime = new AlarmRuntime(test._rules, new AlarmRecordCodec(test._runtime.Registry), test._runtime.Registry, _log);
+            _runtime.Transitioned += t => Announced.Add(t.Kind);
+            var processor = new SystemAlarmProcessor(test._rules, new AlarmEvaluators(test._h.NewEvaluator), _runtime, test._partitions, ownership);
+            _worker = new SystemAlarmWorker(stream, stream, test._runtime.Registry, processor, _log,
+                Microsoft.Extensions.Logging.Abstractions.NullLogger<SystemAlarmWorker>.Instance, ownership);
+        }
+
+        public System.Collections.Concurrent.ConcurrentBag<string> Announced { get; } = [];
+
+        public Alarm? Current => _runtime.Partitions.SelectMany(p => p.All).SingleOrDefault();
+
+        public async Task StartAsync()
+        {
+            await _log.StartAsync(Ct);
+            await _worker.StartAsync(Ct);
+        }
+
+        public async Task StopAsync()
+        {
+            await _worker.StopAsync(Ct);
+            await _log.StopAsync(Ct);
+        }
+
+        public void Dispose()
+        {
+            _worker.Dispose();
+            _log.Dispose();
+        }
+    }
+
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
     /// <summary>The system stream in memory.</summary>
@@ -701,7 +773,7 @@ public sealed class SystemAlarmTests : AlarmRig
 
                 var records = From(next);
                 next += records.Count;
-                yield return new LogFollowerBatch([.. records.Where(r => kindFilter.Contains(r.Envelope.Kind))], next - 1);
+                yield return new LogFollowerBatch([.. records.Where(r => kindFilter.Count == 0 || kindFilter.Contains(r.Envelope.Kind))], next - 1);
                 await added.WaitAsync(ct);
             }
         }

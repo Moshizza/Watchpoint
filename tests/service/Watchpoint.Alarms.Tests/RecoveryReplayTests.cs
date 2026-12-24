@@ -44,10 +44,30 @@ public sealed class RecoveryReplayTests : AlarmRig
             var evaluators = new AlarmEvaluators(test._h.NewEvaluator);
             _subscriber = new AlarmSubscriber(evaluators, registry, new RuntimeSink(Runtime));
             _alarms = new AlarmSnapshot(Runtime, evaluators);
+            Runtime.Transitioned += t => Announced.Add(t.Kind);
+            Runtime.Recovered += () => Refreshed++;
             _evaluation = new AlarmEvaluationSnapshot(evaluators);
         }
 
         public AlarmRuntime Runtime { get; }
+
+        /// <summary>The transitions the live lists got.</summary>
+        public List<string> Announced { get; } = [];
+
+        /// <summary>How often the live lists had to be read again.</summary>
+        public int Refreshed { get; private set; }
+
+        /// <summary>The records after the last one this node shows, written by another node.</summary>
+        public void Follow(bool recovering = false)
+        {
+            var records = _test._log.Where(r => r.Sequence > _subscriber.GetFollowedPosition(_partition)).ToList();
+            var context = new PartitionContext(_partition, null) { IsRecovering = recovering, Now = _t0 };
+            _subscriber.OnFollowed(context, records);
+            _subscriber.OnFollowing([_partition]);
+            (context.TakeFollowUps() ?? []).ShouldBeEmpty("the other node writes");
+        }
+
+        public void FollowedTick(TimeSpan at) => _subscriber.OnFollowedTick(new PartitionContext(_partition, null) { Now = _t0 + at });
 
         public IReadOnlyList<Alarm> Open => [.. Runtime.Partition(_partition).All.Where(a => a.IsOpen).OrderBy(a => a.RaisedAt)];
 
@@ -97,6 +117,75 @@ public sealed class RecoveryReplayTests : AlarmRig
                 }
             }
         }
+    }
+
+    [Fact]
+    public void ALM_U_191_A_node_shows_the_alarms_of_a_partition_of_another_node()
+    {
+        Rule(ForcedUntilClosed);
+        var owner = new Node(this);
+        var other = new Node(this);
+        void Same() => other.Open.Select(Essentials).ShouldBe(owner.Open.Select(Essentials));
+
+        owner.Input(Forced(1));
+        other.Follow();
+        Same();
+        other.Announced.ShouldBe(["alarm.raised"]);
+        owner.Operator(l => l.Acknowledge(owner.Open.Single().Id, _op, _t0.AddSeconds(2)).Value);
+        owner.Input(Forced(3));
+        other.Follow();
+        Same();
+        owner.Input(Event("doorPosition.closedAgain", 4));
+        other.Follow();
+        Same();
+        other.Announced.ShouldBe(_log.Select(r => r.Envelope.Kind).Where(k => k.StartsWith("alarm.", StringComparison.Ordinal)));
+        other.Refreshed.ShouldBe(0);
+
+        // It forgets the closed alarm after the time of every node, and keeps no list of changes: the owner writes them.
+        other.Runtime.Partition(_partition).All.ShouldHaveSingleItem();
+        other.FollowedTick(TimeSpan.FromSeconds(4) + AlarmRuntime.ClosedCache + TimeSpan.FromSeconds(1));
+        other.Runtime.Partition(_partition).All.ShouldBeEmpty();
+        var (upserts, deletes) = other.Runtime.Partition(_partition).TakeChanges();
+        (upserts.Count, deletes.Count).ShouldBe((0, 0));
+    }
+
+    [Fact]
+    public void ALM_U_192_A_node_that_gains_a_followed_partition_without_the_database_goes_on_evaluating_from_the_log()
+    {
+        Rule(WhileForced, start: TimeSpan.FromSeconds(30), key: "delayed");
+        Rule(ForcedUntilClosed, key: "counted", created: -900);
+        var owner = new Node(this);
+        var other = new Node(this);
+        owner.Input(Position("forced", 1), Forced(1));
+        other.Follow();
+        other.Open.Select(a => (a.RuleKey, a.Count)).ShouldBe([("counted", 1)]);
+
+        // The owner dies while the delay runs.
+        other.Regain(500);
+        other.Input(Forced(2));
+        other.Open.Single().Count.ShouldBe(2);
+        other.Tick(40);
+        other.Open.Select(a => a.RuleKey).Order().ShouldBe(["counted", "delayed"]);
+        other.Input(Event("doorPosition.closedAgain", 41));
+        other.Open.Single(a => a.RuleKey == "counted").ConditionActive.ShouldBeFalse();
+    }
+
+    [Fact]
+    public void ALM_U_193_Alarms_older_than_the_node_are_shown_without_being_announced()
+    {
+        Rule(ForcedUntilClosed);
+        var owner = new Node(this);
+        owner.Input(Forced(1), Forced(2));
+        var other = new Node(this);
+        other.Follow(recovering: true);
+        other.Open.Select(Essentials).ShouldBe(owner.Open.Select(Essentials));
+        other.Announced.ShouldBeEmpty();
+        other.Refreshed.ShouldBe(1);
+
+        owner.Input(Forced(3));
+        other.Follow();
+        other.Announced.ShouldBe(["alarm.occurred"]);
+        other.Refreshed.ShouldBe(1);
     }
 
     private bool _loseFollowUps;

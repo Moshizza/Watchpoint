@@ -27,7 +27,10 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
 
     private readonly ConcurrentDictionary<int, AlarmLifecycle> _partitions = new();
 
-    /// <summary>Raised after every transition, on the partition worker, with the alarm after it.</summary>
+    /// <summary>
+    /// Raised after every transition, with the alarm after it, on the partition worker; also for the transitions of partitions that run on other
+    /// nodes (<see cref="Follow"/>). For what is shown only: nothing that acts may listen.
+    /// </summary>
     public event Action<AlarmTransition>? Transitioned;
 
     /// <summary>
@@ -35,6 +38,9 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <see cref="Transitioned"/>: whoever follows the alarms reads them again.
     /// </summary>
     public event Action? Recovered;
+
+    /// <summary>Raised when a <c>Popup</c> action ran on another node: this node shows the popup to its own sessions.</summary>
+    public event Action<Actions.AlarmPopup>? PopupFollowed;
 
     /// <summary>Gets the lifecycle of a partition.</summary>
     /// <param name="partition">The partition.</param>
@@ -189,6 +195,31 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     {
         var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
         Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind, record.Envelope.Ts);
+    }
+
+    /// <summary>
+    /// Shows a transition another node wrote (spec ALM §9.1): the alarm gets the state of the record and the live lists hear of it. No action runs
+    /// and nothing is recorded; that node did it.
+    /// </summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="record">The record.</param>
+    public void Follow(int partition, LogRecord record)
+    {
+        ArgumentNullException.ThrowIfNull(record);
+        var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
+        var rule = Rule(AlarmRuleId.From(body.RuleId));
+        var lifecycle = Partition(partition);
+        lifecycle.Replay(body, rule, record.Envelope.Kind, record.Envelope.Ts);
+        if (lifecycle.Find(AlarmId.From(body.Id)) is not { } alarm)
+        {
+            return;
+        }
+
+        Transitioned?.Invoke(new AlarmTransition(record.Envelope.Kind, alarm, AlarmActor.System, record.Envelope.Ts));
+        if (record.Envelope.Kind == "alarm.actionExecuted" && rule is not null && Actions.AlarmActionRunner.PopupOf(body.Detail, rule) is { } audience)
+        {
+            PopupFollowed?.Invoke(new Actions.AlarmPopup(alarm, audience));
+        }
     }
 
     private static AlarmId NewId(AlarmRuleId rule, DeviceId? device, DateTimeOffset at)

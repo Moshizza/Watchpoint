@@ -601,6 +601,18 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
         }
     }
 
+    /// <summary>
+    /// The tick of a partition that another node runs: forgets what is too old to show. That node writes the snapshots; what changed here is
+    /// remembered as long as the closed alarms, for the case that this node gains the partition and keeps what it holds (spec STA §8.3).
+    /// </summary>
+    /// <param name="olderThan">Closed before this time.</param>
+    public void Forget(DateTimeOffset olderThan)
+    {
+        PurgeClosed(olderThan);
+        _changed.RemoveWhere(id => !Alarms.ContainsKey(id));
+        _removed.RemoveWhere(id => !Alarms.ContainsKey(id));
+    }
+
     /// <summary>Ends the shelving of the alarms whose time is up. A shelving without an end is over: an alarm must not stay hidden for ever.</summary>
     /// <param name="now">The time.</param>
     /// <returns>The transitions.</returns>
