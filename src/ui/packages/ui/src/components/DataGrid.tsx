@@ -1,11 +1,14 @@
 import {
   type ColumnDef,
+  columnSizingFeature,
   flexRender,
-  getCoreRowModel,
+  rowSelectionFeature,
   type RowSelectionState,
+  rowSortingFeature,
   type SortingState,
+  tableFeatures,
   type TableOptions,
-  useReactTable,
+  useTable,
 } from '@tanstack/react-table';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { useT } from '@watchpoint/i18n';
@@ -13,9 +16,16 @@ import { ArrowDown, ArrowUp, ArrowUpDown, RefreshCw } from 'lucide-react';
 import { type KeyboardEvent, useEffect, useRef, useState } from 'react';
 import { cn } from '../utils.ts';
 
-export interface DataGridProps<TData> {
+/** What the grid uses of the table library: nothing is registered that no grid needs. */
+const features = tableFeatures({ columnSizingFeature, rowSelectionFeature, rowSortingFeature });
+
+/** A column of the grid. */
+export type DataGridColumn<TData extends object> = ColumnDef<typeof features, TData, unknown>;
+export type { SortingState };
+
+export interface DataGridProps<TData extends object> {
   data: TData[];
-  columns: ColumnDef<TData, unknown>[];
+  columns: DataGridColumn<TData>[];
   totalCount?: number;
   isLoading?: boolean;
   hasNextPage?: boolean;
@@ -27,7 +37,7 @@ export interface DataGridProps<TData> {
   rowHeight?: number;
 }
 
-export function DataGrid<TData>({
+export function DataGrid<TData extends object>({
   data,
   columns,
   totalCount,
@@ -46,7 +56,8 @@ export function DataGrid<TData>({
   const [focusedRowIndex, setFocusedRowIndex] = useState<number>(0);
   const tableContainerRef = useRef<HTMLDivElement>(null);
 
-  const tableOptions: TableOptions<TData> = {
+  const tableOptions: TableOptions<typeof features, TData> = {
+    features,
     data,
     columns,
     state: { sorting, rowSelection },
@@ -60,23 +71,24 @@ export function DataGrid<TData>({
       const nextSelection = typeof updater === 'function' ? updater(rowSelection) : updater;
       setRowSelection(nextSelection);
     },
-    getCoreRowModel: getCoreRowModel(),
   };
 
   if (getRowId) {
     tableOptions.getRowId = getRowId;
   }
 
-  const table = useReactTable(tableOptions);
+  const table = useTable(tableOptions);
 
   const { rows } = table.getRowModel();
+  // `useTable` returns a new object on every render; its methods are those of the one table behind it.
+  const { getSelectedRowModel } = table;
 
   useEffect(() => {
     if (onRowSelectionChange) {
-      const selected = table.getSelectedRowModel().rows.map((r) => r.original);
+      const selected = getSelectedRowModel().rows.map((r) => r.original);
       onRowSelectionChange(selected);
     }
-  }, [rowSelection, table, onRowSelectionChange]);
+  }, [rowSelection, getSelectedRowModel, onRowSelectionChange]);
 
   const rowVirtualizer = useVirtualizer({
     count: rows.length,
@@ -235,7 +247,7 @@ export function DataGrid<TData>({
                     )}
                     style={{ height: `${rowHeight}px` }}
                   >
-                    {row.getVisibleCells().map((cell) => (
+                    {row.getAllCells().map((cell) => (
                       <td key={cell.id} className="py-1 px-3 truncate">
                         {/* Called, not rendered as a component: callers rebuild their columns when data or a selection
                             changes, and a new function type would remount every control in the cell. */}

@@ -13,6 +13,11 @@ internal interface IHealthTransitionSink
     /// <param name="ct">The cancellation token.</param>
     /// <returns>A task that completes once they are handled.</returns>
     ValueTask OnTransitionsAsync(IReadOnlyList<HealthTransition> transitions, CancellationToken ct);
+
+    /// <summary>Finishes what waits, when the node stops.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes once it is finished or given up.</returns>
+    Task StopAsync(CancellationToken ct) => Task.CompletedTask;
 }
 
 /// <summary>Receives every node snapshot this node takes (the 5-minute history).</summary>
@@ -135,10 +140,7 @@ internal sealed class NodeHealthMonitor(
                 }
             }
 
-            if (site is not null)
-            {
-                await site.PublishAsync(ct).ConfigureAwait(false);
-            }
+            site?.Publish();
 
             return snapshot;
         }
@@ -147,6 +149,11 @@ internal sealed class NodeHealthMonitor(
             _gate.Release();
         }
     }
+
+    /// <summary>Lets the sinks and the site reporter finish what waits, when the node stops.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes once they are done.</returns>
+    public Task StopAsync(CancellationToken ct) => Task.WhenAll([.. _sinks.Select(s => s.StopAsync(ct)), site?.StopAsync(ct) ?? Task.CompletedTask]);
 
     public void Dispose() => _gate.Dispose();
 

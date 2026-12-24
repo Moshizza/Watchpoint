@@ -14,7 +14,7 @@ for implementation, and the discrepancy must be reported (issue labelled `docs-m
 |---|---|
 | [README.md](README.md) (this file) | Conventions: repository layout, versions, coding rules, errors, logging, testing, CI, Git workflow, definition of done |
 | [build-order.md](build-order.md) | Milestones in build order; each ends with something runnable |
-| [tasks.md](tasks.md) | Task sheet: every task, dependencies, specs, tests, owner, status |
+| [tasks.md](tasks.md) | Task sheet: how to take a task; one file per task in `tasks/` (dependencies, specs, tests, owner, status), one per agent in `agents/` |
 | [specs/](specs/) | One specification per module or connector |
 | [tests/](tests/) | Cross-module test specifications: [integration matrix](tests/integration-matrix.md), [end-to-end scenarios](tests/e2e-scenarios.md), [performance tests](tests/performance-tests.md), [security tests](tests/security-tests.md) |
 
@@ -93,7 +93,7 @@ a documented reason), **may** (optional).
 │   ├── e2e/                        end-to-end scenarios (Playwright + test harness; M1, T1.25)
 │   ├── ui/contract/                TypeScript contract tests against a harness node (integration matrix §2.12; T1.25b)
 │   └── perf/                       k6 scripts, load scenarios and perf orchestrator (M9, T9.08)
-├── tools/                          wptypes (type validator), wpsim (simulator CLI), next-task.py, semgrep rules, spikes;
+├── tools/                          wptypes (type validator), wpsim (simulator CLI), tasks.py and next-task.py (task sheet), semgrep rules, spikes;
 │                                   wppack (package builder) and code generators later
 ├── deploy/                         docker compose, Helm chart, installer definitions
 └── .github/                        workflows, issue and pull-request templates
@@ -340,7 +340,7 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 
 | Job | Runs | Notes |
 |---|---|---|
-| `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers |
+| `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers and checks the task files (`tools/tasks.py check`) |
 | `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output` |
 | `unit` | Code changes | Every test assembly except the two below; type library validation |
 | `integration` | Code changes, not on a draft | `Watchpoint.IntegrationTests` in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
@@ -388,8 +388,8 @@ To accept one advisory for a limited time, add `{"id": "GHSA-…", "reason": "wh
   and force pushes and branch deletion are blocked. Changes reach `main` only through pull requests.
 - **One branch per task**: `<owner>/<task-id>-<short-slug>`, where `<owner>` is the agent name
   (agent registry in [tasks.md](tasks.md#agent-registry)) or the GitHub username, e.g.
-  `claude-atlas/T1.04-registry-core`. The task's **Owner** column holds that branch name.
-- AI agents follow [`CLAUDE.md`](../CLAUDE.md): push after every logical step, update the pull
+  `claude-atlas/T1.04-registry-core`. The task's **Owner** field holds that branch name.
+- AI agents follow [`CLAUDE.md`](../CLAUDE.md): commit after every logical step, push when ready for review, update the pull
   request checklist only when opening, half way and ready for review, one task per session,
   never merge without approval of the person responsible.
 - Commit messages: Conventional Commits (`feat(registry): …`, `fix(pipeline): …`,
@@ -412,5 +412,5 @@ To accept one advisory for a limited time, add `{"id": "GHSA-…", "reason": "wh
    emits is listed in the spec (ARCH-9, ARCH-10 check it).
 6. User-visible strings have translation keys in `en`, `fr`, `ar` (machine translation
    allowed for `fr`/`ar` until reviewed; marked `needs-review` in Weblate).
-7. Spec updated if anything changed; [tasks.md](tasks.md) status set to *done*.
+7. Spec updated if anything changed; status in the [task's file](tasks.md#2-tasks) set to *done*.
 8. Reviewed and approved by another team member.
