@@ -48,21 +48,21 @@ public sealed class StaRegContractTests(PostgresContainerFixture postgres)
         states.Get(device.Id.Value).Value.Kind.ShouldBe(EntityKind.Device);
         states.Get(device.Id.Value).Value.Type.ShouldBe(device.Type);
 
-        // Moved: leaves A, counted in B; the root counts it all along (with the server: STA §6.4 counts every entity).
+        // Moved: leaves A, counted in B; the root counts it all along (the server is not counted: STA §6.4).
         await node.ApplyAsync(new RegistryChange.PatchDevice(device.Id, new DevicePatch(Location: b.Id)));
         await Eventually.UntilAsync(() => Count(AggregateScopeKind.Location, a.Id.Value) == 0 && Count(AggregateScopeKind.Location, b.Id.Value) == 1,
             Within, "the moved device is counted in its new location", ct: Ct);
-        Count(AggregateScopeKind.Location, root.Value).ShouldBe(2);
+        Count(AggregateScopeKind.Location, root.Value).ShouldBe(1);
 
         // Re-tagged: leaves red, counted in blue.
         await node.ApplyAsync(new RegistryChange.PatchDevice(device.Id, new DevicePatch(TagsSet: new Optional<IReadOnlyList<TagId>>([blue.Id]))));
         await Eventually.UntilAsync(() => Count(AggregateScopeKind.Tag, red.Id.Value) == 0 && Count(AggregateScopeKind.Tag, blue.Id.Value) == 1,
             Within, "the re-tagged device is counted in its new tag", ct: Ct);
 
-        // Deleted: no state, counted nowhere (the site still counts the server).
+        // Deleted: no state, counted nowhere (the server never counts).
         await node.ApplyAsync(new RegistryChange.DeleteDevice(device.Id, DeleteChildren: true));
         await Eventually.UntilAsync(() => !states.Get(device.Id.Value).IsSuccess && Count(AggregateScopeKind.Location, b.Id.Value) == 0
-            && Count(AggregateScopeKind.Tag, blue.Id.Value) == 0 && Count(AggregateScopeKind.Site, registry.Site.Id.Value) == 1,
+            && Count(AggregateScopeKind.Tag, blue.Id.Value) == 0 && Count(AggregateScopeKind.Site, registry.Site.Id.Value) == 0,
             Within, "the deleted device has no state and is counted nowhere", ct: Ct);
     }
 
@@ -84,7 +84,7 @@ public sealed class StaRegContractTests(PostgresContainerFixture postgres)
         await node.ApplyAsync([.. devices.Select(d => new RegistryChange.UpsertDevice(d))]);
 
         var site = new AggregateScope(AggregateScopeKind.Site, registry.Site.Id.Value);
-        await Eventually.UntilAsync(() => aggregates.Get(site).Total == 10_001, TestTimeouts.Container * 3, "STA counted every imported device", ct: Ct);
+        await Eventually.UntilAsync(() => aggregates.Get(site).Total == 10_000, TestTimeouts.Container * 3, "STA counted every imported device", ct: Ct);
         states.GetMany([.. devices.Select(d => d.Id.Value)]).Count.ShouldBe(10_000);
         foreach (var floor in floors)
         {
@@ -93,7 +93,7 @@ public sealed class StaRegContractTests(PostgresContainerFixture postgres)
             counts.ByState.GetValueOrDefault(OverallState.Unknown).ShouldBe(2_500, "no device reported a value yet");
         }
 
-        aggregates.Get(new AggregateScope(AggregateScopeKind.Server, server.Id.Value)).Total.ShouldBe(10_001);
-        aggregates.Get(new AggregateScope(AggregateScopeKind.Location, root.Value)).Total.ShouldBe(10_001);
+        aggregates.Get(new AggregateScope(AggregateScopeKind.Server, server.Id.Value)).Total.ShouldBe(10_000);
+        aggregates.Get(new AggregateScope(AggregateScopeKind.Location, root.Value)).Total.ShouldBe(10_000);
     }
 }

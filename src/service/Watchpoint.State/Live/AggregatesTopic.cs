@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Kernel.Ids;
@@ -11,21 +13,30 @@ namespace Watchpoint.State.Live;
 /// <summary>
 /// The <c>aggregates</c> topic (spec API §8.5): filter <c>{ "scopes": [{ "kind", "id" }] }</c> (at most 500); snapshot of the
 /// counts of every scope, then a delta for each scope whose counts changed after a batch of state changes that moved
-/// an overall state. Sequence: the STA change sequence.
+/// an overall state or a membership. Sequence: the STA change sequence. The counts are those of the devices the user may see
+/// (<see cref="VisibleAggregates"/>); while a scope is only partly visible, deltas come at most once a second.
 /// </summary>
-/// <param name="aggregates">The aggregate counters.</param>
+/// <param name="aggregates">The counts the user may see.</param>
 /// <param name="states">The state reader (current sequence).</param>
 /// <param name="feed">The change feed.</param>
-public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader states, IStateChangeFeed feed) : ILiveTopic
+/// <param name="logger">The logger.</param>
+public sealed class AggregatesTopic(VisibleAggregates aggregates, IStateReader states, IStateChangeFeed feed, ILogger<AggregatesTopic>? logger = null) : ILiveTopic
 {
-    private readonly IAggregateReader _aggregates = aggregates;
+    private readonly VisibleAggregates _aggregates = aggregates;
     private readonly IStateReader _states = states;
     private readonly IStateChangeFeed _feed = feed;
+    private readonly ILogger _logger = logger ?? (ILogger)NullLogger.Instance;
+
+    // How long a subscription whose counts could not be read waits for a change before it tries again.
+    private static readonly TimeSpan _retryDelay = TimeSpan.FromSeconds(1);
 
     /// <summary>The scopes one subscription may watch.</summary>
     public const int MaxScopes = 500;
 
     private const int ListenerCapacity = 10_000;
+
+    /// <inheritdoc />
+    public bool FiltersByRights => true;
 
     /// <inheritdoc />
     public string Name => "aggregates";
@@ -49,7 +60,7 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
     {
         var scopes = ParseScopes(filter, out var error);
         return ValueTask.FromResult(error is null
-            ? Result.Success<ILiveSubscription>(new Subscription(this, scopes!, sink))
+            ? Result.Success<ILiveSubscription>(new Subscription(this, user, scopes!, sink))
             : (Result<ILiveSubscription>)error);
     }
 
@@ -102,12 +113,21 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
         return [.. scopes.Distinct()];
     }
 
-    private sealed class Subscription(AggregatesTopic topic, AggregateScope[] initial, ILiveSink sink) : ILiveSubscription
+    private sealed class Subscription(AggregatesTopic topic, ICurrentUser user, AggregateScope[] initial, ILiveSink sink) : ILiveSubscription
     {
         private readonly Lock _lock = new();
 
         /// <summary>Held while counts are read and queued, so older counts never replace newer ones at the client.</summary>
-        private readonly Lock _send = new();
+        private readonly SemaphoreSlim _send = new(1, 1);
+
+        // Guarded by _send, with the two flags below.
+        private VisibleAggregates.View? _view;
+        private long _stamp;
+        private bool _disposed;
+        private volatile bool _partial;
+
+        // The last count failed: a snapshot of every scope is owed.
+        private volatile bool _stale;
 
         /// <summary>The last change the subscription has gone past: every delta still to come has a greater sequence.</summary>
         private long _delivered;
@@ -117,61 +137,95 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
         private IStateChangeListener? _listener;
         private Task? _pump;
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
+        public async ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
         {
             _listener = topic._feed.Subscribe("live:aggregates", ListenerCapacity);
-            var sequence = SendSnapshot();
+            long sequence;
+            await _send.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                sequence = await SendSnapshotAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _send.Release();
+            }
+
             _pump = Task.Run(() => PumpAsync(_listener, _stop.Token), CancellationToken.None);
-            return ValueTask.FromResult(new SubscribeOutcome(false, sequence));
+            return new SubscribeOutcome(false, sequence);
         }
 
-        public ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
+        public async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
             var scopes = ParseScopes(filter, out var error);
             if (error is not null)
             {
-                return ValueTask.FromResult<Result>(error);
+                return error;
             }
 
             AggregateScope[] added;
-            lock (_lock)
+            await _send.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
-                added = [.. scopes!.Where(s => !_sent.ContainsKey(s))];
-                foreach (var removed in _sent.Keys.Where(s => !scopes!.Contains(s)).ToList())
+                lock (_lock)
                 {
-                    _sent.Remove(removed);
+                    added = [.. scopes!.Where(s => !_sent.ContainsKey(s))];
+                    foreach (var removed in _sent.Keys.Where(s => !scopes!.Contains(s)).ToList())
+                    {
+                        _sent.Remove(removed);
+                    }
+
+                    _scopes = scopes!;
                 }
 
-                _scopes = scopes!;
-            }
-
-            if (added.Length > 0)
-            {
-                // Stamped with the last delivered change: the client takes the stamp as the position of the whole
-                // subscription, and changes of the other scopes may be numbered but not delivered yet (API §8.4).
-                lock (_send)
+                if (added.Length > 0 && !_disposed)
                 {
-                    sink.SendSnapshot(_delivered, Count(added));
+                    // Stamped with the last delivered change: the client takes the stamp as the position of the whole
+                    // subscription, and changes of the other scopes may be numbered but not delivered yet (API §8.4).
+                    var (items, _) = await CountAsync(added, ct).ConfigureAwait(false);
+                    sink.SendSnapshot(_delivered, [.. items.Select(i => (object)Remember(i.Scope, i.Item))]);
                 }
             }
+            finally
+            {
+                _send.Release();
+            }
 
-            return ValueTask.FromResult(Result.Success());
+            return Result.Success();
         }
 
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
+        public async ValueTask ResyncAsync(string reason, CancellationToken ct)
         {
-            lock (_send)
+            await _send.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
+                if (_disposed)
+                {
+                    return;
+                }
+
                 sink.Resync(reason);
                 lock (_lock)
                 {
                     _sent.Clear();
                 }
 
-                SendSnapshot();
+                // Read with the rights of now: after a loss of rights nothing counted before is sent again.
+                try
+                {
+                    await SendSnapshotAsync(ct).ConfigureAwait(false);
+                }
+#pragma warning disable CA1031 // The pump counts again.
+                catch (Exception ex) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+                {
+                    Failed(ex);
+                }
             }
-
-            return ValueTask.CompletedTask;
+            finally
+            {
+                _send.Release();
+            }
         }
 
         public async ValueTask DisposeAsync()
@@ -190,36 +244,112 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
                 }
             }
 
+            await _send.WaitAsync().ConfigureAwait(false);
+            _disposed = true;
+            _view?.Dispose();
+            _view = null;
+            _send.Release();
             _stop.Dispose();
         }
 
-        private long SendSnapshot()
+        // The callers of the three methods below hold _send.
+        private async Task<long> SendSnapshotAsync(CancellationToken ct)
         {
-            lock (_send)
+            // The change-feed sequence before the counts are read (STA §6.5): a later change arrives as a greater delta.
+            var sequence = topic._feed.LastSequence;
+            AggregateScope[] scopes;
+            lock (_lock)
             {
-                // The change-feed sequence before the counts are read (STA §6.5): a later change arrives as a greater delta.
-                var sequence = topic._feed.LastSequence;
-                sink.SendSnapshot(sequence, Count(_scopes));
-                _delivered = Math.Max(_delivered, sequence);
-                return sequence;
+                scopes = _scopes;
+            }
+
+            var (items, stamp) = await CountAsync(scopes, ct).ConfigureAwait(false);
+            _stamp = stamp;
+            _stale = false;
+            sink.SendSnapshot(sequence, [.. items.Select(i => (object)Remember(i.Scope, i.Item))]);
+            _delivered = Math.Max(_delivered, sequence);
+            return sequence;
+        }
+
+        private void Failed(Exception exception)
+        {
+            if (!_stale)
+            {
+                StateLog.LiveCountFailed(topic._logger, exception);
+            }
+
+            _stale = true;
+        }
+
+        private async Task RecoverAsync(CancellationToken ct)
+        {
+            await _send.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (_stale && !_disposed)
+                {
+                    await SendSnapshotAsync(ct).ConfigureAwait(false);
+                }
+            }
+            finally
+            {
+                _send.Release();
             }
         }
 
-        private List<object> Count(AggregateScope[] scopes)
+        // False when the feed has ended. Comes back without a change after a while: a count may have failed elsewhere.
+        private static async Task<bool> WaitAsync(IStateChangeListener listener, CancellationToken ct)
         {
-            var counts = topic._aggregates.GetMany(scopes);
-            var items = new List<object>(scopes.Length);
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(ct);
+            wait.CancelAfter(_retryDelay);
+            try
+            {
+                return await listener.Changes.WaitToReadAsync(wait.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return true;
+            }
+        }
+
+        private AggregateItem Remember(AggregateScope scope, AggregateItem item)
+        {
             lock (_lock)
             {
-                foreach (var scope in scopes)
-                {
-                    var item = ToItem(scope, counts.TryGetValue(scope, out var c) ? c : null);
-                    _sent[scope] = item;
-                    items.Add(item);
-                }
+                _sent[scope] = item;
             }
 
-            return items;
+            return item;
+        }
+
+        /// <summary>The counts of the scopes within the user's rights as they are now, and the membership stamp read before them.</summary>
+        private async Task<(List<(AggregateScope Scope, AggregateItem Item)> Items, long Stamp)> CountAsync(AggregateScope[] scopes, CancellationToken ct)
+        {
+            var visible = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(RegistryEndpoints.ViewPermission), ct).ConfigureAwait(false);
+            var stamp = topic._aggregates.MembershipStamp;
+            IReadOnlyDictionary<AggregateScope, AggregateCounts> counts;
+            if (visible.IsEverything)
+            {
+                _view?.Dispose();
+                _view = null;
+                _partial = false;
+                counts = topic._aggregates.GetMany(visible, scopes);
+            }
+            else
+            {
+                if (_view?.IsFor(visible.Devices) != true)
+                {
+                    var next = topic._aggregates.Open(visible.Devices);
+                    _view?.Dispose();
+                    _view = next;
+                    _partial = false;
+                }
+
+                counts = _view.Count(scopes, out var partial);
+                _partial = ReferenceEquals(scopes, _scopes) ? partial : _partial || partial;
+            }
+
+            return ([.. scopes.Select(s => (s, ToItem(s, counts.TryGetValue(s, out var c) ? c : null)))], stamp);
         }
 
         private static AggregateItem ToItem(AggregateScope scope, AggregateCounts? counts) =>
@@ -230,24 +360,17 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
         {
             try
             {
-                while (await listener.Changes.WaitToReadAsync(ct).ConfigureAwait(false))
+                while (await WaitAsync(listener, ct).ConfigureAwait(false))
                 {
-                    // One recount per batch of changes, and only when an overall state moved.
-                    var moved = false;
-                    long sequence = 0;
-                    while (listener.Changes.TryRead(out var change))
+                    try
                     {
-                        moved |= change.NewOverallState is not null;
-                        sequence = Math.Max(sequence, change.Sequence);
+                        await StepAsync(listener, ct).ConfigureAwait(false);
                     }
-
-                    if (listener.Overflowed)
+#pragma warning disable CA1031 // A count that fails (the rights cannot be read) must not end the list: counted again later.
+                    catch (Exception ex) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
                     {
-                        await ResyncAsync("sequenceGap", ct).ConfigureAwait(false);
-                    }
-                    else if (moved)
-                    {
-                        Publish(sequence);
+                        Failed(ex);
                     }
                 }
             }
@@ -257,9 +380,50 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
             }
         }
 
-        private void Publish(long sequence)
+        private async Task StepAsync(IStateChangeListener listener, CancellationToken ct)
         {
-            lock (_send)
+            // One recount per batch of changes, and only when an overall state or a membership moved.
+            var moved = false;
+            long sequence = 0;
+            Drain(listener, ref moved, ref sequence);
+
+            // A partly visible scope is counted device by device: at most once a second, on the same ticks for every
+            // subscription, so that those of one visible set share the count.
+            if (_partial && !_stale && (moved || _stamp != topic._aggregates.MembershipStamp))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(1000 - (Environment.TickCount64 % 1000)), ct).ConfigureAwait(false);
+                Drain(listener, ref moved, ref sequence);
+            }
+
+            // Read in every case: reading it also resets it.
+            var overflowed = listener.Overflowed;
+            if (_stale)
+            {
+                await RecoverAsync(ct).ConfigureAwait(false);
+            }
+            else if (overflowed)
+            {
+                await ResyncAsync("sequenceGap", ct).ConfigureAwait(false);
+            }
+            else if (moved || (sequence > 0 && _stamp != topic._aggregates.MembershipStamp))
+            {
+                await PublishAsync(sequence, ct).ConfigureAwait(false);
+            }
+        }
+
+        private static void Drain(IStateChangeListener listener, ref bool moved, ref long sequence)
+        {
+            while (listener.Changes.TryRead(out var change))
+            {
+                moved |= change.NewOverallState is not null;
+                sequence = Math.Max(sequence, change.Sequence);
+            }
+        }
+
+        private async Task PublishAsync(long sequence, CancellationToken ct)
+        {
+            await _send.WaitAsync(ct).ConfigureAwait(false);
+            try
             {
                 if (sequence <= _delivered)
                 {
@@ -275,13 +439,13 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
                     scopes = _scopes;
                 }
 
-                var counts = topic._aggregates.GetMany(scopes);
+                var (items, stamp) = await CountAsync(scopes, ct).ConfigureAwait(false);
+                _stamp = stamp;
                 var changed = new Dictionary<AggregateScope, AggregateItem>();
                 lock (_lock)
                 {
-                    foreach (var scope in scopes)
+                    foreach (var (scope, item) in items)
                     {
-                        var item = ToItem(scope, counts.TryGetValue(scope, out var c) ? c : null);
                         if (!_sent.TryGetValue(scope, out var previous) || previous.Total != item.Total || !previous.ByState.OrderBy(k => k.Key).SequenceEqual(item.ByState.OrderBy(k => k.Key)))
                         {
                             _sent[scope] = item;
@@ -295,6 +459,10 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
                     // One delta for all of them: they share the sequence, and the client applies one delta per sequence.
                     sink.Delta(sequence, new AggregateDelta(changed), "scopes");
                 }
+            }
+            finally
+            {
+                _send.Release();
             }
         }
     }

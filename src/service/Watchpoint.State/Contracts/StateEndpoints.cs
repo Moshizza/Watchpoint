@@ -128,7 +128,7 @@ public static class StateEndpoints
         return HttpResults.From(page, p => Json(Page(p.Items, p.NextCursor)));
     }
 
-    private static IResult AggregatesAsync(AggregatesBody body, [FromServices] IAggregateReader aggregates)
+    private static async Task<IResult> AggregatesAsync(AggregatesBody body, HttpContext http, [FromServices] Live.VisibleAggregates aggregates)
     {
         if (body.Scopes is null)
         {
@@ -160,7 +160,7 @@ public static class StateEndpoints
             return HttpResults.Problem(CommonErrors.ValidationFailed(errors));
         }
 
-        var counts = aggregates.GetMany(scopes);
+        var counts = aggregates.GetMany(await ScopeAsync(http).ConfigureAwait(false), scopes);
         var items = scopes.Select(s => new AggregateDto(new ScopeDto(Camel(s.Kind.ToString()), s.Id), counts.TryGetValue(s, out var c) ? c.Total : 0,
             counts.TryGetValue(s, out var byState) ? byState.ByState.ToDictionary(b => Camel(b.Key.ToString()), b => b.Value) : [])).ToList();
         return ApiResults.Ok(new { items });

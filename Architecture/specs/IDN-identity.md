@@ -52,7 +52,7 @@ Watchpoint.Identity/
 │   ├── Lockout/LockoutService.cs, SignInRateLimiter.cs
 │   ├── Directory/LdapConnection.cs (managed LDAPv3 client), LdapFilter.cs, LdapEscaping.cs,
 │   │             LdapAuthenticator.cs, DirectorySignIn.cs             (part 2)
-│   ├── UserDirectory.cs, UserCache.cs, PrivilegeRules.cs   (U4, U5, U8, U9: one place)
+│   ├── UserDirectory.cs, UserCache.cs, PrivilegeRules.cs, AdministratorRule.cs   (U4, U5, U8, U9 and U3: one place each)
 │   ├── Configuration/IdentityConfiguration.cs, IdentityRules.cs, UserDocumentVersion.cs, UserWriteGate.cs   (§4.1)
 │   ├── Providers/IdentityProviderStore.cs, ExternalAccountProvisioner.cs   (part 2)
 │   ├── Oidc/OidcSignInService.cs, OidcStateStore.cs                 (part 2)
@@ -93,7 +93,7 @@ Rules:
 |---|---|
 | U1 | `Login`: 2–64 chars, `^[A-Za-z0-9._@-]+$`, unique **case-insensitively** |
 | U2 | `Template` and `Script` users cannot sign in (sign-in → `identity.signin.invalid_credentials`, no hint) and have `AuthSource.None` |
-| U3 | At least one **active administrator** of kind Person must always exist (deleting, disabling, demoting or expiring the last one → `identity.user.last_administrator`) |
+| U3 | At least one **active administrator** of kind Person must always exist, and one who **can sign in** when there is one now: enabled, valid today, with a local password or an enabled provider (deleting, disabling, demoting, expiring the last one, moving it to a source it cannot sign in with, or disabling or deleting its provider → `identity.user.last_administrator`). One rule, `AdministratorRule`, for direct changes of users and providers and for a publish (§4.1) |
 | U4 | A user cannot change their own `Administrator`, `Enabled`, `Kind` |
 | U5 | Only administrators can create administrators **or promote a user to administrator** (the acting user must be an enabled administrator; a change without acting user is the system: bootstrap, seed) |
 | U6 | Effective status: `Disabled` if !Enabled; `Expired` if now ∉ [ValidFrom, ValidUntil]; `Locked` if a lockout is active; else `Active` |
@@ -998,6 +998,8 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | IDN-U-156 | U | The same for step-up, passkey step-up, session revocation and refresh (T1.10d) |
 | IDN-U-157 | U | A revoked, expired or unknown session of another node is refused (T1.10d) |
 | IDN-U-158 | U | A failed read lets nobody in and is not remembered (T1.10d) |
+| IDN-U-180 | U | U3 for providers: disabling or deleting the one the last administrator signs in through is refused, nothing changes, the secret stays; allowed with another administrator who can sign in, and for changes that keep it enabled |
+| IDN-U-181 | U | U3 for direct changes of users: only administrators who can sign in count (password, enabled provider, valid today); the last one is not moved to a source it cannot sign in with; a site that has none already can be repaired |
 
 ## 16. Tasks
 
@@ -1015,3 +1017,4 @@ and a fake OpenID provider; the integration fixtures are `OpenLdapContainer` (CA
 | T1.10d | §6.3 (a session of another node) | IDN-U-155…IDN-U-158 |
 | T1.10c | §4, §6.3 (loaded at start-up, refused before) | IDN-U-109, IDN-U-135 (extended), IDN-U-146…IDN-U-148 |
 | T3.02e | §4.1 | IDN-U-149…IDN-U-154, CFG-I-014, CFG-I-015 |
+| T3.02g | §4 U3 | IDN-U-180, IDN-U-181 |

@@ -17,7 +17,9 @@ sys.path[:0] = [str(pathlib.Path(__file__).parent), str(pathlib.Path(__file__).p
 import audit  # noqa: E402
 import changes  # noqa: E402
 import ci_ok  # noqa: E402
+import proof  # noqa: E402
 import shards  # noqa: E402
+import spec_tests  # noqa: E402
 import tasks  # noqa: E402
 
 next_task = importlib.import_module("next-task")
@@ -137,6 +139,54 @@ class Changes(unittest.TestCase):
         self.assertEqual({"code": True, "specs": False, "e2e": True, "quick": True}, changes.decide("pull_request", ["src/a.cs"], draft=True))
         for event in ("push", "workflow_dispatch"):
             self.assertFalse(changes.decide(event, [], draft=True)["quick"], event)
+
+
+class Proof(unittest.TestCase):
+    TREE = "a" * 40
+
+    def find(self, get=None, name=None, fork=False, **run):
+        run = {"status": "completed", "conclusion": "success", "path": ".github/workflows/ci.yml", "html_url": "https://run/7"} | run
+        artifact = {"name": name or f"tested-{self.TREE}", "workflow_run": {"id": 7, "repository_id": 1, "head_repository_id": 2 if fork else 1}}
+
+        def answer(path):
+            return run if path == "actions/runs/7" else {"artifacts": [artifact]}
+
+        with contextlib.redirect_stderr(io.StringIO()):
+            return proof.find(self.TREE, get or answer)
+
+    def test_green_full_run_of_the_same_content(self):
+        self.assertEqual("https://run/7", self.find())
+        self.assertEqual({"code": False, "specs": False, "e2e": False, "quick": False}, changes.decide("push", [], tested="https://run/7"))
+
+    def test_anything_else_is_no_proof(self):
+        for conclusion in ("failure", "cancelled", "timed_out", "skipped", "neutral", "action_required", None):
+            self.assertIsNone(self.find(conclusion=conclusion), conclusion)
+        self.assertIsNone(self.find(status="in_progress", conclusion=None))
+        self.assertIsNone(self.find(path=".github/workflows/other.yml"))
+        self.assertIsNone(self.find(name="tested-" + "b" * 40))
+        self.assertIsNone(self.find(fork=True))
+        self.assertIsNone(self.find(get=lambda path: {"artifacts": []}))
+        self.assertIsNone(self.find(get=lambda path: {}))
+
+        def broken(path):
+            raise OSError("no network")
+
+        self.assertIsNone(self.find(get=broken))
+
+    def test_only_a_push_is_ever_skipped(self):
+        self.assertEqual((True, True), tuple(changes.decide("push", [], tested=None)[k] for k in ("code", "e2e")))
+        for event in ("schedule", "workflow_dispatch"):
+            self.assertTrue(changes.decide(event, [], tested="https://run/7")["code"], event)
+        self.assertTrue(changes.decide("pull_request", ["src/a.cs"], tested="https://run/7")["code"])
+
+    def test_proof_comes_last_and_only_from_a_full_run(self):
+        workflow = (pathlib.Path(__file__).resolve().parents[2] / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        ci_ok_job = workflow.split("\n  ci-ok:\n")[1]
+        steps = re.split(r"^      - ", ci_ok_job, flags=re.MULTILINE)
+        self.assertEqual(1, workflow.count("name: tested-"))
+        self.assertIn("name: tested-", steps[-1])
+        for part in ("success()", "outputs.code == 'true'", "outputs.e2e == 'true'", "outputs.quick != 'true'"):
+            self.assertIn(part, steps[-2])
 
 
 class CiOk(unittest.TestCase):
@@ -290,6 +340,25 @@ class Audit(unittest.TestCase):
         for entry in json.loads(audit.EXCEPTIONS.read_text(encoding="utf-8")):
             self.assertEqual({"id", "reason", "until"}, set(entry))
             datetime.date.fromisoformat(entry["until"])
+
+
+class SpecRows(unittest.TestCase):
+    TEXT = "## 12. Tests\n\n| Id | Test |\n|---|---|\n| A-U-001…003 | x |\n\n## 13. Tasks\n\n| Task | Sections | Tests |\n|---|---|---|\n| T1.01 | §1 | A-U-001 |\n"
+
+    def test_rows_of_both_tables_and_the_ids_of_a_range(self):
+        found = list(spec_tests.rows(self.TEXT))
+        self.assertEqual([("Tests", "A-U-001…003"), ("Tasks", "T1.01")], [(r[0], r[3]) for r in found])
+        self.assertEqual(["A-U-001", "A-U-002", "A-U-003"], spec_tests.ids(found[0][3]))
+
+    def test_a_moved_row_joins_the_table_of_its_columns(self):
+        header = ("| Id | Test |", "|---|---|")
+        once = spec_tests.insert("# A · T1.01\n", "Tests", header, "| A-U-004 | y |")
+        twice = spec_tests.insert(once, "Tests", header, "| A-U-005 | z |")
+        self.assertEqual(["A-U-004", "A-U-005"], [r[3] for r in spec_tests.rows(twice)])
+        self.assertEqual(1, twice.count("## Tests"))
+
+    def test_the_specs_have_no_id_defined_twice(self):
+        self.assertEqual([], spec_tests.problems(None)[1])
 
 
 if __name__ == "__main__":
