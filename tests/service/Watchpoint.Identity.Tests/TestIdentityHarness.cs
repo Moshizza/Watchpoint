@@ -1,5 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Microsoft.Extensions.Logging;
 using Shouldly;
 using Watchpoint.Identity.Contracts;
@@ -78,7 +79,7 @@ internal sealed class TestIdentityHarness : IDisposable
         var options = builder.Options;
 
         var info = new StorageContextInfo("Identity", StorageNaming.TablePrefixes, Clock);
-        DbFactory = new SimpleDbContextFactory(() => new IdentityDbContext(options, info));
+        DbFactory = new SimpleDbContextFactory(() => new SqliteIdentityDbContext(options, info));
 
         using (var db = DbFactory.CreateDbContext())
         {
@@ -124,6 +125,16 @@ internal sealed class TestIdentityHarness : IDisposable
         UserCache.Dispose();
         KeyRing.Dispose();
         _keepAlive.Dispose();
+    }
+
+    /// <summary>The model with times SQLite can compare, so that the queries of the product run as they are.</summary>
+    private sealed class SqliteIdentityDbContext(DbContextOptions options, StorageContextInfo info) : IdentityDbContext(options, info)
+    {
+        protected override void ConfigureConventions(ModelConfigurationBuilder configurationBuilder)
+        {
+            base.ConfigureConventions(configurationBuilder);
+            configurationBuilder.Properties<DateTimeOffset>().HaveConversion<DateTimeOffsetToBinaryConverter>();
+        }
     }
 
     private sealed class SimpleDbContextFactory(Func<IdentityDbContext> factory) : IDbContextFactory<IdentityDbContext>

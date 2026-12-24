@@ -27,6 +27,12 @@ public interface ILiveTopic
     int? MaxPerConnection { get; }
 
     /// <summary>
+    /// Gets a value indicating whether the topic shows what operators see on their screens. Any other topic is refused while the
+    /// node cannot confirm the sessions (API §4, IDN §6.2), so <see langword="true"/> is never for configuration or administration.
+    /// </summary>
+    bool OperationRead => false;
+
+    /// <summary>
     /// Gets the type of every item the topic sends, in snapshots and deltas (for a <see cref="ILiveDeltaBatch"/>, the
     /// types of its items). Each one has a MessagePack form (spec API §8.3); the hub refuses a type that is not listed.
     /// </summary>
@@ -136,7 +142,7 @@ public interface ILiveHubControl
     /// <param name="user">The user.</param>
     void RightsChanged(UserId user);
 
-    /// <summary>A session was revoked (<c>session.revoked</c>): its connections receive <c>Closing("sessionRevoked")</c> and close.</summary>
+    /// <summary>A session was revoked on this node (those of the other nodes are seen within seconds, IDN §6.2): its connections receive <c>Closing("sessionRevoked")</c> and close.</summary>
     /// <param name="session">The session.</param>
     void SessionRevoked(SessionId session);
 
