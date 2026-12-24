@@ -131,6 +131,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-sadr` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-albireo` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-sabik` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-nashira` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-atria` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
@@ -314,7 +315,7 @@ spec that must exist and pass.
 | T4.05e | (fix) The SNMP connector tests can hang forever or fail now and then: SNMP-U-010, SNMP-U-018, INT-C-013, INT-C-016; same for MODB-I-003 | C-SNMP §6.2, C-MODBUS §tests, INT §6 | T4.05c, T4.07 | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024, SNMP-C, MODB-I-003 | [#370](https://github.com/Moshizza/Watchpoint/issues/370) | claude-algol/T4.05e-snmp-tests-hang | done |
 | T4.05f | (fix) Network input: the mDNS loop can end, the trap log can be flooded, a Modbus timeout on the test clock can wait for ever, lengths inside encrypted SNMPv3 | C-SNMP §6, C-MODBUS, HST | T4.05e | DSK-U-028, SNMP-U-014, MODB-U-032 | [#391](https://github.com/Moshizza/Watchpoint/issues/391) | claude-sabik/T4.05f-network-input | done |
 | T4.06 | MQTT connector | C-MQTT | T4.03 | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance | [#75](https://github.com/Moshizza/Watchpoint/issues/75) | jules-4049734125398880372-2291d2a8 | done |
-| T4.06b | (fix) MQTT connector lacks the diagnostics its spec and manifest promise | C-MQTT §8 | T1.16e | MQTT-U-020 | [#351](https://github.com/Moshizza/Watchpoint/issues/351) | — | todo |
+| T4.06b | (fix) MQTT connector lacks the diagnostics its spec and manifest promise | C-MQTT §8 | T1.16e | MQTT-U-020 | [#351](https://github.com/Moshizza/Watchpoint/issues/351) | claude-nashira/T4.06b-mqtt-diagnostics | done |
 | T4.07 | SNMP connector (polling, traps, MIB import, inbound UDP contract) | C-SNMP | T4.03 | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance | [#76](https://github.com/Moshizza/Watchpoint/issues/76) | claude-ezza5/T4.07-snmp-connector | done |
 | T4.09 | Package upgrades per connection: settings migrations, canary, automatic rollback, bulk upgrade | IRT §11 | T4.01 | IRT-U-061…IRT-U-063 | [#78](https://github.com/Moshizza/Watchpoint/issues/78) | — | todo |
 | T4.08 | E2E scenarios E-030…E-034 | tests/e2e-scenarios | T4.01…T4.07 | E-030…E-034 | [#77](https://github.com/Moshizza/Watchpoint/issues/77) | — | todo |
@@ -328,7 +329,8 @@ spec that must exist and pass.
 | T5.02 | History: archive export (Parquet), privacy purge and pseudonymisation | HIS §11–§12 | T5.01 | HIS-U-041…HIS-U-055 | [#80](https://github.com/Moshizza/Watchpoint/issues/80) | — | todo |
 | T5.03 | File store (local + replication interface), file references, quotas | FIL | T1.04, T1.19 | FIL-U-001…FIL-U-020, FIL-I-001…FIL-I-005 | [#81](https://github.com/Moshizza/Watchpoint/issues/81) | — | todo |
 | T5.04 | Notifications core: router, recipients, templates, delivery queue, e-mail and webhook channels | NOT §4–§8 | T2.12, T3.02, T3.04 | NOT-U-001…NOT-U-040, NOT-I-001…NOT-I-006 | [#82](https://github.com/Moshizza/Watchpoint/issues/82) | claude-arcturus/T5.04-notifications-core | done |
-| T5.04c | (fix) A second system event of another item is not notified inside the deduplication window | NOT §4, EVT §6 | T5.04 | NOT-U-075, EVT-U-032 | [#412](https://github.com/Moshizza/Watchpoint/issues/412) | claude-ezza2/T5.04c-system-event-subject | in progress |
+| T5.04b | (fix) `NOT_I_005`: 119 of 120 notifications arrive: find out whether one is lost, late or counted too early, and fix it | NOT §7 | T5.04 | NOT-U-072…NOT-U-074, NOT-I-005 | [#359](https://github.com/Moshizza/Watchpoint/issues/359) | claude-ezza2/T5.04b-missing-notification | done |
+| T5.04c | (fix) A second system event of another item is not notified inside the deduplication window | NOT §4, EVT §6 | T5.04b | NOT-U-075, EVT-U-032 | [#412](https://github.com/Moshizza/Watchpoint/issues/412) | claude-ezza2/T5.04c-system-event-subject | done |
 | T5.05 | Notifications: SMS providers, GSM modem, on-call rosters, flood summariser, quotas | NOT §9–§11 | T5.04, T2.08 | NOT-U-041…NOT-U-070 | [#83](https://github.com/Moshizza/Watchpoint/issues/83) | — | todo |
 | T5.06 | Reports: template model, HTML rendering, PDF (headless Chromium), XLSX, CSV, standard templates | RPT §4–§7 | T5.01, T5.03, T3.02 | RPT-U-001…RPT-U-030, RPT-I-001…RPT-I-003 | [#84](https://github.com/Moshizza/Watchpoint/issues/84) | — | todo |
 | T5.07 | Reports: scheduling and delivery; UI for reports | RPT §8 | T5.06, T5.04 | RPT-U-031…RPT-U-045, RPT-I-004, RPT-I-005 | [#85](https://github.com/Moshizza/Watchpoint/issues/85) | — | todo |
