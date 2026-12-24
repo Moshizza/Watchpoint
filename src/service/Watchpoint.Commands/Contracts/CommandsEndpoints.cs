@@ -51,6 +51,7 @@ public static class CommandsEndpoints
         var groups = endpoints.MapGroup("/api/v1/command-groups").WithTags("Commands");
         groups.MapGet("/{id:guid}", GetGroupAsync).RequireAuthentication().WithName("Commands_GetGroup").WithSummary("A group with its counters and children");
         groups.MapPost("/{id:guid}/retry", RetryAsync).RequireAuthentication().WithName("Commands_RetryGroup").WithSummary("Retry the failed children of a group");
+        CommandHistoryEndpoints.Map(endpoints);
         return endpoints;
     }
 
@@ -303,13 +304,13 @@ public static class CommandsEndpoints
             return HttpResults.Problem(error);
         }
 
-        // Other users' commands need commands.viewAll, within its scope; without it the list holds the caller's own.
+        // The caller's own, to any device, and with commands.viewAll those of others within its scope.
         var user = http.CurrentUser();
         var viewAll = PermissionCode.FromTrusted(ViewAllPermission);
         if (!mine && await user.HasPermissionAsync(viewAll, ct).ConfigureAwait(false))
         {
             var scope = await user.GetVisibleScopeAsync(viewAll, ct).ConfigureAwait(false);
-            query = query with { Within = scope.IsEverything ? null : scope.Devices ?? new HashSet<DeviceId>() };
+            query = query with { Within = scope.IsEverything ? null : scope.Devices ?? new HashSet<DeviceId>(), Own = user.UserId };
         }
         else
         {

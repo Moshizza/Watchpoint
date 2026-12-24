@@ -66,6 +66,7 @@ public static class AlarmEndpoints
         g.MapPost("/{id:guid}/procedure/{stepId}", (Guid id, string stepId, AnswerBody? b, HttpContext h, [FromServices] IAlarmService s) =>
             Run(h, s, id, (a, ct) => s.AnswerProcedureStepAsync(AlarmId.From(id), a, stepId, new ProcedureAnswer(b?.Value ?? string.Empty, b?.FalseAlarm ?? false), ct)))
             .RequirePermission(AlarmPermissions.View).WithName("Alarms_AnswerStep").WithSummary("Answer a procedure step");
+        AlarmHistoryEndpoints.Map(endpoints);
 
         var rules = endpoints.MapGroup("/api/v1/alarm-rules").WithTags("Alarm rules");
         rules.MapGet("/", (AlarmRuleService s) => Results.Json(s.List(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_List").WithSummary("List rules");

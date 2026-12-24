@@ -563,6 +563,11 @@ RGT user groups, priority range from the `alarms.view` constraints) for at most 
 invalidated on rights/groups changes (`IAlarmAudienceCache`). The audience applies to what a user asks
 for (REST list/counters/detail, live topic); internal callers see everything.
 
+**History** (`/history/alarms`, HIS §7.1) follows the same rules, with the final priority. History does not keep the audience of an
+alarm, so the audience is the one its **rule has today**: who may see the alarms of a rule now may see its old ones. A column with the
+audience of the moment would not help older rows, and would keep an alarm visible to a group after the rule was taken away from it.
+The audience of a **deleted rule** is not known any more: its alarms are only for users with an unrestricted scope.
+
 ## 14. Actions (T2.12)
 
 | Kind | Parameters | Behaviour |
