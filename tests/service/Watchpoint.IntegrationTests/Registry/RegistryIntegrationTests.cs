@@ -352,7 +352,7 @@ public sealed class RegistryIntegrationTests(PostgresContainerFixture postgres, 
         discoveredItems[0].Status.ShouldBe(DiscoveredStatus.New);
 
         // Import the discovered item
-        var importResult = await node.Reconciler.ImportAsync(connId, new ImportRequest(NativeIds: ["door-101"]), _context, Ct);
+        var importResult = await node.Reconciler.ImportAsync(connId, new ImportRequest(NativeIds: ["door-101"]), _context, null, Ct);
         importResult.IsSuccess.ShouldBeTrue();
 
         // Verify status updated in Postgres DB

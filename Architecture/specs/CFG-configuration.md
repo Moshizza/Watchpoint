@@ -368,7 +368,8 @@ its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` d
 `409`, approval `202 {draftId}`, problems `422 config.publish.invalid`); without a router the endpoint writes directly. Attribute merges take the same way
 (T3.02g; they went to the registry directly before, and the configuration pages always send them); the endpoint checks them against the type first (`400`, `/attributes/<key>`).
 **`POST /registry/batch`** makes no version, so the router lets a person's batch pass only with the publish permission of every type in it (`common.forbidden`) and when none of them needs
-approval (`403 config.approval.required`, args `types`: use a draft), and audits it (`config.changedDirectly`: who, comment, objects). Later endpoints (ALM rules…) follow the same pattern.
+approval (`403 config.approval.required`, args `types`: use a draft), and audits it (`config.changedDirectly`: who, comment, objects). The import of discovered
+devices is asked for by a person and follows the same rule; a device document has no native id, so a draft cannot import yet and the import is refused where devices need approval. Later endpoints (ALM rules…) follow the same pattern.
 
 ## 7. Publish and versions (T3.02)
 
