@@ -172,7 +172,7 @@ public sealed class DriftAndEscalationTests : IDisposable
     }
 
     [Fact]
-    public async Task RGT_U_126_An_identity_is_chosen_only_by_who_holds_every_right_it_has()
+    public async Task RGT_U_131_An_identity_is_chosen_only_by_who_holds_every_right_it_has()
     {
         var delegation = new RightsDelegation(H.Store, H.Users, _h.Guard);
         var actor = _h.NewUser("editor");
