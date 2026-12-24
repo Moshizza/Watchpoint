@@ -81,6 +81,27 @@ public sealed class AggregationTests
         monitor.Latest.ShouldBe(snapshot);
     }
 
+    [Fact]
+    public async Task HLT_U_087_A_node_is_not_in_error_for_a_remote_host_that_another_node_has()
+    {
+        const string Host = "host.1";
+        var channel = new LocalHealthSnapshotChannel();
+        using var aggregator = new ClusterHealthAggregator(channel, () => [_a, _b]);
+        ValueTask Publish(HealthNode node, HealthStatus status, double at) => channel.PublishAsync(
+            new NodeHealthSnapshot(node, At(at), [Item(Host, status, at)], null, [new RoamingHealthLevel(Host, "state", status, 0, null, null)]), Ct);
+
+        await Publish(_a, HealthStatus.Ok, 0);
+        await Publish(_b, HealthStatus.Error, 1);
+        var connected = aggregator.Snapshot(At(5), []);
+        connected.Nodes.Select(n => n.Status).ShouldBe([HealthStatus.Ok, HealthStatus.Ok]);
+        connected.Items.ShouldHaveSingleItem().Status.ShouldBe(HealthStatus.Ok, "the later measurement does not have the session");
+        connected.Overall.ShouldBe(HealthStatus.Ok);
+
+        // The node with the session is not heard any more.
+        await Publish(_b, HealthStatus.Error, 31);
+        aggregator.Snapshot(At(35), []).Items.ShouldHaveSingleItem().Status.ShouldBe(HealthStatus.Error);
+    }
+
     private static HealthItem Item(string id, HealthStatus status, double at) =>
         new(id, HealthCategories.Database, new("health.items.test", new Dictionary<string, object?>()), status, [], null, null, At(at));
 }

@@ -19,6 +19,17 @@ const toRow = (rule: ThresholdRule): Row => ({
 
 const same = (a: Row, b: Row) => fields.every((field) => a[field] === b[field]);
 
+// The message key of a unit's short name (`health.units.*`).
+const unitKeys: Record<string, string> = {
+  '%': 'percent',
+  GB: 'gigabytes',
+  s: 'seconds',
+  ms: 'milliseconds',
+  records: 'records',
+  days: 'days',
+  h: 'hours',
+};
+
 const toNumber = (text: string) => (text.trim() === '' ? null : Number(text));
 
 /** The site's thresholds (HLT §5): a row that differs from the default is saved as an override. */
@@ -134,35 +145,45 @@ function ThresholdsForm(props: { document: Thresholds; onClose: () => void }) {
           {defaults.map((rule) => {
             const name = t(`health.metrics.${rule.metric}`);
             const row = rows[rule.metric] ?? toRow(rule);
+            const unitKey = unitKeys[rule.unit ?? ''];
+            const unit = unitKey === undefined ? undefined : t(`health.units.${unitKey}`);
             const set = (next: Row) => setRows((current) => ({ ...current, [rule.metric]: next }));
             return (
               <tr key={rule.metric} data-metric={rule.metric}>
                 <th scope="row" className="pe-3 text-start font-normal">
                   {name}
                 </th>
-                {fields.map((field) => (
-                  <td key={field} className="pe-2 py-0.5">
-                    <input
-                      type="number"
-                      step={field === 'sustainSeconds' ? 1 : 'any'}
-                      min={0}
-                      required={field === 'sustainSeconds'}
-                      aria-label={t('health.ui.thresholds.field', {
-                        metric: name,
-                        field: t(
-                          field === 'sustainSeconds'
-                            ? 'health.ui.thresholds.sustain'
-                            : field === 'warning'
-                              ? 'health.ui.warningAt'
-                              : 'health.ui.errorAt',
-                        ),
-                      })}
-                      value={row[field]}
-                      onChange={(event) => set({ ...row, [field]: event.target.value })}
-                      className="w-28 rounded border border-wp-border bg-wp-surface px-2 py-0.5"
-                    />
-                  </td>
-                ))}
+                {fields.map((field) => {
+                  const header = t(
+                    field === 'sustainSeconds'
+                      ? 'health.ui.thresholds.sustain'
+                      : field === 'warning'
+                        ? 'health.ui.warningAt'
+                        : 'health.ui.errorAt',
+                  );
+                  // The duration names its unit in the column header.
+                  const shown = field === 'sustainSeconds' ? undefined : unit;
+                  const label = t('health.ui.thresholds.field', { metric: name, field: header });
+                  return (
+                    <td key={field} className="pe-2 py-0.5">
+                      <input
+                        type="number"
+                        step={field === 'sustainSeconds' ? 1 : 'any'}
+                        min={0}
+                        required={field === 'sustainSeconds'}
+                        aria-label={shown === undefined ? label : `${label} (${shown})`}
+                        value={row[field]}
+                        onChange={(event) => set({ ...row, [field]: event.target.value })}
+                        className="w-28 rounded border border-wp-border bg-wp-surface px-2 py-0.5"
+                      />
+                      {shown === undefined ? null : (
+                        <span data-testid="health-unit" aria-hidden="true" className="ps-1 text-wp-text-muted">
+                          {shown}
+                        </span>
+                      )}
+                    </td>
+                  );
+                })}
                 <td>
                   <button
                     type="button"

@@ -145,6 +145,9 @@ public interface ICurrentUser
   endpoint using `GetVisibleScopeAsync` (e.g. REG `DeviceQuery.Within`) — the filter checks only
   that the user holds the permission somewhere.
 - Denied → 403 problem `common.forbidden` with arg `permission`.
+- The registry reads follow the user's scope by default and give whole lists only with `?view=configuration`
+  (REG §11). After `Resync("rightsChanged")` or `Resync("common.forbidden")` a client reads again what it holds
+  from REST, once per change, not once per subscription.
 
 ### 5.3 Client kind rule for configuration
 

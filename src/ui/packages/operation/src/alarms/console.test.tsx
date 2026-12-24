@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { describe, expect, it } from 'vitest';
 import { device, loc } from '../test-support/fixtures.ts';
 import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
@@ -56,6 +57,19 @@ describe('alarm console', () => {
     act(() => h.live.emitDelta('alarms', { ...b, removed: true }, 4));
     await waitFor(() => expect(rows()).toEqual(['c', 'a']));
     expect(screen.getAllByTestId('alarm-row')[1]?.dataset['state']).toBe('acknowledged');
+  });
+
+  it('HLT-U-085 the category filter shows translated names, no raw key', async () => {
+    await openConsole();
+    const options = within(screen.getByTestId('alarm-filter-category')).getAllByRole('option');
+    expect(options.map((option) => option.textContent)).toEqual([
+      'Any category',
+      'Device',
+      'Health',
+      'System',
+      'Operator',
+    ]);
+    expectNoUntranslatedText(screen.getByTestId('alarm-console'));
   });
 
   it('UIO-U-032 default sort: unacknowledged, priority, time', async () => {

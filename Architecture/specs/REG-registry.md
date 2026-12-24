@@ -417,7 +417,29 @@ published by PIP (§5.5); a log outage or a node stop cannot lose it.
 
 ## 11. API (owned by REG, framework in API spec)
 
-Reads (M1: any authenticated user; M3: permission `operate.devices.view` + scopes via RGT):
+Reads (M1: any authenticated user; M3: permission `operate.devices.view` + scopes via RGT).
+
+**What a read shows** (T1.09d). By default, what the operator's `operate.devices.view` scope covers, whatever else
+the user holds; an object that is not visible answers like one that does not exist (404). With
+`?view=configuration` (locations, tags, tag families, servers, children, links) everything, whatever the scope of
+the configuration grant; it needs one of `config.registry.view`, `config.rights.view`, `config.alarms.view`,
+`config.integrations.view` (else 403). The configuration pages and pickers ask for it, the operation side never
+does. A user with only configuration permissions gets empty default lists, not 403. These answers carry
+`Cache-Control: private, no-store`.
+
+| Read | Default view |
+|---|---|
+| `site` | the same for everyone with `operate.devices.view` |
+| `locations`, `locations/{id}` | covered by a grant or holding a visible device, and the way there |
+| `servers`, `servers/{id}` | servers of visible devices and their parent servers |
+| `tags`, `tag-families` | tags of visible devices; families of those tags |
+| `devices`, `devices/{id}` | visible devices |
+| `devices/{id}/children` | the device visible; visible children |
+| `devices/{id}/links` | the device visible; links with both ends visible |
+| `connections/{id}/discovered` | configuration data: `config.integrations.view` |
+
+The sets of locations, servers and tags are computed once per visible set and registry revision.
+A new read must state its rule here and in `REG-I-019`.
 
 | Method and path | Description |
 |---|---|

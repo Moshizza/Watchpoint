@@ -2871,7 +2871,7 @@
         "offset": "الفارق"
       },
       "db": {
-        "latencyP95": "زمن الاستجابة (p95)",
+        "latencyP95": "زمن استجابة قاعدة البيانات (p95)",
         "connections": "الاتصالات المستخدمة",
         "replicationLag": "تأخر النسخ المتماثل",
         "sizeBytes": "الحجم",
@@ -2888,7 +2888,7 @@
       },
       "pipeline": {
         "ingestRate": "معدل الاستيعاب",
-        "latencyP95": "زمن الاستجابة (p95)",
+        "latencyP95": "زمن استجابة خط المعالجة (p95)",
         "backlog": "قائمة الانتظار",
         "coalesced": "المدمجة",
         "quotaDropped": "المُسقطة (الحصة)",
@@ -2991,7 +2991,17 @@
         "resetMetric": "استعادة القيمة الافتراضية لـ {metric}",
         "cancel": "إلغاء",
         "save": "حفظ"
-      }
+      },
+      "historyFailed": "تعذّرت قراءة السجل."
+    },
+    "units": {
+      "percent": "%",
+      "gigabytes": "غيغابايت",
+      "seconds": "ثانية",
+      "milliseconds": "مللي ثانية",
+      "records": "سجل",
+      "days": "يوم",
+      "hours": "ساعة"
     }
   }
 }

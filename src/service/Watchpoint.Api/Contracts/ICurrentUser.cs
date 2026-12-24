@@ -48,6 +48,12 @@ public interface IVisibleScope
 
     /// <summary>Gets the visible devices, <see langword="null"/> when <see cref="IsEverything"/>.</summary>
     IReadOnlySet<DeviceId>? Devices { get; }
+
+    /// <summary>
+    /// Gets the locations the rights cover or that hold a visible device, <see langword="null"/> when
+    /// <see cref="IsEverything"/>; none unless the implementation says otherwise.
+    /// </summary>
+    IReadOnlySet<LocationId>? Locations => IsEverything ? null : new HashSet<LocationId>();
 }
 
 /// <summary>
