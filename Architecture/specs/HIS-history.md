@@ -428,15 +428,43 @@ hour, so a day is purged once all of it (UTC) is past the limit: personal data l
 - **Audit**: a pass that changed rows writes `privacy.personalDataPurged` with the limit, the number of days and the rows by table, never a
   reference or a pseudonym.
 - **Health** (HLT §5): an item of the node; two days behind is a warning. Rows of before the first purge count from that purge on.
-- **What it does not reach**: names that people typed (operator notes, alarm reports, reasons of commands), names in notifications already sent
-  (NOT), the event log for its window (below) and **database backups**. A backup made before the purge holds the data and the key until the
-  backup is deleted: with the default schedule (DEP §9, 14 daily backups) 14 days more. After a restore, the purge does its days again. The disk space with
-  the old row versions is reused by the database's own clean-up (autovacuum), usually within hours.
+- **End of a pass**: the notes in `purged_days` and `late_days` of days whose rows retention has dropped are deleted.
+- **What it does not reach**: names that people typed (operator notes, alarm reports, reasons of commands), names of operators (staff; their
+  actions fall under the audit retention, AUD), names in notifications already sent (NOT), the event log for its window (below) and **database
+  backups**. A backup made before the purge holds the data and the key until the backup is deleted: with the default schedule (DEP §9, 14 daily
+  backups) 14 days more. After a restore, the purge does its days again. The disk space with the old row versions is reused by the database's own
+  clean-up (autovacuum), usually within hours.
 
-- **Subject requests** (permission `admin.privacy`): `POST /api/v1/privacy/search { personRef }` →
-  counts and sample of events; `POST /api/v1/privacy/export { personRef }` → job exporting all
-  matching events (JSON); `POST /api/v1/privacy/erase { personRef, reason }` → pseudonymise
-  immediately for that subject. All audited.
+**Subject requests** are about one person, named by the reference that the access system gives: of a holder or of a credential. All need `admin.privacy`,
+all are jobs (API §5.6), because each reads all history: compressed rows have no index on references.
+
+| Method and path | Result of the job |
+|---|---|
+| `POST /api/v1/privacy/search { personRef }` | Rows by table, first and last time, the other references in the same events (the cards of a holder), the 20 newest events without personal data, `alarmTitlesByName`, `eventLogUntil` |
+| `POST /api/v1/privacy/export { personRef }` | Rows by table, `eventLogUntil`; the rows with their personal data in a JSON file (`events`, `alarmTitles`, `propertyChanges`) |
+| `GET /api/v1/privacy/export/{jobId}/file` | – (the file, for the user who asked, for one hour; then it is deleted) |
+| `POST /api/v1/privacy/erase { personRef, reason, stepUpToken }` | Days and rows changed by table, `eventLogUntil`, `backupsUntil` |
+| `POST /api/v1/privacy/purge/preview` | The dry run of the purge |
+
+- **Results hold no name**: an administrator can read the result of any job. Names are in the export file only.
+- **Erase** does to the rows of the person, however young, what the purge does to old ones. The key of its pseudonyms is random, differs by month, and is
+  never stored: nobody can undo it. A day of a table is one transaction. The erase does not wait for a purge, only for the day that one is at, and rests
+  between two days like it. After a passing failure (a lock, a lost connection) it goes on, five attempts; one that was cut is finished by the same request again.
+- **Proof**: an erase needs a step-up proof (IDN), used once, as a critical command does (CMD §5): `identity.stepup.required`, `identity.stepup.invalid`.
+- **How long the data is still elsewhere**: `eventLogUntil` is the event log window (below). `backupsUntil` is 14 days, the default schedule (DEP §9); T11.05 takes
+  the setting of the site. Backups that somebody else makes are not known.
+- **One reference at a time.** The events of a holder lose the references of the cards too; an event that has only a card needs a request for the card. The
+  search names them (`relatedReferences`), so search first. A card can have had two holders, so nothing is followed automatically.
+- **Names in alarm titles**: a title often has the name and no reference. It counts as the person's when it has a name found in the events of the
+  person and nothing personal that is not in them. A namesake has the same title and loses it as well: the search counts these titles apart
+  (`alarmTitlesByName`), the export leaves them out. The titles are erased before the events, from which the names are known. A name whose events are purged
+  already is found no more; the purge does the titles of the same day.
+- **Only what is recorded**: the person stays in the access system and in the live state; a later event brings the name back. Erase there first. The other
+  limits are those of the purge above.
+- **Audit**: `privacy.subjectSearched`, `subjectExported`, `subjectErased` with the reference, the rows by table and the outcome, also when nothing is found
+  or the request fails; `subjectEraseRequested` before an erase begins. Nothing is handed out without its record. The record keeps the reference (an id,
+  AUD §13); the reason is typed by the administrator and must not name the person.
+
 - **Event log window.** The purge and an erase act on the history tables. The same payloads also stay in
   the event log (`WP_LOG`, `WP_SYS`: delete and purge denied, PIP §5.1) until it expires, and a recovery
   replay re-reads them. `Log:Retention` is therefore capped at 30 days (PIP §10): a purge or an erase is
@@ -473,6 +501,7 @@ Errors: `history.query.too_many_points`, `history.query.timeout`, `history.query
 | 3220 | Information | Archived {Rows} rows of {Table} for {Day} |
 | 3230 | Information | Privacy purge removed the personal data of {Rows} rows in {Days} days of history |
 | 3231 | Warning | Privacy purge failed ({Error}); retrying |
+| 3232 | Warning | Erasing a person from the history failed ({Error}), attempt {Attempt}; going on with what is left |
 
 Metrics: `watchpoint.history.written` (counter by table), `watchpoint.history.lag` (gauge seconds by
 consumer), `watchpoint.history.batch.duration` (histogram by consumer), `watchpoint.history.size` (gauge bytes

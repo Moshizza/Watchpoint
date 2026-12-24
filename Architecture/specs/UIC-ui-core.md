@@ -160,7 +160,7 @@ export function createAuthProvider(api: ApiClient, store: PlatformTokenStore, cl
 
 - Access tokens live **only in memory**. Refreshes are single-flight (concurrent callers share one
   request). Refresh failure → session cleared, `onUnauthorized`.
-- `ClientDescriptor`: `{ kind: "desktop" | "web" | "mobile", clientInstanceId, appVersion, workstationId? }`;
+- `ClientDescriptor`: `{ kind: "desktop" | "web" | "mobile", clientInstanceId, appVersion, workstationId?, workstationName? }`;
   `clientInstanceId` generated once and persisted by the platform.
 
 ## 7. Models (`@watchpoint/model`)

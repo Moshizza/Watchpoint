@@ -159,7 +159,9 @@
       "privacy": {
         "personalDataViewed": "عرض بيانات شخصية",
         "personalDataPurged": "تطهير البيانات الشخصية من السجل",
+        "subjectSearched": "البحث عن بيانات شخص",
         "subjectExported": "تصدير بيانات شخص",
+        "subjectEraseRequested": "طلب محو بيانات شخص",
         "subjectErased": "محو بيانات شخص",
         "eventsExported": "تصدير الأحداث"
       },
@@ -1092,6 +1094,7 @@
     },
     "timeline": {
       "workstation": "محطة العمل {name}",
+      "workstationUnverified": "محطة العمل {name} (غير متحقق منها)",
       "title": "التسلسل الزمني",
       "behind": "قد يكون السجل غير مكتمل.",
       "reload": "إعادة التحميل",
@@ -2064,6 +2067,7 @@
       }
     },
     "sessions": {
+      "workstationUnverified": "{name} (غير متحقق منها)",
       "none": "لا توجد جلسات نشطة.",
       "select": "تحديد",
       "actions": "الإجراءات",
