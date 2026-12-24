@@ -13,6 +13,7 @@ import {
   locationAggregate,
   openDevice,
   openLocation,
+  showDevice,
   startNode,
   type Desktop,
   type RunningNode,
@@ -68,7 +69,7 @@ test('E-002 simulator devices visible and live', async () => {
   await desktop.signIn(adminLogin, adminPassword);
   await openLocation(page, ['HQ', 'Building A', 'Floor 0']);
   for (const name of ['Door 0001', 'Door 0020', 'Area 002', 'Zone 002-05', 'Analog 0002']) {
-    await expect(page.getByRole('cell', { name, exact: true }).first()).toBeVisible();
+    await showDevice(page, name);
   }
 
   // Step 3: door-0001 page, position closed.
