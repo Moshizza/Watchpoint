@@ -1,25 +1,35 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.History.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Pipeline.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Engine;
 
 /// <summary>
 /// Evaluates the system-scope rules (no device) on the records of the system stream (<c>WP_SYS</c>) and hands the requests to the partition of each rule
-/// (spec ALM §5). After a restart the records since the last snapshot are replayed first, with the rules of ALM §9.
+/// (spec ALM §5). A partition this node gains (at start: all it owns) is replayed first, from the last record applied to it, with the rules of ALM §9;
+/// then it is live. The partitions of other nodes are left to them, and one that is lost meanwhile is left out: neither is an error. One caller at a time.
 /// </summary>
 /// <param name="rules">The rules in force.</param>
 /// <param name="evaluators">The evaluators of the partitions (they hold the applied sequence of <c>WP_SYS</c>).</param>
 /// <param name="runtime">The alarms.</param>
 /// <param name="partitions">Runs work on partition workers.</param>
-internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evaluators, AlarmRuntime runtime, IAlarmPartitions partitions)
+/// <param name="ownership">The partitions of this node; every one without a cluster.</param>
+internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evaluators, AlarmRuntime runtime, IAlarmPartitions partitions, IWorkOwnership? ownership = null)
 {
-    // Between the start and CompleteReplayAsync, one caller.
-    private readonly Dictionary<int, ReplayedRequests> _replayed = [];
+    private readonly IWorkOwnership _ownership = ownership ?? new SingleNodeWorkOwnership();
 
-    /// <summary>The replay set alarms without a transition: the open live lists do not know them yet.</summary>
+    // The requests of replayed events, until the replay of the partition is complete. Kept when it is interrupted: the next one goes on.
+    private readonly ConcurrentDictionary<int, ReplayedRequests> _replayed = [];
+
+    // Partition → the lease it is held under. Another lease than the one here means that another node may have had it in between.
+    private readonly Dictionary<int, ulong?> _live = [];
+    private readonly Dictionary<int, ulong?> _gained = [];
+
+    /// <summary>A replay set alarms without a transition: the open live lists do not know them yet.</summary>
     private volatile bool _restored;
 
     /// <summary>Gets the partitions of the system-scope rules, disabled ones included: their sequence follows the stream too.</summary>
@@ -28,19 +38,28 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     /// <summary>Gets a value indicating whether the rules are loaded: a system event read before would be lost for them.</summary>
     public bool Ready => rules.Loaded;
 
-    /// <summary>Gets the first sequence to replay: after the oldest one applied by a partition with system rules.</summary>
+    /// <summary>Gets the lowest sequence applied to the partitions of the last completed replay; <see langword="null"/> when none had system rules.</summary>
+    public long? AppliedSequence { get; private set; }
+
+    /// <summary>Starts the replay of the partitions gained since the last one: finds the first sequence, after the oldest one applied to them.</summary>
     /// <param name="ct">Cancels waiting (for the partition workers to run).</param>
-    /// <returns>The sequence, or <see langword="null"/> without system rules.</returns>
+    /// <returns>The sequence, or <see langword="null"/> when no gained partition has system rules.</returns>
     public async Task<long?> ReplayFromAsync(CancellationToken ct)
     {
-        long? first = null;
-        foreach (var partition in Targets)
+        _gained.Clear();
+        for (var partition = 0; partition < Partitioning.PartitionCount; partition++)
         {
-            var applied = await partitions.RunAsync(partition, _ => evaluators.For(partition).SystemSequence, ct).ConfigureAwait(false);
-            first = Math.Min(first ?? long.MaxValue, applied + 1);
+            if (!(_live.TryGetValue(partition, out var lease) && Holds(partition, lease)))
+            {
+                _live.Remove(partition);
+                if (_ownership.OwnsPartition(partition))
+                {
+                    _gained[partition] = _ownership.PartitionFence(partition);
+                }
+            }
         }
 
-        return first;
+        return await LowestAppliedAsync(ct).ConfigureAwait(false) + 1;
     }
 
     /// <summary>Processes a system event.</summary>
@@ -57,7 +76,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         var payload = new PayloadObject(kind, (body.Severity ?? Watchpoint.Model.Contracts.Severity.Normal).ToString(), at, body.Payload);
         foreach (var partition in Targets)
         {
-            await partitions.RunAsync(partition, emitter =>
+            await RunAsync(replay ? _gained : _live, partition, emitter =>
             {
                 var evaluator = evaluators.For(partition);
                 if (record.Sequence <= evaluator.SystemSequence)
@@ -91,7 +110,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         var body = record.BodyAs<AlarmTransitionBody>(runtime.Registry);
         var rule = Kernel.Ids.AlarmRuleId.From(body.RuleId);
         var partition = AlarmFunctions.SystemPartition(rule);
-        return partitions.RunAsync(partition, _ =>
+        return RunAsync(_gained, partition, _ =>
         {
             var evaluator = evaluators.For(partition);
             if (record.Sequence > evaluator.SystemSequence)
@@ -115,20 +134,26 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     /// <returns>A task.</returns>
     public async Task CompleteReplayAsync(CancellationToken ct)
     {
-        foreach (var (partition, replayed) in _replayed.ToList())
+        foreach (var partition in Targets)
         {
-            await partitions.RunAsync(partition, emitter =>
+            await RunAsync(_gained, partition, emitter =>
             {
-                if (replayed.Take() is { Count: > 0 } left)
+                if (_replayed.TryRemove(partition, out var replayed) && replayed.Take() is { Count: > 0 } left)
                 {
                     runtime.Handle(emitter, [.. left.Select(r => r with { Replay = false })]);
                 }
 
                 return 0;
             }, ct).ConfigureAwait(false);
-            _replayed.Remove(partition);
         }
 
+        AppliedSequence = await LowestAppliedAsync(ct).ConfigureAwait(false);
+        foreach (var (partition, lease) in _gained)
+        {
+            _live[partition] = lease;
+        }
+
+        _gained.Clear();
         if (_restored)
         {
             _restored = false;
@@ -136,27 +161,137 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         }
     }
 
-    private ReplayedRequests Replayed(int partition) => _replayed.TryGetValue(partition, out var requests) ? requests : _replayed[partition] = new ReplayedRequests();
+    private bool Holds(int partition, ulong? lease) => _ownership.OwnsPartition(partition) && _ownership.PartitionFence(partition) == lease;
+
+    private async Task<long?> LowestAppliedAsync(CancellationToken ct)
+    {
+        long? lowest = null;
+        foreach (var partition in Targets)
+        {
+            await RunAsync(_gained, partition, _ =>
+            {
+                lowest = Math.Min(lowest ?? long.MaxValue, evaluators.For(partition).SystemSequence);
+                return 0;
+            }, ct).ConfigureAwait(false);
+        }
+
+        return lowest;
+    }
+
+    /// <summary>Runs work on a partition that is in <paramref name="held"/>; when it is lost meanwhile, it leaves the set and nothing fails.</summary>
+    private async Task RunAsync(Dictionary<int, ulong?> held, int partition, Func<IAlarmEmitter, int> work, CancellationToken ct)
+    {
+        if (!held.TryGetValue(partition, out var lease))
+        {
+            return;
+        }
+
+        if (Holds(partition, lease))
+        {
+            try
+            {
+                await partitions.RunAsync(partition, work, ct).ConfigureAwait(false);
+                return;
+            }
+            catch (PipelineException) when (!Holds(partition, lease))
+            {
+                // Lost while the work waited: the next owner does it.
+            }
+        }
+
+        held.Remove(partition);
+    }
+
+    private ReplayedRequests Replayed(int partition) => _replayed.GetOrAdd(partition, _ => new ReplayedRequests());
 }
 
 /// <summary>
-/// Reads the system stream (<c>WP_SYS</c>). At start it replays what follows the last snapshot (system events and the alarm records they caused); then
-/// a durable consumer feeds the system events to the rules, and skips what was replayed.
+/// Reads the system stream (<c>WP_SYS</c>). The partitions this node gains are replayed (system events and the alarm records they caused); then the node
+/// follows the system events for all its partitions. Every node reads the whole stream; the position is in the snapshot of each partition.
 /// </summary>
 internal sealed class SystemAlarmWorker(
-    ILogConsumerFactory consumers, IEventLogReader reader, ILogRecordTypeRegistry registry, SystemAlarmProcessor processor, ISystemAlarmLog log, ILogger<SystemAlarmWorker> logger)
+    ILogConsumerFactory consumers, IEventLogReader reader, ILogRecordTypeRegistry registry, SystemAlarmProcessor processor, ISystemAlarmLog log, ILogger<SystemAlarmWorker> logger,
+    IWorkOwnership? ownership = null)
     : BackgroundService
 {
+    private static readonly TimeSpan _pollInterval = TimeSpan.FromMilliseconds(500);
+    private readonly Lock _gate = new();
+    private CancellationTokenSource? _round;
+    private long? _position;
+
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        if (await RetriedAsync(ReplayAsync, stoppingToken).ConfigureAwait(false))
+        if (ownership is not null)
         {
-            await RetriedAsync(FollowAsync, stoppingToken).ConfigureAwait(false);
+            ownership.Changed += OnOwnershipChanged;
+        }
+
+        try
+        {
+            while (!stoppingToken.IsCancellationRequested)
+            {
+                await RoundAsync(stoppingToken).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // The node stops.
+        }
+        finally
+        {
+            if (ownership is not null)
+            {
+                ownership.Changed -= OnOwnershipChanged;
+            }
         }
     }
 
-    /// <summary>Replays the stream after the last snapshot. A second attempt goes on where the first one failed.</summary>
+    /// <summary>Replays the gained partitions and follows the stream until partitions are gained or lost, or the log is unavailable. Applied sequences make the next round go on.</summary>
+    private async Task RoundAsync(CancellationToken stoppingToken)
+    {
+        using var round = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
+        lock (_gate)
+        {
+            _round = round;
+        }
+
+        try
+        {
+            await ReplayAsync(round.Token).ConfigureAwait(false);
+            await FollowAsync(round.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (round.IsCancellationRequested && !stoppingToken.IsCancellationRequested)
+        {
+            // Partitions were gained or lost.
+        }
+        catch (Exception ex) when (ex is PipelineException or InvalidOperationException)
+        {
+            AlarmsLog.SystemStreamStopped(logger, ex);
+            await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
+        }
+        finally
+        {
+            lock (_gate)
+            {
+                _round = null;
+            }
+        }
+    }
+
+    private void OnOwnershipChanged(WorkOwnershipChange change)
+    {
+        if (change.Work.IsPartition)
+        {
+            lock (_gate)
+            {
+                // The continuations run on the thread pool: this is the ownership loop.
+                _ = _round?.CancelAsync();
+            }
+        }
+    }
+
+    /// <summary>Replays the stream for the gained partitions. A second attempt goes on where the first one stopped.</summary>
     private async Task ReplayAsync(CancellationToken ct)
     {
         while (!processor.Ready)
@@ -164,73 +299,41 @@ internal sealed class SystemAlarmWorker(
             await Task.Delay(TimeSpan.FromMilliseconds(100), ct).ConfigureAwait(false);
         }
 
-        if (await processor.ReplayFromAsync(ct).ConfigureAwait(false) is not { } from)
+        if (await processor.ReplayFromAsync(ct).ConfigureAwait(false) is { } from)
         {
-            return;
-        }
+            await foreach (var record in reader.ReadGlobalAsync(LogStream.Sys, from, ct).ConfigureAwait(false))
+            {
+                if (!registry.CanRead(record))
+                {
+                    continue;
+                }
 
-        await foreach (var record in reader.ReadGlobalAsync(LogStream.Sys, from, ct).ConfigureAwait(false))
-        {
-            if (!registry.CanRead(record))
-            {
-                continue;
-            }
-
-            if (record.Envelope.Kind == HistoryRecordKinds.SysEvent)
-            {
-                await processor.ProcessAsync(record, replay: true, ct).ConfigureAwait(false);
-            }
-            else if (record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal) && record.Envelope.Kind != HistoryRecordKinds.AlarmNotificationStatus
-                && !log.WroteHere(record.Envelope.Id))
-            {
-                await processor.ReplayAsync(record, ct).ConfigureAwait(false);
+                if (record.Envelope.Kind == HistoryRecordKinds.SysEvent)
+                {
+                    await processor.ProcessAsync(record, replay: true, ct).ConfigureAwait(false);
+                }
+                else if (record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal) && record.Envelope.Kind != HistoryRecordKinds.AlarmNotificationStatus
+                    && !log.WroteHere(record.Envelope.Id))
+                {
+                    await processor.ReplayAsync(record, ct).ConfigureAwait(false);
+                }
             }
         }
 
         await processor.CompleteReplayAsync(ct).ConfigureAwait(false);
+        _position ??= processor.AppliedSequence;
     }
 
     private async Task FollowAsync(CancellationToken ct)
     {
-        await using var consumer = consumers.CreateDurable("alarms-sys", LogStream.Sys, [HistoryRecordKinds.SysEvent], new LogConsumerOptions(100, TimeSpan.FromSeconds(1)));
-        await foreach (var batch in consumer.ReadBatchesAsync(ct).ConfigureAwait(false))
+        await foreach (var batch in consumers.FollowAsync(LogStream.Sys, [HistoryRecordKinds.SysEvent], _position + 1, 100, _pollInterval, ct).ConfigureAwait(false))
         {
             foreach (var record in batch.Records.Where(registry.CanRead))
             {
                 await processor.ProcessAsync(record, replay: false, ct).ConfigureAwait(false);
             }
 
-            await batch.AckAsync(ct).ConfigureAwait(false);
-        }
-    }
-
-    /// <summary>Runs work until it ends by itself; a stream or pipeline that is not available is tried again.</summary>
-    /// <returns><see langword="false"/> when the node stops.</returns>
-    private async Task<bool> RetriedAsync(Func<CancellationToken, Task> work, CancellationToken stoppingToken)
-    {
-        while (true)
-        {
-            try
-            {
-                await work(stoppingToken).ConfigureAwait(false);
-                return true;
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                return false;
-            }
-            catch (Exception ex) when (ex is PipelineException or InvalidOperationException)
-            {
-                AlarmsLog.SystemStreamStopped(logger, ex);
-                try
-                {
-                    await Task.Delay(TimeSpan.FromSeconds(5), stoppingToken).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException)
-                {
-                    return false;
-                }
-            }
+            _position = batch.Position;
         }
     }
 }

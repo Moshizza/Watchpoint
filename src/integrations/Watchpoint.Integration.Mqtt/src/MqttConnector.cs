@@ -37,7 +37,11 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     private IncomingQueue _incoming = null!;
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastMessageTime = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, (WpValue Value, DateTimeOffset? Time)> _coalescedProperties = new(StringComparer.Ordinal);
+    /// <summary>Guards the order of property reports between the receive loop and the timers, and the two maps below.</summary>
+    private readonly Lock _reports = new();
+    private readonly Dictionary<(string NativeId, string Path), PropertyValue> _coalescedProperties = [];
+    private readonly Dictionary<(string NativeId, string Path), (PropertyValue Last, DateTimeOffset StaleAt)> _staleAfter = [];
+    private ITimer? _coalescedTimer;
     private readonly ConcurrentDictionary<string, int> _messageCountPerSec = new(StringComparer.Ordinal);
     private DateTimeOffset _lastSecWindow = DateTimeOffset.MinValue;
     private int _burstCount;
@@ -56,6 +60,8 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         _settings = settingsRes.Value;
         _rules.Clear();
         _counters = new();
+        _coalescedProperties.Clear();
+        _staleAfter.Clear();
 
         if (context.Settings.TryGetProperty("mappings", out var mappingsEl) && mappingsEl.ValueKind == JsonValueKind.Array)
         {
@@ -269,21 +275,33 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
     protected override async ValueTask DisconnectAsync(CancellationToken ct)
     {
-        if (_session?.Client != null)
+        if (_session?.Client is { } client)
         {
-            _session.Client.ApplicationMessageReceivedAsync -= ReceiveAsync;
-            await _incoming.ClearAsync().WaitAsync(ct).ConfigureAwait(false);
-            if (_session.Client.IsConnected)
+            client.ApplicationMessageReceivedAsync -= ReceiveAsync;
+            try
             {
-                try
-                {
-                    await _session.Client.DisconnectAsync(new MqttClientDisconnectOptions(), ct).ConfigureAwait(false);
-                }
-                catch (MQTTnet.Exceptions.MqttCommunicationException)
-                {
-                    // The broker dropped the socket between the IsConnected check and the DISCONNECT packet (broken
-                    // pipe): the session is already gone, which is what stopping wants (INT-C-007).
-                }
+                await _incoming.ClearAsync().WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // The message being processed takes too long: the link is closed all the same.
+            }
+        }
+
+        // After the message being processed, which may have kept a value back.
+        FlushCoalescedProperties();
+        if (_session?.Client is { IsConnected: true } connected)
+        {
+            // A stop that has run out of time still says goodbye, within a limit of its own.
+            using var bounded = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try
+            {
+                await connected.DisconnectAsync(new MqttClientDisconnectOptions(), ct.IsCancellationRequested ? bounded.Token : ct).ConfigureAwait(false);
+            }
+            catch (MQTTnet.Exceptions.MqttCommunicationException)
+            {
+                // The broker dropped the socket between the IsConnected check and the DISCONNECT packet (broken
+                // pipe): the session is already gone, which is what stopping wants (INT-C-007).
             }
         }
     }
@@ -395,8 +413,8 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
                     if (PayloadDecoder.TryDecode(payloadBytes, rule, out var val, out var srcTime, out _, out _))
                     {
-                        var key = $"{nativeId}:{rule.PropertyPath}";
-                        _coalescedProperties[key] = (val, srcTime);
+                        _lastMessageTime[nativeId] = now;
+                        KeepForLater((nativeId, rule.PropertyPath), new PropertyValue(val, srcTime, rule.Unit), rule, now);
                         kept = true;
                     }
                 }
@@ -443,13 +461,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             reported.Add(devKey);
             if (!string.IsNullOrEmpty(rule.PropertyPath))
             {
-                Context.Sink.ReportProperty(
-                    devKey,
-                    rule.PropertyPath,
-                    val,
-                    Quality.Good,
-                    sourceTime,
-                    rule.Unit);
+                ReportValue((nativeId, rule.PropertyPath), new PropertyValue(val, sourceTime, rule.Unit), rule, now);
             }
             else if (!string.IsNullOrEmpty(rule.EventPath))
             {
@@ -462,6 +474,15 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
 
         await FlushAndAckAsync(e, reported).ConfigureAwait(false);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync().ConfigureAwait(false);
+        if (_coalescedTimer is { } timer)
+        {
+            await timer.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private static string NativeIdOf(MappingRule rule, IReadOnlyDictionary<string, string> captures) =>
@@ -561,27 +582,71 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         return current <= _settings.MaxMessagesPerSecond;
     }
 
-    private void FlushCoalescedProperties()
+    private void ReportValue((string NativeId, string Path) key, PropertyValue value, MappingRule rule, DateTimeOffset now)
     {
-        foreach (var kvp in _coalescedProperties)
+        lock (_reports)
         {
-            if (_coalescedProperties.TryRemove(kvp.Key, out var item))
-            {
-                var parts = kvp.Key.Split(':', 2);
-                if (parts.Length == 2)
-                {
-                    var nativeId = parts[0];
-                    var propPath = parts[1];
-                    var devKey = new DeviceKey("broker", nativeId);
-                    Context.Sink.ReportProperty(devKey, propPath, item.Value, Quality.Good, item.Time);
-                }
-            }
+            _coalescedProperties.Remove(key);
+            WatchStaleness(key, value, rule, now);
+            Report(key, value, Quality.Good);
         }
     }
 
-    private void CheckStaleDevices()
+    /// <summary>Keeps the latest value of a rate-limited topic and reports it when the window ends, message or not.</summary>
+    private void KeepForLater((string NativeId, string Path) key, PropertyValue value, MappingRule rule, DateTimeOffset now)
+    {
+        lock (_reports)
+        {
+            _coalescedProperties[key] = value;
+            WatchStaleness(key, value, rule, now);
+            _coalescedTimer ??= Context.Time.CreateTimer(_ => FlushCoalescedProperties(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            var left = _lastSecWindow + TimeSpan.FromSeconds(1) - now;
+            _coalescedTimer.Change(left > TimeSpan.Zero ? left : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>The rule's <c>staleAfter</c>, else the connection's (C-MQTT §4). Called with <see cref="_reports"/> held.</summary>
+    private void WatchStaleness((string NativeId, string Path) key, PropertyValue value, MappingRule rule, DateTimeOffset now)
+    {
+        if ((rule.StaleAfter ?? _settings.StaleAfter) is { } after)
+        {
+            _staleAfter[key] = (value, now + after);
+        }
+        else
+        {
+            _staleAfter.Remove(key);
+        }
+    }
+
+    private void Report((string NativeId, string Path) key, PropertyValue value, Quality quality) =>
+        Context.Sink.ReportProperty(new DeviceKey("broker", key.NativeId), key.Path, value.Value, quality, value.Time, value.Unit);
+
+    private void FlushCoalescedProperties()
+    {
+        lock (_reports)
+        {
+            foreach (var (key, value) in _coalescedProperties)
+            {
+                Report(key, value, Quality.Good);
+            }
+
+            _coalescedProperties.Clear();
+        }
+    }
+
+    internal void CheckStaleDevices()
     {
         var now = Context.Time.GetUtcNow();
+
+        lock (_reports)
+        {
+            foreach (var (key, watched) in _staleAfter.Where(w => now >= w.Value.StaleAt).ToList())
+            {
+                // Once: the next message watches the property again.
+                _staleAfter.Remove(key);
+                Report(key, watched.Last, Quality.Uncertain);
+            }
+        }
 
         if (_settings.DeviceOfflineAfter.HasValue)
         {
@@ -688,6 +753,9 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         return (password, clientCert, clientKey);
     }
 }
+
+/// <summary>A property value as last received.</summary>
+internal readonly record struct PropertyValue(WpValue Value, DateTimeOffset? Time, string? Unit);
 
 /// <summary>A client certificate is asked for but the certificate or its key is not among the secrets.</summary>
 internal sealed class MissingClientCertificateException : Exception

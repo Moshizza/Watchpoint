@@ -21,14 +21,7 @@ internal sealed partial class LogConsumerFactory(
             throw new ArgumentException("A consumer name is 1 to 64 letters, digits, '_' or '-'.", nameof(name));
         }
 
-        foreach (var pattern in kindFilter)
-        {
-            if (!LogNaming.IsValidKindPattern(pattern))
-            {
-                throw new ArgumentException($"'{pattern}' is not a record kind or kind pattern.", nameof(kindFilter));
-            }
-        }
-
+        CheckKinds(kindFilter);
         ArgumentOutOfRangeException.ThrowIfLessThan(options1.MaxBatch, 1, nameof(options1));
         ArgumentOutOfRangeException.ThrowIfGreaterThan(options1.MaxBatch, MaxBatchLimit, nameof(options1));
         ArgumentOutOfRangeException.ThrowIfLessThan(options1.MaxDeliver, 1, nameof(options1));
@@ -46,6 +39,29 @@ internal sealed partial class LogConsumerFactory(
         var settings = new BrokerConsumerSettings(name, _naming.KindFilters(stream, kindFilter), ackWait, Math.Max(options1.MaxBatch, 1000));
         return new LogConsumer(
             broker, _naming.StreamName(stream), settings, options1, options, timeProvider, loggerFactory.CreateLogger<LogConsumer>());
+    }
+
+    public IAsyncEnumerable<LogFollowerBatch> FollowAsync(
+        LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(kindFilter);
+        CheckKinds(kindFilter);
+        ArgumentOutOfRangeException.ThrowIfLessThan(maxBatch, 1);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(maxBatch, MaxBatchLimit);
+        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(pollInterval, TimeSpan.Zero);
+        return new LogFollower(broker, _naming.StreamName(stream), _naming.KindFilters(stream, kindFilter), maxBatch, pollInterval, options, timeProvider,
+            loggerFactory.CreateLogger<LogFollower>()).ReadAsync(fromSequence, ct);
+    }
+
+    private static void CheckKinds(IReadOnlyList<string> kindFilter)
+    {
+        foreach (var pattern in kindFilter)
+        {
+            if (!LogNaming.IsValidKindPattern(pattern))
+            {
+                throw new ArgumentException($"'{pattern}' is not a record kind or kind pattern.", nameof(kindFilter));
+            }
+        }
     }
 
     [GeneratedRegex(@"^[A-Za-z0-9_-]{1,64}\z", RegexOptions.CultureInvariant)]
