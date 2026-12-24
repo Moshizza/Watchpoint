@@ -1,0 +1,215 @@
+using System.Text.Json;
+using Watchpoint.Automations.Contracts;
+using Watchpoint.Automations.Internal.Document;
+using Watchpoint.Configuration.Contracts;
+using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Model.Contracts;
+using Watchpoint.Registry.Contracts;
+using Watchpoint.Rights.Contracts;
+
+namespace Watchpoint.Automations.Internal.Compile;
+
+/// <summary>What the rights say about an automation.</summary>
+/// <param name="Problems">The problems.</param>
+/// <param name="StepUp">Whether publishing it needs a fresh proof of who publishes.</param>
+internal sealed record IdentityVerdict(IReadOnlyList<Problem> Problems, bool StepUp);
+
+/// <summary>
+/// Checks who an automation acts as and what that identity may do (spec AUT §5): an existing Script user, with a right for every command on
+/// every device it can go to, whom the publisher may let act. Every command is checked again when it is sent.
+/// </summary>
+/// <param name="site">The devices and types.</param>
+/// <param name="users">The users.</param>
+/// <param name="rights">The rights.</param>
+/// <param name="delegation">Who may let whom act.</param>
+/// <param name="time">The clock.</param>
+internal sealed class IdentityCheck(SiteTypes site, IUserDirectory users, IRightsEvaluator rights, IRightsDelegation delegation, TimeProvider time)
+{
+    /// <summary>The permission to send commands before all others.</summary>
+    public static readonly PermissionCode Critical = PermissionCode.FromTrusted("commands.priority.critical");
+
+    private static readonly PermissionCode _view = PermissionCode.FromTrusted("operate.devices.view");
+
+    /// <summary>Checks an automation.</summary>
+    /// <param name="automation">The automation.</param>
+    /// <param name="publisher">Who publishes it; <see langword="null"/>: unknown, which is refused.</param>
+    /// <returns>The verdict.</returns>
+    public IdentityVerdict Check(Automation automation, UserId? publisher)
+    {
+        ArgumentNullException.ThrowIfNull(automation);
+        List<Problem> problems = [];
+        var now = time.GetUtcNow();
+        if (automation.Safety && !(publisher is { } p && rights.HasPermission(p, Critical, now)))
+        {
+            problems.Add(Fields.Error(AutomationErrors.SafetyNotAllowed, "/safety", ("permission", Critical.Value)));
+        }
+
+        // Life safety is as serious as a critical command: its commands go before all others.
+        var stepUp = automation.Safety;
+        if (Unusable(automation.Identity, now) is { } unusable)
+        {
+            problems.Add(Fields.Error(AutomationErrors.IdentityUnusable, "/identity", ("reason", unusable)));
+        }
+        else
+        {
+            var name = users.Get(automation.Identity).Value.DisplayName;
+            var refusal = publisher is { } who ? delegation.Check(who, automation.Identity) : new DelegationRefusal(null, "actor_unknown");
+            if (refusal is not null)
+            {
+                problems.Add(Fields.Error(AutomationErrors.IdentityDelegation, "/identity", ("identity", name), ("permission", refusal.Permission?.Value), ("reason", refusal.Reason)));
+            }
+
+            foreach (var step in automation.Steps.OfType<Step.Command>())
+            {
+                stepUp |= CheckStep(automation, step, name, now, problems);
+            }
+        }
+
+        // An automation that is off does nothing: switching one off must never fail for want of a right.
+        return automation.Enabled
+            ? new IdentityVerdict(problems, stepUp)
+            : new IdentityVerdict([.. problems.Select(x => x with { Severity = ProblemSeverity.Warning })], false);
+    }
+
+    /// <summary>Why a user cannot be the identity of an automation.</summary>
+    /// <param name="id">The user.</param>
+    /// <param name="now">The time.</param>
+    /// <returns>The reason, or <see langword="null"/>.</returns>
+    public string? Unusable(UserId id, DateTimeOffset now) => !users.Get(id).TryGetValue(out var user, out _) ? "not_found"
+        : user.Kind != UserKind.Script ? "not_script"
+        : !user.Enabled || user.ValidFrom > now || user.ValidUntil <= now ? "disabled"
+        : null;
+
+    /// <summary>The highest risk a step can have: a placeholder in an argument counts as its most dangerous value.</summary>
+    /// <param name="definition">The command.</param>
+    /// <param name="arguments">The arguments as written.</param>
+    /// <returns>The risk.</returns>
+    internal static Risk HighestRisk(CommandDefinition definition, JsonElement arguments)
+    {
+        var risk = definition.Risk;
+        foreach (var (name, byValue) in definition.RiskByArgument)
+        {
+            var given = arguments.TryGetProperty(name, out var value) ? value
+                : definition.Parameters.RawElement.TryGetProperty("properties", out var properties) && properties.TryGetProperty(name, out var field)
+                    && field.TryGetProperty("default", out var fallback) ? fallback : (JsonElement?)null;
+            if (given is not { } known)
+            {
+                continue;
+            }
+
+            // A number can be written in several ways, so it counts as its most dangerous value too.
+            var open = known.ValueKind == JsonValueKind.Number || (known.ValueKind == JsonValueKind.String && TextTemplate.Parse(known.GetString()!) is not { IsPlain: true });
+            foreach (var (text, higher) in byValue)
+            {
+                if (higher > risk && (open || string.Equals(text, known.ToString(), StringComparison.OrdinalIgnoreCase)))
+                {
+                    risk = higher;
+                }
+            }
+        }
+
+        return risk;
+    }
+
+    private bool CheckStep(Automation automation, Step.Command step, string identity, DateTimeOffset now, List<Problem> problems)
+    {
+        var permission = PermissionCode.FromTrusted("commands." + step.CommandPath.Value);
+        var (devices, certain) = Targets(automation, step);
+        var stepUp = false;
+        List<Device> without = [], missing = [], unseen = [], sometimes = [], approval = [];
+        foreach (var device in devices)
+        {
+            if (site.Of(device)?.Commands.GetValueOrDefault(step.CommandPath) is not { } definition)
+            {
+                without.Add(device);
+                continue;
+            }
+
+            stepUp |= HighestRisk(definition, step.Arguments) == Risk.Critical;
+            var target = new AuthorizationTarget.Device(device.Id);
+            var decision = rights.Authorize(automation.Identity, permission, target, now);
+            if (!decision.Allowed)
+            {
+                (decision.DenialCode == RightsErrors.OutsideScheduleCode ? sometimes : missing).Add(device);
+                continue;
+            }
+
+            stepUp |= decision.EffectiveConstraints.RequireStepUp;
+            if (decision.EffectiveConstraints.RequireFourEyes)
+            {
+                approval.Add(device);
+            }
+
+            // A selector finds only what its issuer may see (CMD §10): the others would be left out without a word.
+            if (step.Target is CommandTarget.Several && !rights.Authorize(automation.Identity, _view, target, now).Allowed)
+            {
+                unseen.Add(device);
+            }
+        }
+
+        if (devices.Count == 0)
+        {
+            // Nothing to look at yet: the command itself says how dangerous it is.
+            stepUp |= site.All().Select(t => t.Commands.GetValueOrDefault(step.CommandPath)).OfType<CommandDefinition>().Any(d => HighestRisk(d, step.Arguments) == Risk.Critical);
+            if (certain)
+            {
+                problems.Add(Fields.Error(AutomationErrors.TargetEmpty, step.Path + "/target") with { Severity = ProblemSeverity.Warning });
+            }
+
+            if (!rights.HasPermission(automation.Identity, permission, now))
+            {
+                problems.Add(Fields.Error(AutomationErrors.IdentityMissingRights, step.Path, ("identity", identity), ("permission", permission.Value), ("count", 0), ("devices", Array.Empty<string>())));
+            }
+        }
+
+        // Which devices a placeholder gives is known in a run only: then a right on some of them can be enough.
+        var allowed = devices.Count - missing.Count - without.Count;
+        Report(missing, permission, AutomationErrors.IdentityMissingRights, warning: !certain && allowed > 0);
+        Report(unseen, _view, AutomationErrors.IdentityMissingRights, warning: !certain);
+        Report(sometimes, permission, AutomationErrors.IdentityRightsByCalendar, warning: true);
+        if (certain && without.Count > 0 && without.Count < devices.Count)
+        {
+            problems.Add(Fields.Error(AutomationErrors.CommandUnsupported, step.Path + "/target", ("command", step.CommandPath.Value), ("count", without.Count), ("devices", Some(without)))
+                with
+            { Severity = ProblemSeverity.Warning });
+        }
+
+        if (approval.Count > 0)
+        {
+            problems.Add(Fields.Error(AutomationErrors.ApprovalRequired, step.Path + "/command", ("command", step.CommandPath.Value), ("count", approval.Count),
+                ("devices", Some(approval))));
+        }
+
+        return stepUp;
+
+        void Report(List<Device> found, PermissionCode right, string code, bool warning)
+        {
+            if (found.Count > 0)
+            {
+                problems.Add(Fields.Error(code, step.Path, ("identity", identity), ("permission", right.Value), ("count", found.Count), ("devices", Some(found)))
+                    with
+                { Severity = warning ? ProblemSeverity.Warning : ProblemSeverity.Error });
+            }
+        }
+    }
+
+    /// <summary>The devices a step can reach now, and whether it will reach all of them.</summary>
+    private (IReadOnlyList<Device> Devices, bool Certain) Targets(Automation automation, Step.Command step)
+    {
+        switch (step.Target)
+        {
+            case CommandTarget.Device { Id.IsPlain: true } one:
+                return (site.Find(DeviceId.From(Guid.Parse(one.Id.Source))) is { } device ? [device] : [], false);
+            case CommandTarget.Several several:
+                return (site.Devices(several.Selector.Widest()), !several.Selector.HasPlaceholders);
+            case CommandTarget.Device { Id.Single: "trigger.device" } when FlowCompiler.ScopeOf(automation.Trigger) is { } scope:
+                return (site.Devices(scope.Widest()), false);
+            default:
+                return (site.Devices(new DeviceQuery(Enabled: true)), false);
+        }
+    }
+
+    /// <summary>The first devices of a list: enough to see which ones are meant.</summary>
+    private static List<Guid> Some(List<Device> devices) => [.. devices.Take(10).Select(d => d.Id.Value)];
+}

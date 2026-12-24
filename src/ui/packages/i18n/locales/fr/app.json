@@ -447,6 +447,38 @@
             "label": "Modifier les réglages de l'historique",
             "description": "Modifier la durée de conservation de l'historique et ce qui est enregistré. Une durée plus courte supprime de l'historique."
           }
+        },
+        "automations": {
+          "view": {
+            "label": "Voir la configuration des automatisations",
+            "description": "Voir les automatisations dans la configuration."
+          },
+          "edit": {
+            "label": "Modifier les automatisations",
+            "description": "Créer et modifier des automatisations."
+          }
+        }
+      },
+      "automations": {
+        "view": {
+          "label": "Voir les automatisations",
+          "description": "Voir les automatisations, leurs exécutions et ce qu'elles ont fait."
+        },
+        "run": {
+          "label": "Démarrer des automatisations",
+          "description": "Démarrer des automatisations à la main."
+        },
+        "control": {
+          "label": "Contrôler les automatisations",
+          "description": "Suspendre, reprendre et annuler les automatisations en cours."
+        },
+        "answer": {
+          "label": "Répondre aux automatisations",
+          "description": "Répondre aux questions qu'une automatisation pose aux opérateurs."
+        },
+        "testReal": {
+          "label": "Tester les automatisations sur de vrais équipements",
+          "description": "Laisser le test d'une automatisation envoyer des commandes à des équipements de test choisis."
         }
       }
     },
@@ -455,7 +487,8 @@
         "alarms": "Alarmes",
         "commands": "Commandes",
         "devices": "Équipements",
-        "workspace": "Espace de travail"
+        "workspace": "Espace de travail",
+        "automations": "Automatisations"
       },
       "configuration": "Configuration",
       "administration": "Administration"

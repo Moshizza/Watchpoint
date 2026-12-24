@@ -71,6 +71,14 @@ public sealed record ExprType(ExprTypeKind Kind, ExprType? ItemType = null, IRea
     /// <summary>Gets the object type instance.</summary>
     public static readonly ExprType Object = new(ExprTypeKind.Object);
 
+    /// <summary>Gets the members of an object and their types; <see langword="null"/> when they are not known, so that any member is accepted.</summary>
+    public IReadOnlyDictionary<string, ExprType>? Members { get; init; }
+
+    /// <summary>Creates an object type with known members: another member is an error of the expression.</summary>
+    /// <param name="members">The members.</param>
+    /// <returns>The object type.</returns>
+    public static ExprType ObjectOf(IReadOnlyDictionary<string, ExprType> members) => new(ExprTypeKind.Object) { Members = members };
+
     /// <summary>Creates a list type with the given item type.</summary>
     /// <param name="itemType">The type of items in the list.</param>
     /// <returns>A new <see cref="ExprType"/> representing the list.</returns>
