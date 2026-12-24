@@ -88,7 +88,7 @@ afterEach(() => {
 });
 
 describe('alarm history of a device', () => {
-  it('UIO-U-117 closed alarms of the last 30 days, paged', async () => {
+  it('UIO-U-121 closed alarms of the last 30 days, paged', async () => {
     const tab = await openTab(({ url }) =>
       url.searchParams.get('cursor') === 'c2'
         ? { items: [past('a3', { ruleName: null })], nextCursor: null }
@@ -113,7 +113,7 @@ describe('alarm history of a device', () => {
     expect(within(tab.section).queryByTestId('past-alarms-more')).toBeNull();
   });
 
-  it('UIO-U-118 the details of an alarm the server has forgotten come from the history', async () => {
+  it('UIO-U-122 the details of an alarm the server has forgotten come from the history', async () => {
     const tab = await openTab(() => ({ items: [past('a1')], nextCursor: null }), {
       'GET /api/v1/history/alarms/{id}': () => ({
         alarm: past('a1'),
@@ -151,7 +151,7 @@ describe('alarm history of a device', () => {
     expect(read?.url.searchParams.get('raisedAt')).toBe('2026-12-01T10:00:00.000Z');
   });
 
-  it('UIO-U-119 an alarm that closes on the page appears once the history has it', async () => {
+  it('UIO-U-123 an alarm that closes on the page appears once the history has it', async () => {
     const tab = await openTab(() => ({ items: [], nextCursor: null }));
     await within(tab.section).findByText('No alarm closed in the last 30 days');
     const open = alarm({ id: 'a9', device: 'd1' });
