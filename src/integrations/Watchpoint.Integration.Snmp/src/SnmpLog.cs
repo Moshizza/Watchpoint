@@ -38,6 +38,9 @@ internal static partial class SnmpLog
     [LoggerMessage(EventId = 5422, Level = LogLevel.Warning, Message = "Traps from more than {Count} unknown sources: further ones are not logged for now")]
     public static partial void TrapUnknownSourcesFull(ILogger logger, int count);
 
+    [LoggerMessage(EventId = 5423, Level = LogLevel.Warning, Message = "More than {Count} informs within the duplicate window: the oldest are forgotten (logged once a minute)")]
+    public static partial void InformsForgotten(ILogger logger, int count);
+
     [LoggerMessage(EventId = 5430, Level = LogLevel.Warning, Message = "UDP port {Port} unavailable: {Error}")]
     public static partial void PortUnavailable(ILogger logger, int port, string error);
 

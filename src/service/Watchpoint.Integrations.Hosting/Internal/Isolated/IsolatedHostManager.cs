@@ -77,21 +77,37 @@ internal sealed class IsolatedHostManager(HostingOptions options, IHostLauncher 
     public Task<NodeHostSession> GetSessionAsync(string key, CancellationToken ct) => Host(key).GetSessionAsync(ct);
 
     /// <summary>The host of a group key (created stopped on first use).</summary>
-    public IsolatedHost Host(string key) =>
-        _byKey.GetOrAdd(key, k =>
+    /// <remarks>
+    /// Under a lock, not <c>GetOrAdd</c>: its factory can run twice for one key, and the host found by id (the one a session is
+    /// accepted for) would then not be the one that is launched, so that every session of the launched one is refused.
+    /// </remarks>
+    public IsolatedHost Host(string key)
+    {
+        if (_byKey.TryGetValue(key, out var existing))
         {
-            var host = new IsolatedHost(k, Environment);
-            lock (_disabledLock)
+            return existing;
+        }
+
+        // The lock of the disabled hosts: a host is created with the setting that applies to it.
+        lock (_disabledLock)
+        {
+            if (_byKey.TryGetValue(key, out existing))
             {
-                if (_disabled.Contains(host.HostId))
-                {
-                    host.StartDisabled();
-                }
+                return existing;
             }
 
+            var host = new IsolatedHost(key, Environment);
+            if (_disabled.Contains(host.HostId))
+            {
+                host.StartDisabled();
+            }
+
+            // By id first: a host that can be found by its key, and so launched, is already known to AcceptAsync.
             _byId[host.Id] = host;
+            _byKey[key] = host;
             return host;
-        });
+        }
+    }
 
     /// <summary>Accepts (or refuses) a host's session: known host id, its one-time token, a shared protocol version.</summary>
     public async Task AcceptAsync(Hello hello, IAsyncStreamReader<HostToNode> reader, IServerStreamWriter<NodeToHost> writer, CancellationToken ct)

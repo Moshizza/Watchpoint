@@ -78,6 +78,11 @@ Request body default 10 MB (endpoint-specific overrides: package upload 500 MB, 
 50 MB), JSON max depth 32, header size 32 KB, URL length 8 KB, request timeout 60 s for normal
 endpoints (long operations return `202` + job id, §6.6).
 
+Without sign-in — an endpoint marked `AllowAnonymous`, or any request that carries no valid token (bodies are read before
+permissions are checked) — the body limit is 64 KiB (`ApiConventions.MaxUnauthenticatedBodyBytes`), whatever the endpoint
+allows a signed-in user. Only connectors' callbacks, which authenticate themselves, declare more (1 MiB, IRT §8). A
+refusal answers 413 `api.request.too_large`, is logged at most once a minute (2003) and counts in the request metrics.
+
 ### 4.2 Rate limits
 
 | Policy | Partition key | Limit |
@@ -443,6 +448,7 @@ public interface ILiveSink
 | EventId | Level | Message |
 |---|---|---|
 | 2001 | Error | Unhandled exception for {Method} {Route} trace {TraceId} |
+| 2003 | Warning | A request without sign-in had a body over the limit and was refused (at most once a minute) |
 | 2002 | Information/Debug | {Method} {Route} → {Status} in {DurationMs} ms (user {UserId}) |
 | 2010 | Information | Live connection {ConnectionId} opened for session {SessionId} ({ClientKind}) |
 | 2011 | Information | Live connection {ConnectionId} closed: {Reason} |
@@ -507,6 +513,10 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-028 | U | Compression for large JSON responses |
 | API-U-029 | U | Operation ids unique and follow naming rule |
 | API-U-030 | U | Every endpoint has RequirePermission or AllowAnonymous (reflection over endpoint metadata) |
+| API-U-075 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
+| API-U-076 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
+| API-U-031 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
+| API-U-032 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
 | API-U-031 | U | Hub refuses unsupported protocol version |
 | API-U-032 | U | Hub connection bound to session; 5th connection for same session refused |
 | API-U-033 | U | RenewToken extends connection; expiry without renewal → Closing("tokenExpired") after grace (TestClock) |
@@ -585,7 +595,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 
 | Task | Sections | Tests |
 |---|---|---|
-| T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-I-001…API-I-015, REG-I-008, REG-I-010 |
+| T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-U-075, API-U-076, API-I-001…API-I-015, REG-I-008, REG-I-010 |
 | T1.20 | §8, §9, §10 (live parts) | API-U-031…API-U-055, API-I-016…API-I-025 |
 | T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
 | T3.14 | user and session endpoints for the configuration UI (IDN §7.2) | API-U-058…API-U-060, API-U-064 |

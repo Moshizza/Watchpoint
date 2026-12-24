@@ -139,6 +139,7 @@
             "pollsSkipped": "Interrogations sautées",
             "trapPort": "Port des traps",
             "trapsReceived": "Traps reçus",
+            "informsForgotten": "Informs oubliés (trop nombreux à la fois)",
             "trapsUnknownSource": "Traps de sources inconnues",
             "actions": {
               "get": "Lire des objets",

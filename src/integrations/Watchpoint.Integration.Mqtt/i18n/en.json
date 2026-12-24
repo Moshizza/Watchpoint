@@ -29,6 +29,8 @@
             "decodeErrors": "Decode errors",
             "coalesced": "Messages coalesced",
             "dropped": "Messages dropped",
+            "queueDropped": "Messages dropped because they arrived too fast",
+            "oversized": "Messages over the size limit",
             "devicesCreated": "Devices created",
             "waitingAcknowledgements": "Messages waiting to be acknowledged",
             "lastError": "Last decode error",
@@ -135,7 +137,7 @@
             },
             "mappings": {
               "label": "Mapping rules",
-              "description": "How topics become devices, values and events. An event that must not be lost needs qos 1 or 2: at qos 0 the broker may drop it, and a flood of qos 0 messages piles up in memory."
+              "description": "How topics become devices, values and events. An event that must not be lost needs qos 1 or 2: at qos 0 the broker may drop it."
             },
             "maxMessagesPerSecond": {
               "label": "Messages per second limit",
@@ -144,6 +146,14 @@
             "maxDevices": {
               "label": "Device limit",
               "description": "Most devices created from messages."
+            },
+            "maxPacketBytes": {
+              "label": "Largest message (bytes)",
+              "description": "A larger message is dropped and counted."
+            },
+            "maxQueuedMessages": {
+              "label": "Waiting message limit",
+              "description": "Most QoS 0 messages waiting to be processed; beyond it the oldest are dropped."
             },
             "staleAfter": {
               "label": "Stale after",

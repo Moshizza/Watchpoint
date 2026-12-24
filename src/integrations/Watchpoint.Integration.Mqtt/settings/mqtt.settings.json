@@ -42,6 +42,8 @@
     },
     "maxMessagesPerSecond": { "type": "integer", "minimum": 1, "default": 5000 },
     "maxDevices": { "type": "integer", "minimum": 1, "maximum": 50000, "default": 10000 },
+    "maxPacketBytes": { "type": "integer", "minimum": 1024, "maximum": 268435455, "default": 1048576 },
+    "maxQueuedMessages": { "type": "integer", "minimum": 1, "maximum": 1000000, "default": 20000 },
     "staleAfter": { "type": "duration" },
     "deviceOfflineAfter": { "type": "duration" }
   }
