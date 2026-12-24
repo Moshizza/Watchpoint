@@ -296,7 +296,8 @@ unless they end before the records the log still has and the ones held here are 
   3. Check connection status: not `Connected`/`Degraded` → keep queued until expiry, unless
      `Commands:FailFastWhenDisconnected` (default **true** for user commands): then
      `command.failed` with `ConnectionDown` immediately (operators must know now), key
-     `errors.commands.connection.down` (arg `state`). The setting applies to commands of people (issuer `User` or
+     `errors.commands.connection.down` (arg `state`; while the connection's package is being upgraded, IRT §11,
+     `errors.commands.connection.upgrading`, also in state `Configured` or `Starting`). The setting applies to commands of people (issuer `User` or
      `Federation`); automations, scripts and alarm actions always wait until expiry (or the connection comes back).
      A connection about to run (`Configured` before the `Connections` start-up phase, `Starting`) is not down: its
      commands wait, so commands requeued by the recovery (§8, which runs before the connections start) are dispatched
@@ -476,7 +477,7 @@ meanwhile follows it and needs no fresh snapshot afterwards (T1.25g).
 `commands.outside_schedule`, `commands.client_kind_not_allowed`, `commands.reason.required`,
 `commands.connection.missing`, `commands.not_before.too_far`, `commands.group.too_large`,
 `commands.cancel.too_late`, `commands.approval.self_forbidden`, `commands.approval.expired`,
-`commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connector.failed`,
+`commands.approval.not_pending`, `commands.outcome_unknown`, `commands.connection.down`, `commands.connection.upgrading`, `commands.connector.failed`,
 `commands.group.nothing_to_retry`, `commands.group.key_reused` (409), `commands.key_reused` (409),
 `commands.command.not_found` (no active command and
 none finished in the last 24 h), plus connector failure messages. Failure message key (not an error):

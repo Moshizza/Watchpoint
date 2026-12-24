@@ -102,7 +102,7 @@ request context use `AuditActor.System("scheduler")`.
 | alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted` |
 | secrets | `created`, `replaced`, `deleted`, `readDenied`, `readAggregate` |
 | maintenance | `started`, `extended`, `ended`, `autoEnded` |
-| integrations | `packageInstalled`, `packageRemoved`, `connectionEnabled`, `connectionDisabled`, `diagnosticActionRun`, `hostPaired`, `hostPairingCodeCreated`, `hostDeleted`, `hostRestarted`, `hostCertificateRenewed` (M4, IHO §7–§8) |
+| integrations | `packageInstalled`, `packageRemoved`, `connectionEnabled`, `connectionDisabled`, `diagnosticActionRun`, `connectionUpgradeStarted`, `connectionUpgradeCancelled`, `connectionUpgraded`, `connectionUpgradeRolledBack`, `connectionUpgradeRefused` (IRT §11), `hostPaired`, `hostPairingCodeCreated`, `hostDeleted`, `hostRestarted`, `hostCertificateRenewed` (M4, IHO §7–§8) |
 | privacy | `personalDataViewed` (aggregate), `personalDataPurged` (HIS §12), `subjectExported`, `subjectErased`, `eventsExported` |
 | video (M6), licence (M7), scripts (M8), cluster (M9) | added by those specs |
 | audit | `chainVerificationFailed`, `checkpointCreated`, `retentionPurged`, `exported` |
