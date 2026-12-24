@@ -4,7 +4,177 @@
       "integration": {
         "mqtt": {
           "name": "موصل MQTT",
-          "description": "موصل MQTT 5.0 و 3.1.1"
+          "description": "موصل MQTT 5.0 و 3.1.1",
+          "messages": {
+            "diagnostics": {
+              "sniff": "{count} رسالة على {filter} ({omitted} غير معروضة):\n{samples}",
+              "sniffLost": "أغلق الوسيط اتصال الاستماع بعد {count} رسالة على {filter} ({omitted} غير معروضة):\n{samples}",
+              "testMapping": "الجهاز {deviceId} ({type}، {name}): {target} = {value} (الوقت {time}). لم يُنشر أي شيء ولم يُبلَّغ عنه.",
+              "testNoMatch": "الموضوع {topic} لا يطابق القاعدة (الاشتراك {filter}).",
+              "testDecodeError": "لا تستطيع القاعدة فك ترميز الحمولة: {error}",
+              "publish": "نُشر {bytes} بايت على {topic} (QoS {qos}، الاحتفاظ {retain}).",
+              "stats": "{received} رسالة طابقت قاعدة؛ أخطاء فك الترميز {decodeErrors}، المدمجة {coalesced}، المهملة {dropped}، الأجهزة المنشأة {devicesCreated}.\n{rules}\nآخر خطأ: {lastError}"
+            },
+            "connection": {
+              "authentication": "رفض الوسيط اسم المستخدم أو كلمة المرور أو الشهادة ({reason}).",
+              "tls": "فشل TLS: شهادة الوسيط غير موثوقة أو لا تطابق المضيف، أو رفض الوسيط شهادة العميل. {reason}",
+              "unreachable": "تعذّر الوصول إلى الوسيط: {reason}",
+              "clientCertificateMissing": "مطلوب شهادة عميل: أدخل الشهادة ومفتاحها ضمن الأسرار.",
+              "refused": "رفض الوسيط الاتصال ({reason})."
+            }
+          },
+          "diagnostics": {
+            "connected": "متصل بالوسيط",
+            "received": "الرسائل المطابقة لقاعدة",
+            "decodeErrors": "أخطاء فك الترميز",
+            "coalesced": "الرسائل المدمجة",
+            "dropped": "الرسائل المهملة",
+            "queueDropped": "رسائل أُسقطت لوصولها بسرعة كبيرة",
+            "oversized": "رسائل تتجاوز حد الحجم",
+            "devicesCreated": "الأجهزة المنشأة",
+            "waitingAcknowledgements": "رسائل تنتظر تأكيد الاستلام",
+            "lastError": "آخر خطأ في فك الترميز",
+            "actions": {
+              "sniff": "الاستماع إلى المواضيع",
+              "testMapping": "اختبار قاعدة ربط",
+              "publish": "نشر رسالة",
+              "stats": "الإحصاءات"
+            }
+          },
+          "errors": {
+            "mqtt": {
+              "diagnostics": {
+                "unknown_action": "إجراء تشخيص غير معروف: {actionId}.",
+                "invalid_filter": "مرشح مواضيع غير صالح (الاشتراكات المشتركة غير مسموح بها).",
+                "invalid_topic": "موضوع النشر لا يحتوي على أحرف بدل.",
+                "command_rule": "قاعدة الأمر لا تفك ترميز أي رسالة.",
+                "sniff_failed": "تعذر الاستماع إلى الوسيط: {reason}",
+                "not_connected": "الموصل غير متصل بالوسيط.",
+                "publish_refused": "رفض الوسيط الرسالة ({reason}).",
+                "publish_failed": "تعذر النشر: {reason}"
+              },
+              "settings": {
+                "plain_not_allowed": "يتطلب اتصال TCP غير المشفّر تفعيل «السماح باتصال TCP غير مشفّر» (allowPlain = true) إضافة إلى إيقاف «استخدام TLS». فعّله أو استخدم TLS."
+              }
+            }
+          },
+          "settings": {
+            "host": {
+              "label": "مضيف الوسيط",
+              "description": "اسم الوسيط أو عنوان IP الخاص به."
+            },
+            "port": {
+              "label": "المنفذ",
+              "description": "فارغ: 8883 مع TLS و1883 بدونه."
+            },
+            "protocolVersion": {
+              "label": "إصدار MQTT",
+              "description": "5.0 أو 3.1.1 أو 3.1."
+            },
+            "allowPlain": {
+              "label": "السماح باتصال TCP غير مشفّر",
+              "description": "تحذير: بدون TLS تنتقل كلمة المرور والرسائل عبر الشبكة دون تشفير. مطلوب، مع إيقاف «استخدام TLS»، للوسيط الذي لا يدعم TLS."
+            },
+            "tls": {
+              "label": "TLS",
+              "description": "التشفير والتحقق من الوسيط.",
+              "enabled": {
+                "label": "استخدام TLS",
+                "description": "إيقافه يتطلب أيضًا «السماح باتصال TCP غير مشفّر»."
+              },
+              "mode": {
+                "label": "التحقق من الشهادة",
+                "description": "system: الشهادات الموثوقة على الحاسوب؛ customCa: سلطة الشهادات الخاصة بك؛ pin: شهادة محددة بعينها."
+              },
+              "customCaCertificate": {
+                "label": "شهادة سلطة التصديق (PEM)",
+                "description": "شهادة سلطتك، للتحقق من نوع customCa."
+              },
+              "pinnedCertificateThumbprint": {
+                "label": "بصمة الشهادة المثبّتة",
+                "description": "بصمة SHA-256 لشهادة الوسيط، للتحقق من نوع pin."
+              }
+            },
+            "clientId": {
+              "label": "معرّف العميل",
+              "description": "فريد على الوسيط؛ اتركه فارغًا للحصول على معرّف تلقائي."
+            },
+            "cleanSession": {
+              "label": "جلسة جديدة",
+              "description": "عند الإيقاف يحتفظ الوسيط برسائل QoS 1 و2 أثناء انقطاع الاتصال."
+            },
+            "keepAlive": {
+              "label": "إبقاء الاتصال",
+              "description": "أطول صمت قبل أن يتحقق العميل من الوسيط."
+            },
+            "auth": {
+              "label": "المصادقة",
+              "description": "كيف يعرّف الاتصال بنفسه.",
+              "username": {
+                "label": "اسم المستخدم",
+                "description": "تُدخل كلمة المرور ضمن الأسرار."
+              },
+              "clientCertificate": {
+                "label": "استخدام شهادة العميل",
+                "description": "تُدخل الشهادة والمفتاح ضمن الأسرار."
+              }
+            },
+            "availability": {
+              "label": "التوفر",
+              "description": "موضوع تعلن عليه البوابة إن كانت متصلة.",
+              "topic": {
+                "label": "موضوع التوفر",
+                "description": "موضوع رسائل الاتصال وانقطاعه."
+              },
+              "onlinePayload": {
+                "label": "رسالة «متصل»",
+                "description": "المحتوى الذي يعني متصل."
+              },
+              "offlinePayload": {
+                "label": "رسالة «غير متصل»",
+                "description": "المحتوى الذي يعني غير متصل."
+              }
+            },
+            "mappings": {
+              "label": "قواعد الربط",
+              "description": "كيف تتحول المواضيع إلى أجهزة وقيم وأحداث. الحدث الذي يجب ألا يضيع يحتاج إلى qos 1 أو 2: مع qos 0 قد يسقطه الوسيط."
+            },
+            "maxMessagesPerSecond": {
+              "label": "حد الرسائل في الثانية",
+              "description": "عند تجاوزه تُدمج القيم؛ وتُحفظ جميع الأحداث."
+            },
+            "maxDevices": {
+              "label": "حد الأجهزة",
+              "description": "أقصى عدد من الأجهزة المنشأة من الرسائل."
+            },
+            "maxPacketBytes": {
+              "label": "أكبر رسالة (بايت)",
+              "description": "تُسقَط الرسالة الأكبر ويتم عدّها."
+            },
+            "maxQueuedMessages": {
+              "label": "حد الرسائل المنتظرة",
+              "description": "أقصى عدد من رسائل QoS 0 المنتظرة للمعالجة، وبعده تُسقَط الأقدم."
+            },
+            "staleAfter": {
+              "label": "قديم بعد",
+              "description": "مدة الصمت التي تصبح بعدها القيمة غير مؤكدة."
+            },
+            "deviceOfflineAfter": {
+              "label": "غير متصل بعد",
+              "description": "مدة الصمت التي يُعتبر بعدها الجهاز غير متصل."
+            }
+          },
+          "secrets": {
+            "password": {
+              "label": "كلمة المرور"
+            },
+            "clientCertificate": {
+              "label": "شهادة العميل (PEM)"
+            },
+            "clientKey": {
+              "label": "المفتاح الخاص للعميل (PEM)"
+            }
+          }
         }
       }
     }

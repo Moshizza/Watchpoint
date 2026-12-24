@@ -143,6 +143,8 @@ public sealed class LiveHubTests
 
         public int? MaxPerConnection => null;
 
+        public IReadOnlyList<Type> ItemTypes => [typeof(TestDelta)];
+
         public ValueTask<Watchpoint.Kernel.Results.Result<ILiveSubscription>> CreateAsync(Watchpoint.Api.Contracts.ICurrentUser user, System.Text.Json.JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>
             ValueTask.FromResult(Watchpoint.Kernel.Results.Result.Success<ILiveSubscription>(new ScriptSubscription(new CountingSink(sink, filter.GetProperty("n").GetInt32()), filter, resumeFrom)));
     }

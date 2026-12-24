@@ -4,7 +4,177 @@
       "integration": {
         "mqtt": {
           "name": "MQTT Connector",
-          "description": "MQTT 5.0 and 3.1.1 connector"
+          "description": "MQTT 5.0 and 3.1.1 connector",
+          "messages": {
+            "diagnostics": {
+              "sniff": "{count} messages on {filter} ({omitted} not shown):\n{samples}",
+              "sniffLost": "The broker closed the sniffing connection after {count} messages on {filter} ({omitted} not shown):\n{samples}",
+              "testMapping": "Device {deviceId} ({type}, {name}): {target} = {value} (time {time}). Nothing was published or reported.",
+              "testNoMatch": "The topic {topic} does not match the rule (subscription {filter}).",
+              "testDecodeError": "The rule cannot decode the payload: {error}",
+              "publish": "Published {bytes} bytes to {topic} (QoS {qos}, retain {retain}).",
+              "stats": "{received} messages matched a rule; decode errors {decodeErrors}, coalesced {coalesced}, dropped {dropped}, devices created {devicesCreated}.\n{rules}\nLast error: {lastError}"
+            },
+            "connection": {
+              "authentication": "The broker refused the user name, password or certificate ({reason}).",
+              "tls": "TLS failed: the broker certificate is not trusted or does not match the host, or the broker refused the client certificate. {reason}",
+              "unreachable": "The broker cannot be reached: {reason}",
+              "clientCertificateMissing": "A client certificate is asked for: enter the certificate and its key among the secrets.",
+              "refused": "The broker refused the connection ({reason})."
+            }
+          },
+          "diagnostics": {
+            "connected": "Connected to the broker",
+            "received": "Messages matching a rule",
+            "decodeErrors": "Decode errors",
+            "coalesced": "Messages coalesced",
+            "dropped": "Messages dropped",
+            "queueDropped": "Messages dropped because they arrived too fast",
+            "oversized": "Messages over the size limit",
+            "devicesCreated": "Devices created",
+            "waitingAcknowledgements": "Messages waiting to be acknowledged",
+            "lastError": "Last decode error",
+            "actions": {
+              "sniff": "Listen to topics",
+              "testMapping": "Test a mapping rule",
+              "publish": "Publish a message",
+              "stats": "Statistics"
+            }
+          },
+          "errors": {
+            "mqtt": {
+              "diagnostics": {
+                "unknown_action": "Unknown diagnostic action {actionId}.",
+                "invalid_filter": "Invalid topic filter (shared subscriptions are not allowed).",
+                "invalid_topic": "A topic to publish to has no wildcard.",
+                "command_rule": "A command rule decodes no message.",
+                "sniff_failed": "Could not listen to the broker: {reason}",
+                "not_connected": "The connector is not connected to the broker.",
+                "publish_refused": "The broker refused the message ({reason}).",
+                "publish_failed": "Could not publish: {reason}"
+              },
+              "settings": {
+                "plain_not_allowed": "Plain TCP needs \"Allow plain TCP\" switched on as well as \"Use TLS\" switched off (allowPlain = true). Switch it on, or use TLS."
+              }
+            }
+          },
+          "settings": {
+            "host": {
+              "label": "Broker host",
+              "description": "Host name or IP address of the broker."
+            },
+            "port": {
+              "label": "Port",
+              "description": "Empty: 8883 with TLS, 1883 without."
+            },
+            "protocolVersion": {
+              "label": "MQTT version",
+              "description": "5.0, 3.1.1 or 3.1."
+            },
+            "allowPlain": {
+              "label": "Allow plain TCP",
+              "description": "Warning: without TLS, the password and the messages cross the network in clear. Needed, together with \"Use TLS\" switched off, for a broker without TLS."
+            },
+            "tls": {
+              "label": "TLS",
+              "description": "Encryption and verification of the broker.",
+              "enabled": {
+                "label": "Use TLS",
+                "description": "Switching it off also needs \"Allow plain TCP\"."
+              },
+              "mode": {
+                "label": "Certificate check",
+                "description": "system: certificates trusted by the computer; customCa: your own certificate authority; pin: one exact certificate."
+              },
+              "customCaCertificate": {
+                "label": "CA certificate (PEM)",
+                "description": "Certificate of your authority, for the customCa check."
+              },
+              "pinnedCertificateThumbprint": {
+                "label": "Pinned certificate fingerprint",
+                "description": "SHA-256 fingerprint of the broker certificate, for the pin check."
+              }
+            },
+            "clientId": {
+              "label": "Client identifier",
+              "description": "Unique on the broker; empty for an automatic one."
+            },
+            "cleanSession": {
+              "label": "Clean session",
+              "description": "Off: the broker keeps QoS 1 and 2 messages while the connection is away."
+            },
+            "keepAlive": {
+              "label": "Keep alive",
+              "description": "Longest silence before the client pings the broker."
+            },
+            "auth": {
+              "label": "Authentication",
+              "description": "How the connection identifies itself.",
+              "username": {
+                "label": "User name",
+                "description": "The password is entered among the secrets."
+              },
+              "clientCertificate": {
+                "label": "Use a client certificate",
+                "description": "Certificate and key are entered among the secrets."
+              }
+            },
+            "availability": {
+              "label": "Availability",
+              "description": "Topic on which a gateway says whether it is online.",
+              "topic": {
+                "label": "Availability topic",
+                "description": "Topic of the online and offline messages."
+              },
+              "onlinePayload": {
+                "label": "Online message",
+                "description": "Content that means online."
+              },
+              "offlinePayload": {
+                "label": "Offline message",
+                "description": "Content that means offline."
+              }
+            },
+            "mappings": {
+              "label": "Mapping rules",
+              "description": "How topics become devices, values and events. An event that must not be lost needs qos 1 or 2: at qos 0 the broker may drop it."
+            },
+            "maxMessagesPerSecond": {
+              "label": "Messages per second limit",
+              "description": "Above it, values are coalesced; events are all kept."
+            },
+            "maxDevices": {
+              "label": "Device limit",
+              "description": "Most devices created from messages."
+            },
+            "maxPacketBytes": {
+              "label": "Largest message (bytes)",
+              "description": "A larger message is dropped and counted."
+            },
+            "maxQueuedMessages": {
+              "label": "Waiting message limit",
+              "description": "Most QoS 0 messages waiting to be processed; beyond it the oldest are dropped."
+            },
+            "staleAfter": {
+              "label": "Stale after",
+              "description": "Silence after which a value is no longer sure."
+            },
+            "deviceOfflineAfter": {
+              "label": "Offline after",
+              "description": "Silence after which a device is offline."
+            }
+          },
+          "secrets": {
+            "password": {
+              "label": "Password"
+            },
+            "clientCertificate": {
+              "label": "Client certificate (PEM)"
+            },
+            "clientKey": {
+              "label": "Client private key (PEM)"
+            }
+          }
         }
       }
     }

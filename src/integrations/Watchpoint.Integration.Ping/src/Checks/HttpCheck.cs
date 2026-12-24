@@ -7,6 +7,7 @@ using System.Security.Cryptography.X509Certificates;
 using System.Text;
 using System.Text.RegularExpressions;
 using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Integration.Sdk.Logging;
 
 namespace Watchpoint.Integration.Ping.Checks;
 
@@ -91,6 +92,9 @@ internal sealed class HttpCheck(ISecureHttp http, ISecretAccessor secrets, ICert
     private readonly ConcurrentDictionary<string, HttpClient> _clients = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, (DateTimeOffset At, DateTimeOffset? NotAfter)> _certificates = new(StringComparer.Ordinal);
 
+    /// <summary>Gets whether the protocol trace is on: only then an excerpt of the body is kept.</summary>
+    public Func<bool>? Tracing { get; init; }
+
     public async ValueTask<CheckResult> RunAsync(PingTarget target, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(target);
@@ -107,6 +111,7 @@ internal sealed class HttpCheck(ISecureHttp http, ISecretAccessor secrets, ICert
         cts.CancelAfter(target.Timeout);
         int status;
         bool? matched = null;
+        string? excerpt = null;
         double responseMs;
         try
         {
@@ -118,6 +123,10 @@ internal sealed class HttpCheck(ISecureHttp http, ISecretAccessor secrets, ICert
             {
                 var body = await ReadBodyAsync(response.Content, cts.Token).ConfigureAwait(false);
                 matched = Matches(regex, body);
+                if (Tracing?.Invoke() == true)
+                {
+                    excerpt = await ExcerptAsync(request, options, body, cts.Token).ConfigureAwait(false);
+                }
             }
         }
         catch (OperationCanceledException) when (!ct.IsCancellationRequested)
@@ -136,7 +145,10 @@ internal sealed class HttpCheck(ISecureHttp http, ISecretAccessor secrets, ICert
         }
 
         var expected = options.Expected(status);
-        return new CheckResult(expected, responseMs, null, status, matched, days, expected ? null : StatusError, Elapsed(start));
+        return new CheckResult(expected, responseMs, null, status, matched, days, expected ? null : StatusError, Elapsed(start))
+        {
+            Excerpt = excerpt,
+        };
     }
 
     /// <summary>The <see cref="ISecureHttp"/> options of a target: TLS mode, pin or custom CA, timeout, http allowed.</summary>
@@ -196,6 +208,26 @@ internal sealed class HttpCheck(ISecureHttp http, ISecretAccessor secrets, ICert
         }
 
         _clients.Clear();
+    }
+
+    /// <summary>The body as a trace shows it: the server may echo what it was sent, so every header value and the secret are masked.</summary>
+    private async ValueTask<string> ExcerptAsync(HttpRequestMessage request, HttpOptions options, string body, CancellationToken ct)
+    {
+        var hidden = request.Headers.SelectMany(h => h.Value).ToList();
+        if (options.Headers.Any(h => h.Value.Contains(SecretPlaceholder, StringComparison.Ordinal)))
+        {
+            using var secret = await secrets.GetAsync(SecretField, ct).ConfigureAwait(false);
+            secret?.UseAsString(s =>
+            {
+                hidden.Add(s);
+                return 0;
+            });
+        }
+
+        var values = hidden.Where(v => v.Length > 0).OrderByDescending(v => v.Length).ToList();
+        return RedactionExtensions.Excerpt(Encoding.UTF8.GetBytes(body),
+            text => values.Aggregate(text, (t, v) => t.Replace(v, "***", StringComparison.Ordinal)),
+            values.Count == 0 ? 0 : Encoding.UTF8.GetByteCount(values[0]));
     }
 
     private static string Classify(HttpRequestException ex)

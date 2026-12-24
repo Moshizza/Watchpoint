@@ -140,14 +140,15 @@ export const isShown = (field: SettingsField, values: SettingsValues) =>
 
 /**
  * The settings document of the form's values over the stored one. A default the user did not touch is not written, so
- * that a later version of the package can change it; what was stored stays stored, unknown members included.
+ * that a later version of the package can change it; what was stored stays stored, except what a nested object no longer
+ * declares: the API refuses it (SCM §4.4) and the form has no field to remove it.
  */
 export function settingsDocument(
   fields: readonly SettingsField[],
   values: SettingsValues,
   stored: Record<string, unknown> = {},
 ): Record<string, unknown> {
-  let document: unknown = stored;
+  let document: unknown = withoutUndeclared(fields, stored);
   for (const field of fields) {
     const pointer = pointerOf(field.key);
     const value = values[field.key];
@@ -161,6 +162,24 @@ export function settingsDocument(
     }
   }
   return document as Record<string, unknown>;
+}
+
+/** The stored document without the members of an opened object that have no field. */
+function withoutUndeclared(fields: readonly SettingsField[], stored: Record<string, unknown>): unknown {
+  const declared = new Set(fields.map((field) => field.key));
+  const objects = new Set(
+    fields.filter((field) => field.key.includes('/')).map((field) => field.key.replace(/\/.*/, '')),
+  );
+  let document: unknown = stored;
+  for (const name of objects) {
+    const object = valueAt(stored, pointerOf(name));
+    for (const member of Object.keys(typeof object === 'object' && object !== null ? object : {})) {
+      if (!declared.has(`${name}/${member}`)) {
+        document = withValueAt(document, pointerOf(`${name}/${member}`), undefined);
+      }
+    }
+  }
+  return document;
 }
 
 /** An enumeration of numbers comes out of a `select` as text. */

@@ -1,4 +1,14 @@
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type ReactNode,
+} from 'react';
 import { useOperation } from '../app/context.tsx';
 import { usePermissions } from '../permissions/permissions.ts';
 import type { SoundHandle } from '../platform.ts';
@@ -59,14 +69,38 @@ function useAudioUnlocked(): [boolean, () => void] {
       window.removeEventListener('keydown', unlock);
     };
   }, [unlocked]);
-  return [unlocked, () => setUnlocked(true)];
+  const unlock = useCallback(() => setUnlocked(true), []);
+  return [unlocked, unlock];
+}
+
+/** What the sound controls show and do (UIO §9). */
+export interface AlarmSound {
+  /** The browser lets nothing play until the user interacts with the page. */
+  blocked: boolean;
+  unlock(): void;
+  /** When the mute ends, or `undefined` while not muted. */
+  mutedUntil: number | undefined;
+  canMute: boolean;
+  mute(): void;
+  unmute(): void;
+}
+
+const AlarmSoundContext = createContext<AlarmSound | undefined>(undefined);
+
+export function useAlarmSound(): AlarmSound {
+  const value = useContext(AlarmSoundContext);
+  if (value === undefined) {
+    throw new Error('AlarmAlerts is missing');
+  }
+  return value;
 }
 
 /**
- * Alarm sounds, pop-ups and the mute control (UIO §9), mounted once by the alarms provider. Only new alarms (after the
- * first snapshot) sound or pop up; the critical sound loops while any critical alarm the user may see is unacknowledged.
+ * Alarm sounds, pop-ups and the mute state (UIO §9), mounted once by the alarms provider; the controls are
+ * `AlarmSoundControls.tsx`. Only new alarms (after the first snapshot) sound or pop up; the critical sound loops while
+ * any critical alarm the user may see is unacknowledged.
  */
-export function AlarmAlerts() {
+export function AlarmAlerts(props: { children: ReactNode }) {
   const { platform } = useOperation();
   const { live, open } = useAlarms();
   const permissions = usePermissions();
@@ -157,47 +191,27 @@ export function AlarmAlerts() {
     };
   }, [looping, platform]);
 
-  const mute = () => {
+  const mute = useCallback(() => {
     const until = Date.now() + muteMs;
     preferences.write('alarms.mutedUntil', until);
     setNow(Date.now());
     setMutedUntil(until);
-  };
-  const unmute = () => {
+  }, [preferences]);
+  const unmute = useCallback(() => {
     preferences.write('alarms.mutedUntil', 0);
     setMutedUntil(0);
-  };
+  }, [preferences]);
   const canMute = permissions.has(muteAlarmsPermission);
-  if (unlocked && !muted && !canMute) {
-    return null;
-  }
-  return (
-    <div
-      data-testid="alarm-sound-bar"
-      role="status"
-      style={{ position: 'fixed', insetBlockEnd: 8, insetInlineEnd: 8, display: 'flex', gap: 8, zIndex: 50 }}
-    >
-      {!unlocked && (
-        <button type="button" data-testid="alarm-sound-enable" onClick={unlock}>
-          {text.t('alarms.sound.enable')}
-        </button>
-      )}
-      {muted ? (
-        <span data-testid="alarm-muted">
-          {text.t('alarms.sound.muted', { time: new Date(mutedUntil).toLocaleTimeString(text.culture) })}{' '}
-          {canMute && (
-            <button type="button" data-testid="alarm-unmute" onClick={unmute}>
-              {text.t('alarms.sound.unmute')}
-            </button>
-          )}
-        </span>
-      ) : (
-        canMute && (
-          <button type="button" data-testid="alarm-mute" onClick={mute}>
-            {text.t('alarms.sound.mute')}
-          </button>
-        )
-      )}
-    </div>
+  const sound = useMemo<AlarmSound>(
+    () => ({
+      blocked: !unlocked,
+      unlock,
+      mutedUntil: muted ? mutedUntil : undefined,
+      canMute,
+      mute,
+      unmute,
+    }),
+    [unlocked, unlock, muted, mutedUntil, canMute, mute, unmute],
   );
+  return <AlarmSoundContext.Provider value={sound}>{props.children}</AlarmSoundContext.Provider>;
 }

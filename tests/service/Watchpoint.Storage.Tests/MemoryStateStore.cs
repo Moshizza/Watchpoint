@@ -9,8 +9,13 @@ internal sealed class MemoryStateStore : IStateStore
     private readonly Dictionary<(string, Guid), StateItem> _items = [];
     private readonly Dictionary<(string, int), long> _checkpoints = [];
 
-    public Task WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
+    public Task<bool> WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
     {
+        if (_checkpoints.GetValueOrDefault((batch.Consumer, batch.Partition)) > batch.CollectedAt)
+        {
+            return Task.FromResult(false);
+        }
+
         foreach (var item in batch.Upserts)
         {
             _items[(item.Kind, item.Key)] = item;
@@ -22,7 +27,7 @@ internal sealed class MemoryStateStore : IStateStore
         }
 
         _checkpoints[(batch.Consumer, batch.Partition)] = batch.Sequence;
-        return Task.CompletedTask;
+        return Task.FromResult(true);
     }
 
     public async IAsyncEnumerable<StateItem> ReadItemsAsync(string kind, IReadOnlyCollection<int> partitions, [EnumeratorCancellation] CancellationToken ct)

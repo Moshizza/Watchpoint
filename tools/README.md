@@ -2,5 +2,6 @@
 
 Developer tools and generators (`wptypes`, `wppack`, `wpsim`, scripts). Each tool documents itself in its folder.
 
-- `next-task.py`: prints the next available task of `Architecture/tasks.md` (used by agents, see `CLAUDE.md`); `--list` shows the whole dependency order.
-- `ci/`: helpers of the `ci` workflow (what a pull request needs, test shards, completeness check, pinned downloads); see [Architecture/README.md §10.1](../Architecture/README.md#101-how-ciyml-is-split).
+- `next-task.py`: prints the next available task of `Architecture/tasks/` (used by agents, see `CLAUDE.md`); `--list` shows the whole dependency order.
+- `tasks.py`: `check` tells whether the task and agent files are complete and fit together (CI runs it); `overview [M3]` prints the sheet as tables.
+- `ci/`: helpers of the `ci` workflow (what a pull request needs, test shards, completeness check, pinned downloads, package advisories); see [Architecture/README.md §10.1](../Architecture/README.md#101-how-ciyml-is-split).

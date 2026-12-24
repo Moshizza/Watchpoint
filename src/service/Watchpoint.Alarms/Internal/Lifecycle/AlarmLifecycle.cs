@@ -551,8 +551,8 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
                 {
                     var from = current.Priority;
                     current = current with { Priority = to };
-                    result.Add(Store(new AlarmTransition("alarm.priorityChanged", current, AlarmActor.System, now,
-                        new Dictionary<string, object?> { ["from"] = from, ["to"] = to, ["step"] = i })));
+                    result.Add(new AlarmTransition("alarm.priorityChanged", current, AlarmActor.System, now,
+                        new Dictionary<string, object?> { ["from"] = from, ["to"] = to, ["step"] = i }));
                 }
 
                 current = current with
@@ -561,14 +561,20 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
                     EscalatedSteps = [.. current.EscalatedSteps, i],
                     LouderSound = current.LouderSound || step.LouderSound,
                 };
-                result.Add(Store(new AlarmTransition("alarm.escalated", current, AlarmActor.System, now, new Dictionary<string, object?>
+                result.Add(new AlarmTransition("alarm.escalated", current, AlarmActor.System, now, new Dictionary<string, object?>
                 {
                     ["level"] = current.EscalationLevel,
                     ["step"] = i,
                     ["groups"] = step.NotifyGroups.Select(g => g.Value.ToString()).ToList(),
                     ["louderSound"] = step.LouderSound,
-                })));
+                }));
                 fired?.Add((current, step));
+            }
+
+            if (!ReferenceEquals(current, alarm))
+            {
+                // Stored once: a reader sees the new priority and the new level together, never half an escalation.
+                Store(current);
             }
         }
 

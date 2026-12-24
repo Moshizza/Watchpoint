@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /** Expands location tree items by name, in order, with their expand button (NavTree), then selects the last. */
 export async function openLocation(page: Page, path: readonly string[]): Promise<void> {
@@ -15,9 +15,30 @@ export async function openLocation(page: Page, path: readonly string[]): Promise
   }
 }
 
+/**
+ * Brings a device of the explorer list into view and returns its name cell. The list renders only the rows near the
+ * visible part (DataGrid), so it is scrolled from the top with the mouse wheel, as an operator does.
+ */
+export async function showDevice(page: Page, name: string): Promise<Locator> {
+  const grid = page.getByRole('region', { name: 'Devices' }).getByTestId('data-grid');
+  const cell = grid.getByRole('cell', { name, exact: true }).first();
+  await expect(grid.getByRole('cell').nth(1)).toBeVisible();
+  await grid.evaluate((element) => element.scrollTo({ top: 0 }));
+  await grid.hover();
+  await expect(async () => {
+    if (!(await cell.isVisible())) {
+      await page.mouse.wheel(0, 200);
+    }
+    await expect(cell).toBeVisible({ timeout: 250 });
+  }, `device ${name} in the list`).toPass({ timeout: 30_000, intervals: [50] });
+  await cell.scrollIntoViewIfNeeded();
+  await expect(cell).toBeInViewport();
+  return cell;
+}
+
 /** Opens a device page from the explorer list (double click on the row, DeviceList). */
 export async function openDevice(page: Page, name: string): Promise<void> {
-  await page.getByRole('cell', { name, exact: true }).first().dblclick();
+  await (await showDevice(page, name)).dblclick();
   await expect(page.getByRole('heading', { level: 1, name })).toBeVisible();
 }
 

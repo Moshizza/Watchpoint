@@ -144,7 +144,7 @@ export function ConnectionDetailsPage() {
   const integrations = useIntegrationsApi();
   const queryClient = useQueryClient();
   const query = useConnection(id, { pollMs: counterPollMs });
-  const live = useLiveConnections();
+  const { statuses: live, accessEnded } = useLiveConnections();
   const operate = usePermission('config.integrations.operate');
   const edit = usePermission('config.integrations.edit');
   const [busy, setBusy] = useState(false);
@@ -188,6 +188,7 @@ export function ConnectionDetailsPage() {
   ] as const;
   return (
     <ConfigPage
+      accessEnded={accessEnded}
       path="/config/integrations"
       title={nameText(connection.name)}
       toolbar={

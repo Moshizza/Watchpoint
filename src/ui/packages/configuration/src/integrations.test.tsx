@@ -119,6 +119,49 @@ describe('packages', () => {
     ).toBe('unknown');
   });
 
+  it('UIF-U-125 packages and connections sort by their headers, by keyboard too', async () => {
+    const user = userEvent.setup();
+    await renderIntegrations({
+      initialEntries: [packagesPage],
+      connections: [connection(), connection({ id: 'c9', name: { default: 'Annex recorder', translations: {} } })],
+    });
+    const grid = await screen.findByTestId('data-grid');
+    await within(grid).findAllByText('Acme video');
+    const column = (index: number) =>
+      within(grid)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.querySelectorAll('td')[index]?.textContent ?? '');
+    const header = (name: string) => within(grid).getByRole('columnheader', { name });
+    // Versions sort as versions: 1.10.0 is after 1.2.0.
+    within(header('Version')).getByRole('button').focus();
+    await user.keyboard('{Enter}');
+    const ascending = column(1);
+    expect(header('Version').getAttribute('aria-sort')).toBe('ascending');
+    expect(ascending.indexOf('1.2.0')).toBeLessThan(ascending.indexOf('1.10.0'));
+    await user.keyboard(' ');
+    expect(column(1)).toEqual([...ascending].reverse());
+    // A column that cannot be sorted is no button.
+    expect(within(header('Signature')).queryByRole('button')).toBeNull();
+
+    await user.click(screen.getByRole('link', { name: named('Connections') }));
+    const connections = await screen.findByTestId('data-grid');
+    const name = await within(connections).findByRole('button', { name: 'Name' });
+    const names = () =>
+      within(connections)
+        .getAllByRole('row')
+        .slice(1)
+        .map((row) => row.querySelector('td')?.textContent ?? '');
+    await waitFor(() => {
+      expect(names().length).toBeGreaterThan(1);
+    });
+    const byName = names();
+    await user.click(name);
+    expect(names()).toEqual(byName);
+    await user.click(name);
+    expect(names()).toEqual([...byName].reverse());
+  });
+
   it('UIF-U-032 package details renders sanitised Markdown docs', async () => {
     const doc = [
       '# Acme setup',
@@ -293,6 +336,21 @@ async function toReview(user: User, options: IntegrationOptions = {}) {
 }
 
 describe('connection wizard', () => {
+  it('UIF-U-123 a member a nested object no longer declares is not sent back', () => {
+    const fields = settingsFields({
+      type: 'object',
+      properties: {
+        tls: { type: 'object', properties: { enabled: { type: 'boolean' }, mode: { type: 'string' } } },
+        headers: { type: 'object' },
+      },
+    });
+    const stored = { tls: { enabled: true, ciphers: 'x' }, headers: { any: 1 } };
+    expect(settingsDocument(fields, initialValues(fields, stored), stored)).toEqual({
+      tls: { enabled: true },
+      headers: { any: 1 },
+    });
+  });
+
   it('UIF-U-035 wizard step 1 type search and filter', async () => {
     await openWizard();
     const user = userEvent.setup();
@@ -764,6 +822,19 @@ describe('connection wizard', () => {
 });
 
 describe('connection details', () => {
+  it('UIF-U-124 an open connection says that access ended', async () => {
+    const h = await renderIntegrations({ initialEntries: [connectionPage] });
+    await screen.findByTestId('connection-status');
+
+    act(() => {
+      h.live.emitError('connections', 'common.forbidden');
+    });
+
+    expect((await screen.findByTestId('config-access-ended')).textContent).toBe('Your access to this page has ended.');
+    expect(screen.queryByTestId('connection-status')).toBeNull();
+    expectNoUntranslatedText(document.body);
+  });
+
   it('UIF-U-044 connection details live status updates', async () => {
     const h = await renderIntegrations({ initialEntries: [connectionPage] });
     expect((await screen.findByTestId('connection-state')).textContent).toBe('Connected');

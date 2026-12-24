@@ -84,7 +84,8 @@ internal sealed class ConnectorContextFactory(IObservationIngest ingest, IRegist
         var scheduler = new ConnectorScheduler(sink, time);
         var inbound = new InboundEndpoints(id, router, secrets, schema.Secrets.Select(s => s.Id).ToHashSet(StringComparer.Ordinal),
             hosted.Permissions.Contains(InboundEndpoints.InboundTcpPermission), Flag(settings, InboundTcpSetting), logger, udp,
-            hosted.Permissions.Contains(InboundEndpoints.InboundUdpPermission));
+            hosted.Permissions.Contains(InboundEndpoints.InboundUdpPermission), time,
+            count => meter.SetGauge(id.Value.ToString("D"), package, "inbound_tcp_refused", count));
         var logging = new ConnectorLoggerFactory(loggers, id.Value, package, redaction, trace ?? new ProtocolTrace(time));
         var context = new ConnectorContext(
             new ConnectionInfo(id.Value, connection.Name.Default, package, connection.PackageVersion.ToString(), connection.ServerType, options.Culture),

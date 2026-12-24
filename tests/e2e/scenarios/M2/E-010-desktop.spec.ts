@@ -26,7 +26,6 @@ import {
   type Desktop,
   type RunningNode,
   reportFailure,
-  unexpectedM2Errors,
 } from '../../harness/index.ts';
 
 let node: RunningNode;
@@ -41,7 +40,7 @@ test.beforeEach(async () => {
 test.afterEach(async () => {
   await reportFailure(desktop, node);
   await desktop?.close();
-  const errors = node ? await unexpectedM2Errors(node) : [];
+  const errors = (await node?.unexpectedErrors()) ?? [];
   await node?.dispose();
   expect(errors, 'node logged unexpected errors').toEqual([]);
 });
