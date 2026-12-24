@@ -129,6 +129,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-markab` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-sadr` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-albireo` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-sabik` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-atria` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
@@ -308,6 +309,7 @@ spec that must exist and pass.
 | T4.05 | Modbus TCP connector with mapping templates | C-MODBUS | T4.03 | MODB-U-001…MODB-U-030, MODB-I-004, MODB-I-005, conformance (MODB-I-001, -003, -006 redone in T4.05c; MODB-I-002 in T1.17b) | [#74](https://github.com/Moshizza/Watchpoint/issues/74) | jules-4/T4.05-modbus-tcp-connector-275718167346246961 | done |
 | T4.05c | Modbus integration tests to spec: MODB-I-001 (3 units, 200 points, polling), MODB-I-003 (server restart/reset, qualities, recovery), MODB-I-006 (50 units × 100 registers load benchmark); the T4.05 versions test other things | C-MODBUS §tests | T4.05 | MODB-I-001, MODB-I-003, MODB-I-006 | — | claude-achernar/T4.05c-modbus-integration-tests | done |
 | T4.05e | (fix) The SNMP connector tests can hang forever or fail now and then: SNMP-U-010, SNMP-U-018, INT-C-013, INT-C-016; same for MODB-I-003 | C-SNMP §6.2, C-MODBUS §tests, INT §6 | T4.05c, T4.07 | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024, SNMP-C, MODB-I-003 | [#370](https://github.com/Moshizza/Watchpoint/issues/370) | claude-algol/T4.05e-snmp-tests-hang | done |
+| T4.05f | (fix) Network input: the mDNS loop can end, the trap log can be flooded, a Modbus timeout on the test clock can wait for ever, lengths inside encrypted SNMPv3 | C-SNMP §6, C-MODBUS, HST | T4.05e | DSK-U-028, SNMP-U-014, MODB-U-032 | [#391](https://github.com/Moshizza/Watchpoint/issues/391) | claude-sabik/T4.05f-network-input | done |
 | T4.06 | MQTT connector | C-MQTT | T4.03 | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance | [#75](https://github.com/Moshizza/Watchpoint/issues/75) | jules-4049734125398880372-2291d2a8 | done |
 | T4.06b | (fix) MQTT connector lacks the diagnostics its spec and manifest promise | C-MQTT §8 | T1.16e | MQTT-U-020 | [#351](https://github.com/Moshizza/Watchpoint/issues/351) | — | todo |
 | T4.07 | SNMP connector (polling, traps, MIB import, inbound UDP contract) | C-SNMP | T4.03 | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance | [#76](https://github.com/Moshizza/Watchpoint/issues/76) | claude-ezza5/T4.07-snmp-connector | done |
