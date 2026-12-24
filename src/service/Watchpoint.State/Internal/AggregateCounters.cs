@@ -1,5 +1,4 @@
 using System.Collections.Concurrent;
-using Microsoft.Extensions.Logging;
 using Watchpoint.Model.Contracts;
 using Watchpoint.State.Contracts;
 
@@ -8,13 +7,18 @@ namespace Watchpoint.State.Internal;
 /// <summary>
 /// The overall-state counters per scope (spec STA §6.4): one <c>int[]</c> indexed by <see cref="OverallState"/> per
 /// scope, mutated with <see cref="Interlocked"/> so no lock is needed even though many partitions update different
-/// scopes concurrently. A background job recomputes the counters from scratch and corrects drift (STA-U-022, 023).
+/// scopes concurrently. An array is never replaced once published: the consistency check corrects drift by adding
+/// differences, so it never loses a concurrent update (STA-U-022, 023, 058…060).
 /// </summary>
 internal sealed class AggregateCounters : IAggregateReader
 {
     private static readonly int _stateCount = Enum.GetValues<OverallState>().Length;
+    private static readonly int[] _emptyCounts = new int[_stateCount];
 
-    private ConcurrentDictionary<AggregateScope, int[]> _counts = new();
+    private readonly ConcurrentDictionary<AggregateScope, int[]> _counts = new();
+
+    /// <summary>Creates the record of one partition's contribution to these counters.</summary>
+    public PartitionAggregates CreatePartition() => new(this);
 
     /// <summary>Increments the counter of a scope and state by one.</summary>
     public void Increment(AggregateScope scope, OverallState state) => Mutate(scope, state, 1);
@@ -29,80 +33,54 @@ internal sealed class AggregateCounters : IAggregateReader
     public IReadOnlyDictionary<AggregateScope, AggregateCounts> GetMany(IReadOnlyCollection<AggregateScope> scopes)
     {
         ArgumentNullException.ThrowIfNull(scopes);
-        var snapshot = _counts;
         var result = new Dictionary<AggregateScope, AggregateCounts>(scopes.Count);
         foreach (var scope in scopes)
         {
-            result[scope] = Build(snapshot, scope);
+            result[scope] = Build(_counts, scope);
         }
 
         return result;
     }
 
-    /// <summary>
-    /// Recomputes every counter from <paramref name="entities"/> (the current state of every owned partition), compares
-    /// it with the live counters and replaces them if they drifted (spec STA §6.4). Never expected to find a
-    /// difference; a difference is a safety-net correction, logged at <see cref="LogLevel.Error"/> (event 1730).
-    /// </summary>
-    /// <param name="entities">Every currently tracked entity with its membership scopes and overall state.</param>
-    /// <param name="logger">The logger for a drift correction.</param>
-    /// <returns><see langword="true"/> when a drift was found and corrected.</returns>
-    public bool RunConsistencyCheck(IEnumerable<(IReadOnlyList<AggregateScope> Scopes, OverallState State)> entities, ILogger logger)
-    {
-        ArgumentNullException.ThrowIfNull(entities);
-        ArgumentNullException.ThrowIfNull(logger);
-        var fresh = new ConcurrentDictionary<AggregateScope, int[]>();
-        foreach (var (scopes, state) in entities)
-        {
-            foreach (var scope in scopes)
-            {
-                fresh.GetOrAdd(scope, static _ => new int[_stateCount])[(int)state]++;
-            }
-        }
-
-        var current = _counts;
-        var drifted = Differs(current, fresh);
-        if (drifted)
-        {
-            StateLog.AggregateDriftCorrected(logger, "recomputed from scratch");
-            Interlocked.Exchange(ref _counts, fresh);
-        }
-
-        return drifted;
-    }
+    /// <summary>Gets the live array of a scope, creating it when the scope is new.</summary>
+    public int[] CountsOf(AggregateScope scope) => _counts.GetOrAdd(scope, static _ => new int[_stateCount]);
 
     /// <summary>
-    /// Compares two counter maps treating a missing scope as all-zero: <see cref="Mutate"/> never removes a scope
-    /// once it reaches zero (decrementing stays lock-free), but a scope with nothing left in it (e.g. an emptied
-    /// location) is not a drift just because the live map still carries its now-all-zero entry.
+    /// What must be added to the live counters to make them equal <paramref name="expected"/> (a missing scope counts
+    /// as all-zero). Only meaningful while no partition changes the counters: the caller verifies that afterwards.
     /// </summary>
-    private static bool Differs(ConcurrentDictionary<AggregateScope, int[]> a, ConcurrentDictionary<AggregateScope, int[]> b)
+    public IReadOnlyList<(AggregateScope Scope, OverallState State, int Delta)> DifferenceTo(IReadOnlyDictionary<AggregateScope, int[]> expected)
     {
-        foreach (var (scope, counts) in a)
+        var difference = new List<(AggregateScope, OverallState, int)>();
+        foreach (var (scope, counts) in _counts)
         {
-            var other = b.TryGetValue(scope, out var found) ? found : _emptyCounts;
-            if (!counts.AsSpan().SequenceEqual(other))
+            var wanted = expected.GetValueOrDefault(scope, _emptyCounts);
+            for (var i = 0; i < counts.Length; i++)
             {
-                return true;
+                var delta = wanted[i] - Volatile.Read(ref counts[i]);
+                if (delta != 0)
+                {
+                    difference.Add((scope, (OverallState)i, delta));
+                }
             }
         }
 
-        foreach (var scope in b.Keys)
-        {
-            if (!a.ContainsKey(scope))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        // A scope with contributions always has a live array: PartitionAggregates takes it from CountsOf.
+        return difference;
     }
 
-    private static readonly int[] _emptyCounts = new int[_stateCount];
+    /// <summary>Adds a correction computed by <see cref="DifferenceTo"/>.</summary>
+    public void Add(IReadOnlyList<(AggregateScope Scope, OverallState State, int Delta)> difference)
+    {
+        foreach (var (scope, state, delta) in difference)
+        {
+            Mutate(scope, state, delta);
+        }
+    }
 
     private void Mutate(AggregateScope scope, OverallState state, int delta)
     {
-        var counts = _counts.GetOrAdd(scope, static _ => new int[_stateCount]);
+        var counts = CountsOf(scope);
         Interlocked.Add(ref counts[(int)state], delta);
     }
 
