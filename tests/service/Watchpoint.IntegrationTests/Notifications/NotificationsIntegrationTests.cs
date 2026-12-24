@@ -196,6 +196,7 @@ public sealed class NotificationsIntegrationTests(PostgresContainerFixture postg
 
         await Task.WhenAll(Task.Run(() => Drain(one), Ct), Task.Run(() => Drain(two), Ct), Task.Run(() => Drain(one), Ct), Task.Run(() => Drain(two), Ct));
 
+        (await RowsAsync(one)).Where(m => m.Status != (short)MessageStatus.Sent).Select(m => $"{(MessageStatus)m.Status} after {m.Attempts} attempts: {m.Error}").ShouldBeEmpty();
         receiver.Accepted.Count.ShouldBe(120);
         receiver.Accepted.Values.ShouldAllBe(n => n == 1);
         receiver.Calls.ShouldBe(120);
