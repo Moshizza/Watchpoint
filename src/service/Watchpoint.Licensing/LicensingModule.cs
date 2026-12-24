@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Audit.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Format;
 using Watchpoint.Licensing.Internal.Activation;
@@ -67,7 +68,8 @@ public static class LicensingModule
             sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(), sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<ClockGuard>(),
             TrustedKeys.Embedded, sp.GetRequiredService<IAuditSink>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<LicenceImporter>>()));
         services.AddHostedService<LicenceWatch>();
-        services.TryAddSingleton<ILicenceStepUp, IdentityLicenceStepUp>();
+        services.TryAddSingleton<ILicenceStepUp>(sp => new OnceStepUp(
+            (token, session) => sp.GetRequiredService<IAuthenticationService>().ValidateStepUp(token, session), sp.GetRequiredService<TimeProvider>()));
         return services;
     }
 

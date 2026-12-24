@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Results;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Activation;
 using Watchpoint.Licensing.Internal.Footprints;
@@ -64,13 +65,19 @@ public static class LicensingEndpoints
             [FromServices] ILicenceStepUp stepUp) =>
         {
             var user = http.CurrentUser();
-            var proof = stepUp.Validate(body.StepUpToken ?? string.Empty, user.SessionId);
+            if (string.IsNullOrWhiteSpace(body.Licence))
+            {
+                return HttpResults.Problem(Error.Create(ErrorKind.Validation, LicensingErrors.InvalidSignature, ("reason", "empty")));
+            }
+
+            // After the form, so that a mistake there does not cost the proof.
+            var proof = stepUp.Consume(body.StepUpToken, user.SessionId);
             if (!proof.IsSuccess)
             {
                 return HttpResults.Problem(proof.Error);
             }
 
-            var result = await importer.ImportAsync(body.Licence ?? string.Empty, user.UserId, http.RequestAborted).ConfigureAwait(false);
+            var result = await importer.ImportAsync(body.Licence, user.UserId, http.RequestAborted).ConfigureAwait(false);
             return HttpResults.From(result, imported => ApiResults.Ok(imported));
         }).RequirePermission(Permission).ConfigurationEndpoint().WithMetadata(new RequestSizeLimitAttribute(MaxImportBytes))
             .WithName("Licensing_Import").WithSummary("Import a licence (step-up)");

@@ -45,7 +45,8 @@ public sealed class LicensingApiTests : IAsyncLifetime
         services.AddSingleton<IFootprintCollector>(new FakeFootprintCollector());
         services.AddSingleton<ILicenceGate>(new LicenceGate(_node.Validator, _node.Time));
         services.AddSingleton(_node.Importer);
-        services.AddSingleton<ILicenceStepUp>(new StepUp());
+        services.AddSingleton<ILicenceStepUp>(new OnceStepUp((token, _) => token.StartsWith("proof", StringComparison.Ordinal)
+            ? Result.Success() : IdentityErrors.StepUpRequired(), _node.Time));
         services.AddWatchpointApi(builder.Configuration, new SystemInfo(Guid.CreateVersion7(), "node-1", "development", "1.0.0", [], []), isProduction: false);
         _app = builder.Build();
         _app.UseWatchpointApi();
@@ -99,9 +100,19 @@ public sealed class LicensingApiTests : IAsyncLifetime
             .ShouldBe("LIC-2026-000123");
     }
 
-    private sealed class StepUp : ILicenceStepUp
+    [Fact]
+    public async Task LIC_U_100_A_step_up_proof_imports_once()
     {
-        public Result Validate(string stepUpToken, SessionId session) => stepUpToken == "proof" ? Result.Success() : IdentityErrors.StepUpRequired();
+        using var client = Client();
+        (await client.PostAsJsonAsync("/api/v1/licensing/licence", new { stepUpToken = "proof-1" }, Ct)).StatusCode.ShouldBe(HttpStatusCode.BadRequest);
+
+        // The request without a file did not cost the proof.
+        (await client.PostAsJsonAsync("/api/v1/licensing/licence", Body("proof-1"), Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        var again = await client.PostAsJsonAsync("/api/v1/licensing/licence", Body("proof-1"), Ct);
+
+        again.StatusCode.ShouldBe(HttpStatusCode.Forbidden);
+        (await again.Content.ReadFromJsonAsync<JsonElement>(Ct)).GetProperty("code").GetString().ShouldBe("identity.stepup.invalid");
+        _node.Audit.Records.Count.ShouldBe(1);
     }
 
     private sealed class Permissions : IPermissionEvaluator

@@ -200,7 +200,7 @@ public sealed record LicenceRequestDocument(string Format /* "watchpoint-licence
 
 ## 9. Import, activation, check-in (T7.02)
 
-- A person imports with `config.licence` and a step-up proof (body `{ licence: <text of the file>, stepUpToken }`); every
+- A person imports with `config.licence` and a step-up proof, used once as for a critical command (CMD §5) (body `{ licence: <text of the file>, stepUpToken }`); every
   accepted and refused import is audited (`licence.activated`, `licence.importRefused`). An earlier version of the current
   licence is refused (`licensing.licence.superseded`). One row is current (unique index). Every node looks every 15 s
   whether the current row is the one it evaluated, and evaluates again when not.

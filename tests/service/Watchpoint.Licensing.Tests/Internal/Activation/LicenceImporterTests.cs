@@ -111,6 +111,30 @@ public sealed class LicenceImporterTests : IDisposable
     }
 
     [Fact]
+    public async Task LIC_U_101_A_node_that_was_off_during_a_clock_reset_does_not_bring_the_old_time_back()
+    {
+        using var off = new ImportHarness(_node);
+        (await _node.Importer.ImportAsync(Licence("LIC-1", issuedAt: "2026-01-02T00:00:00Z"), _user, Ct)).ShouldBeSuccess();
+        var ahead = new ClockGuard(_node.Database, Path.Combine(Path.GetTempPath(), "wp-lic-ahead-" + Guid.NewGuid().ToString("N"), "guard.json"),
+            TestTime.CreateProvider(_node.Time.GetUtcNow().AddDays(400)));
+        await ahead.CheckAsync(Ct);
+
+        // The second node has the later time in its own file, and is then off.
+        (await off.Guard.CheckAsync(Ct)).RolledBack.ShouldBeTrue();
+        (await _node.Importer.ImportAsync(Licence("LIC-2", issuedAt: "2026-01-04T00:00:00Z"), _user, Ct)).Value.ClockReset.ShouldBeTrue();
+        _node.Time.Advance(TimeSpan.FromHours(1));
+        await _node.Guard.CheckAsync(Ct);
+
+        var back = await off.Guard.CheckAsync(Ct);
+        var after = await _node.Guard.CheckAsync(Ct);
+
+        back.RolledBack.ShouldBeFalse();
+        back.Tampered.ShouldBeFalse();
+        after.RolledBack.ShouldBeFalse();
+        after.MaxSeenUtc.ShouldBe(_node.Time.GetUtcNow());
+    }
+
+    [Fact]
     public async Task LIC_U_099_Another_node_evaluates_a_licence_imported_here()
     {
         using var other = new ImportHarness(_node);
