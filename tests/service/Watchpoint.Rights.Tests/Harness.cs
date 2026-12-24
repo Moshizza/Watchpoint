@@ -270,6 +270,8 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public HashSet<TagId> Tags { get; } = [];
 
+    public List<DeviceLink> Links { get; } = [];
+
     public LocationId AddLocation(LocationId? parent, string name, LocationKind kind = LocationKind.Zone)
     {
         var id = LocationId.New();
@@ -321,7 +323,7 @@ internal sealed class FakeRegistry : IRegistryReader
 
     public IReadOnlyList<Device> GetChildren(DeviceId parent) => [];
 
-    public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [];
+    public IReadOnlyList<DeviceLink> GetLinks(DeviceId device, LinkKind? kind = null, LinkDirection direction = LinkDirection.Both) => [.. Links.Where(l => l.From == device)];
 
     public Page<Device> QueryDevices(DeviceQuery query, PageRequest page) => new([.. _devices.Values.OrderBy(d => d.Id.Value)], null);
 

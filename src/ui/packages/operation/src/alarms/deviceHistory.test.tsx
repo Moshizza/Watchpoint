@@ -26,6 +26,7 @@ function past(id: string, overrides: Partial<HistoryAlarm> = {}): HistoryAlarm {
     lastOccurrenceAt: '2026-12-01T10:00:00.000Z',
     acknowledgedAt: '2026-12-01T10:01:00.000Z',
     acknowledgedBy: 'user-1',
+    acknowledgedByName: 'Sara',
     resolvedAt: '2026-12-01T10:02:00.000Z',
     closedAt: '2026-12-01T10:03:00.000Z',
     escalationLevel: 0,
@@ -51,7 +52,6 @@ async function openTab(history: Handler, routes: Record<string, Handler> = {}) {
         customFields: {},
       }),
       'GET /api/v1/site': () => ({ id: 's', defaultTimezone: 'UTC', version: 1 }),
-      'GET /api/v1/users/{id}': ({ params }) => ({ id: params['id'], login: 'sara', displayName: 'Sara' }),
       'GET /api/v1/alarms/{id}': () => problem(404, 'alarms.not_found'),
       'GET /api/v1/history/alarms': (call) => answer(call),
       ...routes,
@@ -125,6 +125,14 @@ describe('alarm history of a device', () => {
             actorUser: null,
             body: { state: 'active', priority: 150, count: 1 },
           },
+          {
+            time: '2026-12-01T10:01:00.000Z',
+            recordId: 'r2',
+            kind: 'alarm.acknowledged',
+            actorUser: 'user-1',
+            actorUserName: 'Sara',
+            body: { state: 'acknowledged', priority: 150, count: 1 },
+          },
         ],
       }),
     });
@@ -134,7 +142,9 @@ describe('alarm history of a device', () => {
     const details = await screen.findByTestId('alarm-details');
     await waitFor(() => expect(within(details).getByTestId('details-title').textContent).toContain('Door forced'));
     expect(within(details).getByTestId('details-state').textContent).toBe('Closed');
-    expect(within(details).getAllByTestId('timeline-entry')).toHaveLength(1);
+    const entries = within(details).getAllByTestId('timeline-entry');
+    expect(entries).toHaveLength(2);
+    expect(entries[1]?.textContent).toContain('Sara');
     // Nothing can be done to it, and its history is complete as it is.
     expect(within(details).queryByRole('toolbar')).toBeNull();
     const read = tab.h.server.requests.find((r) => r.url.pathname === '/api/v1/history/alarms/a1');

@@ -9,8 +9,6 @@ import {
   adminPassword,
   ApiDriver,
   grantOperator,
-  issues,
-  knownIssue,
   launchDesktop,
   openDevice,
   openLocation,
@@ -101,12 +99,8 @@ test('E-011 open door command with verification', async () => {
   await expect(entry).toContainText('Open');
   await expect(entry.locator('td').last(), 'duration').toHaveText(/\d/);
   await expect(entry).toContainText('Door 0002');
-  // Issuer by name: the journal shows their id (the operator cannot read user names).
-  if (knownIssue(issues.names)) {
-    await expect(entry).toContainText('Operator');
-  } else {
-    await expect(entry).toContainText(operator.id);
-  }
+  await expect(entry, 'issuer by name').toContainText('Operator');
+  await expect(entry).not.toContainText(operator.id);
 
   // Step 3: GET /history/commands?device=… (after the HIS lag) → the same command with its timestamps.
   const hour = 60 * 60 * 1000;

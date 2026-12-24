@@ -140,14 +140,14 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
             }
 
             var scope = ScopeSelector.Select(query.Scope, out var nothingVisible);
-            if (nothingVisible)
+            if (nothingVisible && query.OwnUser is null)
             {
                 return new Page<CommandHistoryRow>([], null);
             }
 
             var filter = new HistoryCommandFilter(
                 query.From, query.To, query.Devices?.Select(d => d.Value).ToList(), query.IssuerUser?.Value, query.States?.Select(x => (short)x).ToList(),
-                query.Path, query.MinRisk, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after);
+                query.Path, query.MinRisk, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.OwnUser?.Value);
             var rows = await store.QueryCommandsAsync(filter, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
             return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToCommandRow, binding);
         });

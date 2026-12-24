@@ -11,6 +11,9 @@ public static class PipelineErrors
     /// <summary>Code of <see cref="RecordInvalid"/>.</summary>
     public const string RecordInvalidCode = "pipeline.record.invalid";
 
+    /// <summary>Code of <see cref="ObservationSuperseded"/>.</summary>
+    public const string ObservationSupersededCode = "pipeline.observation.superseded";
+
     /// <summary>Code of <see cref="RecordTooLarge"/>.</summary>
     public const string RecordTooLargeCode = "pipeline.record.too_large";
 
@@ -43,6 +46,10 @@ public static class PipelineErrors
     /// <returns>The error (Validation).</returns>
     public static Error ObservationMalformed(string reason) =>
         Error.Create(ErrorKind.Validation, ObservationMalformedCode) with { DeveloperDetail = reason };
+
+    /// <summary>A value was read by a node that no longer runs the connection: the values of the node that runs it now count.</summary>
+    /// <returns>The error.</returns>
+    public static Error ObservationSuperseded() => Error.Create(ErrorKind.Conflict, ObservationSupersededCode);
 
     /// <summary>The device or server of an observation is not in the registry.</summary>
     /// <param name="target">The device or server id.</param>

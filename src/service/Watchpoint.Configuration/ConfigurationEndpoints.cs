@@ -44,7 +44,7 @@ public static class ConfigurationEndpoints
         {
             var list = await s.ListAsync(http.CurrentUser().UserId, mine ?? false, http.RequestAborted).ConfigureAwait(false);
             return ApiResults.Ok(new { items = list.OrderByDescending(d => d.UpdatedAt).Select(DraftSummaryDto.Of) });
-        }).Config("Drafts_List", "Drafts the caller owns (mine=true) or also collaborates on");
+        }).Config("Drafts_List", "Drafts the caller owns (mine=true), or also collaborates on or may approve");
 
         drafts.MapPost("/", async (CreateDraftBody body, HttpContext http, [FromServices] IDraftService s) =>
         {
@@ -58,7 +58,9 @@ public static class ConfigurationEndpoints
         }).Config("Drafts_Create", "Create an open draft");
 
         drafts.MapGet("/{id:guid}", async (Guid id, HttpContext http, [FromServices] IDraftService s) =>
-            await DraftResultAsync(http, await s.GetAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)).ConfigureAwait(false))
+            (await s.ReadAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)).TryGetValue(out var reading, out var error)
+                ? HttpResults.Versioned(DraftDto.Of(await VisibleAsync(http, reading.Draft).ConfigureAwait(false), reading.HiddenEntries), reading.Draft.Version)
+                : HttpResults.Problem(error))
             .Config("Drafts_Get", "A draft with its entries (summary) and problems; ETag = draft version");
 
         drafts.MapDelete("/{id:guid}", async (Guid id, HttpContext http, [FromServices] IDraftService s) =>
@@ -85,11 +87,13 @@ public static class ConfigurationEndpoints
 
         drafts.MapGet("/{id:guid}/entries/{entryId:guid}", async (Guid id, Guid entryId, HttpContext http, [FromServices] IDraftService s) =>
         {
-            var result = await s.GetAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
-            if (!result.TryGetValue(out var draft, out var error))
+            var result = await s.ReadAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            if (!result.TryGetValue(out var reading, out var error))
             {
                 return HttpResults.Problem(error);
             }
+
+            var draft = reading.Draft;
 
             return draft.Entries.FirstOrDefault(e => e.EntryId == entryId) is { } entry
                 ? HttpResults.Versioned(EntryDto.Of(entry), draft.Version)
@@ -121,11 +125,13 @@ public static class ConfigurationEndpoints
 
         drafts.MapGet("/{id:guid}/diff", async (Guid id, HttpContext http, [FromServices] IDraftService s, [FromServices] IConfigObjectTypeRegistry types) =>
         {
-            var result = await s.GetAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
-            if (!result.TryGetValue(out var draft, out var error))
+            var result = await s.ReadAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false);
+            if (!result.TryGetValue(out var reading, out var error))
             {
                 return HttpResults.Problem(error);
             }
+
+            var draft = reading.Draft;
 
             var items = new List<DraftDiffEntryDto>(draft.Entries.Count);
             foreach (var entry in draft.Entries.OrderBy(e => e.Ref.Type, StringComparer.Ordinal).ThenBy(e => e.Ref.Id))
@@ -136,7 +142,7 @@ public static class ConfigurationEndpoints
                     entry.BaseVersion is { } b && live is { } l && l.Version != b, [.. changes.Select(DiffChangeDto.Of)]));
             }
 
-            return HttpResults.Versioned(new { items }, draft.Version);
+            return HttpResults.Versioned(new { items, hiddenEntries = reading.HiddenEntries }, draft.Version);
         }).Config("Drafts_Diff", "Per-entry diff against live (CFG §7.4)");
 
         drafts.MapPost("/{id:guid}/validate", async (Guid id, HttpContext http, [FromServices] IDraftService s, [FromServices] ConfigurationSettings settings,
@@ -244,13 +250,14 @@ public static class ConfigurationEndpoints
                 return HttpResults.Problem(error);
             }
 
-            // Only the entries of the types the caller may view.
-            var visible = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var typeName in detail.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal))
+            // Only the entries of the objects the caller may view.
+            var visible = new HashSet<ConfigObjectRef>();
+            foreach (var reference in detail.Entries.Select(e => e.Ref).Concat(detail.Diff.Select(e => e.Ref)).Distinct())
             {
-                if (types.Find(typeName) is { } t && await authorizer.IsAllowedAsync(actor, t.PermissionFor(ConfigAccess.View), null, http.RequestAborted).ConfigureAwait(false))
+                if (types.Find(reference.Type) is { } t
+                    && await authorizer.IsAllowedAsync(actor, t.PermissionFor(ConfigAccess.View), reference, http.RequestAborted).ConfigureAwait(false))
                 {
-                    visible.Add(typeName);
+                    visible.Add(reference);
                 }
             }
 
@@ -259,9 +266,9 @@ public static class ConfigurationEndpoints
                 return HttpResults.Problem(NoViewPermission);
             }
 
-            return ApiResults.Ok(new VersionDetailDto(VersionDto.Of(detail.Version), [.. detail.Entries.Where(e => visible.Contains(e.Ref.Type)).Select(AppliedEntryDto.Of)],
-                [.. detail.Diff.Where(e => visible.Contains(e.Ref.Type)).Select(DiffEntryDto.Of)]));
-        }).Config("Versions_Get", "A version with its entries and diff (entries of the types the caller may view)");
+            return ApiResults.Ok(new VersionDetailDto(VersionDto.Of(detail.Version), [.. detail.Entries.Where(e => visible.Contains(e.Ref)).Select(AppliedEntryDto.Of)],
+                [.. detail.Diff.Where(e => visible.Contains(e.Ref)).Select(DiffEntryDto.Of)]));
+        }).Config("Versions_Get", "A version with its entries and diff (entries of the objects the caller may view)");
 
         versions.MapPost("/{version:long}/rollback", async (long version, RollbackBody? body, HttpContext http, [FromServices] IVersionService s, [FromServices] IDraftService drafts) =>
         {

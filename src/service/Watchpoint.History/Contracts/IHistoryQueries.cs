@@ -265,6 +265,7 @@ public sealed record AlarmHistoryRow(
 /// <param name="Scope">What the caller may see.</param>
 /// <param name="Descending">Newest first.</param>
 /// <param name="Reader">The user the cursors belong to: a cursor of another user or of another query is <c>common.cursor.invalid</c>; <see langword="null"/> does not bind them.</param>
+/// <param name="OwnUser">What the caller may see: also the commands this user issued, outside <paramref name="Scope"/>.</param>
 public sealed record CommandHistoryQuery(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -276,7 +277,8 @@ public sealed record CommandHistoryQuery(
     IReadOnlyList<LocationId>? LocationsSubtree = null,
     HistoryScope? Scope = null,
     bool Descending = true,
-    UserId? Reader = null);
+    UserId? Reader = null,
+    UserId? OwnUser = null);
 
 /// <summary>A command in history.</summary>
 /// <param name="Id">The command.</param>

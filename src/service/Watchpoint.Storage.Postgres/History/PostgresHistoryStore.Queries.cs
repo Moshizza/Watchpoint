@@ -199,7 +199,12 @@ internal sealed partial class PostgresHistoryStore
             q.Where("location_ids && @subtree", ("subtree", f.LocationsSubtree.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
         }
 
-        q.Scope(f.Scope, "device_id");
+        q.Scope(f.Scope, "device_id", f.OwnUser is null ? null : "issuer_user = @ownUser");
+        if (f.OwnUser is { } own)
+        {
+            q.Param("ownUser", own, NpgsqlDbType.Uuid);
+        }
+
         q.Keyset(f.After, f.Descending);
         var sql = $"SELECT {SelectCommands} FROM wp_history.commands{q.WhereSql} ORDER BY time {Direction(f.Descending)}, id {Direction(f.Descending)} LIMIT @limit";
         q.Param("limit", limit, NpgsqlDbType.Integer);
@@ -497,9 +502,16 @@ internal sealed partial class PostgresHistoryStore
 
         public void Param(string name, object value, NpgsqlDbType type) => _parameters.Add(new NpgsqlParameter(name, type) { Value = value });
 
-        public void Scope(HistoryScopeClause scope, string entityColumn)
+        public void Scope(HistoryScopeClause scope, string entityColumn, string? orCondition = null)
         {
-            string Or(string condition) => scope.WithoutEntity ? $"({condition} OR {entityColumn} IS NULL)" : condition;
+            string Or(string condition)
+            {
+                var any = scope.WithoutEntity ? $"{condition} OR {entityColumn} IS NULL" : condition;
+                any = orCondition is null ? any : $"{any} OR {orCondition}";
+                return $"({any})";
+            }
+
+
             if (scope.LocationIds is not null)
             {
                 Where(Or("location_ids && @scopeLocations"), ("scopeLocations", scope.LocationIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));

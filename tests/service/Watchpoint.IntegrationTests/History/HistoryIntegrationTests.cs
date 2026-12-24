@@ -1332,5 +1332,22 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         (await AlarmsAsync("alarms, devices without any", alarms with { Scope = Devices(20_000) })).ShouldBeEmpty();
         (await TimedAsync("commands, all devices visible", () => queries.QueryCommandsAsync(commands with { Scope = Devices(1) }, new PageRequest(100), Ct))).ShouldBeSuccess().Items.Count.ShouldBe(100);
         (await TimedAsync("commands, devices without any", () => queries.QueryCommandsAsync(commands with { Scope = Devices(20_000) }, new PageRequest(100), Ct))).ShouldBeSuccess().Items.ShouldBeEmpty();
+
+        // The caller's own commands are visible outside the scope.
+        var user = UserId.New();
+        await using (var connection = new NpgsqlConnection(db.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var own = new NpgsqlCommand("UPDATE wp_history.commands SET issuer_user = @user WHERE device_id = @device", connection);
+            own.Parameters.AddWithValue("user", user.Value);
+            own.Parameters.AddWithValue("device", Id(7));
+            await own.ExecuteNonQueryAsync(Ct);
+        }
+
+        var mine = (await TimedAsync("commands, devices without any, and the caller's own",
+            () => queries.QueryCommandsAsync(commands with { Scope = Devices(20_000), OwnUser = user }, new PageRequest(100), Ct))).ShouldBeSuccess().Items;
+        mine.Count.ShouldBe(10);
+        mine.Select(c => c.DeviceId).Distinct().ShouldBe([Id(7)]);
+        (await queries.QueryCommandsAsync(commands with { Scope = new HistoryScope(null, []), OwnUser = user }, new PageRequest(100), Ct)).ShouldBeSuccess().Items.Count.ShouldBe(10);
     }
 }

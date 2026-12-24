@@ -20,6 +20,12 @@ public interface IAlarmViewerDirectory
     /// <param name="user">The user.</param>
     /// <returns>The facts.</returns>
     AlarmViewer Viewer(UserId user);
+
+    /// <summary>The name of a user group now, from memory, for an alarm it owns: whoever may read the alarm may read it.</summary>
+    /// <param name="group">The group.</param>
+    /// <param name="language">The language of the reader.</param>
+    /// <returns>The name, or <see langword="null"/> when the group is unknown or deleted.</returns>
+    string? GroupName(UserGroupId group, string language) => null;
 }
 
 /// <summary>Invalidates the audience cache when rights or group memberships change (spec ALM §13).</summary>

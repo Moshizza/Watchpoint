@@ -44,8 +44,9 @@ Watchpoint.Pipeline/
 ├── Internal/
 │   ├── Log/EventLogWriter.cs, EventLogReader.cs, LogConsumer.cs, LogConsumerFactory.cs   (log logic, broker-agnostic)
 │   ├── Log/ILogBroker.cs, LogEnvelopeJson.cs, LogMessageCodec.cs, LogNaming.cs, LogRecordTypeRegistry.cs, BrokerRetry.cs, Deadline.cs
-│   ├── Nats/NatsConnectionProvider.cs, NatsLogBroker.cs (JetStream behind ILogBroker), StreamProvisioner.cs
+│   ├── Nats/NatsConnectionProvider.cs, NatsLogBroker.cs (JetStream behind ILogBroker), NatsObservationTransport.cs (§8.1), StreamProvisioner.cs
 │   ├── Ingest/IngestService.cs, ObservationValidator.cs, ConnectionQuota.cs, CoalescingBuffer.cs, IngestItem.cs, IIngestDirectory.cs (REG + MOD lookups)
+│   ├── Ingest/ObservationLanes.cs (sender), ObservationIntake.cs (owner), ObservationDelivery.cs, ForwardedObservations.cs, IObservationTransport.cs (§8.1)
 │   ├── Partitions/PartitionRouter.cs (workers, dispatcher, recovery, lifecycle), PartitionWorker.cs, LastValueCache.cs
 │   ├── SideEffects/SideEffectQueue.cs
 │   ├── RegistryOutboxPublisher.cs (§5.5), PipelineMetrics.cs, PipelineLogHealthCheck.cs, PipelineJsonContext.cs
@@ -387,6 +388,10 @@ Writer rules (ADR-001, amended by T1.09):
   otherwise another writer appended → `cluster.fence.stale_token` (Conflict), `IWorkOwnership.ReportFencedOut`
   (the lease is dropped, the worker stops) and the lane re-reads on its next gain.
 
+**A lost or restored stream** (T9.02k, #469). `GetEndAsync` gives a stream's identity (the ticks of its creation time) and its last
+sequence, as the leader says. A recovery compares the stored positions with it (STA §8.4); when the leader cannot be read, nothing is
+decided.
+
 ### 5.5 Registry outbox publisher (T1.09b)
 
 `RegistryOutboxPublisher` (a hosted service of the module, exactly one per node) publishes the
@@ -662,6 +667,9 @@ Worker rules (T1.10):
   finish what is queued, for at most 10 s in total; then they are stopped and what is still queued is
   rejected with `pipeline.log.unavailable` (log 1644 with the count) — never dropped silently. A
   worker held by a subscriber that does not return is not waited for.
+- **In a cluster** (§8.1) an observation that the log did not take, or that waits when the partition stops here, is given back to its
+  sender instead of being rejected. A refused publish (`cluster.fence.stale_token`, `pipeline.partition.not_owned`) stops the
+  partition here: the rest of the batch goes back too.
 
 ### 7.4 Recovery handshake (with STA, startup phase `Recovery`)
 
@@ -691,7 +699,8 @@ not done.
    partition: the modules restored their stored snapshots. It does not come for a recovery that failed.
 6. In a cluster the partitions of the node can change between `RecoverAsync` and `StartAsync`. `StartAsync` starts only
    the partitions that were recovered and stayed here since. One gained in between, or lost and gained back, is recovered
-   first (another node may have written to it), as in step 5; for one that is lost, the observations that wait are rejected.
+   first (another node may have written to it), as in step 5; for one that is lost, the observations that wait
+   go to its next owner (§8.1).
 
 During the replay `PartitionContext.IsRecovering` is true:
 
@@ -736,6 +745,37 @@ Details (T1.10):
   and its FIFO part is at or above 50,000, a new `IngestAsync` of that connection waits before it adds
   anything.
 - When the pipeline stops, what still waits in a buffer is rejected with `pipeline.log.unavailable`.
+
+### 8.1 Observations in a cluster (T9.02b)
+
+A connection and the partitions of its devices can be on different nodes. The node that runs the connection does §7.1 and the quota
+(§8); then every observation goes to the worker of its partition, on the node that has the partition's lease. A node that owns no
+partition (drain) does the same. A single node has none of this: `IngestService` writes into the worker's channel.
+
+- **Lanes** (`ObservationLanes`, sender): one per connection and partition, bounded (`Ingest:PartitionQueueCapacity`; when full,
+  `IngestAsync` waits). A lane has **one delivery at a time**, at most 500 observations and 512 KB, so the order of a connection's
+  observations in a partition is kept. Delivery: directly to the worker when the partition is owned here, else a NATS request on
+  `<prefix>.ingest.<pp>` (core NATS, its own connection), answered by the owner after its log has the records.
+- **Owner** (`ObservationIntake`): subscribes for exactly the partitions that run on it. Its worker processes the observations as any
+  other (§7.2, §7.3) and the answer carries one outcome per observation: accepted, unchanged, rejected with its error, or *again*.
+- **Not taken is not rejected.** No owner, a partition on the move, a log that does not answer, a fenced-out owner: the observations
+  that were not taken are sent again **with the same ids**, 100 ms doubling to 1 s, at once when the partition starts here. After one
+  that was not taken, no later one of the same delivery is taken. Meanwhile the callers wait: the bounds and the counting of the
+  connection's sink (IRT) apply as on a single node, so a loss is always counted and shown on the connection. Logs 1671, 1672.
+- **An attempt whose result is not known** (no answer within 5 s, a node killed between the write and its answer). The same attempt
+  number at the same owner joins the running attempt or gets its answer again (kept 10 min). For another owner the number says
+  nothing: **the ids in the log decide**. The request then carries `after`, a sequence of the log known before the first attempt; the
+  owner's worker reads its partition after it. An id found there was accepted; a value before the last id found was unchanged. So
+  this does not depend on the duplicate window of JetStream (2 min).
+- **The connection moved.** A request carries the lease token under which the observation was read. A property or health value with an
+  older token than the present one is rejected (`pipeline.observation.superseded`): the new node read the present values itself. An
+  event is recorded all the same, never lost. The connector saves its cursor after its events are recorded, so an event recorded
+  just before the move can come a second time from the new node's catch-up, as after any failover (at least once).
+- **Stop** (§7.3): the lanes deliver what they hold within the same 10 s as the workers; the rest is rejected and counted (log 1644).
+- `watchpoint.pipeline.observations` and `ingest.latency` are measured once, by the sender.
+
+Limits: a sink sends one batch at a time, so while one partition has no owner (after the loss of a node until its leases are taken)
+the whole connection waits. An owner of a version without this section does not listen: the observations wait until it is updated.
 
 ## 9. Side-effect queue
 
@@ -804,7 +844,8 @@ A setting out of range stops the start (exit code 78, HST §4).
 | `pipeline.log.unavailable` | Unavailable | JetStream not reachable / publish timeout (the log writer retries for `Log:AppendTimeout`, 30 s, before surfacing); also the rejection of observations not processed when the pipeline stops |
 | `pipeline.record.invalid` | Validation | Envelope incomplete or contradictory, or kind not registered (§5.2); nothing appended |
 | `pipeline.record.too_large` | Validation | Record larger than 1 MB (headers + body); nothing appended |
-| `pipeline.partition.not_owned` | Unavailable | Cluster (CLU §6): the partition is owned by another node; the observation or invocation is refused, not forwarded (CLU §7 open item) |
+| `pipeline.partition.not_owned` | Unavailable | Cluster (CLU §6): the partition is owned by another node; the append or invocation is refused. Observations go to the owner (§8.1) |
+| `pipeline.observation.superseded` | Conflict | Cluster (§8.1): the connection runs on another node now, which reads the present values itself |
 | `cluster.fence.stale_token` | Conflict | Cluster (CLU §5): another writer appended to the partition; this node is fenced out |
 | `pipeline.stream.incompatible` | Internal | Existing stream conflicts in a setting that cannot be changed, or JetStream has no storage for it (start-up, §5.1) |
 | `pipeline.stream.too_few_peers` | Unavailable | The NATS cluster could not place a stream on its replicas for 5 minutes (start-up, §5.1) |
@@ -851,6 +892,10 @@ contracts return values, not `Result`.
 | 1660 | Warning | Side effect {Kind} ({Class}) failed after {Attempts} attempts |
 | 1661 | Warning | Side-effect queue {Class} is full or stopped; {Count} effects were refused, last {Kind} (at most once per minute per class) |
 | 1670 | Error | {Count} gained partitions could not be recovered; their leases are given up |
+| 1671 | Warning | Observations of connection {ConnectionId} have been waiting for {Seconds} s for a node that takes partition {Partition}: {Reason} |
+| 1672 | Information | Observations of connection {ConnectionId} are taken again by partition {Partition} after {Seconds} s |
+| 1673 | Warning | Observations of another node could not be answered; that node asks again |
+| 1674 | Warning | This node cannot listen for the observations of partition {Partition} yet: {Reason} |
 
 Metrics (`Watchpoint.Pipeline`):
 

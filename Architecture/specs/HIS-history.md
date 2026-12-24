@@ -116,7 +116,7 @@ CREATE INDEX ON wp_history.alarms USING gin (location_ids);
 -- alarm_timeline [7 days]
 CREATE TABLE wp_history.alarm_timeline (
   time timestamptz NOT NULL, alarm_id uuid NOT NULL, record_id uuid NOT NULL, kind text NOT NULL,
-  actor_user uuid NULL, actor_session uuid NULL, client_kind smallint NULL, body jsonb NOT NULL,
+  actor_user uuid NULL, actor_session uuid NULL, client_kind smallint NULL, body jsonb NOT NULL, -- body: state, priority, count, detail, workstation (of the actor's session, if any)
   UNIQUE (record_id, time)
 );
 CREATE INDEX ON wp_history.alarm_timeline (alarm_id, time);
@@ -307,7 +307,7 @@ EVT §7.1). History stores events, health events, system events and operator not
 
 | Endpoint | Module | Permission | Filters |
 |---|---|---|---|
-| `GET /api/v1/history/commands?from=&to=` | CMD | as `GET /commands`: own; others need `commands.viewAll`, within its scope | `device`, `state`, `path`, `location`, `mine` |
+| `GET /api/v1/history/commands?from=&to=` | CMD | as `GET /commands`: the caller's own, to any device; others need `commands.viewAll`, within its scope | `device`, `state`, `path`, `location`, `mine` |
 | `GET /api/v1/history/alarms?from=&to=` | ALM | `alarms.view` + ALM §13 | `device`, `state`, `rule`, `location`, `minPriority`, `maxPriority`, `falseAlarm` |
 | `GET /api/v1/history/alarms/{id}?raisedAt=` | ALM | same | One alarm with its timeline, for alarms `GET /alarms/{id}` no longer remembers (closed for 24 h) |
 
@@ -320,6 +320,7 @@ EVT §7.1). History stores events, health events, system events and operator not
   What the caller may not see is not found. The scope is read at every request, so a grant outside its schedule gives nothing.
   Measured with 10,000 visible devices and 3 million commands a year, 31 days: 0.1 s when they have rows; 0.3 s in the worst case, when
   none has a row and the whole range is read.
+- **Names** of users and workstations as in the recent answers (CMD §11, ALM §8): as they are now, `null` for an unknown or deleted user.
 - **Cursors** of these endpoints carry a mark of the user and the filters: used by another user or with other filters they are
   `common.cursor.invalid`. A change of scope between two pages does not invalidate them.
 - The `state` of an alarm record: until T5.01c a closed alarm was recorded as `shelved` and a shelved one as `closed`. Records are read

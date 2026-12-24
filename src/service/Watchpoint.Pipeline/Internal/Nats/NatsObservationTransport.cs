@@ -1,0 +1,99 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+using NATS.Client.Core;
+using Watchpoint.Pipeline.Internal.Ingest;
+using Watchpoint.Pipeline.Internal.Log;
+
+namespace Watchpoint.Pipeline.Internal.Nats;
+
+/// <summary>
+/// Requests between nodes over NATS (spec PIP §8.1), on a connection of their own, so that they never queue behind the log.
+/// </summary>
+internal sealed class NatsObservationTransport(NatsConnectionProvider connections, PipelineOptions options, ILogger<NatsObservationTransport> logger)
+    : IObservationTransport
+{
+    private readonly LogNaming _naming = new(options);
+
+    public async Task<byte[]> RequestAsync(int partition, ReadOnlyMemory<byte> request, TimeSpan timeout, CancellationToken ct)
+    {
+        // The timeout covers the sending too: without a connection the request waits for one.
+        using var limit = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        limit.CancelAfter(timeout);
+        try
+        {
+            var reply = await connections.Ingest.RequestAsync<ReadOnlyMemory<byte>, byte[]>(
+                _naming.IngestSubject(partition), request, replyOpts: new NatsSubOpts { Timeout = timeout }, cancellationToken: limit.Token).ConfigureAwait(false);
+            return reply.Data ?? [];
+        }
+        catch (NatsNoRespondersException ex)
+        {
+            throw new NoOwnerException(ex.Message, ex);
+        }
+        catch (NatsPayloadTooLargeException ex)
+        {
+            throw new RequestTooLargeException(ex.Message, ex);
+        }
+        catch (Exception ex) when (ex is NatsException || (ex is OperationCanceledException && !ct.IsCancellationRequested))
+        {
+            throw new TimeoutException(ex.Message, ex);
+        }
+    }
+
+    public async Task<IAsyncDisposable> ListenAsync(int partition, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, CancellationToken ct)
+    {
+        var subscription = await connections.Ingest.SubscribeCoreAsync<byte[]>(_naming.IngestSubject(partition), cancellationToken: ct).ConfigureAwait(false);
+        return new Listener(subscription, handler, logger);
+    }
+
+    private sealed class Listener : IAsyncDisposable
+    {
+        private readonly INatsSub<byte[]> _subscription;
+        private readonly Func<ReadOnlyMemory<byte>, Task<byte[]>> _handler;
+        private readonly ILogger _logger;
+        private readonly ConcurrentDictionary<Task, bool> _running = new();
+        private readonly Task _loop;
+
+        public Listener(INatsSub<byte[]> subscription, Func<ReadOnlyMemory<byte>, Task<byte[]>> handler, ILogger logger)
+        {
+            _subscription = subscription;
+            _handler = handler;
+            _logger = logger;
+            _loop = Task.Run(RunAsync);
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            // No new request; the ones being handled still get their answer.
+            await _subscription.DisposeAsync().ConfigureAwait(false);
+            await _loop.ConfigureAwait(false);
+            await Task.WhenAll(_running.Keys).ConfigureAwait(false);
+        }
+
+        private async Task RunAsync()
+        {
+            await foreach (var message in _subscription.Msgs.ReadAllAsync(CancellationToken.None).ConfigureAwait(false))
+            {
+                // Not one after the other: a sender has one request at a time per connection and partition.
+                var task = AnswerAsync(message);
+                _running[task] = true;
+                _ = task.ContinueWith(t => _running.TryRemove(t, out _), CancellationToken.None, TaskContinuationOptions.ExecuteSynchronously, TaskScheduler.Default);
+            }
+        }
+
+        private async Task AnswerAsync(NatsMsg<byte[]> message)
+        {
+            await Task.Yield();
+            try
+            {
+                var answer = await _handler(message.Data ?? []).ConfigureAwait(false);
+                await message.ReplyAsync(answer).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The sender asks again; the listener goes on.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                PipelineLog.ForwardedAnswerFailed(_logger, ex);
+            }
+        }
+    }
+}

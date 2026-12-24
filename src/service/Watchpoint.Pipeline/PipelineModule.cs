@@ -80,15 +80,31 @@ public static class PipelineModule
         services.AddSingleton<ISideEffectQueue>(sp => sp.GetRequiredService<SideEffectQueue>());
         services.AddSingleton<PartitionRouter>();
         services.AddSingleton<IPartitionDispatcher>(sp => sp.GetRequiredService<PartitionRouter>());
-        services.AddSingleton<IPipelineLifecycle>(sp => sp.GetRequiredService<PartitionRouter>());
+        services.AddSingleton<IPipelineLifecycle>(sp =>
+        {
+            // In a cluster the node also takes the observations of the others, whether it has connections or not (spec PIP §8.1).
+            _ = Lanes(sp);
+            return sp.GetRequiredService<PartitionRouter>();
+        });
         services.AddSingleton(sp => new DeletedTargetPurge(
             sp.GetService<IRegistryReader>(), sp.GetRequiredService<PartitionRouter>(), sp.GetRequiredService<IIngestDirectory>(),
             sp.GetRequiredService<ILogger<DeletedTargetPurge>>()));
         services.AddHostedService(sp => sp.GetRequiredService<DeletedTargetPurge>());
-        services.AddSingleton<IngestService>();
+        services.TryAddSingleton<IObservationTransport, NatsObservationTransport>();
+        services.AddSingleton<ObservationIntake>();
+        services.AddSingleton<ObservationLanes>();
+        services.AddSingleton(sp => new IngestService(
+            sp.GetRequiredService<ObservationValidator>(), sp.GetRequiredService<PartitionRouter>(), sp.GetRequiredService<IngestOptions>(),
+            sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<PipelineMetrics>(), sp.GetServices<IIngestFloodingListener>(),
+            sp.GetRequiredService<ILogger<IngestService>>(),
+            Lanes(sp)));
         services.AddSingleton<IObservationIngest>(sp => sp.GetRequiredService<IngestService>());
         return services;
     }
+
+    /// <summary>The lanes of a cluster; a single node has none.</summary>
+    private static ObservationLanes? Lanes(IServiceProvider services) =>
+        services.GetRequiredService<IWorkOwnership>().IsClustered ? services.GetRequiredService<ObservationLanes>() : null;
 
     /// <summary>A registry holding the M1 record kinds (spec PIP §5.3).</summary>
     internal static ILogRecordTypeRegistry CreateRegistry()

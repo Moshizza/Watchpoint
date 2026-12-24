@@ -1,6 +1,7 @@
 using System.Text.Json;
 using MessagePack;
 using Watchpoint.Api.Contracts;
+using Watchpoint.Identity.Contracts;
 
 namespace Watchpoint.Commands.Contracts;
 
@@ -30,6 +31,8 @@ namespace Watchpoint.Commands.Contracts;
 /// <param name="ApprovedBy">Who approved or refused it.</param>
 /// <param name="Attempt">The dispatch attempt.</param>
 /// <param name="FailureJson">Why it did not succeed, as JSON.</param>
+/// <param name="IssuerUserName">The display name of <paramref name="IssuerUser"/>; <see langword="null"/> when unknown or deleted.</param>
+/// <param name="ApprovedByName">The display name of <paramref name="ApprovedBy"/>; <see langword="null"/> when unknown or deleted.</param>
 [MessagePackObject]
 public sealed record CommandLiveItem(
     [property: Key(0)] Guid Id,
@@ -53,20 +56,25 @@ public sealed record CommandLiveItem(
     [property: Key(18)] DateTimeOffset? ApprovalExpiresAt,
     [property: Key(19)] Guid? ApprovedBy,
     [property: Key(20)] int Attempt,
-    [property: Key(21)] string? FailureJson)
+    [property: Key(21)] string? FailureJson,
+    [property: Key(22)] string? IssuerUserName = null,
+    [property: Key(23)] string? ApprovedByName = null)
 {
     /// <summary>The item of <paramref name="command"/>.</summary>
     /// <param name="command">The command.</param>
+    /// <param name="names">The display names.</param>
     /// <returns>The item.</returns>
-    public static CommandLiveItem Of(Command command)
+    public static CommandLiveItem Of(Command command, IUserNames names)
     {
         ArgumentNullException.ThrowIfNull(command);
+        ArgumentNullException.ThrowIfNull(names);
         return new(
             command.Id.Value, command.ClientCommandId, command.GroupId?.Value, command.Target.Value, command.Path.Value, Camel(command.State),
             command.Issuer.Identity.Value, JsonSerializer.Serialize(command.Issuer, ApiJson.Options), JsonSerializer.Serialize(command.Arguments, ApiJson.Options),
             command.Reason, Camel(command.EffectiveRisk), Camel(command.Priority), command.RequestedAt, command.QueuedAt, command.DispatchedAt,
             command.CompletedAt, command.VerifiedAt, command.ExpiresAt, command.Approval?.RequestExpiresAt, command.Approval?.ApprovedBy?.Value,
-            command.Attempt, command.Failure is { } failure ? JsonSerializer.Serialize(failure, ApiJson.Options) : null);
+            command.Attempt, command.Failure is { } failure ? JsonSerializer.Serialize(failure, ApiJson.Options) : null,
+            names.NameOf(command.Issuer.Identity), names.NameOf(command.Approval?.ApprovedBy));
     }
 
     internal static string Camel<T>(T value)
@@ -92,6 +100,7 @@ public sealed record CommandLiveItem(
 /// <param name="Pending">Children not terminal yet.</param>
 /// <param name="RetryOf">The group it retries, if any.</param>
 /// <param name="CompletedAt">When every child became terminal.</param>
+/// <param name="IssuerUserName">The display name of <paramref name="IssuerUser"/>; <see langword="null"/> when unknown or deleted.</param>
 [MessagePackObject]
 public sealed record CommandGroupLiveItem(
     [property: Key(0)] Guid Id,
@@ -107,16 +116,5 @@ public sealed record CommandGroupLiveItem(
     [property: Key(10)] int Rejected,
     [property: Key(11)] int Pending,
     [property: Key(12)] Guid? RetryOf,
-    [property: Key(13)] DateTimeOffset? CompletedAt)
-{
-    /// <summary>The item of <paramref name="group"/>.</summary>
-    /// <param name="group">The group.</param>
-    /// <returns>The item.</returns>
-    public static CommandGroupLiveItem Of(CommandGroup group)
-    {
-        ArgumentNullException.ThrowIfNull(group);
-        var c = group.Counters;
-        return new(group.Id.Value, group.Path.Value, group.Issuer.Identity.Value, group.RequestedAt, c.Total, c.Succeeded, c.Failed, c.TimedOut,
-            c.Verified, c.Unverified, c.Rejected, c.Pending, group.RetryOf?.Value, group.CompletedAt);
-    }
-}
+    [property: Key(13)] DateTimeOffset? CompletedAt,
+    [property: Key(14)] string? IssuerUserName = null);

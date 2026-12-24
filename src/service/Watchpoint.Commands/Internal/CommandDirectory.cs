@@ -14,7 +14,7 @@ internal sealed class CommandDirectory(CommandsOptions options)
 
     private readonly ConcurrentDictionary<CommandId, Command> _active = new();
     private readonly ConcurrentDictionary<CommandId, (Command Command, DateTimeOffset Until)> _recent = new();
-    private readonly ConcurrentDictionary<(UserId Identity, string Key), (CommandId Id, DateTimeOffset At)> _keys = new();
+    private readonly ConcurrentDictionary<(UserId Identity, string Key), (CommandId Id, DateTimeOffset At, string? Content)> _keys = new();
     private long _lastPruneTicks = long.MinValue;
 
     public Command? Find(CommandId id, DateTimeOffset now)
@@ -63,11 +63,12 @@ internal sealed class CommandDirectory(CommandsOptions options)
     /// <summary>The command is no longer known here.</summary>
     public void Forget(CommandId id) => _active.TryRemove(id, out _);
 
-    public CommandId? FindKey(UserId identity, string key, DateTimeOffset now) =>
-        _keys.TryGetValue((identity, key), out var entry) && entry.At + options.IdempotencyWindow > now ? entry.Id : null;
+    /// <summary>The command that holds a key now, and the hash of what was requested (<see langword="null"/>: not recorded).</summary>
+    public (CommandId Id, string? Content)? FindKey(UserId identity, string key, DateTimeOffset now) =>
+        _keys.TryGetValue((identity, key), out var entry) && entry.At + options.IdempotencyWindow > now ? (entry.Id, entry.Content) : null;
 
     /// <summary>Reserves a key for <paramref name="id"/>; returns the command that holds it already, if any.</summary>
-    public CommandId? Reserve(UserId identity, string key, CommandId id, DateTimeOffset at)
+    public (CommandId Id, string? Content)? Reserve(UserId identity, string key, CommandId id, DateTimeOffset at, string? content)
     {
         while (true)
         {
@@ -75,10 +76,10 @@ internal sealed class CommandDirectory(CommandsOptions options)
             {
                 if (entry.At + options.IdempotencyWindow > at)
                 {
-                    return entry.Id == id ? null : entry.Id;
+                    return entry.Id == id ? null : (entry.Id, entry.Content);
                 }
 
-                if (_keys.TryUpdate((identity, key), (id, at), entry))
+                if (_keys.TryUpdate((identity, key), (id, at, content), entry))
                 {
                     return null;
                 }
@@ -86,7 +87,7 @@ internal sealed class CommandDirectory(CommandsOptions options)
                 continue;
             }
 
-            if (_keys.TryAdd((identity, key), (id, at)))
+            if (_keys.TryAdd((identity, key), (id, at, content)))
             {
                 return null;
             }

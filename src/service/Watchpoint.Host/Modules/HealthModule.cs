@@ -141,7 +141,8 @@ public sealed class HealthModule : IWatchpointModule
     }
 
     /// <summary>The event log (spec PIP §5.1) as the event log collector reads it.</summary>
-    internal sealed class EventLogSource(IEventLogStatistics statistics, TimeSpan snapshotInterval, Func<long?> bundledStoreLimit) : IEventLogHealthSource
+    internal sealed class EventLogSource(IEventLogStatistics statistics, TimeSpan snapshotInterval, Func<long?> bundledStoreLimit,
+        Watchpoint.State.Contracts.ILostRecordsStatus? lost = null) : IEventLogHealthSource
     {
         public async ValueTask<EventLogSample?> SampleAsync(CancellationToken ct)
         {
@@ -155,7 +156,7 @@ public sealed class HealthModule : IWatchpointModule
             var max = s.StorageMaxBytes ?? (s.MembersTotal == 1 ? bundledStoreLimit() : null);
             return new EventLogSample(s.MembersUp, s.MembersTotal, s.StorageUsedBytes, max,
                 [.. s.Consumers.Select(c => new ConsumerLagSample(c.Consumer, c.Lag))],
-                s.ReservedBytes, s.IngestBytesPerSecond, s.Retention, snapshotInterval, s.AtFloor);
+                s.ReservedBytes, s.IngestBytesPerSecond, s.Retention, snapshotInterval, s.AtFloor, lost?.Pending ?? false);
         }
     }
 

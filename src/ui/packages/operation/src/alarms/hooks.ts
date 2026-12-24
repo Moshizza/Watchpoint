@@ -95,8 +95,12 @@ export interface TimelineEntry {
   recordId: string;
   kind: string;
   actorUser: string | null;
+  /** The display name now; null for an unknown or deleted user. */
+  actorUserName?: string | null;
   actorSession?: string | null;
   clientKind?: number | null;
+  /** The workstation the actor's session was signed in with, when it had one. */
+  actorWorkstationName?: string | null;
   body: Record<string, unknown> | null;
 }
 

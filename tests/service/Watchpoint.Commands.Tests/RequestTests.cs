@@ -48,12 +48,59 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
+    public async Task CMD_U_083_The_key_of_a_command_with_another_content_is_refused()
+    {
+        await _h.AcceptAsync(_h.Request(CommandsHarness.UnlockFor, """{"duration":5}""", key: "click-1"));
+        var count = _h.Log.Count;
+        var second = _h.AddDoor(TestIds.Device(2));
+        CommandRequest Again() => _h.Request(CommandsHarness.UnlockFor, """{"duration":5}""", key: "click-1");
+        CommandRequest[] others =
+        [
+            Again() with { Target = new CommandTargetSpec.Device(second) },
+            Again() with { Path = CommandsHarness.Open },
+            Again() with { Arguments = CommandsHarness.Json("""{"duration":6}""") },
+            Again() with { Reason = "other" },
+            Again() with { Priority = CommandPriority.Background },
+            Again() with { NotBefore = _h.Time.GetUtcNow().AddHours(1) },
+            Again() with { Timeout = TimeSpan.FromSeconds(7) },
+        ];
+
+        foreach (var other in others)
+        {
+            (await _h.Service.RequestAsync(other, Ct)).ShouldFailWith("commands.key_reused");
+        }
+
+        _h.Log.Count.ShouldBe(count, "nothing is written");
+
+        // A node that has the command only from the log (restart, failover) refuses it too, and still knows the same request.
+        using var next = new CommandsHarness();
+        next.AddDoor(second);
+        foreach (var record in _h.Log)
+        {
+            await next.Partitions.DeliverAsync(record.Envelope.P, record.Envelope);
+        }
+
+        (await next.Service.RequestAsync(others[0], Ct)).ShouldFailWith("commands.key_reused");
+        (await next.AcceptAsync(Again())).Id.ShouldBe((await _h.AcceptAsync(Again())).Id);
+        next.Log.Count.ShouldBe(count);
+
+        // A command recorded by an earlier version says nothing about its content: the key alone counts, as it did.
+        _h.Directory.Reserve(_h.Operator, "old", CommandId.New(), _h.Time.GetUtcNow(), null).ShouldBeNull();
+        (await _h.Service.RequestAsync(Again() with { ClientCommandId = "old" }, Ct)).IsSuccess.ShouldBeTrue();
+        _h.Log.Count.ShouldBe(count);
+
+        // The key of a group.
+        await _h.AcceptAsync(Again() with { Target = new CommandTargetSpec.Devices([_h.Door, second]), ClientCommandId = "group", Reason = "r" });
+        (await _h.Service.RequestAsync(Again() with { ClientCommandId = "group" }, Ct)).ShouldFailWith("commands.key_reused");
+    }
+
+    [Fact]
     public async Task CMD_U_002_Idempotent_duplicate_returns_the_existing_command_without_new_records()
     {
         var first = await _h.AcceptAsync(_h.Request(key: "click-42"));
         var count = _h.Log.Count;
 
-        var again = await _h.AcceptAsync(_h.Request(key: "click-42", reason: "a retry with another body"));
+        var again = await _h.AcceptAsync(_h.Request(key: "click-42", stepUp: "another proof"));
 
         again.ShouldBe(first);
         _h.Log.Count.ShouldBe(count);
@@ -420,6 +467,19 @@ public sealed class RequestTests : IDisposable
 
         (await _h.Service.RequestAsync(_h.Request() with { Target = new CommandTargetSpec.Devices([.. Enumerable.Range(1, 5_001).Select(i => TestIds.Device(i))]) }, Ct))
             .ShouldFailWith("commands.group.too_large");
+    }
+
+    [Fact]
+    public void CMD_U_077_Available_commands_say_what_the_arguments_that_raise_the_risk_require()
+    {
+        var unlock = _h.Service.GetAvailable(_h.Door, _h.User(_h.Supervisor)).Single(c => c.Path == CommandsHarness.UnlockFor);
+
+        unlock.EffectiveRisk.ShouldBe(Risk.Normal);
+        var raised = unlock.ByArgument.ShouldHaveSingleItem();
+        (raised.Argument, raised.Value, raised.EffectiveRisk, raised.RequiresReason, raised.RequiresStepUp)
+            .ShouldBe(("mode", "emergency", Risk.Critical, true, true));
+        // The REST answer carries it too.
+        CommandsEndpoints.AvailableDto.Of(unlock).ByArgument.ShouldBe(unlock.ByArgument);
     }
 
     [Fact]

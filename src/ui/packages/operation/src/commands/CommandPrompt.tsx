@@ -10,6 +10,28 @@ export function reasonRequired(available: AvailableCommand): boolean {
   return available.requiresReason || available.effectiveRisk === 'critical';
 }
 
+/** The risks, lowest first. */
+const riskOrder: readonly AvailableCommand['effectiveRisk'][] = ['normal', 'sensitive', 'critical'];
+
+/** What running the command with these arguments requires: the command's own needs and those its values add. */
+export function requirementsFor(available: AvailableCommand, args: Record<string, unknown>): AvailableCommand {
+  return (available.byArgument ?? [])
+    .filter((raised) => String(args[raised.argument]) === raised.value)
+    .reduce<AvailableCommand>(
+      (needs, raised) => ({
+        ...needs,
+        effectiveRisk:
+          riskOrder.indexOf(raised.effectiveRisk) > riskOrder.indexOf(needs.effectiveRisk)
+            ? raised.effectiveRisk
+            : needs.effectiveRisk,
+        requiresReason: needs.requiresReason || raised.requiresReason,
+        requiresStepUp: needs.requiresStepUp || raised.requiresStepUp,
+        requiresApproval: needs.requiresApproval || raised.requiresApproval,
+      }),
+      available,
+    );
+}
+
 /** What the prompt collected before sending. */
 export interface CommandSubmission {
   arguments: Record<string, unknown>;
@@ -47,7 +69,8 @@ export function useCommandPrompt(
   }
 
   const name = commandName(available.command);
-  const needsReason = reasonRequired(available);
+  const needs = requirementsFor(available, values);
+  const needsReason = reasonRequired(needs);
 
   const submit = (args: Record<string, unknown>, stepUpToken?: string) => {
     const trimmed = reason.trim();
@@ -60,7 +83,8 @@ export function useCommandPrompt(
   };
 
   const afterParameters = (args: Record<string, unknown>) => {
-    if (available.effectiveRisk === 'normal' && !needsReason && !available.requiresStepUp) {
+    const asked = requirementsFor(available, args);
+    if (asked.effectiveRisk === 'normal' && !reasonRequired(asked) && !asked.requiresStepUp) {
       submit(args);
     } else {
       setPhase('confirm');
@@ -114,7 +138,7 @@ export function useCommandPrompt(
         }}
         onConfirm={() => {
           confirmed.current = true;
-          if (available.requiresStepUp) {
+          if (needs.requiresStepUp) {
             setPhase('stepUp');
           } else {
             submit(values);
@@ -122,11 +146,11 @@ export function useCommandPrompt(
         }}
         title={t('commands.confirmTitle', { command: name, device: target })}
         description={confirmText}
-        isDestructive={available.effectiveRisk === 'critical'}
+        isDestructive={needs.effectiveRisk === 'critical'}
         confirmDisabled={needsReason && reason.trim() === ''}
       >
         <div className="flex flex-col gap-1.5">
-          {available.effectiveRisk === 'critical' ? (
+          {needs.effectiveRisk === 'critical' ? (
             <p className="text-xs text-wp-state-alarm">{t('commands.critical')}</p>
           ) : null}
           <label htmlFor={reasonId} className="text-sm font-medium">

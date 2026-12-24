@@ -254,7 +254,8 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   reachable steps.
 - **Timeline.** Entries by `kind` (`alarm.raised`, `occurred`, `resolved`, `acknowledged`, `commented`,
   `transferred`, `shelved`, `unshelved`, `procedureAnswered`, `closed`, `escalated { level }`, `actionExecuted`,
-  `notified`), oldest first, with the actor's name; personal-data fields of the raised payload are masked without
+  `notified`), oldest first, with the actor's name (it comes with the entry; an unknown or deleted user shows a neutral
+  text, never the id) and the workstation's name when the entry has one; personal-data fields of the raised payload are masked without
   `operate.personalData.view`.
 - **Sounds.** Only alarms arriving after the first snapshot sound or pop up. One sound per batch, for the most urgent
   new band (`platform.playSound(band, false)`; none for info). The critical loop (`playSound("critical", true)`) runs
@@ -299,6 +300,9 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 | sensitive | `ConfirmDialog` naming the device and the effect (translation `….confirm`), optional reason |
 | critical | Confirm + mandatory reason; step-up authentication if required (password/TOTP/passkey, IDN §10); four-eyes: shows "waiting for approval" with approver hint; cancel possible |
 
+A value that raises the risk (`riskByArgument`) counts as that risk: `commands/available` says per such value what it requires
+(`byArgument`), and the prompt asks for it after the parameters, before sending. The server checks the request again.
+
 - Inline status after sending (from live topic `commands` filtered on own commands):
   `Sending… → Queued → Sent → Succeeded ✓ → Verified ✓✓` or `Failed ✗ <translated reason>` /
   `Timed out` / `Rejected (<reason>)` / `Not verified ⚠`. Status stays visible 10 s after the end,
@@ -309,7 +313,8 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 ### 10.2 Command journal
 
 Panel listing the user's commands (live), with filters; supervisors with `commands.viewAll` see all
-commands. Columns: time, device, command, arguments summary, issuer, status, reason, duration.
+commands. Columns: time, device, command, arguments summary, issuer, status, reason, duration. The issuer's name comes
+with the command; an unknown device or user shows a neutral text, never the id.
 
 ## 11. Event journal (part 2, T2.15)
 
@@ -480,7 +485,7 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-107 | "Mute 5 min" in the top bar; muted or blocked sounds → a strip outside the scrolling content (T2.13b) |
 | UIO-U-108 | Sound controls in a panel window; axe on the top bar and the strip (T2.13b) |
 | UIO-U-109 | The navigator's Journals section opens the journals, each entry with its permission (T1.25i) |
-| UIO-U-110 | The command journal shows devices by name; one the caller cannot read keeps its id (T1.25i) |
+| UIO-U-110 | The command journal shows devices by name; one the caller cannot read shows a neutral text (T1.25i, T2.16c) |
 | UIO-U-111 | The names of 250 devices are read in 3 requests; a new row asks only for its own device (T1.25i) |
 
 ## 13. Tasks

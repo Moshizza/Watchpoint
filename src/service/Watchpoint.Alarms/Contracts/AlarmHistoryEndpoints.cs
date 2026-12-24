@@ -9,6 +9,7 @@ using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -36,13 +37,13 @@ internal static class AlarmHistoryEndpoints
     internal sealed record HistoryAlarmDto(
         Guid Id, DateTimeOffset RaisedAt, Guid RuleId, string RuleKey, LocalizedName? RuleName, Guid? Device, string? SourceName, Guid? LocationId, AlarmState State,
         int Priority, string Band, int InitialPriority, int Count, DateTimeOffset LastOccurrenceAt, DateTimeOffset? AcknowledgedAt, Guid? AcknowledgedBy,
-        DateTimeOffset? ResolvedAt, DateTimeOffset? ClosedAt, Guid? ClosedBy, string? Report, int EscalationLevel, bool? FalseAlarm);
+        string? AcknowledgedByName, DateTimeOffset? ResolvedAt, DateTimeOffset? ClosedAt, Guid? ClosedBy, string? ClosedByName, string? Report, int EscalationLevel, bool? FalseAlarm);
 
     /// <summary>An alarm in history with its timeline, oldest entry first.</summary>
-    internal sealed record HistoryAlarmDetailDto(HistoryAlarmDto Alarm, IReadOnlyList<AlarmTimelineEntry> Timeline);
+    internal sealed record HistoryAlarmDetailDto(HistoryAlarmDto Alarm, IReadOnlyList<AlarmEndpoints.TimelineDto> Timeline);
 
     private static async Task<IResult> ListAsync(HttpContext http, [FromServices] IHistoryQueries history, [FromServices] AlarmRuleService rules,
-        [FromServices] AudienceResolver audience, [FromServices] PriorityBands bands, [FromServices] TimeProvider time, CancellationToken ct)
+        [FromServices] AudienceResolver audience, [FromServices] PriorityBands bands, [FromServices] IUserNames names, [FromServices] TimeProvider time, CancellationToken ct)
     {
         if (!http.Paging().TryGetValue(out var paging, out var error) || !Bind(http.Request.Query, time.GetUtcNow()).TryGetValue(out var query, out error))
         {
@@ -51,11 +52,12 @@ internal static class AlarmHistoryEndpoints
 
         var visible = await VisibleAsync(query, http, rules, audience, ct).ConfigureAwait(false);
         var page = visible is null ? new Page<AlarmHistoryRow>([], null) : await history.QueryAlarmsAsync(visible, paging.Page, ct).ConfigureAwait(false);
-        return HttpResults.From(page, p => ApiResults.Page([.. p.Items.Select(r => ToDto(r, rules, bands))], p.NextCursor));
+        return HttpResults.From(page, p => ApiResults.Page([.. p.Items.Select(r => ToDto(r, rules, bands, names))], p.NextCursor));
     }
 
     private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IHistoryQueries history, [FromServices] AlarmRuleService rules,
-        [FromServices] AudienceResolver audience, [FromServices] PriorityBands bands, CancellationToken ct)
+        [FromServices] AudienceResolver audience, [FromServices] PriorityBands bands, [FromServices] IUserNames names, [FromServices] IWorkstationService workstations,
+        CancellationToken ct)
     {
         var q = new QueryReader(http.Request.Query);
         var raisedAt = q.RequiredTime("raisedAt");
@@ -80,7 +82,13 @@ internal static class AlarmHistoryEndpoints
         }
 
         var timeline = await history.GetAlarmTimelineAsync(AlarmId.From(id), ct).ConfigureAwait(false);
-        return HttpResults.From(timeline, t => ApiResults.Ok(new HistoryAlarmDetailDto(ToDto(found.Items[0], rules, bands), t)));
+        if (!timeline.TryGetValue(out var entries, out error))
+        {
+            return HttpResults.Problem(error);
+        }
+
+        var stations = await workstations.NamesAsync([.. entries.Select(AlarmEndpoints.TimelineDto.WorkstationOf).OfType<Guid>().Distinct()], ct).ConfigureAwait(false);
+        return ApiResults.Ok(new HistoryAlarmDetailDto(ToDto(found.Items[0], rules, bands, names), [.. entries.Select(e => AlarmEndpoints.TimelineDto.Of(e, names, stations))]));
     }
 
     /// <summary>Binds <c>from</c>, <c>to</c>, <c>device</c>, <c>state</c>, <c>rule</c>, <c>location</c>, <c>minPriority</c>, <c>maxPriority</c> and <c>falseAlarm</c>.</summary>
@@ -142,8 +150,10 @@ internal static class AlarmHistoryEndpoints
         };
     }
 
-    private static HistoryAlarmDto ToDto(AlarmHistoryRow r, AlarmRuleService rules, PriorityBands bands) => new(
+    private static HistoryAlarmDto ToDto(AlarmHistoryRow r, AlarmRuleService rules, PriorityBands bands, IUserNames names) => new(
         r.Id, r.RaisedAt, r.RuleId, r.RuleKey, rules.Get(AlarmRuleId.From(r.RuleId)).TryGetValue(out var rule, out _) ? rule.Name : null, r.SourceId, r.SourceName, r.LocationId,
         AlarmRecordCodec.State(r.State), r.FinalPriority, bands.BandOf(r.FinalPriority), r.InitialPriority, r.Count, r.LastOccurrenceAt, r.AcknowledgedAt,
-        r.AcknowledgedBy, r.ResolvedAt, r.ClosedAt, r.ClosedBy, r.Report, r.EscalationLevel, r.FalseAlarm);
+        r.AcknowledgedBy, Name(names, r.AcknowledgedBy), r.ResolvedAt, r.ClosedAt, r.ClosedBy, Name(names, r.ClosedBy), r.Report, r.EscalationLevel, r.FalseAlarm);
+
+    private static string? Name(IUserNames names, Guid? user) => names.NameOf(user is { } id ? UserId.From(id) : null);
 }

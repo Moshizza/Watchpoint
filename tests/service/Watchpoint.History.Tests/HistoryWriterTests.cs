@@ -229,6 +229,21 @@ public sealed class HistoryWriterTests : IDisposable
         again.ShouldBe(timeline);
     }
 
+    [Fact]
+    public void HIS_U_058_Timeline_entry_keeps_the_workstation_of_the_actor_when_the_record_has_one()
+    {
+        var user = Watchpoint.Testing.Ids.TestIds.Uuid(61);
+        var with = _h.Record(20, "alarm.acknowledged", Alarm(AlarmHistoryState.Acknowledged, 1, actor: new AlarmActor(user, null, 2, "WKS-7")), ts: _raised);
+        var without = _h.Record(21, "alarm.commented", Alarm(AlarmHistoryState.Acknowledged, 1, actor: new AlarmActor(user, null, 2)), ts: _raised);
+
+        var (_, timeline) = _h.AlarmFolder().Fold([with, without]);
+
+        using var first = JsonDocument.Parse(timeline[0].BodyJson);
+        using var second = JsonDocument.Parse(timeline[1].BodyJson);
+        first.RootElement.GetProperty("workstation").GetString().ShouldBe("WKS-7");
+        (second.RootElement.TryGetProperty("workstation", out var none) && none.ValueKind != JsonValueKind.Null).ShouldBeFalse();
+    }
+
     private static string Stamp(DateTimeOffset t) => t.UtcDateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.fff'Z'", System.Globalization.CultureInfo.InvariantCulture);
 
     private static Task<IReadOnlyDictionary<Guid, DateTimeOffset>> NoStoredCommands(IReadOnlyList<Guid> ids, CancellationToken ct) =>

@@ -508,6 +508,8 @@
       "result": "Result"
     },
     "journal": {
+      "unknownUser": "Unknown user",
+      "unknownDevice": "Unknown device",
       "title": "Command journal",
       "mine": "My commands",
       "all": "All commands",
@@ -634,6 +636,11 @@
     "host": {
       "childProcessFailed": {
         "title": "Service process failed"
+      }
+    },
+    "eventLog": {
+      "recordsLost": {
+        "title": "Records of the event log are missing"
       }
     },
     "history": {
@@ -994,8 +1001,8 @@
     "count": "×{count}",
     "siteTime": "Site time ({zone})",
     "noOwner": "—",
-    "ownerGroup": "Group {id}",
-    "unknownUser": "User {id}",
+    "unknownGroup": "Unknown group",
+    "unknownUser": "Unknown user",
     "select": "Select {title}",
     "selected": "{count} selected",
     "filters": {
@@ -1082,6 +1089,7 @@
       "personalHidden": "Personal data hidden"
     },
     "timeline": {
+      "workstation": "workstation {name}",
       "title": "Timeline",
       "behind": "The history may be incomplete.",
       "reload": "Reload",
@@ -1269,6 +1277,7 @@
       "before": "Live",
       "after": "Draft",
       "empty": "The draft has no changes.",
+      "hidden": "{count, plural, one {# change of an object you may not see is not shown.} other {# changes of objects you may not see are not shown.}}",
       "versions": "base v{base} · live v{live}",
       "changedMeanwhile": "Changed meanwhile: resolve",
       "revert": "Revert",
@@ -2786,6 +2795,7 @@
       "disk": "Disk {volume} of {node}",
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
+      "eventLogPositions": "Event log positions",
       "eventLogRetention": "Event log retention",
       "eventLogStorage": "Event log storage",
       "failedSignIns": "Failed sign-ins on {node}",
@@ -2819,6 +2829,7 @@
       "connectionState": "The connection is {state, select, connected {connected} degraded {degraded} reconnecting {reconnecting} faulted {faulted} other {stopped}} since {since}.",
       "databaseUnreachable": "The database cannot be reached.",
       "eventLogAtFloor": "The event log stream is at its minimum size: retention is short.",
+      "eventLogRecordsLost": "The event log was lost or restored; records may be missing",
       "eventLogMembersDown": "{up} of {total} event log servers are up.",
       "gatewayDown": "The gateway is down.",
       "historyJobFailing": "The job for {table} has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",

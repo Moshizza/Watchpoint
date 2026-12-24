@@ -29,6 +29,12 @@ public interface IWorkstationService
     /// <returns>The workstations.</returns>
     Task<IReadOnlyList<Workstation>> ListAsync(CancellationToken ct);
 
+    /// <summary>The names of workstations, revoked ones included, for an answer that carries a record with their ids in it (e.g. an alarm's timeline).</summary>
+    /// <param name="ids">The workstations; none asks the database nothing.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The name by id; an unknown id is missing.</returns>
+    Task<IReadOnlyDictionary<Guid, string>> NamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct);
+
     /// <summary>Revokes a workstation: its certificate is refused from then on and its sessions are revoked (audited).</summary>
     /// <param name="id">The workstation.</param>
     /// <param name="actor">The administrator.</param>

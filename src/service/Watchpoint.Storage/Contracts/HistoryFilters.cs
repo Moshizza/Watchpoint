@@ -97,6 +97,7 @@ public sealed record HistoryAlarmFilter(
 /// <param name="Scope">The scope restriction.</param>
 /// <param name="Descending">Newest first.</param>
 /// <param name="After">The keyset position.</param>
+/// <param name="OwnUser">Also the commands this user issued, outside <paramref name="Scope"/>.</param>
 public sealed record HistoryCommandFilter(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -108,7 +109,8 @@ public sealed record HistoryCommandFilter(
     IReadOnlyList<Guid>? LocationsSubtree,
     HistoryScopeClause Scope,
     bool Descending,
-    HistoryKeyset? After);
+    HistoryKeyset? After,
+    Guid? OwnUser = null);
 
 /// <summary>A property series request.</summary>
 /// <param name="DeviceId">The device.</param>

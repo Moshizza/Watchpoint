@@ -7429,7 +7429,7 @@
         "tags": [
           "Configuration"
         ],
-        "summary": "Drafts the caller owns (mine=true) or also collaborates on",
+        "summary": "Drafts the caller owns (mine=true), or also collaborates on or may approve",
         "operationId": "Drafts_List",
         "parameters": [
           {
@@ -8502,7 +8502,7 @@
         "tags": [
           "Configuration"
         ],
-        "summary": "A version with its entries and diff (entries of the types the caller may view)",
+        "summary": "A version with its entries and diff (entries of the objects the caller may view)",
         "operationId": "Versions_Get",
         "parameters": [
           {

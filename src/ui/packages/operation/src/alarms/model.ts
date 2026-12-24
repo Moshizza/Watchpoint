@@ -52,6 +52,10 @@ export interface AlarmItem {
   shelvedUntil: string | null;
   procedureId: string | null;
   escalationLevel: number;
+  /** Display names, as the server knows them now; null for nobody, and for an unknown or deleted user. */
+  acknowledgedByName: string | null;
+  ownerUserName: string | null;
+  ownerGroupName: string | null;
   /** The alarm left the subscriber's filter (closed, or no longer matching). */
   removed: boolean;
 }
@@ -66,7 +70,7 @@ function args(value: unknown): Record<string, string> {
   return {};
 }
 
-/** Decodes a live item: the positional MessagePack array of `AlarmDto` (keys 0…20). */
+/** Decodes a live item: the positional MessagePack array of `AlarmDto` (keys 0…24). */
 export function decodeAlarm(raw: Raw): AlarmItem {
   return {
     id: text(raw[0]),
@@ -90,6 +94,9 @@ export function decodeAlarm(raw: Raw): AlarmItem {
     procedureId: maybeText(raw[18]),
     escalationLevel: num(raw[19]),
     removed: raw[20] === true,
+    acknowledgedByName: maybeText(raw[22]),
+    ownerUserName: maybeText(raw[23]),
+    ownerGroupName: maybeText(raw[24]),
   };
 }
 
@@ -204,6 +211,7 @@ export interface HistoryAlarm {
   lastOccurrenceAt: string;
   acknowledgedAt: string | null;
   acknowledgedBy: string | null;
+  acknowledgedByName: string | null;
   resolvedAt: string | null;
   closedAt: string | null;
   escalationLevel: number;
@@ -232,6 +240,9 @@ export function pastAlarm(alarm: HistoryAlarm, culture: string): AlarmItem {
     shelvedUntil: null,
     procedureId: null,
     escalationLevel: alarm.escalationLevel,
+    acknowledgedByName: alarm.acknowledgedByName,
+    ownerUserName: null,
+    ownerGroupName: null,
     removed: false,
   };
 }
