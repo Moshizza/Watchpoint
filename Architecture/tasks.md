@@ -118,6 +118,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-procyon` | Mohcine (Moshizza) / claude-architect | 2026-12-18 |
 | `claude-megrez` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-alcor` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-mirach` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-alioth` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-rasalas` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-merak` | Mohcine (Moshizza) | 2026-12-23 |
@@ -327,6 +328,7 @@ spec that must exist and pass.
 | T4.05g | (fix) An older state read by a refresh can replace a newer one: the connectors (simulator, Modbus, SNMP, Ping) report what they read in the order it was read, with the rule in INT §6.1 and a conformance test | INT §6.1, §10, §12, C-SIM §7, C-MODBUS, C-SNMP, C-PING | T4.03 | (fix) CMD-I-005; INT-C-041, INT-U-045, SIM-I-009, SNMP-U-025 | [#413](https://github.com/Moshizza/Watchpoint/issues/413) | claude-ezza5/T4.05g-stale-refresh | in review |
 | T4.06 | MQTT connector | C-MQTT | T4.03 | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance | [#75](https://github.com/Moshizza/Watchpoint/issues/75) | jules-4049734125398880372-2291d2a8 | done |
 | T4.06b | (fix) MQTT connector lacks the diagnostics its spec and manifest promise | C-MQTT §8 | T1.16e | MQTT-U-020 | [#351](https://github.com/Moshizza/Watchpoint/issues/351) | claude-nashira/T4.06b-mqtt-diagnostics | done |
+| T4.06c | (fix) MQTT: user name and TLS cannot be configured, and rate-limited events are lost | C-MQTT §4, §6.2 | T4.06b | MQTT-U-027…MQTT-U-031, MQTT-I-007…MQTT-I-009, INT-U-046 | [#423](https://github.com/Moshizza/Watchpoint/issues/423) | claude-mirach/T4.06c-mqtt-settings | done |
 | T4.07 | SNMP connector (polling, traps, MIB import, inbound UDP contract) | C-SNMP | T4.03 | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance | [#76](https://github.com/Moshizza/Watchpoint/issues/76) | claude-ezza5/T4.07-snmp-connector | done |
 | T4.09 | Package upgrades per connection: settings migrations, canary, automatic rollback, bulk upgrade | IRT §11 | T4.01 | IRT-U-061…IRT-U-063 | [#78](https://github.com/Moshizza/Watchpoint/issues/78) | — | todo |
 | T4.08 | E2E scenarios E-030…E-034 | tests/e2e-scenarios | T4.01…T4.07 | E-030…E-034 | [#77](https://github.com/Moshizza/Watchpoint/issues/77) | — | todo |
