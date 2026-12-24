@@ -150,7 +150,8 @@
     },
     "group": {
       "too_large": "Une commande groupée peut viser au plus {max} équipements ({count} sélectionnés).",
-      "nothing_to_retry": "Aucune commande du groupe n'a échoué, expiré ou dépassé son délai ; il n'y a rien à relancer."
+      "nothing_to_retry": "Aucune commande du groupe n'a échoué, expiré ou dépassé son délai ; il n'y a rien à relancer.",
+      "key_reused": "Cette clé de requête a déjà servi à une autre demande ; renvoyez la commande avec une nouvelle clé."
     },
     "cancel": {
       "too_late": "La commande ne peut plus être annulée ({state})."
