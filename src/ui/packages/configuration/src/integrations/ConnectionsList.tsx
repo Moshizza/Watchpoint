@@ -1,7 +1,6 @@
-import type { ColumnDef } from '@tanstack/react-table';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid } from '@watchpoint/ui';
+import { DataGrid, type DataGridColumn } from '@watchpoint/ui';
 import { useMemo } from 'react';
 import { DraftLabel } from '../drafts/DraftMark.tsx';
 import { useLocationPaths, useNameText } from '../registry/queries.ts';
@@ -30,7 +29,7 @@ export function ConnectionsPage() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `nameText` follows the culture
     [connections.data, culture],
   );
-  const columns = useMemo<ColumnDef<ConnectionRecord, unknown>[]>(
+  const columns = useMemo<DataGridColumn<ConnectionRecord>[]>(
     () => [
       {
         id: 'name',

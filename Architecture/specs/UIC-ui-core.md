@@ -233,7 +233,7 @@ CSS variables (light, dark — default for control rooms — and high-contrast t
 | Component | Behaviour highlights |
 |---|---|
 | `AppShell` | Top bar, navigator (start side), main area, context panel (end side), dockable bottom panel slot; the main content and the bottom panel (2/5 of the height) scroll separately, so a long list never pushes the panel out of view; mirrors in RTL |
-| `DataGrid<T>` | TanStack Table + Virtual; server-side paging via cursors (`useInfiniteQuery`), column visibility, sorting (server), resizing, keyboard navigation, selection, sticky header; 100,000 rows smooth |
+| `DataGrid<T>` | TanStack Table 9 (callers type columns as `DataGridColumn<T>` from `ui`) + Virtual; server-side paging via cursors (`useInfiniteQuery`), column visibility, sorting (server), resizing, keyboard navigation, selection, sticky header; 100,000 rows smooth |
 | `VirtualTree<T>` | Lazy children, virtualised, keyboard (arrows, Home/End, type-ahead), expand state, badges slot, RTL arrows |
 | `StateBadge`, `StateDot` | Overall state with colour **and** icon and text (accessibility) |
 | `DeviceIcon` | Type icon (Lucide or `wp-*` custom SVG set) |
@@ -329,6 +329,7 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 | UIC-U-062 | model | `unitSymbol`: UCUM codes of MOD §5.3 as symbols (`Cel` → °C), free text kept (T1.25) |
 | UIC-U-063 | live | Deltas out of order: a burst gives one Subscribe without ResumeFrom, the shown state stays until the snapshot; growing intervals per subscription; repeated when it fails; a delta the snapshot holds asks for nothing (T1.25d) |
 | UIC-U-064 | live | `Resync("common.forbidden")` is reported as `common.forbidden` and the topic is not asked for again (API §8.6) |
+| UIC-U-065 | ui | DataGrid header sort cycle, column widths and reported selection (T0.32) |
 
 ## 12. Tasks
 
@@ -339,3 +340,4 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 | T1.22 | §8, §9, §10 | UIC-U-031…UIC-U-060 |
 | T1.25 | §8 (types bundle on culture change), units | UIC-U-061, UIC-U-062 |
 | T1.25d | §5 (out-of-order deltas, API §8.4) | UIC-U-063 |
+| T0.32 | §9 (`DataGrid` on TanStack Table 9) | UIC-U-065 |

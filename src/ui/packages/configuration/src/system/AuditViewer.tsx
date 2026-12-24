@@ -1,8 +1,7 @@
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { ColumnDef } from '@tanstack/react-table';
 import { formatDateTime, getI18n, useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid, DateTimeInput } from '@watchpoint/ui';
+import { DataGrid, DateTimeInput, type DataGridColumn } from '@watchpoint/ui';
 import { ShieldAlert, ShieldCheck, ShieldQuestion } from 'lucide-react';
 import { useId, useMemo, useState, type ReactNode } from 'react';
 import { useSearchParams } from 'react-router';
@@ -544,7 +543,7 @@ export function AuditViewer() {
     },
   });
   const entries = useMemo(() => pages.data?.pages.flatMap((page) => page.items) ?? [], [pages.data]);
-  const columns = useMemo<ColumnDef<AuditEntry, unknown>[]>(
+  const columns = useMemo<DataGridColumn<AuditEntry>[]>(
     () => [
       {
         id: 'occurredAt',
