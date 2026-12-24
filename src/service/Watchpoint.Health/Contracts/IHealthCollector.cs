@@ -50,8 +50,8 @@ public enum HealthScope
     Site,
 
     /// <summary>
-    /// Items of work that runs on one node at a time and moves between them (a connection): the node that runs it measures
-    /// them, one node of the cluster raises their events from what every node sends.
+    /// Items of work that runs on one node at a time and moves between them (a connection, the session of a remote
+    /// host): each node measures what it sees of them, one node of the cluster raises their events from what every node sends.
     /// </summary>
     Roaming,
 }
