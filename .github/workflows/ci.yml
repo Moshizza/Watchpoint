@@ -422,7 +422,8 @@ jobs:
           pnpm --filter @watchpoint/e2e exec playwright test --list --reporter=json > E2eResults/scenarios-list.json
           pnpm --filter @watchpoint/ui-contract exec playwright test --list --reporter=json > E2eResults/contract-list.json
           python3 tools/ci/shards.py scenarios --list E2eResults \
-            --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }} | tee ci-output/scenarios
+            --shards ${{ strategy.job-total }} --shard ${{ strategy.job-index }} > ci-output/scenarios
+          cat ci-output/scenarios
           if grep -qx ui-contract ci-output/scenarios; then echo "contract=true" >> "$GITHUB_OUTPUT"; fi
           if grep -vqx ui-contract ci-output/scenarios; then echo "scenarios=true" >> "$GITHUB_OUTPUT"; fi
 

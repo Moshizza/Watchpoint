@@ -70,6 +70,7 @@
     "M1/E-002-desktop.spec.ts": 89.3,
     "M1/E-003-desktop.spec.ts": 92.5,
     "M1/E-004-desktop.spec.ts": 15.9,
+    "M2/DSK-U-029-undock-desktop.spec.ts": 10.6,
     "M2/E-010-desktop.spec.ts": 69.5,
     "M2/E-011-desktop.spec.ts": 13.4,
     "M2/E-012-desktop.spec.ts": 26.8,
@@ -77,6 +78,7 @@
     "M2/E-014-desktop.spec.ts": 72.1,
     "M2/E-015-api.spec.ts": 66.0,
     "M2/E-016-desktop.spec.ts": 130.1,
+    "M9/DSK-U-035-failover-desktop.spec.ts": 0.0,
     "ui-contract": 101.8
   },
   "contract": {
