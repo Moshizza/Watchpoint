@@ -96,7 +96,7 @@ request context use `AuditActor.System("scheduler")`.
 | Module | Actions |
 |---|---|
 | identity | `signedIn`, `signInFailed`, `signedOut`, `sessionRevoked`, `accountLocked`, `accountUnlocked`, `passwordChanged`, `passwordReset`, `mfaEnrolled`, `mfaReset`, `breakGlassUsed`, `tokenTheftDetected`, `userCreated`, `userUpdated`, `userDisabled`, `userDeleted` |
-| config | `published`, `rolledBack`, `approvalRequested`, `approved`, `rejected`, `lockBroken`, `imported`, `exported` (written since T3.02g, CFG §7.1) |
+| config | `published`, `rolledBack`, `approvalRequested`, `approved`, `rejected`, `lockBroken`, `imported`, `exported`, `changedDirectly` (written since T3.02g, CFG §7.1) |
 | rights | `grantsChanged`, `copyApplied`, `copyUndone`, `groupChanged`, `escalationDenied` |
 | commands | `requested`, `rejected`, `approved`, `cancelled` (results stay in HIS) |
 | alarms | `acknowledged`, `closed`, `closedWithoutReport`, `shelved`, `transferred`, `muted` |

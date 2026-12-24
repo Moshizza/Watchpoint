@@ -381,6 +381,8 @@ internal sealed class FakeAudit : IConfigAudit
 
     public ValueTask ExportedAsync(UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct) => Other("exported", actor, format, objects);
 
+    public ValueTask ChangedDirectlyAsync(UserId actor, IReadOnlyList<ConfigObjectRef> objects, string? comment, CancellationToken ct) => Other("changedDirectly", actor, comment ?? "", objects);
+
     private ValueTask Other(string what, UserId actor, string detail, IReadOnlyList<ConfigObjectRef> objects)
     {
         if (Fail)

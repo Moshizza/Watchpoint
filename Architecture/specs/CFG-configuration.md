@@ -365,8 +365,10 @@ draft is not listed; editing and publishing permissions of every touched type ar
 **Routing (T3.02b).** A module endpoint reaches the quick edit through a seam defined in the module itself, because CFG depends on the
 modules and not the other way round: `PATCH /devices/{id}` resolves the optional `IRegistryQuickEditRouter` (REG) and, when CFG registers
 its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` document and calls `IQuickEdit` (a stale `If-Match` is
-`409`, approval `202 {draftId}`, problems `422 config.publish.invalid`); without a router, or for a patch the document cannot express
-(attribute merges), the endpoint writes directly as before. Later endpoints (ALM rules…) follow the same pattern.
+`409`, approval `202 {draftId}`, problems `422 config.publish.invalid`); without a router the endpoint writes directly. Attribute merges take the same way
+(T3.02g; they went to the registry directly before, and the configuration pages always send them); the endpoint checks them against the type first (`400`, `/attributes/<key>`).
+**`POST /registry/batch`** makes no version, so the router lets a person's batch pass only with the publish permission of every type in it (`common.forbidden`) and when none of them needs
+approval (`403 config.approval.required`, args `types`: use a draft), and audits it (`config.changedDirectly`: who, comment, objects). Later endpoints (ALM rules…) follow the same pattern.
 
 ## 7. Publish and versions (T3.02)
 

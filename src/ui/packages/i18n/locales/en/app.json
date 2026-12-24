@@ -107,7 +107,8 @@
         "rejected": "Configuration rejected",
         "lockBroken": "Lock broken",
         "imported": "Configuration imported",
-        "exported": "Configuration exported"
+        "exported": "Configuration exported",
+        "changedDirectly": "Configuration changed directly"
       },
       "rights": {
         "grantsChanged": "Rights changed",

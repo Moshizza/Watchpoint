@@ -107,7 +107,8 @@
         "rejected": "رفض الإعدادات",
         "lockBroken": "كسر القفل",
         "imported": "استيراد الإعدادات",
-        "exported": "تصدير الإعدادات"
+        "exported": "تصدير الإعدادات",
+        "changedDirectly": "تعديل الإعدادات مباشرة"
       },
       "rights": {
         "grantsChanged": "تغيير الصلاحيات",
