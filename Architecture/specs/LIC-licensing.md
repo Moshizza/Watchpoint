@@ -69,14 +69,18 @@ Watchpoint.Licensing/
     "features": ["int.salto", "int.milestone", "int.spc", "opt.scripting", "opt.reports.scheduled"],
     "constraints": { "maxVersion": null, "countries": null }
   },
-  "signature": { "alg": "Ed25519", "keyId": "lic-2026-1", "value": "base64…" }
+  "signature": { "alg": "Ed25519", "keyId": "lic-2027-1", "value": "base64…" }
 }
 ```
 
 - Signature over `CanonicalJson(payload)` (RFC 8785). Public keys embedded in
   `Licensing.Format` (`EmbeddedKeys`, with ids and validity periods); unknown key id →
   `licensing.licence.unknown_key`. The developer build additionally trusts a test key **only** when
-  compiled with `WATCHPOINT_DEV_KEYS` (never in release builds; CI check).
+  compiled with `WATCHPOINT_DEV_KEYS` (Debug only: any other build configuration fails with it).
+- **The company's signing key**: made offline on a machine of its own and kept there or in a hardware token, with an offline
+  backup; never in this repository, in CI or on a build machine. Only the public key and its id are added to `EmbeddedKeys`.
+  Until then the release set is empty and a licence is refused (`licensing.licence.no_release_key`); `RetiredKeyIds` are
+  refused always and never used again. No setting, environment variable or table adds a key; tests use keys made in the run.
 - Unknown payload fields are ignored (forward compatibility); `format` major version must be 1.
 - Edition defaults (limits, included seats/integrations, options) are a table in
   `Licensing.Format/Editions.cs`; explicit quotas in the payload override them.
@@ -277,7 +281,7 @@ submitted_at, updated_at, message), `trial` (installation_id, started_at, signat
 | `Licensing:RequestPollInterval` | 15 min |
 
 Errors: `licensing.licence.invalid_signature`, `licensing.licence.unknown_key`,
-`licensing.licence.format_unsupported`, `licensing.licence.footprint_mismatch` (args node,
+`licensing.licence.format_unsupported`, `licensing.licence.no_release_key`, `licensing.licence.footprint_mismatch` (args node,
 matched), `licensing.licence.installation_mismatch`, `licensing.licence.expired`,
 `licensing.quota.exceeded` (args quota, used, projected, limit), `licensing.seats.exhausted`,
 `licensing.feature.missing` (args feature), `licensing.restricted.history`,

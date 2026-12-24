@@ -30,7 +30,7 @@ public class LicenceGateTests : IDisposable
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
         var installationId = new InstallationIdProvider(Path.Combine(_tempDir, "installation-id"));
         var releaseDate = new FixedReleaseDateProvider(DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
-        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, releaseDate, _time, NullLogger<LicenceValidator>.Instance);
+        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, releaseDate, _time, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted);
     }
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : Watchpoint.Licensing.Internal.Validation.IReleaseDateProvider

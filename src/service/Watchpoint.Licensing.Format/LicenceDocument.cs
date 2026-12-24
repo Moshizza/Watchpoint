@@ -14,6 +14,9 @@ public static class LicenceFormatErrors
 
     /// <summary>The signature does not verify over the canonical payload, or the document is otherwise malformed.</summary>
     public const string InvalidSignature = "licensing.licence.invalid_signature";
+
+    /// <summary>This build has no release key, so no licence can verify.</summary>
+    public const string NoReleaseKey = "licensing.licence.no_release_key";
 }
 
 /// <summary>Customer reference (spec LIC §4); no personal data, only the portal account identifiers.</summary>
@@ -131,7 +134,7 @@ public sealed record LicenceSignature(string Alg, string KeyId, string Value);
 
 /// <summary>
 /// A parsed and signature-verified <c>.wplic</c> licence document (spec LIC §4). Construct only through
-/// <see cref="Parse"/>: a <see cref="LicenceDocument"/> instance always carries a verified signature.
+/// <see cref="Parse(string)"/>: a <see cref="LicenceDocument"/> instance always carries a verified signature.
 /// </summary>
 public sealed class LicenceDocument
 {
@@ -161,7 +164,9 @@ public sealed class LicenceDocument
     /// </summary>
     /// <param name="json">The UTF-8 JSON text of the <c>.wplic</c> file.</param>
     /// <returns>The verified document, or an error (<see cref="LicenceFormatErrors"/>).</returns>
-    public static Result<LicenceDocument> Parse(string json)
+    public static Result<LicenceDocument> Parse(string json) => Parse(json, TrustedKeys.Embedded);
+
+    internal static Result<LicenceDocument> Parse(string json, TrustedKeys keys)
     {
         ArgumentNullException.ThrowIfNull(json);
         JsonDocument document;
@@ -216,7 +221,12 @@ public sealed class LicenceDocument
                 return Error.Create(ErrorKind.Validation, LicenceFormatErrors.InvalidSignature, ("reason", "unsupported_algorithm"));
             }
 
-            var key = EmbeddedKeys.Find(signature.KeyId, payload.IssuedAt);
+            if (keys.IsEmpty)
+            {
+                return Error.Create(ErrorKind.Validation, LicenceFormatErrors.NoReleaseKey);
+            }
+
+            var key = keys.Find(signature.KeyId, payload.IssuedAt);
             if (key is null)
             {
                 return Error.Create(ErrorKind.Validation, LicenceFormatErrors.UnknownKey, ("keyId", signature.KeyId));
