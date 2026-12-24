@@ -160,6 +160,7 @@ stored in a registered category. v1 categories:
 | `POST /api/v1/files/uploads/{id}/complete` | same | Verify sha256, validate, scan → `FileInfo` (job for > 500 MB) |
 | `GET /api/v1/files/{id}` | category view permission | Metadata |
 | `GET /api/v1/files/{id}/content` | same, or valid signature | Download; `Range` supported (206), `ETag: "<sha256>"`, `If-None-Match` (304), `Content-Disposition` attachment by default, `inline` only for images/PDF in allowed categories; `X-Content-Type-Options: nosniff`; SVG served with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` |
+| `DELETE /api/v1/files/uploads/{id}` | the session's user | Cancel: the session, its bytes and its quota reservation go. 409 `files.upload.completing` while a completion runs; a finished session is only forgotten, its file stays |
 | `DELETE /api/v1/files/{id}` | owner module rule | Soft delete (refused if referenced: `files.file.referenced`) |
 
 Permission checks are delegated: each category registers an `IFileAccessPolicy` (`CanUpload`,

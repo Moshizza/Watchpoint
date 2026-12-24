@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.AspNetCore.WebUtilities;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Net.Http.Headers;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Audit.Contracts;
@@ -13,6 +14,7 @@ using Watchpoint.Files.Internal.Access;
 using Watchpoint.Files.Internal.Http;
 using Watchpoint.Files.Internal.Signing;
 using Watchpoint.Files.Internal.Uploads;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using FileInfo = Watchpoint.Files.Contracts.FileInfo;
@@ -54,6 +56,8 @@ public static class FilesEndpoints
             .WithName("Files_Upload").Produces<FileDto>(StatusCodes.Status201Created);
         group.MapPost("uploads", CreateUploadAsync).RequireAuthentication().WithName("Files_CreateUpload").Produces<UploadDto>(StatusCodes.Status201Created);
         group.MapGet("uploads/{id:guid}", GetUploadAsync).RequireAuthentication().WithName("Files_GetUpload").Produces<UploadDto>();
+        group.MapDelete("uploads/{id:guid}", CancelUploadAsync).RequireAuthentication().WithName("Files_CancelUpload")
+            .Produces(StatusCodes.Status204NoContent);
         group.MapPut("uploads/{id:guid}", WriteChunkAsync).RequireAuthentication()
             .WithMetadata(new RequestSizeLimitAttribute(UploadSessionService.ChunkSize))
             .WithName("Files_UploadChunk").Produces<UploadDto>();
@@ -142,6 +146,10 @@ public static class FilesEndpoints
 
     private static async Task<IResult> GetUploadAsync(Guid id, HttpContext http, [FromServices] UploadSessionService uploads) =>
         HttpResults.From(await uploads.GetAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), s => ApiResults.Ok(Dto(s)));
+
+    // The session is the user's own: no policy is asked to give it up.
+    private static async Task<IResult> CancelUploadAsync(Guid id, HttpContext http, [FromServices] UploadSessionService uploads) =>
+        HttpResults.From(await uploads.CancelAsync(id, http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
 
     private static async Task<IResult> WriteChunkAsync(Guid id, HttpContext http, [FromServices] UploadSessionService uploads)
     {
@@ -248,11 +256,13 @@ public static class FilesEndpoints
                 metrics.Downloaded(file.Category.Code);
                 if (file.Category.Sensitive && downloads.Due(userId, file.Id.Value))
                 {
+                    // Names, not ids, for who reads the log; the id stands for a user who is gone.
+                    var name = http.RequestServices.GetService<IUserNames>()?.NameOf(UserId.From(userId)) ?? userId.ToString("D");
                     var written = false;
                     try
                     {
                         await audit.WriteAsync(new AuditRecord(new AuditAction("files.downloaded"), AuditOutcome.Success,
-                            AuditActor.User(userId, userId.ToString("D")), [new AuditObjectRef("files.file", file.Id.Value, file.Name)], null, null,
+                            AuditActor.User(userId, name), [new AuditObjectRef("files.file", file.Id.Value, file.Name)], null, null,
                             AuditSeverity.Sensitive), token).ConfigureAwait(false);
                         written = true;
                     }

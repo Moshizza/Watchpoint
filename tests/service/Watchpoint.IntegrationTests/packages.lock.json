@@ -741,6 +741,7 @@
           "Microsoft.EntityFrameworkCore.Relational": "[10.0.14, )",
           "Watchpoint.Api": "[1.0.0, )",
           "Watchpoint.Audit.Contracts": "[1.0.0, )",
+          "Watchpoint.Identity": "[1.0.0, )",
           "Watchpoint.Kernel": "[1.0.0, )",
           "Watchpoint.Secrets": "[1.0.0, )",
           "Watchpoint.Storage": "[1.0.0, )"

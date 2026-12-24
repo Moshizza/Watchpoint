@@ -200,7 +200,14 @@ internal sealed partial class LocalBlobStore(string root, IDiskSpace disk, long 
         }
     }
 
-    public void DeleteUpload(Guid session) => File.Delete(UploadPath(session));
+    public void DeleteUpload(Guid session)
+    {
+        // A session that never received a byte has no folder to delete from.
+        if (File.Exists(UploadPath(session)))
+        {
+            File.Delete(UploadPath(session));
+        }
+    }
 
     /// <summary>The assembled files on the disk, with the time each was last written.</summary>
     public IEnumerable<(Guid Session, DateTimeOffset Written)> EnumerateUploads()

@@ -37,6 +37,7 @@ public sealed class FileApiTests : IAsyncLifetime
     private readonly Policy _policy = new(Plan);
     private readonly Policy _secretPolicy = new(Secret);
     private readonly Tokens _tokens = new();
+    private readonly Names _names = new();
     private WebApplication _app = null!;
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -52,6 +53,7 @@ public sealed class FileApiTests : IAsyncLifetime
         services.AddSingleton<ITokenService>(_tokens);
         services.AddSingleton<ISessionRegistry>(new NoSessions());
         services.AddSingleton<IAuditSink>(_h.Audit);
+        services.AddSingleton<IUserNames>(_names);
         services.AddSingleton<IFileCategories>(_h.Categories);
         services.AddSingleton<IFileStore>(_h.Store);
         services.AddSingleton<IFileReferences>(_h.Store);
@@ -243,6 +245,63 @@ public sealed class FileApiTests : IAsyncLifetime
         (await after.Files.CountAsync(Ct)).ShouldBe(1);
     }
 
+    [Fact]
+    public async Task FIL_U_010_The_download_audit_names_the_user_or_gives_the_id_of_one_that_is_gone()
+    {
+        var file = await _h.PutAsync(Png(), NewPng(category: Secret));
+        var user = new FileHttpTests.FakeUser();
+        var urls = _app.Services.GetRequiredService<FileUrlService>();
+        using var anonymous = _app.GetTestServer().CreateClient();
+        using var client = Client();
+        _names.All = "Amal Admin";
+
+        (await client.GetAsync($"/api/v1/files/{file.Id.Value}/content", Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+        _names.All = null;
+        (await anonymous.GetAsync((await urls.CreateSignedUrlAsync(file.Id, user, TimeSpan.FromMinutes(1), null, Ct)).Value, Ct))
+            .StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        _h.Audit.Records.Select(r => r.Actor.DisplayName).ShouldBe(["Amal Admin", user.UserId.Value.ToString("D")]);
+    }
+
+    [Fact]
+    public async Task FIL_U_009_A_cancelled_upload_frees_its_reservation_and_a_finished_one_keeps_its_file()
+    {
+        using var client = Client();
+        using var stranger = Client();
+        async Task<string> SessionAsync(long size) => "/api/v1/files/uploads/"
+            + (await JsonAsync(await client.PostAsJsonAsync("/api/v1/files/uploads", new { name = "a.png", category = Plan, size }, Ct))).GetProperty("uploadId").GetGuid();
+        var url = await SessionAsync(100);
+        var content = new ByteArrayContent(Png(100));
+        content.Headers.ContentRange = new ContentRangeHeaderValue(0, 99, 100);
+        (await client.PutAsync(url, content, Ct)).StatusCode.ShouldBe(HttpStatusCode.OK);
+
+        (await stranger.DeleteAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        await using (var db = _h.Factory.CreateDbContext())
+        {
+            await db.Uploads.ExecuteUpdateAsync(s => s.SetProperty(u => u.Completing, true), Ct);
+        }
+
+        var running = await client.DeleteAsync(url, Ct);
+        (await JsonAsync(running)).GetProperty("code").GetString().ShouldBe(FileErrors.UploadCompleting);
+        await using (var db = _h.Factory.CreateDbContext())
+        {
+            await db.Uploads.ExecuteUpdateAsync(s => s.SetProperty(u => u.Completing, false), Ct);
+        }
+
+        (await client.DeleteAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await client.GetAsync(url, Ct)).StatusCode.ShouldBe(HttpStatusCode.NotFound);
+        Directory.GetFiles(Path.Combine(_h.Directory, "uploads")).ShouldBeEmpty();
+
+        var finished = await SessionAsync(100);
+        var again = new ByteArrayContent(Png(100));
+        again.Headers.ContentRange = new ContentRangeHeaderValue(0, 99, 100);
+        await client.PutAsync(finished, again, Ct);
+        var file = (await JsonAsync(await client.PostAsync(finished + "/complete", null, Ct))).GetProperty("id").GetGuid();
+        (await client.DeleteAsync(finished, Ct)).StatusCode.ShouldBe(HttpStatusCode.NoContent);
+        (await _h.Store.GetInfoAsync(FileId.From(file), Ct)).IsSuccess.ShouldBeTrue();
+        File.Exists(_h.BlobPath(Hash(Png(100)))).ShouldBeTrue();
+    }
+
     private HttpClient Client()
     {
         var client = _app.GetTestServer().CreateClient();
@@ -301,6 +360,13 @@ public sealed class FileApiTests : IAsyncLifetime
                 return Task.FromResult(_issued.TryGetValue(jwt, out var claims) ? Result.Success(claims) : (Result<AccessTokenClaims>)IdentityErrors.TokenInvalid());
             }
         }
+    }
+
+    private sealed class Names : IUserNames
+    {
+        public string? All { get; set; }
+
+        public string? NameOf(UserId? id) => All;
     }
 
     private sealed class NoSessions : ISessionRegistry

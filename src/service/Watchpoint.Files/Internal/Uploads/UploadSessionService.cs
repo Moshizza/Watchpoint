@@ -126,6 +126,26 @@ internal sealed class UploadSessionService(IDbContextFactory<FilesDbContext> fac
         return ToSession(current);
     }
 
+    /// <summary>Forgets a session and what it assembled, freeing its reservation; a file it became stays.</summary>
+    public async Task<Result> CancelAsync(Guid id, UserId user, CancellationToken ct)
+    {
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var found = await FindAsync(db, id, user, ct).ConfigureAwait(false);
+        if (!found.TryGetValue(out _, out var error))
+        {
+            return error;
+        }
+
+        // In one statement, so that no completion starts in between.
+        if (await db.Uploads.Where(u => u.Id == id && !u.Completing).ExecuteDeleteAsync(ct).ConfigureAwait(false) == 0)
+        {
+            return Error.Conflict(FileErrors.UploadCompleting);
+        }
+
+        blobs.DeleteUpload(id);
+        return Result.Success();
+    }
+
     public async Task<Result<FileInfo>> CompleteAsync(Guid id, UserId user, CancellationToken ct)
     {
         UploadRecord row;
