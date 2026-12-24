@@ -20,15 +20,46 @@ internal interface ICommandGroupSink
     void Prune(DateTimeOffset before);
 }
 
-/// <summary>Appends records to <c>WP_SYS</c> (group records, CMD §10).</summary>
+/// <summary>Appends and reads the group records of <c>WP_SYS</c> (CMD §10).</summary>
 internal interface ICommandSysRecords
 {
     ValueTask AppendAsync(LogEnvelope record, CancellationToken ct);
+
+    /// <summary>The <c>commandGroup.requested</c> records from a sequence up to the end of the stream at the call.</summary>
+    IAsyncEnumerable<LogFollowerBatch> ReadRequestedAsync(long fromSequence, CancellationToken ct);
 }
 
 /// <summary>The production <see cref="ICommandSysRecords"/>: the event log writer.</summary>
-internal sealed class LogSysRecords(IEventLogWriter log) : ICommandSysRecords
+internal sealed class LogSysRecords(IEventLogWriter log, ILogConsumerFactory consumers) : ICommandSysRecords
 {
+    private static readonly string[] _requested = [CommandGroupRecordKinds.Requested];
+    private static readonly TimeSpan _poll = TimeSpan.FromSeconds(1);
+
+    public async IAsyncEnumerable<LogFollowerBatch> ReadRequestedAsync(long fromSequence, [EnumeratorCancellation] CancellationToken ct)
+    {
+        // A follower that starts at the present end says first where that is.
+        var end = 0L;
+        await foreach (var start in consumers.FollowAsync(LogStream.Sys, _requested, null, 1, _poll, ct).ConfigureAwait(false))
+        {
+            end = start.Position;
+            break;
+        }
+
+        if (end < fromSequence)
+        {
+            yield break;
+        }
+
+        await foreach (var batch in consumers.FollowAsync(LogStream.Sys, _requested, fromSequence, 500, _poll, ct).ConfigureAwait(false))
+        {
+            yield return batch;
+            if (batch.Position >= end)
+            {
+                yield break;
+            }
+        }
+    }
+
     public async ValueTask AppendAsync(LogEnvelope record, CancellationToken ct) =>
         await log.AppendGlobalAsync(LogStream.Sys, record, ct).ConfigureAwait(false);
 }
@@ -39,7 +70,10 @@ internal sealed class LogSysRecords(IEventLogWriter log) : ICommandSysRecords
 /// <param name="Targets">The resolved targets, in order.</param>
 /// <param name="RequestedAt">When it was requested.</param>
 /// <param name="RetryOf">The group it retries.</param>
-internal sealed record GroupRequest(CommandId Id, CommandRequest Request, IReadOnlyList<DeviceId> Targets, DateTimeOffset RequestedAt, CommandId? RetryOf);
+/// <param name="ClientKey">The client key, if any.</param>
+/// <param name="Content">With a key: the hash of the content.</param>
+internal sealed record GroupRequest(CommandId Id, CommandRequest Request, IReadOnlyList<DeviceId> Targets, DateTimeOffset RequestedAt, CommandId? RetryOf,
+    string? ClientKey = null, string? Content = null);
 
 /// <summary>
 /// The counters of the groups (spec CMD §10): fed by the processor with every change of a child, publishes
@@ -74,9 +108,13 @@ internal sealed class GroupCommandCoordinator : ICommandGroupSink, IAsyncDisposa
         ArgumentNullException.ThrowIfNull(group);
         _groups[group.Id] = new GroupState(group);
         var request = group.Request;
-        var body = new CommandGroupRequestedBody(group.Id, request.Path, request.Arguments, request.Issuer, group.Targets.Count, group.Targets, group.RetryOf);
+        var body = new CommandGroupRequestedBody(group.Id, request.Path, request.Arguments, request.Issuer, group.Targets.Count, group.Targets, group.RetryOf,
+            group.ClientKey, group.Content);
         await _sys.AppendAsync(Envelope(CommandGroupRecordKinds.Requested, group.Request, group.Id, body, group.RequestedAt), ct).ConfigureAwait(false);
     }
+
+    /// <summary>Forgets a group that got no children: the same request was recorded first by another node.</summary>
+    public void Withdraw(CommandId id) => _groups.TryRemove(id, out _);
 
     /// <summary>A group, if it is known (in memory since its request).</summary>
     public GroupRequest? Find(CommandId id) => _groups.TryGetValue(id, out var group) ? group.Request : null;

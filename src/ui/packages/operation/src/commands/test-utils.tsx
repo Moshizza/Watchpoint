@@ -8,6 +8,8 @@ import { LiveClientProvider } from '@watchpoint/live';
 import { FakeLiveHub } from '@watchpoint/testing';
 import type { ReactElement } from 'react';
 import type { AvailableCommand, CommandItem } from './model.ts';
+import { OperationContext, type OperationServices } from '../app/context.tsx';
+import { createLiveStatusFeed, type LiveStatusFeed } from '../shared/liveStatus.ts';
 import { MyCommandsProvider } from './MyCommands.tsx';
 
 export interface RecordedRequest {
@@ -92,6 +94,8 @@ export const typesBundle = {
 export interface OperationRender extends RenderResult {
   server: FakeServer;
   live: FakeLiveHub;
+  liveStatus: LiveStatusFeed;
+  queryClient: QueryClient;
 }
 
 /** Renders `ui` with the API client, the fake live hub, `MyCommandsProvider` and i18n (with {@link typesBundle}). */
@@ -103,17 +107,20 @@ export async function renderOperation(
   const live = options.live ?? new FakeLiveHub();
   await initI18n({ culture: options.culture ?? 'en', fetchTypesBundle: () => Promise.resolve(typesBundle) });
   const api = createApiClient({ baseUrl: 'http://wp.test', auth, language: () => 'en', fetch: server.fetch });
+  const liveStatus = createLiveStatusFeed();
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const result = render(
     <QueryClientProvider client={queryClient}>
       <ApiClientProvider client={api}>
         <LiveClientProvider client={live}>
-          <MyCommandsProvider>{ui}</MyCommandsProvider>
+          <OperationContext.Provider value={{ liveStatus } as OperationServices}>
+            <MyCommandsProvider>{ui}</MyCommandsProvider>
+          </OperationContext.Provider>
         </LiveClientProvider>
       </ApiClientProvider>
     </QueryClientProvider>,
   );
-  return { ...result, server, live };
+  return { ...result, server, live, liveStatus, queryClient };
 }
 
 export function available(command: string, overrides: Partial<AvailableCommand> = {}): AvailableCommand {

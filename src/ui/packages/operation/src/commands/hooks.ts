@@ -68,10 +68,12 @@ export function useStepUp() {
 
 /** One group with its children, refreshed by the caller when its live counters move. */
 export function useCommandGroup(groupId: string | undefined) {
-  return useApiQuery<{ id: string; command: string; children: CommandGroupChild[] }>(
-    '/api/v1/command-groups/{id}',
-    { path: { id: groupId } },
-    { enabled: groupId !== undefined },
+  return keptQuery(
+    useApiQuery<{ id: string; command: string; children: CommandGroupChild[] }>(
+      '/api/v1/command-groups/{id}',
+      { path: { id: groupId } },
+      { enabled: groupId !== undefined },
+    ),
   );
 }
 

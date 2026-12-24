@@ -25,6 +25,8 @@ internal sealed class CurrentUser : ICurrentUser
 
     public ClientKind ClientKind => Claims?.ClientKind ?? ClientKind.Api;
 
+    public string? WorkstationId => Claims?.WorkstationId;
+
     public bool IsAdministrator => Claims?.Administrator ?? false;
 
     public string Language => Claims?.Language ?? "en";

@@ -39,6 +39,9 @@
         "escalationLevel": {
           "type": "integer"
         },
+        "owner": {
+          "type": "string"
+        },
         "report": {
           "type": "string"
         },

@@ -32,8 +32,16 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
     /// <summary>The storage JetStream can reserve for streams (sum of <see cref="StreamSettings.MaxBytes"/>).</summary>
     public long StorageLimit { get; set; } = long.MaxValue;
 
+    /// <summary>
+    /// As in a cluster: a reservation counts for the next placement only after this time (the servers report their storage at most once
+    /// a second), and a stream placed meanwhile reserves more than there is.
+    /// </summary>
+    public TimeSpan ReservationDelay { get; set; }
+
     /// <summary>Stream creations and updates throw what this returns (stream name), when it returns something.</summary>
     public Func<string, Exception?>? ManagementFault { get; set; }
+
+    private readonly Dictionary<string, DateTimeOffset> _reservedAt = new(StringComparer.Ordinal);
 
     public List<(string MessageId, string Subject)> PublishAttempts { get; } = [];
 
@@ -212,13 +220,15 @@ internal sealed class InMemoryLogBroker(TimeProvider timeProvider) : ILogBroker
             throw fault;
         }
 
-        var others = _settings.Where(s => s.Key != settings.Name).Sum(s => s.Value.MaxBytes);
+        var known = timeProvider.GetUtcNow() - ReservationDelay;
+        var others = _settings.Where(s => s.Key != settings.Name && !(_reservedAt.TryGetValue(s.Key, out var at) && at > known)).Sum(s => s.Value.MaxBytes);
         if (others + settings.MaxBytes > StorageLimit)
         {
             throw new BrokerStorageException("insufficient storage resources available (10047)");
         }
 
         _settings[settings.Name] = settings;
+        _reservedAt[settings.Name] = timeProvider.GetUtcNow();
     }
 
     private List<BrokerDelivery> Matching(string stream, IReadOnlyList<string> filters, long afterSequence, int max)
