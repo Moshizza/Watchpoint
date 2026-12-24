@@ -9,6 +9,7 @@ namespace Watchpoint.State.Internal;
 /// </summary>
 internal sealed class AggregateConsistencyService(
     StateStore store,
+    IPartitionWork work,
     StateOptions options,
     TimeProvider time,
     ILogger<AggregateConsistencyService> logger) : BackgroundService
@@ -19,7 +20,7 @@ internal sealed class AggregateConsistencyService(
         {
             while (await WaitAsync(stoppingToken).ConfigureAwait(false))
             {
-                store.RunAggregateConsistencyCheck(logger);
+                await store.RunAggregateConsistencyCheckAsync(work, logger, stoppingToken).ConfigureAwait(false);
             }
         }
         catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
