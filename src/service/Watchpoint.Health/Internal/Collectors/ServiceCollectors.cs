@@ -124,6 +124,11 @@ internal sealed class FilesCollector(IFilesHealthSource? source) : IHealthCollec
             new MetricReading(FilesUsageBytes, c.UsedBytes, "B"),
             .. c.QuotaBytes is > 0 and var quota ? [new MetricReading(FilesQuota, Math.Round(100m * c.UsedBytes / quota, 1), "%")] : Array.Empty<MetricReading>(),
         ])).ToList();
+        if (s.Problem is { } problem)
+        {
+            readings.Add(new("files.store", Category, Texts.Item("fileStore"), [], HealthStatus.Error, Texts.Says(problem), "health.files.integrity"));
+        }
+
         readings.Add(new("files.integrity", Category, Texts.Item("fileIntegrity"),
             [new MetricReading(FilesIntegrityIssues, s.IntegrityIssues, null), new MetricReading(FilesReplicationBacklog, s.ReplicationBacklog, null)], HelpKey: "health.files.integrity"));
         return readings;

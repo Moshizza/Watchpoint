@@ -70,7 +70,16 @@ internal sealed class AudienceResolver(IAlarmViewerDirectory directory, TimeProv
             return false;
         }
 
-        var audience = alarm.Audience;
+        return Admits(viewer, workstation, alarm.Audience);
+    }
+
+    /// <summary>Whether an audience admits the viewer: it is empty, or names one of their groups or the session's workstation.</summary>
+    /// <param name="viewer">The viewer.</param>
+    /// <param name="workstation">The session's workstation.</param>
+    /// <param name="audience">The audience.</param>
+    /// <returns><see langword="true"/> when admitted.</returns>
+    public static bool Admits(AlarmViewer viewer, WorkstationId? workstation, AlarmAudience audience)
+    {
         if (audience.UserGroups.Count == 0 && audience.Workstations.Count == 0)
         {
             return true;

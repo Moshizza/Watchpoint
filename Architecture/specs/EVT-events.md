@@ -189,6 +189,8 @@ topic, exports). Person reference filters (`PersonRef`) require the permission t
   them: each event would reach the clients of one node at most. After an error the node goes on with the record after the last
   batch; a record that cannot be projected is left out and logged (2530). Each record projected to `JournalEvent` and matched against subscriptions
   (index by kind and location).
+- In a cluster the device-bound records come from every partition, also those that run on other nodes (PIP §7.5); records older than the
+  start of the node are not sent.
 - Snapshot on subscribe: the last 200 matching events from HIS (most recent first), then live
   deltas; resume supported within the log retention (sequence = WP_LOG sequence; WP_SYS events
   carry a separate sequence namespace `s:<n>` and are not resumable — the snapshot covers them).

@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Files.Internal.Storage;
@@ -14,6 +15,8 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
     public DbSet<BlobRecord> Blobs => Set<BlobRecord>();
 
     public DbSet<CategoryUsageRecord> Categories => Set<CategoryUsageRecord>();
+
+    public DbSet<StoreRecord> Stores => Set<StoreRecord>();
 
     protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
     {
@@ -39,9 +42,19 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
             b.Property(e => e.DeletedAt).HasColumnName("deleted_at");
             b.Property(e => e.Node).HasColumnName("node_id");
             b.Property(e => e.Revision).HasColumnName("revision");
+            b.Property(e => e.ReleasedAt).HasColumnName("released_at");
+            b.Property(e => e.IntegrityFailed).HasColumnName("integrity_failed");
             if (postgres)
             {
                 b.Property(e => e.Metadata).HasColumnType("jsonb");
+            }
+            else
+            {
+                // SQLite (tests) cannot compare date-times; as numbers it can, all being UTC.
+                b.Property(e => e.CreatedAt).HasConversion<DateTimeOffsetToBinaryConverter>();
+                b.Property(e => e.ExpiresAt).HasConversion<DateTimeOffsetToBinaryConverter>();
+                b.Property(e => e.DeletedAt).HasConversion<DateTimeOffsetToBinaryConverter>();
+                b.Property(e => e.ReleasedAt).HasConversion<DateTimeOffsetToBinaryConverter>();
             }
 
             b.HasIndex(e => e.Sha256);
@@ -68,6 +81,14 @@ internal class FilesDbContext(DbContextOptions options, StorageContextInfo info)
             b.Property(e => e.Node).HasColumnName("node_id");
             b.Property(e => e.Sha256).HasColumnName("sha256").HasMaxLength(64).IsFixedLength();
             b.Property(e => e.Revision).HasColumnName("revision");
+        });
+
+        modelBuilder.Entity<StoreRecord>(b =>
+        {
+            b.ToTable("stores");
+            b.HasKey(e => e.Node);
+            b.Property(e => e.Node).HasColumnName("node_id").ValueGeneratedNever();
+            b.Property(e => e.StoreId).HasColumnName("store_id");
         });
 
         modelBuilder.Entity<CategoryUsageRecord>(b =>
@@ -113,6 +134,10 @@ internal sealed class FileRecord
     public Guid Node { get; set; }
 
     public long Revision { get; set; }
+
+    public DateTimeOffset? ReleasedAt { get; set; }
+
+    public bool IntegrityFailed { get; set; }
 }
 
 internal sealed class FileRefRecord
@@ -142,4 +167,11 @@ internal sealed class CategoryUsageRecord
     public string Category { get; set; } = string.Empty;
 
     public long Revision { get; set; }
+}
+
+internal sealed class StoreRecord
+{
+    public Guid Node { get; set; }
+
+    public Guid StoreId { get; set; }
 }
