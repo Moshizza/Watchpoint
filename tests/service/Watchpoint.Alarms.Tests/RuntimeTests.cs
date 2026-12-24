@@ -482,7 +482,7 @@ public sealed class SystemAlarmTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_166_A_node_handles_the_system_rules_of_its_own_partitions_and_catches_up_on_a_gained_one()
+    public async Task ALM_U_168_A_node_handles_the_system_rules_of_its_own_partitions_and_catches_up_on_a_gained_one()
     {
         var here = AlarmFunctions.SystemPartition(SystemRule(Locked, "here").Id);
         var tries = 0;
@@ -524,7 +524,7 @@ public sealed class SystemAlarmTests : AlarmRig
     }
 
     [Fact]
-    public async Task ALM_U_167_A_queued_record_of_a_system_alarm_is_dropped_when_its_partition_went_to_another_node()
+    public async Task ALM_U_169_A_queued_record_of_a_system_alarm_is_dropped_when_its_partition_went_to_another_node()
     {
         var ownership = new Ownership { [1] = 1, [2] = 1, [3] = 1 };
         var writer = new BlockedWriter();

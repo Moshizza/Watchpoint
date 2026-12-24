@@ -18,7 +18,7 @@ public sealed class FollowerTests : IDisposable
     public void Dispose() => _harness.Dispose();
 
     [Fact]
-    public async Task PIP_U_069_Every_follower_gets_every_record_once_from_its_position_on()
+    public async Task PIP_U_071_Every_follower_gets_every_record_once_from_its_position_on()
     {
         await AppendAsync(5);
         await using var all = Follow(1, maxBatch: 2);
@@ -46,7 +46,7 @@ public sealed class FollowerTests : IDisposable
     }
 
     [Fact]
-    public async Task PIP_U_069_Records_of_other_kinds_move_the_position()
+    public async Task PIP_U_071_Records_of_other_kinds_move_the_position()
     {
         await AppendAsync(3);
         await using var other = Follow(1, kind: "sysevent");
@@ -55,7 +55,7 @@ public sealed class FollowerTests : IDisposable
     }
 
     [Fact]
-    public async Task PIP_U_070_A_follower_behind_the_retention_goes_on_with_the_oldest_record_and_says_so()
+    public async Task PIP_U_072_A_follower_behind_the_retention_goes_on_with_the_oldest_record_and_says_so()
     {
         await AppendAsync(5);
         _harness.Broker.Purge(_harness.Naming.StreamName(LogStream.Cfg), 3);
@@ -71,7 +71,7 @@ public sealed class FollowerTests : IDisposable
     }
 
     [Fact]
-    public async Task PIP_U_070_A_log_that_does_not_answer_ends_the_follower_with_an_error()
+    public async Task PIP_U_072_A_log_that_does_not_answer_ends_the_follower_with_an_error()
     {
         await using var follower = Follow(1);
         await NextAsync(follower);

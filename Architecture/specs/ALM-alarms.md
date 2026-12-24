@@ -787,8 +787,8 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-161 | A calendar that does not exist is refused in a condition too (T3.02f) |
 | ALM-U-162 | A stored rule whose calendar is missing is reported; it runs again when the calendar is back (T3.02f) |
 | ALM-U-163 | A reader never sees half an escalation: priority and level change together (T0.20f) |
-| ALM-U-166 | A node evaluates the system rules of its own partitions; a gained one, also one lost and gained again, is replayed before it is live; one lost meanwhile is no error (T9.02g) |
-| ALM-U-167 | The queued record of a system alarm is dropped when its partition was lost, or lost and gained again, and the next owner's record is applied (T9.02g) |
+| ALM-U-168 | A node evaluates the system rules of its own partitions; a gained one, also one lost and gained again, is replayed before it is live; one lost meanwhile is no error (T9.02g) |
+| ALM-U-169 | The queued record of a system alarm is dropped when its partition was lost, or lost and gained again, and the next owner's record is applied (T9.02g) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -826,6 +826,6 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10e | §7.2, §8 (concurrent readers) | ALM-U-139…ALM-U-142 |
 | T2.10d | §9 (replay after a kill) | ALM-U-143…ALM-U-148, ALM-I-003 |
 | T2.10f | §9 (what a replay restores, system alarms) | ALM-U-149…ALM-U-155, ALM-I-021, ALM-I-022 |
-| T9.02g | §9 (system alarms in a cluster), §17 (2645) | ALM-U-166, ALM-U-167, ALM-I-023, ALM-I-024 |
+| T9.02g | §9 (system alarms in a cluster), §17 (2645) | ALM-U-168, ALM-U-169, ALM-I-023, ALM-I-024 |
 | T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |
 | T0.20f | §11 (one change per escalation) | ALM-U-163 |

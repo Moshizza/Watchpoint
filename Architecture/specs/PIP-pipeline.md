@@ -941,8 +941,8 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
-| PIP-U-069 | U | A follower gives every record once, from its position on (T9.02g) | Three followers of one stream (from 1, from 4, only new) → each gets its records and then the new ones, also when a read breaks off; records of other kinds move the position; no durable consumer |
-| PIP-U-070 | U | A follower behind the retention, or without a log (T9.02g) | Records 1…3 removed, wanted from 2 → goes on with 4, one 1618; wanted from 4 → none; no answer for `Log:AppendTimeout` → error |
+| PIP-U-071 | U | A follower gives every record once, from its position on (T9.02g) | Three followers of one stream (from 1, from 4, only new) → each gets its records and then the new ones, also when a read breaks off; records of other kinds move the position; no durable consumer |
+| PIP-U-072 | U | A follower behind the retention, or without a log (T9.02g) | Records 1…3 removed, wanted from 2 → goes on with 4, one 1618; wanted from 4 → none; no answer for `Log:AppendTimeout` → error |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |
@@ -980,4 +980,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T9.02d | §5.1 (cluster still forming), §11 (`pipeline.stream.too_few_peers`), §12 (1616) | PIP-U-063…PIP-U-065, PIP-I-020, PIP-I-021 |
 | T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
-| T9.02g | §5.4 (follower), §12 (1618) | PIP-U-069, PIP-U-070 |
+| T9.02g | §5.4 (follower), §12 (1618) | PIP-U-071, PIP-U-072 |
