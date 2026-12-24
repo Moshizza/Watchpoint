@@ -38,6 +38,13 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
     private static readonly TimeSpan _wait = TimeSpan.FromSeconds(60);
     private static readonly object _calm = new { profile = "office", doors = 2, areas = 1, zonesPerArea = 1, seed = 3, activity = "calm" };
 
+    /// <summary>What a command in history has in common with the recent command.</summary>
+    private static readonly string[] _sharedFields =
+    [
+        "id", "deviceId", "command", "arguments", "issuer", "reason", "effectiveRisk", "priority", "state", "requestedAt", "queuedAt", "dispatchedAt", "completedAt",
+        "verifiedAt", "attempt", "failure",
+    ];
+
     private readonly TestUsers _users = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
@@ -320,6 +327,59 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             var cursor = firstPage["nextCursor"]!.GetValue<string>();
             var secondPage = await GetAsync(alice, "api/v1/commands?mine=true&limit=1&cursor=" + Uri.EscapeDataString(cursor), HttpStatusCode.OK);
             secondPage["items"]![0]!["id"]!.GetValue<string>().ShouldBe(id.ToString());
+        });
+    }
+
+    [Fact]
+    public async Task CMD_I_017_History_of_commands_over_REST_for_the_readers_of_the_recent_list()
+    {
+        await using var node = await StartAsync("i017", history: true);
+        await CommandIntegrationTests.Diagnosed(node, async () =>
+        {
+            static string Iso(DateTimeOffset t) => Uri.EscapeDataString(t.ToString("yyyy-MM-ddTHH:mm:ss.fffZ", System.Globalization.CultureInfo.InvariantCulture));
+            var now = DateTimeOffset.UtcNow;
+            var window = $"from={Iso(now.AddDays(-1))}&to={Iso(now.AddDays(1))}";
+            var (_, doors) = await CommandIntegrationTests.SimulatorAsync(node, _calm, 2);
+            using var alice = Http(node, _users.Alice);
+            using var bob = Http(node, _users.Bob);
+            using var carol = Http(node, _users.Carol);
+            List<string> ids = [];
+            foreach (var door in doors.Take(2))
+            {
+                var accepted = await PostAsync(alice, "api/v1/commands",
+                    new { target = new { deviceId = door.Value }, command = "openable.open", reason = "delivery" }, HttpStatusCode.Accepted);
+                ids.Add(accepted["id"]!.GetValue<string>());
+                await UntilStateAsync(alice, Guid.Parse(ids[^1]), "verified");
+            }
+
+            var items = await UntilAsync(async () => await GetPageAsync(alice, $"api/v1/history/commands?state=verified&{window}") is { Count: 2 } both ? both : null, "both commands in the history");
+
+            // Newest first, and the same values as the recent command.
+            items.Select(c => c!["id"]!.GetValue<string>()).ShouldBe([ids[1], ids[0]]);
+            var recent = await GetAsync(alice, $"api/v1/commands/{ids[0]}", HttpStatusCode.OK);
+            foreach (var field in _sharedFields)
+            {
+                JsonNode.DeepEquals(items[1]![field], recent[field]).ShouldBeTrue($"{field}: {items[1]![field]?.ToJsonString()} / {recent[field]?.ToJsonString()}");
+            }
+
+            // Carol sees none of Alice's; Bob (commands.viewAll) every one, but none of his own.
+            (await GetPageAsync(carol, $"api/v1/history/commands?{window}")).ShouldBeEmpty();
+            (await GetPageAsync(bob, $"api/v1/history/commands?device={doors[0].Value}&path=openable.open&{window}")).Single()!["id"]!.GetValue<string>().ShouldBe(ids[0]);
+            (await GetPageAsync(bob, $"api/v1/history/commands?mine=true&{window}")).ShouldBeEmpty();
+
+            // Paging; the cursor is of no use to another user or with other filters.
+            var first = await GetAsync(alice, $"api/v1/history/commands?limit=1&{window}", HttpStatusCode.OK);
+            var cursor = "cursor=" + Uri.EscapeDataString(first["nextCursor"]!.GetValue<string>());
+            (await GetPageAsync(alice, $"api/v1/history/commands?limit=1&{window}&{cursor}")).Single()!["id"]!.GetValue<string>().ShouldBe(ids[0]);
+            (await GetAsync(bob, $"api/v1/history/commands?limit=1&{window}&{cursor}", HttpStatusCode.BadRequest))["code"]!.GetValue<string>().ShouldBe("common.cursor.invalid");
+            await GetAsync(alice, $"api/v1/history/commands?limit=1&state=verified&{window}&{cursor}", HttpStatusCode.BadRequest);
+
+            // Never without a time range, nor over a long one without a device; the error names the limit.
+            await GetAsync(alice, "api/v1/history/commands", HttpStatusCode.BadRequest);
+            await GetAsync(alice, $"api/v1/history/commands?from={Iso(now.AddDays(1))}&to={Iso(now.AddDays(2))}", HttpStatusCode.BadRequest);
+            var year = $"from={Iso(now.AddDays(-300))}&to={Iso(now)}";
+            (await GetAsync(alice, $"api/v1/history/commands?{year}", HttpStatusCode.BadRequest))["args"]!["maxDays"]!.GetValue<int>().ShouldBe(31);
+            await GetAsync(alice, $"api/v1/history/commands?device={doors[0].Value}&{year}", HttpStatusCode.OK);
         });
     }
 

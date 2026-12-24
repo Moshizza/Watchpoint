@@ -20,6 +20,7 @@ using Watchpoint.Testing.Containers;
 using Watchpoint.Health.Contracts;
 using Watchpoint.Health.Internal.Collectors;
 using Watchpoint.Health.Internal.Thresholds;
+using Watchpoint.History.Internal.Queries;
 using Watchpoint.History.Internal.Retention;
 using Xunit;
 
@@ -1255,5 +1256,81 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
 
         // Compression of five tables, retention of these and of three aggregates.
         (await node.WaitForCountAsync(Policies, 13, Wait * 3, Ct)).ShouldBe(13);
+    }
+
+    /// <summary>
+    /// The filter of a viewer of 10,000 devices is applied by the database, in one query. The worst case is a viewer whose devices have no
+    /// row: the whole range is read. The times go to the test output.
+    /// </summary>
+    [Fact]
+    public async Task HIS_I_027_Rights_over_10000_devices_are_applied_by_the_database()
+    {
+        await postgres.StartAsync(Ct);
+        var db = await postgres.CreateDatabaseAsync(nameof(HIS_I_027_Rights_over_10000_devices_are_applied_by_the_database), Ct);
+        _owned.Add(db);
+        var storage = new StorageNode(db.ConnectionString);
+        _owned.Add(storage);
+        var store = storage.Provider.CreateHistoryStore(storage.Database);
+        var now = Now();
+        await store.EnsureSchemaAsync(now, Ct);
+
+        // 100,000 alarms and as many commands in 30 days, on devices 1 to 10,000; every tenth alarm is a system alarm; rules 1 and 2.
+        static string Uuid(string n) => $"('00000000-0000-7000-8000-' || lpad(({n})::text, 12, '0'))::uuid";
+        static Guid Id(int n) => Guid.Parse($"00000000-0000-7000-8000-{n:D12}");
+        await using (var connection = new NpgsqlConnection(db.ConnectionString))
+        {
+            await connection.OpenAsync(Ct);
+            await using var seed = new NpgsqlCommand($"""
+                INSERT INTO wp_history.alarms (time, id, rule_id, rule_key, rule_version, source_id, state, priority_initial, priority_final, count, last_occurrence_at, escalation_level)
+                SELECT @now - n * interval '25 seconds', gen_random_uuid(), {Uuid("1 + n % 2")}, 'r', 1, CASE WHEN n % 10 = 0 THEN NULL ELSE {Uuid("1 + n % 10000")} END,
+                       4, 300, CASE WHEN n % 4 = 0 THEN 100 ELSE 300 END, 1, @now, 0
+                FROM generate_series(1, 100000) n;
+                INSERT INTO wp_history.commands (time, id, device_id, path, arguments, issuer, risk, priority, state, attempt)
+                SELECT @now - n * interval '25 seconds', gen_random_uuid(), {Uuid("1 + n % 10000")}, 'openable.open', '{"{}"}', '{"{}"}', 0, 2, 5, 1 FROM generate_series(1, 100000) n;
+                ANALYZE wp_history.alarms; ANALYZE wp_history.commands;
+                """, connection) { CommandTimeout = 120 };
+            seed.Parameters.AddWithValue("now", now.UtcDateTime);
+            await seed.ExecuteNonQueryAsync(Ct);
+        }
+
+        var queries = new HistoryQueries(store, new NoTagKeys(), HistoryNode.FastSettings);
+        HistoryScope Devices(int first, bool system = false) => new(null, [.. Enumerable.Range(first, 10_000).Select(n => DeviceId.From(Id(n)))], system);
+        var alarms = new AlarmHistoryQuery(now.AddDays(-30), now);
+        var commands = new CommandHistoryQuery(now.AddDays(-30), now);
+
+        async Task<T> TimedAsync<T>(string what, Func<Task<T>> run)
+        {
+            var watch = Stopwatch.StartNew();
+            var result = await run();
+            TestContext.Current.TestOutputHelper?.WriteLine($"{what}: {watch.ElapsedMilliseconds} ms");
+            watch.Elapsed.ShouldBeLessThan(TimeSpan.FromSeconds(10), what);
+            return result;
+        }
+
+        async Task<IReadOnlyList<AlarmHistoryRow>> AlarmsAsync(string what, AlarmHistoryQuery query) =>
+            (await TimedAsync(what, () => queries.QueryAlarmsAsync(query, new PageRequest(1000), Ct))).ShouldBeSuccess().Items;
+
+        // Visible devices with alarms: a full page, no system alarm; with the right to them, they are there too.
+        var seen = await AlarmsAsync("alarms, all devices visible", alarms with { Scope = Devices(1) });
+        seen.Count.ShouldBe(1000);
+        seen.ShouldAllBe(a => a.SourceId != null);
+        (await AlarmsAsync("alarms, and system alarms", alarms with { Scope = Devices(1, system: true) })).ShouldContain(a => a.SourceId == null);
+        (await AlarmsAsync("alarms, no device visible, system alarms only", alarms with { Scope = new HistoryScope(null, [], true) })).ShouldAllBe(a => a.SourceId == null);
+
+        // Rules and priorities.
+        (await AlarmsAsync("alarms, one rule visible", alarms with { Scope = Devices(1), VisibleRules = [Id(1)] })).Select(a => a.RuleId).Distinct().ShouldBe([Id(1)]);
+        (await AlarmsAsync("alarms, one rule hidden", alarms with { HiddenRules = [Id(1)] })).Select(a => a.RuleId).Distinct().ShouldBe([Id(2)]);
+        (await AlarmsAsync("alarms, urgent only", alarms with { MaxPriority = 100 })).ShouldAllBe(a => a.FinalPriority == 100);
+
+        // One alarm by its id and time, and not for those who may not see it.
+        var one = seen[0];
+        var single = new AlarmHistoryQuery(one.RaisedAt, one.RaisedAt.AddMilliseconds(1), Id: AlarmId.From(one.Id));
+        (await AlarmsAsync("one alarm", single with { Scope = Devices(1) })).ShouldHaveSingleItem().Id.ShouldBe(one.Id);
+        (await AlarmsAsync("one alarm, hidden", single with { Scope = Devices(20_000) })).ShouldBeEmpty();
+
+        // The worst case: 10,000 visible devices, none of which has a row.
+        (await AlarmsAsync("alarms, devices without any", alarms with { Scope = Devices(20_000) })).ShouldBeEmpty();
+        (await TimedAsync("commands, all devices visible", () => queries.QueryCommandsAsync(commands with { Scope = Devices(1) }, new PageRequest(100), Ct))).ShouldBeSuccess().Items.Count.ShouldBe(100);
+        (await TimedAsync("commands, devices without any", () => queries.QueryCommandsAsync(commands with { Scope = Devices(20_000) }, new PageRequest(100), Ct))).ShouldBeSuccess().Items.ShouldBeEmpty();
     }
 }

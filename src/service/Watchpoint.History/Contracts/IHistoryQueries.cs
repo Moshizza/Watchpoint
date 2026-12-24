@@ -183,6 +183,11 @@ public sealed record AlarmTimelineEntry(DateTimeOffset Time, Guid RecordId, stri
 /// <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
 /// <param name="Scope">What the caller may see.</param>
 /// <param name="Descending">Newest first.</param>
+/// <param name="Id">One alarm.</param>
+/// <param name="MaxPriority">The highest number of the final priority (the least urgent).</param>
+/// <param name="VisibleRules">What the caller may see: only alarms of these rules; empty means nothing.</param>
+/// <param name="HiddenRules">What the caller may see: no alarm of these rules.</param>
+/// <param name="Reader">The user the cursors belong to: a cursor of another user or of another query is <c>common.cursor.invalid</c>; <see langword="null"/> does not bind them.</param>
 public sealed record AlarmHistoryQuery(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -194,7 +199,12 @@ public sealed record AlarmHistoryQuery(
     bool? FalseAlarm = null,
     IReadOnlyList<LocationId>? LocationsSubtree = null,
     HistoryScope? Scope = null,
-    bool Descending = true);
+    bool Descending = true,
+    AlarmId? Id = null,
+    int? MaxPriority = null,
+    IReadOnlyList<Guid>? VisibleRules = null,
+    IReadOnlyList<Guid>? HiddenRules = null,
+    UserId? Reader = null);
 
 /// <summary>An alarm in history.</summary>
 /// <param name="Id">The alarm.</param>
@@ -254,6 +264,7 @@ public sealed record AlarmHistoryRow(
 /// <param name="LocationsSubtree">Locations, each standing for its subtree.</param>
 /// <param name="Scope">What the caller may see.</param>
 /// <param name="Descending">Newest first.</param>
+/// <param name="Reader">The user the cursors belong to: a cursor of another user or of another query is <c>common.cursor.invalid</c>; <see langword="null"/> does not bind them.</param>
 public sealed record CommandHistoryQuery(
     DateTimeOffset From,
     DateTimeOffset To,
@@ -264,7 +275,8 @@ public sealed record CommandHistoryQuery(
     short? MinRisk = null,
     IReadOnlyList<LocationId>? LocationsSubtree = null,
     HistoryScope? Scope = null,
-    bool Descending = true);
+    bool Descending = true,
+    UserId? Reader = null);
 
 /// <summary>A command in history.</summary>
 /// <param name="Id">The command.</param>

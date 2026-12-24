@@ -115,6 +115,26 @@ internal sealed partial class PostgresHistoryStore
             q.Where("priority_final >= @minPriority", ("minPriority", priority, NpgsqlDbType.Integer));
         }
 
+        if (f.MaxPriority is { } maxPriority)
+        {
+            q.Where("priority_final <= @maxPriority", ("maxPriority", maxPriority, NpgsqlDbType.Integer));
+        }
+
+        if (f.Id is { } id)
+        {
+            q.Where("id = @id", ("id", id, NpgsqlDbType.Uuid));
+        }
+
+        if (f.VisibleRules is not null)
+        {
+            q.Where("rule_id = ANY(@visibleRules)", ("visibleRules", f.VisibleRules.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
+        }
+
+        if (f.HiddenRules is { Count: > 0 })
+        {
+            q.Where("rule_id <> ALL(@hiddenRules)", ("hiddenRules", f.HiddenRules.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
+        }
+
         if (f.FalseAlarm is { } falseAlarm)
         {
             q.Where("false_alarm IS NOT DISTINCT FROM @falseAlarm", ("falseAlarm", falseAlarm, NpgsqlDbType.Boolean));
@@ -479,13 +499,14 @@ internal sealed partial class PostgresHistoryStore
 
         public void Scope(HistoryScopeClause scope, string entityColumn)
         {
+            string Or(string condition) => scope.WithoutEntity ? $"({condition} OR {entityColumn} IS NULL)" : condition;
             if (scope.LocationIds is not null)
             {
-                Where("location_ids && @scopeLocations", ("scopeLocations", scope.LocationIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
+                Where(Or("location_ids && @scopeLocations"), ("scopeLocations", scope.LocationIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
             }
             else if (scope.EntityIds is not null)
             {
-                Where($"{entityColumn} = ANY(@scopeEntities)", ("scopeEntities", scope.EntityIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
+                Where(Or($"{entityColumn} = ANY(@scopeEntities)"), ("scopeEntities", scope.EntityIds.ToArray(), NpgsqlDbType.Array | NpgsqlDbType.Uuid));
             }
         }
 

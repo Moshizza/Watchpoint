@@ -15,10 +15,10 @@ namespace Watchpoint.History.Internal.Queries;
 internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKeyLookup, HistorySettings settings) : IHistoryQueries
 {
     /// <summary>The longest range of an events query.</summary>
-    public const int MaxEventDays = 31;
+    public const int MaxEventDays = HistoryRange.MaxDays;
 
     /// <summary>The longest range of a count query.</summary>
-    public const int MaxCountDays = 366;
+    public const int MaxCountDays = HistoryRange.MaxDeviceDays;
 
     /// <summary>The most raw points of a series.</summary>
     public const int MaxSeriesPoints = 10_000;
@@ -103,22 +103,25 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 return invalid;
             }
 
-            if (!HistoryCursor.Decode(page.Cursor).TryGetValue(out var after, out var cursorError))
+            var binding = HistoryCursor.Binding(query.Reader, query.From, query.To, query.RuleIds, query.RuleKeys, query.Sources, query.States, query.MinPriority,
+                query.MaxPriority, query.FalseAlarm, query.LocationsSubtree, query.Id, query.Descending);
+            if (!HistoryCursor.Decode(page.Cursor, binding).TryGetValue(out var after, out var cursorError))
             {
                 return cursorError;
             }
 
             var scope = ScopeSelector.Select(query.Scope, out var nothingVisible);
-            if (nothingVisible)
+            if (nothingVisible || query.VisibleRules is { Count: 0 })
             {
                 return new Page<AlarmHistoryRow>([], null);
             }
 
             var filter = new HistoryAlarmFilter(
                 query.From, query.To, query.RuleIds, query.RuleKeys, query.Sources, query.States?.Select(x => (short)x).ToList(), query.MinPriority,
-                query.FalseAlarm, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after);
+                query.FalseAlarm, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after, query.Id?.Value,
+                query.MaxPriority, query.VisibleRules, query.HiddenRules);
             var rows = await store.QueryAlarmsAsync(filter, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
-            return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToAlarmRow);
+            return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToAlarmRow, binding);
         });
 
     public Task<Result<Page<CommandHistoryRow>>> QueryCommandsAsync(CommandHistoryQuery query, PageRequest page, CancellationToken ct) => GuardedAsync<Page<CommandHistoryRow>>(
@@ -129,7 +132,9 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 return invalid;
             }
 
-            if (!HistoryCursor.Decode(page.Cursor).TryGetValue(out var after, out var cursorError))
+            var binding = HistoryCursor.Binding(query.Reader, query.From, query.To, query.Devices, query.IssuerUser, query.States, query.Path, query.MinRisk,
+                query.LocationsSubtree, query.Descending);
+            if (!HistoryCursor.Decode(page.Cursor, binding).TryGetValue(out var after, out var cursorError))
             {
                 return cursorError;
             }
@@ -144,7 +149,7 @@ internal sealed class HistoryQueries(IHistoryStore store, IHistoryTagKeys tagKey
                 query.From, query.To, query.Devices?.Select(d => d.Value).ToList(), query.IssuerUser?.Value, query.States?.Select(x => (short)x).ToList(),
                 query.Path, query.MinRisk, query.LocationsSubtree?.Select(l => l.Value).ToList(), scope, query.Descending, after);
             var rows = await store.QueryCommandsAsync(filter, page.Limit + 1, settings.QueryTimeout, ct).ConfigureAwait(false);
-            return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToCommandRow);
+            return HistoryCursor.ToPage(rows, page.Limit, r => r.Time, r => r.Id, ToCommandRow, binding);
         });
 
     public Task<Result<IReadOnlyList<SeriesPoint>>> QuerySeriesAsync(SeriesQuery query, CancellationToken ct) => GuardedAsync<IReadOnlyList<SeriesPoint>>(

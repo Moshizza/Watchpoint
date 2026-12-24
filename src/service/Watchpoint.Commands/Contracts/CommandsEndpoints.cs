@@ -48,6 +48,7 @@ public static class CommandsEndpoints
         var groups = endpoints.MapGroup("/api/v1/command-groups").WithTags("Commands");
         groups.MapGet("/{id:guid}", GetGroupAsync).RequireAuthentication().WithName("Commands_GetGroup").WithSummary("A group with its counters and children");
         groups.MapPost("/{id:guid}/retry", RetryAsync).RequireAuthentication().WithName("Commands_RetryGroup").WithSummary("Retry the failed children of a group");
+        CommandHistoryEndpoints.Map(endpoints);
         return endpoints;
     }
 
