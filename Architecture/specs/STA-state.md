@@ -163,8 +163,16 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 
 ### 6.4 Aggregates
 
-- Each entity remembers its current **membership set** (location ancestors incl. self
+- Aggregates count **devices only**: a server entity is in no scope, so a count means the same
+  as the device list (a lost server already shows on its devices).
+- Each device remembers its current **membership set** (location ancestors incl. self
   location, server and its ancestors, tags, site) and current overall state.
+- **Within rights** (RGT §6): REST `/aggregates` and the live topic count only what the user may
+  see (`VisibleAggregates`). A user who sees everything gets the counters. For others, a scope
+  whose devices are all visible gets the counter too; else its visible devices are counted. A
+  scope without a visible device counts zero, like one that does not exist. The members per scope
+  are derived once per distinct visible set, shared by the open views of that set, rebuilt when
+  a membership changes and dropped with the last view (a REST call keeps nothing).
 - On overall-state change A → B: for each scope in the membership set, `Interlocked`
   decrement counter A, increment B.
 - On membership change: decrement all old scopes for the current state, increment new ones.
