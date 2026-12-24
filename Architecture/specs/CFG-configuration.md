@@ -322,7 +322,7 @@ Changes to a draft name the draft version the editor read in `If-Match` (`Versio
 | `GET …/diff` | `{ items: [{ entryId, ref, operation, baseVersion, liveVersion, changedMeanwhile, changes }], hiddenEntries }` against live (§7.4); `hiddenEntries` also in the draft (§8) |
 | `POST …/validate` | Draft; above `ValidationChunkSize` entries `202` with an API job (progress; result = draft summary) |
 | `POST …/collaborators {user}` | Owner adds a collaborator |
-| `POST …/publish {comment, publishAt?}` · `…/approve` · `…/reject {reason}` | `200 {status: published, version}` or `202 {status: awaitingApproval|scheduled}` · same · `204`; a blank comment is `400` (`/comment`, `common.value.required`) when `Configuration:PublishCommentRequired` |
+| `POST …/publish {comment, publishAt?, stepUpToken?}` · `…/approve` · `…/reject {reason}` | `200 {status: published, version}` or `202 {status: awaitingApproval|scheduled}` · same · `204`; a blank comment is `400` (`/comment`, `common.value.required`) when `Configuration:PublishCommentRequired` |
 | `GET /api/v1/config/settings` | `{ publishCommentRequired, approvalRequiredFor }`: what the publish dialog shows (UIF §5.4; T3.10) |
 | `GET /api/v1/config/versions` (paged; `type`, `objectId`, `from`, `to`) · `GET …/{version}` | Versions (caller views at least one type) · entries and diff of the objects the caller may view |
 | `POST …/{version}/rollback {restore?}` · `GET …/{version}/objects/{type}/{id}` | Rollback / restore draft (`201`) · document right after the version |
@@ -369,7 +369,7 @@ its `RegistryQuickEditRouter`, applies the patch to the live `registry.device` d
 (T3.02g; they went to the registry directly before, and the configuration pages always send them); the endpoint checks them against the type first (`400`, `/attributes/<key>`).
 **`POST /registry/batch`** makes no version, so the router lets a person's batch pass only with the publish permission of every type in it (`common.forbidden`) and when none of them needs
 approval (`403 config.approval.required`, args `types`: use a draft), and audits it (`config.changedDirectly`: who, comment, objects). The import of discovered
-devices is asked for by a person and follows the same rule; a device document has no native id, so a draft cannot import yet and the import is refused where devices need approval. Later endpoints (ALM rules…) follow the same pattern.
+devices is asked for by a person and follows the same rule; a device document has no native id, so a draft cannot import yet (T3.02i) and the import is refused where devices need approval. Later endpoints (ALM rules…) follow the same pattern.
 
 ## 7. Publish and versions (T3.02)
 
@@ -391,6 +391,11 @@ devices is asked for by a person and follows the same rule; a device document ha
    to `WP_CFG` `{ version, draftId, changes: [{ type, id, operation, newVersion }] }`, audit record,
    system event `configuration.published`, draft status `Published`.
 7. Failure in step 4–5 → rollback transaction, draft `Failed` with error, nothing applied.
+
+**Step-up** (T8.01): an object type can ask that who publishes an entry confirms it (`RequiresStepUpAsync`), because what it does later happens without
+anybody: an automation that sends critical commands (AUT §5). `POST …/publish` then needs `stepUpToken`, a proof of the caller's session
+(IDN §5), else `403 identity.stepup.required` and the draft stays open. It is needed when publishing is asked for, also when the draft
+then waits for approval or for its time. A quick edit (§6.4) carries no proof and is refused for such an object.
 
 Details (T3.02): a type without applier refuses the publish before anything is locked (`config.publish.not_supported`).
 A draft already `Publishing` → `config.publish.in_progress`; the change set must have been built from the draft's current
