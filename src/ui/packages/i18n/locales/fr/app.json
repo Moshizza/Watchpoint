@@ -3216,6 +3216,9 @@
       "onTime": "À l'heure",
       "late": "En retard",
       "missed": "Non armé"
+    },
+    "notes": {
+      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
     }
   }
 }

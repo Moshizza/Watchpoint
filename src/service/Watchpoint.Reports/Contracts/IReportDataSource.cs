@@ -46,7 +46,8 @@ public sealed record DataArgument(string Name, ParameterKind Kind, bool Required
 /// <param name="Name">The name.</param>
 /// <param name="Type">The type of its values.</param>
 /// <param name="Values">The values in their natural order when there are few and known ones, e.g. the priority bands: charts keep that order and colour.</param>
-public sealed record DataColumn(string Name, DataType Type, IReadOnlyList<string>? Values = null)
+/// <param name="Person">Whether it names who did the work. It may be shown; to group, split or chart by it is a report about named people and needs <see cref="ReportPermissions.Operators"/>.</param>
+public sealed record DataColumn(string Name, DataType Type, IReadOnlyList<string>? Values = null, bool Person = false)
 {
     /// <summary>Gets whether a chart or a key figure can use it.</summary>
     public bool Numeric => Type is DataType.WholeNumber or DataType.Number or DataType.Percent or DataType.Duration;
@@ -96,7 +97,8 @@ public sealed record ReportContext(ICurrentUser Reader, string Culture, string T
 /// <param name="Rows">The rows, one value per column.</param>
 /// <param name="Truncated">Whether there were more; the report says so.</param>
 /// <param name="Periods">The start of every period of the range when the rows are per period, also of those without a row: a chart shows them empty.</param>
-public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated = false, IReadOnlyList<DateTimeOffset>? Periods = null)
+/// <param name="Notes">Translation keys of what the reader must know about the rows; the report says each once.</param>
+public sealed record DataSet(IReadOnlyList<DataColumn> Columns, IReadOnlyList<object?[]> Rows, bool Truncated = false, IReadOnlyList<DateTimeOffset>? Periods = null, IReadOnlyList<string>? Notes = null)
 {
     /// <summary>The position of a column.</summary>
     /// <param name="name">Its name.</param>

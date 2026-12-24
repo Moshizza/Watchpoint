@@ -115,11 +115,16 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 
 - A run with a **sensitive** source is written to the audit trail (`reports.run`: who, template, sources, range) before it is shown; without the
   record there is no report.
+- `alarms.list` names who acknowledged and closed an alarm, as the history does. A template that **groups, splits or charts by** such a column is a
+  report about named people: to edit or publish it (`reports.template.invalid`, `needs_reports.operators`) and to run it needs
+  `reports.operators`, and each run is audited.
 - `devices.availability`: an outage is cut at the range. What was offline before is looked for 31 days back; coming back without having left
   counts from the start of the range. What had neither outage nor fault is not listed. While a server is away its devices have no
   events (EVT §5): the server is listed, not each device.
 - `intrusion.arming`: armed within 30 minutes after the end is on time. Before its first known change an area was in the other state.
 - `property.series` (values of a property) comes with the template editor (T5.07), which can choose devices.
+- The alarms of deleted rules are only for who sees everything (ALM §13). For the others a line of the report says that they are not included,
+  without a number.
 - `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
   `thenBy`; they are computed by the database (HIS §7), at most 10,000 rows. Events: at most 32 days.
 - Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML and PDF, 200 in a preview; what was cut says so in the output. A source has

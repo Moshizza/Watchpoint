@@ -57,6 +57,11 @@ internal sealed class HtmlRenderer(ReportTexts texts)
             Fact("reports.timeZone", report.TimeZone);
             _html.Append("</dl></header>\n<main>\n");
             Blocks(report.Template.Blocks);
+            foreach (var note in report.Notes)
+            {
+                Note(format.Texts.Of(note));
+            }
+
             _html.Append("</main>\n");
             if (report.Template.Page.Footer is { } footer)
             {

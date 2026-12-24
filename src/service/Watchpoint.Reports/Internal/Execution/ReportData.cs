@@ -26,6 +26,9 @@ internal sealed record ReportRequest(ReportTemplate Template, IReadOnlyDictionar
 internal sealed record ReportData(ReportTemplate Template, string Culture, string TimeZone, DateTimeOffset GeneratedAt, IReadOnlyDictionary<string, JsonElement> Parameters,
     IReadOnlyDictionary<string, string> Texts, (DateTimeOffset From, DateTimeOffset To)? Range, string SiteName, int TableRows, IReadOnlyDictionary<string, DataSet> Data, BindingKeys Keys)
 {
+    /// <summary>Gets what the reader must know about the data, each once.</summary>
+    public IReadOnlyList<string> Notes => [.. Data.Values.SelectMany(d => d.Notes ?? []).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
+
     public DataSet Of(DataBinding binding) => Data[Keys.Of(binding, previous: false)];
 
     public DataSet PreviousOf(DataBinding binding) => Data[Keys.Of(binding, previous: true)];

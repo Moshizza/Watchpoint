@@ -19,7 +19,7 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
 
     public TimeSpan SourceTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>The first source the reader may not use, or <see langword="null"/>.</summary>
+    /// <summary>The first source the reader may not use (or <c>reports.operators</c> when only that is missing), or <see langword="null"/>.</summary>
     public async Task<string?> ForbiddenSourceAsync(ReportTemplate template, ICurrentUser reader, CancellationToken ct)
     {
         foreach (var source in Sources(template.Blocks).Distinct(StringComparer.Ordinal))
@@ -30,12 +30,15 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
             }
         }
 
-        return null;
+        // To arrange what the reader may see by person is a report about these people (RPT §5).
+        return catalogue.ByPerson(template.Blocks).Any() && !await reader.HasPermissionAsync(PermissionCode.FromTrusted(ReportPermissions.Operators), ct).ConfigureAwait(false)
+            ? ReportPermissions.Operators
+            : null;
     }
 
     /// <summary>The sources of a template whose runs are audited.</summary>
     public IReadOnlyList<string> SensitiveSources(ReportTemplate template) =>
-        [.. Sources(template.Blocks).Distinct(StringComparer.Ordinal).Where(s => catalogue.Find(s)?.Descriptor.Sensitive == true)];
+        [.. Sources(template.Blocks).Distinct(StringComparer.Ordinal).Where(s => catalogue.Find(s)?.Descriptor.Sensitive == true || (catalogue.ByPerson(template.Blocks).Any() && catalogue.Find(s)?.Descriptor.Columns.Any(c => c.Person) == true))];
 
     public async Task<Result<ReportData>> RunAsync(ReportRequest request, ICurrentUser reader, CancellationToken ct)
     {

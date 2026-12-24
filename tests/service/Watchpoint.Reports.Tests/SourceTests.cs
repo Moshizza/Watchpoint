@@ -140,6 +140,18 @@ public sealed class SourceTests
     }
 
     [Fact]
+    public async Task RPT_U_010_Who_does_not_see_everything_is_told_that_alarms_of_deleted_rules_are_missing()
+    {
+        var template = R.Template(new TableBlock("a", R.Data("alarms.list")), new TableBlock("b", R.Data("alarms.stats")));
+        var executor = R.Executor([.. All()]);
+        foreach (var (reader, times) in new[] { (new Reader("alarms.view"), 0), (new Reader("alarms.view") { VisibleDevices = [] }, 1) })
+        {
+            var data = (await executor.RunAsync(new ReportRequest(template, new Dictionary<string, JsonElement>(), "en", "UTC", 10), reader, R.Ct)).ShouldBeSuccess();
+            (new HtmlRenderer(new ReportTexts()).Render(data, R.Ct).Split("Alarms of deleted rules are not included.").Length - 1).ShouldBe(times);
+        }
+    }
+
+    [Fact]
     public async Task RPT_U_010_Names_of_places_the_reader_cannot_see_are_left_out()
     {
         var names = await _locations.LocationsAsync([Places.NorthFloor, Places.SouthFloor], new Reader { VisibleDevices = [], VisibleLocations = [Places.NorthFloor] }, "en", R.Ct);

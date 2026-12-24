@@ -13,7 +13,7 @@ using Watchpoint.Reports.Internal.Storage;
 namespace Watchpoint.Reports.Internal.Configuration;
 
 /// <summary>The CFG object type <c>reports.template</c> (spec RPT §4): the templates of the site. The standard ones are not in it; a copy is made to change one.</summary>
-internal sealed class ReportTemplateObjectType(TemplateStore store, TemplateValidator validator, DataSourceCatalogue catalogue) : IConfigurableObjectType
+internal sealed class ReportTemplateObjectType(TemplateStore store, TemplateValidator validator, DataSourceCatalogue catalogue, IConfigurationAuthorizer rights) : IConfigurableObjectType
 {
     public const string TypeName = "reports.template";
 
@@ -61,6 +61,13 @@ internal sealed class ReportTemplateObjectType(TemplateStore store, TemplateVali
         }
 
         var problems = validator.Validate(template).Select(p => Problem(ReportErrors.TemplateInvalidCode, p.Path, p.Reason)).ToList();
+        // Who edits or publishes it: only a person who may see the work of the operators makes a report of it.
+        if (catalogue.ByPerson(template.Blocks).ToList() is { Count: > 0 } people
+            && (draft.Actor is not { } actor || !await rights.IsAllowedAsync(actor, PermissionCode.FromTrusted(ReportPermissions.Operators), null, ct).ConfigureAwait(false)))
+        {
+            problems.AddRange(people.Select(path => Problem(ReportErrors.TemplateInvalidCode, path, "needs_reports.operators")));
+        }
+
         if (template.Key?.StartsWith(TemplateStore.StandardPrefix, StringComparison.Ordinal) == true)
         {
             problems.Add(Problem(ReportErrors.TemplateInvalidCode, "/key", "standard"));
