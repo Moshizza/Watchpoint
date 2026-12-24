@@ -9,8 +9,6 @@ import {
   adminPassword,
   ApiDriver,
   grantOperator,
-  issues,
-  knownIssue,
   launchDesktop,
   openDevice,
   openLocation,
