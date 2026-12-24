@@ -42,10 +42,13 @@ internal sealed class ConfigHarness
         Drafts = new DraftService(Stored, Types, Authorizer, secrets, Validator, Settings, TimeProvider.System, Locks);
         ImportExport = new ImportExportService(Drafts, Types, Authorizer, Time);
         Approval = new TestApproval(Settings);
-        Quick = new QuickEdit(Drafts, Types, Authorizer, Approval, Publisher);
+        Quick = new QuickEdit(Drafts, Types, Authorizer, Approval, Publisher, Microsoft.Extensions.Logging.Abstractions.NullLogger.Instance, Audit);
     }
 
     public static UserId Alice { get; } = TestIds.User(1);
+
+    /// <summary>What the quick edits audit.</summary>
+    public FakeAudit Audit { get; } = new();
 
     public static UserId Bob { get; } = TestIds.User(2);
 
