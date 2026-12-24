@@ -117,8 +117,8 @@ public sealed class AdapterTests
         var h = new ConfigHarness();
         (await ValidateAsync(h, "integrations.connection", 1, """{"name":{"default":"Cameras"},"package":"onvif","settings":{"host":"10.0.0.2"}}""")).ShouldBeEmpty();
         Codes(await ValidateAsync(h, "integrations.connection", 2, """{"name":{"default":"Cameras"},"settings":"text"}""")).ShouldBe(["/package:common.value.required", "/settings:common.value.invalid_format"], ignoreOrder: true);
-        (await ValidateAsync(h, "identity.user", 3, """{"username":"jane.doe","displayName":"Jane Doe","email":"jane@example.com"}""")).ShouldBeEmpty();
-        Codes(await ValidateAsync(h, "identity.user", 4, """{"username":"JD","displayName":""}""")).ShouldBe(["/username:common.value.invalid_format", "/displayName:common.value.too_short"], ignoreOrder: true);
+        (await ValidateAsync(h, "identity.user", 3, """{"login":"Jane.Doe@site","displayName":"Jane Doe","email":"jane@example.com","kind":"person","sessionPolicy":{"maxConcurrentSessions":2,"idleLockMinutes":10,"maxSessionLengthMinutes":480}}""")).ShouldBeEmpty();
+        Codes(await ValidateAsync(h, "identity.user", 4, """{"login":"J","displayName":"","passwordHash":"x"}""")).ShouldBe(["/login:common.value.too_short", "/displayName:common.value.too_short", "/passwordHash:common.value.not_allowed"], ignoreOrder: true);
         h.Types.Find("identity.user")!.Module.ShouldBe("Identity");
     }
 
@@ -145,7 +145,7 @@ public sealed class AdapterTests
         all.Select(t => t.Type).ShouldBe(
         [
             "registry.site", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.device", "registry.link", "registry.customField",
-            "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "history.settings", "history.policyOverride",
+            "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "identity.provider", "history.settings", "history.policyOverride",
         ]);
         foreach (var type in all)
         {
@@ -153,10 +153,10 @@ public sealed class AdapterTests
             type.Schema.ShouldNotBeNull();
             new[] { ConfigAccess.View, ConfigAccess.Edit, ConfigAccess.Publish }.Select(a => type.PermissionFor(a).Value).Distinct().Count().ShouldBe(3);
 
-            // Every reference of every type names a type of the catalogue.
+            // Every reference of every type names a type of the catalogue, or the user groups, whose type the rights module describes itself.
             foreach (var definition in ModuleObjectTypes.All.Where(d => d.Type == type.Type))
             {
-                definition.References.ShouldAllBe(r => all.Any(t => t.Type == r.TargetType), $"{type.Type} refers to a type that is not registered");
+                definition.References.ShouldAllBe(r => all.Any(t => t.Type == r.TargetType) || r.TargetType == "rights.userGroup", $"{type.Type} refers to a type that is not registered");
             }
         }
 

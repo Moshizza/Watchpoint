@@ -315,6 +315,152 @@ public sealed class SystemAlarmTests : AlarmRig
         public bool WroteHere(Guid id) => Records.Any(r => r.Id == id);
     }
 
+    public SystemAlarmTests()
+    {
+        // The history module registers the kind in a node.
+        var options = Watchpoint.Kernel.Json.WatchpointJson.Create(Watchpoint.Kernel.Json.JsonProfile.Log, new System.Text.Json.Serialization.Metadata.DefaultJsonTypeInfoResolver());
+        _runtime.Registry.Register(HistoryRecordKinds.SysEvent, 1, (System.Text.Json.Serialization.Metadata.JsonTypeInfo<SysEventBody>)options.GetTypeInfo(typeof(SysEventBody)));
+    }
+
+    private LogRecord SysEvent(long sequence, string kind, int s) => new(sequence, new LogEnvelope(Guid.CreateVersion7(), HistoryRecordKinds.SysEvent, _t0.AddSeconds(s), null, 0, null, null,
+        RecordOrigin.System, RecordCorrelation.None, _runtime.Registry.SerializeBody(HistoryRecordKinds.SysEvent, new SysEventBody(kind, new Dictionary<string, Watchpoint.Kernel.Values.WpValue>()))));
+
+    private AlarmRule SystemRule(RuleTrigger trigger, string key, DateTimeOffset? created = null)
+    {
+        var rule = Harness.Rule(trigger, key, new RuleScope(System: true)) with { Id = AlarmRuleId.From(Guid.CreateVersion7(created ?? _t0.AddDays(-1))) };
+        return Use(rule);
+    }
+
+    /// <summary>One run of the node for the system rules, over the stream it reads and writes.</summary>
+    private sealed class Run(SystemAlarmTests test)
+    {
+        private readonly CapturingLog _written = new();
+        private readonly AlarmEvaluators _evaluators = new(test._h.NewEvaluator);
+        private AlarmRuntime? _runtime;
+        private SystemAlarmProcessor? _processor;
+
+        public AlarmRuntime Runtime => _runtime ??= new AlarmRuntime(test._rules, new AlarmRecordCodec(test._runtime.Registry), test._runtime.Registry, _written);
+
+        public SystemAlarmProcessor Processor => _processor ??= new SystemAlarmProcessor(test._rules, _evaluators, Runtime, test._partitions);
+
+        public List<(string Key, AlarmState State, int Count)> Alarms =>
+            [.. Runtime.Partitions.SelectMany(p => p.All).OrderBy(a => a.RuleKey, StringComparer.Ordinal).Select(a => (a.RuleKey, a.State, a.Count))];
+
+        public async Task EventsAsync(params LogRecord[] events)
+        {
+            foreach (var record in events)
+            {
+                await Processor.ProcessAsync(record, false, Ct);
+            }
+        }
+
+        /// <summary>The alarm records written since the last call, as they are in the stream.</summary>
+        public List<LogRecord> Written(long firstSequence)
+        {
+            var records = _written.Records.Select((r, i) => new LogRecord(firstSequence + i, r)).ToList();
+            _written.Records.Clear();
+            return records;
+        }
+
+        public List<(int, IReadOnlyList<Watchpoint.Storage.Contracts.StateItem>, IReadOnlyList<Watchpoint.Storage.Contracts.StateItem>)> Snapshot() =>
+            [.. Enumerable.Range(0, Partitioning.PartitionCount).Select(p =>
+                (p, new AlarmSnapshot(Runtime, _evaluators).Collect(p).Upserts, new AlarmEvaluationSnapshot(_evaluators).Collect(p).Upserts))];
+
+        /// <summary>Restores a snapshot, then replays the stream as the worker does.</summary>
+        public async Task RecoverAsync(IEnumerable<LogRecord> stream, List<(int, IReadOnlyList<Watchpoint.Storage.Contracts.StateItem>, IReadOnlyList<Watchpoint.Storage.Contracts.StateItem>)>? snapshot = null)
+        {
+            foreach (var (partition, alarms, evaluation) in snapshot ?? [])
+            {
+                new AlarmSnapshot(Runtime, _evaluators).Restore(partition, alarms);
+                new AlarmEvaluationSnapshot(_evaluators).Restore(partition, evaluation);
+            }
+
+            var from = (await Processor.ReplayFromAsync(Ct))!.Value;
+            foreach (var record in stream.Where(r => r.Sequence >= from))
+            {
+                await (record.Envelope.Kind == HistoryRecordKinds.SysEvent ? Processor.ProcessAsync(record, true, Ct) : Processor.ReplayAsync(record, Ct));
+            }
+
+            await Processor.CompleteReplayAsync(Ct);
+        }
+
+        private static CancellationToken Ct => TestContext.Current.CancellationToken;
+    }
+
+    private static RuleTrigger Locked => new RuleTrigger.OnEvent(["sysevent:identity.accountLocked"], null, new EndMode.Manual());
+
+    private static RuleTrigger LockedTwice => new RuleTrigger.OnCount(["sysevent:identity.accountLocked"], null, 2, TimeSpan.FromMinutes(5), false, new EndMode.Manual());
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task ALM_U_152_System_events_replayed_or_delivered_again_count_once(bool snapshot)
+    {
+        SystemRule(Locked, "locked");
+        SystemRule(LockedTwice, "twice");
+        var live = new Run(this);
+        var first = SysEvent(1, "identity.accountLocked", 1);
+        await live.EventsAsync(first);
+        var stream = new List<LogRecord> { first };
+        stream.AddRange(live.Written(2));
+        var saved = live.Snapshot();
+        var second = SysEvent(3, "identity.accountLocked", 2);
+        var third = SysEvent(4, "identity.accountLocked", 3);
+        await live.EventsAsync(second, third);
+        stream.AddRange([second, third, .. live.Written(5)]);
+        List<(string, AlarmState, int)> expected = [("locked", AlarmState.Active, 3), ("twice", AlarmState.Active, 1)];
+        live.Alarms.ShouldBe(expected);
+
+        var node = new Run(this);
+        await node.RecoverAsync(stream, snapshot ? saved : null);
+
+        node.Alarms.ShouldBe(expected);
+
+        // The durable consumer delivers again what was not acknowledged.
+        await node.EventsAsync(first, second, third);
+        node.Alarms.ShouldBe(expected);
+        node.Written(1).ShouldBeEmpty();
+
+        // The window of the count rule was restored too: one event was left in it.
+        await node.EventsAsync(SysEvent(100, "identity.accountLocked", 4));
+        node.Alarms.ShouldBe([("locked", AlarmState.Active, 4), ("twice", AlarmState.Active, 2)]);
+    }
+
+    [Fact]
+    public async Task ALM_U_153_A_system_alarm_raised_after_the_last_snapshot_is_restored_from_the_stream()
+    {
+        SystemRule(Locked, "locked");
+        var live = new Run(this);
+        var saved = live.Snapshot();
+        var raised = SysEvent(1, "identity.accountLocked", 1);
+        await live.EventsAsync(raised);
+        var alarm = live.Runtime.Partitions.SelectMany(p => p.All).Single();
+        live.Runtime.Publish(new FakeEmitter(alarm.Partition, _t0, []), live.Runtime.Partition(alarm.Partition).Acknowledge(alarm.Id, _op, _t0.AddSeconds(2)).Value);
+
+        var node = new Run(this);
+        await node.RecoverAsync([raised, .. live.Written(2)], saved);
+
+        node.Runtime.Find(alarm.Id)!.State.ShouldBe(AlarmState.Acknowledged);
+        node.Runtime.Find(alarm.Id)!.AcknowledgedBy.ShouldBe(_op.User);
+        node.Written(1).ShouldBeEmpty();
+        node.Snapshot().SelectMany(s => s.Item2).Count().ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task ALM_U_154_A_system_event_nobody_handled_raises_its_alarm_once_after_the_replay()
+    {
+        SystemRule(Locked, "locked");
+        SystemRule(Locked, "newer", _t0.AddMinutes(1));
+        var missed = SysEvent(1, "identity.accountLocked", 1);
+
+        var node = new Run(this);
+        await node.RecoverAsync([missed]);
+        await node.EventsAsync(missed);
+
+        node.Alarms.ShouldBe([("locked", AlarmState.Active, 1)], "a rule created after the event does not raise for it");
+        node.Written(2).Select(r => r.Envelope.Kind).ShouldBe(["alarm.raised"]);
+    }
+
     [Fact]
     public async Task ALM_U_134_A_system_event_raises_an_alarm_in_the_partition_of_the_rule_with_its_record_in_the_system_stream()
     {
@@ -326,7 +472,7 @@ public sealed class SystemAlarmTests : AlarmRig
         var evaluators = new AlarmEvaluators(_h.NewEvaluator);
         var processor = new SystemAlarmProcessor(_rules, evaluators, runtime, _partitions);
 
-        await processor.ProcessAsync(new SysEventBody("identity.accountLocked", new Dictionary<string, Watchpoint.Kernel.Values.WpValue>()), _t0, false, TestContext.Current.CancellationToken);
+        await processor.ProcessAsync(SysEvent(1, "identity.accountLocked", 0), false, TestContext.Current.CancellationToken);
 
         var partition = AlarmFunctions.SystemPartition(rule.Rule.Id);
         _partitions.Ran.ShouldBe([partition]);
@@ -341,7 +487,7 @@ public sealed class SystemAlarmTests : AlarmRig
         record.Validate(LogStream.Sys).IsSuccess.ShouldBeTrue();
         _partitions.Records.ShouldBeEmpty("a system alarm is not a follow-up of a device partition");
 
-        await processor.ProcessAsync(new SysEventBody("other.event", new Dictionary<string, Watchpoint.Kernel.Values.WpValue>()), _t0.AddSeconds(1), false, TestContext.Current.CancellationToken);
+        await processor.ProcessAsync(SysEvent(2, "other.event", 1), false, TestContext.Current.CancellationToken);
         runtime.Partition(partition).All.ShouldHaveSingleItem();
     }
 }

@@ -91,6 +91,9 @@ public sealed class HostSupervisionSettingsTests
 
         public int Count => _count;
 
+        public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct) =>
+            PublishAsync(kind, payload, relatedEntity, origin, ct);
+
         public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
         {
             Interlocked.Increment(ref _count);

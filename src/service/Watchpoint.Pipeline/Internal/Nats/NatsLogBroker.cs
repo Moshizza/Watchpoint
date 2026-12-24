@@ -412,6 +412,9 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     /// <summary>A durable pull consumer.</summary>
     private sealed class NatsBrokerConsumer(INatsJSConsumer consumer, PipelineOptions options, TimeProvider timeProvider) : IBrokerConsumer
     {
+        /// <summary>The number of the last delivery received; JetStream numbers the deliveries of a consumer without gaps.</summary>
+        private ulong _lastDelivery = consumer.Info.Delivered.ConsumerSeq;
+
         public async ValueTask<BrokerFetch> FetchAsync(int maxMessages, TimeSpan maxWait, CancellationToken ct)
         {
             var messages = new List<INatsJSMsg<byte[]>>();
@@ -436,6 +439,10 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
                         // JetStream answers a request for a deleted consumer with silence: make sure it still exists.
                         using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
                         await consumer.RefreshAsync(timeout.Token).ConfigureAwait(false);
+                        if (consumer.Info.Delivered.ConsumerSeq != _lastDelivery)
+                        {
+                            throw new BrokerDeliveriesLostException(checked((long)consumer.Info.AckFloor.StreamSeq), checked((long)consumer.Info.Delivered.StreamSeq));
+                        }
                     }
                     else if (maxMessages > 1)
                     {
@@ -450,6 +457,18 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
             catch (Exception ex) when (IsUnavailable(ex, ct))
             {
                 throw new BrokerUnavailableException(Describe(ex), ex);
+            }
+
+            if (messages.Count > 0)
+            {
+                var numbers = messages.ConvertAll(static m => m.Metadata!.Value.Sequence.Consumer);
+                if (numbers.Min() != _lastDelivery + 1 || numbers.Max() != _lastDelivery + (ulong)numbers.Count)
+                {
+                    // These messages are not acknowledged either: they come again, after the lost ones.
+                    throw new BrokerDeliveriesLostException(checked((long)consumer.Info.AckFloor.StreamSeq), checked((long)messages.Max(static m => m.Metadata!.Value.Sequence.Stream)));
+                }
+
+                _lastDelivery = numbers.Max();
             }
 
             messages.Sort(static (a, b) => a.Metadata!.Value.Sequence.Stream.CompareTo(b.Metadata!.Value.Sequence.Stream));

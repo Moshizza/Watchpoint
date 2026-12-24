@@ -1,4 +1,8 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, type ReporterDescription } from '@playwright/test';
+
+/** CI checks with this report that its shards together ran every test (tools/ci/shards.py). */
+const resultFile = process.env['PLAYWRIGHT_RESULT_FILE'];
+const jsonReport: ReporterDescription[] = resultFile ? [['json', { outputFile: resultFile }]] : [];
 
 /**
  * End-to-end scenarios (Architecture/tests/e2e-scenarios.md §1). One node, fixed ports: scenarios run one at a
@@ -13,7 +17,7 @@ export default defineConfig({
   timeout: 5 * 60_000,
   expect: { timeout: 15_000 },
   outputDir: './reports/test-results',
-  reporter: [['list'], ['html', { outputFolder: './reports/html', open: 'never' }]],
+  reporter: [['list'], ['html', { outputFolder: './reports/html', open: 'never' }], ...jsonReport],
   use: { trace: 'retain-on-failure', screenshot: 'only-on-failure' },
   projects: [
     { name: 'desktop', testMatch: /-desktop\.spec\.ts$/ },

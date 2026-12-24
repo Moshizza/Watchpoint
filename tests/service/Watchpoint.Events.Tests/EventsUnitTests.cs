@@ -172,6 +172,23 @@ public sealed class SystemEventTests
     }
 
     [Fact]
+    public async Task EVT_U_031_An_event_keeps_the_record_id_its_publisher_chose()
+    {
+        _catalogue.Register(Def("identity.signInFailed"));
+        _catalogue.Register(Def("door.tamper", deviceBound: true));
+        var payload = new Dictionary<string, WpValue> { ["user"] = WpValue.String("ana") };
+        var id = Guid.NewGuid();
+
+        // The record id is the deduplication key of the log: published twice under it, the event is stored once.
+        await Publisher().PublishAsync(id, "identity.signInFailed", payload, null, RecordOrigin.System, CancellationToken.None);
+        await Publisher().PublishAsync(id, "door.tamper", payload, T.Door.Value, RecordOrigin.System, CancellationToken.None);
+        await Publisher().PublishAsync("identity.signInFailed", payload, null, RecordOrigin.System, CancellationToken.None);
+
+        _log.Global.Select(r => r.Record.Id == id).ShouldBe([true, false]);
+        _log.Device.ShouldHaveSingleItem().Id.ShouldBe(id);
+    }
+
+    [Fact]
     public async Task EVT_U_007_Unknown_kind_throws_ArgumentException()
     {
         await Should.ThrowAsync<ArgumentException>(async () =>

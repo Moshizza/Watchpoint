@@ -1,4 +1,8 @@
-import { defineConfig } from '@playwright/test';
+import { defineConfig, type ReporterDescription } from '@playwright/test';
+
+/** CI checks with this report that its shards together ran every test (tools/ci/shards.py). */
+const resultFile = process.env['PLAYWRIGHT_RESULT_FILE'];
+const jsonReport: ReporterDescription[] = resultFile ? [['json', { outputFile: resultFile }]] : [];
 
 /**
  * UI ↔ API contract tests (Architecture/tests/integration-matrix.md §2.12 and X-DSK-API-C-002). The node, the
@@ -16,5 +20,5 @@ export default defineConfig({
   timeout: 5 * 60_000,
   expect: { timeout: 15_000 },
   outputDir: './reports/test-results',
-  reporter: [['list']],
+  reporter: [['list'], ...jsonReport],
 });

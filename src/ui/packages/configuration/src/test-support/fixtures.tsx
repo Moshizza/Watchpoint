@@ -132,6 +132,8 @@ export interface ConfigOptions extends HarnessOptions {
   /** Live documents of locations by id. */
   live?: Record<string, { content: Record<string, unknown>; version: number }>;
   timeZone?: string;
+  /** Whether the signed-in `user-1` is an administrator (the sign-in answer's `user.administrator`); default true. */
+  administrator?: boolean;
   /** The real configuration side (registry types and editors, T3.12) instead of the test location type. */
   registry?: boolean;
 }
@@ -143,7 +145,7 @@ export function renderConfig(options: ConfigOptions = {}) {
   const routes: Record<string, Handler> = {
     'POST /api/v1/auth/sign-in': () => ({
       ...tokens(),
-      user: { ...tokens().user, timeZone: options.timeZone ?? 'UTC' },
+      user: { ...tokens().user, timeZone: options.timeZone ?? 'UTC', administrator: options.administrator ?? true },
     }),
     'GET /api/v1/me/permissions': () => ({ permissions: options.permissions ?? editPermissions }),
     'GET /api/v1/locations': () => ({ items: [], nextCursor: null }),

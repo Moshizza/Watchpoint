@@ -22,6 +22,15 @@ import { TagEditor, TagsPage } from '../registry/TagsEditor.tsx';
 import { HealthPage } from '../system/health/HealthPage.tsx';
 import { ConfigNavigator } from '../shell/ConfigNavigator.tsx';
 import { SideSwitch, configurationSide } from '../shell/SideSwitch.tsx';
+import { AuditViewer } from '../system/AuditViewer.tsx';
+import { SessionsPage } from '../system/SessionsGrid.tsx';
+import { MaintenanceBanner, MaintenanceButton } from '../system/MaintenanceDialog.tsx';
+import { WorkstationsPage } from '../system/WorkstationsPage.tsx';
+import { GroupEditor, GroupsPage } from '../users/GroupsEditor.tsx';
+import { RightsCopyPage } from '../users/RightsCopyWizard.tsx';
+import { UserEditor } from '../users/UserEditor.tsx';
+import { UsersPage } from '../users/UsersGrid.tsx';
+import { grantsObjectType } from '../users/usersApi.ts';
 
 /** `/config`: the configuration side's home. */
 export function ConfigHome() {
@@ -45,7 +54,7 @@ export function PendingSection(props: { id: string; path: string }) {
 
 /**
  * Pages of the navigator sections that are built (drafts and history, T3.10; integrations, T3.11; registry editors,
- * T3.12; alarm rules and procedures, T3.13); the others are placeholders.
+ * T3.12; alarm rules and procedures, T3.13; users, rights and system pages, T3.14); the others are placeholders.
  */
 const builtSections: RouteObject[] = [
   { path: 'config/drafts', element: <DraftsPage /> },
@@ -63,6 +72,14 @@ const builtSections: RouteObject[] = [
   { path: 'config/alarm-rules/:id', element: <AlarmRuleEditor /> },
   { path: 'config/procedures', element: <ProceduresPage /> },
   { path: 'config/procedures/:id', element: <ProcedureEditor /> },
+  { path: 'config/workstations', element: <WorkstationsPage /> },
+  { path: 'config/audit', element: <AuditViewer /> },
+  { path: 'config/users', element: <UsersPage /> },
+  { path: 'config/users/:id', element: <UserEditor /> },
+  { path: 'config/sessions', element: <SessionsPage /> },
+  { path: 'config/groups', element: <GroupsPage /> },
+  { path: 'config/groups/:id', element: <GroupEditor /> },
+  { path: 'config/rights-copy', element: <RightsCopyPage /> },
   { path: 'config/health', element: <HealthPage /> },
 ];
 const built = new Set([
@@ -74,6 +91,10 @@ const built = new Set([
   'integrations',
   'alarmRules',
   'procedures',
+  'workstations',
+  'audit',
+  'groups',
+  'rightsCopy',
   'health',
 ]);
 
@@ -114,24 +135,30 @@ export interface ConfigurationOptions {
  */
 export function createConfigurationExtension(options: ConfigurationOptions = {}): OperationExtension {
   const extra = options.objectTypes ?? [];
-  const objectTypes = [
-    ...[...registryObjectTypes, connectionObjectType, ...alarmObjectTypes].filter(
-      (own) => !extra.some((other) => other.type === own.type),
-    ),
-    ...extra,
-  ];
+  const builtIn = [...registryObjectTypes, connectionObjectType, ...alarmObjectTypes, grantsObjectType];
+  const objectTypes = [...builtIn.filter((own) => !extra.some((other) => other.type === own.type)), ...extra];
   return {
     id: 'configuration',
     // Editors' own routes first: they win over the section placeholders.
     routes: [...(options.routes ?? []), ...configRoutes],
-    topBar: <SideSwitch />,
+    topBar: (
+      <>
+        <SideSwitch />
+        <MaintenanceButton />
+      </>
+    ),
     provider: (children) => <DraftProvider objectTypes={objectTypes}>{children}</DraftProvider>,
     side: {
       id: configurationSide,
       root: configRoot,
       home: configRoot,
       navigator: <ConfigSideNavigator />,
-      footer: <ConfigFooter />,
+      footer: (
+        <>
+          <MaintenanceBanner />
+          <ConfigFooter />
+        </>
+      ),
       tabTitle: (path, t) => {
         const section = sectionOf(path);
         return section === undefined ? t('config.home.title') : t(`config.sections.${section.id}`);
