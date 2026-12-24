@@ -40,7 +40,8 @@ internal sealed class IntegrationsCollector(IIntegrationHealthSource? source) : 
         {
             var status = Status(h.State, h.Since, at);
             readings.Add(new($"host.{h.Id:N}", Category, Texts.Item("host", ("name", h.Name)), [new MetricReading(HostRestarts, h.Restarts, null)], status,
-                status != HealthStatus.Ok ? Texts.Says("hostState", ("state", Camel(h.State)), ("since", h.Since)) : null, "health.integrations.host"));
+                status != HealthStatus.Ok ? Texts.Says("hostState", ("state", Camel(h.State)), ("since", h.Since)) : null, "health.integrations.host",
+                h.Remote ? HealthScope.Roaming : null));
         }
 
         return ValueTask.FromResult<IReadOnlyList<HealthReading>>(readings);

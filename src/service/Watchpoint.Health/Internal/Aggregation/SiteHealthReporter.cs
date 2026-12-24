@@ -33,6 +33,9 @@ internal sealed class SiteHealthReporter : IDisposable
     /// <summary>How long no node may list a roaming item before its fault is over: its work was switched off, not moved.</summary>
     public static readonly TimeSpan GoneAfter = TimeSpan.FromMinutes(2);
 
+    /// <summary>How long a worse status of a roaming item must last while a member is silent: that node may have the item.</summary>
+    public static readonly TimeSpan WorseFor = TimeSpan.FromSeconds(15);
+
     private readonly HealthNode _self;
     private readonly ILeaseGate _gate;
     private readonly Func<IReadOnlyList<HealthNode>> _members;
@@ -45,6 +48,7 @@ internal sealed class SiteHealthReporter : IDisposable
     private readonly List<HealthTransition> _unreported = [];
     private readonly Dictionary<Guid, NodeHealthSnapshot> _nodes = [];
     private readonly Dictionary<string, DateTimeOffset> _unlistedSince = new(StringComparer.Ordinal);
+    private readonly Dictionary<(string Item, string Metric), DateTimeOffset> _worseSince = [];
     private SiteHealthReport? _heard;
     private SiteHealthReport? _report;
     private DateTimeOffset? _listeningSince;
@@ -132,6 +136,7 @@ internal sealed class SiteHealthReporter : IDisposable
         {
             _reportingUnder = null;
             _unlistedSince.Clear();
+            _worseSince.Clear();
             HealthLog.SiteReportStopped(_logger);
         }
 
@@ -255,15 +260,29 @@ internal sealed class SiteHealthReporter : IDisposable
             fresh = [.. _nodes.Values.Where(n => n.Roaming is not null)];
         }
 
+        // A node that is not heard may have the item: nothing gets worse at once, and nothing is gone.
+        var all = _members().All(m => m.Id == _self.Id || fresh.Exists(n => n.Node.Id == m.Id));
         List<RoamingHealthLevel> listed = [.. own, .. fresh.SelectMany(n => n.Roaming!)];
         foreach (var levels in listed.Where(l => l.Status != HealthStatus.Unknown).GroupBy(l => (l.ItemId, l.Metric)).OrderBy(g => g.Key.ItemId, StringComparer.Ordinal))
         {
             var best = levels.MinBy(l => l.Status.Rank())!;
+            var reported = _report!.Levels.FirstOrDefault(l => l.ItemId == best.ItemId && l.Metric == best.Metric)?.Status ?? HealthStatus.Ok;
+            if (all || best.Status.Rank() <= reported.Rank())
+            {
+                _worseSince.Remove(levels.Key);
+            }
+            else
+            {
+                _worseSince.TryAdd(levels.Key, at);
+                if (at - _worseSince[levels.Key] < WorseFor)
+                {
+                    continue;
+                }
+            }
+
             Add(new HealthLevel(best.ItemId, best.Metric, best.Status, best.Value, best.Threshold, best.Unit), at, roaming: true);
         }
 
-        // A node that is not heard may have the item: only what every member does not list is gone.
-        var all = _members().All(m => m.Id == _self.Id || fresh.Exists(n => n.Node.Id == m.Id));
         var present = listed.Select(l => l.ItemId).ToHashSet(StringComparer.Ordinal);
         var unlisted = all
             ? _report!.Levels.Where(l => l.Roaming && l.Status != HealthStatus.Ok && !present.Contains(l.ItemId)).ToList()
