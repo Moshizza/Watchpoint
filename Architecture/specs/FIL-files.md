@@ -74,7 +74,7 @@ public interface IFileStore
     Task<Result<FileContent>> OpenAsync(FileId id, ByteRange? range, CancellationToken ct);       // stream + info
     Task<Result> DeleteAsync(FileId id, string reason, CancellationToken ct);                      // soft delete; refs must be gone or force
     Task<Result<FileInfo>> CopyAsync(FileId id, FileCategory target, string? newName, CancellationToken ct);  // dedup: same blob
-    string CreateSignedUrl(FileId id, TimeSpan lifetime, string? disposition = null);              // /api/v1/files/{id}/content?exp=&sig=
+    // Signed URLs: IFileUrls.CreateSignedUrlAsync (§6.2)
 }
 public sealed record NewFile(string Name, string? ContentType, FileCategory Category, UserId? CreatedBy, string? CreatedByModule,
     TimeSpan? Retention = null, IReadOnlyDictionary<string, string>? Metadata = null, FileRef? InitialReference = null, bool Generated = false);
@@ -105,8 +105,8 @@ Contract rules:
 - `IFileReferences.AddAsync`, `RemoveAsync` and `ReplaceForEntityAsync` return `Task<Result>`: a file that does not exist or
   is deleted cannot be referenced (`files.file.not_found`), and a refused replacement changes nothing.
 - `NewFile.Category` and `CopyAsync` take the category **code**.
-- `CreateSignedUrl` is `Task<Result<string>> CreateSignedUrlAsync(FileId id, ICurrentUser user, TimeSpan lifetime, …)`: it runs
-  the category's `CanRead` for that user before it signs. `DeleteAsync` has no force: a referenced file is not deleted.
+- `IFileUrls.CreateSignedUrlAsync(FileId id, ICurrentUser user, TimeSpan lifetime, string? disposition, ct)` runs the
+  category's `CanRead` for that user before it signs. `DeleteAsync` has no force: a referenced file is not deleted.
 - The name is the last segment of what the client sent (either separator), display only. Paths on disk are built from a
   UUID or a computed SHA-256 only.
 - Nothing tells a user that the same content was already stored: an upload is read, written and renamed over the blob
@@ -157,9 +157,10 @@ stored in a registered category. v1 categories:
 | `POST /api/v1/files/uploads` `{ name, category, size, sha256? }` | same | Create resumable session (24 h) → `{ uploadId, chunkSize: 8 MiB }` |
 | `PUT /api/v1/files/uploads/{id}` with `Content-Range: bytes a-b/total` | same | Upload a chunk (idempotent per range) |
 | `GET /api/v1/files/uploads/{id}` | same | Received ranges (resume) |
-| `POST /api/v1/files/uploads/{id}/complete` | same | Assemble, verify sha256, validate, scan → `FileInfo` (job for > 500 MB) |
+| `POST /api/v1/files/uploads/{id}/complete` | same | Verify sha256, validate, scan → `FileInfo` (job for > 500 MB) |
 | `GET /api/v1/files/{id}` | category view permission | Metadata |
 | `GET /api/v1/files/{id}/content` | same, or valid signature | Download; `Range` supported (206), `ETag: "<sha256>"`, `If-None-Match` (304), `Content-Disposition` attachment by default, `inline` only for images/PDF in allowed categories; `X-Content-Type-Options: nosniff`; SVG served with `Content-Security-Policy: default-src 'none'; style-src 'unsafe-inline'` |
+| `DELETE /api/v1/files/uploads/{id}` | the session's user | Cancel: the session, its bytes and its quota reservation go. 409 `files.upload.completing` while a completion runs; a finished session is only forgotten, its file stays |
 | `DELETE /api/v1/files/{id}` | owner module rule | Soft delete (refused if referenced: `files.file.referenced`) |
 
 Permission checks are delegated: each category registers an `IFileAccessPolicy` (`CanUpload`,
@@ -168,13 +169,35 @@ asked about the file **and the entities that reference it** (an upload names its
 permission. A category without a policy refuses everyone. A user without the right gets `files.file.not_found` (404), as for
 a file that does not exist. PDF and SVG are served as attachments.
 
+Upload rules:
+
+- The simple upload takes `?category=` and optionally `ownerModule`, `entityType`, `entityId`, `role`: the entity the file is
+  for, given to `CanUpload` and added as the first reference. A resumable session takes them in its body, with an optional
+  `contentType`. The policy is asked before a byte of the body is read, and again at completion.
+- A body over the category's limit (100 MB at most for a simple upload) → 413 `api.request.too_large`. Multipart is read part
+  by part; only the first part is taken.
+- A session belongs to its user (others get `files.upload.not_found`) and to its node. It reserves its size in the quota for
+  24 h; a user has at most 20 (`files.upload.too_many`). A chunk is exactly its `Content-Range` (≤ 8 MiB) or does not count.
+- `complete` needs every byte (`files.upload.incomplete`). A full disk, a full quota or an absent scanner keeps the session;
+  a wrong hash or refused content ends it. While one completion runs, another answers 409 `files.upload.completing`. After a
+  success the session stays until it expires, with `fileId` (reserving nothing), and `complete` asked again answers the same
+  file: for a client that lost the answer.
+
+Download rules: every answer carries `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer` and
+`Content-Security-Policy: default-src 'none'; sandbox` (SVG adds `style-src 'unsafe-inline'`). Only PNG and JPEG are shown
+`inline`, when asked; everything else is an attachment. `Cache-Control` is `private, no-cache`, `private, no-store` for
+sensitive categories. One range is served; several get the whole file. Downloads of a sensitive category are audited
+(`files.downloaded`), with the user of the session or of the signed address: one record per user, file and 5 minutes on a
+node, whatever the ranges asked.
+
 ### 6.2 Signed URLs
 
-`CreateSignedUrl`: `exp` (unix seconds) + `sig` = base64url(HMAC-SHA256(key, fileId|exp|disposition))
-with the SEC key purpose `files-url` (rotated monthly, previous key accepted until expiry).
-Lifetime ≤ 15 min (≤ 60 s for sensitive categories). Used by clients for `<img>` tags (plans,
-snapshots). E-mails (NOT, RPT) never carry signed URLs: they attach the file or link to the web
-client page, which requests a signed URL with the user's own session.
+`/api/v1/files/{id}/content?exp=&u=&disposition=&kid=&sig=`: `sig` = base64url(HMAC-SHA256(key, "kid v1 fileId exp userId
+disposition", one per line)). The key is 32 random bytes in the secret vault, one per calendar month (`kid` = `yyyyMM`); the
+previous month's is still accepted. Lifetime ≤ 15 min, ≤ 60 s for sensitive categories (longer requests are cut). A wrong
+signature or another file → 403 `files.url.invalid_signature`; past `exp` → 403 `files.url.expired`. Used by clients for
+`<img>` tags (plans, snapshots). E-mails (NOT, RPT) never carry signed URLs: they attach the file or link to the web client
+page, which requests a signed URL with the user's own session.
 
 ### 6.3 Validation and scanning
 
@@ -297,7 +320,7 @@ Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown
 `files.size.too_large`, `files.content.type_not_allowed`, `files.content.type_mismatch`,
 `files.content.invalid` (validator), `files.content.infected`, `files.scanner.unavailable`, `files.quota.exceeded`,
 `files.disk.full`, `files.upload.not_found`, `files.upload.range_invalid`,
-`files.upload.hash_mismatch`, `files.url.invalid_signature`, `files.url.expired`,
+`files.upload.completing`, `files.upload.incomplete`, `files.upload.too_many`, `files.upload.hash_mismatch`, `files.url.invalid_signature`, `files.url.expired`,
 `files.content.range_invalid`, `files.blob.missing`, `files.blob.elsewhere`.
 
 ## 11. Observability
@@ -345,7 +368,7 @@ result), `watchpoint.files.downloads` (counter, category).
 | FIL-U-018 | U | Integrity sampling detects tampered blob → quarantine + health |
 | FIL-U-019 | U | Copy reuses blob |
 | FIL-U-020 | U | Missing blob → replicator fetch (fake) / blob.missing with Noop |
-| FIL-I-001 | I | Upload 1 GB resumable with interruption and resume over HTTP |
+| FIL-I-001 | I | Upload 200 MB resumable with interruption and resume over HTTP; the body is streamed to disk and a range in the middle is right |
 | FIL-I-002 | I | Concurrent identical uploads deduplicated without corruption |
 | FIL-I-003 | I | Crash during write leaves no partial blob (tmp cleaned at start) |
 | FIL-I-004 | I | `clamd` scanner against a fake speaking INSTREAM: infected upload refused and recorded as quarantined (no real scanner in CI) |
