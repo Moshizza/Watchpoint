@@ -60,6 +60,9 @@ internal sealed class CommandDirectory(CommandsOptions options)
         _active.TryRemove(command.Id, out _);
     }
 
+    /// <summary>The command is no longer known here.</summary>
+    public void Forget(CommandId id) => _active.TryRemove(id, out _);
+
     /// <summary>The command that holds a key now, and the hash of what was requested (<see langword="null"/>: not recorded).</summary>
     public (CommandId Id, string? Content)? FindKey(UserId identity, string key, DateTimeOffset now) =>
         _keys.TryGetValue((identity, key), out var entry) && entry.At + options.IdempotencyWindow > now ? (entry.Id, entry.Content) : null;

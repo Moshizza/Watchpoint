@@ -48,7 +48,7 @@ public sealed class RequestTests : IDisposable
     }
 
     [Fact]
-    public async Task CMD_U_077_The_key_of_a_command_with_another_content_is_refused()
+    public async Task CMD_U_083_The_key_of_a_command_with_another_content_is_refused()
     {
         await _h.AcceptAsync(_h.Request(CommandsHarness.UnlockFor, """{"duration":5}""", key: "click-1"));
         var count = _h.Log.Count;

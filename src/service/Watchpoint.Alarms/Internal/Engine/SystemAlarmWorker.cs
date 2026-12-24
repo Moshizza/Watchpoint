@@ -23,17 +23,25 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     private readonly IWorkOwnership _ownership = ownership ?? new SingleNodeWorkOwnership();
 
     // The requests of replayed events, until the replay of the partition is complete. Kept when it is interrupted: the next one goes on.
-    private readonly ConcurrentDictionary<int, ReplayedRequests> _replayed = [];
+    private readonly ConcurrentDictionary<int, ReplayedRequests> _replayed = AlarmSubscriber.Dropped(evaluators, new());
 
-    // Partition → the lease it is held under. Another lease than the one here means that another node may have had it in between.
-    private readonly Dictionary<int, ulong?> _live = [];
-    private readonly Dictionary<int, ulong?> _gained = [];
+    // Partition → the lease it is held under, and which load of its state it has. Another lease than the one here means that
+    // another node may have had it in between; another load means that a stored snapshot replaced what was applied to it.
+    private readonly Dictionary<int, Hold> _live = [];
+    private readonly Dictionary<int, Hold> _gained = [];
 
     /// <summary>A replay set alarms without a transition: the open live lists do not know them yet.</summary>
     private volatile bool _restored;
 
     /// <summary>Gets the partitions of the system-scope rules, disabled ones included: their sequence follows the stream too.</summary>
     private IReadOnlyList<int> Targets => [.. rules.Index.Rules.Where(r => r.Rule.Scope.System).Select(r => AlarmFunctions.SystemPartition(r.Rule.Id)).Distinct()];
+
+    /// <summary>A stored snapshot replaced the state of a partition: the stream after it must be replayed onto it.</summary>
+    public event Action<int>? Restored
+    {
+        add => evaluators.Restored += value;
+        remove => evaluators.Restored -= value;
+    }
 
     /// <summary>Gets a value indicating whether the rules are loaded: a system event read before would be lost for them.</summary>
     public bool Ready => rules.Loaded;
@@ -54,7 +62,7 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
                 _live.Remove(partition);
                 if (_ownership.OwnsPartition(partition))
                 {
-                    _gained[partition] = _ownership.PartitionFence(partition);
+                    _gained[partition] = new Hold(_ownership.PartitionFence(partition), evaluators.Loads(partition));
                 }
             }
         }
@@ -161,7 +169,8 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
         }
     }
 
-    private bool Holds(int partition, ulong? lease) => _ownership.OwnsPartition(partition) && _ownership.PartitionFence(partition) == lease;
+    private bool Holds(int partition, Hold hold) =>
+        _ownership.OwnsPartition(partition) && _ownership.PartitionFence(partition) == hold.Lease && evaluators.Loads(partition) == hold.Load;
 
     private async Task<long?> LowestAppliedAsync(CancellationToken ct)
     {
@@ -179,21 +188,33 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     }
 
     /// <summary>Runs work on a partition that is in <paramref name="held"/>; when it is lost meanwhile, it leaves the set and nothing fails.</summary>
-    private async Task RunAsync(Dictionary<int, ulong?> held, int partition, Func<IAlarmEmitter, int> work, CancellationToken ct)
+    private async Task RunAsync(Dictionary<int, Hold> held, int partition, Func<IAlarmEmitter, int> work, CancellationToken ct)
     {
-        if (!held.TryGetValue(partition, out var lease))
+        if (!held.TryGetValue(partition, out var hold))
         {
             return;
         }
 
-        if (Holds(partition, lease))
+        if (Holds(partition, hold))
         {
             try
             {
-                await partitions.RunAsync(partition, work, ct).ConfigureAwait(false);
-                return;
+                // Checked again on the worker: the work may have waited while a stored snapshot was loaded.
+                if (await partitions.RunAsync(partition, emitter =>
+                    {
+                        if (evaluators.Loads(partition) != hold.Load)
+                        {
+                            return false;
+                        }
+
+                        work(emitter);
+                        return true;
+                    }, ct).ConfigureAwait(false))
+                {
+                    return;
+                }
             }
-            catch (PipelineException) when (!Holds(partition, lease))
+            catch (PipelineException) when (!Holds(partition, hold))
             {
                 // Lost while the work waited: the next owner does it.
             }
@@ -203,6 +224,8 @@ internal sealed class SystemAlarmProcessor(RuleSet rules, AlarmEvaluators evalua
     }
 
     private ReplayedRequests Replayed(int partition) => _replayed.GetOrAdd(partition, _ => new ReplayedRequests());
+
+    private readonly record struct Hold(ulong? Lease, int Load);
 }
 
 /// <summary>
@@ -227,6 +250,8 @@ internal sealed class SystemAlarmWorker(
             ownership.Changed += OnOwnershipChanged;
         }
 
+        processor.Restored += OnRestored;
+
         try
         {
             while (!stoppingToken.IsCancellationRequested)
@@ -244,6 +269,8 @@ internal sealed class SystemAlarmWorker(
             {
                 ownership.Changed -= OnOwnershipChanged;
             }
+
+            processor.Restored -= OnRestored;
         }
     }
 
@@ -283,11 +310,18 @@ internal sealed class SystemAlarmWorker(
     {
         if (change.Work.IsPartition)
         {
-            lock (_gate)
-            {
-                // The continuations run on the thread pool: this is the ownership loop.
-                _ = _round?.CancelAsync();
-            }
+            EndRound();
+        }
+    }
+
+    private void OnRestored(int partition) => EndRound();
+
+    private void EndRound()
+    {
+        lock (_gate)
+        {
+            // The continuations run on the thread pool: this is the ownership loop, or the load of a gained partition.
+            _ = _round?.CancelAsync();
         }
     }
 

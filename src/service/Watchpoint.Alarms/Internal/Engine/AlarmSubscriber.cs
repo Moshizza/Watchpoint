@@ -36,6 +36,10 @@ internal interface IAlarmRequestSink
 internal sealed class AlarmEvaluators(Func<RuleEvaluator> factory)
 {
     private readonly Dictionary<int, (RuleEvaluator Evaluator, long[] Sequence)> _partitions = [];
+    private readonly int[] _loads = new int[Partitioning.PartitionCount];
+
+    /// <summary>A stored snapshot replaced the state of a partition: what was derived from the former state is void.</summary>
+    public event Action<int>? Restored;
 
     /// <summary>Gets the evaluator of a partition.</summary>
     /// <param name="partition">The partition.</param>
@@ -58,6 +62,26 @@ internal sealed class AlarmEvaluators(Func<RuleEvaluator> factory)
             Volatile.Write(ref cell[0], sequence);
         }
     }
+
+    /// <summary>Replaces the state of a partition by a stored one (recovery, before the replay).</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="snapshot">The stored state.</param>
+    public void Restore(int partition, EvaluationSnapshot snapshot)
+    {
+        For(partition).Import(snapshot);
+        Interlocked.Increment(ref _loads[partition]);
+        Restored?.Invoke(partition);
+    }
+
+    /// <summary>How many stored states a partition got: tells whether what was applied to it is still there.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <returns>The number.</returns>
+    public int Loads(int partition) => Volatile.Read(ref _loads[partition]);
+
+    /// <summary>Sets the sequence of a partition to the one of a stored snapshot, also to a lower one.</summary>
+    /// <param name="partition">The partition.</param>
+    /// <param name="sequence">The sequence.</param>
+    public void Reset(int partition, long sequence) => Volatile.Write(ref Entry(partition).Sequence[0], sequence);
 
     private (RuleEvaluator Evaluator, long[] Sequence) Entry(int partition)
     {
@@ -82,7 +106,7 @@ internal sealed class AlarmEvaluators(Func<RuleEvaluator> factory)
 /// <param name="sink">The lifecycle.</param>
 internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordTypeRegistry registry, IAlarmRequestSink sink) : IPartitionSubscriber
 {
-    private readonly ConcurrentDictionary<int, ReplayedRequests> _replayed = new();
+    private readonly ConcurrentDictionary<int, ReplayedRequests> _replayed = Dropped(evaluators, new());
 
     /// <inheritdoc />
     public int Order => 300;
@@ -159,6 +183,13 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
     }
 
     private static readonly IReadOnlyDictionary<string, Watchpoint.Kernel.Values.WpValue> _noPayload = new Dictionary<string, Watchpoint.Kernel.Values.WpValue>();
+
+    /// <summary>The requests of a replay that belong to a state which was replaced are dropped with it.</summary>
+    internal static ConcurrentDictionary<int, ReplayedRequests> Dropped(AlarmEvaluators evaluators, ConcurrentDictionary<int, ReplayedRequests> replayed)
+    {
+        evaluators.Restored += partition => replayed.TryRemove(partition, out _);
+        return replayed;
+    }
 
     private RuleEvaluator For(int partition) => evaluators.For(partition);
 

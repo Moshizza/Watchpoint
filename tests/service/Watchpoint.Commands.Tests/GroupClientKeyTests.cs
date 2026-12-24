@@ -39,7 +39,7 @@ public sealed class GroupClientKeyTests : IAsyncDisposable
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task CMD_U_072_A_group_request_sent_again_after_a_restart_or_failover_gives_the_same_group(bool selector)
+    public async Task CMD_U_082_A_group_request_sent_again_after_a_restart_or_failover_gives_the_same_group(bool selector)
     {
         CommandTargetSpec target = selector ? new CommandTargetSpec.Selector(new DeviceQuery()) : new CommandTargetSpec.Devices(_doors);
         var first = await _a.AcceptAsync(Group(target));
