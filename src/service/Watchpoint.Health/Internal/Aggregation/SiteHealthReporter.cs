@@ -20,7 +20,8 @@ namespace Watchpoint.Health.Internal.Aggregation;
 /// <item>publishes again, with the same record ids, the events that may not have reached the log (which stores an id once);</item>
 /// <item>reports the changes it saw itself since the last snapshot of the former node.</item>
 /// </list>
-/// <see cref="Update"/> and <see cref="PublishAsync"/> are called by one snapshot at a time.
+/// <see cref="Update"/> and <see cref="Publish"/> are called by one snapshot at a time; the events leave beside the health
+/// loop (<see cref="EventPass"/>).
 /// </summary>
 internal sealed class SiteHealthReporter : IDisposable
 {
@@ -47,6 +48,9 @@ internal sealed class SiteHealthReporter : IDisposable
     private readonly Dictionary<string, DateTimeOffset> _unlistedSince = new(StringComparer.Ordinal);
     private SiteHealthReport? _heard;
     private SiteHealthReport? _report;
+    private readonly Lock _reportGate = new();
+    private readonly EventPass _pass;
+    private HashSet<Guid> _sent = [];
     private DateTimeOffset? _listeningSince;
     private Lease? _lease;
     private Lease? _reportingUnder;
@@ -70,6 +74,7 @@ internal sealed class SiteHealthReporter : IDisposable
         _publisher = new HealthEventPublisher(events, logger);
         _time = time;
         _logger = logger;
+        _pass = new EventPass(DrainAsync, logger);
         _subscription = channel.Subscribe(snapshot =>
         {
             if (snapshot.Node.Id != self.Id)
@@ -119,6 +124,14 @@ internal sealed class SiteHealthReporter : IDisposable
     /// <param name="at">The snapshot time.</param>
     /// <returns>The report to send with the snapshot, or null while none is known.</returns>
     public SiteHealthReport? Update(IReadOnlySet<string> items, IReadOnlyList<HealthTransition> transitions, IReadOnlyList<RoamingHealthLevel> roaming, DateTimeOffset at)
+    {
+        lock (_reportGate)
+        {
+            return UpdateReport(items, transitions, roaming, at);
+        }
+    }
+
+    private SiteHealthReport? UpdateReport(IReadOnlySet<string> items, IReadOnlyList<HealthTransition> transitions, IReadOnlyList<RoamingHealthLevel> roaming, DateTimeOffset at)
     {
         _listeningSince ??= at;
         var lease = Volatile.Read(ref _lease) is { Lost.IsCancellationRequested: false } held ? held : null;
@@ -173,38 +186,84 @@ internal sealed class SiteHealthReporter : IDisposable
         return Report(items, roaming, at);
     }
 
-    /// <summary>Publishes the waiting events while this node reports; called once the snapshot with the report was sent.</summary>
-    /// <param name="ct">The cancellation token.</param>
-    /// <returns>A task that completes once they are published or the event log is unavailable.</returns>
-    public async ValueTask PublishAsync(CancellationToken ct)
+    /// <summary>
+    /// Publishes the waiting events while this node reports; called once the snapshot with the report was sent. Only the
+    /// events of a snapshot that has left are published: the node that takes over knows each of them.
+    /// </summary>
+    public void Publish()
     {
-        if (_reportingUnder is not { } lease)
+        lock (_reportGate)
         {
-            return;
-        }
-
-        using var held = CancellationTokenSource.CreateLinkedTokenSource(ct, lease.Lost);
-        try
-        {
-            while (_report is { Pending: [var next, ..] } report)
+            if (_reportingUnder is null || _report is null)
             {
-                held.Token.ThrowIfCancellationRequested();
-                var transition = new HealthTransition(next.ItemId, next.Metric, next.Value, next.From, next.To, next.Threshold, next.Unit, next.At);
-                if (!await _publisher.TryPublishAsync(transition, next.Id, report.Pending.Count, held.Token).ConfigureAwait(false))
-                {
-                    return;
-                }
-
-                _report = report with { Pending = [.. report.Pending.Skip(1)] };
+                return;
             }
+
+            _sent = [.. _report.Pending.Select(e => e.Id)];
         }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+
+        _pass.Start();
+    }
+
+    /// <summary>Publishes what is left while the node stops; what stays is in the report, which the other nodes have.</summary>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes once published or given up.</returns>
+    public async Task StopAsync(CancellationToken ct)
+    {
+        await _pass.StopAsync(_time, ct).ConfigureAwait(false);
+        lock (_reportGate)
         {
-            // The lease is lost: the events stay in the report, which the next reporting node has.
+            if (_reportingUnder is not null && _report is { Pending.Count: > 0 } report)
+            {
+                HealthLog.EventsNotPublished(_logger, report.Pending.Count);
+            }
         }
     }
 
-    public void Dispose() => _subscription.Dispose();
+    public void Dispose()
+    {
+        _subscription.Dispose();
+        _pass.Dispose();
+    }
+
+    private async Task<bool> DrainAsync(CancellationToken ct)
+    {
+        while (true)
+        {
+            Lease lease;
+            SiteHealthEvent next;
+            int waiting;
+            lock (_reportGate)
+            {
+                if (_reportingUnder is not { Lost.IsCancellationRequested: false } held || _report is not { Pending: [var first, ..] } report || !_sent.Contains(first.Id))
+                {
+                    return true;
+                }
+
+                (lease, next, waiting) = (held, first, report.Pending.Count);
+            }
+
+            // A lost lease stops the send: the event stays in the report, which the next reporting node has.
+            using var either = CancellationTokenSource.CreateLinkedTokenSource(ct, lease.Lost);
+            try
+            {
+                var transition = new HealthTransition(next.ItemId, next.Metric, next.Value, next.From, next.To, next.Threshold, next.Unit, next.At);
+                if (!await _publisher.TryPublishAsync(transition, next.Id, waiting, either.Token).ConfigureAwait(false))
+                {
+                    return false;
+                }
+            }
+            catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            {
+                return true;
+            }
+
+            lock (_reportGate)
+            {
+                _report = _report! with { Pending = [.. _report.Pending.Where(e => e.Id != next.Id)] };
+            }
+        }
+    }
 
     private void Hear(NodeHealthSnapshot snapshot)
     {
