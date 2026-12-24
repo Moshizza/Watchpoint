@@ -52,4 +52,7 @@ internal static partial class AlarmsLog
 
     [LoggerMessage(EventId = 2642, Level = LogLevel.Warning, Message = "The system alarm worker stopped and will retry")]
     public static partial void SystemStreamStopped(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 2645, Level = LogLevel.Information, Message = "Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node")]
+    public static partial void SystemRecordDropped(ILogger logger, Guid recordId, string kind, int partition);
 }
