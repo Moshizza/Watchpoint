@@ -36,8 +36,7 @@ public interface IStateStore
     /// <param name="consumer">The consumer.</param>
     /// <param name="ct">Cancellation.</param>
     /// <returns>The streams.</returns>
-    Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct) =>
-        Task.FromResult<IReadOnlyDictionary<int, long>>(new Dictionary<int, long>());
+    Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct);
 }
 
 /// <summary>A snapshot batch: item changes of one partition and the consumer's checkpoint after them.</summary>
