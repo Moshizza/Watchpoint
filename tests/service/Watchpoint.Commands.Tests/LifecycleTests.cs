@@ -296,7 +296,7 @@ public sealed class LifecycleTests : IDisposable
     }
 
     [Fact]
-    public async Task CMD_U_083_After_a_reset_the_commands_start_where_the_new_stream_does()
+    public async Task CMD_U_085_After_a_reset_the_commands_start_where_the_new_stream_does()
     {
         var partition = Partitioning.Of(_h.Door);
         var snapshot = new PendingCommandSnapshot(_h.Processor, _h.Time);
