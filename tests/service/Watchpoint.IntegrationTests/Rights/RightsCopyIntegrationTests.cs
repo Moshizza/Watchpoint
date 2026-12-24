@@ -1,4 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
+using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
@@ -134,6 +136,48 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
         node.Services.GetRequiredService<IDriftService>().Get(user).ShouldBe(new DriftInfo(DriftStatus.InSync, template, reapplied.Id, 0, 0, 0));
     }
 
+    [Fact]
+    public async Task RGT_I_010_The_grants_decide_what_somebody_who_is_not_an_administrator_publishes()
+    {
+        var users = new TestDirectory();
+        await using var node = await StartAsync("i010", users);
+        var site = await SeedAsync(node);
+        var manager = users.Add("manager of A");
+        var nobody = users.Add("nobody");
+        var inA = new GrantScope(LocationsSubtree: [site.BuildingA]);
+        await Store(node).ReplaceAsync(manager, [Grant(manager, "config.registry.view", inA), Grant(manager, "config.registry.edit", inA), Grant(manager, "config.publish")], Ct);
+
+        var drafts = node.Services.GetRequiredService<IDraftService>();
+        var type = node.Services.GetRequiredService<IConfigObjectTypeRegistry>().Find("registry.device")!;
+        async Task<Result<EntryResult>> SetAsync(Draft draft, UserId actor, DeviceId device, LocationId at)
+        {
+            var live = (await type.LoadAsync(device.Value, Ct))!;
+            var content = JsonNode.Parse(live.Content.GetRawText())!.AsObject();
+            content["locationId"] = at.Value.ToString("D");
+            content["name"] = new JsonObject { ["default"] = "Renamed" };
+            return await drafts.SetEntryAsync(draft.Id, actor, draft.Version, new EntryRequest(live.Ref, EntryOperation.Update, live.Version, JsonSerializer.SerializeToElement(content)), Ct);
+        }
+
+        var draft = (await drafts.CreateAsync(LocalizedName.Of("A"), manager, Ct)).Value;
+        (await SetAsync(draft, manager, site.DoorB, site.BuildingB)).Error.Code.Value.ShouldBe("common.forbidden");
+        (await SetAsync(draft, manager, site.DoorB, site.BuildingA)).Error.Code.Value.ShouldBe("common.forbidden");
+        (await SetAsync(draft, manager, site.DoorA, site.BuildingB)).Error.Code.Value.ShouldBe("common.forbidden");
+        var theirs = (await drafts.CreateAsync(LocalizedName.Of("N"), nobody, Ct)).Value;
+        (await SetAsync(theirs, nobody, site.DoorA, site.BuildingA)).Error.Code.Value.ShouldBe("common.forbidden");
+
+        draft = (await SetAsync(draft, manager, site.DoorA, site.BuildingA)).Value.Draft;
+        var publisher = node.Services.GetRequiredService<IDraftPublisher>();
+
+        // The rights are checked again when the draft is published.
+        var grants = Store(node).GetGrants(manager);
+        await Store(node).ReplaceAsync(manager, [Grant(manager, "config.publish")], Ct);
+        (await publisher.PublishDraftAsync(draft.Id, manager, draft.Version, null, null, Ct)).Error.Args["permission"].ShouldBe("config.registry.edit");
+        await Store(node).ReplaceAsync(manager, [.. grants], Ct);
+
+        (await publisher.PublishDraftAsync(draft.Id, manager, draft.Version, null, null, Ct)).Value.Status.ShouldBe(DraftStatus.Published);
+        node.Services.GetRequiredService<IRegistryReader>().GetDevice(site.DoorA).Value.DisplayName!.Default.ShouldBe("Renamed");
+    }
+
     private static IGrantStore Store(ConnectionNode node) => node.Services.GetRequiredService<IGrantStore>();
 
     private static IRightsCopyService Copy(ConnectionNode node) => node.Services.GetRequiredService<IRightsCopyService>();
@@ -150,7 +194,6 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
             new Dictionary<string, string?>(),
             services =>
             {
-                services.TryAddSingleton<IConfigurationAuthorizer, AllowAll>();
                 services.TryAddSingleton<IRightsUserLookup>(users);
                 services.TryAddSingleton<ICopyDirectory>(users);
                 services.TryAddSingleton<IUserBulkActions, NoBulkActions>();
@@ -209,10 +252,5 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
     internal sealed class NoBulkActions : IUserBulkActions
     {
         public Task<Result> RunAsync(UserId user, GroupBulkAction action, DateTimeOffset? parameter, UserId actor, CancellationToken ct) => Task.FromResult(Result.Success());
-    }
-
-    private sealed class AllowAll : IConfigurationAuthorizer
-    {
-        public ValueTask<bool> IsAllowedAsync(UserId user, PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct) => ValueTask.FromResult(true);
     }
 }

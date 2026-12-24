@@ -17,6 +17,9 @@ internal sealed class ConnectionCounterSource
 {
     private readonly Lock _latencyLock = new();
     private readonly Queue<double> _latencies = new();
+
+    /// <summary>Gets the lock a snapshot takes: a test holds it to stop a transition right after its status is visible (IRT-U-093).</summary>
+    internal Lock SnapshotLock => _latencyLock;
     private long _accepted;
     private long _rejected;
     private long _unknown;

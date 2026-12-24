@@ -352,6 +352,30 @@ describe('live client', () => {
     expect(hub.invocations.filter((i) => i.method === 'Unsubscribe')).toHaveLength(0);
   });
 
+  it('UIC-U-067 a change of rights is told once, however many open lists the server says it for', async () => {
+    const { hub, client } = setup();
+    await client.start();
+    const told = vi.fn();
+    const stop = client.onRightsChanged?.(told);
+    client.subscribe('devices', {}, recorder().handlers);
+    client.subscribe('aggregates', {}, recorder().handlers);
+    await vi.advanceTimersByTimeAsync(0);
+
+    hub.push('Resync', { SubscriptionId: 's1', Reason: 'overflow' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(told).not.toHaveBeenCalled();
+
+    hub.push('Resync', { SubscriptionId: 's1', Reason: 'rightsChanged' });
+    hub.push('Resync', { SubscriptionId: 's2', Reason: 'common.forbidden' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(told).toHaveBeenCalledTimes(1);
+
+    stop?.();
+    hub.push('Resync', { SubscriptionId: 's1', Reason: 'rightsChanged' });
+    await vi.advanceTimersByTimeAsync(1000);
+    expect(told).toHaveBeenCalledTimes(1);
+  });
+
   it('UIC-U-016 Closing sessionRevoked stops reconnecting and notifies the app', async () => {
     const { hub, client, onClosing, onStatus } = setup();
     await client.start();

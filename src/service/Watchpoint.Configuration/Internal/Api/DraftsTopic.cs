@@ -58,8 +58,8 @@ internal sealed class NotifyingDraftRepository(IDraftRepository inner, DraftChan
 
 /// <summary>
 /// The <c>drafts</c> live topic (spec CFG §6.1): filter <c>{ "ids": [...] }</c>, or <c>{}</c> for the caller's drafts. The caller sees
-/// the drafts it owns or collaborates on, and those awaiting its approval (not requested by itself, with the publish permission of
-/// each of their types). Snapshot and deltas are draft summaries (<c>id, name, owner, status, entryCount, errors, warnings, updatedAt,
+/// the drafts it owns or collaborates on, and those awaiting its approval (not its own, with the permission
+/// <c>config.approve</c>). Snapshot and deltas are draft summaries (<c>id, name, owner, status, entryCount, errors, warnings, updatedAt,
 /// version</c>): a delta on every entry change, validation result and status change (publishing, published, failed, discarded).
 /// A draft that leaves the caller's view gets one last delta, so that the client drops it. Per-node sequence: no resume.
 /// </summary>
@@ -68,15 +68,13 @@ internal sealed class DraftsTopic : ILiveTopic
     private const int MaxIds = 500;
     private const int MaxSnapshot = 1_000;
     private readonly IDraftRepository _repository;
-    private readonly IConfigObjectTypeRegistry _types;
     private readonly IConfigurationAuthorizer _authorizer;
     private readonly LiveFeed<Draft> _changes;
 
     public DraftsTopic(
-        DraftChangeFeed feed, IDraftRepository repository, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, ILogger<DraftsTopic>? logger = null)
+        DraftChangeFeed feed, IDraftRepository repository, IConfigurationAuthorizer authorizer, ILogger<DraftsTopic>? logger = null)
     {
         _repository = repository;
-        _types = types;
         _authorizer = authorizer;
         _changes = new LiveFeed<Draft>(Name, logger);
 
@@ -128,15 +126,7 @@ internal sealed class DraftsTopic : ILiveTopic
             return false;
         }
 
-        foreach (var typeName in draft.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal))
-        {
-            if (_types.Find(typeName) is not { } type || !await _authorizer.IsAllowedAsync(user, type.PermissionFor(ConfigAccess.Publish), null, ct).ConfigureAwait(false))
-            {
-                return false;
-            }
-        }
-
-        return true;
+        return await _authorizer.IsAllowedAsync(user, Publish.DraftPublisher.ApprovePermission, null, ct).ConfigureAwait(false);
     }
 
     private static Result<HashSet<Guid>?> IdsOf(JsonElement filter)

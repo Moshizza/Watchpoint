@@ -338,7 +338,13 @@ CREATE TABLE IF NOT EXISTS wp_state.checkpoints (
   written_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (consumer, partition)
 );
+-- Which event-log stream a checkpoint belongs to (#469). NULL: written by an older version.
+ALTER TABLE wp_state.checkpoints ADD COLUMN IF NOT EXISTS stream bigint;
 ```
+
+A batch carries the stream its sequences belong to. A batch of another stream than the stored one is not written. After the event log was
+lost or restored, a batch with `ResetFrom` lowers the checkpoint (and takes the new stream) only while the stored checkpoint is still the one
+that was read, so a node that had the partition before cannot do it again (#469).
 
 `WriteSnapshotAsync` (PostgreSQL): one transaction; first the checkpoint upsert, `sequence = GREATEST(stored, new)` where the stored one is
 not newer than `CollectedAt`: no row means that another node wrote later, and nothing is written (#447). Its row lock lets one node at a

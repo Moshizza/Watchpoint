@@ -74,7 +74,8 @@ internal sealed class RuleEvaluator
         [.. _open.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
         [.. _pending.Select(p => new PendingSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Since, p.Value.Priority, p.Value.Cause, p.Value.Immediate, p.Value.TitleArgs))],
         [.. _watch.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
-        SystemSequence);
+        SystemSequence,
+        SystemStream);
 
     /// <summary>Restores the evaluation state exported by <see cref="Export"/> (recovery, before the replay).</summary>
     /// <param name="snapshot">The state.</param>
@@ -88,6 +89,7 @@ internal sealed class RuleEvaluator
         _pending.Clear();
         _watch.Clear();
         SystemSequence = snapshot.System;
+        SystemStream = snapshot.SystemStream;
         foreach (var p in snapshot.Pending ?? [])
         {
             _pending[Key_(p.Rule, p.Device)] = new PendingRaise(p.Since, p.Priority, p.Cause, p.Immediate, p.TitleArgs);
@@ -129,6 +131,9 @@ internal sealed class RuleEvaluator
     /// record delivered again is recognised and the ones after it are replayed. Partition worker only.
     /// </summary>
     public long SystemSequence { get; set; }
+
+    /// <summary>Gets or sets the <c>WP_SYS</c> stream <see cref="SystemSequence"/> belongs to; <see langword="null"/> when unknown.</summary>
+    public long? SystemStream { get; set; }
 
     /// <summary>Processes an input.</summary>
     /// <param name="input">The input.</param>

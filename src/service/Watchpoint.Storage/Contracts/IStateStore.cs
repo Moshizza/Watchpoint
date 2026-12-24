@@ -31,6 +31,12 @@ public interface IStateStore
     /// <param name="ct">Cancellation.</param>
     /// <returns>The checkpoints.</returns>
     Task<IReadOnlyDictionary<int, long>> ReadCheckpointsAsync(string consumer, CancellationToken ct);
+
+    /// <summary>Reads which event-log stream the checkpoints of a consumer belong to: partition → stream, without the unknown ones.</summary>
+    /// <param name="consumer">The consumer.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The streams.</returns>
+    Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct);
 }
 
 /// <summary>A snapshot batch: item changes of one partition and the consumer's checkpoint after them.</summary>
@@ -47,6 +53,18 @@ public sealed record StateSnapshotBatch(string Consumer, int Partition, long Seq
     /// large snapshot, which carry the checkpoint that was already written.
     /// </summary>
     public long CollectedAt { get; init; } = Sequence;
+
+    /// <summary>
+    /// Gets which event-log stream the sequences belong to; <see langword="null"/> when unknown. A batch of another stream than
+    /// the stored checkpoint's is not written, unless it resets it.
+    /// </summary>
+    public long? Stream { get; init; }
+
+    /// <summary>
+    /// Gets the stored checkpoint this batch may lower, after the event log was lost or restored (spec STO §7.3): the one that
+    /// was read. It applies only while the stored checkpoint is still that one.
+    /// </summary>
+    public long? ResetFrom { get; init; }
 }
 
 /// <summary>A state item.</summary>

@@ -164,7 +164,14 @@ public enum DraftStatus
 /// <summary>Who asked for approval and when (T3.02 extends it).</summary>
 /// <param name="RequestedBy">The requester.</param>
 /// <param name="RequestedAt">The time.</param>
-public sealed record ApprovalInfo(UserId RequestedBy, DateTimeOffset RequestedAt);
+public sealed record ApprovalInfo(UserId RequestedBy, DateTimeOffset RequestedAt)
+{
+    /// <summary>Gets who approved it, kept until the scheduled time; <see langword="null"/> when it waits for approval or needs none.</summary>
+    public UserId? ApprovedBy { get; init; }
+
+    /// <summary>Gets when it was approved.</summary>
+    public DateTimeOffset? ApprovedAt { get; init; }
+}
 
 /// <summary>
 /// A draft: a set of changes to configuration objects kept apart from the live configuration until it is published
@@ -208,4 +215,7 @@ public sealed record ChangeSet(ChangeSetId Id, DraftId Draft, long DraftVersion,
 {
     /// <summary>Gets the origin text modules record: <c>publish:&lt;changeSetId&gt;</c>.</summary>
     public string Origin => "publish:" + Id.Value.ToString("D");
+
+    /// <summary>Gets who asked for the publish and who approved it (for the audit), when it was approved or scheduled before.</summary>
+    public ApprovalInfo? Approval { get; init; }
 }

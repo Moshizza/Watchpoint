@@ -148,7 +148,8 @@ public interface IRightsEvaluator
 public abstract record AuthorizationTarget
 {
     public sealed record Device(DeviceId Id) : AuthorizationTarget;
-    public sealed record Location(LocationId Id) : AuthorizationTarget;
+    public sealed record Location(LocationId Id) : AuthorizationTarget;        // covered by a grant for any device in it: enough to see it
+    public sealed record WholeLocation(LocationId Id) : AuthorizationTarget;   // only by a grant for the location without another limit (or the site)
     public sealed record System : AuthorizationTarget;
 }
 
@@ -203,10 +204,36 @@ Performance:
 ### 6.1 Adapters
 
 - `ICurrentUser` (API §5.2) implemented with this evaluator (replaces the M1–M2 fallback).
+- Registry reads (REG §11): the visible devices and locations of `operate.devices.view`; the locations on the way to
+  a visible one are added by REG, so that alarm and notification visibility of a location is unchanged.
 - `ICommandAuthorizer` (CMD §5 step 6): `Authorize(user, "commands.<cap>.<cmd>", Device)` →
   allowed + constraints (reason, four-eyes, step-up, client kinds). Script/automation identities are
   evaluated like users.
 - ALM visibility: `alarms.view` decision with `PriorityRange` constraint.
+- `IConfigurationAuthorizer` (CFG §5): §6.2.
+
+### 6.2 Configuration (T3.02g)
+
+The grants decide who views, edits, approves and publishes configuration (`ConfigurationAuthorizer`); before T3.02g only administrators
+could, whatever their grants said. **Upgrade note**: whoever holds `config.publish` (also through `config.*` or `*`) together with edit permissions
+can publish from then on; the node logs how many users besides the administrators can, at every start (2804).
+
+- `config.publish`, `config.approve` and the other codes of scope kind None are held or not held, whatever the scope of the grant.
+- `config.registry.*` and `config.alarms.*` can be limited to a part of the site. A change needs a grant for the place the object has now **and** for
+  the one it gets; a new object needs the second, a deleted one the first. So nothing is moved into or out of somebody's part without a grant for both sides.
+
+| Object | Place |
+|---|---|
+| Location | Itself now; its parent when it is new or moves |
+| Server | Its location |
+| Device | Itself while it keeps its location and tags; else its (new) location |
+| Link | Both devices |
+| Everything else (site, tags, custom fields, alarm rules, procedures, …) | None: a site-wide grant |
+
+- The place is the **whole** location (`AuthorizationTarget.WholeLocation`). A grant limited by devices, tags, types, categories or servers changes the
+  devices it covers, but does not change their location, add to it, move them or change their tags.
+- A location created in the same draft is where its first existing ancestor is. An unknown one (or one that does not exist any more) needs a
+  site-wide grant; so undoing a version that deleted a location together with what was in it takes one.
 
 ## 7. User groups (T3.04)
 
@@ -427,6 +454,7 @@ groups). Skip reasons and warnings: §8.
 | 2801 | Information | Rights changed for {Count} users (version {Version}) |
 | 2802 | Warning | Could not publish rights.changed |
 | 2803 | Warning | Could not apply the grant schedules; tried again |
+| 2804 | Warning | {Count} users who are not administrators can publish configuration (config.publish) |
 | 2810 | Information | Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed} |
 | 2811 | Information | Rights copy {OperationId} undone by {Actor} |
 | 2812 | Warning | Rights copy {OperationId}: fields of {Target} not written ({Code}) |
@@ -525,7 +553,6 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | RGT-U-123 | The validity of a user begins and ends their rights the same way |
 | RGT-U-124 | Many users of the same moment are published in batches |
 | RGT-U-125 | The moment follows the calendar's time zone across the change to summer time (integration project) |
-| RGT-U-102 | Every configuration object type names permissions of the catalogue to view, edit and publish |
 | RGT-I-001 | Operator with Building A grants: device lists, states, alarms, events filtered end-to-end |
 | RGT-I-002 | Rights reduced while connected → live resync and 403 on next REST call |
 | RGT-I-003 | Command denied outside schedule end-to-end |
@@ -545,4 +572,3 @@ Metrics: `watchpoint.rights.authorize.duration` (histogram µs), `watchpoint.rig
 | T3.02e | §8.1 (steps 7, 8) | RGT-I-009 |
 | T3.14 | §8 copy targets of a non-administrator, §10 call sites (review of the configuration UI) | RGT-U-091…RGT-U-093 |
 | T3.02f | §5 (calendars of grants) | RGT-U-094, RGT-U-095 |
-| T3.02g | §4.1 (`config.calendars.view`, `config.history.*`) | RGT-U-102, ARCH-11 |

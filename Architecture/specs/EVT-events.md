@@ -140,6 +140,7 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `maintenance.started`, `maintenance.ended`, `maintenance.overdue`, `maintenance.reminder` | MNT (M3) | warning / info / warning / info |
 | `integrations.hostCrashLoop` | IHO | fault |
 | `history.lagWarning` | HIS | warning |
+| `eventLog.recordsLost` | STA (T9.02k) | fault |
 | `rights.changed` | RGT | info |
 | `health.warning`, `health.error`, `health.recovered` | HLT (M9) | warning / fault / info |
 | `licence.*` | LIC (M7) | various |
@@ -183,8 +184,10 @@ topic, exports). Person reference filters (`PersonRef`) require the permission t
 
 - Filter: same fields as `EventQuery` without time range, plus `"includeHealth": bool`.
 - Source: in-process subscriber on partition records of kinds `event`, `sysevent` (device-bound),
-  `operator.note`, and (when included) `alarm.*`, `command.*`; plus a WP_SYS ordered consumer for
-  global records. Each record projected to `JournalEvent` and matched against subscriptions
+  `operator.note`, and (when included) `alarm.*`, `command.*`; plus the global records of WP_SYS, which
+  **every node** follows on its own (`FollowAsync`, PIP §5.4) from the moment it starts. A durable consumer would share
+  them: each event would reach the clients of one node at most. After an error the node goes on with the record after the last
+  batch; a record that cannot be projected is left out and logged (2530). Each record projected to `JournalEvent` and matched against subscriptions
   (index by kind and location).
 - Snapshot on subscribe: the last 200 matching events from HIS (most recent first), then live
   deltas; resume supported within the log retention (sequence = WP_LOG sequence; WP_SYS events

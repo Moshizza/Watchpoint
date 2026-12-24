@@ -95,8 +95,9 @@ public sealed record ConsumerLagSample(string Consumer, long Lag);
 /// <param name="Retention">The configured <c>Log:Retention</c>.</param>
 /// <param name="SnapshotInterval">The configured <c>State:SnapshotInterval</c>.</param>
 /// <param name="AtFloor">Whether the stream is sized at its 64 MB floor.</param>
+/// <param name="SnapshotsOfALostLog">Whether a snapshot still holds positions of a lost or restored event log (spec STA §8.4).</param>
 public sealed record EventLogSample(int MembersUp, int MembersTotal, long StorageUsedBytes, long? StorageMaxBytes, IReadOnlyList<ConsumerLagSample> Consumers,
-    long ReservedBytes, double? IngestBytesPerSecond, TimeSpan Retention, TimeSpan SnapshotInterval, bool AtFloor);
+    long ReservedBytes, double? IngestBytesPerSecond, TimeSpan Retention, TimeSpan SnapshotInterval, bool AtFloor, bool SnapshotsOfALostLog = false);
 
 /// <summary>Measures the event log.</summary>
 public interface IEventLogHealthSource
@@ -160,7 +161,8 @@ public sealed record ConnectionSample(Guid Id, string Name, IntegrationState Sta
 /// <param name="State">The state.</param>
 /// <param name="Since">Since when it is in that state.</param>
 /// <param name="Restarts">Restarts over the last hour.</param>
-public sealed record HostSample(Guid Id, string Name, IntegrationState State, DateTimeOffset Since, int Restarts);
+/// <param name="Remote">Whether it is a remote host: every node lists it, and it is connected to one of them.</param>
+public sealed record HostSample(Guid Id, string Name, IntegrationState State, DateTimeOffset Since, int Restarts, bool Remote = false);
 
 /// <summary>Lists the connections and integration hosts.</summary>
 public interface IIntegrationHealthSource
