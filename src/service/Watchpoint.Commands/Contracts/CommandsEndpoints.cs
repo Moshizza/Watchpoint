@@ -405,7 +405,7 @@ public static class CommandsEndpoints
             .Select(a => new AvailableDto(a.Path.Value, a.Parameters.RawElement, a.EffectiveRisk, a.RequiresReason, a.RequiresStepUp, a.RequiresApproval, a.Batchable))
             .ToList());
 
-    private static async Task<IResult> GetGroupAsync(Guid id, HttpContext http, [FromServices] ICommandService commands, CancellationToken ct)
+    internal static async Task<IResult> GetGroupAsync(Guid id, HttpContext http, [FromServices] ICommandService commands, CancellationToken ct)
     {
         var groupId = CommandId.From(id);
         if (!commands.GetGroup(groupId).TryGetValue(out var group, out var error))
