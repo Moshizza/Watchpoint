@@ -349,7 +349,7 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
 | Topic | Filter | Snapshot items | Delta items | Limits |
 |---|---|---|---|---|
 | `devices` | `{ "ids": [...] }` (≤ 2,000) **or** `{ "query": <REG DeviceQuery JSON> }` (result ≤ 5,000 devices; above → `api.live.too_many_devices`) | `DeviceStateDto` (STA §7.1 shape, plus `displayName`) | `DeviceStateDeltaDto { id, seq, changed: { path: PropertyStateDto }, health?, overall?, serverUnavailable? }`; `serverUnavailable` comes with every change of the health, the availability or the overall state, also when the overall state stays the same (unknown, disabled, maintenance) | 20 `devices` subscriptions per connection |
-| `aggregates` | `{ "scopes": [{ kind, id }] }` (≤ 500) | `AggregateDto { scope, total, byState }` | same (only changed scopes, all of one change in one delta) | |
+| `aggregates` | `{ "scopes": [{ kind, id }] }` (≤ 500) | `AggregateDto { scope, total, byState }` | same (only changed scopes, all of one change in one delta) | counts within the user's rights (STA §6.4); while a scope is only partly visible, deltas at most once a second; after a change of rights the snapshot is counted anew at once; a count that fails sends nothing and is made again with the next change or after a second (API-U-086) |
 | `connections` | `{}` or `{ "ids": [...] }` | `ConnectionStatusDto` | same | config permission |
 | `system` | `{}` | node info, maintenance status, licence banner state | changes | always available |
 | `jobs` | `{ "ids": [...] }` | job status | progress changes | own jobs |
@@ -391,7 +391,7 @@ public interface ILiveSink
   client reconnects and resumes or resyncs).
 - **Rights changes** (RGT event `rights.changed` for a user) → all subscriptions of that user's
   connections re-validated: filters re-resolved with the new visible scope → `Resync("rightsChanged")`.
-- **Permission lost** (topics with a `Permission` that do not filter by rights: `aggregates`, `connections`, `hosts`, `health`): a
+- **Permission lost** (topics with a `Permission` that do not filter by rights: `connections`, `hosts`, `health`): a
   user who no longer holds it gets `Resync("common.forbidden")`, the code a new `Subscribe` is refused with, and the
   subscription is over: nothing follows, and `UpdateSubscription` answers `api.live.subscription_unknown`. Checked on
   `rights.changed` (also published when a schedule begins or ends, RGT §6) and, as a safety net, every second. The client drops its state,
@@ -563,8 +563,9 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-073 | U | A rights change that keeps the right resyncs | `Resync("rightsChanged")` and a new snapshot |
 | API-U-074 | A | Every live topic states how it follows a lost right | A topic in none of the groups fails the test |
 | API-U-080 | I | Devices follow a schedule | A grant's schedule begins and ends, no change of data → `rightsChanged` and a snapshot with the devices of that moment |
-| API-U-081 | I | Aggregates end with the last right | The schedule of the only grant ends → `Resync("common.forbidden")` |
+| API-U-081 | I | Aggregates are counted anew when the last right ends | The schedule of the only grant ends → `rightsChanged` and a snapshot of what is still visible (nothing) |
 | API-U-082 | I | Aggregates resync when a schedule begins | `rightsChanged` and a new snapshot |
+| API-U-086 | U | Aggregates count again after a failed read of the rights | Nothing sent from the old rights; a snapshot once the rights can be read |
 | API-U-090 | U | Every type that a live topic sends can be serialized | For each `ILiveTopic` of the solution, every type of `ItemTypes`, and its members, has a MessagePack form |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
