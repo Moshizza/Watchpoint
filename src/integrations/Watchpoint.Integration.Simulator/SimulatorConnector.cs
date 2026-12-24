@@ -182,17 +182,18 @@ public sealed class SimulatorConnector : ConnectorBase,
         if (_embeddedTransport != null)
         {
             var deviceIds = scope.Devices?.Select(d => d.Key.NativeId).ToList();
-            var snapshot = _embeddedTransport.Site.GetSnapshot(deviceIds);
-            var now = Context.Time.GetUtcNow();
-
-            foreach (var (devId, props) in snapshot)
+            _embeddedTransport.Site.ReadSnapshot(deviceIds, snapshot =>
             {
-                var key = _embeddedTransport.FindDeviceKey(devId);
-                foreach (var (propName, propVal) in props)
+                var now = Context.Time.GetUtcNow();
+                foreach (var (devId, props) in snapshot)
                 {
-                    Context.Sink.ReportProperty(key, propName, SimMapping.ToWpValue(propVal), Quality.Good, now);
+                    var key = _embeddedTransport.FindDeviceKey(devId);
+                    foreach (var (propName, propVal) in props)
+                    {
+                        Context.Sink.ReportProperty(key, propName, SimMapping.ToWpValue(propVal), Quality.Good, now);
+                    }
                 }
-            }
+            });
         }
         else if (_remoteTransport != null)
         {
