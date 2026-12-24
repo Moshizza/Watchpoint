@@ -1,5 +1,5 @@
-using System.Globalization;
 using System.Text.Json;
+using System.Xml;
 using Watchpoint.Kernel.Results;
 
 namespace Watchpoint.Integration.Mqtt.Mapping;
@@ -139,11 +139,7 @@ public static class RuleValidator
         TimeSpan? staleAfter = null;
         if (el.TryGetProperty("staleAfter", out var saEl))
         {
-            var saStr = saEl.GetString();
-            if (!string.IsNullOrEmpty(saStr) && saStr.StartsWith("PT", StringComparison.Ordinal) && int.TryParse(saStr[2..^1], CultureInfo.InvariantCulture, out var sec))
-            {
-                staleAfter = TimeSpan.FromSeconds(sec);
-            }
+            staleAfter = PositiveDuration(saEl);
         }
 
         return Result.Success(new MappingRule
@@ -170,5 +166,24 @@ public static class RuleValidator
             Command = cmdMapping,
             StaleAfter = staleAfter
         });
+    }
+
+    /// <summary>An ISO 8601 duration above zero, else none.</summary>
+    private static TimeSpan? PositiveDuration(JsonElement element)
+    {
+        if (element.ValueKind != JsonValueKind.String)
+        {
+            return null;
+        }
+
+        try
+        {
+            var duration = XmlConvert.ToTimeSpan(element.GetString()!);
+            return duration > TimeSpan.Zero ? duration : null;
+        }
+        catch (Exception ex) when (ex is FormatException or OverflowException)
+        {
+            return null;
+        }
     }
 }

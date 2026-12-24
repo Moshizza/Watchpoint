@@ -42,7 +42,20 @@
     },
     "units": {
       "type": "array",
-      "default": []
+      "default": [],
+      "x-wp-items": {
+        "type": "object",
+        "properties": {
+          "unitId": { "type": "integer", "minimum": 0, "maximum": 255, "default": 1 },
+          "template": { "type": "string" },
+          "offset": { "type": "integer" },
+          "prefix": { "type": "string" },
+          "maxGap": { "type": "integer", "minimum": 0, "default": 10 },
+          "maxRegisters": { "type": "integer", "minimum": 1, "default": 120 },
+          "customNames": { "type": "object" },
+          "exclude": { "type": "array", "items": { "type": "string" } }
+        }
+      }
     }
   }
 }

@@ -16,7 +16,28 @@ public interface ILogConsumerFactory
     /// <param name="options">The consumer options.</param>
     /// <returns>The consumer; only one reader may use a durable name at a time.</returns>
     ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options);
+
+    /// <summary>
+    /// Follows a stream for this process alone: every node that follows gets every record, and nothing stays in JetStream when the node is
+    /// gone. The caller keeps the position (in its snapshot) and starts from it. Records come in stream order, each once; those the
+    /// retention removed before they were read are skipped with a warning.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="kindFilter">The kinds wanted, as in <see cref="CreateDurable"/>.</param>
+    /// <param name="fromSequence">The first sequence wanted; <see langword="null"/> for the records after the present end.</param>
+    /// <param name="maxBatch">The largest batch (1 to 10,000).</param>
+    /// <param name="pollInterval">How often an idle follower looks for new records.</param>
+    /// <param name="ct">The cancellation token; cancelling ends the enumeration.</param>
+    /// <returns>The batches, without end: the first one is empty and tells the start position.</returns>
+    /// <exception cref="PipelineException">The log did not answer for <c>Log:AppendTimeout</c>; follow again from the last position.</exception>
+    IAsyncEnumerable<LogFollowerBatch> FollowAsync(
+        LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, CancellationToken ct);
 }
+
+/// <summary>What a follower read.</summary>
+/// <param name="Records">The records of the wanted kinds, in sequence order; may be empty.</param>
+/// <param name="Position">Every record of the stream up to this sequence was read; continue with the next one.</param>
+public sealed record LogFollowerBatch(IReadOnlyList<LogRecord> Records, long Position);
 
 /// <summary>A durable consumer of the event log.</summary>
 public interface ILogConsumer : IAsyncDisposable

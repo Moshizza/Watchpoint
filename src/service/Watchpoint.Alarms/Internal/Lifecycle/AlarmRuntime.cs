@@ -67,7 +67,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             var envelope = codec.Envelope(transitions[i], key + i);
             if (transitions[i].Alarm.Source.Device is null)
             {
-                systemLog?.Append(envelope);
+                systemLog?.Append(context.Partition, envelope);
             }
             else
             {

@@ -42,6 +42,9 @@ internal sealed class ScriptedLogConsumers : ILogConsumerFactory
         return new Consumer(this);
     }
 
+    public IAsyncEnumerable<LogFollowerBatch> FollowAsync(
+        LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval, CancellationToken ct) => throw new NotSupportedException();
+
     private sealed class Consumer(ScriptedLogConsumers owner) : ILogConsumer
     {
         public async IAsyncEnumerable<LogRecordBatch> ReadBatchesAsync([EnumeratorCancellation] CancellationToken ct)
