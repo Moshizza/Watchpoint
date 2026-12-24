@@ -367,6 +367,38 @@ public sealed class HostSupervisorTests
         return 0;
     }
 
+    [Fact]
+    public async Task IHO_U_059_Connections_that_start_at_once_get_one_host_known_by_its_key_and_its_id()
+    {
+        await using var harness = await HostHarness.StartAsync();
+        using var together = new Barrier(2);
+
+        // Many first uses: a race between two of them shows in a few of the keys.
+        const int Keys = 5000;
+        var hosts = new IsolatedHost[2][];
+        var callers = Enumerable.Range(0, 2).Select(caller => new Thread(() =>
+        {
+            hosts[caller] = new IsolatedHost[Keys];
+            for (var i = 0; i < Keys; i++)
+            {
+                together.SignalAndWait(Ct);
+                hosts[caller][i] = harness.Manager.Host("group-" + i);
+            }
+        })).ToList();
+        callers.ForEach(c => c.Start());
+        callers.ForEach(c => c.Join());
+
+        for (var i = 0; i < Keys; i++)
+        {
+            var host = hosts[0][i];
+            hosts[1][i].ShouldBeSameAs(host);
+
+            // The host found by id is the one a session is accepted for: it must be the one that was handed out and is launched.
+            host.StartDisabled();
+            harness.Manager.Find(host.HostId)!.Enabled.ShouldBeFalse("the host known by id is another one than that of group-" + i);
+        }
+    }
+
     /// <summary>A host with one attached instance (restarts are for instances).</summary>
     private static (IsolatedHost Host, RemoteConnector Proxy) Attached(HostHarness harness)
     {
