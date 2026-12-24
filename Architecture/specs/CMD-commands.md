@@ -568,8 +568,8 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-064 | U | Group completed record |
 | CMD-U-065 | U | Retry failed creates a new group of failed children |
 | CMD-U-066 | U | Failure arguments stored as text: a list of strings is joined with ", " (not its type name) (T2.16) |
-| CMD-U-071 | U | A recovery with the lists open: commands of the stored snapshot and of the replay reach `commands` and `approvals`, a replayed child moves its group in `commandGroups` (T1.25g) |
-| CMD-U-072 | U | Group request with a key sent again on a node that knows only the log (restart, failover), also with a selector that now selects more → same group, no command; new after 24 h, for another user, without a key (T2.03b) |
+| CMD-U-081 | U | A recovery with the lists open: commands of the stored snapshot and of the replay reach `commands` and `approvals`, a replayed child moves its group in `commandGroups` (T1.25g) |
+| CMD-U-082 | U | Group request with a key sent again on a node that knows only the log (restart, failover), also with a selector that now selects more → same group, no command; new after 24 h, for another user, without a key (T2.03b) |
 | CMD-U-073 | U | The key with another target, command, arguments, reason, priority, time, or held by a single command → `commands.group.key_reused`; order of the devices and the step-up proof do not count |
 | CMD-U-074 | U | The same request at the same moment, on one node and on two → one group, one command per device |
 | CMD-U-075 | U | Log without an answer → refused, no group; log gone right after the record → the repeat goes on with the same group |
@@ -598,9 +598,9 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | T2.01 | §4–§6 | CMD-U-001…CMD-U-030 |
 | T2.02 | §7, §8 | CMD-U-031…CMD-U-050, CMD-I-001 (up to `Succeeded`), CMD-I-002, CMD-I-003, CMD-I-004, CMD-I-006, CMD-I-008 |
 | T2.03 | §9, §10 | CMD-U-051…CMD-U-065, CMD-I-001 (`Verified`), CMD-I-005 |
-| T2.03b | §10 (client key) | CMD-U-072…CMD-U-076, CMD-I-016 |
+| T2.03b | §10 (client key) | CMD-U-082, CMD-U-073…CMD-U-076, CMD-I-016 |
 | T4.05h | §9 (from the dispatch) | CMD-U-067…CMD-U-070 |
 | T2.04 | §11 | CMD-I-009…CMD-I-015 |
-| T1.25g | §11 (recovery) | CMD-U-071 |
+| T1.25g | §11 (recovery) | CMD-U-081 |
 
 CMD-I-007 (pending store snapshot) is tested with T1.12, which wires `PendingCommandSnapshot` (§6).
