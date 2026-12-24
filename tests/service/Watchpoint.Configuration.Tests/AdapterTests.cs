@@ -146,6 +146,7 @@ public sealed class AdapterTests
         [
             "registry.site", "registry.location", "registry.tagFamily", "registry.tag", "registry.server", "registry.device", "registry.link", "registry.customField",
             "integrations.connection", "scheduling.holidaySet", "scheduling.calendar", "identity.user", "identity.provider", "history.settings", "history.policyOverride",
+            "automations.automation",
         ]);
         foreach (var type in all)
         {
@@ -153,10 +154,10 @@ public sealed class AdapterTests
             type.Schema.ShouldNotBeNull();
             new[] { ConfigAccess.View, ConfigAccess.Edit, ConfigAccess.Publish }.Select(a => type.PermissionFor(a).Value).Distinct().Count().ShouldBe(3);
 
-            // Every reference of every type names a type of the catalogue, or the user groups, whose type the rights module describes itself.
+            // Every reference of every type names a type of the catalogue, or one that the rights or the alarms module describes itself.
             foreach (var definition in ModuleObjectTypes.All.Where(d => d.Type == type.Type))
             {
-                definition.References.ShouldAllBe(r => all.Any(t => t.Type == r.TargetType) || r.TargetType == "rights.userGroup", $"{type.Type} refers to a type that is not registered");
+                definition.References.ShouldAllBe(r => all.Any(t => t.Type == r.TargetType) || r.TargetType == "rights.userGroup" || r.TargetType == "alarms.rule", $"{type.Type} refers to a type that is not registered");
             }
         }
 

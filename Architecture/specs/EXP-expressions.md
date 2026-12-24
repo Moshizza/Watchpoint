@@ -119,7 +119,7 @@ from the device model:
 |---|---|
 | Alarm rule on devices (ALM) | `device` (the evaluated device), `event` (for event triggers), `now` |
 | Synoptic binding (SYN) | `device` (bound device), `refs` (map of named device references declared in the element: `refs.mainDoor.doorPosition.position`), `now` |
-| Automation condition (AUT) | `trigger` (trigger data), `devices` via `refs`, `vars` (automation variables, declared types), `now` |
+| Automation condition (AUT) | `trigger` (trigger data), `vars` (automation variables, declared types), `steps` (results of earlier steps), `device` (the device of the trigger), `now`. Their members are declared (`ExprType.Members`): another one is `expr.member.unknown` |
 
 `device` object members:
 

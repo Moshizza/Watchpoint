@@ -4,6 +4,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Storage;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Rights.Internal.Groups;
 
@@ -90,8 +91,12 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
             Managers = update.Managers is null ? group.Managers : [.. update.Managers.Distinct()],
             Version = group.Version + 1,
         };
-        await persistence.SaveGroupAsync(updated, ct).ConfigureAwait(false);
-        _groups[id] = updated;
+        if (!await TrySaveAsync(updated, ct).ConfigureAwait(false))
+        {
+            var now = _groups.TryGetValue(id, out var changed) ? changed.Version : 0;
+            return CommonErrors.VersionConflict(expectedVersion.ToString(System.Globalization.CultureInfo.InvariantCulture), now.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        }
+
         return updated;
     }
 
@@ -104,16 +109,20 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
     {
         using var lease = await LockAsync(ct).ConfigureAwait(false);
         var missing = new List<UserGroupId>();
-        foreach (var (id, member) in add.Select(g => (g, true)).Concat(remove.Where(g => !add.Contains(g)).Select(g => (g, false))))
+        var changes = new Queue<(UserGroupId Id, bool Member)>(add.Select(g => (g, true)).Concat(remove.Where(g => !add.Contains(g)).Select(g => (g, false))));
+        while (changes.TryPeek(out var change))
         {
+            var (id, member) = change;
             if (!_groups.TryGetValue(id, out var group))
             {
                 missing.Add(id);
+                changes.Dequeue();
                 continue;
             }
 
             if (group.Members.Contains(user) == member)
             {
+                changes.Dequeue();
                 continue;
             }
 
@@ -122,8 +131,8 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
                 Members = member ? [.. group.Members, user] : [.. group.Members.Where(m => m != user)],
                 Version = group.Version + 1,
             };
-            await persistence.SaveGroupAsync(updated, ct).ConfigureAwait(false);
-            _groups[id] = updated;
+            // When another node changed the group meanwhile, it was read again: once more on top of that.
+            await TrySaveAsync(updated, ct).ConfigureAwait(false);
         }
 
         return missing;
@@ -169,6 +178,24 @@ internal sealed class UserGroupService(IRightsPersistence persistence, IRightsEv
         }
 
         return failed;
+    }
+
+    /// <summary>Saves the next version of a group; when another node saved one first, reads the groups again instead.</summary>
+    /// <returns>Whether the group was saved.</returns>
+    private async Task<bool> TrySaveAsync(UserGroup group, CancellationToken ct)
+    {
+        try
+        {
+            await persistence.SaveGroupAsync(group, ct).ConfigureAwait(false);
+        }
+        catch (StorageException ex) when (ex.Error.Code.Value == StorageErrors.ConcurrencyConflictCode)
+        {
+            await LoadAsync(ct).ConfigureAwait(false);
+            return false;
+        }
+
+        _groups[group.Id] = group;
+        return true;
     }
 
     private bool CanEdit(UserId actor) => evaluator.HasPermission(actor, EditUsers, time.GetUtcNow());

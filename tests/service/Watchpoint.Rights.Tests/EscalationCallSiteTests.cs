@@ -62,7 +62,7 @@ public sealed class EscalationCallSiteTests : IDisposable
     public async Task RGT_U_092_A_publish_of_rights_grants_by_a_non_administrator_is_refused_for_a_permission_the_actor_does_not_hold()
     {
         var target = _h.NewUser("target");
-        var entry = (string permission) => new EntryRequest(new ConfigObjectRef("rights.grants", target.Value), EntryOperation.Update, null,
+        var entry = (string permission) => new EntryRequest(new ConfigObjectRef("rights.grants", target.Value), EntryOperation.Create, null,
             GrantsObjectType.ToContent([Harness.Grant(target, permission)]));
 
         var denied = await _h.QuickEdit.ApplyAsync([entry(NotHeld)], _h.Actor, null, Ct);

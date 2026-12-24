@@ -35,6 +35,14 @@ internal static class CatalogueV1
 
         yield return Def("commands.priority.critical", "operation.commands", "commands", PermissionScopeKind.None, sensitive: true);
 
+        foreach (var code in new[] { "automations.view", "automations.run", "automations.control" })
+        {
+            yield return Def(code, "operation.automations", "automations", PermissionScopeKind.Locations);
+        }
+
+        yield return Def("automations.answer", "operation.automations", "automations", PermissionScopeKind.None);
+        yield return Def("automations.testReal", "operation.automations", "automations", PermissionScopeKind.None, sensitive: true);
+
         yield return Def("operate.workspaces.save", "operation.workspace", "rights", PermissionScopeKind.None);
         yield return Def("operate.workspaces.publish", "operation.workspace", "rights", PermissionScopeKind.None);
         yield return Def("operate.duringMaintenance", "operation.workspace", "maintenance", PermissionScopeKind.None, sensitive: true);
@@ -44,7 +52,7 @@ internal static class CatalogueV1
             yield return Def(code, "reports", "reports", PermissionScopeKind.None, sensitive: code == "reports.operators");
         }
 
-        foreach (var code in new[] { "config.registry.view", "config.registry.edit", "config.alarms.view", "config.alarms.edit" })
+        foreach (var code in new[] { "config.registry.view", "config.registry.edit", "config.alarms.view", "config.alarms.edit", "config.automations.view", "config.automations.edit" })
         {
             yield return Def(code, "configuration", "configuration", PermissionScopeKind.Locations);
         }
