@@ -760,6 +760,15 @@ public sealed class HistoryIntegrationTests(PostgresContainerFixture postgres, N
         await StopSchedulerAsync(db.ConnectionString);
         await store.EnsureSchemaAsync(now, Ct);
         await store.ApplyRetentionAsync(new Dictionary<string, TimeSpan> { ["events"] = TimeSpan.FromDays(7) }, now, Ct);
+        await store.ApplyCompressionAsync(Ct);
+        await store.EnsureAggregatesSchemaAsync(Ct);
+
+        // Every kind is found, with its table; the refresh jobs show under the name of their continuous aggregate.
+        var jobs = (await store.GetPolicyJobsAsync(Ct))!;
+        string?[] Tables(HistoryJobKind kind) => [.. jobs.Where(j => j.Kind == kind).Select(j => j.Table).Order(StringComparer.Ordinal)];
+        Tables(HistoryJobKind.Retention).ShouldBe(["events"]);
+        Tables(HistoryJobKind.Compression).ShouldBe([.. HistoryCompression.Tables.Select(c => c.Table).Order(StringComparer.Ordinal)]);
+        Tables(HistoryJobKind.Aggregates).ShouldBe([HistoryAggregates.AlarmsDaily, HistoryAggregates.EventsHourly, HistoryAggregates.PropertyHourly]);
 
         var fresh = (await store.GetPolicyJobsAsync(Ct))!.Single(j => j is { Kind: HistoryJobKind.Retention, Table: "events" });
         (fresh.SinceSuccess, fresh.Late, fresh.ConsecutiveFailures).ShouldBe((null, null, 0));
