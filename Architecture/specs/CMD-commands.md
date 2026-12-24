@@ -276,6 +276,8 @@ infrastructure: `ISnapshotParticipant`), and recovered through the PIP recovery 
 T2.01 provides the participant's two operations (`PendingCommandSnapshot.Collect`/`Restore`, one item per command
 with the full `Command` as JSON; restoring also restores the idempotency keys); STA's snapshotter (T1.12) wires it,
 and the subscriber reports its recovery checkpoint from then on (until then no replay is requested).
+On a running node that gains a partition, the stored commands replace the ones it held of it (STA §8.3),
+unless they end before the records the log still has and the ones held here are further.
 
 ## 7. Dispatch (T2.02)
 
@@ -543,6 +545,8 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | CMD-U-068 | U | Effect from before the dispatch, or of an earlier attempt, does not verify |
 | CMD-U-069 | U | No verification deadline before the result; a command that fails is watched no longer |
 | CMD-U-070 | U | Effect seen only during a replay → Verified when the recovery ends |
+| CMD-U-071 | U | The snapshot of a gained partition (T9.02g) → replaces the commands and the sequence held here: one finished on the other node goes |
+| CMD-U-072 | U | The position of the commands in memory (T9.02g) → the last record applied to the partition |
 | CMD-U-055 | U | `in` expectation |
 | CMD-U-056 | U | No expected effect → Succeeded terminal |
 | CMD-U-057 | U | Group from ids and from selector (with visible scope) |
@@ -580,6 +584,7 @@ Integration: `Watchpoint.IntegrationTests/Commands` (simulator connection).
 | T2.02 | §7, §8 | CMD-U-031…CMD-U-050, CMD-I-001 (up to `Succeeded`), CMD-I-002, CMD-I-003, CMD-I-004, CMD-I-006, CMD-I-008 |
 | T2.03 | §9, §10 | CMD-U-051…CMD-U-065, CMD-I-001 (`Verified`), CMD-I-005 |
 | T4.05h | §9 (from the dispatch) | CMD-U-067…CMD-U-070 |
+| T9.02g | §6 (snapshot of a gained partition) | CMD-U-071, CMD-U-072 |
 | T2.04 | §11 | CMD-I-009…CMD-I-015 |
 | T1.25g | §11 (recovery) | CMD-U-067 |
 
