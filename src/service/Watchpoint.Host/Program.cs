@@ -6,6 +6,7 @@ using System.Reflection;
 using System.Security.Cryptography.X509Certificates;
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Connections;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Hosting.Systemd;
@@ -27,6 +28,9 @@ public static class Program
 {
     /// <summary>Exit code for invalid configuration settings (EX_CONFIG).</summary>
     public const int ExitCodeConfig = 78;
+
+    /// <summary>Exit code for a start that can succeed later: an address in use (EX_TEMPFAIL).</summary>
+    public const int ExitCodeTemporary = 75;
 
     /// <summary>Exit code for elevated execution refusal in production (EX_CONFIG).</summary>
     public const int ExitCodeElevated = 78;
@@ -396,16 +400,65 @@ public static class Program
         // Every /api endpoint declares its guard and operation id (spec API §5.1, API-U-030)
         ApiConventions.Validate(app);
 
-        try
+        return await RunAsync(app, logger);
+    }
+
+    /// <summary>
+    /// Runs the node until it is told to stop. A start that fails ends with an exit code (HST §6.1), not with an unhandled exception,
+    /// and stops what had already started: disposing running services without a stop makes each of them report a failure of its own.
+    /// </summary>
+    private static async Task<int> RunAsync(WebApplication app, Microsoft.Extensions.Logging.ILogger logger)
+    {
+        await using (app)
         {
-            await app.RunAsync();
-        }
-        catch (Exception) when (System.Environment.ExitCode != 0)
-        {
+            try
+            {
+                await app.StartAsync();
+            }
+#pragma warning disable CA1031 // Whatever made the start fail, the process ends with an exit code. The host has logged the exception.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (System.Environment.ExitCode == 0)
+                {
+                    System.Environment.ExitCode = StartupOrchestrator.ExitCodeStartupFailure;
+                }
+
+                if (ex is IOException { InnerException: AddressInUseException })
+                {
+                    // Another process has the port: temporary, the service manager tries again.
+                    HostingLog.LogAddressInUse(logger, ex.Message);
+                    System.Environment.ExitCode = ExitCodeTemporary;
+                }
+
+                await StopAfterFailedStartAsync(app);
+                return System.Environment.ExitCode;
+            }
+
+            try
+            {
+                await app.WaitForShutdownAsync();
+            }
+            catch (Exception) when (System.Environment.ExitCode != 0)
+            {
+                return System.Environment.ExitCode;
+            }
+
             return System.Environment.ExitCode;
         }
+    }
 
-        return System.Environment.ExitCode;
+    private static async Task StopAfterFailedStartAsync(WebApplication app)
+    {
+        try
+        {
+            await app.StopAsync();
+        }
+#pragma warning disable CA1031 // The host has logged it; the failed start is what the exit code tells.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+        }
     }
 
     private static void MapHostEndpoints(WebApplication app, HashSet<int> managementPorts)

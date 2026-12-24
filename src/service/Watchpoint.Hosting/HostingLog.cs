@@ -31,6 +31,9 @@ public static partial class HostingLog
     /// <summary>1112: Startup task failed.</summary>
     public static readonly EventId StartupTaskFailed = new(1112, nameof(StartupTaskFailed));
 
+    /// <summary>1113: the host could not listen, the address is in use.</summary>
+    public static readonly EventId AddressInUse = new(1113, nameof(AddressInUse));
+
     /// <summary>1120: Node ready.</summary>
     public static readonly EventId NodeReady = new(1120, nameof(NodeReady));
 
@@ -105,6 +108,9 @@ public static partial class HostingLog
 
     [LoggerMessage(EventId = 1112, Level = LogLevel.Critical, Message = "Startup task {Task} failed")]
     public static partial void LogStartupTaskFailed(ILogger logger, string task, Exception exception);
+
+    [LoggerMessage(EventId = 1113, Level = LogLevel.Critical, Message = "The node cannot listen, it stops: {Reason}")]
+    public static partial void LogAddressInUse(ILogger logger, string reason);
 
     [LoggerMessage(EventId = 1120, Level = LogLevel.Information, Message = "Node ready in {DurationMs} ms")]
     public static partial void LogNodeReady(ILogger logger, long durationMs);
