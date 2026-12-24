@@ -157,6 +157,7 @@
       },
       "privacy": {
         "personalDataViewed": "عرض بيانات شخصية",
+        "personalDataPurged": "تطهير البيانات الشخصية من السجل",
         "subjectExported": "تصدير بيانات شخص",
         "subjectErased": "محو بيانات شخص",
         "eventsExported": "تصدير الأحداث"
@@ -2791,6 +2792,7 @@
       "historyAggregatesNode": "تجميعات السجل على {node}",
       "historyCompression": "ضغط السجل",
       "historyCompressionNode": "ضغط السجل على {node}",
+      "historyPrivacyNode": "إزالة البيانات الشخصية على {node}",
       "historyRetention": "الاحتفاظ بالسجل",
       "historyRetentionNode": "الاحتفاظ بالسجل على {node}",
       "host": "مضيف التكامل {name}",

@@ -36,6 +36,12 @@ public sealed record HistorySettings
     /// <summary>Gets how often retention is (re)applied: a daily job (spec HIS §8); shortened in tests.</summary>
     public TimeSpan RetentionInterval { get; init; } = TimeSpan.FromHours(24);
 
+    /// <summary>Gets how often the privacy purge looks for days past the personal data retention (spec HIS §12); shortened in tests.</summary>
+    public TimeSpan PrivacyInterval { get; init; } = TimeSpan.FromHours(1);
+
+    /// <summary>Gets the longest rest of the privacy purge between two days; it rests as long as the day before took.</summary>
+    public TimeSpan PrivacyRestMax { get; init; } = TimeSpan.FromSeconds(30);
+
     /// <summary>Gets how often the fallback aggregate jobs tick without TimescaleDB (spec HIS §10: 15 min for the hourly aggregates); shortened in tests.</summary>
     public TimeSpan AggregateRefreshInterval { get; init; } = TimeSpan.FromMinutes(15);
 }
