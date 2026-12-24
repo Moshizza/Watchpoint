@@ -27,6 +27,7 @@ public sealed class SimulatorConnector : ConnectorBase,
     private SimulatorSettings _settings = new();
     private EmbeddedTransport? _embeddedTransport;
     private RemoteTransport? _remoteTransport;
+    private SimTrace _trace = null!;
     private EventCursor _cursor = null!;
 
     public SimulatedSite? EmbeddedSite => _embeddedTransport?.Site;
@@ -56,13 +57,15 @@ public sealed class SimulatorConnector : ConnectorBase,
             return Result.Failure(CommonErrors.ValidationFailed([CommonErrors.OutOfRangeAt("/doors", 0, 20_000)]));
         }
 
+        _trace = new SimTrace(Logger, _settings.Token);
+
         if (string.Equals(_settings.Mode, "embedded", StringComparison.OrdinalIgnoreCase))
         {
-            _embeddedTransport = new EmbeddedTransport(Context, _settings, _preconfiguredSite);
+            _embeddedTransport = new EmbeddedTransport(Context, _settings, _preconfiguredSite) { Trace = _trace };
         }
         else
         {
-            _remoteTransport = new RemoteTransport(Context, _settings, _cursor);
+            _remoteTransport = new RemoteTransport(Context, _settings, _cursor, _trace);
         }
 
         return Result.Success();
@@ -182,26 +185,18 @@ public sealed class SimulatorConnector : ConnectorBase,
         if (_embeddedTransport != null)
         {
             var deviceIds = scope.Devices?.Select(d => d.Key.NativeId).ToList();
-            var snapshot = _embeddedTransport.Site.GetSnapshot(deviceIds);
-            var now = Context.Time.GetUtcNow();
-
-            foreach (var (devId, props) in snapshot)
+            _embeddedTransport.Site.ReadSnapshot(deviceIds, snapshot =>
             {
-                var key = new DeviceKey("sim-root", devId);
-                foreach (var d in Context.Devices.All)
+                var now = Context.Time.GetUtcNow();
+                foreach (var (devId, props) in snapshot)
                 {
-                    if (d.Key.NativeId == devId)
+                    var key = _embeddedTransport.FindDeviceKey(devId);
+                    foreach (var (propName, propVal) in props)
                     {
-                        key = d.Key;
-                        break;
+                        Context.Sink.ReportProperty(key, propName, SimMapping.ToWpValue(propVal), Quality.Good, now);
                     }
                 }
-
-                foreach (var (propName, propVal) in props)
-                {
-                    Context.Sink.ReportProperty(key, propName, SimMapping.ToWpValue(propVal), Quality.Good, now);
-                }
-            }
+            });
         }
         else if (_remoteTransport != null)
         {
@@ -233,16 +228,7 @@ public sealed class SimulatorConnector : ConnectorBase,
                     continue;
                 }
 
-                var key = new DeviceKey("sim-root", ev.Device);
-                foreach (var d in Context.Devices.All)
-                {
-                    if (d.Key.NativeId == ev.Device)
-                    {
-                        key = d.Key;
-                        break;
-                    }
-                }
-
+                var key = _embeddedTransport.FindDeviceKey(ev.Device);
                 Context.Sink.ReportEvent(key, ev.Event, SimMapping.ToWpValueDict(ev.Payload), ev.At);
                 reported.Add((ev.Seq, key));
             }
@@ -288,6 +274,11 @@ public sealed class SimulatorConnector : ConnectorBase,
                 };
             }
 
+            if (_trace.Enabled)
+            {
+                _trace.Sent(command.Target.Key.NativeId, new { command = command.Command, args = argsDict });
+            }
+
             var result = await _embeddedTransport.Site.ExecuteCommandAsync(
                 command.Target.Key.NativeId,
                 command.Command,
@@ -295,6 +286,7 @@ public sealed class SimulatorConnector : ConnectorBase,
                 now,
                 ct);
 
+            _trace.Received(command.Target.Key.NativeId, result);
             SimLog.SimulatorCommandExecuted(
                 Logger,
                 command.Command,

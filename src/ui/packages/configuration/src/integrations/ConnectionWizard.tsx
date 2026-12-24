@@ -156,7 +156,7 @@ function DiscoveryStep(props: { connection: ConnectionRecord; onDone(found: Disc
   const t = useT('app');
   const texts = useIntegrationTexts();
   const integrations = useIntegrationsApi();
-  const live = useLiveConnections();
+  const { statuses: live } = useLiveConnections();
   const connection = useConnection(props.connection.id, { pollMs: 3000 }).data ?? props.connection;
   const status = statusOf(connection, live.get(connection.id));
   const running = status.state === 'connected' || status.state === 'degraded';

@@ -304,7 +304,7 @@ public sealed class IdentitySecurityTests : IDisposable
 
         // Until its sessions are loaded it answers for none, the revoked one above all (#369).
         await Should.ThrowAsync<InvalidOperationException>(async () => await service.ValidateAccessTokenAsync(jwt));
-        Should.Throw<InvalidOperationException>(() => restarted.Get(revokedSession.Id));
+        await Should.ThrowAsync<InvalidOperationException>(() => restarted.GetAsync(revokedSession.Id, Ct));
         Should.Throw<InvalidOperationException>(() => restarted.IsRevoked(revokedSession.Id));
         Should.Throw<InvalidOperationException>(() => restarted.ListActive(new SessionQuery()));
 
@@ -363,7 +363,7 @@ public sealed class IdentitySecurityTests : IDisposable
 
         revocations.ShouldAllBe(r => r.IsSuccess);
         registry.IsRevoked(session.Id).ShouldBeTrue();
-        registry.Get(session.Id).Value.RevokedAt.ShouldNotBeNull();
+        (await registry.GetAsync(session.Id, Ct)).Value.RevokedAt.ShouldNotBeNull();
         registry.ListActive(new SessionQuery()).ShouldBeEmpty();
         sink.Count.ShouldBe(1);
 

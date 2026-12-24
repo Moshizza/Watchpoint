@@ -8,6 +8,7 @@
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="MQTTnet" />
     <PackageReference Include="xunit.v3" />
     <PackageReference Include="Shouldly" />
     <PackageReference Include="Microsoft.AspNetCore.TestHost" />
@@ -24,12 +25,18 @@
     <ProjectReference Include="../../../src/service/Watchpoint.Secrets/Watchpoint.Secrets.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Abstractions/Watchpoint.Integration.Abstractions.csproj" />
     <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Sdk/Watchpoint.Integration.Sdk.csproj" />
+    <ProjectReference Include="../../../src/integrations/Watchpoint.Integration.Mqtt/Watchpoint.Integration.Mqtt.csproj" />
     <ProjectReference Include="../Watchpoint.Integrations.Testing/Watchpoint.Integrations.Testing.csproj" />
     <ProjectReference Include="../Watchpoint.Testing/Watchpoint.Testing.csproj" />
   </ItemGroup>
 
   <ItemGroup>
     <Using Include="Xunit" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Compile Include="../Shared/LiveClientModel.cs" Link="Shared/LiveClientModel.cs" />
+    <Compile Include="../Shared/LiveDelivery.cs" Link="Shared/LiveDelivery.cs" />
   </ItemGroup>
 
 </Project>

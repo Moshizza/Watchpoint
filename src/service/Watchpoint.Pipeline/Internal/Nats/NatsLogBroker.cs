@@ -10,7 +10,7 @@ namespace Watchpoint.Pipeline.Internal.Nats;
 /// The event log broker on NATS JetStream (spec PIP §5, ADR-001). Every call carries a cancellation token with a
 /// deadline: a JetStream call on a disconnected client would otherwise wait for the connection for ever.
 /// </summary>
-internal sealed class NatsLogBroker(NatsConnectionProvider connections, PipelineOptions options, TimeProvider timeProvider) : ILogBroker
+internal sealed class NatsLogBroker(NatsConnectionProvider connections, PipelineOptions options, TimeProvider timeProvider) : ILogBroker, ILogBrokerStatistics
 {
     private const int StreamNotFound = 10059;
     private const int ConsumerNotFound = 10014;
@@ -21,11 +21,45 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     private const int WrongLastSequenceConstant = 10164;
     private const int NoMessageFound = 10037;
     private const int EmptyReadsBeforeFailure = 5;
+    private static readonly TimeSpan _leaderContact = TimeSpan.FromSeconds(4);
 
     /// <summary>The shortest long poll JetStream accepts is just above one second.</summary>
     private static readonly TimeSpan _minLongPoll = TimeSpan.FromMilliseconds(1100);
 
     public bool IsConnected => connections.IsConnected;
+
+    public async ValueTask<BrokerStatistics> ReadStatisticsAsync(string logStream, IReadOnlyList<string> streams, CancellationToken ct)
+    {
+        try
+        {
+            var js = connections.ReaderContext();
+            var account = await js.GetAccountInfoAsync(ct).ConfigureAwait(false);
+            var info = (await js.GetStreamAsync(logStream, cancellationToken: ct).ConfigureAwait(false)).Info;
+            var consumers = new List<(string Name, long Lag)>();
+            foreach (var stream in streams)
+            {
+                await foreach (var consumer in js.ListConsumersAsync(stream, ct).ConfigureAwait(false))
+                {
+                    if (consumer.Info.Config.DurableName is { Length: > 0 } name)
+                    {
+                        consumers.Add((name, checked((long)consumer.Info.NumPending) + consumer.Info.NumAckPending));
+                    }
+                }
+            }
+
+            var total = Math.Max(1, info.Config.NumReplicas);
+            var replicas = info.Cluster?.Replicas;
+            var up = replicas is null ? total : Math.Min(total, 1 + replicas.Count(r => !r.Offline));
+            return new BrokerStatistics(
+                checked((long)account.Storage), account.Limits.MaxStorage > 0 ? account.Limits.MaxStorage : null,
+                up, total, checked((long)info.State.Bytes), checked((long)info.State.Messages), checked((long)info.State.LastSeq),
+                info.Config.MaxBytes, consumers);
+        }
+        catch (NatsException ex)
+        {
+            throw new BrokerUnavailableException(ex.Message, ex);
+        }
+    }
 
     public async ValueTask<BrokerAck> PublishAsync(BrokerMessage message, CancellationToken ct)
     {
@@ -139,8 +173,7 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
     {
         try
         {
-            var info = await connections.ReaderContext().GetStreamAsync(stream, cancellationToken: ct).ConfigureAwait(false);
-            var state = info.Info.State;
+            var state = (await LeaderAsync(stream, ct).ConfigureAwait(false)).Info.State;
             return new BrokerStreamState(checked((long)state.FirstSeq), checked((long)state.LastSeq), state.Messages);
         }
         catch (NatsException ex)
@@ -172,6 +205,7 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
         }
 
         var emptyReads = 0;
+        var next = fromSequence;
         while (true)
         {
             var page = new List<BrokerDelivery>(options.ReadPageSize);
@@ -200,6 +234,7 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
                     yield break;
                 }
 
+                next = delivery.Sequence + 1;
                 yield return delivery;
             }
 
@@ -209,15 +244,76 @@ internal sealed class NatsLogBroker(NatsConnectionProvider connections, Pipeline
                 continue;
             }
 
-            // An empty answer is the end only when the server says nothing matched when it created the consumer.
+            // An empty answer is the end only when the server says nothing matched when it created the consumer, and only
+            // when that server has the stream up to the end: in a cluster it may be one that has just come back (#419).
             if (pending == 0)
             {
+                if (next <= toSequence && await FindFirstAsync(stream, filters, next, ct).ConfigureAwait(false) is { } missed && missed <= toSequence)
+                {
+                    throw new BrokerUnavailableException($"The server that delivers {stream} is behind: it ended before sequence {missed}.");
+                }
+
                 yield break;
             }
 
             if (++emptyReads >= EmptyReadsBeforeFailure)
             {
                 throw new BrokerUnavailableException($"JetStream returned no messages although {pending} are pending.");
+            }
+        }
+    }
+
+    /// <summary>
+    /// The stream as its leader has it. A server that was cut off may still take itself for the leader when it comes back,
+    /// and its copy ends earlier (#419).
+    /// </summary>
+    private async Task<INatsJSStream> LeaderAsync(string stream, CancellationToken ct)
+    {
+        var handle = await connections.ReaderContext().GetStreamAsync(stream, cancellationToken: ct).ConfigureAwait(false);
+        return IsFromLeader(handle.Info.Cluster)
+            ? handle
+            : throw new BrokerUnavailableException($"The server that answered for {stream} is not its leader, or not in contact with the others.");
+    }
+
+    /// <summary>
+    /// Whether the leader of the stream answered: more than half of the servers, itself included, were in contact with it lately.
+    /// They elect another leader only after they have heard nothing for at least four seconds.
+    /// </summary>
+    internal static bool IsFromLeader(ClusterInfo? cluster)
+    {
+        if (cluster?.Replicas is not { Count: > 0 } replicas)
+        {
+            return true; // one server, or a stream with one replica
+        }
+
+        return !string.IsNullOrEmpty(cluster.Leader) && 2 * (1 + replicas.Count(r => r.Active < _leaderContact)) > 1 + replicas.Count;
+    }
+
+    /// <summary>The first sequence from <paramref name="fromSequence"/> on that matches a filter, as the leader of the stream has it.</summary>
+    private async Task<long?> FindFirstAsync(string stream, IReadOnlyList<string> filters, long fromSequence, CancellationToken ct)
+    {
+        try
+        {
+            using var timeout = new Deadline(options.OperationTimeout, timeProvider, ct);
+            var handle = await LeaderAsync(stream, timeout.Token).ConfigureAwait(false);
+            var found = await Task.WhenAll(filters.Select(filter => FindAsync(handle, filter, timeout.Token))).ConfigureAwait(false);
+            return found.Min();
+        }
+        catch (Exception ex) when (IsUnavailable(ex, ct))
+        {
+            throw new BrokerUnavailableException(Describe(ex), ex);
+        }
+
+        async Task<long?> FindAsync(INatsJSStream handle, string filter, CancellationToken token)
+        {
+            try
+            {
+                var request = new StreamMsgGetRequest { Seq = checked((ulong)fromSequence), NextBySubj = filter };
+                return checked((long)(await handle.GetAsync(request, token).ConfigureAwait(false)).Message.Seq);
+            }
+            catch (NatsJSApiException ex) when (ex.Error.ErrCode == NoMessageFound)
+            {
+                return null;
             }
         }
     }

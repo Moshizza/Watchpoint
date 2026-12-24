@@ -38,10 +38,10 @@ internal sealed class DeliveryWorker(
 
     private async Task DeliverAsync(string instance, MessageRecord message, CancellationToken ct)
     {
-        var channel = await channels.GetAsync(instance, ct).ConfigureAwait(false);
+        using var lease = await channels.LeaseAsync(instance, ct).ConfigureAwait(false);
         var attempts = message.Attempts + 1;
         DeliveryResult result;
-        if (channel is null)
+        if (lease is null)
         {
             result = DeliveryResult.Permanent(NotificationErrors.ChannelUnavailable);
         }
@@ -49,7 +49,7 @@ internal sealed class DeliveryWorker(
         {
             try
             {
-                result = await channel.SendAsync(ToChannelMessage(message), ct).ConfigureAwait(false);
+                result = await lease.Channel.SendAsync(ToChannelMessage(message), ct).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is not OperationCanceledException || !ct.IsCancellationRequested)
             {

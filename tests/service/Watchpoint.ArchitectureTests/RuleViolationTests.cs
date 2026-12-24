@@ -44,6 +44,23 @@ public sealed class RuleViolationTests : IDisposable
     }
 
     [Fact]
+    public void TST_I_009_ARCH_14_detects_a_violation()
+    {
+        var offender = Compile("Watchpoint.FixtureLive", """
+            namespace Watchpoint.FixtureLive
+            {
+                public interface ILiveSubscription { }
+                public abstract class LiveSubscription : ILiveSubscription { }
+                public sealed class GoodTopic { private sealed class Subscription : LiveSubscription { } }
+                public sealed class BadTopic { private sealed class Subscription : ILiveSubscription { } }
+            }
+            """);
+
+        LiveOrderRule.Violations([ArchAssembly.Read(offender.Path)]).Where(v => v.Contains("Topic", StringComparison.Ordinal))
+            .ShouldHaveSingleItem().ShouldStartWith("Watchpoint.FixtureLive: BadTopic.Subscription implements ILiveSubscription itself");
+    }
+
+    [Fact]
     public void TST_I_009_ARCH_9_detects_a_violation()
     {
         var root = FixtureRepository("""
@@ -64,6 +81,25 @@ public sealed class RuleViolationTests : IDisposable
         var violations = ArchitectureRules.Arch9(FixtureAssemblies(), root);
 
         violations.ShouldHaveSingleItem().ShouldContain("fixture.thing.not_documented");
+    }
+
+    [Fact]
+    public void TST_I_009_ARCH_13_detects_a_violation()
+    {
+        var root = FixtureRepository("## 9. Errors");
+        WriteFixtureSource(root, """
+            namespace Watchpoint.Fixture;
+            internal sealed record Shift(string Name, string? ShiftCalendar);
+            """);
+
+        CalendarRule.Violations(FixtureAssemblies(), root).ShouldHaveSingleItem().ShouldContain("ShiftCalendar");
+
+        WriteFixtureSource(root, """
+            namespace Watchpoint.Fixture;
+            internal sealed record Shift(string Name, string? ShiftCalendar);
+            internal sealed class ShiftCalendars : Watchpoint.Scheduling.Contracts.ICalendarReferenceProvider;
+            """);
+        CalendarRule.Violations(FixtureAssemblies(), root).ShouldBeEmpty();
     }
 
     [Fact]

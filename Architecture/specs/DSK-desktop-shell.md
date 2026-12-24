@@ -460,13 +460,13 @@ Unit tests with Vitest for main-process modules (Electron APIs mocked); end-to-e
 | DSK-U-026 | U | Sound leadership single leader, transfer on focus |
 | DSK-U-027 | U | mDNS browse lists services with TXT data |
 | DSK-U-028 | U | Node advertiser publishes service (node-side test) |
-| DSK-U-029 | E | Undock alarm console into a second window (Playwright-Electron) |
+| DSK-U-029 | E | Undock alarm console into a second window (Playwright-Electron, `tests/e2e/scenarios/M2/DSK-U-029-undock-desktop.spec.ts`) |
 | DSK-U-030 | U | Workstation key generation and CSR content (P-256, subject, signature over the request info) |
 | DSK-U-031 | U | Enrolment with code; certificate stored (key encrypted at rest; wrong key, CA or id refused; code errors; About page) |
 | DSK-U-032 | U | Client certificate presented only to the profile origin's mTLS port, never by Chromium (`select-client-certificate` → none); impostor server gets nothing |
 | DSK-U-033 | U | Kiosk policy: full screen, exit sequence requires admin check (policy files, guard, Shell profile lock, exit channels, prompt page) |
 | DSK-U-034 | U | Renderer crash → reload with notice; crash loop stops reloading |
-| DSK-U-035 | E | Failover between two nodes keeps session (with CLU, M9). Scenario `tests/e2e/scenarios/M9/DSK-U-035-failover.spec.ts` written in T3.16 (`fixme`, outside the desktop project); T9.03 enables it |
+| DSK-U-035 | E | Failover between two nodes keeps session (with CLU, M9). Scenario `tests/e2e/scenarios/M9/DSK-U-035-failover-desktop.spec.ts` written in T3.16 (`fixme`: reported as skipped); T9.03 enables it |
 
 ## 15. Tasks
 

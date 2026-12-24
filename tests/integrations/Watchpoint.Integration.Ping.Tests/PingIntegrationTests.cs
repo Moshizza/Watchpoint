@@ -13,6 +13,7 @@ using Watchpoint.Integration.Sdk.Net;
 using Watchpoint.Integration.Testing.Fakes;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.Integration.Ping.Tests;
@@ -47,8 +48,8 @@ internal sealed class KestrelTarget : IAsyncDisposable
     public static async Task<KestrelTarget> StartAsync()
     {
         var (ca, leaf) = Certificates();
-        var httpPort = FreePort();
-        var httpsPort = FreePort();
+        var httpPort = TestPorts.Free();
+        var httpsPort = TestPorts.Free();
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
         builder.WebHost.ConfigureKestrel(k =>
@@ -70,13 +71,6 @@ internal sealed class KestrelTarget : IAsyncDisposable
         await _app.DisposeAsync();
         Ca.Dispose();
         Leaf.Dispose();
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 
     private static (X509Certificate2 Ca, X509Certificate2 Leaf) Certificates()
@@ -142,12 +136,7 @@ public sealed class PingIntegrationTests
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
         var open = ((IPEndPoint)listener.LocalEndpoint).Port;
-        int closed;
-        using (var probe = new TcpListener(IPAddress.Loopback, 0))
-        {
-            probe.Start();
-            closed = ((IPEndPoint)probe.LocalEndpoint).Port;
-        }
+        var closed = TestPorts.Free();
 
         using var context = new TestConnectorContext(PingHarness.Settings(new
         {

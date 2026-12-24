@@ -1,4 +1,5 @@
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
@@ -11,7 +12,8 @@ namespace Watchpoint.State.Internal;
 /// partition sequence; the writes then run here, off the worker, in batches of at most
 /// <see cref="IStateStore.MaxBatchItems"/> items where only the last batch advances the checkpoint (the others carry
 /// the checkpoint already persisted). A failed write puts the unwritten part back (log 1720) and is retried on the
-/// next interval.
+/// next interval. In a cluster only the partitions of this node are written, each under the lease it was collected under; what was
+/// collected from a partition lost meanwhile is kept for the case that it comes back.
 /// </summary>
 internal sealed class Snapshotter : IAsyncDisposable
 {
@@ -22,9 +24,13 @@ internal sealed class Snapshotter : IAsyncDisposable
     private readonly StateOptions _options;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
+    private readonly IWorkOwnership _ownership;
     private readonly long[] _checkpoints = new long[Partitioning.PartitionCount];
     private readonly Dictionary<(int Participant, int Partition), Dictionary<(string Kind, Guid Key), StateItem?>> _pendingParticipant = [];
     private readonly Dictionary<(int Participant, int Partition), long> _participantCheckpoints = [];
+
+    // Changes that were collected and are not written, whatever the reason: the next collection of the partition takes them again.
+    private readonly Dictionary<int, PartitionSnapshot> _unwritten = [];
     private readonly SemaphoreSlim _gate = new(1, 1);
     private CancellationTokenSource? _loopCts;
     private Task? _loop;
@@ -36,7 +42,8 @@ internal sealed class Snapshotter : IAsyncDisposable
         IEnumerable<ISnapshotParticipant> participants,
         StateOptions options,
         TimeProvider time,
-        ILogger<Snapshotter> logger)
+        ILogger<Snapshotter> logger,
+        IWorkOwnership? ownership = null)
     {
         _store = store;
         _work = work;
@@ -45,12 +52,13 @@ internal sealed class Snapshotter : IAsyncDisposable
         _options = options;
         _time = time;
         _logger = logger;
+        _ownership = ownership ?? new SingleNodeWorkOwnership();
     }
 
     /// <summary>Gets the snapshot participants, in registration order.</summary>
     public IReadOnlyList<ISnapshotParticipant> Participants => _participants;
 
-    /// <summary>Gets the sequences between applied and snapshotted, summed over the partitions (<c>watchpoint.state.snapshot.lag</c>).</summary>
+    /// <summary>Gets the sequences between applied and snapshotted, summed over the partitions of this node (<c>watchpoint.state.snapshot.lag</c>).</summary>
     public long Lag
     {
         get
@@ -58,7 +66,10 @@ internal sealed class Snapshotter : IAsyncDisposable
             var lag = 0L;
             for (var p = 0; p < _checkpoints.Length; p++)
             {
-                lag += Math.Max(0, _store.PartitionStore(p).Sequence - Volatile.Read(ref _checkpoints[p]));
+                if (_ownership.OwnsPartition(p))
+                {
+                    lag += Math.Max(0, _store.PartitionStore(p).Sequence - Volatile.Read(ref _checkpoints[p]));
+                }
             }
 
             return lag;
@@ -93,7 +104,7 @@ internal sealed class Snapshotter : IAsyncDisposable
         await SnapshotAsync(onWorkers: false, ct).ConfigureAwait(false);
     }
 
-    /// <summary>Writes one snapshot of every partition.</summary>
+    /// <summary>Writes one snapshot of every partition of this node.</summary>
     /// <param name="onWorkers">
     /// <see langword="true"/> to collect on the partition workers (while the pipeline runs);
     /// <see langword="false"/> to collect directly, only while no worker runs (shutdown, tests).
@@ -171,10 +182,22 @@ internal sealed class Snapshotter : IAsyncDisposable
 
     private async Task<bool> SnapshotPartitionAsync(int partition, bool onWorkers, CancellationToken ct)
     {
+        if (!_ownership.OwnsPartition(partition))
+        {
+            return true;
+        }
+
+        var fence = _ownership.PartitionFence(partition);
+        bool Held() => _ownership.OwnsPartition(partition) && _ownership.PartitionFence(partition) == fence;
         PartitionSnapshot? snapshot = null;
         SnapshotContribution[] contributions = new SnapshotContribution[_participants.Count];
         void Collect()
         {
+            if (_unwritten.Remove(partition, out var earlier))
+            {
+                _store.PartitionStore(partition).MergeBackDirty(earlier.Changed, earlier.Deleted);
+            }
+
             snapshot = _store.CollectSnapshot(partition);
             for (var i = 0; i < _participants.Count; i++)
             {
@@ -182,22 +205,39 @@ internal sealed class Snapshotter : IAsyncDisposable
             }
         }
 
-        await RunAsync(partition, onWorkers, Collect, ct).ConfigureAwait(false);
-        var ok = await WriteStateAsync(snapshot!, onWorkers, ct).ConfigureAwait(false);
+        try
+        {
+            await RunAsync(partition, onWorkers, Collect, ct).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is PipelineException or OperationCanceledException && !ct.IsCancellationRequested && !Held())
+        {
+            // Lost while the job waited: the next owner writes the partition, and nothing was collected.
+            return true;
+        }
+
+        // Kept until they are written.
+        _unwritten[partition] = snapshot!;
         for (var i = 0; i < _participants.Count; i++)
         {
-            ok &= await WriteParticipantAsync(i, partition, snapshot!.Sequence, contributions[i], ct).ConfigureAwait(false);
+            Merge(i, partition, contributions[i]);
+        }
+
+        var ok = !Held() || await WriteStateAsync(snapshot!, ct).ConfigureAwait(false);
+        for (var i = 0; i < _participants.Count; i++)
+        {
+            ok &= !Held() || await WriteParticipantAsync(i, partition, snapshot!.Sequence, ct).ConfigureAwait(false);
         }
 
         return ok;
     }
 
-    private async Task<bool> WriteStateAsync(PartitionSnapshot snapshot, bool onWorkers, CancellationToken ct)
+    private async Task<bool> WriteStateAsync(PartitionSnapshot snapshot, CancellationToken ct)
     {
         var partition = snapshot.Partition;
         var previous = Checkpoint(partition);
         if (snapshot.Upserts.Count == 0 && snapshot.Deletes.Count == 0 && snapshot.Sequence == previous)
         {
+            _unwritten.Remove(partition);
             return true;
         }
 
@@ -206,31 +246,33 @@ internal sealed class Snapshotter : IAsyncDisposable
         {
             var (upserts, deletes) = batches[b];
             var last = b == batches.Count - 1;
-            var batch = new StateSnapshotBatch(StateSerializer.Consumer, partition, last ? snapshot.Sequence : previous, upserts, deletes);
+            var batch = new StateSnapshotBatch(StateSerializer.Consumer, partition, last ? snapshot.Sequence : previous, upserts, deletes) { CollectedAt = snapshot.Sequence };
             try
             {
-                await _persistence.WriteSnapshotAsync(batch, ct).ConfigureAwait(false);
+                if (!await _persistence.WriteSnapshotAsync(batch, ct).ConfigureAwait(false))
+                {
+                    StateLog.SnapshotOutdated(_logger, partition, snapshot.Sequence);
+                    return true;
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 StateLog.SnapshotWriteFailed(_logger, partition, ex);
-                var changed = batches.Skip(b).SelectMany(x => x.Upserts).Select(i => i.Key).ToList();
-                var deleted = batches.Skip(b).SelectMany(x => x.Deletes).Select(k => k.Key).ToList();
-                await RunAsync(partition, onWorkers, () => _store.PartitionStore(partition).MergeBackDirty(changed, deleted), CancellationToken.None).ConfigureAwait(false);
                 return false;
             }
         }
 
+        _unwritten.Remove(partition);
         SetCheckpoint(partition, snapshot.Sequence);
         StateLog.SnapshotWritten(_logger, partition, snapshot.Upserts.Count, snapshot.Sequence);
         return true;
     }
 
-    private async Task<bool> WriteParticipantAsync(int index, int partition, long sequence, SnapshotContribution contribution, CancellationToken ct)
+    /// <summary>Adds the new changes of a participant to the ones that are not written yet.</summary>
+    private void Merge(int index, int partition, SnapshotContribution contribution)
     {
-        var participant = _participants[index];
         var key = (index, partition);
-        var merged = _pendingParticipant.Remove(key, out var pending) ? pending : [];
+        var merged = _pendingParticipant.TryGetValue(key, out var pending) ? pending : _pendingParticipant[key] = [];
         foreach (var item in contribution.Upserts)
         {
             merged[(item.Kind, item.Key)] = item;
@@ -240,10 +282,17 @@ internal sealed class Snapshotter : IAsyncDisposable
         {
             merged[(delete.Kind, delete.Key)] = null;
         }
+    }
 
+    private async Task<bool> WriteParticipantAsync(int index, int partition, long sequence, CancellationToken ct)
+    {
+        var participant = _participants[index];
+        var key = (index, partition);
+        var merged = _pendingParticipant[key];
+        var previous = _participantCheckpoints.GetValueOrDefault(key);
         var upserts = merged.Values.Where(v => v is not null).Select(v => v!).ToList();
         var deletes = merged.Where(kv => kv.Value is null).Select(kv => new StateItemKey(kv.Key.Kind, kv.Key.Key)).ToList();
-        if (upserts.Count == 0 && deletes.Count == 0 && _participantCheckpoints.GetValueOrDefault(key) == sequence)
+        if (upserts.Count == 0 && deletes.Count == 0 && previous == sequence)
         {
             return true;
         }
@@ -254,30 +303,21 @@ internal sealed class Snapshotter : IAsyncDisposable
             var (u, d) = batches[b];
             try
             {
-                await _persistence.WriteSnapshotAsync(new StateSnapshotBatch(participant.Consumer, partition, sequence, u, d), ct).ConfigureAwait(false);
+                var batch = new StateSnapshotBatch(participant.Consumer, partition, b == batches.Count - 1 ? sequence : previous, u, d) { CollectedAt = sequence };
+                if (!await _persistence.WriteSnapshotAsync(batch, ct).ConfigureAwait(false))
+                {
+                    StateLog.SnapshotOutdated(_logger, partition, sequence);
+                    return true;
+                }
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 StateLog.SnapshotWriteFailed(_logger, partition, ex);
-                var rest = new Dictionary<(string Kind, Guid Key), StateItem?>();
-                foreach (var (uu, dd) in batches.Skip(b))
-                {
-                    foreach (var item in uu)
-                    {
-                        rest[(item.Kind, item.Key)] = item;
-                    }
-
-                    foreach (var k in dd)
-                    {
-                        rest[(k.Kind, k.Key)] = null;
-                    }
-                }
-
-                _pendingParticipant[key] = rest;
                 return false;
             }
         }
 
+        merged.Clear();
         _participantCheckpoints[key] = sequence;
         return true;
     }

@@ -31,35 +31,6 @@ export const operatorPermissions: readonly string[] = [
 ];
 
 /**
- * Known product issue: the user directory is read synchronously (rights evaluation, escalation guard), which fails
- * whenever the database pool must open a new connection ("asynchronously only"): `PUT /users/{id}/grants` and
- * permission checks of non-administrators answer 500 at random. `grantOperator` retries; `unexpectedM2Errors` allows
- * exactly the log entries with that cause.
- */
-const asyncOnlyCause = 'opens database connections asynchronously only';
-
-/**
- * Error/Critical log entries of `node` not expected by an M2 scenario: the common allow-list, `allowed`, and the
- * entries caused by the synchronous user directory read (see `issues.syncUserDirectory`, annotated when present).
- */
-export async function unexpectedM2Errors(node: RunningNode, allowed: readonly RegExp[] = []): Promise<string[]> {
-  const lines = (await readFile(node.logFile, 'utf8')).split('\n');
-  const known: RegExp[] = [];
-  lines.forEach((line, index) => {
-    if (
-      /^\[\d{2}:\d{2}:\d{2} (ERR|FTL)\]/.test(line) &&
-      lines.slice(index + 1, index + 4).some((l) => l.includes(asyncOnlyCause))
-    ) {
-      known.push(new RegExp(`^${line.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}$`));
-    }
-  });
-  if (known.length > 0) {
-    test.info().annotations.push({ type: 'issue', description: issues.syncUserDirectory });
-  }
-  return node.unexpectedErrors([...allowed, ...known]);
-}
-
-/**
  * After a failed scenario, prints what the main window shows and the node's error lines with their context, so a CI
  * log explains the failure without the report artifact.
  */
@@ -84,20 +55,10 @@ export async function reportFailure(desktop: Desktop | undefined, node: RunningN
 
 /**
  * Gives the seed operator its grants (the dev seed creates users without rights, HST §9). The seed's own
- * administrator calls it once the node is up. Retried: see `unexpectedM2Errors`.
+ * administrator calls it once the node is up.
  */
 export async function grantOperator(admin: ApiDriver): Promise<void> {
-  for (let attempt = 1; ; attempt++) {
-    try {
-      await admin.grant(operatorLogin, operatorPermissions);
-      return;
-    } catch (error) {
-      if (attempt >= 5) {
-        throw error;
-      }
-      await new Promise((resolve) => setTimeout(resolve, 200));
-    }
-  }
+  await admin.grant(operatorLogin, operatorPermissions);
 }
 
 /** A tone the operation UI played (sounds/webAudio.ts: one oscillator per beep). */
@@ -159,7 +120,6 @@ export function knownIssue(url: string): boolean {
 
 /** Product issues that block M2 checks (run with `E2E_STRICT=1`, see `knownIssue`). */
 export const issues = {
-  syncUserDirectory: 'https://github.com/Moshizza/Watchpoint/issues/272',
   names: 'https://github.com/Moshizza/Watchpoint/issues/274',
   deviceAlarmHistory: 'https://github.com/Moshizza/Watchpoint/issues/275',
   historyEndpoints: 'https://github.com/Moshizza/Watchpoint/issues/276',

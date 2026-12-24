@@ -77,6 +77,9 @@ internal static partial class PipelineLog
     [LoggerMessage(EventId = 1641, Level = LogLevel.Error, Message = "Subscriber {Subscriber} failed on record {RecordId}")]
     public static partial void SubscriberFailed(ILogger logger, Exception exception, string subscriber, Guid recordId);
 
+    [LoggerMessage(EventId = 1618, Level = LogLevel.Warning, Message = "A follower of stream {Stream} is behind the retention: wanted {Wanted}, first available {First}; the records between are lost for it")]
+    public static partial void FollowerBehindRetention(ILogger logger, string stream, long wanted, long first);
+
     [LoggerMessage(EventId = 1642, Level = LogLevel.Error, Message = "Follow-up record {RecordId} of kind {Kind} in partition {Partition} cannot be appended and is dropped: {Reason}")]
     public static partial void FollowUpDropped(ILogger logger, Guid recordId, string kind, int partition, string reason);
 

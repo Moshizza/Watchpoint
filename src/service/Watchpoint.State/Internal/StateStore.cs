@@ -1,3 +1,4 @@
+using Microsoft.Extensions.Logging;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -22,6 +23,8 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
     private static readonly IReadOnlyDictionary<PropertyPath, PropertyState> _emptyProperties = new Dictionary<PropertyPath, PropertyState>();
     private static readonly IReadOnlyDictionary<EventPath, LastEvent> _emptyLastEvents = new Dictionary<EventPath, LastEvent>();
     private static readonly StateSummary _unknownSummary = new(OverallState.Unknown, OverallState.Unknown, null, new Dictionary<PropertyPath, Severity>());
+
+    private static readonly int _overallStateCount = Enum.GetValues<OverallState>().Length;
 
     private readonly PartitionStateStore[] _partitions;
     private readonly ITypeCatalog _typeCatalog;
@@ -51,7 +54,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         _partitions = new PartitionStateStore[Partitioning.PartitionCount];
         for (var p = 0; p < _partitions.Length; p++)
         {
-            _partitions[p] = new PartitionStateStore(p);
+            _partitions[p] = new PartitionStateStore(p, aggregates.CreatePartition());
         }
     }
 
@@ -234,7 +237,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         store.Set(info.Id, state);
         var scopes = MembershipScopes.Compute(_registry, info);
         store.SetMeta(info.Id, new EntityMeta(scopes, flags, info.Attributes));
-        AdjustAggregates(null, null, scopes, summary.State);
+        AdjustAggregates(store, null, null, scopes, summary.State);
     }
 
     /// <summary>
@@ -258,7 +261,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         var meta = store.GetMeta(id);
         if (store.Remove(id, out var state) && meta is not null)
         {
-            AdjustAggregates(meta.Scopes, state.Summary.State, null, null);
+            AdjustAggregates(store, meta.Scopes, state.Summary.State, null, null);
         }
     }
 
@@ -300,7 +303,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         var stateChanged = current.Summary.State != summary.State;
         if (membershipChanged || stateChanged)
         {
-            AdjustAggregates(oldScopes, current.Summary.State, newScopes, summary.State);
+            AdjustAggregates(store, oldScopes, current.Summary.State, newScopes, summary.State);
             EmitChange(info.Id, [], false, stateChanged ? summary.State : null, now);
         }
     }
@@ -377,7 +380,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
                 var meta = store.GetMeta(target);
                 if (meta is not null)
                 {
-                    AdjustAggregates(meta.Scopes, current.Summary.State, meta.Scopes, summary.State);
+                    MoveAggregates(store, meta.Scopes, current.Summary.State, summary.State);
                 }
             }
 
@@ -420,7 +423,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
                 var meta = store.GetMeta(entityId);
                 if (meta is not null)
                 {
-                    AdjustAggregates(meta.Scopes, current.Summary.State, meta.Scopes, summary.State);
+                    MoveAggregates(store, meta.Scopes, current.Summary.State, summary.State);
                 }
             }
 
@@ -445,7 +448,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
                 var meta = store.GetMeta(deviceId);
                 if (meta is not null)
                 {
-                    AdjustAggregates(meta.Scopes, current.Summary.State, meta.Scopes, summary.State);
+                    MoveAggregates(store, meta.Scopes, current.Summary.State, summary.State);
                 }
             }
 
@@ -455,23 +458,97 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         }
     }
 
-    /// <summary>Runs the aggregate consistency check across every partition (spec STA §6.4).</summary>
-    public bool RunAggregateConsistencyCheck(Microsoft.Extensions.Logging.ILogger logger)
+    /// <summary>
+    /// Runs the aggregate consistency check across every partition (spec STA §6.4). Only while no partition worker
+    /// runs (recovery); at runtime use <see cref="RunAggregateConsistencyCheckAsync"/>.
+    /// </summary>
+    /// <returns><see langword="true"/> when a drift was found and corrected.</returns>
+    public bool RunAggregateConsistencyCheck(ILogger logger)
     {
-        var entries = new List<(IReadOnlyList<AggregateScope> Scopes, OverallState State)>();
-        foreach (var partition in _partitions)
+        var check = new ConsistencyCheck();
+        for (var p = 0; p < _partitions.Length; p++)
         {
-            foreach (var state in partition.Snapshot())
+            CheckPartition(p, check);
+        }
+
+        return Complete(check, logger);
+    }
+
+    /// <summary>
+    /// The same check while the workers run (spec STA §6.4): each partition is verified on its own worker, one at a
+    /// time, so its entities do not change under the check and no worker waits for another.
+    /// </summary>
+    /// <returns><see langword="true"/> when a drift was found and corrected.</returns>
+    public async Task<bool> RunAggregateConsistencyCheckAsync(IPartitionWork work, ILogger logger, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(work);
+        var check = new ConsistencyCheck();
+        for (var p = 0; p < _partitions.Length; p++)
+        {
+            var partition = p;
+            try
             {
-                var meta = partition.GetMeta(state.EntityId);
-                if (meta is not null)
-                {
-                    entries.Add((meta.Scopes, state.Summary.State));
-                }
+                await work.RunAsync(partition, () => CheckPartition(partition, check), ct).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // A partition that cannot run it (pipeline stopping, partition not owned) is left to the next interval.
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+            {
+                StateLog.AggregateCheckSkipped(logger, partition, ex);
             }
         }
 
-        return _aggregates.RunConsistencyCheck(entries, logger);
+        return Complete(check, logger);
+    }
+
+    // On the partition's worker: recompute its contribution from its entities and compare with what it has counted.
+    private void CheckPartition(int partition, ConsistencyCheck check)
+    {
+        var store = _partitions[partition];
+        var expected = new Dictionary<AggregateScope, int[]>();
+        foreach (var state in store.Snapshot())
+        {
+            if (store.GetMeta(state.EntityId) is not { } meta)
+            {
+                continue;
+            }
+
+            foreach (var scope in meta.Scopes)
+            {
+                if (!expected.TryGetValue(scope, out var counts))
+                {
+                    expected[scope] = counts = new int[_overallStateCount];
+                }
+
+                counts[(int)state.Summary.State]++;
+            }
+        }
+
+        check.Drifted |= store.Aggregates.Reconcile(expected);
+        store.Aggregates.AddTo(check.Total);
+        check.Versions[partition] = store.Aggregates.Version;
+    }
+
+    // The shared counters must be the sum of the partitions'. That can only be judged if no partition changed them
+    // since it was visited: otherwise the difference may be that change, and nothing is corrected.
+    private bool Complete(ConsistencyCheck check, ILogger logger)
+    {
+        if (!check.Versions.Contains(-1))
+        {
+            var difference = _aggregates.DifferenceTo(check.Total);
+            if (difference.Count > 0 && check.Versions.Select((v, p) => _partitions[p].Aggregates.Version == v).All(same => same))
+            {
+                _aggregates.Add(difference);
+                check.Drifted = true;
+            }
+        }
+
+        if (check.Drifted)
+        {
+            StateLog.AggregateDriftCorrected(logger, "recomputed from scratch");
+        }
+
+        return check.Drifted;
     }
 
     /// <summary>Gets the store of a partition (snapshotter and recovery).</summary>
@@ -542,13 +619,17 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         store.Set(info.Id, state);
         var scopes = MembershipScopes.Compute(_registry, info);
         store.SetMeta(info.Id, new EntityMeta(scopes, flags, info.Attributes));
-        AdjustAggregates(null, null, scopes, summary.State);
+        AdjustAggregates(store, null, null, scopes, summary.State);
     }
+
+    /// <summary>Whether a partition holds a server.</summary>
+    public bool HasServers(int partition) => _partitions[partition].Snapshot().Any(s => s.Kind == EntityKind.Server);
 
     /// <summary>
     /// Recomputes <see cref="DeviceState.ServerUnavailable"/> of every device of a partition from the health of its
     /// server chain (spec STA §8.2 step 3), after the replay of every partition. A server is unavailable when it is
     /// offline, or unknown after it was heard from (the classification the runtime cascade reaches, STA §6.1).
+    /// Runs on the partition's worker, or before it starts.
     /// </summary>
     public void RecomputeServerUnavailable(int partition, DateTimeOffset now)
     {
@@ -560,11 +641,8 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
                 continue;
             }
 
-            var unavailable = IsServerChainUnavailable(device.ServerId);
-            if (unavailable != state.ServerUnavailable)
-            {
-                store.Set(state.EntityId, state with { ServerUnavailable = unavailable, UpdatedAt = now });
-            }
+            // With the summary, the aggregates and the change: a view that is open during a failover follows it.
+            SetServerUnavailable(partition, state.EntityId, IsServerChainUnavailable(device.ServerId), now);
         }
     }
 
@@ -678,7 +756,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
             var meta = store.GetMeta(target);
             if (meta is not null)
             {
-                AdjustAggregates(meta.Scopes, current.Summary.State, meta.Scopes, summary.State);
+                MoveAggregates(store, meta.Scopes, current.Summary.State, summary.State);
             }
         }
 
@@ -723,13 +801,13 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
     private void EmitChange(Guid entityId, IReadOnlyList<PropertyPath> changedProperties, bool healthChanged, OverallState? newOverallState, DateTimeOffset at, long floor = 0) =>
         _fanout.Append(entityId, changedProperties, healthChanged, newOverallState, at, floor);
 
-    private void AdjustAggregates(IReadOnlyList<AggregateScope>? oldScopes, OverallState? oldState, IReadOnlyList<AggregateScope>? newScopes, OverallState? newState)
+    private static void AdjustAggregates(PartitionStateStore store, IReadOnlyList<AggregateScope>? oldScopes, OverallState? oldState, IReadOnlyList<AggregateScope>? newScopes, OverallState? newState)
     {
         if (oldScopes is not null && oldState is { } os)
         {
             foreach (var scope in oldScopes)
             {
-                _aggregates.Decrement(scope, os);
+                store.Aggregates.Add(scope, os, -1);
             }
         }
 
@@ -737,8 +815,17 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         {
             foreach (var scope in newScopes)
             {
-                _aggregates.Increment(scope, ns);
+                store.Aggregates.Add(scope, ns, 1);
             }
+        }
+    }
+
+    // A state change within the same scopes (the frequent case).
+    private static void MoveAggregates(PartitionStateStore store, IReadOnlyList<AggregateScope> scopes, OverallState from, OverallState to)
+    {
+        foreach (var scope in scopes)
+        {
+            store.Aggregates.Move(scope, from, to);
         }
     }
 
@@ -774,4 +861,14 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
     }
 
     private static bool IsUnavailable(Connectivity connectivity) => connectivity is Connectivity.Offline or Connectivity.Unknown;
+
+    private sealed class ConsistencyCheck
+    {
+        public Dictionary<AggregateScope, int[]> Total { get; } = [];
+
+        // The version of each partition when it was visited; -1 while it was not.
+        public long[] Versions { get; } = [.. Enumerable.Repeat(-1L, Partitioning.PartitionCount)];
+
+        public bool Drifted { get; set; }
+    }
 }

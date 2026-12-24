@@ -1,9 +1,8 @@
-import type { ColumnDef, SortingState } from '@tanstack/react-table';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { formatDateTime } from '@watchpoint/i18n';
 import { displayName, formatWpValue } from '@watchpoint/model';
 import { useDeviceState, useDeviceStates } from '@watchpoint/live';
-import { DataGrid, ErrorView, PropertyValue, StateBadge } from '@watchpoint/ui';
+import { DataGrid, ErrorView, PropertyValue, StateBadge, type DataGridColumn, type SortingState } from '@watchpoint/ui';
 import { Star } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { inputClass } from '../auth/SignInPage.tsx';
@@ -137,7 +136,7 @@ export function DeviceList(props: { scope: Pick<DeviceListQuery, 'location' | 's
     [servers.data, culture],
   );
 
-  const columns = useMemo<ColumnDef<DeviceRow, unknown>[]>(
+  const columns = useMemo<DataGridColumn<DeviceRow>[]>(
     () => [
       {
         id: 'favourite',

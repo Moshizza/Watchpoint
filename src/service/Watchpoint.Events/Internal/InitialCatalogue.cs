@@ -14,23 +14,21 @@ internal static class InitialCatalogue
     public static void Register(ISystemEventCatalogue catalogue)
     {
         ArgumentNullException.ThrowIfNull(catalogue);
-        Add(catalogue, "identity.signedIn", Severity.Normal, ("user", "string"), personal: ["user"]);
-        Add(catalogue, "identity.signInFailed", Severity.Warning, ("user", "string"), personal: ["user"]);
-        Add(catalogue, "identity.accountLocked", Severity.Warning, ("user", "string"), personal: ["user"]);
-        Add(catalogue, "identity.breakGlassUsed", Severity.Fault, ("user", "string"), personal: ["user"]);
-        Add(catalogue, "integrations.connectionStateChanged", Severity.Normal, ("connection", "string"), ("state", "string"));
-        Add(catalogue, "integrations.connectionFaulted", Severity.Fault, ("connection", "string"), ("reason", "string"));
-        Add(catalogue, "integrations.hostCrashLoop", Severity.Fault, ("host", "string"), ("group", "string"), ("cooldownSeconds", "integer"));
-        Add(catalogue, "integrations.packageInstalled", Severity.Normal, ("package", "string"), ("version", "string"));
-        Add(catalogue, "pipeline.flooding", Severity.Warning, ("connection", "string"), ("pending", "integer"));
-        Add(catalogue, "host.childProcessFailed", Severity.Fault, ("process", "string"), ("exitCode", "integer"));
-        Add(catalogue, "history.lagWarning", Severity.Warning, ("consumer", "string"), ("lagSeconds", "integer"));
-        Add(catalogue, "rights.changed", Severity.Normal, ("userIds", "string"));
+        // The identity module names the user by id; the login is there for the journal.
+        Add(catalogue, "identity.signedIn", Severity.Normal, ["user"], ["user", "userId"], ("user", "string"), ("userId", "string"));
+        Add(catalogue, "identity.signInFailed", Severity.Warning, ["user"], ["user", "userId"], ("user", "string"), ("userId", "string"));
+        Add(catalogue, "identity.accountLocked", Severity.Warning, ["user"], ["user", "userId"], ("user", "string"), ("userId", "string"));
+        Add(catalogue, "identity.breakGlassUsed", Severity.Fault, ["user"], ["user", "userId"], ("user", "string"), ("userId", "string"));
+        Add(catalogue, "integrations.connectionStateChanged", Severity.Normal, [], ["connection"], ("connection", "string"), ("state", "string"));
+        Add(catalogue, "integrations.connectionFaulted", Severity.Fault, [], ["connection"], ("connection", "string"), ("reason", "string"));
+        Add(catalogue, "integrations.hostCrashLoop", Severity.Fault, [], ["host"], ("host", "string"), ("group", "string"), ("cooldownSeconds", "integer"));
+        Add(catalogue, "integrations.packageInstalled", Severity.Normal, [], ["package", "version"], ("package", "string"), ("version", "string"));
+        Add(catalogue, "pipeline.flooding", Severity.Warning, [], ["connection"], ("connection", "string"), ("pending", "integer"));
+        Add(catalogue, "host.childProcessFailed", Severity.Fault, [], ["process"], ("process", "string"), ("exitCode", "integer"));
+        Add(catalogue, "history.lagWarning", Severity.Warning, [], ["consumer"], ("consumer", "string"), ("lagSeconds", "integer"));
+        Add(catalogue, "rights.changed", Severity.Normal, [], ["userIds"], ("userIds", "string"));
     }
 
-    private static void Add(ISystemEventCatalogue catalogue, string kind, Severity severity, params (string Name, string Type)[] fields) =>
-        catalogue.Register(SystemEventDefinition.Create(kind, severity, [], fields));
-
-    private static void Add(ISystemEventCatalogue catalogue, string kind, Severity severity, (string Name, string Type) field, string[] personal) =>
-        catalogue.Register(SystemEventDefinition.Create(kind, severity, personal, field));
+    private static void Add(ISystemEventCatalogue catalogue, string kind, Severity severity, string[] personal, string[] about, params (string Name, string Type)[] fields) =>
+        catalogue.Register(SystemEventDefinition.Create(kind, severity, personal, fields).About(about));
 }

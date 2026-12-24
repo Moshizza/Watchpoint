@@ -95,7 +95,12 @@ events when a server drops).
 
 ```csharp
 public sealed record SystemEventDefinition(string Kind /* "<module>.<name>" lowercase camel */, Severity Severity,
-    ParameterSchema Payload, string TitleKey, IReadOnlyList<string> PersonalDataFields, bool DeviceBound);
+    ParameterSchema Payload, string TitleKey, IReadOnlyList<string> PersonalDataFields, bool DeviceBound)
+{
+    // The payload fields that name what the event is about (NOT §4 notifies each subject). Checked against the payload.
+    public IReadOnlyList<string> SubjectFields { get; init; } = [];
+    public SystemEventDefinition About(params string[] fields);
+}
 
 public interface ISystemEventCatalogue
 {
@@ -106,6 +111,8 @@ public interface ISystemEventCatalogue
 // A module declares its events when it is composed: they are in the catalogue from its creation, so nothing can
 // publish them too early. Title key: `events.<kind>.title` (as the journal and HIS build it), in the UI's app bundle.
 services.AddSystemEvents(SystemEventDefinition.Create("maintenance.ended", Severity.Normal, [], ("id", "string"), ("endReason", "string")));
+// An event that can concern several things and has no related entity says which fields name them:
+SystemEventDefinition.Create("health.error", Severity.Fault, [], ("item", "string"), ("metric", "string"), …).About("item", "metric");
 
 public interface ISystemEventPublisher
 {
@@ -208,6 +215,7 @@ requested resume point is older than the log retention).
 | 2530 | Debug | Event record {RecordId} of kind {Kind} could not be projected |
 | 2531 | Warning | Live system event feed stopped; restarting |
 | 2532 | Warning | Live events snapshot failed; sending an empty snapshot |
+| 2533 | Warning | Live events: the subscriber's rights could not be read; event not sent |
 
 Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 `watchpoint.events.live.subscriptions` (gauge).
@@ -240,6 +248,8 @@ Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 | EVT-U-028 | U | `events` hub topic: filter validation and filter update (T2.15) |
 | EVT-U-030 | U | Events declared with `AddSystemEvents` are in the catalogue from its creation |
 | EVT-U-031 | U | An event keeps the record id its publisher chose |
+| EVT-U-032 | U | An event declares its subject fields, which exist in its payload; the built-in events have one and the identity sink keeps it (T5.04c) |
+| EVT-U-040 | U | The `events` topic reads rights again for every snapshot and event | A right ends without a resync → its events are not sent; a resync shows the rights of that moment |
 | X-EVT-ALL-C-001 | C | Every kind a module raises is registered, titled in en/fr/ar and accepted by the real publisher |
 | EVT-I-001 | I | Simulator events appear in live topic and in history |
 | EVT-I-002 | I | Health events derived end-to-end (simulator device offline) |

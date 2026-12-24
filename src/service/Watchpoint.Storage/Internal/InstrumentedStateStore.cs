@@ -7,13 +7,18 @@ namespace Watchpoint.Storage.Internal;
 internal sealed class InstrumentedStateStore(IStateStore inner, StorageMetrics metrics, TimeProvider clock, ILogger<InstrumentedStateStore> logger)
     : IStateStore
 {
-    public async Task WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
+    public async Task<bool> WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
     {
         StateStoreRules.Validate(batch);
         var start = clock.GetTimestamp();
-        await inner.WriteSnapshotAsync(batch, ct).ConfigureAwait(false);
+        if (!await inner.WriteSnapshotAsync(batch, ct).ConfigureAwait(false))
+        {
+            return false;
+        }
+
         metrics.RecordSnapshot(batch.Consumer, clock.GetElapsedTime(start), batch.Upserts.Count + batch.Deletes.Count);
         StorageLog.SnapshotWritten(logger, batch.Consumer, batch.Partition, batch.Upserts.Count, batch.Deletes.Count, batch.Sequence);
+        return true;
     }
 
     public IAsyncEnumerable<StateItem> ReadItemsAsync(string kind, IReadOnlyCollection<int> partitions, CancellationToken ct)

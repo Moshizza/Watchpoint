@@ -25,13 +25,15 @@ internal sealed class PostgresStateStore(NpgsqlDataSource source) : IStateStore
     private const string CheckpointSql = """
         INSERT INTO wp_state.checkpoints (consumer, partition, sequence, written_at)
         VALUES (@consumer, @partition, @sequence, now())
-        ON CONFLICT (consumer, partition) DO UPDATE SET sequence = EXCLUDED.sequence, written_at = now()
+        ON CONFLICT (consumer, partition) DO UPDATE
+        SET sequence = GREATEST(checkpoints.sequence, EXCLUDED.sequence), written_at = now()
+        WHERE checkpoints.sequence <= @collected
         """;
 
     /// <summary>Test hook (STO-I-010): runs after the writes, before the commit.</summary>
     internal Func<CancellationToken, Task>? BeforeCommit { get; set; }
 
-    public async Task WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
+    public async Task<bool> WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
     {
         StateStoreRules.Validate(batch);
 
@@ -39,6 +41,19 @@ internal sealed class PostgresStateStore(NpgsqlDataSource source) : IStateStore
         var upserts = batch.Upserts.GroupBy(i => (i.Kind, i.Key)).Select(g => g.Last()).ToList();
         await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
         await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        // First, because its row lock lets one node at a time write a partition: the check holds until the commit.
+        await using (var command = new NpgsqlCommand(CheckpointSql, connection, transaction))
+        {
+            command.Parameters.Add(new NpgsqlParameter<string>("consumer", batch.Consumer));
+            command.Parameters.Add(new NpgsqlParameter<short>("partition", checked((short)batch.Partition)));
+            command.Parameters.Add(new NpgsqlParameter<long>("sequence", batch.Sequence));
+            command.Parameters.Add(new NpgsqlParameter<long>("collected", batch.CollectedAt));
+            if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
+            {
+                return false;
+            }
+        }
 
         if (upserts.Count > 0)
         {
@@ -62,20 +77,13 @@ internal sealed class PostgresStateStore(NpgsqlDataSource source) : IStateStore
             await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
         }
 
-        await using (var command = new NpgsqlCommand(CheckpointSql, connection, transaction))
-        {
-            command.Parameters.Add(new NpgsqlParameter<string>("consumer", batch.Consumer));
-            command.Parameters.Add(new NpgsqlParameter<short>("partition", checked((short)batch.Partition)));
-            command.Parameters.Add(new NpgsqlParameter<long>("sequence", batch.Sequence));
-            await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-        }
-
         if (BeforeCommit is { } hook)
         {
             await hook(ct).ConfigureAwait(false);
         }
 
         await transaction.CommitAsync(ct).ConfigureAwait(false);
+        return true;
     }
 
     public async IAsyncEnumerable<StateItem> ReadItemsAsync(string kind, IReadOnlyCollection<int> partitions,

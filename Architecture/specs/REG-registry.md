@@ -427,7 +427,7 @@ Reads (M1: any authenticated user; M3: permission `operate.devices.view` + scope
 | `GET /api/v1/tags`, `GET /api/v1/tag-families` | |
 | `GET /api/v1/servers?connection=&location=&text=&limit=&cursor=` | (`type` waits for `ServerQuery` to have a type filter) |
 | `GET /api/v1/servers/{id}` | |
-| `GET /api/v1/devices?server=&location=&type=&category=&capability=&tag=&anyTag=&text=&enabled=&maintenance=&orphaned=&parent=&roots=&sort=&limit=&cursor=` | `location` = subtree |
+| `GET /api/v1/devices?server=&location=&type=&category=&capability=&tag=&anyTag=&text=&enabled=&maintenance=&orphaned=&parent=&roots=&id=&sort=&limit=&cursor=` | `location` = subtree; `id` repeats (at most 100 per call) to read named devices, within the caller's scope like the rest of the list |
 | `GET /api/v1/devices/{id}` | Includes `displayName` resolved in the caller's culture |
 | `GET /api/v1/devices/{id}/children`, `GET /api/v1/devices/{id}/links` | |
 | `GET /api/v1/connections/{id}/discovered?status=` | Discovered items |
@@ -545,6 +545,7 @@ persistence fake). Integration: `Watchpoint.IntegrationTests/Registry`.
 | REG-U-070 | U | Device patch incremental semantics | Name set then cleared (null); `TagsSet` → `TagsAdd` → `TagsRemove`; `AttributesMerge` with null removes a key; version +1 |
 | REG-U-071 | U | Registry not loaded yet | Read before the load → `InvalidOperationException`, health check unhealthy; after `LoadAsync` → readable and healthy; a second load keeps the snapshot (T1.10c) |
 | REG-U-072 | U | A write during the load is not lost | Load held open, `ApplyAsync` started → waits; load released → the write is applied to the loaded snapshot (T1.10c) |
+| REG-U-073 | U | `id` filter | Only the named devices within the scope; more than 100 ids refused |
 | REG-I-001 | I | Persist and reload | Apply batch; new registry instance loads same snapshot (deep equality) |
 | REG-I-002 | I | Transaction atomicity | Failure injected mid-persist → nothing persisted, snapshot unchanged |
 | REG-I-003 | I | Unique constraints back up validation | Direct duplicate insert (bypassing validation) → DB rejects |
@@ -570,3 +571,4 @@ persistence fake). Integration: `Watchpoint.IntegrationTests/Registry`.
 | T1.07c | §5, §6, §9 (code aligned to the spec), §4 R1 (readiness `siteId`), §12 (health check) | REG-U-001…REG-U-051 adapted, REG-U-053, REG-U-054…REG-U-067 (new members and error codes) |
 | T1.09c | §6 (record size before commit, `IRegistryRecordLimit`), §9 (`bytes`) | REG-U-052, REG-U-068 |
 | T1.10c | §7.1 (start-up load), §12 (not loaded) | REG-U-071, REG-U-072, REG-I-012, REG-I-013 |
+| T1.25i | §11 (`id` filter) | REG-U-073 |

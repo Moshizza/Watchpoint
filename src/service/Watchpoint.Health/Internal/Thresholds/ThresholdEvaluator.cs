@@ -43,12 +43,15 @@ internal static class HealthEventKinds
     private static readonly (string Name, string Type)[] _fields =
         [("item", "string"), ("metric", "string"), ("value", "number"), ("from", "string"), ("to", "string"), ("threshold", "number"), ("unit", "string")];
 
+    // The id of a node item names its node.
+    private static readonly string[] _subject = ["item", "metric"];
+
     /// <summary>Gets the definitions the module declares to the system event catalogue.</summary>
     public static SystemEventDefinition[] Definitions =>
     [
-        SystemEventDefinition.Create(Warning, Severity.Warning, [], _fields),
-        SystemEventDefinition.Create(Error, Severity.Fault, [], _fields),
-        SystemEventDefinition.Create(Recovered, Severity.Normal, [], _fields),
+        SystemEventDefinition.Create(Warning, Severity.Warning, [], _fields).About(_subject),
+        SystemEventDefinition.Create(Error, Severity.Fault, [], _fields).About(_subject),
+        SystemEventDefinition.Create(Recovered, Severity.Normal, [], _fields).About(_subject),
     ];
 }
 
@@ -102,7 +105,7 @@ internal sealed class ThresholdEvaluator
 
             if (reading.State is { } reported)
             {
-                status = HealthStatuses.Worst(status, Report(reading.ItemId, reported, at, transitions));
+                status = HealthStatuses.Worst(status, Report(reading.ItemId, reported, reading.Undecided, at, transitions));
             }
 
             items.Add(new HealthItem(reading.ItemId, reading.Category, reading.Label, status, metrics, reading.Message, reading.HelpKey, at));
@@ -112,7 +115,7 @@ internal sealed class ThresholdEvaluator
         return (items, transitions);
     }
 
-    /// <summary>The statuses of the metrics and states measured at <paramref name="at"/>; an unknown state is left out.</summary>
+    /// <summary>The statuses of the metrics and states measured at <paramref name="at"/>; an unknown or undecided state is left out.</summary>
     /// <param name="items">The items to return.</param>
     /// <param name="at">The time of the last evaluation.</param>
     /// <returns>The statuses.</returns>
@@ -180,18 +183,20 @@ internal sealed class ThresholdEvaluator
         return state.Level;
     }
 
-    private HealthStatus Report(string item, HealthStatus reported, DateTimeOffset at, List<HealthTransition> transitions)
+    private HealthStatus Report(string item, HealthStatus reported, bool undecided, DateTimeOffset at, List<HealthTransition> transitions)
     {
         var key = (item, StateMetric);
         var state = _states.TryGetValue(key, out var existing) ? existing : _states[key] = new MetricState();
         state.Seen = at;
-        if (reported != HealthStatus.Unknown)
+
+        // An unknown or undecided state changes nothing: the last known status stays the reference for the next transition.
+        if (reported == HealthStatus.Unknown || undecided)
         {
-            state.Known = at;
+            return reported;
         }
 
-        // An unknown state changes nothing: the last known status stays the reference for the next transition.
-        if (reported != HealthStatus.Unknown && reported != state.Level)
+        state.Known = at;
+        if (reported != state.Level)
         {
             transitions.Add(new HealthTransition(item, StateMetric, 0, state.Level, reported, null, null, at));
             state.Level = reported;

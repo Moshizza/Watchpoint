@@ -49,6 +49,13 @@ public static class HttpResults
     /// <returns>The result.</returns>
     public static IResult Problem(Error error) => new ProblemResult(error);
 
+    /// <summary>A problem details response for <paramref name="error"/> with one more member (RFC 9457 §3.2), for what does not fit its arguments.</summary>
+    /// <param name="error">The error.</param>
+    /// <param name="member">The camelCase name of the member.</param>
+    /// <param name="value">Its value, serialised like any response body.</param>
+    /// <returns>The result.</returns>
+    public static IResult Problem(Error error, string member, object value) => new ProblemResult(error, (member, value));
+
     /// <summary>Maps a result: success → <paramref name="onSuccess"/>, failure → problem details.</summary>
     /// <typeparam name="T">The value type.</typeparam>
     /// <param name="result">The result.</param>

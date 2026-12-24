@@ -2,8 +2,10 @@ using System.Text;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Registry.Contracts;
 using Watchpoint.State.Contracts;
 using Watchpoint.State.Internal;
 using Watchpoint.State.Tests.Support;
@@ -203,6 +205,110 @@ public sealed class SnapshotTests
         fixture.Persistence.CheckpointOf("state", Partitioning.Of(device.Id)).ShouldBe(record.Sequence);
     }
 
+    [Fact]
+    public async Task STA_U_065_A_partition_lost_before_its_snapshot_is_written_is_left_to_the_next_owner_and_nothing_is_forgotten()
+    {
+        var (fixture, ownership, participant, device, thing) = await OnTwoPartitionsAsync();
+        fixture.Apply(fixture.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("open")));
+        participant.Pending[5] = [thing];
+
+        // Lost between the collection and the write, and in the other case gained again under another lease.
+        participant.Collecting = _ => ownership.Lose(5);
+        (await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+        ownership.Gain(5, 2);
+        participant.Collecting = p => ownership.Gain(p, 3);
+        (await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+        fixture.Persistence.Batches.ShouldBeEmpty();
+
+        participant.Collecting = null;
+        (await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+        fixture.Persistence.Items.Select(i => i.Key).ShouldBe([device.Id.Value, thing.Key], ignoreOrder: true);
+    }
+
+    [Fact]
+    public async Task STA_U_066_A_snapshot_older_than_the_one_of_the_next_owner_does_not_replace_it()
+    {
+        var (fixture, _, participant, device, thing) = await OnTwoPartitionsAsync();
+        var record = fixture.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("open"));
+        fixture.Apply(record);
+        participant.Pending[5] = [thing];
+        var newer = record.Sequence + 10;
+
+        // The node was paused before its write: the next owner took over and wrote.
+        fixture.Persistence.BeforeWrite = async () =>
+        {
+            await fixture.Persistence.WriteSnapshotAsync(new StateSnapshotBatch("state", 5, newer, [], []), CancellationToken.None);
+            await fixture.Persistence.WriteSnapshotAsync(new StateSnapshotBatch("things", 5, newer, [], []), CancellationToken.None);
+        };
+        await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+
+        fixture.Persistence.Items.ShouldBeEmpty();
+        fixture.Persistence.CheckpointOf("state", 5).ShouldBe(newer);
+        fixture.Persistence.CheckpointOf("things", 5).ShouldBe(newer);
+        fixture.Snapshotter.Checkpoint(5).ShouldBeLessThan(newer);
+    }
+
+    [Fact]
+    public async Task STA_U_067_A_job_cancelled_because_its_partition_was_lost_does_not_end_the_snapshots()
+    {
+        var ownership = new TestWorkOwnership();
+        ownership.Gain(5, 1);
+        ownership.Gain(6, 1);
+        var fixture = new StateFixture();
+        var written = new TestParticipant();
+        var work = new LosingPartitionWork(ownership);
+        await using var snapshotter = new Snapshotter(fixture.Store, work, fixture.Persistence, [written], new StateOptions(), fixture.Time, NullLogger<Snapshotter>.Instance, ownership);
+
+        (await snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None)).ShouldBeTrue();
+
+        written.CollectedPartitions.ShouldBe([6]);
+    }
+
+    [Fact]
+    public async Task STA_U_068_A_large_snapshot_of_a_participant_moves_its_checkpoint_with_the_last_batch()
+    {
+        var participant = new TestParticipant();
+        var fixture = new StateFixture(participants: [participant]);
+        participant.Pending[0] = [.. Enumerable.Range(0, 12_000).Select(_ => new StateItem("thing", Guid.NewGuid(), 0, "{}"u8.ToArray(), 1))];
+        fixture.Store.PartitionStore(0).Sequence = 42;
+
+        await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+
+        fixture.Persistence.Batches.Where(b => b.Consumer == "things" && b.Partition == 0).Select(b => b.Sequence).ShouldBe([0, 0, 42]);
+    }
+
+    [Fact]
+    public async Task STA_U_069_A_write_cancelled_at_shutdown_is_in_the_final_snapshot()
+    {
+        var (fixture, _, participant, device, thing) = await OnTwoPartitionsAsync();
+        fixture.Apply(fixture.Records.Property(device.Id, null, TestTypes.Position, WpValue.Enum("open")));
+        participant.Pending[5] = [thing];
+        fixture.Persistence.BeforeWrite = () => throw new OperationCanceledException();
+        await Should.ThrowAsync<OperationCanceledException>(() => fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None));
+
+        await fixture.Snapshotter.StopAsync(CancellationToken.None);
+
+        fixture.Persistence.Items.Select(i => i.Key).ShouldBe([device.Id.Value, thing.Key], ignoreOrder: true);
+    }
+
+    /// <summary>A node with partitions 5 and 6, a door and an item of a participant in 5; everything is written.</summary>
+    private static async Task<(StateFixture Fixture, TestWorkOwnership Ownership, TestParticipant Participant, Device Device, StateItem Thing)> OnTwoPartitionsAsync()
+    {
+        var ownership = new TestWorkOwnership();
+        ownership.Gain(5, 1);
+        ownership.Gain(6, 1);
+        var participant = new TestParticipant();
+        var fixture = new StateFixture(participants: [participant], ownership: ownership);
+        fixture.Types.Add(TestTypes.Door());
+        var device = TestEntities.Door(id: DeviceId.From(IdsInPartition(5, 1).Single()));
+        fixture.Registry.CreateDevice(device);
+        await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        fixture.Persistence.Batches.Clear();
+        await fixture.Persistence.WriteSnapshotAsync(new StateSnapshotBatch("state", 5, 0, [], [new StateItemKey("device", device.Id.Value)]), CancellationToken.None);
+        fixture.Persistence.Batches.Clear();
+        return (fixture, ownership, participant, device, new StateItem("thing", Guid.NewGuid(), 5, "{}"u8.ToArray(), 1));
+    }
+
     internal static List<Guid> IdsInPartition(int partition, int count)
     {
         var result = new List<Guid>(count);
@@ -234,8 +340,16 @@ internal sealed class TestParticipant : ISnapshotParticipant
 
     public Dictionary<int, long> RestoredCheckpoints { get; } = [];
 
+    /// <summary>Called for partition 5 at the end of its collection.</summary>
+    public Action<int>? Collecting { get; set; }
+
     public SnapshotContribution Collect(int partition)
     {
+        if (partition == 5)
+        {
+            Collecting?.Invoke(partition);
+        }
+
         CollectedPartitions.Add(partition);
         return Pending.Remove(partition, out var items) ? new SnapshotContribution(items, []) : new SnapshotContribution([], []);
     }
@@ -243,6 +357,25 @@ internal sealed class TestParticipant : ISnapshotParticipant
     public void Restore(int partition, IReadOnlyList<StateItem> items) => Restored[partition] = items;
 
     public void RestoreCheckpoint(int partition, long checkpoint) => RestoredCheckpoints[partition] = checkpoint;
+}
+
+/// <summary>Partition work as the router does it when a partition is lost while a job waits: the first job is cancelled, later ones run in place.</summary>
+internal sealed class LosingPartitionWork(TestWorkOwnership ownership) : IPartitionWork
+{
+    private bool _lost;
+
+    public Task RunAsync(int partition, Action work, CancellationToken ct)
+    {
+        if (!_lost)
+        {
+            _lost = true;
+            ownership.Lose(partition);
+            return Task.FromCanceled(new CancellationToken(canceled: true));
+        }
+
+        work();
+        return Task.CompletedTask;
+    }
 }
 
 /// <summary>
