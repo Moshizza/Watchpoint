@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
-using NSec.Cryptography;
 using System.Text.Json;
+using NSec.Cryptography;
 
 namespace Watchpoint.Licensing.Format.Tests;
 
