@@ -121,4 +121,7 @@ internal static partial class PipelineLog
 
     [LoggerMessage(EventId = 1674, Level = LogLevel.Warning, Message = "This node cannot listen for the observations of partition {Partition} yet: {Reason}")]
     public static partial void ListenFailed(ILogger logger, int partition, string reason);
+
+    [LoggerMessage(EventId = 1676, Level = LogLevel.Warning, Message = "The NATS {Name} connection did not close cleanly: {Reason}")]
+    public static partial void ConnectionCloseFailed(ILogger logger, string name, string reason);
 }

@@ -63,8 +63,17 @@ internal sealed class NatsObservationTransport(NatsConnectionProvider connection
 
         public async ValueTask DisposeAsync()
         {
-            // No new request; the ones being handled still get their answer.
-            await _subscription.DisposeAsync().ConfigureAwait(false);
+            // No new request; the ones being handled still get their answer. An unsubscribe that cannot be written is
+            // thrown after the subscription's channel is completed: nothing else is lost by going on.
+            try
+            {
+                await _subscription.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (NatsException ex)
+            {
+                PipelineLog.ConnectionCloseFailed(_logger, "ingest", ex.Message);
+            }
+
             await _loop.ConfigureAwait(false);
             await Task.WhenAll(_running.Keys).ConfigureAwait(false);
         }
