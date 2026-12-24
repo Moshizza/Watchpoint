@@ -12,6 +12,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
+using Watchpoint.Model.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Adapters;
@@ -19,6 +20,7 @@ using Watchpoint.Rights.Internal.Evaluation;
 using Watchpoint.Rights.Tests;
 using Watchpoint.Scheduling;
 using Watchpoint.State.Contracts;
+using Watchpoint.State.Internal;
 using Watchpoint.State.Live;
 using Watchpoint.Testing.Async;
 using Xunit;
@@ -54,21 +56,21 @@ public sealed class LiveScheduleRightsTests
     }
 
     [Fact]
-    public async Task API_U_081_Aggregates_end_when_the_schedule_takes_the_last_right()
+    public async Task API_U_081_Aggregates_are_counted_anew_when_the_schedule_takes_the_last_right()
     {
-        await using var h = await Live.StartAsync("aggregates", r => new AggregatesTopic(r, r, r), alwaysCamera: false, from: 8);
+        await using var h = await Live.StartAsync("aggregates", r => new AggregatesTopic(new VisibleAggregates(r, r), r, r), alwaysCamera: false, from: 8);
         await h.SubscribeAsync("""{"scopes":[]}""");
 
         h.Rights.Time.Advance(TimeSpan.FromHours(6)); // 18:00, nothing is left
-        await Eventually.UntilAsync(() => h.Client.Resyncs.Count > 0, because: "the end of the subscription", ct: Ct);
+        await h.UntilSnapshotsAsync(2);
 
-        h.Client.Resyncs.ShouldBe(["common.forbidden"]);
+        h.Client.Resyncs.ShouldBe(["rightsChanged"]);
     }
 
     [Fact]
     public async Task API_U_082_Aggregates_resync_when_a_schedule_begins()
     {
-        await using var h = await Live.StartAsync("aggregates", r => new AggregatesTopic(r, r, r));
+        await using var h = await Live.StartAsync("aggregates", r => new AggregatesTopic(new VisibleAggregates(r, r), r, r));
         await h.SubscribeAsync("""{"scopes":[]}""");
 
         h.Rights.Time.Advance(TimeSpan.FromHours(1));
@@ -123,7 +125,7 @@ public sealed class LiveScheduleRightsTests
     }
 
     /// <summary>A user with a camera always (optionally) and a door during the shift, on a live connection; it starts at noon.</summary>
-    private sealed class Live : IStateReader, IStateChangeFeed, IAggregateReader, IAsyncDisposable
+    private sealed class Live : IStateReader, IStateChangeFeed, IScopeMembers, IAsyncDisposable
     {
         private readonly ServiceProvider _services = new ServiceCollection().AddMetrics().BuildServiceProvider();
         private readonly LiveMetrics _metrics;
@@ -216,6 +218,20 @@ public sealed class LiveScheduleRightsTests
 
         IReadOnlyDictionary<AggregateScope, AggregateCounts> IAggregateReader.GetMany(IReadOnlyCollection<AggregateScope> scopes) =>
             new Dictionary<AggregateScope, AggregateCounts>();
+
+        long IScopeMembers.MembershipStamp => 0;
+
+        bool IScopeMembers.TryGetScopes(Guid id, out IReadOnlyList<AggregateScope> scopes)
+        {
+            scopes = [];
+            return false;
+        }
+
+        bool IScopeMembers.TryGetState(Guid id, out OverallState state)
+        {
+            state = default;
+            return false;
+        }
     }
 
     private sealed class ToHub(ILiveHubControl hub) : IRightsChangedSink

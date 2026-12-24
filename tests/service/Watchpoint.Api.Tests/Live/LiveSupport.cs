@@ -1,5 +1,6 @@
 using System.Text.Json;
 using MessagePack;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using System.Diagnostics.Metrics;
 using Microsoft.Extensions.DependencyInjection;
@@ -187,20 +188,22 @@ internal static class Real
 /// <summary>A connection on fake time with a recording client.</summary>
 internal sealed class LiveHarness : IAsyncDisposable
 {
+    private readonly IMeterFactory _meters;
     private int _aborted;
 
-    public LiveHarness(IEnumerable<ILiveTopic> topics, Action<LiveOptions>? configure = null, bool admin = false, DateTimeOffset? tokenExpiresAt = null, UserId? user = null, SessionId? session = null, string epoch = Epoch)
+    public LiveHarness(IEnumerable<ILiveTopic> topics, Action<LiveOptions>? configure = null, bool admin = false, DateTimeOffset? tokenExpiresAt = null, UserId? user = null, SessionId? session = null, string epoch = Epoch, ILogger? logger = null)
     {
         Time = TestTime.CreateProvider();
         Options = new LiveOptions();
         configure?.Invoke(Options);
         Sessions = new FakeSessions();
-        var metrics = new LiveMetrics(new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>());
+        _meters = new ServiceCollection().AddMetrics().BuildServiceProvider().GetRequiredService<IMeterFactory>();
+        var metrics = new LiveMetrics(_meters);
         Metrics = metrics;
         var claims = new AccessTokenClaims(user ?? UserId.New(), session ?? SessionId.New(), ClientKind.Desktop, null, admin, "en", "urn:test", "watchpoint", Time.GetUtcNow(), Time.GetUtcNow().AddMinutes(10), "jti");
         User = CurrentUser.Of(new FallbackPermissionEvaluator(), claims);
         Client = new RecordingClient();
-        var deps = new LiveDependencies(topics.ToDictionary(t => t.Name, StringComparer.Ordinal), Options, Time, Sessions, NullLogger.Instance, metrics, epoch);
+        var deps = new LiveDependencies(topics.ToDictionary(t => t.Name, StringComparer.Ordinal), Options, Time, Sessions, logger ?? NullLogger.Instance, metrics, epoch);
         Connection = new LiveConnection("c1", User, tokenExpiresAt ?? claims.ExpiresAt, Client, () => Interlocked.Exchange(ref _aborted, 1), deps);
         Connection.Start();
     }
@@ -221,6 +224,32 @@ internal sealed class LiveHarness : IAsyncDisposable
     public RecordingClient Client { get; }
 
     public LiveConnection Connection { get; }
+
+    /// <summary>The subscriptions of <paramref name="topic"/> that the metrics count as active.</summary>
+    public int ActiveSubscriptions(string topic)
+    {
+        var active = 0;
+        using var listener = new MeterListener
+        {
+            InstrumentPublished = (instrument, l) =>
+            {
+                if (ReferenceEquals(instrument.Meter.Scope, _meters) && instrument.Name == "watchpoint.api.live.subscriptions")
+                {
+                    l.EnableMeasurementEvents(instrument);
+                }
+            },
+        };
+        listener.SetMeasurementEventCallback<int>((_, value, tags, _) =>
+        {
+            foreach (var tag in tags)
+            {
+                active += tag.Value as string == topic ? value : 0;
+            }
+        });
+        listener.Start();
+        listener.RecordObservableInstruments();
+        return active;
+    }
 
     public bool Aborted => Volatile.Read(ref _aborted) != 0;
 
