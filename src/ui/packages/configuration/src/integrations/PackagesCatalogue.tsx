@@ -1,7 +1,6 @@
-import type { ColumnDef } from '@tanstack/react-table';
 import { useCulture, useT } from '@watchpoint/i18n';
 import { TabLink } from '@watchpoint/operation';
-import { DataGrid } from '@watchpoint/ui';
+import { DataGrid, type DataGridColumn } from '@watchpoint/ui';
 import { useMemo, useState } from 'react';
 import { ConfigPage } from '../shared/ConfigPage.tsx';
 import { primaryButtonClass } from '../shared/Dialog.tsx';
@@ -35,7 +34,7 @@ export function PackagesCataloguePage() {
       ),
     [packages.data, texts, culture],
   );
-  const columns = useMemo<ColumnDef<PackageRecord, unknown>[]>(
+  const columns = useMemo<DataGridColumn<PackageRecord>[]>(
     () => [
       {
         id: 'name',

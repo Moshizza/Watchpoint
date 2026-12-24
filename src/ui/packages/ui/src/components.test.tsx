@@ -6,6 +6,7 @@ import {
   AppShell,
   ConnectionBanner,
   DataGrid,
+  type DataGridColumn,
   DateTimeInput,
   DeviceIcon,
   EntityPicker,
@@ -13,6 +14,7 @@ import {
   LocalizedNameInput,
   PropertyValue,
   SchemaForm,
+  type SortingState,
   StateBadge,
   StateDot,
   VirtualTree,
@@ -103,6 +105,52 @@ describe('UI M1 components unit tests', () => {
     const loadMoreBtn = screen.getByText('Load more');
     fireEvent.click(loadMoreBtn);
     expect(fetchCalled).toBe(true);
+  });
+
+  it('UIC-U-065 DataGrid header sort cycle, column widths and reported selection', () => {
+    const items = [
+      { id: 'dev-1', name: 'Device 1', count: 2 },
+      { id: 'dev-2', name: 'Device 2', count: 1 },
+    ];
+    const columns: DataGridColumn<(typeof items)[number]>[] = [
+      { accessorKey: 'name', header: 'Name' },
+      { accessorKey: 'count', header: 'Count', size: 80 },
+      { id: 'fixed', header: 'Fixed', cell: () => null },
+    ];
+    const sortings: SortingState[] = [];
+    const selections: string[][] = [];
+    render(
+      <DataGrid
+        data={items}
+        columns={columns}
+        getRowId={(item) => item.id}
+        onSortingChange={(sorting) => sortings.push(sorting)}
+        onRowSelectionChange={(selected) => selections.push(selected.map((item) => item.id))}
+      />,
+    );
+
+    const [name, count, fixed] = screen.getAllByRole('columnheader');
+    expect(count?.style.width).toBe('80px');
+    expect(name?.style.width).toBe('');
+    // Text sorts ascending first, numbers descending first; the third click removes the sorting.
+    for (const header of [name, name, name, count, fixed]) {
+      fireEvent.click(header as HTMLElement);
+    }
+    expect(sortings).toEqual([
+      [{ id: 'name', desc: false }],
+      [{ id: 'name', desc: true }],
+      [],
+      [{ id: 'count', desc: true }],
+    ]);
+    expect(count?.getAttribute('aria-sort')).toBe('descending');
+    // The server sorts: the grid keeps the order of its rows.
+    const rowTexts = screen.getAllByRole('row').map((row) => row.textContent);
+    expect(rowTexts.filter((text) => text?.startsWith('Device'))).toEqual(['Device 12', 'Device 21']);
+
+    fireEvent.keyDown(screen.getByTestId('data-grid'), { key: ' ' });
+    expect(selections.at(-1)).toEqual(['dev-1']);
+    fireEvent.keyDown(screen.getByTestId('data-grid'), { key: ' ' });
+    expect(selections.at(-1)).toEqual([]);
   });
 
   it('UIC-U-046 DataGrid keyboard navigation and selection', () => {

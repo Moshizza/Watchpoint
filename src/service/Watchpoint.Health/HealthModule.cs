@@ -71,7 +71,8 @@ public static class HealthModule
         services.TryAddSingleton(sp => new HealthHistory(sp.GetRequiredService<IHealthHistoryStore>()));
         services.AddSingleton<IHealthSnapshotObserver>(sp => sp.GetRequiredService<HealthHistory>());
         services.AddSystemEvents(HealthEventKinds.Definitions);
-        services.AddSingleton<IHealthTransitionSink, SystemEventTransitionSink>();
+        services.AddSingleton<IHealthTransitionSink>(sp => new SystemEventTransitionSink(sp.GetRequiredService<ISystemEventPublisher>(),
+            sp.GetRequiredService<ILogger<SystemEventTransitionSink>>(), sp.GetRequiredService<TimeProvider>()));
         // One node of a cluster reports the site-wide items; without a cluster every lease is held.
         services.TryAddSingleton(sp => new SiteHealthReporter(Self(sp), sp.GetService<ILeaseGate>() ?? new AlwaysHeldLeaseGate(),
             sp.GetRequiredService<IHealthSnapshotChannel>(), () => sp.GetRequiredService<IHealthEnvironment>().Members, sp.GetRequiredService<ThresholdEvaluator>(),

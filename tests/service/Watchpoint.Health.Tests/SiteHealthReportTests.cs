@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Health.Contracts;
@@ -351,6 +352,134 @@ public sealed class SiteHealthReportTests : IDisposable
     }
 
     /// <summary>A site of several nodes that measure the same database, licence and backups, on one snapshot channel and one event log.</summary>
+    [Fact]
+    public async Task HLT_U_063_Snapshots_come_every_period_while_the_log_does_not_answer()
+    {
+        var a = _site.Node("a");
+        _site.Grant(a);
+        await _site.TicksAsync(0, 30, Ct);
+        var silent = _site.Log.Silent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _site.Licence = HealthStatus.Error;
+        a.Cpu = 99;
+
+        foreach (var second in Enumerable.Range(4, 20).Select(i => i * 10))
+        {
+            var tick = a.TickAsync(second, Ct);
+            tick.IsCompleted.ShouldBeTrue($"the snapshot of second {second} waits for the event log");
+            await tick;
+            a.Sent!.At.ShouldBe(At(second));
+        }
+
+        _site.Licence = HealthStatus.Ok;
+        a.Cpu = 0;
+        await _site.TicksAsync(240, 500, Ct);
+        _site.Log.All.ShouldBeEmpty();
+
+        // NATS is back: everything once, each kind of item in its order.
+        _site.Log.Silent = null;
+        silent.SetResult();
+        await Eventually.UntilAsync(() => _site.Log.All.Count == 4, because: "the waiting events leave", ct: Ct);
+        _site.Log.Of("licence").ShouldBe(["health.error", "health.recovered"]);
+        _site.Log.Of("node.a.cpu").ShouldBe(["health.error", "health.recovered"]);
+        _site.Log.Duplicates.ShouldBe(0);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task HLT_U_064_A_stopping_node_publishes_what_waits_or_says_what_it_could_not(bool logAnswers)
+    {
+        var a = _site.Node("a");
+        _site.Grant(a);
+        await _site.TicksAsync(0, 30, Ct);
+        var silent = _site.Log.Silent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _site.Licence = HealthStatus.Error;
+        a.Cpu = 99;
+        await _site.TicksAsync(40, 200, Ct);
+
+        var stopping = a.StopAsync(Ct);
+        stopping.IsCompleted.ShouldBeFalse("the stop waits for the events");
+        if (logAnswers)
+        {
+            silent.SetResult();
+        }
+        else
+        {
+            _site.Time.Advance(EventPass.StopLimit);
+        }
+
+        await stopping;
+
+        _site.Log.All.Count.ShouldBe(logAnswers ? 2 : 0);
+        _site.Log.Duplicates.ShouldBe(0);
+        a.Logs.WithEventId(3711).Count().ShouldBe(logAnswers ? 0 : 2, "one line for the node's events, one for the site's");
+    }
+
+    [Fact]
+    public async Task HLT_U_065_An_event_waiting_when_the_lease_is_lost_is_published_by_the_next_node()
+    {
+        var a = _site.Node("a");
+        var b = _site.Node("b");
+        _site.Grant(a);
+        await _site.TicksAsync(0, 30, Ct);
+        var silent = _site.Log.Silent = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        _site.Licence = HealthStatus.Error;
+        await _site.TicksAsync(40, 200, Ct);
+        var waiting = a.Sent!.SiteReport!.Pending.ShouldHaveSingleItem();
+
+        _site.Grant(b);
+        _site.Log.Silent = null;
+        await _site.TicksAsync(210, 230, Ct);
+        silent.SetResult();
+
+        _site.Log.All.ShouldBe([("health.error", "licence")]);
+        _site.Log.Ids.ShouldBe([waiting.Id]);
+        _site.Log.Duplicates.ShouldBe(0, "the send of the former node was given up");
+    }
+
+    [Fact]
+    public async Task HLT_U_066_A_running_pass_publishes_no_event_before_its_snapshot_has_left()
+    {
+        var a = _site.Node("a");
+        _site.Grant(a);
+        await _site.TicksAsync(0, 30, Ct);
+        var silent = _site.Log.Silent = new TaskCompletionSource();
+        _site.Licence = HealthStatus.Error;
+        await _site.TicksAsync(40, 200, Ct);
+
+        // The first event is on its way; the log answers while the snapshot with the second one is still being sent.
+        var sent = -1;
+        _site.Sending = async () =>
+        {
+            _site.Sending = null;
+            _site.Log.Silent = null;
+            await Task.Run(silent.SetResult, Ct);
+            await Eventually.UntilAsync(() => _site.Log.All.Count > 0, because: "the first event leaves", ct: Ct);
+            sent = _site.Log.All.Count;
+        };
+        _site.Database = HealthStatus.Error;
+        await a.TickAsync(210, Ct);
+
+        sent.ShouldBe(1);
+        await Eventually.UntilAsync(() => _site.Log.All.Count == 2, because: "the second event follows its snapshot", ct: Ct);
+        _site.Log.All.ShouldBe([("health.error", "licence"), ("health.error", "db")]);
+    }
+
+    [Fact]
+    public async Task HLT_U_067_A_node_event_keeps_its_id_when_its_answer_is_lost()
+    {
+        var a = _site.Node("a");
+        await _site.TicksAsync(0, 30, Ct);
+        _site.Log.StoresThenFails = true;
+        a.Cpu = 99;
+        await _site.TicksAsync(40, 200, Ct);
+        _site.Log.StoresThenFails = false;
+        await _site.TicksAsync(210, 220, Ct);
+
+        _site.Log.All.ShouldBe([("health.error", "node.a.cpu")]);
+        _site.Log.Duplicates.ShouldBeGreaterThan(0);
+    }
+
     private sealed class Site : IDisposable, IHealthSnapshotChannel
     {
         private readonly LocalHealthSnapshotChannel _channel = new();
@@ -366,11 +495,26 @@ public sealed class SiteHealthReportTests : IDisposable
 
         public EventLog Log { get; } = new();
 
+        public FakeTimeProvider Time { get; } = new();
+
+        /// <summary>Gets or sets what happens while a snapshot is being sent.</summary>
+        public Func<Task>? Sending { get; set; }
+
         /// <summary>Gets or sets a value indicating whether snapshots do not arrive.</summary>
         public bool SnapshotsLost { get; set; }
 
-        public ValueTask PublishAsync(NodeHealthSnapshot snapshot, CancellationToken ct) =>
-            SnapshotsLost ? ValueTask.CompletedTask : _channel.PublishAsync(snapshot, ct);
+        public async ValueTask PublishAsync(NodeHealthSnapshot snapshot, CancellationToken ct)
+        {
+            if (Sending is { } sending)
+            {
+                await sending();
+            }
+
+            if (!SnapshotsLost)
+            {
+                await _channel.PublishAsync(snapshot, ct);
+            }
+        }
 
         public IDisposable Subscribe(Action<NodeHealthSnapshot> handler) => _channel.Subscribe(handler);
 
@@ -429,7 +573,7 @@ public sealed class SiteHealthReportTests : IDisposable
             Self = new HealthNode(Guid.CreateVersion7(), name, []);
             _loggers = LoggerFactory.Create(b => b.AddProvider(Logs));
             var evaluator = new ThresholdEvaluator(() => ThresholdSet.Defaults);
-            _reporter = new SiteHealthReporter(Self, Lease, site, members, evaluator, site.Log, TimeProvider.System, _loggers.CreateLogger<SiteHealthReporter>());
+            _reporter = new SiteHealthReporter(Self, Lease, site, members, evaluator, site.Log, site.Time, _loggers.CreateLogger<SiteHealthReporter>());
             _monitor = new NodeHealthMonitor(Self,
                 [
                     new SiteCollector(() =>
@@ -440,7 +584,7 @@ public sealed class SiteHealthReportTests : IDisposable
                     new IntegrationsCollector(Integrations),
                     new Collector("cpu", HealthCategories.Node, () => [One($"node.{name}.cpu", HealthMetrics.NodeCpu, Cpu)]),
                 ],
-                evaluator, site, [new SystemEventTransitionSink(site.Log, _loggers.CreateLogger<SystemEventTransitionSink>())], [],
+                evaluator, site, [new SystemEventTransitionSink(site.Log, _loggers.CreateLogger<SystemEventTransitionSink>(), site.Time)], [],
                 _loggers.CreateLogger<NodeHealthMonitor>(), _reporter);
             _subscription = site.Subscribe(s => Sent = s.Node.Id == Self.Id ? s : Sent);
             _ = _reporter.RunAsync(_stop.Token);
@@ -459,6 +603,8 @@ public sealed class SiteHealthReportTests : IDisposable
         public Integrations Integrations { get; } = new();
 
         public NodeHealthSnapshot? Sent { get; private set; }
+
+        public Task StopAsync(CancellationToken ct) => _monitor.StopAsync(ct);
 
         public async Task TickAsync(double second, CancellationToken ct)
         {
@@ -573,10 +719,15 @@ public sealed class SiteHealthReportTests : IDisposable
 
         public bool Unavailable { get; set; }
 
+        /// <summary>Gets or sets what every append waits for: NATS is away and the log does not answer.</summary>
+        public TaskCompletionSource? Silent { get; set; }
+
         /// <summary>Gets or sets a value indicating whether the event is stored but its acknowledgement is lost.</summary>
         public bool StoresThenFails { get; set; }
 
         public int Duplicates { get; private set; }
+
+        public IReadOnlyCollection<Guid> Ids => _ids;
 
         public List<(string Kind, string Item)> All { get; } = [];
 
@@ -587,8 +738,13 @@ public sealed class SiteHealthReportTests : IDisposable
         public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct) =>
             PublishAsync(Guid.CreateVersion7(), kind, payload, relatedEntity, origin, ct);
 
-        public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
+        public async ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
         {
+            if (Silent is { } silent)
+            {
+                await silent.Task.WaitAsync(ct);
+            }
+
             if (!Unavailable)
             {
                 if (_ids.Add(eventId))
@@ -602,7 +758,10 @@ public sealed class SiteHealthReportTests : IDisposable
                 }
             }
 
-            return Unavailable || StoresThenFails ? throw new PipelineException(PipelineErrors.LogUnavailable("down")) : ValueTask.CompletedTask;
+            if (Unavailable || StoresThenFails)
+            {
+                throw new PipelineException(PipelineErrors.LogUnavailable("down"));
+            }
         }
     }
 }
