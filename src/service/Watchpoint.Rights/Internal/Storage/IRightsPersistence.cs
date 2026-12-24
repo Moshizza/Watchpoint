@@ -1,6 +1,8 @@
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
+using Watchpoint.Rights.Internal.Configuration;
 using Watchpoint.Rights.Internal.Copy;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Rights.Internal.Storage;
 
@@ -17,6 +19,12 @@ internal interface IRightsPersistence
     Task<IReadOnlyList<RightGrant>> LoadGrantsAsync(CancellationToken ct);
 
     Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, CancellationToken ct);
+
+    /// <summary>
+    /// Writes the grants of a user if the stored grants of the users in <paramref name="basedOn"/> are still those; otherwise throws
+    /// <c>storage.concurrency.conflict</c>.
+    /// </summary>
+    Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, IReadOnlyDictionary<UserId, IReadOnlyList<RightGrant>> basedOn, CancellationToken ct);
 
     /// <summary>Writes the grants of a user in a transaction of the configuration database owned by the caller (CFG publish).</summary>
     Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
@@ -61,6 +69,11 @@ internal sealed class InMemoryRightsPersistence : IRightsPersistence
         _revision++;
         return Task.CompletedTask;
     }
+
+    public Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, IReadOnlyDictionary<UserId, IReadOnlyList<RightGrant>> basedOn, CancellationToken ct) =>
+        basedOn.All(b => GrantsObjectType.VersionOf(_grants.GetValueOrDefault(b.Key) ?? []) == GrantsObjectType.VersionOf(b.Value))
+            ? SaveGrantsAsync(user, grants, ct)
+            : Task.FromException(new StorageException(StorageErrors.ConcurrencyConflict("grants")));
 
     public Task SaveGrantsAsync(UserId user, IReadOnlyList<RightGrant> grants, System.Data.Common.DbConnection connection, System.Data.Common.DbTransaction transaction,
         CancellationToken ct) => SaveGrantsAsync(user, grants, ct);

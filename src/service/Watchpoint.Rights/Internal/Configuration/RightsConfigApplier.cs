@@ -69,13 +69,13 @@ internal sealed class RightsConfigApplier(GrantStore store, UserGroupService gro
             prepared.Leases.Add(await store.LockAsync(ct).ConfigureAwait(false));
             if (sync is not null)
             {
-                var known = entries.Select(e => VersionOf(e.Ref)).ToList();
                 await sync.HoldAsync(connection, transaction, ct).ConfigureAwait(false);
-                if (entries.Where((e, i) => VersionOf(e.Ref) != known[i]).FirstOrDefault() is { Ref: var changed })
-                {
-                    // Another node wrote it directly since the conflict check of this publish.
-                    return Error.Create(ErrorKind.Conflict, ConfigurationErrors.PublishConflict, ("type", changed.Type), ("id", changed.Id));
-                }
+            }
+
+            if (entries.FirstOrDefault(e => VersionOf(e.Ref) != (e.Operation == EntryOperation.Create ? 0 : e.BaseVersion)) is { Ref: var changed })
+            {
+                // Written directly since the conflict check of this publish, on this node or another one.
+                return Error.Create(ErrorKind.Conflict, ConfigurationErrors.PublishConflict, ("type", changed.Type), ("id", changed.Id));
             }
 
             var applied = new List<AppliedEntry>();

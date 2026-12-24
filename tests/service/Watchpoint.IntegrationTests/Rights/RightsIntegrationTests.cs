@@ -269,7 +269,7 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         await using var b = await StartAsync("b", a.Database, clustered: true, reads: false);
         b.AddUser(admin: true, existing: admin);
         b.AddUser(existing: op);
-        var entry = new DraftEntry(Guid.NewGuid(), new ConfigObjectRef(GrantsObjectType.TypeName, op.Value), EntryOperation.Update, null,
+        var entry = new DraftEntry(Guid.NewGuid(), new ConfigObjectRef(GrantsObjectType.TypeName, op.Value), EntryOperation.Update, GrantsObjectType.VersionOf(b.Store.GetGrants(op)),
             GrantsObjectType.ToContent([Grant(op, "alarms.view")]), Noon);
         await using var connection = new NpgsqlConnection(a.Database.ConnectionString);
         await connection.OpenAsync(Ct);
@@ -284,7 +284,9 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         b.Store.GetGrants(op).ShouldBeEmpty();
         await using var transaction = await connection.BeginTransactionAsync(Ct);
         var publish = new ConfigApplyContext(admin, ChangeSetId.New(), 1, null);
-        var applied = (await b.Applier.PrepareApplyAsync([entry], connection, transaction, publish, Ct)).Value;
+        (await b.Applier.PrepareApplyAsync([entry], connection, transaction, publish, Ct)).Error.Code.Value
+            .ShouldBe(ConfigurationErrors.PublishConflict, "it was made on top of grants that are gone, also when the node knows that by now");
+        var applied = (await b.Applier.PrepareApplyAsync([entry with { Operation = EntryOperation.Create, BaseVersion = null }], connection, transaction, publish, Ct)).Value;
         var direct = a.Store.ReplaceAsync(op, [Grant(op, "alarms.view"), Grant(op, "alarms.mute")], Ct);
         await using var watch = new NpgsqlConnection(a.Database.ConnectionString);
         await watch.OpenAsync(Ct);
@@ -296,6 +298,27 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         await b.Applier.CompleteApplyAsync(applied, publish, Ct);
         await direct;
         (await b.Persistence.LoadGrantsAsync(Ct)).Count.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task RGT_I_017_A_directory_mapping_does_not_bring_back_what_another_node_took_away()
+    {
+        await using var a = await StartAsync(nameof(RGT_I_017_A_directory_mapping_does_not_bring_back_what_another_node_took_away));
+        await using var b = await StartAsync("b", a.Database, clustered: true, reads: false);
+        var template = b.Directory.Add("guard", UserKind.Template);
+        var user = b.Directory.Add("op");
+        await a.Store.ReplaceAsync(template, [Grant(template, "operate.devices.view"), Grant(template, "alarms.mute")], Ct);
+        await a.Store.ReplaceAsync(user, [Grant(user, "alarms.view")], Ct);
+        await b.Sync.ReadAsync(Ct);
+
+        // The user loses a right and the template another one; B has read neither when the user signs in there.
+        await a.Store.ReplaceAsync(user, [], Ct);
+        await a.Store.ReplaceAsync(template, [Grant(template, "operate.devices.view")], Ct);
+        b.Store.GetGrants(user).Count.ShouldBe(1);
+        (await b.Mapping.ApplyTemplateAsync(user, template, Guid.NewGuid(), "CN=Guards", Ct)).Value.ShouldBe(1);
+
+        b.Store.GetGrants(user).Single().Permission.Value.ShouldBe("operate.devices.view");
+        (await b.Persistence.LoadGrantsAsync(Ct)).Where(g => g.User == user).Single().Permission.Value.ShouldBe("operate.devices.view");
     }
 
     private async Task<Node> StartAsync(string name, PostgresDatabase? existing = null, bool clustered = false, bool reads = true)
@@ -398,6 +421,12 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
 
         public IGrantStore Store => provider.GetRequiredService<IGrantStore>();
 
+        internal RightsSync Sync => provider.GetRequiredService<RightsSync>();
+
+        internal IDirectoryRightsMapping Mapping => provider.GetRequiredService<IDirectoryRightsMapping>();
+
+        internal RightsCopyIntegrationTests.TestDirectory Directory => (RightsCopyIntegrationTests.TestDirectory)provider.GetRequiredService<ICopyDirectory>();
+
         internal IRightsPersistence Persistence => provider.GetRequiredService<IRightsPersistence>();
 
         public IPermissionEvaluator PermissionAdapter => provider.GetRequiredService<IPermissionEvaluator>();
@@ -438,7 +467,7 @@ public sealed class RightsIntegrationTests(PostgresContainerFixture postgres) : 
         public void RightsChanged(IReadOnlyCollection<UserId> users) => Calls.Add(users);
     }
 
-    private sealed class Clustered : IWorkOwnership
+    internal sealed class Clustered : IWorkOwnership
     {
         public event Action<WorkOwnershipChange>? Changed
         {

@@ -435,8 +435,11 @@ written: published, directly, by a rights copy or by a directory mapping at a si
   sessions (IDN §6.2), signed-in users can then only read the operation side. The first read opens everything again (2807).
 - **A write on top of something not read yet** undoes nothing. A group is saved only as the version after the stored one;
   otherwise the caller gets `common.version.conflict`, and a directory mapping is made once more on top of the new group.
-  A publish raises the revision, reads what it does not know, and is refused with `config.publish.conflict` when that changed
-  one of its objects. `PUT /users/{id}/grants` is a full replacement without a version: the last one counts.
+  A publish raises the revision, reads what it does not know, and is refused with `config.publish.conflict` unless each of its
+  objects still has the version the change was made on; a rights copy and its undo are publishes, so they cannot put back what
+  another node took away. The template of a directory mapping (`TryReplaceAsync`) compares, in the transaction, the stored grants of
+  the user and of the template with those it started from, and is calculated again when they differ.
+  `PUT /users/{id}/grants` is a full replacement without a version: the last one counts.
 - A node on its own reads once, at the start.
 
 ## 12. API

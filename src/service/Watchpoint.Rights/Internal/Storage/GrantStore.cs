@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Rights.Internal.Configuration;
+using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Rights.Internal.Storage;
 
@@ -45,6 +46,29 @@ internal sealed class GrantStore(IRightsPersistence persistence) : IGrantStore, 
         }
 
         Changed?.Invoke(this, new GrantsChangedEventArgs([user]));
+    }
+
+    public async Task<bool> TryReplaceAsync(UserId user, IReadOnlyList<RightGrant> grants, IReadOnlyDictionary<UserId, IReadOnlyList<RightGrant>> basedOn, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(grants);
+        ArgumentNullException.ThrowIfNull(basedOn);
+        using (await LockAsync(ct).ConfigureAwait(false))
+        {
+            try
+            {
+                await persistence.SaveGrantsAsync(user, grants, basedOn, ct).ConfigureAwait(false);
+            }
+            catch (StorageException ex) when (ex.Error.Code.Value == StorageErrors.ConcurrencyConflictCode)
+            {
+                await ReloadAllAsync(ct).ConfigureAwait(false);
+                return false;
+            }
+
+            _byUser[user] = grants;
+        }
+
+        Changed?.Invoke(this, new GrantsChangedEventArgs([user]));
+        return true;
     }
 
     /// <summary>Sets grants already persisted (configuration publish, after the commit) and raises <see cref="Changed"/>.</summary>
