@@ -363,6 +363,7 @@ public interface ILiveTopic
     PermissionCode Permission { get; }
     ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct);
     bool Coalescable { get; }            // true: deltas keyed by item id can replace pending ones
+    IReadOnlyList<Type> ItemTypes { get; } // every item type sent; each has a MessagePack form, the hub refuses others
     bool FiltersByRights { get; }        // false (default): the hub ends the subscription when Permission is lost
 }
 public interface ILiveSubscription : IAsyncDisposable
@@ -567,6 +568,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-080 | I | Devices follow a schedule | A grant's schedule begins and ends, no change of data → `rightsChanged` and a snapshot with the devices of that moment |
 | API-U-081 | I | Aggregates end with the last right | The schedule of the only grant ends → `Resync("common.forbidden")` |
 | API-U-082 | I | Aggregates resync when a schedule begins | `rightsChanged` and a new snapshot |
+| API-U-090 | U | Every type that a live topic sends can be serialized | For each `ILiveTopic` of the solution, every type of `ItemTypes`, and its members, has a MessagePack form |
 | API-U-091 | U | A connection that ends while a subscription starts | Nothing is left: no subscription, listener or count; no error logged |
 | API-U-092 | U | A connection that ends while a subscription is created | The same |
 | API-U-093 | U | A connection that ends while a filter is changed | No error |

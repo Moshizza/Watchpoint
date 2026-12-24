@@ -36,6 +36,8 @@ internal sealed class JobsTopic : ILiveTopic, IDisposable
 
     public int? MaxPerConnection => null;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(JobStatusDto)];
+
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
         var ids = ParseIds(filter, out var error);

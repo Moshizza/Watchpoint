@@ -92,6 +92,8 @@ internal sealed class DraftsTopic : ILiveTopic
 
     public int? MaxPerConnection => null;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(DraftLiveItem)];
+
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(user);
@@ -220,8 +222,10 @@ internal sealed class DraftsTopic : ILiveTopic
             var items = visible.OrderByDescending(d => d.UpdatedAt).Take(MaxSnapshot).ToList();
             _sent.Clear();
             _sent.UnionWith(items.Select(d => d.Id.Value));
-            return [.. items.Select(d => (object)DraftSummaryDto.Of(d))];
+            return [.. items.Select(d => (object)Item(d))];
         }
+
+        private static DraftLiveItem Item(Draft draft) => new(JsonSerializer.Serialize(DraftSummaryDto.Of(draft), ApiJson.Options));
 
         protected override async ValueTask DeliverAsync(long sequence, Draft change, CancellationToken ct)
         {
@@ -238,7 +242,7 @@ internal sealed class DraftsTopic : ILiveTopic
 
             if (sees || _sent.Remove(change.Id.Value))
             {
-                Sink.Delta(sequence, DraftSummaryDto.Of(change), null);
+                Sink.Delta(sequence, Item(change), null);
             }
         }
     }

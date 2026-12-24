@@ -1,8 +1,10 @@
 import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
+import { decodeItems, type SubscriptionHandlers } from '@watchpoint/live';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HealthDelta, HealthItem, HealthSnapshot } from './system/health/healthApi.ts';
+import liveBytes from './test-support/health-live.json';
 import { renderConfig } from './test-support/fixtures.tsx';
 
 const plain = (text: string | null | undefined) => (text ?? '').replace(/[\u2068\u2069]/g, '');
@@ -175,6 +177,38 @@ describe('system health dashboard', () => {
 
     await screen.findByTestId('config-access-ended');
     expect(screen.queryByTestId('health-dashboard')).toBeNull();
+  });
+
+  it('HLT-U-062 follows the live topic as the server writes it', async () => {
+    const h = await renderConfig({
+      initialEntries: ['/config/health'],
+      permissions: ['admin.health.view'],
+      routes: { 'GET /api/v1/health': () => snapshot() },
+    });
+    await screen.findByTestId('health-dashboard');
+    const bytes = (text: string) => Uint8Array.from(atob(text), (c) => c.charCodeAt(0));
+    // The fake hub passes items as they are: decode them as the client does, with what the page asked for.
+    const emit = (kind: 'snapshot' | 'delta', text: string) => {
+      const handlers = h.live.subscriptions.get('health')?.handlers as unknown as SubscriptionHandlers<
+        unknown,
+        unknown
+      >;
+      for (const raw of decodeItems(bytes(text))) {
+        if (kind === 'snapshot') {
+          h.live.emitSnapshot('health', [handlers.decodeSnapshotItem?.(raw)], 1);
+        } else {
+          h.live.emitDelta('health', handlers.decodeDeltaItem?.(raw), 2);
+        }
+      }
+    };
+    const overall = () => badgeOf(screen.getByTestId('health-overall')).getAttribute('data-status');
+
+    act(() => emit('snapshot', liveBytes.snapshot));
+    await waitFor(() => expect(overall()).toBe('ok'));
+
+    act(() => emit('delta', liveBytes.delta));
+    await waitFor(() => expect(overall()).toBe('error'));
+    expect(screen.getByTestId('health-item').dataset['item']).toBe('node.cpu');
   });
 
   it('HLT-U-029 hidden without admin.health.view', async () => {
