@@ -5,6 +5,7 @@ using System.Text.Json.Serialization;
 using Microsoft.EntityFrameworkCore;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal.Audit;
+using Watchpoint.Identity.Internal.Configuration;
 using Watchpoint.Identity.Internal.Directory;
 using Watchpoint.Identity.Internal.Storage;
 using Watchpoint.Kernel.Ids;
@@ -34,14 +35,17 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
     private readonly TimeProvider _clock;
     private readonly IdentityAuditor _auditor;
     private readonly ISecretVault? _vault;
+    private readonly UserWriteGate _gate;
 
-    public IdentityProviderStore(IDbContextFactory<IdentityDbContext> dbFactory, IUserDirectory users, TimeProvider clock, IdentityAuditor auditor, ISecretVault? vault = null)
+    public IdentityProviderStore(IDbContextFactory<IdentityDbContext> dbFactory, IUserDirectory users, TimeProvider clock, IdentityAuditor auditor, ISecretVault? vault = null,
+        UserWriteGate? gate = null)
     {
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
         _users = users ?? throw new ArgumentNullException(nameof(users));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _auditor = auditor ?? throw new ArgumentNullException(nameof(auditor));
         _vault = vault;
+        _gate = gate ?? new UserWriteGate();
     }
 
     public async Task<IReadOnlyList<IdentityProvider>> ListAsync(CancellationToken ct)
@@ -116,6 +120,8 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
             return denied;
         }
 
+        // No user changes between the check of the last administrator and the write (as in a publish, spec IDN §4.1).
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.IdentityProviders.AsTracking().FirstOrDefaultAsync(p => p.Id == id, ct).ConfigureAwait(false);
         if (entity is null)
@@ -139,6 +145,11 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         if (fields.Count > 0)
         {
             return CommonErrors.ValidationFailed(fields);
+        }
+
+        if (await LocksOutAsync(db, providers => providers[id] = providers[id] with { Enabled = draft.Enabled }, ct).ConfigureAwait(false))
+        {
+            return IdentityErrors.LastAdministrator();
         }
 
         if (secret is { Length: > 0 })
@@ -185,11 +196,18 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
             return denied;
         }
 
+        // No user changes between the check of the last administrator and the write (as in a publish, spec IDN §4.1).
+        using var lease = await _gate.EnterAsync(ct).ConfigureAwait(false);
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         var entity = await db.IdentityProviders.AsTracking().FirstOrDefaultAsync(p => p.Id == id, ct).ConfigureAwait(false);
         if (entity is null)
         {
             return IdentityErrors.ProviderNotFound(id);
+        }
+
+        if (await LocksOutAsync(db, providers => providers.Remove(id), ct).ConfigureAwait(false))
+        {
+            return IdentityErrors.LastAdministrator();
         }
 
         db.IdentityProviders.Remove(entity);
@@ -239,6 +257,15 @@ internal sealed class IdentityProviderStore : IIdentityProviderStore
         }
 
         return null;
+    }
+
+    /// <summary>U3 (<see cref="AdministratorRule"/>) for the change of one provider.</summary>
+    private async Task<bool> LocksOutAsync(IdentityDbContext db, Action<Dictionary<Guid, ProviderState>> change, CancellationToken ct)
+    {
+        var (administrators, before) = await AdministratorRule.LoadAsync(db, ct).ConfigureAwait(false);
+        var after = new Dictionary<Guid, ProviderState>(before);
+        change(after);
+        return AdministratorRule.LocksOut(administrators.Values, before, administrators.Values, after, _clock.GetUtcNow());
     }
 
     internal async Task<Result<Guid>> StoreSecretAsync(Guid providerId, Guid? existing, string secret, CancellationToken ct)
