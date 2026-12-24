@@ -5,6 +5,9 @@ import { decodeItems, type SubscriptionHandlers } from '@watchpoint/live';
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { HealthDelta, HealthItem, HealthSnapshot } from './system/health/healthApi.ts';
+import appAr from '../../i18n/locales/ar/app.json';
+import appEn from '../../i18n/locales/en/app.json';
+import appFr from '../../i18n/locales/fr/app.json';
 import liveBytes from './test-support/health-live.json';
 import { renderConfig } from './test-support/fixtures.tsx';
 
@@ -93,7 +96,7 @@ describe('system health dashboard', () => {
       initialEntries: ['/config/health'],
       routes: {
         'GET /api/v1/health': () => snapshot(),
-        'GET /api/v1/health/items/{id}/history': () => history,
+        'GET /api/v1/health/history': () => history,
       },
     });
     await screen.findByTestId('health-dashboard');
@@ -161,8 +164,8 @@ describe('system health dashboard', () => {
     expect(chart.getAttribute('data-metric')).toBe('node.cpu');
     expect(chart.getAttribute('data-points')).toBe('3');
     expect(plain(chart.getAttribute('aria-label'))).toBe('CPU over the last 24 hours, from 10 % to 32 %');
-    const request = h.server.requests.find((r) => r.url.pathname.endsWith('/history'));
-    expect(request?.url.pathname).toBe('/api/v1/health/items/node.11111111111111111111111111111111.cpu/history');
+    const request = h.server.requests.find((r) => r.url.pathname === '/api/v1/health/history');
+    expect(request?.url.searchParams.get('item')).toBe('node.11111111111111111111111111111111.cpu');
     expect(request?.url.searchParams.get('from')).not.toBeNull();
   });
 
@@ -269,8 +272,8 @@ describe('system health dashboard', () => {
       initialEntries: ['/config/health'],
       routes: {
         'GET /api/v1/health': () => nodeMetrics(),
-        'GET /api/v1/health/items/{id}/history': ({ params }) => {
-          const id = decodeURIComponent(params['id'] ?? '');
+        'GET /api/v1/health/history': ({ url }) => {
+          const id = url.searchParams.get('item') ?? '';
           return series(id.includes('disk') ? 'node.diskFree' : id.endsWith('memory') ? 'node.memory' : 'node.cpu');
         },
         'GET /api/v1/events': () => ({
@@ -380,6 +383,101 @@ describe('system health dashboard', () => {
     });
     await screen.findByTestId('health-dashboard');
     expect(screen.queryByRole('button', { name: 'Thresholds…' })).toBeNull();
+  });
+
+  const open = async (routes: Record<string, () => unknown>) => {
+    await renderConfig({
+      permissions: ['admin.health.view', 'config.system.health'],
+      initialEntries: ['/config/health'],
+      routes: { 'GET /api/v1/events': () => ({ items: [], nextCursor: null }), ...routes },
+    });
+    await screen.findByTestId('health-dashboard');
+    return userEvent.setup();
+  };
+  const click = async (user: ReturnType<typeof userEvent.setup>, id: string) => {
+    const element = screen.getAllByTestId('health-item').find((e) => e.dataset['item'] === id);
+    if (element === undefined) throw new Error(`item ${id} missing`);
+    await user.click(element);
+    return screen.findByTestId('health-drawer');
+  };
+  const cpuId = 'node.11111111111111111111111111111111.cpu';
+
+  it('HLT-U-082 an item id with a slash is asked for whole, and a failed read says so', async () => {
+    const id = 'node.11111111111111111111111111111111.disk./var/lib/data';
+    const asked: (string | null)[] = [];
+    await renderConfig({
+      permissions: ['admin.health.view'],
+      initialEntries: ['/config/health'],
+      routes: {
+        'GET /api/v1/health': () => ({
+          ...snapshot(),
+          items: [item(id, 'ok', { key: 'health.items.disk', args: { node: 'node-a', volume: '/var/lib/data' } })],
+        }),
+        'GET /api/v1/events': () => ({ items: [], nextCursor: null }),
+        'GET /api/v1/health/history': ({ url }: { url: URL }) => {
+          asked.push(url.searchParams.get('item'));
+          return new Response(JSON.stringify({ code: 'common.internal' }), {
+            status: 500,
+            headers: { 'Content-Type': 'application/problem+json' },
+          });
+        },
+      },
+    });
+    await screen.findByTestId('health-dashboard');
+    const drawer = await click(userEvent.setup(), id);
+    expect((await within(drawer).findByRole('alert')).textContent).toContain('History could not be read.');
+    expect(drawer.textContent).not.toContain('No history yet.');
+    expect(asked).toContain(id);
+    expectNoUntranslatedText(drawer);
+  });
+
+  it('HLT-U-083 a single history point is drawn as a point', async () => {
+    const one = { ...history, points: history.points.slice(0, 1) };
+    const user = await open({
+      'GET /api/v1/health': () => nodeMetrics(),
+      'GET /api/v1/health/history': () => one,
+    });
+    const card = screen.getByTestId('health-node');
+    const sparkline = (await within(card).findAllByTestId('health-sparkline'))[0];
+    expect(sparkline?.querySelector('[data-testid="health-point"]')).not.toBeNull();
+    const drawer = await click(user, cpuId);
+    const chart = await within(drawer).findByTestId('health-chart');
+    const point = chart.querySelector('[data-testid="health-point"]');
+    expect(point?.getAttribute('x1')).toBe('240');
+    expect(Number(point?.getAttribute('y1'))).toBeGreaterThan(0);
+    expect(Number(point?.getAttribute('y1'))).toBeLessThan(80);
+  });
+
+  it('HLT-U-084 thresholds have names that differ in every language, and show their unit', async () => {
+    for (const bundle of [appEn, appFr, appAr]) {
+      const metrics = bundle.health.metrics;
+      expect(metrics.db.latencyP95).not.toBe(metrics.pipeline.latencyP95);
+    }
+    const rule = (metric: string, unit: string | null) => ({
+      metric,
+      unit,
+      direction: 'above',
+      warning: 1,
+      error: 2,
+      sustainSeconds: 0,
+    });
+    const user = await open({
+      'GET /api/v1/health': () => snapshot(),
+      'GET /api/v1/health/thresholds': () => ({
+        rules: [],
+        defaults: [rule('db.latencyP95', 'ms'), rule('log.consumerLag', 'records'), rule('history.jobFailures', null)],
+      }),
+    });
+    await user.click(screen.getByRole('button', { name: 'Thresholds…' }));
+    const dialog = await screen.findByTestId('health-thresholds');
+    const row = async (metric: string) => {
+      await within(dialog).findByLabelText(/Database latency.*Warning at/);
+      return dialog.querySelector(`tr[data-metric="${metric}"]`) as HTMLElement;
+    };
+    expect(within(await row('db.latencyP95')).getAllByText('ms')).toHaveLength(2);
+    expect(within(await row('log.consumerLag')).getAllByText('records')).toHaveLength(2);
+    expect((await row('history.jobFailures')).querySelectorAll('[data-testid="health-unit"]')).toHaveLength(0);
+    expect(within(dialog).getByLabelText('Database latency (p95): Error at (ms)')).not.toBeNull();
   });
 
   it('HLT-U-024 bundle wizard: preview the files, confirm, then download', async () => {

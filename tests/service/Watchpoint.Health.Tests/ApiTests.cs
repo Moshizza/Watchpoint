@@ -1,6 +1,9 @@
+using System.Net;
 using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Api.Contracts;
@@ -25,6 +28,9 @@ public sealed class ApiTests : IDisposable
     private static readonly HealthNode _node = new(Guid.Parse("aaaaaaaa-0000-0000-0000-000000000001"), "node-a", ["front"]);
     private static readonly Guid _admin = Guid.CreateVersion7();
 
+    // Volumes are in the item id as they are: a Linux mount point, a Windows drive, and characters that a URL escapes.
+    private static readonly string[] _volumes = ["/", "/var/lib/data", "C:\\", "/mnt/a%2Fb ?#&"];
+
     private readonly SqliteHealthDb _db = new();
     private readonly RecordingAudit _audit = new();
 
@@ -34,7 +40,7 @@ public sealed class ApiTests : IDisposable
 
     [Theory]
     [InlineData("GET", "/api/v1/health", HealthPermissions.View)]
-    [InlineData("GET", "/api/v1/health/items/{id}/history", HealthPermissions.View)]
+    [InlineData("GET", "/api/v1/health/history", HealthPermissions.View)]
     [InlineData("GET", "/api/v1/health/recommendations", HealthPermissions.View)]
     [InlineData("GET", "/api/v1/health/thresholds", HealthPermissions.ConfigureThresholds)]
     [InlineData("PUT", "/api/v1/health/thresholds", HealthPermissions.ConfigureThresholds)]
@@ -51,6 +57,38 @@ public sealed class ApiTests : IDisposable
 
         var endpoint = endpoints.Single(e => e.RoutePattern.RawText == route && e.Metadata.GetMetadata<HttpMethodMetadata>()!.HttpMethods.Contains(method));
         endpoint.Metadata.GetMetadata<PermissionRequirement>().ShouldNotBeNull().Permission.Value.ShouldBe(permission);
+    }
+
+    [Fact]
+    public async Task HLT_U_081_the_history_of_every_item_of_the_report_can_be_read()
+    {
+        var channel = new LocalHealthSnapshotChannel();
+        using var aggregator = new ClusterHealthAggregator(channel, () => [_node]);
+        var time = TestTime.CreateProvider(T0);
+        var service = new HealthService(aggregator, new CapacityAdvisor(new HealthHistoryStore(_db), () => [_node], CapacityTable.Default, NullLogger<CapacityAdvisor>.Instance),
+            new HealthHistoryStore(_db), time);
+        string[] ids = [.. _volumes.Select(v => $"node.{_node.Id:N}.disk.{v}")];
+        var collector = new Collector("node", HealthCategories.Node, () => [.. ids.Select(id => One(id, HealthMetrics.NodeDiskFree, 50m))]);
+        using var monitor = new NodeHealthMonitor(_node, [collector], new ThresholdEvaluator(() => ThresholdSet.Defaults), channel, [], [], NullLogger<NodeHealthMonitor>.Instance);
+        await monitor.RunOnceAsync(T0, Ct);
+        service.Snapshot().Items.Select(i => i.Id).ShouldBe(ids, ignoreOrder: true);
+
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.Logging.ClearProviders();
+        builder.Services.AddSingleton(service);
+        await using var app = builder.Build();
+        app.Urls.Add("http://127.0.0.1:0");
+        app.MapHealthEndpoints();
+        await app.StartAsync(Ct);
+        using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
+
+        foreach (var id in ids)
+        {
+            using var answer = await http.GetAsync($"api/v1/health/history?item={Uri.EscapeDataString(id)}", Ct);
+            answer.StatusCode.ShouldBe(HttpStatusCode.OK, id);
+            using var body = JsonDocument.Parse(await answer.Content.ReadAsStringAsync(Ct));
+            body.RootElement.GetProperty("item").GetString().ShouldBe(id);
+        }
     }
 
     [Fact]
