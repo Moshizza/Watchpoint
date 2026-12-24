@@ -400,7 +400,7 @@ There is one mechanism for all of them, in the configuration database.
 | `wp_integrations` | Connections, hosts and their settings are compared every 2 s by the runtime itself (IRT §7.6) |
 | `wp_identity`, the others | Sessions have their own comparison (IDN §6.2). Identity providers, lockouts, second factors, passwords used before, workstations and external identities are read from the database when they are needed |
 | `wp_licensing` | Every node checks the licence again every 10 min |
-| `wp_maintenance` | Maintenance periods are kept in memory and do **not** follow yet: second part of T9.02m |
+| `wp_maintenance` | Maintenance periods are kept in memory and do **not** follow yet: T9.02r |
 | `wp_model`, packages in `wp_integrations` | Written when a package is installed; the other nodes know its types after a restart (#386) |
 | `wp_secrets`, `wp_files`, `wp_audit`, `wp_api`, `wp_commands` | Read from the database when they are needed |
 | `wp_config` | Drafts, versions and locks are read from the database when they are needed |
