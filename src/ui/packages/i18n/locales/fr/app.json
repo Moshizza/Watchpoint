@@ -2764,7 +2764,7 @@
       "eventLogConsumer": "Consommateur {consumer} du journal",
       "eventLogRetention": "Rétention du journal d’événements",
       "eventLogStorage": "Stockage du journal d’événements",
-      "failedSignIns": "Connexions échouées",
+      "failedSignIns": "Connexions échouées sur {node}",
       "fileCategory": "Fichiers : {category}",
       "fileIntegrity": "Intégrité des fichiers",
       "gateway": "Passerelle vidéo {name}",

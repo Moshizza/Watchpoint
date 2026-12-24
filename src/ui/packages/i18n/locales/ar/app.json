@@ -2764,7 +2764,7 @@
       "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
       "eventLogRetention": "مدة الاحتفاظ بسجل الأحداث",
       "eventLogStorage": "تخزين سجل الأحداث",
-      "failedSignIns": "محاولات تسجيل الدخول الفاشلة",
+      "failedSignIns": "محاولات تسجيل الدخول الفاشلة على {node}",
       "fileCategory": "الملفات: {category}",
       "fileIntegrity": "سلامة الملفات",
       "gateway": "بوابة الفيديو {name}",
