@@ -260,6 +260,67 @@ public sealed class RemoteHostRegistryTests : IAsyncDisposable
         placement.Placement(connection with { HostId = HostId.From(other) }).ShouldBe(other);
     }
 
+    [Fact]
+    public async Task IHO_U_061_A_remote_host_changed_on_another_node_is_followed()
+    {
+        var remote = new FakeRemoteHosts();
+        await using var other = new HostRegistry(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance, null, remote, _pairing, () => _connections, _audit,
+            new TestWorkOwnership());
+        await _registry.StartAsync(Ct);
+        await other.StartAsync(Ct);
+        var changed = new System.Collections.Concurrent.ConcurrentQueue<Guid>();
+        other.Changed += info => changed.Enqueue(info.Id.Value);
+
+        // Paired, its certificate renewed, renamed.
+        var host = await PairAsync("D1");
+        await FollowedAsync(() => other.Credential(host) is { Enabled: true, Thumbprint: "D1" });
+        changed.ShouldBe([host]);
+        await _registry.SetCertificateAsync(host, "D2", _time.GetUtcNow().AddYears(2), renewal: true, Ct);
+        await FollowedAsync(() => other.Credential(host) is { Thumbprint: "D2", PreviousThumbprint: "D1" });
+        (await _registry.UpdateAsync(HostId.From(host), new HostUpdate(LocalizedName.Of("Renamed"), null), null, Admin, Ct)).IsSuccess.ShouldBeTrue();
+        await FollowedAsync(() => other.Get(HostId.From(host)).Value.Name.Default == "Renamed");
+        remote.Disconnects.ShouldBeEmpty();
+
+        // Disabled: its session on this node ends, its handshakes are refused.
+        (await _registry.SetEnabledAsync(HostId.From(host), false, Admin, Ct)).IsSuccess.ShouldBeTrue();
+        await FollowedAsync(() => other.Credential(host) is { Enabled: false });
+        remote.Disconnects.ShouldBe([(host, "disabled")]);
+
+        // Unpaired: gone, its certificates revoked.
+        (await _registry.DeleteAsync(HostId.From(host), Admin, Ct)).IsSuccess.ShouldBeTrue();
+        await FollowedAsync(() => other.Credential(host) is null);
+        (other.IsRevoked("D1"), other.IsRevoked("D2")).ShouldBe((true, true));
+        remote.Disconnects.ShouldBe([(host, "disabled"), (host, "revoked")]);
+
+        // The container disposes it once per service it is registered as.
+        await other.DisposeAsync();
+        await other.DisposeAsync();
+
+        async Task FollowedAsync(Func<bool> condition) => await Watchpoint.Testing.Async.Eventually.UntilAsync(() =>
+        {
+            _time.Advance(TimeSpan.FromMilliseconds(500));
+            return condition();
+        }, TimeSpan.FromSeconds(5), pollInterval: TimeSpan.FromMilliseconds(5), ct: Ct);
+    }
+
+    [Fact]
+    public async Task IHO_U_062_A_change_of_a_remote_host_starts_from_the_current_row()
+    {
+        await using var other = new HostRegistry(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance, null, new FakeRemoteHosts(), _pairing,
+            () => _connections, _audit, new TestWorkOwnership());
+        await _registry.StartAsync(Ct);
+        await other.StartAsync(Ct);
+
+        // Paired and used as a backup on the first node; the second one has not looked since.
+        var host = await PairAsync("E1");
+        var second = await PairAsync("F1");
+        (await other.SetEnabledAsync(HostId.From(second), false, Admin, Ct)).IsSuccess.ShouldBeTrue();
+        var third = await PairAsync("G1");
+        (await _registry.UpdateAsync(HostId.From(third), new HostUpdate(null, null) { ChangesBackupHost = true, BackupHost = HostId.From(host) }, null, Admin, Ct))
+            .IsSuccess.ShouldBeTrue();
+        (await other.DeleteAsync(HostId.From(host), Admin, Ct)).Error.Code.Value.ShouldBe(HostingErrors.HostInUse);
+    }
+
     private HostRegistry NewRegistry() =>
         new(new HostRegistryFeed(), _hosts, _time, NullLogger<HostRegistry>.Instance, null, _remote, _pairing, () => _connections, _audit);
 

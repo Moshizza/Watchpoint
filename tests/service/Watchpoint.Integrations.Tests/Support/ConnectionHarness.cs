@@ -71,13 +71,17 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     public FakeRegistry Registry { get; } = new();
 
-    public FakeVault Vault { get; } = new();
+    public FakeVault Vault { get; init; } = new();
 
     public FakeTypes Types { get; } = new();
 
     public FakeEventLog EventLog { get; } = new();
 
-    public InMemoryConnectionRepository Repository { get; } = new();
+    /// <summary>Gets the stored connections; two nodes of a cluster share them.</summary>
+    public InMemoryConnectionRepository Repository { get; init; } = new();
+
+    /// <summary>Gets what the manager reads and writes the connections with (default: <see cref="Repository"/>).</summary>
+    public IConnectionRepository? Database { get; init; }
 
     public RecordingAuditSink Audit { get; } = new();
 
@@ -193,8 +197,8 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     private ConnectionManager Build()
     {
-        var recorder = new ConnectionStateRecorder(Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
-        var manager = new ConnectionManager(Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
+        var recorder = new ConnectionStateRecorder(Database ?? Repository, Ingest, Registry, Clock, _loggers.CreateLogger<ConnectionStateRecorder>(), EventLog, EventLog);
+        var manager = new ConnectionManager(Database ?? Repository, Repository, Packages, Host, Vault, Registry, Registry, new AllowAllConnectionAdmission(), Contexts,
             new InventoryCoordinator(Registry, Types, _loggers.CreateLogger<InventoryCoordinator>()), recorder, Options, Clock,
             _loggers.CreateLogger<ConnectionManager>(), () => 0.5, Ownership, Audit);
         manager.StatusChanged += (_, e) =>

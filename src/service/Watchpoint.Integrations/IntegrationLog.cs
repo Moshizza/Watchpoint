@@ -149,6 +149,15 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1870, Level = LogLevel.Warning, Message = "Command for connection {ConnectionId} refused: fencing token {Token} is not the connection's lease token {Current}")]
     public static partial void StaleFence(ILogger logger, Guid connectionId, ulong token, ulong current);
 
+    [LoggerMessage(EventId = 1871, Level = LogLevel.Warning, Message = "What other nodes changed on {What} could not be read; trying again")]
+    public static partial void OtherNodesNotRead(ILogger logger, Exception exception, string what);
+
+    [LoggerMessage(EventId = 1872, Level = LogLevel.Warning, Message = "Connection {ConnectionId} taken over as this node knows it: its stored settings could not be read")]
+    public static partial void TakenOverUnread(ILogger logger, Exception exception, Guid connectionId);
+
+    [LoggerMessage(EventId = 1873, Level = LogLevel.Information, Message = "Connection {ConnectionId} {Action} on another node")]
+    public static partial void ConnectionChangedElsewhere(ILogger logger, Guid connectionId, string action);
+
     [LoggerMessage(EventId = 1890, Level = LogLevel.Information, Message = "Host {HostId} restarted by {Actor}")]
     public static partial void HostRestartedByUser(ILogger logger, Guid hostId, UserId actor);
 
