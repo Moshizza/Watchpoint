@@ -73,7 +73,8 @@ internal sealed class RuleEvaluator
         [.. _sequences.Select(p => new SequenceSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Position, p.Value.StartedAt, p.Value.Source?.Value))],
         [.. _open.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
         [.. _pending.Select(p => new PendingSnapshot(p.Key.Rule.Value, p.Key.Device?.Value, p.Value.Since, p.Value.Priority, p.Value.Cause, p.Value.Immediate, p.Value.TitleArgs))],
-        [.. _watch.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))]);
+        [.. _watch.Select(k => new KeySnapshot(k.Rule.Value, k.Device?.Value))],
+        SystemSequence);
 
     /// <summary>Restores the evaluation state exported by <see cref="Export"/> (recovery, before the replay).</summary>
     /// <param name="snapshot">The state.</param>
@@ -86,6 +87,7 @@ internal sealed class RuleEvaluator
         _open.Clear();
         _pending.Clear();
         _watch.Clear();
+        SystemSequence = snapshot.System;
         foreach (var p in snapshot.Pending ?? [])
         {
             _pending[Key_(p.Rule, p.Device)] = new PendingRaise(p.Since, p.Priority, p.Cause, p.Immediate, p.TitleArgs);
@@ -122,6 +124,12 @@ internal sealed class RuleEvaluator
     /// <summary>Gets the number of expressions that failed at run time (each counted as false).</summary>
     public long EvaluationErrors { get; private set; }
 
+    /// <summary>
+    /// Gets or sets the sequence of the last <c>WP_SYS</c> record applied to the partition. Part of the snapshot, together with the state it led to, so a
+    /// record delivered again is recognised and the ones after it are replayed. Partition worker only.
+    /// </summary>
+    public long SystemSequence { get; set; }
+
     /// <summary>Processes an input.</summary>
     /// <param name="input">The input.</param>
     /// <returns>The requests, in order.</returns>
@@ -148,6 +156,65 @@ internal sealed class RuleEvaluator
         return requests;
     }
 
+    /// <summary>
+    /// An alarm record is replayed at recovery: the evaluation state becomes the one it had when it was written. Ticks are not in the log, so
+    /// this is how a delay or a window that ended between two records is known; without it the first tick would raise the alarm again.
+    /// </summary>
+    /// <param name="kind">The record kind.</param>
+    /// <param name="ruleId">The rule of the alarm.</param>
+    /// <param name="source">The source of the alarm.</param>
+    /// <param name="at">The time of the transition.</param>
+    public void Recorded(string kind, AlarmRuleId ruleId, DeviceId? source, DateTimeOffset at)
+    {
+        var raised = kind is "alarm.raised" or "alarm.occurred";
+        if ((!raised && kind != "alarm.resolved") || _index().Rules.FirstOrDefault(r => r.Rule.Id == ruleId)?.Rule is not { } rule)
+        {
+            return;
+        }
+
+        var key = new Key(ruleId, source);
+        if (rule.Trigger is RuleTrigger.OnState or RuleTrigger.OnHealth)
+        {
+            if (!raised)
+            {
+                _states.Remove(key);
+            }
+            else if (_states.GetValueOrDefault(key)?.Phase != Phase.Active)
+            {
+                _states[key] = new StateEntry(Phase.Active, at, rule.Trigger is RuleTrigger.OnState ? "state" : "health");
+            }
+
+            return;
+        }
+
+        if (!raised)
+        {
+            _open.Remove(key);
+            return;
+        }
+
+        if (_pending.TryGetValue(key, out var pending) && pending.Since <= at)
+        {
+            _pending.Remove(key);
+        }
+
+        if (rule.Trigger is RuleTrigger.OnSequence q)
+        {
+            // The window of a sequence that ends with an absent step closed on a tick. Times in the log have milliseconds, a snapshot has more.
+            var progressKey = new Key(ruleId, q.SameDevice ? source : null);
+            if (_sequences.GetValueOrDefault(progressKey) is { } progress && progress.Position == q.Steps.Count - 1 && q.Steps[progress.Position].Absent
+                && (progress.StartedAt + q.Within - at).Duration() < TimeSpan.FromMilliseconds(1))
+            {
+                _sequences.Remove(progressKey);
+            }
+        }
+
+        if (EndOf(rule.Trigger) is not EndMode.Immediate)
+        {
+            _open.Add(key);
+        }
+    }
+
     // ---- Events ----
 
     private void OnEvent(AlarmInput.EventInput e, List<AlarmRequest> requests)
@@ -156,6 +223,12 @@ internal sealed class RuleEvaluator
         {
             var rule = compiled.Rule;
             var source = e.Device;
+            if (e.Replay && CreatedAfter(rule.Id, e.At))
+            {
+                // The rule did not exist yet: the first time, the event did nothing.
+                continue;
+            }
+
             if (!Eligible(compiled, source, e.At))
             {
                 // A closed gate or a disabled rule still lets an event end an alarm that is open.
@@ -189,6 +262,24 @@ internal sealed class RuleEvaluator
                     break;
             }
         }
+    }
+
+    /// <summary>Whether a rule was created after a time: its id is a UUIDv7, which starts with the unix milliseconds of its creation.</summary>
+    private static bool CreatedAfter(AlarmRuleId rule, DateTimeOffset at)
+    {
+        if (rule.Value.Version != 7)
+        {
+            return false;
+        }
+
+        var bytes = rule.Value.ToByteArray(bigEndian: true);
+        long created = 0;
+        for (var i = 0; i < 6; i++)
+        {
+            created = (created << 8) | bytes[i];
+        }
+
+        return created > at.ToUnixTimeMilliseconds();
     }
 
     private void EndOnEvent(CompiledRule compiled, DeviceId? source, AlarmInput.EventInput e, List<AlarmRequest> requests)

@@ -16,8 +16,7 @@ public sealed class RemoteTransport : IAsyncDisposable
     private ClientWebSocket? _webSocket;
     private readonly Dictionary<string, TaskCompletionSource<JsonElement>> _pendingCommands = new();
     private readonly object _sync = new();
-    private readonly SemaphoreSlim _cursorGate = new(1, 1);
-    private ulong _cursor;
+    private readonly EventCursor _cursor;
     private TaskCompletionSource<JsonElement>? _pendingInventory;
 
     /// <summary>Whether the session is open (the server answered <c>welcome</c> and the socket is still connected).</summary>
@@ -26,11 +25,9 @@ public sealed class RemoteTransport : IAsyncDisposable
     /// <summary>How long the server has to answer <c>hello</c> with <c>welcome</c> (C-SIM §7).</summary>
     internal static TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
-    /// <summary>Key of the catch-up cursor in the connection store: the highest event <c>seq</c> applied.</summary>
-    internal const string CursorKey = "cursor";
-
-    public RemoteTransport(IConnectorContext context, SimulatorSettings settings)
+    internal RemoteTransport(IConnectorContext context, SimulatorSettings settings, EventCursor cursor)
     {
+        _cursor = cursor;
         _context = context;
         _settings = settings;
     }
@@ -75,8 +72,7 @@ public sealed class RemoteTransport : IAsyncDisposable
             throw new TimeoutException($"No welcome within {HandshakeTimeout.TotalSeconds:0} s");
         }
 
-        var stored = await _context.Store.GetAsync(CursorKey, ct);
-        _cursor = stored is { Length: sizeof(ulong) } ? BitConverter.ToUInt64(stored) : 0;
+        await _cursor.LoadAsync(ct);
     }
 
     /// <summary>Reads one text message; null when the server closed the socket.</summary>
@@ -198,9 +194,10 @@ public sealed class RemoteTransport : IAsyncDisposable
                         }
                     }
                     // Exactly once across reconnects: an event at or below the cursor was applied already (a
-                    // catch-up overlapping live delivery); the cursor is stored only after the sink flushed.
+                    // catch-up overlapping live delivery) unless it was still held when an earlier instance stopped; the
+                    // cursor is stored only after the sink flushed.
                     ulong seq = root.TryGetProperty("seq", out var seqEl) ? seqEl.GetUInt64() : 0;
-                    if (seq != 0 && seq <= _cursor)
+                    if (seq != 0 && !_cursor.IsNew(seq))
                     {
                         break;
                     }
@@ -211,7 +208,7 @@ public sealed class RemoteTransport : IAsyncDisposable
                     _context.Sink.ReportEvent(deviceKey, ev, payload, at);
                     if (seq != 0)
                     {
-                        await StoreCursorAsync(seq, ct);
+                        await _cursor.AdvanceAsync([(seq, deviceKey)], ct);
                     }
 
                     break;
@@ -242,21 +239,6 @@ public sealed class RemoteTransport : IAsyncDisposable
                     pending?.TrySetResult(root.Clone());
                     break;
                 }
-        }
-    }
-
-    private async ValueTask StoreCursorAsync(ulong seq, CancellationToken ct)
-    {
-        await _cursorGate.WaitAsync(ct);
-        try
-        {
-            await _context.Sink.FlushAsync(ct);
-            _cursor = Math.Max(_cursor, seq);
-            await _context.Store.SetAsync(CursorKey, BitConverter.GetBytes(_cursor), ct);
-        }
-        finally
-        {
-            _cursorGate.Release();
         }
     }
 
@@ -351,6 +333,5 @@ public sealed class RemoteTransport : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         await DisconnectAsync(CancellationToken.None);
-        _cursorGate.Dispose();
     }
 }

@@ -42,8 +42,12 @@ public sealed class RightsCopyTests : IDisposable
         preview.Targets.Single(x => x.User == admin).SkipReason.ShouldBe(RightsErrors.CopyTargetAdministratorCode);
         preview.Targets.Single(x => x.User == disabled).SkipReason.ShouldBe(RightsErrors.CopyTargetDisabledCode);
 
-        var all = await _h.PreviewAsync(CopyHarness.Request(t, [admin, disabled], exclusions: new CopyExclusions(SkipAdministrators: false, SkipDisabled: false)));
+        // Without exclusions an administrator's copy includes both; a non-administrator's still leaves the administrator out (U8, IDN §3).
+        var all = await _h.PreviewAsync(CopyHarness.Request(t, [admin, disabled], exclusions: new CopyExclusions(SkipAdministrators: false, SkipDisabled: false)), _h.Admin);
         all.Targets.ShouldAllBe(x => x.Status == TargetStatus.Included);
+        var byActor = await _h.PreviewAsync(CopyHarness.Request(t, [admin, disabled], exclusions: new CopyExclusions(SkipAdministrators: false, SkipDisabled: false)));
+        byActor.Targets.Single(x => x.User == admin).SkipReason.ShouldBe(RightsErrors.CopyTargetAdministratorCode);
+        byActor.Targets.Single(x => x.User == disabled).Status.ShouldBe(TargetStatus.Included);
         (await _h.Copy.PreviewAsync(CopyHarness.Request(t, [], [UserGroupId.New()]), _h.Actor, CopyHarness.Ct)).Error.Code.Value.ShouldBe(RightsErrors.GroupNotFoundCode);
     }
 

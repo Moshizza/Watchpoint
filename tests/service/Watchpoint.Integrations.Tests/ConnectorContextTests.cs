@@ -823,6 +823,106 @@ public sealed class ConnectorContextTests
         (counters.Unknown, sink.Buffered).ShouldBe((2, 0), "a closed sink neither holds nor counts");
     }
 
+    [Fact]
+    public async Task IRT_U_081_A_flush_for_devices_waits_for_their_held_reports_only()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = SinkWithEmptyMap(h, out var id, out var map, out _);
+        var server = h.Registry.AddServer(id, "root");
+        h.Registry.AddDevice(server, "known");
+        Rebuild(h, map, id);
+        var known = new DeviceKey("root", "known");
+        var never = new DeviceKey("root", "never");
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        sink.ReportEvent(never, "doorPosition.forced");
+        sink.ReportEvent(known, "doorPosition.forced");
+
+        var imported = sink.FlushAsync([_d1, known], Ct).AsTask();
+        var unknown = sink.FlushAsync([never], Ct).AsTask();
+        await sink.FlushAsync([known], Ct).AsTask().WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        (imported.IsCompleted, unknown.IsCompleted).ShouldBe((false, false), "a crash now loses both reports");
+
+        // A rebuild that does not contain them changes nothing; one that does delivers, and only then the flush completes.
+        Rebuild(h, map, id);
+        imported.IsCompleted.ShouldBeFalse();
+        var device = h.Registry.AddDevice(server, "d1");
+        Rebuild(h, map, id);
+        await imported.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        h.Ingest.All.Count(o => o.Device == device.Id).ShouldBe(1, "durable when the flush completes");
+        unknown.IsCompleted.ShouldBeFalse();
+
+        // Never imported: dropped when the hold ends, and the flush completes. The source is acknowledged, else it would send
+        // the report of an unknown device for ever.
+        h.Clock.Advance(h.Options.UnknownDeviceHold);
+        (await unknown.WaitAsync(TimeSpan.FromSeconds(10), Ct)).UnknownDevices.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task IRT_U_081_A_flush_for_devices_is_cancelled_when_the_sink_closes_first()
+    {
+        await using var h = new ConnectionHarness();
+        var sink = SinkWithEmptyMap(h, out var id, out var map, out _);
+        h.Registry.AddServer(id, "root");
+        Rebuild(h, map, id);
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        var flush = sink.FlushAsync([_d1], Ct).AsTask();
+        var settle = sink.SettleAsync("root", "d1", Ct);
+
+        await sink.CloseAsync(TimeSpan.FromSeconds(5));
+
+        await Should.ThrowAsync<OperationCanceledException>(() => flush);
+        await Should.ThrowAsync<OperationCanceledException>(() => settle);
+        await Should.ThrowAsync<OperationCanceledException>(() => sink.FlushAsync([_d1], Ct).AsTask());
+    }
+
+    [Fact]
+    public async Task IRT_U_081_The_first_rebuild_keeps_the_wait_for_what_it_does_not_contain()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = SinkWithEmptyMap(h, out var id, out var map, out _);
+        sink.ReportEvent(_d1, "doorPosition.forced");
+        var flush = sink.FlushAsync([_d1], Ct).AsTask();
+
+        // The first rebuild replays everything and holds anew what does not resolve.
+        var server = h.Registry.AddServer(id, "root");
+        Rebuild(h, map, id);
+        flush.IsCompleted.ShouldBeFalse();
+
+        h.Registry.AddDevice(server, "d1");
+        Rebuild(h, map, id);
+        await flush.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+        h.Ingest.All.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task IRT_U_082_A_held_report_keeps_the_time_and_the_id_it_was_reported_with()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = SinkWithEmptyMap(h, out var id, out var map, out _);
+        var server = h.Registry.AddServer(id, "root");
+        Rebuild(h, map, id);
+        var reported = h.Clock.GetUtcNow();
+        var own = reported - TimeSpan.FromMinutes(3);
+        var given = Guid.CreateVersion7();
+        sink.ReportAs(given, () => sink.ReportEvent(_d1, "doorPosition.forced"));
+        sink.ReportProperty(_d1, "analogValue.value", WpValue.Int(1));
+        sink.ReportDeviceHealth(_d1, Connectivity.Online);
+        sink.ReportEvent(_d1, "doorPosition.forced", sourceTime: own);
+        sink.ReportServerHealth("dynamic", Connectivity.Online);
+        sink.ReportServerProperty("dynamic", "analogValue.value", WpValue.Int(1));
+
+        h.Clock.Advance(TimeSpan.FromSeconds(20));
+        h.Registry.AddDevice(server, "d1");
+        h.Registry.AddServer(id, "dynamic");
+        Rebuild(h, map, id);
+        sink.ReportDeviceHealth(_d1, Connectivity.Offline);
+        await sink.FlushAsync(Ct);
+
+        h.Ingest.All.Select(o => o.SourceTime).ShouldBe([reported, reported, reported, own, reported, reported, null], "a report that was not held is timed by the ingest");
+        h.Ingest.All[0].Id.ShouldBe(given);
+        h.Ingest.All.Select(o => o.Id).Distinct().Count().ShouldBe(7);
+    }
+
     private static ObservationSink SinkWithEmptyMap(ConnectionHarness h, out ConnectionId id, out DeviceMap map, out ConnectionCounterSource counters)
     {
         (var sink, map, counters) = SinkWithEmptyMap(h, out id);

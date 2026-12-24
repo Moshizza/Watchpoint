@@ -1,4 +1,6 @@
 using System.Text;
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Shouldly;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal;
@@ -134,6 +136,23 @@ public sealed class SystemEventTests
         new(kind, Severity.Warning, T.TextSchema, $"events.{kind}.title", ["user"], deviceBound);
 
     [Fact]
+    public void EVT_U_030_Events_declared_by_a_module_are_in_the_catalogue_from_its_creation()
+    {
+        var services = new ServiceCollection();
+        services.AddWatchpointEvents(Path.GetTempPath());
+        services.AddSystemEvents(SystemEventDefinition.Create("module.happened", Severity.Fault, ["user"], ("user", "string"), ("count", "integer")));
+        using var provider = services.BuildServiceProvider();
+
+        var definition = provider.GetRequiredService<ISystemEventCatalogue>().Find("module.happened").ShouldNotBeNull();
+
+        definition.Severity.ShouldBe(Severity.Fault);
+        definition.TitleKey.ShouldBe("events.module.happened.title");
+        definition.PersonalDataFields.ShouldBe(["user"]);
+        definition.DeviceBound.ShouldBeFalse();
+        definition.Payload.Validate(JsonSerializer.SerializeToElement(new { user = "ana", count = "many" })).ShouldHaveSingleItem().Path.ShouldBe("/count");
+    }
+
+    [Fact]
     public async Task EVT_U_006_Registration_and_publishing_goes_to_WP_SYS_or_the_device_partition()
     {
         _catalogue.Register(Def("identity.signInFailed"));
@@ -150,6 +169,23 @@ public sealed class SystemEventTests
         var body = _registry.DeserializeBody<SysEventBody>(HistoryRecordKinds.SysEvent, _log.Global.Single().Record.Body);
         body.PersonalFields.ShouldBe(["user"]);
         body.Severity.ShouldBe(Severity.Warning);
+    }
+
+    [Fact]
+    public async Task EVT_U_031_An_event_keeps_the_record_id_its_publisher_chose()
+    {
+        _catalogue.Register(Def("identity.signInFailed"));
+        _catalogue.Register(Def("door.tamper", deviceBound: true));
+        var payload = new Dictionary<string, WpValue> { ["user"] = WpValue.String("ana") };
+        var id = Guid.NewGuid();
+
+        // The record id is the deduplication key of the log: published twice under it, the event is stored once.
+        await Publisher().PublishAsync(id, "identity.signInFailed", payload, null, RecordOrigin.System, CancellationToken.None);
+        await Publisher().PublishAsync(id, "door.tamper", payload, T.Door.Value, RecordOrigin.System, CancellationToken.None);
+        await Publisher().PublishAsync("identity.signInFailed", payload, null, RecordOrigin.System, CancellationToken.None);
+
+        _log.Global.Select(r => r.Record.Id == id).ShouldBe([true, false]);
+        _log.Device.ShouldHaveSingleItem().Id.ShouldBe(id);
     }
 
     [Fact]

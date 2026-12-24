@@ -89,6 +89,7 @@ public sealed class IsolatedHostProcessTests
         await connector.StartAsync(Ct);
         await WaitUntilAsync(() => node.Health.Status == ConnectionStatus.Connected, TimeSpan.FromSeconds(20));
         var pid = host.ProcessId!.Value;
+        string Story() => $"host {host.State}: " + string.Join("; ", host.Timeline.Select(e => $"{e.At:HH:mm:ss.fff} {e.Kind} {e.Detail}"));
 
         // Every thread of the host stops, its heartbeat with them.
         using (var stop = Process.Start("kill", ["-STOP", pid.ToString(System.Globalization.CultureInfo.InvariantCulture)]))
@@ -97,7 +98,7 @@ public sealed class IsolatedHostProcessTests
         }
 
         await WaitUntilAsync(() => host.Timeline.Any(e => e.Kind == "hung"), TimeSpan.FromSeconds(10));
-        await WaitUntilAsync(() => host.State == HostState.Ready && host.ProcessId != pid, TimeSpan.FromSeconds(15));
+        await WaitUntilAsync(() => host.State == HostState.Ready && host.ProcessId != pid, TimeSpan.FromSeconds(15), Story);
         await WaitUntilAsync(() => node.Health.History.SkipWhile(h => h.Reason?.Key != "hostRestarted").Any(h => h.Status == ConnectionStatus.Connected),
             TimeSpan.FromSeconds(15));
         Should.Throw<ArgumentException>(() => Process.GetProcessById(pid), "the hung process was killed");
@@ -150,12 +151,13 @@ public sealed class IsolatedHostProcessTests
         host.Restarts.ShouldBe(0);
     }
 
-    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan within)
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan within, Func<string>? describe = null)
     {
         var until = DateTimeOffset.UtcNow + within;
         while (!condition())
         {
-            DateTimeOffset.UtcNow.ShouldBeLessThan(until, "condition not met in time");
+            var now = DateTimeOffset.UtcNow;
+            now.ShouldBeLessThan(until, now < until || describe is null ? "condition not met in time" : "condition not met in time: " + describe());
             await Task.Delay(TimeSpan.FromMilliseconds(20), TimeProvider.System, Ct);
         }
     }

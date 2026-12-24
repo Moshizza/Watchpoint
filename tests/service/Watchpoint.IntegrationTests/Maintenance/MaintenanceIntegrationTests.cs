@@ -264,7 +264,12 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
         await provider.LoadIdentityAsync(Ct);
         await RegistryModule.LoadAsync(provider, Ct);
 
-        // Registers maintenance.started/ended/overdue/reminder into the catalogue, as the host does after migrations.
+        // The catalogue of this test is built by hand: it takes the events the module declares, as EVT's own does.
+        foreach (var definition in provider.GetServices<SystemEventDefinition>())
+        {
+            catalogue.Register(definition);
+        }
+
         await Watchpoint.Maintenance.MaintenanceModule.LoadAsync(provider, Ct);
 
         return new Node(provider, live, publisher, sink, pipeline);
@@ -440,6 +445,9 @@ public sealed class MaintenanceIntegrationTests(PostgresContainerFixture postgre
     private sealed class RecordingEventPublisher : ISystemEventPublisher
     {
         public List<string> Kinds { get; } = [];
+
+        public ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct) =>
+            PublishAsync(kind, payload, relatedEntity, origin, ct);
 
         public ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity, RecordOrigin origin, CancellationToken ct)
         {

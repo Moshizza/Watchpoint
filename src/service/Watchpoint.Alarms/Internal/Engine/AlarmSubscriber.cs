@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline.Contracts;
 
@@ -76,6 +77,8 @@ internal sealed class AlarmEvaluators(Func<RuleEvaluator> factory)
 /// <param name="sink">The lifecycle.</param>
 internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordTypeRegistry registry, IAlarmRequestSink sink) : IPartitionSubscriber
 {
+    private readonly ConcurrentDictionary<int, ReplayedRequests> _replayed = new();
+
     /// <inheritdoc />
     public int Order => 300;
 
@@ -87,6 +90,11 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
     {
         ArgumentNullException.ThrowIfNull(context);
         ArgumentNullException.ThrowIfNull(records);
+        if (!context.IsRecovering)
+        {
+            ApplyLost(context);
+        }
+
         var evaluator = For(context.Partition);
         var requests = new List<AlarmRequest>();
         foreach (var record in records)
@@ -100,11 +108,21 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
 
             if (context.IsRecovering && record.Envelope.Kind.StartsWith("alarm.", StringComparison.Ordinal))
             {
-                sink.Replay(context, record);
+                Recorded(context, record);
                 continue;
             }
 
-            if (Map(record, context.IsRecovering) is { } input)
+            if (Map(record, context.IsRecovering) is not { } input)
+            {
+                continue;
+            }
+
+            if (context.IsRecovering)
+            {
+                // The alarms follow the alarm records of the log, not a second evaluation (ALM §9).
+                Replayed(context.Partition).Add(evaluator.Process(input));
+            }
+            else
             {
                 requests.AddRange(evaluator.Process(input));
             }
@@ -123,6 +141,7 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
     public void OnTick(PartitionContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        ApplyLost(context);
         sink.Tick(context);
         var requests = For(context.Partition).Process(new AlarmInput.TickInput(context.Now, context.IsRecovering));
         if (requests.Count > 0)
@@ -134,6 +153,28 @@ internal sealed class AlarmSubscriber(AlarmEvaluators evaluators, ILogRecordType
     private static readonly IReadOnlyDictionary<string, Watchpoint.Kernel.Values.WpValue> _noPayload = new Dictionary<string, Watchpoint.Kernel.Values.WpValue>();
 
     private RuleEvaluator For(int partition) => evaluators.For(partition);
+
+    private ReplayedRequests Replayed(int partition) => _replayed.GetOrAdd(partition, _ => new ReplayedRequests());
+
+    /// <summary>An <c>alarm.*</c> record is replayed: the alarm and the evaluation state follow it, and the request that caused it is done.</summary>
+    private void Recorded(PartitionContext context, LogRecord record)
+    {
+        sink.Replay(context, record);
+        var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
+        var rule = AlarmRuleId.From(body.RuleId);
+        DeviceId? source = body.SourceId is { } id ? DeviceId.From(id) : null;
+        For(context.Partition).Recorded(record.Envelope.Kind, rule, source, record.Envelope.Ts);
+        Replayed(context.Partition).Recorded(record.Envelope.Kind, rule, source, record.Envelope.Ts);
+    }
+
+    /// <summary>First call after a replay: applies the requests whose transitions the log does not hold (the node stopped before it wrote them).</summary>
+    private void ApplyLost(PartitionContext context)
+    {
+        if (_replayed.TryRemove(context.Partition, out var replayed) && replayed.Take() is { Count: > 0 } lost)
+        {
+            sink.Handle(context, lost);
+        }
+    }
 
     private AlarmInput? Map(LogRecord record, bool replay)
     {

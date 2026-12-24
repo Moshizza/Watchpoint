@@ -175,7 +175,11 @@ When a scenario is set, random behaviours are disabled unless `"withRandom": tru
 ### 6.6 Event log and catch-up
 
 The engine numbers every event (`seq`, ulong). The connector stores `lastSeq` in the
-connection store (key `cursor`) **after** `FlushAsync` (INT S4). On reconnect (remote mode) or
+connection store (key `cursor`) **after** `FlushAsync` (INT S4). Events below it that the sink still holds (device not
+imported yet, IRT §7.4) are listed in key `cursor.held` until they settle, so an unknown device does not hold back the
+cursor: the next instance asks from the oldest listed one and reports only the listed ones and those above the cursor.
+Without the key (a store of before T1.16f) the list is empty. At most 4,096 are listed (32 KB); beyond, the cursor passes
+them and a crash or stop within the hold loses them (5012). On reconnect (remote mode) or
 restart, `CatchUpAsync` requests events with `seq > lastSeq` (engine keeps the last 100,000
 events). Embedded mode: the engine persists nothing; after a node restart the embedded site is
 regenerated from the seed with fresh state (documented limitation).
@@ -246,6 +250,8 @@ names — in en, fr, ar.
 | 5002 | Information | Simulator connected to {Url} |
 | 5003 | Warning | Simulator connection lost: {Reason} |
 | 5010 | Debug | Command {Command} on {Device} → {Outcome} |
+| 5011 | Debug | {Count} events of devices not imported yet are caught up again at the next start |
+| 5012 | Warning | {Count} more events of devices not imported yet than can be remembered |
 
 Connector metrics: `sim_events_emitted`, `sim_changes_emitted`, `sim_commands` (via
 `IConnectorMetrics`).
@@ -296,12 +302,15 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-U-036 | U | Emitted events and payloads match the type library (T1.17d) | Stress activity and commands: the emitted events are the expected ones; each exists on its device's type and its payload validates, in embedded and remote form |
 | SIM-U-037 | U | A list payload value maps to a list (T1.17d) | Embedded mode: e.g. `armFailed.openZones` |
 | SIM-U-038 | U | A JSON array payload value maps to a list (T1.17d) | Remote mode: the same payload as `wpsim` sends it |
+| SIM-U-039 | U | Events held when the connection stops are caught up once, and no other (T1.16f) | |
+| SIM-U-040 | U | Held events that settle are not caught up again (T1.16f) | |
 | SIM-I-001 | I | Embedded connection end-to-end through IRT | Create connection (office, autoImport) → 52 devices imported (20 doors + 20 readers + 2 areas + 10 zones) + IO; states flowing in STA |
 | SIM-I-002 | I | Remote mode against `wpsim` | Connects, inventory, live changes |
 | SIM-I-003 | I | Remote disconnect and catch-up | `/control/drop`, inject 5 events while down, reconnect → exactly 5 events catch-up, no duplicates |
 | SIM-I-004 | I | Remote session needs `welcome` (T1.25) | wpsim paused → socket accepted, no `welcome` → `Disconnected` (`connection.timeout`), never `Connected`; resumed → connects on the next attempt |
 | SIM-I-005 | I | Stress profile sustains load | campus + stress for 60 s → no rejected observations, pipeline throughput ≥ target (PIP-I-010) |
 | SIM-I-006 | I | Rename in simulator keeps native id (was misnumbered SIM-I-004, docs-mismatch, T1.17b) | `/control/rename` → vendor name updated, same device id; `DescribeAsync` asks the server for its live inventory (remote mode has no server→client push for an inventory change) |
+| SIM-I-007 | I | Remote event held when the connection stops is caught up once (T1.16f) | |
 
 The conformance suite (INT §12) runs against this connector in remote mode in T4.03.
 

@@ -6,6 +6,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using Watchpoint.Integration.Abstractions.Context;
+using Watchpoint.Integration.Abstractions.Model;
 using Watchpoint.Integration.Simulator.Engine;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Wpsim;
@@ -210,6 +211,43 @@ public sealed class RemoteSimulatorTests
     }
 
     [Fact]
+    public async Task SIM_I_007_Remote_event_held_when_the_connection_stops_is_caught_up_once()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var app = WpsimApp.Build(0);
+        await app.StartAsync(ct);
+        var address = app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        var settings = JsonSerializer.SerializeToElement(new { mode = "remote", url = address.Replace("http://", "ws://") + "/sim" });
+        var context = new TestConnectorContext(settings, new FakeTimeProvider());
+        context.Sink.Hold(new DeviceKey("sim-root", "door-0001"));
+        using var client = new HttpClient { BaseAddress = new Uri(address) };
+
+        await using (var first = new SimulatorConnector())
+        {
+            await first.InitializeAsync(context, ct);
+            await first.StartAsync(ct);
+            await UntilAsync(() => ((TestConnectionHealth)context.Health).Status == ConnectionStatus.Connected, "connected", ct);
+            await client.PostAsJsonAsync("/control/inject", new { device = "door-0001", @event = "test.held" }, ct);
+            await client.PostAsJsonAsync("/control/inject", new { device = "door-0002", @event = "test.known" }, ct);
+
+            // One held event does not stop the messages after it.
+            await UntilAsync(() => context.Sink.Events.ToArray().Any(e => e.EventPath == "test.known"), "the known device goes on", ct);
+            await first.StopAsync(ct);
+        }
+
+        context.Sink.Close();
+        await using var second = new SimulatorConnector();
+        await second.InitializeAsync(context, ct);
+        await second.StartAsync(ct);
+        await UntilAsync(() => context.Sink.Events.ToArray().Count(e => e.EventPath == "test.held") == 2, "the lost event is asked for again", ct);
+        await client.PostAsJsonAsync("/control/inject", new { device = "door-0002", @event = "test.after" }, ct);
+        await UntilAsync(() => context.Sink.Events.ToArray().Any(e => e.EventPath == "test.after"), "everything before it was handled", ct);
+        context.Sink.Events.ToArray().Count(e => e.EventPath == "test.held").ShouldBe(2);
+        context.Sink.Events.ToArray().Count(e => e.EventPath == "test.known").ShouldBe(1, "delivered before the stop: not again");
+        await second.StopAsync(ct);
+    }
+
+    [Fact]
     public async Task SIM_U_035_Remote_describe_requests_live_inventory()
     {
         var ct = TestContext.Current.CancellationToken;
@@ -258,6 +296,14 @@ public sealed class RemoteSimulatorTests
         {
             await app.StopAsync(ct);
             await app.DisposeAsync();
+        }
+    }
+
+    private static async Task UntilAsync(Func<bool> condition, string because, CancellationToken ct)
+    {
+        for (var started = _clock.GetTimestamp(); !condition(); await Task.Delay(TimeSpan.FromMilliseconds(20), _clock, ct))
+        {
+            _clock.GetElapsedTime(started).ShouldBeLessThan(TimeSpan.FromSeconds(10), because);
         }
     }
 }

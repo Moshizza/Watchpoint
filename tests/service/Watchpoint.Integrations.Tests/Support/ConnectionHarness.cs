@@ -43,7 +43,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     private readonly LoggerFactory _loggers;
     private readonly ConcurrentDictionary<ConnectionId, List<ConnectionStatusChangedEventArgs>> _transitions = new();
-    private readonly List<(ConnectionId Id, ConnectionState State, TaskCompletionSource<KernelConnectionStatus> Done)> _waiters = [];
+    private readonly List<(ConnectionId Id, ConnectionState State, int Occurrence, TaskCompletionSource<KernelConnectionStatus> Done)> _waiters = [];
     private readonly Lock _lock = new();
     private ConnectionManager? _manager;
 
@@ -139,7 +139,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
 
     public IReadOnlyList<ConnectionState> States(ConnectionId id) => [.. Transitions(id).Select(t => t.Status.State)];
 
-    /// <summary>Waits (bounded, real time) until the connection records a transition to <paramref name="state"/> (or is in it).</summary>
+    /// <summary>Waits (bounded, real time) until the connection has recorded <paramref name="occurrence"/> transitions to <paramref name="state"/>.</summary>
     public Task<KernelConnectionStatus> WaitForAsync(ConnectionId id, ConnectionState state, int occurrence = 1)
     {
         TaskCompletionSource<KernelConnectionStatus> done = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -151,7 +151,7 @@ internal sealed class ConnectionHarness : IAsyncDisposable
                 return Task.FromResult(seen[occurrence - 1].Status);
             }
 
-            _waiters.Add((id, state, done));
+            _waiters.Add((id, state, occurrence, done));
         }
 
         return done.Task.WaitAsync(TestTimeouts.Default, TestContext.Current.CancellationToken);
@@ -202,10 +202,12 @@ internal sealed class ConnectionHarness : IAsyncDisposable
             List<TaskCompletionSource<KernelConnectionStatus>> done = [];
             lock (_lock)
             {
-                _transitions.GetOrAdd(e.Status.Id, _ => []).Add(e);
+                var transitions = _transitions.GetOrAdd(e.Status.Id, _ => []);
+                transitions.Add(e);
+                var occurrences = transitions.Count(t => t.Status.State == e.Status.State);
                 for (var i = _waiters.Count - 1; i >= 0; i--)
                 {
-                    if (_waiters[i].Id == e.Status.Id && _waiters[i].State == e.Status.State)
+                    if (_waiters[i].Id == e.Status.Id && _waiters[i].State == e.Status.State && _waiters[i].Occurrence <= occurrences)
                     {
                         done.Add(_waiters[i].Done);
                         _waiters.RemoveAt(i);
@@ -338,6 +340,15 @@ internal sealed class FakeHost : IConnectionHost
     public Func<TimeSpan?> Due { get; set; } = () => null;
 
     public TimeSpan? FailoverDue(Connection connection) => Due();
+
+    /// <summary>Gets or sets what <see cref="IConnectionHost.ReadyHost"/> answers (default: no connected remote host).</summary>
+    public Func<Connection, HostId?> Ready { get; set; } = _ => null;
+
+    public HostId? ReadyHost(Connection connection) => Ready(connection);
+
+    /// <summary>Raises <see cref="HostChanged"/> for a connected host.</summary>
+    public void RaiseHostReady(HostId host) => HostChanged?.Invoke(new HostInfo(host, HostKind.Remote, LocalizedName.Of("host"),
+        Watchpoint.Integrations.Hosting.Contracts.HostState.Ready, null, null, null, null, null, [], null, null, null, true));
 
     /// <summary>Raises <see cref="HostChanged"/>.</summary>
     public void RaiseHostChanged() => HostChanged?.Invoke(new HostInfo(HostId.From(Guid.CreateVersion7()), HostKind.Remote, LocalizedName.Of("host"),

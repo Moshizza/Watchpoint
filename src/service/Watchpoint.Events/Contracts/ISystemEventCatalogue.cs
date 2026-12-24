@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 
@@ -16,9 +18,49 @@ public sealed record SystemEventDefinition(
     ParameterSchema Payload,
     string TitleKey,
     IReadOnlyList<string> PersonalDataFields,
-    bool DeviceBound);
+    bool DeviceBound)
+{
+    /// <summary>Creates the definition of an event of the system stream, titled <c>events.&lt;kind&gt;.title</c> as the journal and HIS title it.</summary>
+    /// <param name="kind">The kind.</param>
+    /// <param name="severity">The severity.</param>
+    /// <param name="personal">The payload fields that carry personal data.</param>
+    /// <param name="fields">The payload fields and their JSON types.</param>
+    /// <returns>The definition.</returns>
+    public static SystemEventDefinition Create(string kind, Severity severity, IReadOnlyList<string> personal, params (string Name, string Type)[] fields)
+    {
+        var properties = fields.ToDictionary(f => f.Name, f => new { type = f.Type });
+        var schema = JsonSerializer.SerializeToElement(new { type = "object", properties });
+        return new SystemEventDefinition(kind, severity, new ParameterSchema(schema), $"events.{kind}.title", personal, DeviceBound: false);
+    }
+}
 
-/// <summary>The catalogue of system events; modules register into it at start-up.</summary>
+/// <summary>Registration of the system events of a module (spec EVT §6).</summary>
+public static class SystemEventServiceCollectionExtensions
+{
+    /// <summary>
+    /// Declares system events of a module. The catalogue holds them from its creation, so a background service can publish
+    /// them whatever the order of the start-up tasks.
+    /// </summary>
+    /// <param name="services">The service collection.</param>
+    /// <param name="definitions">The definitions.</param>
+    /// <returns>The same collection.</returns>
+    public static IServiceCollection AddSystemEvents(this IServiceCollection services, params SystemEventDefinition[] definitions)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(definitions);
+        foreach (var definition in definitions)
+        {
+            services.AddSingleton(definition);
+        }
+
+        return services;
+    }
+}
+
+/// <summary>
+/// The catalogue of system events. It holds the definitions modules declare with
+/// <see cref="SystemEventServiceCollectionExtensions.AddSystemEvents"/> from its creation; more can be registered later.
+/// </summary>
 public interface ISystemEventCatalogue
 {
     /// <summary>Registers a definition; registering the same kind twice replaces it.</summary>

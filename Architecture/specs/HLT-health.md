@@ -85,17 +85,45 @@ site-settings documents. Status changes produce
 system events `health.warning` / `health.error` / `health.recovered { item, metric, value, from, to, threshold, unit }`
 (severity warning/fault) with hysteresis (recover below 90 % of the threshold for 2 min),
 so default alarm rule templates (`std.system.health.error`) can alarm on them and NOT can notify
-the IT group.
+the IT group. The kinds are declared at composition (`AddSystemEvents`, EVT §6). A transition happens
+once, so while the event log is unavailable its event waits (in order, at most 1,000, in memory) and is
+published with a later snapshot, at the time of that snapshot; an event the publisher refuses is logged (3704) and dropped.
+
+Each collector declares its `Scope`: `Site` for items that every node measures alike (Database, Event log, Files, Security,
+Licence, Backups), `Node` (the default) for items that one node alone reports (its resources, the connections it runs). The
+events of node items are raised by their node, those of site items by one node of the cluster (§6). `Site` is only right when
+every node sees the item: what the reporting node does not see raises no event. So a database that one *other* node cannot
+reach raises none; the dashboard shows it on that node.
 
 ## 6. Aggregation and history
 
+- The loops start at the end of the node's start-up (phase `Edge`, after the licence's first
+  validation). Earlier the streams, the tables, the thresholds and the licence are not ready: a snapshot
+  would raise system events for faults that do not exist. Until then the other nodes show the node as Unknown.
 - Each node computes its snapshot every 10 s and publishes it on core NATS (not JetStream)
   `wp.health.snapshot.<nodeId>`: a 10-second heartbeat of every node would fill the durable
   `WP_SYS` stream (30 days / 2 GB) and reach its HIS/ALM consumers for nothing; a missed snapshot
   is replaced 10 s later. `ClusterHealthAggregator` on every front node merges the latest
   snapshots (stale node snapshot > 30 s → node and its items Unknown; a member that never
   published → Unknown; site-wide items reported by several nodes are kept once, freshest first).
-  A collector that throws keeps its previous items, marked Unknown.
+  A collector that throws keeps its previous items, marked Unknown. A receiver of the snapshot
+  (system events, history) that throws is logged (3706) and stops neither the others nor the loop.
+- **Site-wide items raise their events once per site** (T9.05e). Every node measures them and keeps its own thresholds state;
+  the node that holds the singleton lease `site-health` (CLU §6; without a cluster it is always held) reports them:
+  - It compares its statuses with what was reported last and adds the events of the differences to its `SiteHealthReport`:
+    the reported status of each metric, the events waiting for the log, a revision. The report leaves with the snapshot,
+    **before** the events are published. The other nodes keep the latest report and pass it on with their own snapshots, so it
+    lives as long as any node runs.
+  - The node that takes over continues from that report: it publishes the waiting events again, then the changes it saw itself
+    since the last snapshot of the former node (also a fault that came and went), then the difference to the present status. A
+    metric that it still measures below the reported status recovers through the hysteresis, not at once: a node that has just
+    started has not seen the fault for long enough.
+  - The record id of such an event is derived from the chain of reports, the item, the metric, the status and how many events it
+    had. Two nodes give the same event the same id, and the log stores an id once within its duplicate window (2 min).
+  - A node that knows no report while the cluster has other members listens for 15 s before it starts a new chain. When all
+    nodes restarted, the faults present raise their events again, like those of node items.
+- A snapshot is not sent while the NATS connection is not open: the client would wait for the reconnection and stop the
+  node's health loop for the whole outage.
 - History: 5-minute aggregates (min/avg/max per metric) stored in `wp_health.metrics_5m` for 30
   days (sparkline charts and the capacity advisor).
 
@@ -178,6 +206,10 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | 3703 | Warning | Health snapshot could not be published |
 | 3704 | Warning | Health event {Kind} for {Item} could not be published |
 | 3705 | Warning | Health loop failed |
+| 3706 | Warning | Health receiver {Receiver} failed |
+| 3707 | Warning | Event log unavailable: {Count} health events wait for it (once per outage) |
+| 3708 | Information | This node now reports the site-wide health items |
+| 3709 | Information | This node no longer reports the site-wide health items |
 | 3710 | Information | Capacity recommendation: {Rule} |
 | 3720 | Information | Diagnostic bundle {BundleId} created ({Bytes} bytes) by {User} |
 
@@ -200,9 +232,24 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-029 | Dashboard rendering: statuses with colour + icon + text, drawer history chart |
 | HLT-U-030 | Translations coverage of labels, messages and recommendations |
 | HLT-U-031 | `log.effectiveRetention`: reserved bytes / ingest rate; Warning below `Log:Retention`, Error below 2 × snapshot interval, readiness degraded at the 64 MB floor |
+| HLT-U-032 | The `health.*` kinds are in the catalogue from its creation, before any start-up task |
+| HLT-U-033 | No snapshot before the node has started |
+| HLT-U-034 | A failing sink or observer stops neither the others nor the snapshot |
+| HLT-U-035 | Events wait in order while the event log is unavailable; a refused event is dropped; limit of 1,000 |
+| HLT-U-036 | Log 3700 without unit or threshold |
+| HLT-U-037 | A site-wide item raises its event once in a cluster; a node item on its own node |
+| HLT-U-038 | After a change of the reporting node no event is repeated, and what changed in between is reported |
+| HLT-U-039 | An event in flight when the node dies is published again under the same id; site events wait in order while the log is unavailable |
+| HLT-U-040 | A node that has just started takes over without a false recovery; one that knows no report listens first |
+| HLT-U-041 | The report survives the JSON of the snapshot channel; the site-wide collectors |
+| HLT-I-001 | On a real cluster (lease, core NATS, `WP_SYS` R3) the events are in the log once, across the isolation and the return of the reporting node |
+| HLT-I-002 | A snapshot does not wait for a lost NATS connection |
+| X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks
 
 | Task | Sections | Tests |
 |---|---|---|
 | T9.05 | all | HLT-U-001…HLT-U-031 |
+| T9.05b | §5, §6, §10 | HLT-U-032…HLT-U-036, EVT-U-030, X-EVT-ALL-C-001, X-HLT-EVT-C-001 |
+| T9.05e | §5, §6 site-wide events once per site | HLT-U-037…HLT-U-041, HLT-I-001, HLT-I-002, EVT-U-031 |

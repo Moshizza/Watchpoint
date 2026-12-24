@@ -99,14 +99,23 @@ public sealed record SystemEventDefinition(string Kind /* "<module>.<name>" lowe
 
 public interface ISystemEventCatalogue
 {
-    void Register(SystemEventDefinition definition);           // at module start-up (phase Catalogue)
+    void Register(SystemEventDefinition definition);           // later additions; modules use AddSystemEvents
     IReadOnlyList<SystemEventDefinition> All { get; }
 }
+
+// A module declares its events when it is composed: they are in the catalogue from its creation, so nothing can
+// publish them too early. Title key: `events.<kind>.title` (as the journal and HIS build it), in the UI's app bundle.
+services.AddSystemEvents(SystemEventDefinition.Create("maintenance.ended", Severity.Normal, [], ("id", "string"), ("endReason", "string")));
 
 public interface ISystemEventPublisher
 {
     // Device-bound events go to the device's partition (WP_LOG); others to WP_SYS.
     ValueTask PublishAsync(string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity,
+        RecordOrigin origin, CancellationToken ct);
+
+    // Same, under a record id chosen by the caller. The log stores an id once within its duplicate window: an event
+    // that may already be stored can be published again, also by another node (HLT §6).
+    ValueTask PublishAsync(Guid eventId, string kind, IReadOnlyDictionary<string, WpValue> payload, Guid? relatedEntity,
         RecordOrigin origin, CancellationToken ct);
 }
 ```
@@ -121,7 +130,11 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `pipeline.flooding` | PIP | warning |
 | `host.childProcessFailed` | HST | fault |
 | `configuration.published`, `configuration.rolledBack` | CFG (M3) | info |
-| `maintenance.started`, `maintenance.ended` | MNT (M3) | warning / info |
+| `maintenance.started`, `maintenance.ended`, `maintenance.overdue`, `maintenance.reminder` | MNT (M3) | warning / info / warning / info |
+| `integrations.hostCrashLoop` | IHO | fault |
+| `history.lagWarning` | HIS | warning |
+| `rights.changed` | RGT | info |
+| `health.warning`, `health.error`, `health.recovered` | HLT (M9) | warning / fault / info |
 | `licence.*` | LIC (M7) | various |
 | `cluster.*` | CLU (M9) | various |
 
@@ -225,6 +238,9 @@ Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 | EVT-U-020 | U | Event types endpoint lists device and system definitions |
 | EVT-U-027 | U | `events` hub topic: snapshot then masked deltas within the caller's scope (T2.15) |
 | EVT-U-028 | U | `events` hub topic: filter validation and filter update (T2.15) |
+| EVT-U-030 | U | Events declared with `AddSystemEvents` are in the catalogue from its creation |
+| EVT-U-031 | U | An event keeps the record id its publisher chose |
+| X-EVT-ALL-C-001 | C | Every kind a module raises is registered, titled in en/fr/ar and accepted by the real publisher |
 | EVT-I-001 | I | Simulator events appear in live topic and in history |
 | EVT-I-002 | I | Health events derived end-to-end (simulator device offline) |
 | EVT-I-003 | I | Journal query with cursor over 10,000 events |
@@ -246,7 +262,7 @@ Where the implementation refines this spec (`docs-mismatch`):
   time carried by the UUID v7 envelope id.
 - `HealthEventDeriver.Process` is the pure part of `OnRecords` (the partition context is internal to PIP); derived record ids are deterministic
   (hash of the source record id and kind) so a recovery replay does not duplicate events.
-- Initial catalogue: identity, integrations, pipeline and host kinds are registered by `InitialCatalogue`. `IdentitySystemEventSink` implements
+- Initial catalogue: identity, integrations, pipeline, host, history and rights kinds are registered by `InitialCatalogue` (their modules do not reference EVT); the others are declared by their module. `IdentitySystemEventSink` implements
   IDN's `ISystemEventSink` and keeps the `identity.*` / `rights.changed` definitions in step with the keys identity sends.
 - Live topic: `EventsTopic` (subscriptions, matching, snapshot, `ResumeAsync` from a WP_LOG sequence, `events.live.resume_expired` when older than
   the retention) is in place. The hub registration (`EventsLiveTopic`, `AddLiveTopic`) was missing after T1.20 and was added by T2.15: filter

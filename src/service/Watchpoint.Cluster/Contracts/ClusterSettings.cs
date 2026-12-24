@@ -38,7 +38,7 @@ public sealed record ClusterSettings
     /// <summary>Gets the CAS operations in flight during a renewal round (ADR-001: 256 for 5,000 leases in ~100 ms).</summary>
     public int RenewalConcurrency { get; init; } = 256;
 
-    /// <summary>Gets the time a node waits after start before acquiring leases, so that the other members are known.</summary>
+    /// <summary>Gets the time a node waits after it joined and read the members before acquiring leases, so that the nodes starting with it appear.</summary>
     public TimeSpan SettleDelay { get; init; } = TimeSpan.FromSeconds(4);
 
     /// <summary>Gets the time a free lease waits for its preferred node before another node takes it.</summary>

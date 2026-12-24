@@ -107,8 +107,9 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
     /// <summary>Sets an alarm to the state a replayed record says it had (idempotent): used at recovery.</summary>
     /// <param name="body">The record body.</param>
     /// <param name="rule">The rule of the alarm, when it still exists (policy and title of an alarm not in the snapshot).</param>
-    /// <param name="kind">The record kind (escalations restore the steps that fired).</param>
-    public void Replay(History.Contracts.AlarmTransitionBody body, AlarmRule? rule, string? kind = null)
+    /// <param name="kind">The record kind (escalations restore the steps that fired, shelvings their end, procedure answers the answer).</param>
+    /// <param name="at">The time of the record.</param>
+    public void Replay(History.Contracts.AlarmTransitionBody body, AlarmRule? rule, string? kind = null, DateTimeOffset at = default)
     {
         ArgumentNullException.ThrowIfNull(body);
         var id = AlarmId.From(body.Id);
@@ -143,8 +144,23 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
             ClosedBy = body.ClosedBy is { } cb ? UserId.From(cb) : null,
             Report = body.Report,
             EscalationLevel = body.EscalationLevel,
-            ConditionActive = state is AlarmState.Active or AlarmState.Acknowledged || (state == AlarmState.Shelved && existing?.ConditionActive != false),
+            Procedure = body.ProcedureId is { } procedure ? ProcedureId.From(procedure) : null,
+            ProcedureVersion = body.ProcedureVersion,
+            ConditionActive = state is AlarmState.Active or AlarmState.Acknowledged
+                || (state == AlarmState.Shelved && (kind == "alarm.occurred" || (existing?.ConditionActive ?? body.ResolvedAt is null))),
         };
+        alarm = ReplayShelving(alarm, existing, body, kind, at);
+        if (kind == "alarm.procedureAnswered" && DetailText(body, "step") is { } answered && DetailText(body, "answer") is { } answer)
+        {
+            alarm = alarm with
+            {
+                ProcedureAnswers = new Dictionary<string, ProcedureAnswer>(alarm.ProcedureAnswers)
+                {
+                    [answered] = new(answer, body.Detail!.Value.TryGetProperty("falseAlarm", out var falseAlarm) && falseAlarm.ValueKind == System.Text.Json.JsonValueKind.True),
+                },
+            };
+        }
+
         if (body.Owner is { ValueKind: System.Text.Json.JsonValueKind.Object } owner)
         {
             alarm = alarm with { Owner = System.Text.Json.JsonSerializer.Deserialize(owner, AlarmJson.Info<AlarmOwner>()) };
@@ -160,16 +176,43 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
             };
         }
 
-        Alarms = Alarms.SetItem(id, alarm);
-        if (alarm.IsOpen)
-        {
-            Index(alarm);
-        }
-        else if (_open.TryGetValue((alarm.RuleId, alarm.Source.Device), out var ids) && ids.Remove(id) && ids.Count == 0)
-        {
-            _open.Remove((alarm.RuleId, alarm.Source.Device));
-        }
+        // Changed since the last snapshot, like a transition: the next checkpoint is past this record.
+        Store(alarm);
     }
+
+    /// <summary>The shelving after a replayed record: only <c>alarm.shelved</c> says until when, by whom and why; the end is its time plus its duration.</summary>
+    private static Alarm ReplayShelving(Alarm alarm, Alarm? existing, History.Contracts.AlarmTransitionBody body, string? kind, DateTimeOffset at)
+    {
+        if (alarm.State != AlarmState.Shelved)
+        {
+            return alarm with { ShelvedUntil = null, ShelvedBy = null, ShelveReason = null, StateBeforeShelve = null };
+        }
+
+        if (kind != "alarm.shelved")
+        {
+            return alarm;
+        }
+
+        var before = existing is { State: not AlarmState.Shelved } ? existing.State : (body.AcknowledgedAt, body.ResolvedAt) switch
+        {
+            (null, null) => AlarmState.Active,
+            (null, _) => AlarmState.ActiveResolved,
+            (_, null) => AlarmState.Acknowledged,
+            _ => AlarmState.Resolved,
+        };
+        return alarm with
+        {
+            StateBeforeShelve = before,
+            ShelvedUntil = TimeSpan.TryParse(DetailText(body, "duration"), System.Globalization.CultureInfo.InvariantCulture, out var duration) ? at + duration : null,
+            ShelvedBy = body.Actor?.User is { } user ? UserId.From(user) : null,
+            ShelveReason = DetailText(body, "reason"),
+        };
+    }
+
+    private static string? DetailText(History.Contracts.AlarmTransitionBody body, string name) =>
+        body.Detail is { ValueKind: System.Text.Json.JsonValueKind.Object } detail && detail.TryGetProperty(name, out var value) && value.ValueKind == System.Text.Json.JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     /// <summary>Applies a raise request.</summary>
     /// <param name="spec">The rule.</param>
@@ -552,12 +595,12 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
         }
     }
 
-    /// <summary>Ends the shelving of the alarms whose time is up.</summary>
+    /// <summary>Ends the shelving of the alarms whose time is up. A shelving without an end is over: an alarm must not stay hidden for ever.</summary>
     /// <param name="now">The time.</param>
     /// <returns>The transitions.</returns>
     public IReadOnlyList<AlarmTransition> ExpireShelving(DateTimeOffset now)
     {
-        var due = All.Where(a => a is { State: AlarmState.Shelved, ShelvedUntil: { } until } && until <= now).Select(a => a.Id).ToList();
+        var due = All.Where(a => a.State == AlarmState.Shelved && (a.ShelvedUntil is not { } until || until <= now)).Select(a => a.Id).ToList();
         return [.. due.SelectMany(id => Unshelve(id, AlarmActor.System, now).TryGetValue(out var t, out _) ? t : [])];
     }
 
@@ -707,7 +750,12 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
 
     private AlarmTransition Store(AlarmTransition t)
     {
-        var alarm = t.Alarm;
+        Store(t.Alarm);
+        return t;
+    }
+
+    private void Store(Alarm alarm)
+    {
         Alarms = Alarms.SetItem(alarm.Id, alarm);
         _changed.Add(alarm.Id);
         if (alarm.IsOpen)
@@ -724,8 +772,6 @@ internal sealed class AlarmLifecycle(int partition, Procedures.IProcedureCatalog
 
             _removed.Add(alarm.Id);
         }
-
-        return t;
     }
 
     private void Index(Alarm alarm)

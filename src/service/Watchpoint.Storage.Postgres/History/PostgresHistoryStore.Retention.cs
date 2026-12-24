@@ -1,3 +1,4 @@
+using System.Runtime.ExceptionServices;
 using Npgsql;
 using NpgsqlTypes;
 using Watchpoint.Storage.Contracts;
@@ -6,6 +7,9 @@ namespace Watchpoint.Storage.Postgres.History;
 
 internal sealed partial class PostgresHistoryStore
 {
+    /// <summary>How long a policy change waits for a table or for another node; the pass then fails and the caller retries it.</summary>
+    private const string PolicyLockTimeout = "2s";
+
     private static readonly string[] _aggregateTables = [HistoryAggregates.EventsHourly, HistoryAggregates.AlarmsDaily, HistoryAggregates.PropertyHourly];
 
     public async Task<IReadOnlyDictionary<string, int>> GetRetentionOverridesAsync(CancellationToken ct)
@@ -30,13 +34,7 @@ internal sealed partial class PostgresHistoryStore
         {
             foreach (var (table, retention) in retentionByTable)
             {
-                await using (var remove = new NpgsqlCommand($"SELECT remove_retention_policy('wp_history.{table}', if_exists => true)", connection))
-                {
-                    await remove.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                }
-
-                await using var add = new NpgsqlCommand($"SELECT add_retention_policy('wp_history.{table}', INTERVAL '{Days(retention)} days', if_not_exists => true)", connection);
-                await add.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await ApplyRetentionPolicyAsync(connection, table, Days(retention), ct).ConfigureAwait(false);
 
                 // TimescaleDB drops chunks on its own background schedule, not synchronously with this call.
                 dropped[table] = 0;
@@ -89,17 +87,23 @@ internal sealed partial class PostgresHistoryStore
             return;
         }
 
+        PostgresException? busy = null;
         foreach (var plan in HistoryCompression.Tables)
         {
-            await using (var alter = new NpgsqlCommand(
-                $"ALTER TABLE wp_history.{plan.Table} SET (timescaledb.compress, timescaledb.compress_segmentby = '{plan.SegmentBy}', timescaledb.compress_orderby = 'time DESC')",
-                connection))
+            try
             {
-                await alter.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                await ApplyCompressionPlanAsync(connection, plan, ct).ConfigureAwait(false);
             }
+            catch (PostgresException ex) when (string.Equals(ex.SqlState, PostgresErrorCodes.LockNotAvailable, StringComparison.Ordinal))
+            {
+                // A job or another node is working on this table: the others still get their settings, and the caller retries the pass.
+                busy = ex;
+            }
+        }
 
-            await using var policy = new NpgsqlCommand($"SELECT add_compression_policy('wp_history.{plan.Table}', INTERVAL '{plan.AfterDays} days', if_not_exists => true)", connection);
-            await policy.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+        if (busy is not null)
+        {
+            ExceptionDispatchInfo.Throw(busy);
         }
     }
 
@@ -302,6 +306,78 @@ internal sealed partial class PostgresHistoryStore
         command.Parameters.AddWithValue("name", name);
         command.Parameters.Add(new NpgsqlParameter("watermark", NpgsqlDbType.TimestampTz) { Value = watermark.UtcDateTime });
         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Replaces the retention policy only when its limit changed: removing a policy stops its running job and erases its run statistics.
+    /// The advisory lock serialises the nodes, which otherwise delete the same job at once.
+    /// </summary>
+    private static async Task ApplyRetentionPolicyAsync(NpgsqlConnection connection, string table, int days, CancellationToken ct)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_retention'))", ct).ConfigureAwait(false);
+        const string Unchanged = """
+            SELECT EXISTS (SELECT 1 FROM timescaledb_information.jobs
+            WHERE hypertable_schema = 'wp_history' AND hypertable_name = @table AND proc_name = 'policy_retention'
+              AND (config->>'drop_after')::interval = make_interval(days => @days))
+            """;
+        await using (var command = new NpgsqlCommand(Unchanged, connection, transaction))
+        {
+            command.Parameters.AddWithValue("table", table);
+            command.Parameters.AddWithValue("days", days);
+            if ((bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!)
+            {
+                return;
+            }
+        }
+
+        await ExecuteAsync(connection, transaction, $"SELECT remove_retention_policy('wp_history.{table}', if_exists => true)", ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, $"SELECT add_retention_policy('wp_history.{table}', INTERVAL '{days} days')", ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Sets the compression parameters only when they differ: the <c>ALTER TABLE</c> takes an exclusive lock, so it waits for a running
+    /// compression job, and every read and write of the table waits behind it. When they do differ it waits <see cref="PolicyLockTimeout"/> at most.
+    /// </summary>
+    private static async Task ApplyCompressionPlanAsync(NpgsqlConnection connection, HistoryCompression.Plan plan, CancellationToken ct)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(ct).ConfigureAwait(false);
+
+        // The writers start after this pass, and everything that needs the table queues behind a waiting ALTER TABLE: give up quickly.
+        await ExecuteAsync(connection, transaction, $"SET LOCAL lock_timeout = '{PolicyLockTimeout}'", ct).ConfigureAwait(false);
+        await ExecuteAsync(connection, transaction, "SELECT pg_advisory_xact_lock(hashtext('wp_history_compression'))", ct).ConfigureAwait(false);
+        const string Unchanged = """
+            SELECT count(*) = 2
+               AND count(*) FILTER (WHERE attname = @segmentBy AND segmentby_column_index = 1) = 1
+               AND count(*) FILTER (WHERE attname = 'time' AND orderby_column_index = 1 AND NOT orderby_asc) = 1
+            FROM timescaledb_information.compression_settings
+            WHERE hypertable_schema = 'wp_history' AND hypertable_name = @table
+            """;
+        bool unchanged;
+        await using (var command = new NpgsqlCommand(Unchanged, connection, transaction))
+        {
+            command.Parameters.AddWithValue("table", plan.Table);
+            command.Parameters.AddWithValue("segmentBy", plan.SegmentBy);
+            unchanged = (bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+        }
+
+        if (!unchanged)
+        {
+            await ExecuteAsync(
+                connection,
+                transaction,
+                $"ALTER TABLE wp_history.{plan.Table} SET (timescaledb.compress, timescaledb.compress_segmentby = '{plan.SegmentBy}', timescaledb.compress_orderby = 'time DESC')",
+                ct).ConfigureAwait(false);
+        }
+
+        await ExecuteAsync(
+            connection,
+            transaction,
+            $"SELECT add_compression_policy('wp_history.{plan.Table}', INTERVAL '{plan.AfterDays} days', if_not_exists => true)",
+            ct).ConfigureAwait(false);
+        await transaction.CommitAsync(ct).ConfigureAwait(false);
     }
 
     private static async Task<bool> IsTimescaleAsync(NpgsqlConnection connection, CancellationToken ct)

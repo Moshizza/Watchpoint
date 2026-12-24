@@ -431,6 +431,16 @@
           }
         }
       }
+    },
+    "family": {
+      "operation": {
+        "alarms": "Alarmes",
+        "commands": "Commandes",
+        "devices": "Équipements",
+        "workspace": "Espace de travail"
+      },
+      "configuration": "Configuration",
+      "administration": "Administration"
     }
   },
   "commands": {
@@ -571,6 +581,81 @@
       "location": "Emplacement (facultatif)",
       "save": "Enregistrer la note",
       "saved": "Note ajoutée"
+    }
+  },
+  "events": {
+    "identity": {
+      "signedIn": {
+        "title": "Utilisateur connecté"
+      },
+      "signInFailed": {
+        "title": "Échec de connexion"
+      },
+      "accountLocked": {
+        "title": "Compte verrouillé"
+      },
+      "breakGlassUsed": {
+        "title": "Compte d’urgence utilisé"
+      }
+    },
+    "integrations": {
+      "connectionStateChanged": {
+        "title": "État de la connexion modifié"
+      },
+      "connectionFaulted": {
+        "title": "Connexion en défaut"
+      },
+      "hostCrashLoop": {
+        "title": "Arrêts répétés d’un hôte d’intégration"
+      },
+      "packageInstalled": {
+        "title": "Paquet d’intégration installé"
+      }
+    },
+    "pipeline": {
+      "flooding": {
+        "title": "Une connexion envoie trop d’enregistrements"
+      }
+    },
+    "host": {
+      "childProcessFailed": {
+        "title": "Échec d’un processus du service"
+      }
+    },
+    "history": {
+      "lagWarning": {
+        "title": "Retard d’écriture de l’historique"
+      }
+    },
+    "rights": {
+      "changed": {
+        "title": "Droits des utilisateurs modifiés"
+      }
+    },
+    "maintenance": {
+      "started": {
+        "title": "Maintenance démarrée"
+      },
+      "ended": {
+        "title": "Maintenance terminée"
+      },
+      "overdue": {
+        "title": "Maintenance en retard"
+      },
+      "reminder": {
+        "title": "Fin de maintenance proche"
+      }
+    },
+    "health": {
+      "warning": {
+        "title": "Avertissement sur la santé du système"
+      },
+      "error": {
+        "title": "Erreur de santé du système"
+      },
+      "recovered": {
+        "title": "Santé du système rétablie"
+      }
     }
   },
   "signIn": {
@@ -1071,6 +1156,7 @@
       "audit": "Audit",
       "drafts": "Brouillons",
       "versions": "Versions",
+      "workstations": "Postes de travail",
       "health": "État du système"
     },
     "groups": {
@@ -1083,6 +1169,7 @@
       "sessions": "Sessions",
       "audit": "Audit",
       "history": "Brouillons et historique",
+      "workstations": "Postes de travail",
       "system": "Système"
     },
     "home": {
@@ -1408,6 +1495,549 @@
         "key": "Clé",
         "familyId": "Famille",
         "color": "Couleur"
+      }
+    },
+    "workstations": {
+      "name": "Nom",
+      "os": "Système d'exploitation",
+      "shell": "Version du shell",
+      "enrolled": "Enrôlé",
+      "enrolledBy": "{at} par {by}",
+      "lastSeen": "Dernière activité",
+      "never": "Jamais",
+      "certificate": "Expiration du certificat",
+      "state": "État",
+      "actions": "Actions",
+      "states": {
+        "active": "Actif",
+        "revoked": "Révoqué",
+        "expired": "Certificat expiré"
+      },
+      "none": "Aucun poste de travail n'est enrôlé.",
+      "newCode": "Nouveau code d'enrôlement",
+      "create": "Créer le code",
+      "codeName": "Nom du poste (facultatif)",
+      "codeValidity": "Valable pendant (minutes)",
+      "codeOnce": "Saisissez ce code sur le poste. Il n'est affiché qu'une fois.",
+      "codeExpires": "Expire {at}",
+      "copy": "Copier",
+      "copied": "Copié",
+      "revoke": "Révoquer",
+      "revokeNamed": "Révoquer {name}",
+      "revokeTitle": "Révoquer {name} ?",
+      "revokeText": "Le certificat du poste est refusé dès maintenant et ses sessions sont déconnectées."
+    },
+    "users": {
+      "template": "Modèle",
+      "clientKinds": {
+        "desktop": "Bureau",
+        "web": "Web",
+        "mobile": "Mobile",
+        "api": "API"
+      },
+      "editor": {
+        "tabs": "Sections de l'utilisateur",
+        "noGroup": "Cet utilisateur n'appartient à aucun groupe.",
+        "tab": {
+          "identity": "Identité",
+          "security": "Sécurité",
+          "groups": "Groupes",
+          "rights": "Droits",
+          "sessions": "Sessions",
+          "audit": "Audit"
+        }
+      },
+      "rights": {
+        "title": "Droits",
+        "add": "Ajouter une permission",
+        "discard": "Annuler les modifications",
+        "none": "Aucune permission n'est accordée.",
+        "otherFamily": "Autres",
+        "edit": "Modifier",
+        "remove": "Retirer",
+        "editNamed": "Modifier {permission}",
+        "removeNamed": "Retirer {permission}",
+        "scheduled": "Calendrier {calendar}",
+        "manual": "Manuel",
+        "copiedFrom": "Copié depuis {user}",
+        "directoryMapping": "Groupe d'annuaire {group}",
+        "ownReadOnly": "Vous ne pouvez pas modifier vos propres droits : un autre administrateur doit le faire."
+      },
+      "grant": {
+        "addTitle": "Ajouter une permission",
+        "editTitle": "Modifier la permission",
+        "apply": "Appliquer",
+        "permission": "Permission",
+        "sensitive": "Sensible",
+        "sensitiveWarning": "Cette permission est sensible : elle donne accès à la sécurité ou à des données personnelles. Accordez-la avec prudence.",
+        "scope": "Portée",
+        "everything": "Tout",
+        "scopeEverythingOnly": "Cette permission s'applique à tout le système.",
+        "scopeKinds": {
+          "locations": "Emplacements",
+          "sites": "Sites",
+          "servers": "Serveurs",
+          "devices": "Équipements",
+          "categories": "Catégories",
+          "types": "Types d'équipement",
+          "tagsAny": "Avec l'une de ces étiquettes",
+          "tagsExclude": "Sauf avec ces étiquettes"
+        },
+        "schedule": "Calendrier",
+        "always": "Toujours",
+        "constraintsTitle": "Contraintes",
+        "constraints": {
+          "requireReason": "Motif obligatoire",
+          "requireFourEyes": "Seconde personne obligatoire",
+          "requireStepUp": "Réauthentification obligatoire",
+          "maxDurationSeconds": "Durée maximale (secondes)",
+          "priorityMin": "Priorité la plus basse",
+          "priorityMax": "Priorité la plus haute",
+          "clientKinds": "Uniquement depuis",
+          "maxLookbackSeconds": "Historique maximal (secondes)"
+        },
+        "chips": {
+          "maxDuration": "Au plus {seconds} s",
+          "priority": "Priorité {min}–{max}",
+          "maxLookback": "Historique jusqu'à {seconds} s"
+        }
+      },
+      "inspector": {
+        "title": "Droits effectifs",
+        "permission": "Permission",
+        "pick": "Choisir une permission",
+        "searchDevice": "Rechercher des équipements",
+        "device": "Équipement",
+        "anyDevice": "Aucun équipement (système)",
+        "allowed": "Autorisé",
+        "denied": "Refusé",
+        "noGrant": "Aucune attribution ne donne cette permission.",
+        "reasons": {
+          "matched": "correspond",
+          "permission": "concerne une autre permission",
+          "scope": "ne couvre pas cet équipement",
+          "schedule": "est hors de son calendrier"
+        }
+      },
+      "groups": {
+        "new": "Nouveau groupe",
+        "none": "Il n'y a aucun groupe d'utilisateurs.",
+        "name": "Nom",
+        "description": "Description",
+        "members": "Membres",
+        "managers": "Gestionnaires",
+        "memberCount": "{count, plural, =0 {Aucun membre} one {# membre} other {# membres}}",
+        "remove": "Retirer",
+        "removeNamed": "Retirer {name}",
+        "pick": "Ajouter à {list}",
+        "pickUser": "Choisir un utilisateur",
+        "add": "Ajouter",
+        "save": "Enregistrer",
+        "saved": "Groupe enregistré.",
+        "delete": "Supprimer"
+      },
+      "copy": {
+        "tabs": "Vues de la copie de droits",
+        "tab": {
+          "copy": "Copier",
+          "history": "Historique",
+          "compare": "Comparer des utilisateurs"
+        },
+        "steps": "Étapes",
+        "stepLabel": "{n}. {name}",
+        "step": {
+          "source": "Source",
+          "targets": "Cibles",
+          "what": "Éléments à copier",
+          "scope": "Traduction de la portée",
+          "preview": "Aperçu",
+          "apply": "Appliquer"
+        },
+        "source": "Utilisateur source",
+        "pickSource": "Choisir la source",
+        "templateOption": "{name} (modèle)",
+        "targetGroups": "Groupes",
+        "groupOption": "{name} ({count, plural, =0 {aucun membre} one {# membre} other {# membres}})",
+        "targetUsers": "Utilisateurs",
+        "searchUsers": "Rechercher des utilisateurs",
+        "exclusions": "Exclusions",
+        "skipAdministrators": "Ne pas modifier les administrateurs",
+        "skipDisabled": "Ne pas modifier les utilisateurs désactivés",
+        "targetCount": "{users, plural, =0 {Aucun utilisateur} one {# utilisateur} other {# utilisateurs}} et {groups, plural, =0 {aucun groupe} one {# groupe} other {# groupes}} ({members, plural, one {# membre} other {# membres}})",
+        "what": "Éléments à copier",
+        "whatItems": {
+          "grants": "Permissions",
+          "clientAccess": "Accès des clients",
+          "workstations": "Restrictions de postes",
+          "sessionPolicy": "Règles de session",
+          "groupMemberships": "Appartenance aux groupes",
+          "notificationSubscriptions": "Abonnements aux notifications",
+          "language": "Langue",
+          "mfaPolicy": "Règle de vérification en deux étapes"
+        },
+        "mode": "Mode",
+        "modes": {
+          "replace": "Remplacer",
+          "merge": "Fusionner",
+          "remove": "Retirer"
+        },
+        "modeExplanations": {
+          "replace": "Les cibles obtiennent exactement ce qu'a la source : ce qu'elles ont et que la source n'a pas est retiré.",
+          "merge": "Ce qu'a la source est ajouté à ce qu'ont les cibles ; rien n'est retiré.",
+          "remove": "Ce qu'a la source est retiré aux cibles."
+        },
+        "noReferences": "Les permissions de la source ne font référence à aucun emplacement, serveur, équipement ou étiquette : il n'y a rien à traduire.",
+        "referenceKind": "Type",
+        "reference": "Fait référence à",
+        "mapTo": "Dans la copie",
+        "kinds": {
+          "location": "Emplacement",
+          "server": "Serveur",
+          "device": "Équipement",
+          "tag": "Étiquette"
+        },
+        "keep": "Conserver",
+        "mapNamed": "Remplacer {name} par",
+        "allMapped": "Toutes les références sont remplacées.",
+        "unmapped": "{count, plural, one {# référence est conservée telle quelle :} other {# références sont conservées telles quelles :}}",
+        "preview": "Aperçu",
+        "next": "Suivant",
+        "back": "Retour",
+        "totals": "{users, plural, one {# utilisateur change} other {# utilisateurs changent}} : {added} ajoutées, {removed} retirées, {changed} modifiées.",
+        "validFor": "Cet aperçu est valable encore {time}.",
+        "expired": "L'aperçu a expiré : refaites l'aperçu.",
+        "previewAgain": "Refaire l'aperçu",
+        "warnings": "Avertissements",
+        "targetSummary": "{added} ajoutées, {removed} retirées, {changed} modifiées",
+        "diff": {
+          "Added": "Ajoutée",
+          "Removed": "Retirée",
+          "Changed": "Modifiée"
+        },
+        "fieldChange": "{field} : {before} → {after}",
+        "fields": {
+          "clientAccess": "Accès des clients",
+          "workstations": "Postes",
+          "sessionPolicy": "Règles de session",
+          "groupMemberships": "Groupes",
+          "notificationSubscriptions": "Abonnements aux notifications",
+          "language": "Langue",
+          "mfaPolicy": "Vérification en deux étapes",
+          "groups": "Groupes"
+        },
+        "skippedGrant": "{permission} n'est pas copiée : {reason}",
+        "skippedTargets": "Utilisateurs non modifiés",
+        "reason": "Motif",
+        "apply": "Appliquer la copie",
+        "applied": "Les droits {count, plural, one {de # utilisateur ont été copiés} other {de # utilisateurs ont été copiés}}.",
+        "awaitingApproval": "La copie attend une approbation.",
+        "openDraft": "Ouvrir le brouillon",
+        "openOperation": "La voir dans l'historique",
+        "newCopy": "Nouvelle copie",
+        "noHistory": "Aucune copie de droits pour l'instant.",
+        "when": "Date",
+        "targets": "Utilisateurs",
+        "actions": "Actions",
+        "undo": "Annuler",
+        "reapply": "Réappliquer",
+        "undone": "Annulée",
+        "isUndo": "Annulation d'une copie",
+        "loadingPreview": "Préparation d’un nouvel aperçu…",
+        "administratorsHidden": "Les administrateurs et les comptes de secours sont exclus : seul un administrateur les modifie."
+      },
+      "compare": {
+        "a": "Utilisateur A",
+        "b": "Utilisateur B",
+        "pick": "Choisir un utilisateur",
+        "kinds": {
+          "OnlyInA": "Seulement l'utilisateur A ({count})",
+          "OnlyInB": "Seulement l'utilisateur B ({count})",
+          "Different": "Différentes ({count})",
+          "Identical": "Identiques ({count})"
+        }
+      },
+      "save": "Enregistrer",
+      "discard": "Annuler les modifications",
+      "kind": {
+        "person": "Personne",
+        "template": "Modèle",
+        "script": "Script",
+        "federation": "Fédération",
+        "breakGlass": "Bris de glace"
+      },
+      "authSource": {
+        "local": "Compte local",
+        "directory": "Annuaire (LDAP)",
+        "oidc": "Authentification unique (OIDC)",
+        "none": "Sans connexion"
+      },
+      "mfa": {
+        "inherit": "Par défaut du site",
+        "required": "Obligatoire",
+        "notRequired": "Non obligatoire"
+      },
+      "languages": {
+        "en": "English",
+        "fr": "Français",
+        "ar": "العربية"
+      },
+      "validity": {
+        "always": "Toujours",
+        "until": "Jusqu’au {at}",
+        "expired": "Expiré le {at}",
+        "from": "À partir du {at}"
+      },
+      "grid": {
+        "search": "Rechercher",
+        "group": "Groupe",
+        "kind": "Type",
+        "drift": "Écart au modèle",
+        "any": "Tous",
+        "selectAll": "Sélectionner tous les utilisateurs affichés",
+        "select": "Sélectionner {name}",
+        "selected": "{count, plural, =0 {Aucun utilisateur sélectionné} one {# utilisateur sélectionné} other {# utilisateurs sélectionnés}}",
+        "yes": "Oui",
+        "no": "Non",
+        "never": "Jamais",
+        "none": "Aucun utilisateur ne correspond à ces filtres.",
+        "columns": {
+          "name": "Nom",
+          "login": "Identifiant",
+          "kind": "Type",
+          "groups": "Groupes",
+          "enabled": "Actif",
+          "validity": "Validité",
+          "lastSignIn": "Dernière connexion",
+          "mfa": "MFA",
+          "drift": "Modèle"
+        }
+      },
+      "drift": {
+        "status": {
+          "NotFromTemplate": "Pas issu d’un modèle",
+          "InSync": "À jour",
+          "TemplateChanged": "Modèle modifié",
+          "ModifiedManually": "Modifié manuellement",
+          "TemplateChangedAndModified": "Modèle et droits modifiés"
+        },
+        "tooltip": "Issu du modèle {template} : {added} ajout(s) manuel(s), {missing} manquant(s), {changed} modifié(s)",
+        "reapply": "Réappliquer"
+      },
+      "bulk": {
+        "title": "Action groupée",
+        "onSelection": "Action sur la sélection…",
+        "onGroup": "Action sur un groupe…",
+        "group": "Groupe",
+        "pickGroup": "Choisissez un groupe",
+        "action": "Action",
+        "validUntil": "Nouvelle fin de validité",
+        "confirm": "Confirmer",
+        "actions": {
+          "disable": "Désactiver",
+          "extendValidity": "Prolonger la validité",
+          "signOut": "Déconnecter",
+          "forcePasswordChange": "Imposer un changement de mot de passe",
+          "resetMfa": "Réinitialiser la MFA"
+        },
+        "summary": {
+          "disable": "{count, plural, =0 {Aucun utilisateur ne sera désactivé.} one {# utilisateur sera désactivé.} other {# utilisateurs seront désactivés.}}",
+          "extendValidity": "{count, plural, =0 {Aucune validité ne changera.} one {La validité de # utilisateur sera prolongée.} other {La validité de # utilisateurs sera prolongée.}}",
+          "signOut": "{count, plural, =0 {Aucun utilisateur ne sera déconnecté.} one {# utilisateur sera déconnecté de toutes ses sessions.} other {# utilisateurs seront déconnectés de toutes leurs sessions.}}",
+          "forcePasswordChange": "{count, plural, =0 {Aucun utilisateur ne devra changer de mot de passe.} one {# utilisateur devra changer de mot de passe à la prochaine connexion.} other {# utilisateurs devront changer de mot de passe à la prochaine connexion.}}",
+          "resetMfa": "{count, plural, =0 {Aucune MFA ne sera réinitialisée.} one {La MFA de # utilisateur sera réinitialisée.} other {La MFA de # utilisateurs sera réinitialisée.}}"
+        },
+        "done": "Terminé.",
+        "failed": "{count, plural, one {Échec pour # utilisateur : {users}} other {Échec pour # utilisateurs : {users}}}",
+        "skippedProtected": "{count, plural, one {# compte administrateur ou bris de glace est laissé de côté : seul un administrateur peut le modifier.} other {# comptes administrateur ou bris de glace sont laissés de côté : seul un administrateur peut les modifier.}}"
+      },
+      "identity": {
+        "source": "Compte : {source} {provider}",
+        "fromDirectory": "Provient de l’annuaire : modifiez-le là-bas.",
+        "displayName": "Nom",
+        "login": "Identifiant",
+        "email": "E-mail",
+        "phone": "Téléphone",
+        "language": "Langue",
+        "timeZone": "Fuseau horaire",
+        "timeZoneHint": "Nom IANA, par ex. Europe/Paris ; vide utilise celui du site.",
+        "validFrom": "Valide à partir du",
+        "validUntil": "Valide jusqu’au",
+        "enabled": "Actif"
+      },
+      "security": {
+        "password": "Mot de passe",
+        "newPassword": "Nouveau mot de passe",
+        "mustChange": "À changer à la prochaine connexion",
+        "resetPassword": "Réinitialiser le mot de passe",
+        "passwordReset": "Le mot de passe a été réinitialisé.",
+        "noLocalPassword": "Ce compte se connecte par son annuaire ou son fournisseur d’identité : il n’a pas de mot de passe local.",
+        "lockedUntil": "Bloqué jusqu’au {at}",
+        "notLocked": "{count, plural, =0 {Non bloqué} one {Non bloqué (# échec récent)} other {Non bloqué (# échecs récents)}}",
+        "unlock": "Débloquer",
+        "mfa": "Authentification multifacteur",
+        "mfaEnrolled": "Enrôlé",
+        "mfaNotEnrolled": "Non enrôlé",
+        "mfaPolicy": "Règle MFA",
+        "resetMfa": "Réinitialiser la MFA",
+        "mfaReset": "La MFA a été réinitialisée : l’utilisateur s’enrôle à nouveau à la prochaine connexion.",
+        "resetMfaTitle": "Réinitialiser la MFA de {name} ?",
+        "resetMfaText": "Ses authentificateurs et codes de secours sont supprimés ; il s’enrôle à nouveau à la prochaine connexion.",
+        "clients": "Clients autorisés",
+        "clientsHint": "Aucun coché autorise tous les clients.",
+        "workstations": "Postes autorisés",
+        "workstationsHint": "Aucun autorise tous les postes.",
+        "sessionPolicy": "Règle de session",
+        "maxSessions": "Sessions simultanées",
+        "maxSessionsHint": "0 signifie sans limite.",
+        "idleLock": "Verrouillage après inactivité (minutes)",
+        "maxLength": "Durée maximale de session (minutes)",
+        "passwordAdminOnly": "Seul un administrateur définit le mot de passe d'un autre utilisateur."
+      },
+      "audit": {
+        "none": "Aucune entrée de cet utilisateur sur les 30 derniers jours.",
+        "open": "Ouvrir dans le journal d’audit",
+        "noPermission": "La consultation du journal d’audit nécessite le droit d’audit."
+      },
+      "adminOnly": "Seul un administrateur peut modifier un administrateur ou le compte bris de glace."
+    },
+    "maintenance": {
+      "open": "Maintenance",
+      "title": "Démarrer la maintenance",
+      "scope": "Portée",
+      "wholeSite": "Tout le site",
+      "someLocations": "Certains emplacements",
+      "locations": "Emplacements",
+      "scopeRequired": "Choisissez au moins un emplacement.",
+      "reason": "Motif",
+      "reasonShort": "Indiquez un motif d’au moins 5 caractères.",
+      "expectedEnd": "Fin prévue",
+      "endBounds": "Entre 5 minutes et 30 jours à partir de maintenant.",
+      "endTooSoon": "La fin prévue doit être dans plus de 5 minutes.",
+      "endTooLate": "La fin prévue doit être dans 30 jours au plus.",
+      "quick": {
+        "plus1h": "+1 h",
+        "plus4h": "+4 h",
+        "endOfDay": "Fin de journée"
+      },
+      "autoEnd": "Terminer automatiquement à la fin prévue",
+      "notifications": "Notifications",
+      "notification": {
+        "continue": "Continuer normalement",
+        "suppress": "Supprimer",
+        "criticalOnly": "Critiques uniquement"
+      },
+      "pauseAutomations": "Suspendre les automatismes hors sécurité",
+      "notifyGroup": "Groupe à prévenir",
+      "noGroup": "Personne",
+      "next": "Voir l’impact",
+      "back": "Retour",
+      "start": "Démarrer la maintenance",
+      "impact": {
+        "sessions": "{count, plural, =0 {Aucune session d’exploitation ne sera fermée} one {# session d’exploitation sera fermée} other {# sessions d’exploitation seront fermées}}",
+        "devices": "{count, plural, =0 {Aucun appareil concerné} one {# appareil concerné} other {# appareils concernés}}",
+        "alarms": "{count, plural, =0 {Aucune alarme ouverte concernée} one {# alarme ouverte concernée} other {# alarmes ouvertes concernées}}",
+        "lockedOut": "Accès bloqué",
+        "keepingAccess": "Gardent l’accès",
+        "stillRunning": "Continue de fonctionner",
+        "confirm": "{count, plural, =0 {Je comprends qu’aucun opérateur ne sera déconnecté} one {Je comprends que # opérateur sera déconnecté} other {Je comprends que # opérateurs seront déconnectés}}"
+      },
+      "banner": "Maintenance en cours ({scope}) jusqu’à {end} : {reason}",
+      "extend": "Prolonger",
+      "extendTitle": "Prolonger la maintenance",
+      "end": "Terminer la maintenance",
+      "endTitle": "Terminer la maintenance ?",
+      "endConfirm": "Les opérateurs retrouvent l’accès et les notifications reprennent."
+    },
+    "audit": {
+      "export": "Exporter en CSV",
+      "filters": {
+        "from": "Du",
+        "to": "Au",
+        "actor": "Acteur",
+        "actions": "Actions",
+        "objectType": "Type d’objet",
+        "objectId": "Identifiant d’objet",
+        "outcome": "Résultat",
+        "minSeverity": "Gravité minimale",
+        "text": "Texte",
+        "correlationId": "Identifiant de corrélation",
+        "any": "Tous",
+        "apply": "Rechercher"
+      },
+      "family": {
+        "identity": "Identité",
+        "config": "Configuration",
+        "rights": "Droits",
+        "commands": "Commandes",
+        "alarms": "Alarmes",
+        "secrets": "Secrets",
+        "maintenance": "Maintenance",
+        "integrations": "Intégrations",
+        "privacy": "Confidentialité",
+        "audit": "Audit"
+      },
+      "columns": {
+        "occurredAt": "Date",
+        "action": "Action",
+        "actor": "Acteur",
+        "objects": "Objets",
+        "outcome": "Résultat",
+        "severity": "Gravité"
+      },
+      "outcome": {
+        "success": "Réussite",
+        "failure": "Échec",
+        "denied": "Refusé"
+      },
+      "severity": {
+        "normal": "Normale",
+        "sensitive": "Sensible",
+        "critical": "Critique"
+      },
+      "detail": {
+        "title": "Entrée d’audit",
+        "actor": "Acteur",
+        "via": "via {via}",
+        "reason": "Motif",
+        "objects": "Objets",
+        "changes": "Modifications",
+        "details": "Détails"
+      },
+      "verification": {
+        "valid": "Chaîne vérifiée",
+        "unknown": "Pas encore vérifiée",
+        "broken": "{count, plural, one {# chaîne rompue} other {# chaînes rompues}}",
+        "verifyNow": "Vérifier maintenant",
+        "job": {
+          "running": "Vérification…",
+          "succeeded": "Vérification terminée",
+          "failed": "Échec de la vérification",
+          "cancelled": "Vérification annulée"
+        }
+      }
+    },
+    "sessions": {
+      "none": "Aucune session active.",
+      "select": "Sélectionner",
+      "actions": "Actions",
+      "selectOne": "Sélectionner la session de {user}",
+      "signOut": "Déconnecter",
+      "signOutOne": "Déconnecter {user}",
+      "signOutSelected": "{count, plural, =0 {Déconnecter la sélection} one {Déconnecter # session} other {Déconnecter # sessions}}",
+      "signOutTitle": "{count, plural, one {Déconnecter # session} other {Déconnecter # sessions}}",
+      "reason": "Motif (audité)",
+      "side": {
+        "operation": "Exploitation",
+        "configuration": "Configuration"
+      },
+      "columns": {
+        "user": "Utilisateur",
+        "client": "Client",
+        "workstation": "Poste",
+        "ip": "Adresse IP",
+        "started": "Début",
+        "lastActivity": "Dernière activité",
+        "side": "Côté"
       }
     },
     "alarms": {
@@ -2074,6 +2704,14 @@
       "discovery": {
         "running": "Découverte des équipements…"
       }
+    }
+  },
+  "maintenance": {
+    "stillRunning": {
+      "alarms": "Traitement des alarmes et alarmes de sécurité",
+      "connections": "Connexions aux appareils et collecte des états",
+      "events": "Enregistrement des événements",
+      "history": "Enregistrement de l’historique"
     }
   },
   "health": {

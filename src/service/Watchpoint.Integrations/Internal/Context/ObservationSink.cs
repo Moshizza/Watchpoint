@@ -71,7 +71,7 @@ internal sealed class ConnectionCounterSource
 /// reconcile that imports it (C-MQTT §6.1). After the first rebuild the hold is bounded by
 /// <see cref="ConnectionsOptions.UnknownDeviceHold"/>, <see cref="MaxHeld"/> and <see cref="MaxHeldPerTarget"/>.
 /// </summary>
-internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IAsyncDisposable
+internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IHeldReportSink, IAsyncDisposable
 {
     public const int BatchSize = 500;
     public static readonly TimeSpan FlushInterval = TimeSpan.FromMilliseconds(50);
@@ -99,9 +99,18 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
     private readonly Lock _lock = new();
     private readonly LinkedList<Entry> _queue = new();
 
-    // Reports whose target is not in the map (guarded by _lock): in report order, with the count per target.
+    // Reports whose target is not in the map (guarded by _lock): in report order, and by target (also in report order).
     private readonly LinkedList<HeldReport> _held = new();
-    private readonly Dictionary<Target, int> _heldPerTarget = [];
+    private readonly Dictionary<Target, Queue<HeldReport>> _heldPerTarget = [];
+    private long _heldTotal;
+    private bool _lost;
+
+    // The id the report made now on this thread must have (ReportAs), kept while it is held.
+    [ThreadStatic]
+    private static Guid? _reportId;
+
+    // The held report being replayed: if it does not resolve it is held anew, and who waits for it goes on waiting.
+    private HeldReport? _replaying;
 
     // Targets whose hold ended without an import: their next reports are unknown at once, until a rebuild contains them.
     private readonly HashSet<Target> _knownUnknown = [];
@@ -192,7 +201,9 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
     public void ReportProperty(DeviceKey device, string propertyPath, WpValue value, Quality quality = Quality.Good,
         DateTimeOffset? sourceTime = null, string? unit = null, Guid? causedByCommand = null)
     {
-        if (!TryDevice(device, () => ReportProperty(device, propertyPath, value, quality, sourceTime, unit, causedByCommand), out var id)
+        // A replay keeps the time of the report: up to the whole hold may lie between.
+        var at = sourceTime ?? _time.GetUtcNow();
+        if (!TryDevice(device, () => ReportProperty(device, propertyPath, value, quality, at, unit, causedByCommand), out var id)
             || !TryPath(propertyPath, out var path))
         {
             return;
@@ -222,7 +233,8 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
 
     private void Event(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload, DateTimeOffset? sourceTime, bool replayed)
     {
-        if (!TryDevice(device, () => Event(device, eventPath, payload, sourceTime, replayed), out var id))
+        var at = sourceTime ?? _time.GetUtcNow();
+        if (!TryDevice(device, () => Event(device, eventPath, payload, at, replayed), out var id))
         {
             return;
         }
@@ -246,11 +258,15 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
         }, null);
     }
 
-    public void ReportDeviceHealth(DeviceKey device, Connectivity connectivity, IReadOnlyList<string>? faults = null, string? reason = null)
+    public void ReportDeviceHealth(DeviceKey device, Connectivity connectivity, IReadOnlyList<string>? faults = null, string? reason = null) =>
+        DeviceHealth(device, connectivity, faults, reason, null);
+
+    private void DeviceHealth(DeviceKey device, Connectivity connectivity, IReadOnlyList<string>? faults, string? reason, DateTimeOffset? heldAt)
     {
-        if (TryDevice(device, () => ReportDeviceHealth(device, connectivity, faults, reason), out var id))
+        var at = heldAt ?? _time.GetUtcNow();
+        if (TryDevice(device, () => DeviceHealth(device, connectivity, faults, reason, at), out var id))
         {
-            Enqueue(Health(connectivity, faults ?? [], reason) with { Device = id }, null);
+            Enqueue(Health(connectivity, faults ?? [], reason) with { Device = id, SourceTime = heldAt }, null);
         }
     }
 
@@ -262,13 +278,14 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
             _serverConnectivity[serverNativeId] = connectivity;
         }
 
-        ServerHealth(serverNativeId, connectivity, faults, reason);
+        ServerHealth(serverNativeId, connectivity, faults, reason, null);
     }
 
     // Apart from ReportServerHealth: a replayed report must not overwrite the last connectivity with its older one.
-    private void ServerHealth(string serverNativeId, Connectivity connectivity, IReadOnlyList<string>? faults, string? reason)
+    private void ServerHealth(string serverNativeId, Connectivity connectivity, IReadOnlyList<string>? faults, string? reason, DateTimeOffset? heldAt)
     {
-        if (!TryServer(serverNativeId, () => ServerHealth(serverNativeId, connectivity, faults, reason), out var server))
+        var at = heldAt ?? _time.GetUtcNow();
+        if (!TryServer(serverNativeId, () => ServerHealth(serverNativeId, connectivity, faults, reason, at), out var server))
         {
             return;
         }
@@ -279,12 +296,13 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
             all = [.. all, FloodingFault];
         }
 
-        Enqueue(Health(connectivity, all, reason) with { Server = server.Id }, null);
+        Enqueue(Health(connectivity, all, reason) with { Server = server.Id, SourceTime = heldAt }, null);
     }
 
     public void ReportServerProperty(string serverNativeId, string propertyPath, WpValue value, Quality quality = Quality.Good, DateTimeOffset? sourceTime = null)
     {
-        if (!TryServer(serverNativeId, () => ReportServerProperty(serverNativeId, propertyPath, value, quality, sourceTime), out var server)
+        var at = sourceTime ?? _time.GetUtcNow();
+        if (!TryServer(serverNativeId, () => ReportServerProperty(serverNativeId, propertyPath, value, quality, at), out var server)
             || !TryPath(propertyPath, out var path))
         {
             return;
@@ -324,18 +342,23 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
 
     public async ValueTask<SinkFlushResult> FlushAsync(CancellationToken ct)
     {
+        await WaitFlushedAsync(ct).ConfigureAwait(false);
+        lock (_lock)
+        {
+            return TakeReport();
+        }
+    }
+
+    /// <summary>Waits until everything enqueued before the call is ingested.</summary>
+    private async Task WaitFlushedAsync(CancellationToken ct)
+    {
         TaskCompletionSource done;
         lock (_lock)
         {
-            if (_closed && _queue.Count == 0 && _inFlight.Count == 0)
-            {
-                return TakeReport();
-            }
-
             var target = _seq;
-            if (FlushedSeq() >= target)
+            if ((_closed && _queue.Count == 0 && _inFlight.Count == 0) || FlushedSeq() >= target)
             {
-                return TakeReport();
+                return;
             }
 
             done = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -345,9 +368,60 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
 
         _wake.Writer.TryWrite(true);
         await done.Task.WaitAsync(ct).ConfigureAwait(false);
+    }
+
+    public async ValueTask<SinkFlushResult> FlushAsync(IReadOnlyCollection<DeviceKey> devices, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(devices);
+        await SettleHeldAsync([.. devices.Select(d => new Target(d.ServerNativeId, d.NativeId))], ct).ConfigureAwait(false);
+        var result = await FlushAsync(ct).ConfigureAwait(false);
+        ThrowIfLost();
+        return result;
+    }
+
+    /// <inheritdoc/>
+    public long HeldTotal => Interlocked.Read(ref _heldTotal);
+
+    /// <inheritdoc/>
+    public async Task SettleAsync(string serverNativeId, string? deviceNativeId, CancellationToken ct)
+    {
+        await SettleHeldAsync([new Target(serverNativeId, deviceNativeId)], ct).ConfigureAwait(false);
+        await WaitFlushedAsync(ct).ConfigureAwait(false);
+        ThrowIfLost();
+    }
+
+    /// <summary>Waits until no report of <paramref name="targets"/> held now is held any more; cancelled when the sink closes first.</summary>
+    private async Task SettleHeldAsync(HashSet<Target> targets, CancellationToken ct)
+    {
+        List<Task> held = [];
         lock (_lock)
         {
-            return TakeReport();
+            if (_closed)
+            {
+                // What was reported after the close is dropped without a trace: nothing may be acknowledged any more.
+                throw new OperationCanceledException("The sink is closed.");
+            }
+
+            foreach (var target in targets)
+            {
+                if (_heldPerTarget.TryGetValue(target, out var reports))
+                {
+                    held.AddRange(reports.Select(r => (r.Gone ??= new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously)).Task));
+                }
+            }
+        }
+
+        if (held.Count > 0)
+        {
+            await Task.WhenAll(held).WaitAsync(ct).ConfigureAwait(false);
+        }
+    }
+
+    private void ThrowIfLost()
+    {
+        if (Volatile.Read(ref _lost))
+        {
+            throw new OperationCanceledException("The sink closed with reports undelivered.");
         }
     }
 
@@ -436,11 +510,12 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
             _queue.Clear();
             _inFlight = [];
             _coalescible.Clear();
+            _lost = dropped > 0;
+            waiters = [.. _waiters.Select(w => w.Done), .. _held.Select(h => h.Gone).OfType<TaskCompletionSource>()];
             _held.Clear();
             _heldPerTarget.Clear();
             _heldCount = 0;
             _knownUnknown.Clear();
-            waiters = [.. _waiters.Select(w => w.Done)];
             _waiters.Clear();
         }
 
@@ -460,7 +535,23 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
         _stop.Dispose();
     }
 
-    private Guid NewId() => Guid.CreateVersion7(_time.GetUtcNow());
+    /// <inheritdoc/>
+    public void ReportAs(Guid id, Action report)
+    {
+        ArgumentNullException.ThrowIfNull(report);
+        var outer = _reportId;
+        _reportId = id;
+        try
+        {
+            report();
+        }
+        finally
+        {
+            _reportId = outer;
+        }
+    }
+
+    private Guid NewId() => _reportId ?? Guid.CreateVersion7(_time.GetUtcNow());
 
     private bool TryDevice(DeviceKey device, Action retry, out DeviceId id)
     {
@@ -537,18 +628,32 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
         {
             if (_held.Count >= _capacity)
             {
-                RemoveHeld(_held.First!);
+                var dropped = RemoveHeld(_held.First!);
                 _counters.AddRejected(1);
+                dropped.Gone?.TrySetResult();
             }
         }
-        else if (_held.Count >= Math.Min(MaxHeld, _capacity) || _heldPerTarget.GetValueOrDefault(target) >= MaxHeldPerTarget || _knownUnknown.Contains(target))
+        else if (_held.Count >= Math.Min(MaxHeld, _capacity) || (_heldPerTarget.TryGetValue(target, out var ofTarget) && ofTarget.Count >= MaxHeldPerTarget) || _knownUnknown.Contains(target))
         {
             return false;
         }
 
         _lastReport = _time.GetTimestamp();
-        _held.AddLast(new HeldReport(target, retry, _lastReport));
-        _heldPerTarget[target] = _heldPerTarget.GetValueOrDefault(target) + 1;
+        var held = new HeldReport(target, retry, _lastReport, _reportId);
+        if (_replaying is { } replayed)
+        {
+            held.Gone = replayed.Gone;
+            replayed.HeldAnew = true;
+        }
+
+        _held.AddLast(held);
+        if (!_heldPerTarget.TryGetValue(target, out var reports))
+        {
+            _heldPerTarget[target] = reports = new Queue<HeldReport>();
+        }
+
+        reports.Enqueue(held);
+        Interlocked.Increment(ref _heldTotal);
         Volatile.Write(ref _heldCount, _held.Count);
         if (_mapRebuilt && !_holdTimerArmed)
         {
@@ -559,15 +664,20 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
         return true;
     }
 
-    private void RemoveHeld(LinkedListNode<HeldReport> node)
+    /// <summary>Takes a held report out, always the oldest of its target. The caller completes its <see cref="HeldReport.Gone"/>.</summary>
+    private HeldReport RemoveHeld(LinkedListNode<HeldReport> node)
     {
-        var target = node.Value.Target;
+        var report = node.Value;
         _held.Remove(node);
         Volatile.Write(ref _heldCount, _held.Count);
-        if (--_heldPerTarget[target] == 0)
+        var reports = _heldPerTarget[report.Target];
+        reports.Dequeue();
+        if (reports.Count == 0)
         {
-            _heldPerTarget.Remove(target);
+            _heldPerTarget.Remove(report.Target);
         }
+
+        return report;
     }
 
     /// <summary>
@@ -615,36 +725,45 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
     private void ReplayHeld(bool all)
     {
         var map = _map.Snapshot;
-        List<Action> replay = [];
+        List<HeldReport> replay = [];
         for (var node = _held.First; node is not null;)
         {
             var next = node.Next;
             if (all || InMap(map, node.Value.Target))
             {
-                replay.Add(node.Value.Retry);
-                RemoveHeld(node);
+                replay.Add(RemoveHeld(node));
             }
 
             node = next;
         }
 
-        foreach (var retry in replay)
+        var (outer, outerId) = (_replaying, _reportId);
+        foreach (var report in replay)
         {
+            _replaying = report;
+            _reportId = report.Id;
             try
             {
-                retry();
+                report.Retry();
             }
             catch (Exception ex)
             {
                 IntegrationLog.RuntimeOperationFailed(_logger, ex, _connection.Value, "held observation");
             }
+
+            if (!report.HeldAnew)
+            {
+                report.Gone?.TrySetResult();
+            }
         }
+
+        (_replaying, _reportId) = (outer, outerId);
     }
 
     /// <summary>Counts the reports whose hold ended as unknown and arms the timer for the next one.</summary>
     private void OnHoldTimer()
     {
-        var expired = 0;
+        List<HeldReport> expired = [];
         lock (_lock)
         {
             _holdTimerArmed = false;
@@ -671,14 +790,14 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
                 }
 
                 _knownUnknown.Add(node.Value.Target);
-                RemoveHeld(node);
-                expired++;
+                expired.Add(RemoveHeld(node));
             }
         }
 
-        for (var i = 0; i < expired; i++)
+        foreach (var report in expired)
         {
             Unknown();
+            report.Gone?.TrySetResult();
         }
     }
 
@@ -902,7 +1021,23 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IA
     /// <summary>What a report is about: a device of a server, or the server itself (<see cref="Device"/> null).</summary>
     private readonly record struct Target(string Server, string? Device);
 
-    private sealed record HeldReport(Target Target, Action Retry, long HeldAt);
+    private sealed class HeldReport(Target target, Action retry, long heldAt, Guid? id)
+    {
+        public Target Target { get; } = target;
+
+        public Action Retry { get; } = retry;
+
+        public long HeldAt { get; } = heldAt;
+
+        /// <summary>The id given by <see cref="ReportAs"/>, if any.</summary>
+        public Guid? Id { get; } = id;
+
+        /// <summary>Completes when the report is no longer held (created by who waits for it).</summary>
+        public TaskCompletionSource? Gone { get; set; }
+
+        /// <summary>Whether its replay did not resolve: another held report took its place (and <see cref="Gone"/>).</summary>
+        public bool HeldAnew { get; set; }
+    }
 
     private sealed class Entry(Observation observation, long seq, long enqueuedAt, (Guid, string)? coalesceKey)
     {

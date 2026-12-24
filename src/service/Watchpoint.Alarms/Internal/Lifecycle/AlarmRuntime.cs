@@ -52,7 +52,8 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     /// <param name="context">The emitter.</param>
     /// <param name="transitions">The transitions.</param>
     /// <param name="key">Added to the index of each transition to make its record id (records of one alarm at one instant differ).</param>
-    public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions, int key = 0)
+    /// <param name="replayed">The transitions come from replayed records: no actions, even after the replay.</param>
+    public void Publish(IAlarmEmitter context, IReadOnlyList<AlarmTransition> transitions, int key = 0, bool replayed = false)
     {
         ArgumentNullException.ThrowIfNull(context);
         for (var i = 0; i < transitions.Count; i++)
@@ -70,7 +71,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             Transitioned?.Invoke(transitions[i]);
 
             // Not while the partition replays its log: the actions ran the first time (at most once, ALM §14).
-            if (actions is not null && !context.IsRecovering)
+            if (actions is not null && !context.IsRecovering && !replayed)
             {
                 actions.Schedule(context, transitions[i], Rule(transitions[i].Alarm.RuleId), this);
             }
@@ -124,7 +125,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
             }
         }
 
-        Publish(context, transitions);
+        Publish(context, transitions, replayed: requests.Any(r => r.Replay));
     }
 
     /// <summary>Time passed on a partition.</summary>
@@ -163,7 +164,7 @@ internal sealed class AlarmRuntime(RuleSet rules, AlarmRecordCodec codec, ILogRe
     public void Replay(int partition, LogRecord record)
     {
         var body = record.BodyAs<History.Contracts.AlarmTransitionBody>(registry);
-        Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind);
+        Partition(partition).Replay(body, Rule(AlarmRuleId.From(body.RuleId)), record.Envelope.Kind, record.Envelope.Ts);
     }
 
     private static AlarmId NewId(AlarmRuleId rule, DeviceId? device, DateTimeOffset at)

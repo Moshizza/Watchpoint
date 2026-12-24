@@ -1,4 +1,6 @@
+using Watchpoint.Events.Contracts;
 using Watchpoint.Health.Contracts;
+using Watchpoint.Model.Contracts;
 
 namespace Watchpoint.Health.Internal.Thresholds;
 
@@ -22,12 +24,32 @@ internal sealed record HealthTransition(string ItemId, string Metric, decimal Va
     };
 }
 
+/// <summary>The current status of an item's metric (or of the state the item reports).</summary>
+/// <param name="ItemId">The item id.</param>
+/// <param name="Metric">The metric key, or <see cref="ThresholdEvaluator.StateMetric"/>.</param>
+/// <param name="Status">The status after sustain and hysteresis.</param>
+/// <param name="Value">The value (0 for a reported state).</param>
+/// <param name="Threshold">The threshold of <paramref name="Status"/>, or null.</param>
+/// <param name="Unit">The metric unit, or null.</param>
+internal sealed record HealthLevel(string ItemId, string Metric, HealthStatus Status, decimal Value, decimal? Threshold, string? Unit);
+
 /// <summary>The system event kinds raised on status transitions (spec HLT §5).</summary>
 internal static class HealthEventKinds
 {
     public const string Warning = "health.warning";
     public const string Error = "health.error";
     public const string Recovered = "health.recovered";
+
+    private static readonly (string Name, string Type)[] _fields =
+        [("item", "string"), ("metric", "string"), ("value", "number"), ("from", "string"), ("to", "string"), ("threshold", "number"), ("unit", "string")];
+
+    /// <summary>Gets the definitions the module declares to the system event catalogue.</summary>
+    public static SystemEventDefinition[] Definitions =>
+    [
+        SystemEventDefinition.Create(Warning, Severity.Warning, [], _fields),
+        SystemEventDefinition.Create(Error, Severity.Fault, [], _fields),
+        SystemEventDefinition.Create(Recovered, Severity.Normal, [], _fields),
+    ];
 }
 
 /// <summary>
@@ -90,11 +112,36 @@ internal sealed class ThresholdEvaluator
         return (items, transitions);
     }
 
+    /// <summary>The statuses of the metrics and states measured at <paramref name="at"/>; an unknown state is left out.</summary>
+    /// <param name="items">The items to return.</param>
+    /// <param name="at">The time of the last evaluation.</param>
+    /// <returns>The statuses.</returns>
+    public IReadOnlyList<HealthLevel> Levels(IReadOnlySet<string> items, DateTimeOffset at) =>
+        [.. _states.Where(p => p.Value.Known == at && items.Contains(p.Key.Item))
+            .Select(p => new HealthLevel(p.Key.Item, p.Key.Metric, p.Value.Level, p.Value.Value, p.Value.ThresholdOfLevel, p.Value.Unit))
+            .OrderBy(l => l.ItemId, StringComparer.Ordinal).ThenBy(l => l.Metric, StringComparer.Ordinal)];
+
+    /// <summary>
+    /// Continues from the status another node reported when this one takes over: a metric it still measures below that status
+    /// (it started later, or samples another moment) recovers through the hysteresis instead of at once. A reported state has none.
+    /// </summary>
+    /// <param name="item">The item id.</param>
+    /// <param name="metric">The metric key.</param>
+    /// <param name="reported">The status the other node reported.</param>
+    public void Adopt(string item, string metric, HealthStatus reported)
+    {
+        if (metric != StateMetric && _states.TryGetValue((item, metric), out var state) && reported.Rank() > state.Level.Rank())
+        {
+            state.Level = reported;
+            state.RecoveringSince = null;
+        }
+    }
+
     private HealthStatus Advance(string item, MetricReading metric, ThresholdRule rule, decimal? warning, decimal? error, DateTimeOffset at, List<HealthTransition> transitions)
     {
         var key = (item, metric.Metric);
         var state = _states.TryGetValue(key, out var existing) ? existing : _states[key] = new MetricState();
-        state.Seen = at;
+        state.Measured(at, metric.Value, warning, error, metric.Unit);
         var value = metric.Value;
         var breachesError = rule.Breaches(value, error);
         var breachesWarning = breachesError || rule.Breaches(value, warning);
@@ -138,6 +185,10 @@ internal sealed class ThresholdEvaluator
         var key = (item, StateMetric);
         var state = _states.TryGetValue(key, out var existing) ? existing : _states[key] = new MetricState();
         state.Seen = at;
+        if (reported != HealthStatus.Unknown)
+        {
+            state.Known = at;
+        }
 
         // An unknown state changes nothing: the last known status stays the reference for the next transition.
         if (reported != HealthStatus.Unknown && reported != state.Level)
@@ -175,5 +226,27 @@ internal sealed class ThresholdEvaluator
         public DateTimeOffset? RecoveringSince { get; set; }
 
         public DateTimeOffset Seen { get; set; }
+
+        /// <summary>Gets or sets when it was last seen with a known value or state.</summary>
+        public DateTimeOffset Known { get; set; }
+
+        public decimal Value { get; private set; }
+
+        public string? Unit { get; private set; }
+
+        public decimal? ThresholdOfLevel => Level switch { HealthStatus.Error => _error, HealthStatus.Warning => _warning, _ => null };
+
+        private decimal? _warning;
+        private decimal? _error;
+
+        public void Measured(DateTimeOffset at, decimal value, decimal? warning, decimal? error, string? unit)
+        {
+            Seen = at;
+            Known = at;
+            Value = value;
+            Unit = unit;
+            _warning = warning;
+            _error = error;
+        }
     }
 }
