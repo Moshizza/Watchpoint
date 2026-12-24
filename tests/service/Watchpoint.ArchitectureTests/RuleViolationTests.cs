@@ -140,6 +140,52 @@ public sealed class RuleViolationTests : IDisposable
     }
 
     [Fact]
+    public void TST_I_011_ARCH_11_reads_every_branch_and_refuses_an_object_type_permission_it_cannot_read()
+    {
+        var root = FixtureRepository("""
+            ## 9. Errors
+            ## 10. Observability
+            """);
+        File.WriteAllText(Path.Combine(root, "Architecture", "specs", "RGT-rights.md"), """
+            # RGT — Rights
+
+            | | |
+            |---|---|
+            | Projects | `src/service/Watchpoint.Rights` |
+
+            ## 4. Permission catalogue
+
+            ### 4.1 Catalogue v1
+
+            | Family | Codes |
+            |---|---|
+            | fixture | `fixture.known.view` (Devices) |
+            """);
+        WriteFixtureSource(root, """
+            namespace Watchpoint.Fixture;
+            internal sealed class Type
+            {
+                public object PermissionFor(int access) => PermissionCode.FromTrusted(access switch { 0 => "fixture.known.view", _ => access > 1 ? "fixture.unknown.edit" : "fixture.known.view" });
+            }
+            internal sealed class Built(string prefix)
+            {
+                public object PermissionFor(int access) => PermissionCode.FromTrusted($"{prefix}.{access}");
+                public object Generated(int access) => PermissionCode.FromTrusted($"{prefix}.{access}");
+            }
+            internal static class PermissionCode
+            {
+                public static object FromTrusted(string code) => code;
+            }
+            """);
+
+        var violations = ArchitectureRules.Arch11(FixtureAssemblies(), root);
+
+        violations.Count.ShouldBe(2);
+        violations.ShouldContain(v => v.Contains("fixture.unknown.edit"));
+        violations.ShouldContain(v => v.Contains("write the code out"));
+    }
+
+    [Fact]
     public void TST_I_009_ARCH_12_detects_a_violation()
     {
         var root = Directory.CreateTempSubdirectory("wp-arch-repo-").FullName;

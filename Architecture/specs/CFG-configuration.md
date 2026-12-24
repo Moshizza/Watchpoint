@@ -186,6 +186,10 @@ in force (procedures first: a rule naming one compiles only when it exists), and
 public sealed record AppliedEntry(ConfigObjectRef Ref, EntryOperation Operation, long NewVersion, JsonElement? Before, JsonElement? After);
 ```
 
+Every type needs `config.publish` to be published; to view and edit it names codes of the catalogue (RGT §4.1): `config.registry.*` (REG), `config.integrations.*` (IRT),
+`config.calendars.*` (SCH), `config.users.*` (IDN, user groups), `config.history.*` (HIS), `config.alarms.*` (ALM), `config.rights.*` (grants), `config.notifications.*` (NOT). The codes are
+written out, not put together, so that ARCH-11 checks them (T3.02g).
+
 Modules register their object types at start-up (phase `Catalogue`) with `IConfigObjectTypeRegistry.Register`; registration order is
 the order publishing applies them in. T3.01 describes the types of the modules that exist (REG, IRT, SCH, IDN, HIS) in `Adapters/`: a
 `DocumentObjectType` is an object type declared by an `ObjectTypeDefinition` (schema, references by JSON pointer, optional module rule)

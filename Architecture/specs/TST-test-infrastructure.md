@@ -250,7 +250,7 @@ every `src/service/Watchpoint.*` and `src/integrations/Watchpoint.*` project by 
 | ARCH-8 | No type named `*Controller` (minimal APIs only) |
 | ARCH-9 | Every error code literal passed to `Error.*`/`Errors.*` in a module appears in that module spec's errors section (`Architecture/specs/<ID>-*.md`, codes in backticks; slash forms `a.b.c` / `d` expanded) (T0.17) |
 | ARCH-10 | Every `LoggerMessage` event id of a module lies in its README §8 range and appears in its spec's observability table (T0.17) |
-| ARCH-11 | Every `Permission("…")` literal is a code of RGT §4.1 or registered by its module (RGT §4) (T0.17) |
+| ARCH-11 | Every `Permission("…")` literal is a code of RGT §4.1 or registered by its module (RGT §4) (T0.17); every arm of a `switch` or `?:` counts, and the permissions of an object type (`PermissionFor`) must be written out (T3.02g) |
 | ARCH-12 | Every statement under `src/` or `tests/` that calls `UseSqlite(…)` also sets `UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking)`, as production contexts do (STO §5): a test harness that tracks hides edit-in-place saves that write nothing on PostgreSQL (T0.21) |
 
 The module list is discovered by assembly name pattern so new modules are covered

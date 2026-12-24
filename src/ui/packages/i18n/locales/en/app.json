@@ -371,6 +371,10 @@
           }
         },
         "calendars": {
+          "view": {
+            "label": "View calendars",
+            "description": "See calendars and holidays in the configuration."
+          },
           "edit": {
             "label": "Edit calendars",
             "description": "Change calendars and holidays."
@@ -428,6 +432,16 @@
           "health": {
             "label": "Configure health thresholds",
             "description": "Change the thresholds of the system health dashboard."
+          }
+        },
+        "history": {
+          "view": {
+            "label": "View history settings",
+            "description": "See how long history is kept and what is recorded."
+          },
+          "edit": {
+            "label": "Edit history settings",
+            "description": "Change how long history is kept and what is recorded. A shorter time deletes history."
           }
         }
       }
