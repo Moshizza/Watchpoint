@@ -158,11 +158,16 @@ alarms, synoptics later).
 - Data already loaded stays when a refetch fails for a reason that says nothing about the object: 5xx, 408, no answer. It is
   marked stale: the values of the device page with the stale marker, and a "Stale data" note (device flags, alarm details,
   commands). Every other failure (not found, 401, 403) takes the data off the screen, in every view of that object.
-- `keptQuery` (`shared/keptQuery.ts`) decides this; `useDevice`, `useAlarmDetail` and `useAvailableCommands` apply it. A page
-  never tests `isError` before `data`: a node that restarts answers 503 for a moment, and the page would be lost for good.
+- `keptQuery` (`shared/keptQuery.ts`) decides this; every query of `shared/queries.ts` (locations, servers, connections,
+  search, the paged device list, device, last events, links), `useAlarmDetail` and `useAvailableCommands` apply it. A
+  page never tests `isError` before `data`: a node that restarts answers 503 for a moment, and the page would be lost for
+  good. A lint rule refuses `isError` in the operation package.
+- A part that may no longer be shown says why, in its own place (device list, links, last events); the rest of the page
+  stays. A refusal is never shown as an empty result ("No linked devices").
 - When the live connection returns, the failed queries that are on screen are repeated once each (`RefetchOnReconnect`), and
   only those: after a node restart every client reconnects at the same moment. No polling.
-- While the live connection is lost, the values of the device page are marked stale (§5, connection banner).
+- While the live connection is lost (`useLiveStale`), the device page, the device list, the context panel and the alarm
+  details are marked stale (§5, connection banner).
 
 ## 7. Alarm console (part 2, T2.14)
 
@@ -445,6 +450,10 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-097 | Refetch fails with 5xx, 408 or no answer → the device stays on screen, marked stale (T1.25d) |
 | UIO-U-098 | Refetch answered 401, 403 or 404 → the device leaves the screen, the context panel too (T1.25d) |
 | UIO-U-099 | Live connection returns → each failed query on screen is repeated once, also one still running then; no other query (T1.25d) |
+| UIO-U-100 | Live connection lost → device list, context panel and alarm details marked stale (T1.25f) |
+| UIO-U-101 | Refetch refused → locations, servers, links, device list and last events leave the screen; the rest stays |
+| UIO-U-102 | Server fault on the paged device list → rows stay, marked stale |
+| UIO-U-103 | Alarm details are not re-read by a mere re-render |
 
 ## 13. Tasks
 

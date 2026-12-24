@@ -24,7 +24,9 @@ function isTransient(error: unknown): boolean {
  * Keeps data that was already loaded when a refetch fails for a transient reason, marked as outdated; every other failure
  * takes it off the screen. Use it instead of testing `isError` before `data`, which replaces a good page with an error.
  */
-export function keptQuery<TData>(query: UseQueryResult<TData, ApiError>): KeptQuery<TData> {
+export function keptQuery<TData>(
+  query: Pick<UseQueryResult<TData, ApiError>, 'data' | 'error' | 'isPending'>,
+): KeptQuery<TData> {
   const { data, error, isPending } = query;
   if (error === null) {
     return { data, error: null, outdated: false, isPending };

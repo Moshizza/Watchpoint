@@ -3,8 +3,10 @@ import { useDeviceState } from '@watchpoint/live';
 import { StateBadge } from '@watchpoint/ui';
 import { deviceTitle, useTypeName } from '../shared/names.ts';
 import { useDevice } from '../shared/queries.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
 import { toBadgeState } from '../shared/states.ts';
 import { TabLink } from '../shell/TabLink.tsx';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 
 /** Compact summary of the selected device, shown in the context panel (spec UIO §6). */
 export function DeviceSummaryCard(props: { id: string }) {
@@ -13,12 +15,14 @@ export function DeviceSummaryCard(props: { id: string }) {
   const typeName = useTypeName();
   const device = useDevice(props.id);
   const state = useDeviceState(props.id);
+  const liveStale = useLiveStale();
   if (device.data === undefined) {
     return null;
   }
   return (
     <section aria-label={t('device.summary')} className="flex flex-col gap-2 p-3 text-sm">
       <h2 className="font-semibold">{deviceTitle(device.data, culture)}</h2>
+      {liveStale || device.outdated ? <StaleNote /> : null}
       <StateBadge state={toBadgeState(state?.overall)} />
       <p className="text-wp-text-muted">{typeName(device.data.type.id)}</p>
       <TabLink to={`/devices/${props.id}`} className="text-wp-accent hover:underline">
