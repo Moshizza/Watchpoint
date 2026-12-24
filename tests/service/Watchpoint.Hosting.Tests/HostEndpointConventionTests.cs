@@ -19,7 +19,7 @@ public sealed class HostEndpointConventionTests
     }
 
     [Fact]
-    public void API_U_071_No_endpoint_takes_a_large_body_without_sign_in()
+    public void API_U_076_No_endpoint_takes_a_large_body_without_sign_in()
     {
         using var app = Program.ComposeForInspection();
         var endpoints = ((IEndpointRouteBuilder)app).DataSources.SelectMany(d => d.Endpoints).OfType<RouteEndpoint>().ToList();

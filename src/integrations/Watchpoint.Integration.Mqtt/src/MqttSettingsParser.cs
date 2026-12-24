@@ -8,8 +8,8 @@ using Watchpoint.Kernel.Results;
 namespace Watchpoint.Integration.Mqtt;
 
 /// <summary>
-/// Reads the connection's settings (C-MQTT §4). The API checks only the types of the top-level fields, so everything inside
-/// <c>tls</c>, <c>auth</c> and <c>availability</c> is checked here. Values that are not given take the schema's defaults.
+/// Reads the connection's settings (C-MQTT §4). Saving checks types and members; what joins several fields is checked
+/// only here, and settings saved before a check existed are still checked in full. Values not given take the defaults.
 /// </summary>
 internal static class MqttSettingsParser
 {

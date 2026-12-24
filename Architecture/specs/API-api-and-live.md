@@ -326,8 +326,8 @@ generated formatters) — schemas listed per topic (§8.5) and exported as TypeS
     the item), the change carries the id and the state is read when the delta is sent.
   - Data restored by a recovery (failover, start) also reaches the lists already open (T1.25g): `commands`, `approvals` and
     `commandGroups` publish every change it makes (CMD §11); `alarms` sends one fresh snapshot when it is complete (ALM §9).
-    `devices` publishes the replayed records, but not yet the states of the stored snapshot nor a `ServerUnavailable`
-    recomputed at the end (open point). `events` sends no replayed record.
+    `devices` publishes the replayed records and every `ServerUnavailable` recomputed at the end (STA §8.2); the stored
+    snapshot is read at start only, before a client can open a list. `events` sends no replayed record.
 - **How a topic does it**: it owns a `LiveFeed<T>` and calls `Publish` for every change; its subscription derives from
   `LiveSubscription<T>` and only says what the snapshot holds (`ReadSnapshotAsync`) and what a change means for the
   subscriber (`DeliverAsync`, at most one delta, or `SendFreshSnapshotAsync` when the change does not say which items it touched). The base keeps the rules: a task per subscription, snapshots, filter
@@ -506,8 +506,8 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-028 | U | Compression for large JSON responses |
 | API-U-029 | U | Operation ids unique and follow naming rule |
 | API-U-030 | U | Every endpoint has RequirePermission or AllowAnonymous (reflection over endpoint metadata) |
-| API-U-070 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
-| API-U-071 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
+| API-U-075 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
+| API-U-076 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
 | API-U-031 | U | Without sign-in a body over 64 KiB → 413, on open and on protected endpoints, logged once |
 | API-U-032 | U | No endpoint of the host takes more than 64 KiB without sign-in, connectors' callbacks apart |
 | API-U-031 | U | Hub refuses unsupported protocol version |
@@ -580,7 +580,7 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 
 | Task | Sections | Tests |
 |---|---|---|
-| T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-U-070, API-U-071, API-I-001…API-I-015, REG-I-008, REG-I-010 |
+| T1.19 | §4–§7, §9, §10 (REST parts) | API-U-001…API-U-030, API-U-075, API-U-076, API-I-001…API-I-015, REG-I-008, REG-I-010 |
 | T1.20 | §8, §9, §10 (live parts) | API-U-031…API-U-055, API-I-016…API-I-025 |
 | T3.16b | workstation endpoints and desktop mTLS listener (§7, DSK §11.1) | API-U-056, API-U-057, API-I-026 |
 | T3.14 | user and session endpoints for the configuration UI (IDN §7.2) | API-U-058…API-U-060, API-U-064 |

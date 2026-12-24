@@ -368,6 +368,19 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
   (`tools/ci/fetch-nats-server.sh`, pins in `deploy/versions.env`) and Electron (its installer, checksums in its package).
 - Tests are never retried.
 
+### 10.2 Packages with known security holes
+
+The .NET build refuses a vulnerable package (`NuGetAudit`). For npm, the job `ui` runs `tools/ci/audit.py` (`pnpm audit`): every
+advisory is listed; severity high or critical in a package that ships fails the job, everything else is a warning. A package ships when
+it is a runtime dependency of a workspace package (the tool packages `testing` and `eslint-plugin-watchpoint` excepted) or Electron. A registry that cannot
+be asked is a warning, never a failure.
+
+To accept one advisory for a limited time, add `{"id": "GHSA-…", "reason": "why it cannot reach us", "until": "YYYY-MM-DD"}` to
+`tools/ci/audit-exceptions.json` (90 days at most). After that date it counts again.
+
+`pnpm audit` sees the packages of the lockfile, not copies that a package ships inside itself. Monaco ships DOMPurify this way:
+`apps/desktop-ui/vite.config.ts` puts the npm package in its place and fails the build if the copy gets in.
+
 ## 11. Git workflow
 
 - `main` is the reference branch; it must always build and pass `ci.yml`.

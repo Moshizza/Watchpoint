@@ -122,7 +122,7 @@ public sealed class ProblemTests
     }
 
     [Fact]
-    public async Task API_U_070_Without_sign_in_the_body_limit_is_small()
+    public async Task API_U_075_Without_sign_in_the_body_limit_is_small()
     {
         await using var host = await ApiHost.StartAsync(app =>
         {

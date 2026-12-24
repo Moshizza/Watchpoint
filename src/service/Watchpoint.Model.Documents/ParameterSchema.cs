@@ -299,8 +299,45 @@ public sealed record ParameterSchema
                     {
                         errors.Add(CommonErrors.InvalidFormatAt(path, "object"));
                     }
+                    else
+                    {
+                        CheckMembers(val, def, path, errors);
+                    }
                     break;
             }
+        }
+    }
+
+    /// <summary>
+    /// Checks the members of a nested object that declares its <c>properties</c>; without them it may hold anything. A
+    /// <c>null</c> member counts as not given, and an object without any member does not ask for the <c>required</c> ones:
+    /// forms send both for settings that are left out.
+    /// </summary>
+    private static void CheckMembers(JsonElement value, JsonElement def, string path, List<FieldError> errors)
+    {
+        if (!def.TryGetProperty("properties", out var properties) || properties.ValueKind != JsonValueKind.Object)
+        {
+            return;
+        }
+
+        foreach (var member in value.EnumerateObject())
+        {
+            var memberPath = path + "/" + member.Name;
+            if (!properties.TryGetProperty(member.Name, out var memberDef))
+            {
+                errors.Add(CommonErrors.NotAllowedAt(memberPath, [.. properties.EnumerateObject().Select(p => p.Name)]));
+            }
+            else if (member.Value.ValueKind != JsonValueKind.Null)
+            {
+                ValidateFieldValue(member.Value, memberDef, memberPath, errors);
+            }
+        }
+
+        if (value.EnumerateObject().Any() && def.TryGetProperty("required", out var required) && required.ValueKind == JsonValueKind.Array)
+        {
+            errors.AddRange(required.EnumerateArray().Select(name => name.GetString()!)
+                .Where(name => !value.TryGetProperty(name, out _))
+                .Select(name => CommonErrors.RequiredAt(path + "/" + name)));
         }
     }
 

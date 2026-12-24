@@ -613,7 +613,7 @@ public sealed class MqttUnitTests
     }
 
     [Fact]
-    public async Task MQTT_U_032_The_queue_of_incoming_messages_drops_the_oldest_QoS_0_only()
+    public async Task MQTT_U_034_The_queue_of_incoming_messages_drops_the_oldest_QoS_0_only()
     {
         var release = new TaskCompletionSource();
         var processed = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -645,7 +645,7 @@ public sealed class MqttUnitTests
     }
 
     [Fact]
-    public async Task MQTT_U_033_The_queue_is_bounded_by_bytes_and_keeps_the_newest()
+    public async Task MQTT_U_035_The_queue_is_bounded_by_bytes_and_keeps_the_newest()
     {
         var release = new TaskCompletionSource();
         var processed = new System.Collections.Concurrent.ConcurrentQueue<string>();
@@ -669,7 +669,7 @@ public sealed class MqttUnitTests
     }
 
     [Fact]
-    public async Task MQTT_U_034_A_message_over_the_packet_limit_is_dropped_acknowledged_and_counted()
+    public async Task MQTT_U_036_A_message_over_the_packet_limit_is_dropped_acknowledged_and_counted()
     {
         var (connector, sink) = await AckConnectorAsync(maxPacketBytes: 1024);
         var acked = new System.Collections.Concurrent.ConcurrentQueue<ushort>();

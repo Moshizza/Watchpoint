@@ -409,7 +409,7 @@ public sealed class MqttDiagnosticsTests
     }
 
     [Fact]
-    public async Task MQTT_U_035_The_protocol_trace_shows_packets_both_ways_and_never_the_password()
+    public async Task MQTT_U_037_The_protocol_trace_shows_packets_both_ways_and_never_the_password()
     {
         const string secret = "s3cr3t-trace-pa55word";
         await using var broker = await Broker.StartAsync("user-1", secret);
@@ -441,6 +441,33 @@ public sealed class MqttDiagnosticsTests
         leaks.AssertNoLeak(logs);
 
         List<string> Trace() => [.. logs.Entries.Where(e => e.Level == LogLevel.Trace).Select(e => e.RenderedMessage)];
+    }
+
+    [Fact]
+    public async Task MQTT_U_038_Stopping_disconnects_from_the_broker_although_a_message_is_still_being_processed()
+    {
+        await using var broker = await Broker.StartAsync();
+        var (connector, _) = await ConnectorAsync(broker.Port);
+        await using (connector)
+        {
+            await connector.StartAsync(Ct);
+            await Eventually.UntilAsync(() => broker.Connections.Count == 1, because: "connected", ct: Ct);
+
+            // A message whose acknowledgement never ends.
+            var processing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var message = new MqttApplicationMessageBuilder().WithTopic("sensors/s1/temp").WithPayload("1")
+                .WithQualityOfServiceLevel(MqttQualityOfServiceLevel.AtLeastOnce).Build();
+            await connector.ReceiveAsync(new MqttApplicationMessageReceivedEventArgs("c", message, new MQTTnet.Packets.MqttPublishPacket(), (_, _) =>
+            {
+                processing.TrySetResult();
+                return new TaskCompletionSource().Task;
+            }));
+            await processing.Task.WaitAsync(TimeSpan.FromSeconds(10), Ct);
+
+            await connector.StopAsync(new CancellationToken(canceled: true));
+
+            await Eventually.UntilAsync(() => broker.Disconnections.Count == 1, because: "the client left the broker", ct: Ct);
+        }
     }
 
     /// <summary>An in-process broker that records who connects, what they subscribe to and what they publish.</summary>
