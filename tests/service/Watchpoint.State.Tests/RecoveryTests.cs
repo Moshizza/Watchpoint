@@ -299,6 +299,82 @@ public sealed class RecoveryTests
         node.Subscriber.GetRecoveryCheckpoint(Partitioning.Of(devices[0].Id)).ShouldBe(node.Log[^1].Sequence);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task STA_U_073_A_stored_snapshot_that_ends_before_the_log_does_not_replace_newer_memory(bool written)
+    {
+        var participant = new TestParticipant();
+        var node = new StateFixture(participants: [participant]);
+        var (_, devices) = Seed(node, 2);
+        await node.RecoverAsync();
+        var partition = Partitioning.Of(devices[0].Id);
+        if (written)
+        {
+            node.Apply(node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("closed")));
+            await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        }
+
+        var stored = node.Snapshotter.Checkpoint(partition);
+        var record = node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("open"));
+        node.Apply(record);
+        participant.Positions[partition] = new SnapshotPosition(record.Sequence);
+        participant.Restored.Clear();
+        node.Retention.First = record.Sequence + 1;
+
+        await node.Recovery.LoadGainedAsync([partition], CancellationToken.None);
+
+        node.Store.Get(devices[0].Id.Value).Value.Properties[TestTypes.Position].Value.ShouldBe(WpValue.Enum("open"));
+        node.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(record.Sequence);
+        participant.Restored.ShouldBeEmpty();
+        node.Snapshotter.Checkpoint(partition).ShouldBe(stored);
+
+        // The next snapshot brings the stored one up to the memory.
+        await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        node.Snapshotter.Checkpoint(partition).ShouldBe(record.Sequence);
+        node.Persistence.Items.ShouldContain(i => i.Key == devices[0].Id.Value);
+    }
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task STA_U_074_Each_consumer_and_stream_of_a_gained_partition_is_compared_on_its_own(bool system, bool storedNewer)
+    {
+        var participant = new TestParticipant();
+        var node = new StateFixture(participants: [participant]);
+        var (_, devices) = Seed(node, 1);
+        await node.RecoverAsync();
+        var partition = Partitioning.Of(devices[0].Id);
+        var record = node.Records.Property(devices[0].Id, null, TestTypes.Position, WpValue.Enum("closed"));
+        node.Apply(record);
+        await node.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+        participant.Restored.Clear();
+
+        // The state is as stored. The participant is further in one of the streams, or behind the stored one.
+        if (storedNewer)
+        {
+            participant.Positions[partition] = new SnapshotPosition(record.Sequence - 1);
+            node.Retention.First = record.Sequence + 10;
+        }
+        else if (system)
+        {
+            participant.Positions[partition] = new SnapshotPosition(record.Sequence, 7);
+            participant.StoredSystem = 3;
+            node.Retention.FirstSystem = 6;
+        }
+        else
+        {
+            participant.Positions[partition] = new SnapshotPosition(record.Sequence + 5);
+            node.Retention.First = record.Sequence + 3;
+        }
+
+        await node.Recovery.LoadGainedAsync([partition], CancellationToken.None);
+
+        participant.Restored.ContainsKey(partition).ShouldBe(storedNewer);
+        node.Subscriber.GetRecoveryCheckpoint(partition).ShouldBe(record.Sequence);
+    }
+
     private static readonly int[] _all = [.. Enumerable.Range(0, Partitioning.PartitionCount)];
 
     private static (Server Server, List<Device> Devices) Seed(StateFixture fixture, int count)

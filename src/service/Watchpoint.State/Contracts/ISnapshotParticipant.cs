@@ -42,9 +42,28 @@ public interface ISnapshotParticipant
     void RestoreCheckpoint(int partition, long checkpoint)
     {
     }
+
+    /// <summary>
+    /// How far the state in memory of a partition is (spec STA §8.3). A participant that keeps the default is always replaced by the
+    /// stored snapshot. Participants with the same <see cref="Consumer"/> are decided together.
+    /// </summary>
+    /// <param name="partition">The partition; its worker does not run.</param>
+    /// <returns>The position.</returns>
+    SnapshotPosition Position(int partition) => default;
+
+    /// <summary>How far a stored snapshot of a partition is (spec STA §8.3).</summary>
+    /// <param name="checkpoint">Its checkpoint.</param>
+    /// <param name="items">Its items.</param>
+    /// <returns>The position.</returns>
+    SnapshotPosition StoredPosition(long checkpoint, IReadOnlyList<StateItem> items) => new(checkpoint);
 }
 
 /// <summary>The changes of one partition of a snapshot participant (spec STA §8.1).</summary>
 /// <param name="Upserts">The items to insert or replace.</param>
 /// <param name="Deletes">The items to delete.</param>
 public sealed record SnapshotContribution(IReadOnlyList<StateItem> Upserts, IReadOnlyList<StateItemKey> Deletes);
+
+/// <summary>How far a state is in each log stream it follows (spec STA §8.3).</summary>
+/// <param name="Log">The last <c>WP_LOG</c> sequence it reflects.</param>
+/// <param name="System">The last <c>WP_SYS</c> sequence it reflects, 0 when it does not follow that stream.</param>
+public readonly record struct SnapshotPosition(long Log, long System = 0);

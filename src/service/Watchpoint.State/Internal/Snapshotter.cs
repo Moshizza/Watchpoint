@@ -26,10 +26,10 @@ internal sealed class Snapshotter : IAsyncDisposable
     private readonly ILogger _logger;
     private readonly IWorkOwnership _ownership;
 
-    // The snapshots run while a gained partition is loaded: this guards the fields below. A partition that was loaded has another
-    // epoch, and what was collected from it before is worth nothing.
+    // The snapshots run while a gained partition is loaded: this guards the fields below. What was loaded (slot 0 the state,
+    // slot i + 1 the participant i) has another epoch, and what was collected from it before is worth nothing.
     private readonly Lock _sync = new();
-    private readonly int[] _epochs = new int[Partitioning.PartitionCount];
+    private readonly Dictionary<(int Slot, int Partition), int> _epochs = [];
     private readonly long[] _checkpoints = new long[Partitioning.PartitionCount];
     private readonly Dictionary<(int Participant, int Partition), Dictionary<(string Kind, Guid Key), StateItem?>> _pendingParticipant = [];
     private readonly Dictionary<(int Participant, int Partition), long> _participantCheckpoints = [];
@@ -101,16 +101,23 @@ internal sealed class Snapshotter : IAsyncDisposable
     {
         lock (_sync)
         {
-            _epochs[partition]++;
+            _epochs[(0, partition)] = Epoch(0, partition) + 1;
             _unwritten.Remove(partition);
-            for (var i = 0; i < _participants.Count; i++)
-            {
-                _pendingParticipant.Remove((i, partition));
-            }
-
             SetCheckpoint(partition, checkpoint);
         }
     }
+
+    /// <summary>The same for a participant whose stored snapshot replaced what it holds.</summary>
+    public void ParticipantLoaded(int participant, int partition)
+    {
+        lock (_sync)
+        {
+            _epochs[(participant + 1, partition)] = Epoch(participant + 1, partition) + 1;
+            _pendingParticipant.Remove((participant, partition));
+        }
+    }
+
+    private int Epoch(int slot, int partition) => _epochs.GetValueOrDefault((slot, partition));
 
     /// <summary>Starts the periodic snapshots every <c>State:SnapshotInterval</c>.</summary>
     public void Start()
@@ -217,13 +224,17 @@ internal sealed class Snapshotter : IAsyncDisposable
         var fence = _ownership.PartitionFence(partition);
         bool Held() => _ownership.OwnsPartition(partition) && _ownership.PartitionFence(partition) == fence;
         PartitionSnapshot? snapshot = null;
-        var epoch = 0;
+        var epochs = new int[_participants.Count + 1];
         SnapshotContribution[] contributions = new SnapshotContribution[_participants.Count];
         void Collect()
         {
             lock (_sync)
             {
-                epoch = _epochs[partition];
+                for (var slot = 0; slot < epochs.Length; slot++)
+                {
+                    epochs[slot] = Epoch(slot, partition);
+                }
+
                 if (_unwritten.Remove(partition, out var earlier))
                 {
                     _store.PartitionStore(partition).MergeBackDirty(earlier.Changed, earlier.Deleted);
@@ -250,22 +261,24 @@ internal sealed class Snapshotter : IAsyncDisposable
         // Kept until they are written.
         lock (_sync)
         {
-            if (_epochs[partition] != epoch)
+            if (Epoch(0, partition) == epochs[0])
             {
-                return true;
+                _unwritten[partition] = snapshot!;
             }
 
-            _unwritten[partition] = snapshot!;
             for (var i = 0; i < _participants.Count; i++)
             {
-                Merge(i, partition, contributions[i]);
+                if (Epoch(i + 1, partition) == epochs[i + 1])
+                {
+                    Merge(i, partition, contributions[i]);
+                }
             }
         }
 
-        var ok = !Held() || await WriteStateAsync(snapshot!, epoch, ct).ConfigureAwait(false);
+        var ok = !Held() || !Current(0, partition, epochs[0]) || await WriteStateAsync(snapshot!, epochs[0], ct).ConfigureAwait(false);
         for (var i = 0; i < _participants.Count; i++)
         {
-            ok &= !Held() || await WriteParticipantAsync(i, partition, snapshot!.Sequence, epoch, ct).ConfigureAwait(false);
+            ok &= !Held() || await WriteParticipantAsync(i, partition, snapshot!.Sequence, epochs[i + 1], ct).ConfigureAwait(false);
         }
 
         return ok;
@@ -277,7 +290,7 @@ internal sealed class Snapshotter : IAsyncDisposable
         var previous = Checkpoint(partition);
         if (snapshot.Upserts.Count == 0 && snapshot.Deletes.Count == 0 && snapshot.Sequence == previous)
         {
-            Written(partition, epoch, () => _unwritten.Remove(partition));
+            Written(0, partition, epoch, () => _unwritten.Remove(partition));
             return true;
         }
 
@@ -302,7 +315,7 @@ internal sealed class Snapshotter : IAsyncDisposable
             }
         }
 
-        Written(partition, epoch, () =>
+        Written(0, partition, epoch, () =>
         {
             _unwritten.Remove(partition);
             SetCheckpoint(partition, snapshot.Sequence);
@@ -311,12 +324,20 @@ internal sealed class Snapshotter : IAsyncDisposable
         return true;
     }
 
-    /// <summary>Notes a write, unless the partition was loaded anew meanwhile.</summary>
-    private void Written(int partition, int epoch, Action note)
+    private bool Current(int slot, int partition, int epoch)
     {
         lock (_sync)
         {
-            if (_epochs[partition] == epoch)
+            return Epoch(slot, partition) == epoch;
+        }
+    }
+
+    /// <summary>Notes a write, unless what it wrote was loaded anew meanwhile.</summary>
+    private void Written(int slot, int partition, int epoch, Action note)
+    {
+        lock (_sync)
+        {
+            if (Epoch(slot, partition) == epoch)
             {
                 note();
             }
@@ -347,7 +368,7 @@ internal sealed class Snapshotter : IAsyncDisposable
         long previous;
         lock (_sync)
         {
-            if (_epochs[partition] != epoch || !_pendingParticipant.TryGetValue(key, out merged))
+            if (Epoch(index + 1, partition) != epoch || !_pendingParticipant.TryGetValue(key, out merged))
             {
                 return true;
             }
@@ -382,7 +403,7 @@ internal sealed class Snapshotter : IAsyncDisposable
             }
         }
 
-        Written(partition, epoch, () =>
+        Written(index + 1, partition, epoch, () =>
         {
             merged.Clear();
             _participantCheckpoints[key] = sequence;

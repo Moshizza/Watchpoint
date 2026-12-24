@@ -3,6 +3,7 @@ using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.State.Contracts;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -99,5 +100,21 @@ public sealed class SnapshotTests : AlarmRig
         _runtime.Find(alarm.Id).ShouldBeNull();
         _runtime.Partition(alarm.Partition).All.ShouldBeEmpty();
         _evaluators.Sequence(alarm.Partition).ShouldBe(5);
+    }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public void ALM_U_172_The_position_of_the_alarms_in_memory_and_in_a_snapshot_has_both_streams()
+    {
+        var snapshot = new AlarmEvaluationSnapshot(_evaluators);
+        _evaluators.Advance(3, 7);
+        _evaluators.For(3).SystemSequence = 4;
+        var stored = snapshot.Collect(3).Upserts;
+        _evaluators.Advance(3, 9);
+        _evaluators.For(3).SystemSequence = 6;
+
+        snapshot.Position(3).ShouldBe(new SnapshotPosition(9, 6));
+        snapshot.StoredPosition(7, stored).ShouldBe(new SnapshotPosition(7, 4));
+        snapshot.StoredPosition(0, []).ShouldBe(default);
     }
 }

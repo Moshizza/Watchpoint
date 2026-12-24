@@ -48,6 +48,9 @@ internal sealed class AlarmSnapshot(AlarmRuntime runtime, AlarmEvaluators evalua
 
     /// <inheritdoc />
     public void RestoreCheckpoint(int partition, long checkpoint) => evaluators.Reset(partition, checkpoint);
+
+    /// <inheritdoc />
+    public SnapshotPosition Position(int partition) => new(evaluators.Sequence(partition));
 }
 
 /// <summary>
@@ -111,4 +114,16 @@ internal sealed class AlarmEvaluationSnapshot(AlarmEvaluators evaluators, ISyste
 
     /// <inheritdoc />
     public void RestoreCheckpoint(int partition, long checkpoint) => evaluators.Reset(partition, checkpoint);
+
+    /// <inheritdoc />
+    public SnapshotPosition Position(int partition) => new(evaluators.Sequence(partition), evaluators.For(partition).SystemSequence);
+
+    /// <inheritdoc />
+    public SnapshotPosition StoredPosition(long checkpoint, IReadOnlyList<StateItem> items)
+    {
+        ArgumentNullException.ThrowIfNull(items);
+        var item = items.FirstOrDefault(i => i.Kind == ItemKind);
+        var system = item is null ? 0 : JsonSerializer.Deserialize(item.PayloadJson.Span, AlarmJson.Info<EvaluationSnapshot>())?.System ?? 0;
+        return new(checkpoint, system);
+    }
 }

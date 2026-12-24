@@ -24,6 +24,7 @@ internal sealed class StateRecovery : IStateLifecycle
     private readonly Snapshotter _snapshotter;
     private readonly IStateStore _persistence;
     private readonly IRegistryReader _registry;
+    private readonly IEventLogReader? _log;
     private readonly TimeProvider _time;
     private readonly ILogger _logger;
     private readonly bool[] _completed = new bool[Partitioning.PartitionCount];
@@ -34,7 +35,7 @@ internal sealed class StateRecovery : IStateLifecycle
     private volatile bool _restored;
     private volatile bool _recovered;
 
-    public StateRecovery(StateStore store, Snapshotter snapshotter, IStateStore persistence, IRegistryReader registry, TimeProvider time, ILogger<StateRecovery> logger)
+    public StateRecovery(StateStore store, Snapshotter snapshotter, IStateStore persistence, IRegistryReader registry, TimeProvider time, ILogger<StateRecovery> logger, IEventLogReader? log = null)
     {
         _store = store;
         _snapshotter = snapshotter;
@@ -42,6 +43,7 @@ internal sealed class StateRecovery : IStateLifecycle
         _registry = registry;
         _time = time;
         _logger = logger;
+        _log = log;
     }
 
     /// <inheritdoc />
@@ -89,7 +91,7 @@ internal sealed class StateRecovery : IStateLifecycle
             var store = _store.PartitionStore(partition);
             store.ClearDirty();
             var checkpoint = checkpoints.GetValueOrDefault(partition);
-            store.Sequence = Math.Max(store.Sequence, checkpoint);
+            store.Sequence = checkpoint;
             _snapshotter.SetCheckpoint(partition, checkpoint);
         }
 
@@ -122,7 +124,8 @@ internal sealed class StateRecovery : IStateLifecycle
     /// <summary>
     /// A running node gains partitions (spec STA §8.3): their stored snapshots replace what this node holds of them, for the
     /// state and for every participant, and their entities follow the registry. Then the pipeline replays the log after the
-    /// checkpoints. When the database does not answer, the state in memory is kept: it is older, and right after the replay.
+    /// checkpoints. A stored snapshot that ends before the records the log still has does not replace a newer state in memory.
+    /// When the database does not answer, the state in memory is kept: it is older, and right after the replay.
     /// </summary>
     /// <param name="partitions">The partitions; their workers do not run.</param>
     /// <param name="ct">The cancellation token.</param>
@@ -137,12 +140,15 @@ internal sealed class StateRecovery : IStateLifecycle
 
         var started = _time.GetTimestamp();
         Stored? stored = null;
+        HashSet<(int Slot, int Partition)> kept = [];
         using (var timeout = new CancellationTokenSource(_loadTimeout, _time))
         using (var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token))
         {
             try
             {
-                stored = await ReadAsync([.. partitions], either.Token).ConfigureAwait(false);
+                var read = await ReadAsync([.. partitions], either.Token).ConfigureAwait(false);
+                kept = await KeptInMemoryAsync(partitions, read, either.Token).ConfigureAwait(false);
+                stored = read;
             }
 #pragma warning disable CA1031 // Whatever the database answers, the partitions must run.
             catch (Exception ex) when (!ct.IsCancellationRequested)
@@ -156,7 +162,7 @@ internal sealed class StateRecovery : IStateLifecycle
         var registered = new HashSet<Guid>();
         foreach (var info in RegisteredEntities().Where(i => partitions.Contains(Partitioning.Of(i.Id)) && registered.Add(i.Id)))
         {
-            if (stored is null)
+            if (stored is null || kept.Contains((0, Partitioning.Of(info.Id))))
             {
                 // Changed in the registry while another node had the partition.
                 _store.UpdateEntity(info, now);
@@ -183,9 +189,19 @@ internal sealed class StateRecovery : IStateLifecycle
         foreach (var partition in partitions)
         {
             var store = _store.PartitionStore(partition);
-            store.ClearDirty();
-            store.Sequence = stored.Checkpoints.GetValueOrDefault(partition);
-            _snapshotter.Loaded(partition, store.Sequence);
+            var checkpoint = stored.Checkpoints.GetValueOrDefault(partition);
+            if (kept.Contains((0, partition)))
+            {
+                // The stored snapshot is behind: the next one writes all of the partition, under the sequence of the memory.
+                store.MergeBackDirty([.. store.Snapshot().Select(s => s.EntityId)], []);
+                _snapshotter.SetCheckpoint(partition, checkpoint);
+            }
+            else
+            {
+                store.ClearDirty();
+                store.Sequence = checkpoint;
+                _snapshotter.Loaded(partition, checkpoint);
+            }
         }
 
         foreach (var id in stored.Entities.Keys.Where(id => !registered.Contains(id)))
@@ -195,7 +211,18 @@ internal sealed class StateRecovery : IStateLifecycle
 
         for (var i = 0; i < _snapshotter.Participants.Count; i++)
         {
-            Restore(i, partitions, stored.Participants[i]);
+            foreach (var partition in partitions)
+            {
+                if (kept.Contains((i + 1, partition)))
+                {
+                    _snapshotter.SetParticipantCheckpoint(i, partition, stored.Participants[i].Checkpoints.GetValueOrDefault(partition));
+                }
+                else
+                {
+                    _snapshotter.ParticipantLoaded(i, partition);
+                    Restore(i, [partition], stored.Participants[i]);
+                }
+            }
         }
 
         var duration = (long)_time.GetElapsedTime(started).TotalMilliseconds;
@@ -296,6 +323,91 @@ internal sealed class StateRecovery : IStateLifecycle
         return new Stored(checkpoints, entities, participants);
     }
 
+    /// <summary>
+    /// The snapshots that are not loaded (spec STA §8.3): those that end before the records a stream still has while the state
+    /// in memory is further, so that only the memory continues without a gap. Per partition and consumer: slot 0 is the state,
+    /// slot i + 1 the participant i.
+    /// </summary>
+    private async Task<HashSet<(int Slot, int Partition)>> KeptInMemoryAsync(IReadOnlyCollection<int> partitions, Stored stored, CancellationToken ct)
+    {
+        var kept = new HashSet<(int, int)>();
+        if (_log is null)
+        {
+            return kept;
+        }
+
+        var keptNames = new List<string>();
+        var gapNames = new List<string>();
+        long? first = null;
+        long? firstSystem = null;
+        var participants = _snapshotter.Participants;
+        var consumers = Enumerable.Range(0, participants.Count).GroupBy(i => participants[i].Consumer).ToList();
+        foreach (var partition in partitions)
+        {
+            var positions = new List<(string Consumer, int[] Slots, SnapshotPosition Memory, SnapshotPosition Saved)>
+            {
+                (StateSerializer.Consumer, [0], new(_store.PartitionStore(partition).Sequence), new(stored.Checkpoints.GetValueOrDefault(partition))),
+            };
+            foreach (var consumer in consumers)
+            {
+                var memory = consumer.Select(i => participants[i].Position(partition));
+                var saved = consumer.Select(i => participants[i].StoredPosition(
+                    stored.Participants[i].Checkpoints.GetValueOrDefault(partition),
+                    stored.Participants[i].Items.GetValueOrDefault(partition) ?? []));
+                positions.Add((consumer.Key, [.. consumer.Select(i => i + 1)], Furthest(memory), Furthest(saved)));
+            }
+
+            foreach (var (consumer, slots, memory, saved) in positions)
+            {
+                var log = default(Gap);
+                var system = default(Gap);
+                if (memory.Log != saved.Log)
+                {
+                    first ??= await _log.GetFirstAvailableSequenceAsync(ct).ConfigureAwait(false);
+                    log = Gap.Of(memory.Log, saved.Log, first.Value);
+                }
+
+                if (memory.System != saved.System)
+                {
+                    firstSystem ??= await FirstSystemSequenceAsync(ct).ConfigureAwait(false);
+                    system = Gap.Of(memory.System, saved.System, firstSystem.Value);
+                }
+
+                if ((log.MemoryBetter || system.MemoryBetter) && !(log.StoredBetter || system.StoredBetter))
+                {
+                    keptNames.Add($"{consumer}/{partition}");
+                    kept.UnionWith(slots.Select(s => (s, partition)));
+                }
+
+                if (log.InBoth || system.InBoth)
+                {
+                    gapNames.Add($"{consumer}/{partition}");
+                }
+            }
+        }
+
+        if (keptNames.Count > 0 || gapNames.Count > 0)
+        {
+            StateLog.GainedBehindTheLog(_logger, string.Join(", ", keptNames), string.Join(", ", gapNames));
+        }
+
+        return kept;
+    }
+
+    private static SnapshotPosition Furthest(IEnumerable<SnapshotPosition> positions) =>
+        positions.Aggregate(default(SnapshotPosition), (a, b) => new(Math.Max(a.Log, b.Log), Math.Max(a.System, b.System)));
+
+    /// <summary>The first record <c>WP_SYS</c> still has; when it has none, every position before the newest has lost records.</summary>
+    private async Task<long> FirstSystemSequenceAsync(CancellationToken ct)
+    {
+        await foreach (var record in _log!.ReadGlobalAsync(LogStream.Sys, 1, ct).ConfigureAwait(false))
+        {
+            return record.Sequence;
+        }
+
+        return long.MaxValue;
+    }
+
     private void Restore(int index, IEnumerable<int> partitions, StoredParticipant stored)
     {
         var participant = _snapshotter.Participants[index];
@@ -305,6 +417,20 @@ internal sealed class StateRecovery : IStateLifecycle
             var checkpoint = stored.Checkpoints.GetValueOrDefault(partition);
             participant.RestoreCheckpoint(partition, checkpoint);
             _snapshotter.SetParticipantCheckpoint(index, partition, checkpoint);
+        }
+    }
+
+    /// <summary>What two positions in a stream of which the records before <c>first</c> are removed are worth.</summary>
+    /// <param name="MemoryBetter">The stored one has lost records and the memory is further.</param>
+    /// <param name="StoredBetter">The memory has lost records and the stored one is further.</param>
+    /// <param name="InBoth">Both have lost records.</param>
+    private readonly record struct Gap(bool MemoryBetter, bool StoredBetter, bool InBoth)
+    {
+        public static Gap Of(long memory, long stored, long first)
+        {
+            var memoryLost = memory < first - 1;
+            var storedLost = stored < first - 1;
+            return new Gap(storedLost && memory > stored, memoryLost && stored > memory, memoryLost && storedLost);
         }
     }
 
