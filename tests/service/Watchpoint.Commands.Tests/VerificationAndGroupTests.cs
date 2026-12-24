@@ -402,6 +402,87 @@ public sealed class VerificationAndGroupTests : IAsyncDisposable
         (await _h.Service.RetryFailedAsync(CommandId.New(), _h.User(), null, null, Ct)).ShouldFailWith("commands.command.not_found");
     }
 
+    [Fact]
+    public async Task CMD_U_086_A_node_shows_the_commands_of_a_partition_of_another_node_and_does_nothing_for_them()
+    {
+        await using var other = new CommandsHarness();
+        var p = Partitioning.Of(_h.Door);
+        var shown = 0;
+        void Follow()
+        {
+            other.Follow(_h.Log.Skip(shown).ToList());
+            shown = _h.Log.Count;
+        }
+
+        var ok = await SucceedAsync(_h.Door);
+        var failed = (await _h.AcceptAsync(_h.Request(CommandsHarness.Reset, reason: "r", stepUp: StepUp("s1")))).Id;
+        await SettleAsync(failed, CommandRecordKinds.Failed);
+        var waiting = (await _h.AcceptAsync(_h.Request())).Id;
+        Follow();
+        foreach (var id in new[] { ok, failed, waiting })
+        {
+            Essentials(other.Command(id)).ShouldBe(Essentials(_h.Command(id)));
+        }
+
+        // The time for the effect passes: the other node writes the outcome.
+        other.Time.Advance(TimeSpan.FromSeconds(6));
+        _h.Time.Advance(TimeSpan.FromSeconds(6));
+        other.Processor.OnFollowedTick(p, other.Time.GetUtcNow());
+        other.Log.ShouldBeEmpty();
+        other.Command(ok).State.ShouldBe(CommandState.Succeeded);
+        await _h.TickAsync();
+        Follow();
+        other.Command(ok).State.ShouldBe(CommandState.Unverified);
+
+        // Counted and logged by the node that ran them.
+        _h.Meters.Values("watchpoint.commands.verification").ShouldNotBeEmpty();
+        other.Meters.Values("watchpoint.commands.verification").ShouldBeEmpty();
+        _h.Meters.Values("watchpoint.commands.latency").ShouldNotBeEmpty();
+        other.Meters.Values("watchpoint.commands.latency").ShouldBeEmpty();
+        other.Meters.Values("watchpoint.commands.requests").ShouldBeEmpty();
+        other.Logs.Entries.ShouldBeEmpty();
+
+        // Finished ones leave the working set as on the owner, and what is remembered of them does not grow.
+        var store = other.Processor.Store(p);
+        other.Processor.OnFollowedTick(p, other.Time.GetUtcNow() + CommandsOptions.TerminalRetention + TimeSpan.FromSeconds(1));
+        store.Find(ok).ShouldBeNull();
+        store.Find(waiting).ShouldNotBeNull();
+        other.Processor.OnFollowedTick(p, other.Time.GetUtcNow() + CommandsOptions.TerminalRetention + CommandsOptions.ReadCacheRetention + TimeSpan.FromSeconds(2));
+        var (upserts, removed) = store.TakeChanges();
+        upserts.Select(c => c.Id).ShouldBe([waiting]);
+        removed.ShouldBeEmpty();
+    }
+
+    [Fact]
+    public async Task CMD_U_087_A_group_counts_the_children_that_run_on_another_node()
+    {
+        await using var other = new CommandsHarness();
+        var doors = Doors(3);
+        var group = await _h.AcceptAsync(Group(doors, CommandsHarness.Reset, "r", "proof-g"));
+        var children = Children(group.Id).Select(c => c.CommandId!.Value).ToList();
+
+        // The third child finishes at the node that runs its partition; this one reads it from the log.
+        await SettleAsync(children[0], CommandRecordKinds.Succeeded);
+        await SettleAsync(children[1], CommandRecordKinds.Failed);
+        other.Follow(_h.RecordsOf(children[2]));
+        await other.DeliverAsync(children[2], CommandRecordKinds.Dispatched, new CommandDispatchedBody(children[2], 1, null));
+        await other.DeliverAsync(children[2], CommandRecordKinds.TimedOut, new CommandIdBody(children[2]));
+        _h.Follow(other.RecordsOf(children[2]));
+
+        var completed = await Eventually.UntilAsync(() => Completed(group.Id) is { Count: 1 } c ? c : null, ct: Ct);
+        completed[0].Counters.ShouldBe(new CommandGroupCounters(3, 1, 1, 1, 0, 0, 0, 0));
+        other.Sys.Records.ShouldBeEmpty("the node that took the request writes the group");
+    }
+
+    private static object Essentials(Command c) =>
+        (c.Id, c.Target, c.Path, c.State, c.Issuer, c.Reason, c.RequestedAt, c.CompletedAt, c.VerifiedAt, c.Failure?.Category);
+
+    private string StepUp(string proof)
+    {
+        _h.StepUp.Valid.Add((proof, _h.Session));
+        return proof;
+    }
+
     private List<DeviceId> Doors(int count) =>
         [.. Enumerable.Range(1, count).Select(n => _h.Registry.Devices.ContainsKey(TestIds.Device(n)) ? TestIds.Device(n) : _h.AddDoor(TestIds.Device(n)))];
 
