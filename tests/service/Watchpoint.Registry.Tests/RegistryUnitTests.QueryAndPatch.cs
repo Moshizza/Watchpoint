@@ -1,4 +1,7 @@
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.Primitives;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Text;
@@ -64,6 +67,30 @@ public sealed partial class RegistryUnitTests
         var visible = _reader.QueryDevices(new DeviceQuery(Within: new HashSet<DeviceId> { devices[0].Id, devices[2].Id }), new PageRequest(10)).Items;
 
         visible.Select(d => d.NativeId).ShouldBe(["d1", "d3"]);
+    }
+
+    [Fact]
+    public async Task REG_U_073_Id_filter_reads_the_named_devices_within_the_scope_at_most_100_per_call()
+    {
+        var (_, devices) = await SeedQueryDevicesAsync(("d1", "ac.door", [], null), ("d2", "ac.door", [], null), ("d3", "ac.door", [], null));
+        var scope = new Devices(devices[0].Id, devices[1].Id);
+        var filter = new QueryCollection(new Dictionary<string, StringValues>
+        {
+            ["id"] = new([devices[0].Id.Value.ToString(), devices[2].Id.Value.ToString(), Guid.CreateVersion7().ToString()]),
+        });
+
+        var query = RegistryEndpoints.BindDeviceQuery(filter, scope).Value;
+
+        _reader.QueryDevices(query, new PageRequest(100)).Items.Select(d => d.NativeId).ShouldBe(["d1"]);
+        var tooMany = new QueryCollection(new Dictionary<string, StringValues> { ["id"] = new([.. Enumerable.Range(0, 101).Select(_ => Guid.CreateVersion7().ToString())]) });
+        RegistryEndpoints.BindDeviceQuery(tooMany, scope).IsSuccess.ShouldBeFalse();
+    }
+
+    private sealed class Devices(params DeviceId[] ids) : IVisibleScope
+    {
+        public bool IsEverything => false;
+
+        IReadOnlySet<DeviceId>? IVisibleScope.Devices { get; } = new HashSet<DeviceId>(ids);
     }
 
     [Fact]
