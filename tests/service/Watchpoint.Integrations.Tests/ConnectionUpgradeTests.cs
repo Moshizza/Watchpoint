@@ -102,16 +102,31 @@ public sealed class ConnectionUpgradeTests
     public async Task IRT_U_101_A_version_that_connected_keeps_its_cursors_and_is_rolled_back_when_it_drops()
     {
         await using var h = new ConnectionHarness();
+        // The test connector keeps a one-byte cursor per format; one it cannot read makes it start from now and say so (INT §7.3).
+        h.Host.Configure = c => c.OnStart = async (connector, ct) =>
+        {
+            var cursor = await connector.Context.Store.GetAsync("cursor", ct);
+            var unreadable = cursor is [not 1];
+            if (unreadable)
+            {
+                await connector.Context.Store.SetAsync("cursor", new byte[] { 1 }, ct);
+            }
+
+            connector.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected,
+                unreadable ? ConnectorMessage.Of("cursorGap") : null);
+        };
         var id = await h.StartedAsync();
         await h.Repository.SetAsync(id, "cursor", [1], Ct);
+        var storedBeforeCursorMoved = false;
         FakeConnector? trial = null;
         Offer(h, c =>
         {
             trial = c;
             c.OnStart = async (connector, ct) =>
             {
-                await connector.Context.Store.SetAsync("cursor", new byte[] { 2 }, ct);
                 connector.Context.Health.Report(Watchpoint.Integration.Abstractions.Context.ConnectionStatus.Connected);
+                await connector.Context.Store.SetAsync("cursor", new byte[] { 2 }, ct);
+                storedBeforeCursorMoved = Latest(h, id)!.Connected;
             };
         });
 
@@ -123,7 +138,11 @@ public sealed class ConnectionUpgradeTests
 
         Latest(h, id)!.Reason!.Key.ShouldBe("irt.upgrade.connectionLost");
         h.Manager.Get(id).Value.PackageVersion.ShouldBe(ConnectionHarness.Version);
-        (await h.Repository.LoadAsync(id, Ct))["cursor"].ShouldBe(new byte[] { 2 }, "rewinding would record the events again");
+        storedBeforeCursorMoved.ShouldBeTrue("after a crash the record must already say it connected");
+        await Eventually.UntilAsync(() => Latest(h, id)!.EventsMissingSince is not null, TestTimeouts.Default, "the gap is recorded", TimeSpan.FromMilliseconds(5), Ct);
+        Latest(h, id)!.EventsMissingSince.ShouldBe(Latest(h, id)!.StartedAt);
+        h.Logs.WithEventId(1885).ShouldNotBeEmpty();
+        (await h.Repository.LoadAsync(id, Ct))["cursor"].ShouldBe(new byte[] { 1 }, "the older version wrote its own again: it did not rewind to read all");
     }
 
     [Fact]
@@ -207,7 +226,8 @@ public sealed class ConnectionUpgradeTests
     {
         await using var first = new ConnectionHarness();
         var id = await first.StartedAsync();
-        Offer(first, NeverConnects);
+        await first.Repository.SetAsync(id, "cursor", [1], Ct);
+        Offer(first, c => c.OnStart = async (connector, ct) => await connector.Context.Store.SetAsync("cursor", new byte[] { 2 }, ct));
         await StartAsync(first, id);
         await first.AdvanceUntilAsync(() => Latest(first, id) is { Phase: UpgradePhase.Canary, Starts: 1 }, TimeSpan.FromSeconds(1), "on trial");
         await first.Manager.DisposeAsync();
@@ -225,6 +245,7 @@ public sealed class ConnectionUpgradeTests
         await EndsAsync(third, id, UpgradePhase.RolledBack);
         await third.WaitForAsync(id, ConnectionState.Connected);
         Latest(third, id)!.Reason!.Key.ShouldBe("irt.upgrade.startedTooOften");
+        (await third.Repository.LoadAsync(id, Ct))["cursor"].ShouldBe(new byte[] { 2 }, "after a restart it is not certain that it never connected");
         third.Host.Connections.ShouldAllBe(c => c.PackageVersion == ConnectionHarness.Version, "the version that took the node down is not started");
     }
 

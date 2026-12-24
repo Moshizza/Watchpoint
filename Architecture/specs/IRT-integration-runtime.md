@@ -214,7 +214,7 @@ package code (they root the load context and prevent unloading).
 |---|---|---|
 | `packages` | id text, version text, state text, source text, file_path text null, problems jsonb, signed_by_dev bool, enabled bool, discovered_at, updated_at | PK (id, version) |
 | `connections` | id uuid, name jsonb (LocalizedName), package_id text, package_version text, server_type text, settings jsonb, secrets jsonb (`{ fieldId: secretId }`), location_id uuid, host_mode text (`inProcess` \| `isolated` \| `remote`), host_id uuid null, enabled bool, auto_import bool, describe_interval interval, protocol_trace_until timestamptz null, row_version bigint, created_at, updated_at | PK id; index (package_id, package_version) |
-| `connection_upgrades` | id uuid, connection_id uuid, from_version, to_version, phase text, reason jsonb null, started_by uuid null, started_at, finished_at null, old_settings jsonb null, old_secrets jsonb, new_secrets jsonb (both `{ fieldId: secretId }`, never a value), store jsonb, starts int, connected bool, cancel_requested bool, run_version bigint | PK id; unique (connection_id) where finished_at is null; FK connection_id ON DELETE CASCADE (T4.09) |
+| `connection_upgrades` | id uuid, connection_id uuid, from_version, to_version, phase text, reason jsonb null, started_by uuid null, started_at, finished_at null, old_settings jsonb null, old_secrets jsonb, new_secrets jsonb (both `{ fieldId: secretId }`, never a value), store jsonb, starts int, connected bool, cancel_requested bool, events_missing_since timestamptz null, run_version bigint | PK id; unique (connection_id) where finished_at is null; FK connection_id ON DELETE CASCADE (T4.09) |
 | `connection_store` | connection_id uuid, key text, value bytea, updated_at | PK (connection_id, key); FK connection_id ON DELETE CASCADE |
 | `connection_events` | id bigint identity, connection_id uuid, at timestamptz, state text, reason jsonb (`{ key, args }`) | PK id, index (connection_id, at) — two transitions can share a millisecond; retained 30 days (purged daily by the watchdog) — used by the connection *Health* timeline |
 
@@ -263,7 +263,8 @@ public interface IConnectionManager
 }
 public enum UpgradePhase { Requested, Switching, Canary, RollingBack, Upgraded, RolledBack, Refused }
 public sealed record ConnectionUpgrade(ConnectionId Connection, SemVersion FromVersion, SemVersion ToVersion, UpgradePhase Phase, Message? Reason,
-    UserId? StartedBy, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt);
+    UserId? StartedBy, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt)
+{ public DateTimeOffset? EventsMissingSince { get; init; } }
 public interface IUpgradeApproval { bool RequiresApproval { get; } }   // implemented by CFG
 public sealed record UpgradePreview(SemVersion FromVersion, SemVersion ToVersion, JsonElement Settings);
 public interface IConnectionUpgrades     // §11
@@ -609,9 +610,12 @@ Live stream topic `connections` (API §8): status changes.
   `faulted`, `connectionLost`, `cancelled` or `startedTooOften` (a third start of the trial: the version takes the node down).
   A restart of the node or a failover goes on from the phase, with a fresh window.
 - **Kept**: replaced secrets are deleted. At the end of every upgrade the record drops the old settings, secret ids and store.
-- **Store** (cursors): a rollback puts the copy back only when the new version never reached `Connected`. Re-read events are
-  not deduplicated, so after a connect the store stays as it is: nothing is lost (INT S4) and nothing recorded twice. A
-  package whose cursor format changes must have the older version ignore a cursor it cannot read.
+- **Store** (cursors): a rollback puts the copy back only when it is certain the new version never reached `Connected`: the
+  record does not say so and the trial was started once. That it connected is stored before any store write it makes after
+  reporting it, so before a cursor can move. Re-read events are not deduplicated, so otherwise the store stays as it is:
+  nothing is lost (INT S4) and nothing recorded twice.
+- **Cursor the older version cannot read**: the package author's duty (INT §7.3). The connector starts from now and reports
+  `cursorGap`; the upgrade gets `eventsMissingSince` (the start of the upgrade) and log 1885 says events may be missing.
 - **During it** the connection shows `upgrading` (status, API; its stop reason `irt.connection.upgrading` reaches the root
   servers' health). Commands: CMD §7. Events between the two versions come back only from connectors with `IStateRefresh`
   or `IEventCatchUp`.
@@ -700,6 +704,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1882 (T4.09) | Information | Upgrade of {ConnectionId} to {Version} kept |
 | 1883 (T4.09) | Warning | Upgrade of {ConnectionId} to {Version} refused before anything changed: {Reason} |
 | 1884 (T4.09) | Error | Upgrade of {ConnectionId} could not go on; trying again |
+| 1885 (T4.09) | Warning | Connection {ConnectionId} cannot read its event cursor after a rollback: events since {Since} may be missing |
 | 1871 (T9.02l) | Warning | What other nodes changed on {What} could not be read; trying again (§7.6, IHO §9; once per outage) |
 | 1872 (T9.02l) | Warning | Connection {ConnectionId} taken over as this node knows it: its stored settings could not be read (§7.6) |
 | 1873 (T9.02l) | Information | Connection {ConnectionId} {Action} on another node (§7.6) |

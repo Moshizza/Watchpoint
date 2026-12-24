@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
+using Watchpoint.Kernel.Ids;
 using Watchpoint.Integration.Abstractions;
 using Watchpoint.Integration.Abstractions.Features;
 using Watchpoint.Integration.Abstractions.Model;
@@ -15,6 +16,7 @@ using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Registry.Contracts;
 using ConnectorStatus = Watchpoint.Integration.Abstractions.Context.ConnectionStatus;
+using IConnectionStore = Watchpoint.Integration.Abstractions.Context.IConnectionStore;
 using KernelMessage = Watchpoint.Kernel.Text.Message;
 
 namespace Watchpoint.Integrations.Internal.Connections;
@@ -22,6 +24,12 @@ namespace Watchpoint.Integrations.Internal.Connections;
 /// <summary>What a connection runtime needs from the node.</summary>
 internal sealed class ConnectionRuntimeServices
 {
+    /// <summary>Gets or sets what stores that a version on trial connected (IRT §11).</summary>
+    public Func<ConnectionId, Task> TrialConnected { get; set; } = _ => Task.CompletedTask;
+
+    /// <summary>Gets or sets what notes that a connector could not read its event cursor (IRT §11).</summary>
+    public Func<ConnectionId, Task> CursorGap { get; set; } = _ => Task.CompletedTask;
+
     public required IConnectionHost Host { get; init; }
 
     public required IPackageCatalog Packages { get; init; }
@@ -728,7 +736,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
     private void BeginStart()
     {
-        var instance = new Instance(++_generation, _connection);
+        var instance = new Instance(++_generation, _connection) { Trial = _canary };
         _instance = instance;
         Current = instance;
         _stopReason = null;
@@ -1166,10 +1174,22 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     hostedInstance.SetProtocolTrace(Trace.Until);
                 }
 
-                instance.Services = _services.Contexts.Create(connection, schema, hosted, _store, Counters,
+                IConnectionStore store = instance.Trial ? new TrialStore(_store, instance, () => _services.TrialConnected(connection.Id)) : _store;
+                instance.Services = _services.Contexts.Create(connection, schema, hosted, store, Counters,
                     (status, reason) =>
                     {
                         Interlocked.Exchange(ref instance.LastActivity, _time.GetTimestamp());
+                        // Noted here, on the connector's call: what it does next (its catch-up) already counts as connected.
+                        if (status == ConnectorStatus.Connected)
+                        {
+                            instance.ReportedConnected = true;
+                        }
+
+                        if (reason?.Key == CursorGapReason)
+                        {
+                            _ = Track(_services.CursorGap(connection.Id));
+                        }
+
                         Post("health", () => OnHealth(instance, status, reason));
                     },
                     snapshot => Track(ReconcileAsync(instance, snapshot, CancellationToken.None)),
@@ -1573,6 +1593,32 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         }
     }
 
+    /// <summary>The health reason by which a connector says it cannot read its event cursor and starts from now (INT §7.3).</summary>
+    internal const string CursorGapReason = "cursorGap";
+
+    /// <summary>
+    /// The store of a version on trial: once it reported <c>Connected</c>, that fact is stored before it can move a cursor, so
+    /// that no rollback, after a crash or not, rewinds over recorded events.
+    /// </summary>
+    private sealed class TrialStore(IConnectionStore inner, Instance instance, Func<Task> connected) : IConnectionStore
+    {
+        public ValueTask<byte[]?> GetAsync(string key, CancellationToken ct) => inner.GetAsync(key, ct);
+
+        public async ValueTask SetAsync(string key, ReadOnlyMemory<byte> value, CancellationToken ct)
+        {
+            await NoteAsync().ConfigureAwait(false);
+            await inner.SetAsync(key, value, ct).ConfigureAwait(false);
+        }
+
+        public async ValueTask DeleteAsync(string key, CancellationToken ct)
+        {
+            await NoteAsync().ConfigureAwait(false);
+            await inner.DeleteAsync(key, ct).ConfigureAwait(false);
+        }
+
+        private Task NoteAsync() => instance.ReportedConnected ? connected() : Task.CompletedTask;
+    }
+
     /// <summary>One connector instance and its services.</summary>
     internal sealed class Instance(int generation, Connection connection)
     {
@@ -1592,6 +1638,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
         /// <summary>Gets or sets a value indicating whether an inventory of this instance was reconciled.</summary>
         public volatile bool Described;
+
+        /// <summary>Gets a value indicating whether the instance runs a version on trial.</summary>
+        public bool Trial { get; init; }
+
+        public volatile bool ReportedConnected;
 
         public Task CommandEnded => Volatile.Read(ref _commandEnded).Task;
 

@@ -483,13 +483,8 @@ internal sealed partial class ConnectionManager
             var healthy = state == ConnectionState.Connected && runtime.Described;
             if (state == ConnectionState.Connected && !run.Connected)
             {
-                // From here the new version may have moved its cursors.
-                if (await _upgrades!.TryUpdateAsync(run with { Connected = true }, ct).ConfigureAwait(false) is not { } connected)
-                {
-                    return;
-                }
-
-                run = connected;
+                await MarkConnectedAsync(run.Connection).ConfigureAwait(false);
+                run = (await _upgrades!.GetLatestAsync(run.Connection, ct).ConfigureAwait(false))!;
             }
 
             var failure = active.Cancelled.Task.IsCompleted || run.CancelRequested ? "cancelled"
@@ -547,7 +542,8 @@ internal sealed partial class ConnectionManager
         if (replaced)
         {
             // A version that connected may have moved its cursors over events already recorded: going back would record them twice.
-            if (!run.Connected)
+            // Kept whenever it is not certain the version never connected: it did, or the trial was started again meanwhile.
+            if (!run.Connected && run.Starts <= 1)
             {
                 var now = await _storeRepository.LoadAsync(run.Connection, ct).ConfigureAwait(false);
                 foreach (var key in now.Keys.Where(k => !run.Store.ContainsKey(k)))
@@ -586,6 +582,35 @@ internal sealed partial class ConnectionManager
         await AuditAsync("integrations.connectionUpgradeRolledBack", AuditOutcome.Failure, ended, run.StartedBy, "upgrade").ConfigureAwait(false);
         await runtime.ResumeAsync(current, canary: false).ConfigureAwait(false);
         await FinishedAsync(runtime).ConfigureAwait(false);
+    }
+
+    private Task<UpgradeRun?> MarkConnectedAsync(ConnectionId id) => AmendAsync(id, run => run.FinishedAt is null && !run.Connected ? run with { Connected = true } : null);
+
+    /// <summary>After a rollback, a connector that cannot read a newer cursor starts from now: the gap is made visible.</summary>
+    private async Task NoteCursorGapAsync(ConnectionId id)
+    {
+        var noted = await AmendAsync(id, run => run is { Phase: UpgradePhase.RollingBack or UpgradePhase.RolledBack, EventsMissingSince: null }
+            ? run with { EventsMissingSince = run.StartedAt }
+            : null).ConfigureAwait(false);
+        if (noted is not null)
+        {
+            var since = noted.StartedAt.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+            IntegrationLog.CursorGap(_logger, id.Value, since);
+        }
+    }
+
+    /// <summary>Changes the newest upgrade of a connection, reading it again while others write it; <paramref name="change"/> answers <see langword="null"/> when there is nothing to do.</summary>
+    private async Task<UpgradeRun?> AmendAsync(ConnectionId id, Func<UpgradeRun, UpgradeRun?> change)
+    {
+        while (_upgrades is not null && await _upgrades.GetLatestAsync(id, CancellationToken.None).ConfigureAwait(false) is { } run && change(run) is { } next)
+        {
+            if (await _upgrades.TryUpdateAsync(next, CancellationToken.None).ConfigureAwait(false) is { } saved)
+            {
+                return saved;
+            }
+        }
+
+        return null;
     }
 
     private async Task FinishedAsync(ConnectionRuntime runtime)

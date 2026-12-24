@@ -109,6 +109,8 @@ internal sealed partial class ConnectionManager : IConnectionManager, IConnectio
             Logger = logger,
             Random = random ?? Random.Shared.NextDouble,
         };
+        _services.TrialConnected = MarkConnectedAsync;
+        _services.CursorGap = NoteCursorGapAsync;
         recorder.StatusChanged += (sender, args) => StatusChanged?.Invoke(this, args);
         packages.Changed += OnPackageChanged;
         registry.Changed += OnRegistryChanged;

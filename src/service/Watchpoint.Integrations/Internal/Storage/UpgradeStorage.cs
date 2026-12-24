@@ -39,9 +39,12 @@ internal sealed record UpgradeRun(Guid Id, ConnectionId Connection, SemVersion F
 
     public bool CancelRequested { get; init; }
 
+    /// <summary>Gets from when events may be missing: a connector could not read its cursor after the rollback.</summary>
+    public DateTimeOffset? EventsMissingSince { get; init; }
+
     public long Version { get; init; } = 1;
 
-    public ConnectionUpgrade ToUpgrade() => new(Connection, From, To, Phase, Reason, StartedBy, StartedAt, FinishedAt);
+    public ConnectionUpgrade ToUpgrade() => new(Connection, From, To, Phase, Reason, StartedBy, StartedAt, FinishedAt) { EventsMissingSince = EventsMissingSince };
 }
 
 /// <summary>The stored upgrades.</summary>
@@ -98,6 +101,8 @@ internal sealed class ConnectionUpgradeRecord
 
     public bool CancelRequested { get; set; }
 
+    public DateTimeOffset? EventsMissingSince { get; set; }
+
     public long RunVersion { get; set; }
 
     public static UpgradeRun ToRun(ConnectionUpgradeRecord r)
@@ -122,6 +127,7 @@ internal sealed class ConnectionUpgradeRecord
             Starts = r.Starts,
             Connected = r.Connected,
             CancelRequested = r.CancelRequested,
+            EventsMissingSince = r.EventsMissingSince,
             Version = r.RunVersion,
         };
     }
@@ -143,6 +149,7 @@ internal sealed class ConnectionUpgradeRecord
         Starts = run.Starts;
         Connected = run.Connected;
         CancelRequested = run.CancelRequested;
+        EventsMissingSince = run.EventsMissingSince?.ToUniversalTime();
         RunVersion = run.Version;
     }
 }
@@ -324,6 +331,7 @@ internal sealed class ConnectionUpgradesMigration : Migration
                 starts = table.Column<int>(type: "integer", nullable: false),
                 connected = table.Column<bool>(type: "boolean", nullable: false),
                 cancel_requested = table.Column<bool>(type: "boolean", nullable: false),
+                events_missing_since = table.Column<DateTimeOffset>(type: "timestamp(3) with time zone", nullable: true),
                 run_version = table.Column<long>(type: "bigint", nullable: false),
             },
             constraints: table =>

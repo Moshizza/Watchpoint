@@ -39,7 +39,11 @@ public enum UpgradePhase
 /// <param name="StartedAt">When.</param>
 /// <param name="FinishedAt">When it ended.</param>
 public sealed record ConnectionUpgrade(ConnectionId Connection, SemVersion FromVersion, SemVersion ToVersion, UpgradePhase Phase, Message? Reason,
-    UserId? StartedBy, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt);
+    UserId? StartedBy, DateTimeOffset StartedAt, DateTimeOffset? FinishedAt)
+{
+    /// <summary>Gets from when events may be missing after a rollback: a connector could not read its cursor.</summary>
+    public DateTimeOffset? EventsMissingSince { get; init; }
+}
 
 /// <summary>Whether a change to a connection needs a second person (CFG <c>Configuration:ApprovalRequiredFor</c>).</summary>
 public interface IUpgradeApproval

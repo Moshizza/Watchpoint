@@ -102,7 +102,8 @@
       "unreadable": "Le paquet n'a pas pu être lu ({reason}).",
       "file_missing": "Le fichier du paquet {file} est manquant ; des connexions utilisent encore cette version.",
       "reserved_id": "L'identifiant de paquet {package} est réservé aux paquets Watchpoint.",
-      "file_name_invalid": "Le nom de fichier {fileName} n'est pas autorisé ; utilisez nom.wpkg."
+      "file_name_invalid": "Le nom de fichier {fileName} n'est pas autorisé ; utilisez nom.wpkg.",
+      "in_upgrade": "Le paquet {package} {version} ne peut pas être désactivé tant qu’une mise à niveau peut y revenir."
     },
     "connection": {
       "action_unknown": "Ce connecteur ne propose pas l'action {action}.",
@@ -130,7 +131,10 @@
     },
     "upgrade": {
       "migration_failed": "Les paramètres ne peuvent pas être convertis vers la version {to} (opération {operation}, {op}).",
-      "same_version": "La connexion utilise déjà la version {version}."
+      "same_version": "La connexion utilise déjà la version {version}.",
+      "in_progress": "Cette connexion est en cours de mise à niveau ; réessayez quand elle sera terminée.",
+      "not_in_progress": "Aucune mise à niveau de cette connexion n’est en cours.",
+      "approval_required": "Les changements de connexion doivent être approuvés : une mise à niveau directe n’est pas permise."
     }
   },
   "commands": {
@@ -148,7 +152,8 @@
     },
     "connection": {
       "missing": "L'équipement {deviceId} n'a aucune connexion pour exécuter des commandes.",
-      "down": "La connexion de cet équipement n'est pas active ({state})."
+      "down": "La connexion de cet équipement n'est pas active ({state}).",
+      "upgrading": "La connexion de cet équipement est en cours de mise à niveau."
     },
     "not_before": {
       "too_far": "Une commande peut être planifiée au plus {maxHours} heures à l'avance."

@@ -333,6 +333,7 @@ public static class ConnectionEndpoints
         WriteMessage(writer, "reason", upgrade.Reason);
         writer.WriteString("startedAt", upgrade.StartedAt.UtcDateTime);
         writer.WriteString("finishedAt", upgrade.FinishedAt?.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
+        writer.WriteString("eventsMissingSince", upgrade.EventsMissingSince?.UtcDateTime.ToString("O", System.Globalization.CultureInfo.InvariantCulture));
         writer.WriteEndObject();
     }
 
