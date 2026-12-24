@@ -119,6 +119,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-megrez` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-alcor` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-alioth` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-rasalas` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-merak` | Mohcine (Moshizza) | 2026-12-23 |
 | `claude-dubhe` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-talitha` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
@@ -388,6 +389,7 @@ spec that must exist and pass.
 | T9.05 | System health dashboard: collectors, thresholds, capacity advisor, diagnostic bundle | HLT | T9.01 | HLT-U-001…HLT-U-031 | [#112](https://github.com/Moshizza/Watchpoint/issues/112) | claude-ezza5/T9.05-system-health-dashboard | done |
 | T9.05b | (fix) Health loop fails at start-up: its system event kinds are not registered yet, and a failing sink loses the transition; contract test over the event kinds of every module | HLT §5, §10; EVT §6 | T9.05 | HLT-U-032…HLT-U-036, EVT-U-030, X-EVT-ALL-C-001, X-HLT-EVT-C-001 | [#364](https://github.com/Moshizza/Watchpoint/issues/364) | claude-ezza3/T9.05b-health-event-kinds | done |
 | T9.05e | (fix) Cluster: every node raises the same site-wide health event; one node reports the site-wide items, also across a failover (no event twice, none lost) | HLT §5, §6; CLU §6 | T9.05b, T9.02e | HLT-U-037…HLT-U-041, HLT-I-001, HLT-I-002, EVT-U-031 | [#396](https://github.com/Moshizza/Watchpoint/issues/396) | claude-ezza3/T9.05e-site-health-events-once | in review |
+| T9.05d | (fix) A history compression or retention job that keeps failing is not noticed: health items for the history jobs | HLT §5; HIS §8, §9 | T5.01b, T9.05 | HLT-U-042…HLT-U-044, HLT-U-046, HIS-U-057, HIS-I-025, HIS-I-026 | [#374](https://github.com/Moshizza/Watchpoint/issues/374) | claude-rasalas/T9.05d-history-job-health | done |
 | T9.06 | Federation links: mTLS gRPC, filters, resume cursors, federation identity | FED §4–§7 | T9.02, T3.04 | FED-U-001…FED-U-040, FED-I-001…FED-I-004 | [#113](https://github.com/Moshizza/Watchpoint/issues/113) | — | todo |
 | T9.07 | Federation: central console, remote commands, handover schedules, remote queries | FED §8–§10 | T9.06, T2.11 | FED-U-041…FED-U-070, FED-I-005…FED-I-008 | [#114](https://github.com/Moshizza/Watchpoint/issues/114) | — | todo |
 | T9.08 | Load-test programme (k6 + device simulator), capacity sheet | tests/performance-tests | T9.03 | P-001…P-012 | [#115](https://github.com/Moshizza/Watchpoint/issues/115) | — | todo |
