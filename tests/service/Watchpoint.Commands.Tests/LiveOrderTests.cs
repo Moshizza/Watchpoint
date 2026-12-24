@@ -10,6 +10,7 @@ using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Identity;
 using Watchpoint.Testing.Live;
 using Xunit;
 
@@ -21,6 +22,7 @@ namespace Watchpoint.Commands.Tests;
 public sealed class LiveOrderTests : IDisposable
 {
     private readonly CommandsHarness _h = new();
+    private readonly FakeUserNames _names = new();
 
     private static CancellationToken Ct => TestContext.Current.CancellationToken;
 
@@ -33,7 +35,7 @@ public sealed class LiveOrderTests : IDisposable
         var client = new LiveClientModel(i => ((CommandLiveItem)i).Id.ToString());
 
         using var held = client.HoldNextSnapshot();
-        var starting = StartingAsync(new CommandsTopic(_h.Directory, _h.Time), _h.Operator, client, """{"mine":true}""");
+        var starting = StartingAsync(new CommandsTopic(_h.Directory, _names, _h.Time), _h.Operator, client, """{"mine":true}""");
         await held.ReachedAsync();
         _h.Directory.Publish(command with { State = CommandState.Succeeded });
         held.Release();
@@ -51,7 +53,7 @@ public sealed class LiveOrderTests : IDisposable
         var client = new LiveClientModel(i => ((CommandLiveItem)i).Id.ToString());
 
         using var held = client.HoldNextSnapshot();
-        var starting = StartingAsync(new ApprovalsTopic(_h.Directory, _h.Authorizer, _h.Time), _h.Supervisor, client, "{}");
+        var starting = StartingAsync(new ApprovalsTopic(_h.Directory, _h.Authorizer, _names, _h.Time), _h.Supervisor, client, "{}");
         await held.ReachedAsync();
         _h.Directory.Publish(command with { State = CommandState.Queued });
         held.Release();
@@ -71,7 +73,7 @@ public sealed class LiveOrderTests : IDisposable
         var client = new LiveClientModel(i => ((CommandGroupLiveItem)i).Id.ToString());
 
         using var held = client.HoldNextSnapshot();
-        var starting = StartingAsync(new CommandGroupsTopic(_h.Groups), _h.Operator, client, $$"""{"ids":["{{group.Value}}"]}""");
+        var starting = StartingAsync(new CommandGroupsTopic(_h.Groups, _names), _h.Operator, client, $$"""{"ids":["{{group.Value}}"]}""");
         await held.ReachedAsync();
         _h.Groups.Changed(child with { State = CommandState.Failed });
         held.Release();
@@ -87,7 +89,7 @@ public sealed class LiveOrderTests : IDisposable
         var command = _h.Command((await _h.AcceptAsync(_h.Request())).Id);
         var viewer = new User(_h.Supervisor);
         var client = new LiveClientModel(i => ((CommandLiveItem)i).Id.ToString());
-        await using var subscription = (await new CommandsTopic(_h.Directory, _h.Time).CreateAsync(viewer, JsonDocument.Parse("""{"all":true}""").RootElement, null, client, Ct)).Value;
+        await using var subscription = (await new CommandsTopic(_h.Directory, _names, _h.Time).CreateAsync(viewer, JsonDocument.Parse("""{"all":true}""").RootElement, null, client, Ct)).Value;
         await subscription.StartAsync(Ct);
 
         using var held = client.HoldNextDelta();
@@ -104,7 +106,7 @@ public sealed class LiveOrderTests : IDisposable
     }
 
     [Fact]
-    public async Task CMD_U_067_Commands_restored_by_a_recovery_reach_the_open_lists()
+    public async Task CMD_U_081_Commands_restored_by_a_recovery_reach_the_open_lists()
     {
         // This node: one command in the stored snapshot, one only in the log after it.
         var partition = Partitioning.Of(_h.Door);
@@ -117,8 +119,8 @@ public sealed class LiveOrderTests : IDisposable
         using var other = new CommandsHarness();
         var commands = new LiveClientModel(i => ((CommandLiveItem)i).Id.ToString());
         var approvals = new LiveClientModel(i => ((CommandLiveItem)i).Id.ToString());
-        await using var ofCommands = await StartingAsync(new CommandsTopic(other.Directory, other.Time), _h.Operator, commands, """{"mine":true}""");
-        await using var ofApprovals = await StartingAsync(new ApprovalsTopic(other.Directory, other.Authorizer, other.Time), _h.Supervisor, approvals, "{}");
+        await using var ofCommands = await StartingAsync(new CommandsTopic(other.Directory, _names, other.Time), _h.Operator, commands, """{"mine":true}""");
+        await using var ofApprovals = await StartingAsync(new ApprovalsTopic(other.Directory, other.Authorizer, _names, other.Time), _h.Supervisor, approvals, "{}");
         var waiting = _h.Command(stored) with { Id = CommandId.New(), State = CommandState.AwaitingApproval };
 
         new PendingCommandSnapshot(other.Processor, other.Time).Restore(partition, items);
@@ -133,7 +135,7 @@ public sealed class LiveOrderTests : IDisposable
     }
 
     [Fact]
-    public async Task CMD_U_067_A_replayed_child_moves_the_group_in_the_open_list()
+    public async Task CMD_U_081_A_replayed_child_moves_the_group_in_the_open_list()
     {
         var doors = new[] { _h.AddDoor(TestIds.Device(501)), _h.AddDoor(TestIds.Device(502)) };
         var group = (await _h.AcceptAsync(_h.Request() with { Target = new CommandTargetSpec.Devices(doors) })).Id;
@@ -141,7 +143,7 @@ public sealed class LiveOrderTests : IDisposable
         var child = _h.Directory.All(_h.Time.GetUtcNow()).First(c => c.GroupId == group);
         var partition = Partitioning.Of(child.Target);
         var client = new LiveClientModel(i => ((CommandGroupLiveItem)i).Id.ToString());
-        await using var subscription = await StartingAsync(new CommandGroupsTopic(_h.Groups), _h.Operator, client, $$"""{"ids":["{{group.Value}}"]}""");
+        await using var subscription = await StartingAsync(new CommandGroupsTopic(_h.Groups, _names), _h.Operator, client, $$"""{"ids":["{{group.Value}}"]}""");
 
         // Another node cancelled the child while it owned the partition; this node replays the record.
         var last = _h.RecordsOf(child.Id)[^1];
@@ -150,6 +152,32 @@ public sealed class LiveOrderTests : IDisposable
 
         await subscription.SettledAsync();
         client.View.Values.Cast<CommandGroupLiveItem>().Single().Failed.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task CMD_U_084_A_command_and_a_group_carry_the_names_of_who_acted_on_them()
+    {
+        _names.Set(_h.Operator, "Olga Operator");
+        _names.Set(_h.Supervisor, "Sam Supervisor");
+        var command = _h.Command((await _h.AcceptAsync(_h.Request())).Id);
+        var approved = command with { Approval = new CommandApproval(_h.Supervisor, _h.Time.GetUtcNow(), _h.Time.GetUtcNow()) };
+
+        var item = CommandLiveItem.Of(approved, _names);
+        (item.IssuerUser, item.IssuerUserName, item.ApprovedByName).ShouldBe((_h.Operator.Value, "Olga Operator", "Sam Supervisor"));
+        var dto = CommandsEndpoints.ToDto(approved, _names);
+        (dto.IssuerUserName, dto.Approval!.ApprovedByName).ShouldBe(("Olga Operator", "Sam Supervisor"));
+        CommandLiveItem.Of(command, _names).ApprovedByName.ShouldBeNull();
+
+        var doors = new[] { _h.AddDoor(TestIds.Device(601)), _h.AddDoor(TestIds.Device(602)) };
+        var group = _h.Groups.View((await _h.AcceptAsync(_h.Request() with { Target = new CommandTargetSpec.Devices(doors) })).Id)!;
+        _h.Groups.Item(group.Id, null, _names)!.IssuerUserName.ShouldBe("Olga Operator");
+        CommandsEndpoints.ToDto(group, _names).IssuerUserName.ShouldBe("Olga Operator");
+
+        // Deleted: the id stays, there is no name.
+        _names.Set(_h.Operator, null);
+        item = CommandLiveItem.Of(approved, _names);
+        (item.IssuerUser, item.IssuerUserName).ShouldBe((_h.Operator.Value, null));
+        _h.Groups.Item(group.Id, null, _names)!.IssuerUserName.ShouldBeNull("not kept with the counted item");
     }
 
     private static Task<ILiveSubscription> StartingAsync(ILiveTopic topic, UserId user, LiveClientModel client, string filter) => Task.Run(

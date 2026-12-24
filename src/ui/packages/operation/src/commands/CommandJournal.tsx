@@ -6,6 +6,8 @@ import { summarizeArguments, type CommandItem, type CommandState } from './model
 import { useMyCommands } from './MyCommands.tsx';
 import { useOperationText } from './text.ts';
 import { useDeviceNames } from '../shared/queries.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 
 const states: readonly CommandState[] = [
   'awaitingApproval',
@@ -39,9 +41,8 @@ const stateKeys: Record<CommandState, string> = {
 export interface CommandJournalProps {
   /** The caller holds `commands.viewAll` (supervisors see all commands, UIO §10.2). */
   canViewAll: boolean;
-  /** Display names. Devices are read from the registry when absent; an unknown name shows the id. */
+  /** Display names of devices; read from the registry when absent. */
   deviceName?: (deviceId: string) => string | undefined;
-  userName?: (userId: string) => string | undefined;
 }
 
 /** `PT…S` between request and completion (ISO 8601 for `formatDuration`). */
@@ -61,7 +62,7 @@ function durationOf(item: CommandItem): string | undefined {
  * The command journal panel (UIO §10.2): the caller's commands live, or all commands with `commands.viewAll`; filters
  * on text and status. Columns: time, device, command, arguments, issuer, status, reason, duration.
  */
-export function CommandJournal({ canViewAll, deviceName: givenName, userName }: CommandJournalProps) {
+export function CommandJournal({ canViewAll, deviceName: givenName }: CommandJournalProps) {
   const { t, commandName } = useOperationText();
   const { culture } = useCulture();
   const textId = useId();
@@ -70,6 +71,7 @@ export function CommandJournal({ canViewAll, deviceName: givenName, userName }: 
   const [text, setText] = useState('');
   const [state, setState] = useState<CommandState | ''>('');
   const mine = useMyCommands();
+  const liveStale = useLiveStale();
   const all = useLiveCommands(view === 'all' && canViewAll ? { all: true } : undefined);
   const source = view === 'all' && canViewAll ? all.items : mine.items;
   const readName = useDeviceNames(givenName === undefined ? source.map((item) => item.deviceId) : []);
@@ -87,7 +89,8 @@ export function CommandJournal({ canViewAll, deviceName: givenName, userName }: 
       const haystack = [
         commandName(item.command),
         item.command,
-        deviceName(item.deviceId) ?? item.deviceId,
+        deviceName(item.deviceId) ?? '',
+        item.issuerUserName ?? '',
         item.reason ?? '',
         summarizeArguments(item.arguments),
       ]
@@ -150,6 +153,7 @@ export function CommandJournal({ canViewAll, deviceName: givenName, userName }: 
           </select>
         </div>
       </div>
+      {liveStale ? <StaleNote /> : null}
       <table className="text-sm w-full">
         <thead>
           <tr>
@@ -168,10 +172,10 @@ export function CommandJournal({ canViewAll, deviceName: givenName, userName }: 
                 <td>
                   <time dateTime={item.requestedAt}>{new Date(item.requestedAt).toLocaleTimeString(culture)}</time>
                 </td>
-                <td>{deviceName(item.deviceId) ?? item.deviceId}</td>
+                <td>{deviceName(item.deviceId) ?? t('commands.journal.unknownDevice')}</td>
                 <td>{commandName(item.command)}</td>
                 <td>{summarizeArguments(item.arguments)}</td>
-                <td>{userName?.(item.issuerUser) ?? item.issuerUser}</td>
+                <td>{item.issuerUserName ?? t('commands.journal.unknownUser')}</td>
                 <td>
                   <CommandStatus item={item} />
                 </td>

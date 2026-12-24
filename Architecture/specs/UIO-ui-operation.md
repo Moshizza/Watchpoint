@@ -160,15 +160,20 @@ alarms, synoptics later).
   marked stale: the values of the device page with the stale marker, and a "Stale data" note (device flags, alarm details,
   commands). Every other failure (not found, 401, 403) takes the data off the screen, in every view of that object.
 - `keptQuery` (`shared/keptQuery.ts`) decides this; every query of `shared/queries.ts` (locations, servers, connections,
-  search, the paged device list, device, last events, links), `useAlarmDetail` and `useAvailableCommands` apply it. A
+  search, the paged device list, the open nodes of the server tree, device, last events, links), `useAlarmDetail`,
+  `useAvailableCommands`, the bulk commands with their results, and the event history apply it (`keptQueries` for
+  `useQueries`). A
   page never tests `isError` before `data`: a node that restarts answers 503 for a moment, and the page would be lost for
-  good. A lint rule refuses `isError` in the operation package.
+  good. A lint rule refuses `isError`, `isRefetchError`, `isLoadingError` and `status === 'error'` in the operation package.
+- The name stored with a favourite is shown only while the server cannot answer, marked stale. Otherwise the entry has the
+  device's current name, or says that it was not found or why it was refused.
 - A part that may no longer be shown says why, in its own place (device list, links, last events); the rest of the page
   stays. A refusal is never shown as an empty result ("No linked devices").
 - When the live connection returns, the failed queries that are on screen are repeated once each (`RefetchOnReconnect`), and
   only those: after a node restart every client reconnects at the same moment. No polling.
-- While the live connection is lost (`useLiveStale`), the device page, the device list, the context panel and the alarm
-  details are marked stale (§5, connection banner).
+- While the live connection is lost (`useLiveStale`), the device page, the device list, the context panel, the alarm
+  details, the location tree with its counters, the alarm console, the alarms of a device, the live event journal, the
+  command journal and the progress of a bulk command are marked stale (§5, connection banner).
 
 ## 7. Alarm console (part 2, T2.14)
 
@@ -244,12 +249,13 @@ package): the hosting app adds it to `OperationApp`'s extensions.
   answer is posted at once (`POST /alarms/{id}/procedure/{stepId} { value, falseAlarm? }`) and shown optimistically
   (reverted on error). Answer values: instruction/call `done`/`called`, checklist the ticked indexes (`0,1`),
   question/choice the choice value, text/number as typed, photo the file name (upload: M5), action the accepted
-  command id (`POST /commands`, offered only if `GET /devices/{id}/commands` lists it), wait `waited` after the timer.
+  command id (`POST /commands`, offered only if `GET /devices/{id}/commands` lists it), wait `waited` after the timer (sent once; if it is not saved, a *Done* button sends it again).
   Branches jump to `gotoStepId` when the answer matches; skipped steps are not mandatory. Progress = answered /
   reachable steps.
 - **Timeline.** Entries by `kind` (`alarm.raised`, `occurred`, `resolved`, `acknowledged`, `commented`,
   `transferred`, `shelved`, `unshelved`, `procedureAnswered`, `closed`, `escalated { level }`, `actionExecuted`,
-  `notified`), oldest first, with the actor's name; personal-data fields of the raised payload are masked without
+  `notified`), oldest first, with the actor's name (it comes with the entry; an unknown or deleted user shows a neutral
+  text, never the id) and the workstation's name when the entry has one; personal-data fields of the raised payload are masked without
   `operate.personalData.view`.
 - **Sounds.** Only alarms arriving after the first snapshot sound or pop up. One sound per batch, for the most urgent
   new band (`platform.playSound(band, false)`; none for info). The critical loop (`playSound("critical", true)`) runs
@@ -294,6 +300,9 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 | sensitive | `ConfirmDialog` naming the device and the effect (translation `….confirm`), optional reason |
 | critical | Confirm + mandatory reason; step-up authentication if required (password/TOTP/passkey, IDN §10); four-eyes: shows "waiting for approval" with approver hint; cancel possible |
 
+A value that raises the risk (`riskByArgument`) counts as that risk: `commands/available` says per such value what it requires
+(`byArgument`), and the prompt asks for it after the parameters, before sending. The server checks the request again.
+
 - Inline status after sending (from live topic `commands` filtered on own commands):
   `Sending… → Queued → Sent → Succeeded ✓ → Verified ✓✓` or `Failed ✗ <translated reason>` /
   `Timed out` / `Rejected (<reason>)` / `Not verified ⚠`. Status stays visible 10 s after the end,
@@ -304,7 +313,8 @@ package): the hosting app adds it to `OperationApp`'s extensions.
 ### 10.2 Command journal
 
 Panel listing the user's commands (live), with filters; supervisors with `commands.viewAll` see all
-commands. Columns: time, device, command, arguments summary, issuer, status, reason, duration.
+commands. Columns: time, device, command, arguments summary, issuer, status, reason, duration. The issuer's name comes
+with the command; an unknown device or user shows a neutral text, never the id.
 
 ## 11. Event journal (part 2, T2.15)
 
@@ -475,7 +485,7 @@ coverage in [tests/e2e-scenarios.md](../tests/e2e-scenarios.md).
 | UIO-U-107 | "Mute 5 min" in the top bar; muted or blocked sounds → a strip outside the scrolling content (T2.13b) |
 | UIO-U-108 | Sound controls in a panel window; axe on the top bar and the strip (T2.13b) |
 | UIO-U-109 | The navigator's Journals section opens the journals, each entry with its permission (T1.25i) |
-| UIO-U-110 | The command journal shows devices by name; one the caller cannot read keeps its id (T1.25i) |
+| UIO-U-110 | The command journal shows devices by name; one the caller cannot read shows a neutral text (T1.25i, T2.16c) |
 | UIO-U-111 | The names of 250 devices are read in 3 requests; a new row asks only for its own device (T1.25i) |
 
 ## 13. Tasks

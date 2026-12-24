@@ -5,6 +5,7 @@ import { statusLingerMs } from './CommandButton.tsx';
 import { decodeCommandItem, type AvailableCommand, type CommandItem } from './model.ts';
 import { numericArgs } from './text.ts';
 import { available, commandItem, fakeServer, json, problem, renderOperation, type FakeServer } from './test-utils.tsx';
+import { requirementsFor } from './CommandPrompt.tsx';
 
 afterEach(() => {
   cleanup();
@@ -162,6 +163,60 @@ describe('command buttons', () => {
       { totp: '123456' },
     ]);
     expect(sent(server)[0]).toMatchObject({ reason: 'Maintenance', stepUpToken: 'proof-1' });
+  });
+
+  it('UIO-U-076 a command made critical by an argument asks for the reason and step-up before sending', async () => {
+    const server = serverWith([
+      available('doorMode.setMode', {
+        parameters: {
+          type: 'object',
+          properties: { mode: { type: 'string', enum: ['normal', 'lockedDown'], default: 'lockedDown' } },
+        },
+        byArgument: [
+          {
+            argument: 'mode',
+            value: 'lockedDown',
+            effectiveRisk: 'critical',
+            requiresReason: true,
+            requiresStepUp: true,
+            requiresApproval: false,
+          },
+        ],
+      }),
+    ]);
+    server.on('POST /api/v1/auth/step-up', () => json({ stepUpToken: 'proof-1', expiresAt: '2026-12-09T10:05:00Z' }));
+    await renderDevice(server);
+    fireEvent.click(screen.getByTestId('command-button'));
+    fireEvent.click(await screen.findByTestId('command-parameters-send'));
+
+    const confirm = screen.getByTestId<HTMLButtonElement>('dialog-confirm');
+    expect(confirm.disabled).toBe(true);
+    fireEvent.change(screen.getByTestId('command-reason'), { target: { value: 'Intrusion' } });
+    fireEvent.click(confirm);
+    fireEvent.change(await screen.findByTestId('step-up-secret'), { target: { value: 'secret' } });
+    fireEvent.click(screen.getByTestId('dialog-confirm'));
+
+    await waitFor(() => expect(sent(server)).toHaveLength(1));
+    expect(sent(server)[0]).toMatchObject({
+      arguments: { mode: 'lockedDown' },
+      reason: 'Intrusion',
+      stepUpToken: 'proof-1',
+    });
+  });
+
+  it('UIO-U-076 the highest risk of the arguments counts, whatever their order', () => {
+    const raised = (argument: string, effectiveRisk: 'sensitive' | 'critical') => ({
+      argument,
+      value: 'x',
+      effectiveRisk,
+      requiresReason: false,
+      requiresStepUp: false,
+      requiresApproval: false,
+    });
+    const command = available('doorMode.setMode', { byArgument: [raised('a', 'critical'), raised('b', 'sensitive')] });
+
+    expect(requirementsFor(command, { a: 'x', b: 'x' }).effectiveRisk).toBe('critical');
+    expect(requirementsFor({ ...command, effectiveRisk: 'critical' }, { b: 'x' }).effectiveRisk).toBe('critical');
   });
 
   it('UIO-U-077 four-eyes waiting state and cancel', async () => {

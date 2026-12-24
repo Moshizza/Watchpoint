@@ -21,6 +21,12 @@ public static class RegistryEndpoints
     /// <summary>Permission of the writes (M1–M2: administrators).</summary>
     public const string EditPermission = "config.registry.edit";
 
+    private const string ConfigurationView = "configuration";
+
+    // Any of them opens view=configuration: the editors and pickers of each configuration area need whole lists.
+    private static readonly string[] ConfigurationViewPermissions =
+        ["config.registry.view", "config.rights.view", "config.alarms.view", "config.integrations.view"];
+
     /// <summary>Maps the registry endpoints.</summary>
     /// <param name="endpoints">The route builder.</param>
     /// <returns><paramref name="endpoints"/>.</returns>
@@ -32,37 +38,31 @@ public static class RegistryEndpoints
         var site = api.MapGroup(string.Empty).WithTags("Site").RequirePermission(ViewPermission);
         site.MapGet("/site", ([FromServices] IRegistryReader r) => HttpResults.Versioned(r.Site, r.Site.Version)).WithName("Site_GetSite");
 
-        var locations = api.MapGroup("/locations").WithTags("Locations").RequirePermission(ViewPermission);
-        locations.MapGet("/", ([FromServices] IRegistryReader r) => ApiResults.Page(r.GetLocationTree(), null)).WithName("Locations_ListLocations")
-            .WithSummary("Whole tree, flat, ordered by path");
-        locations.MapGet("/{id:guid}", (Guid id, [FromServices] IRegistryReader r) =>
-            HttpResults.From(r.GetLocation(LocationId.From(id)), l => HttpResults.Versioned(new { location = l, ancestors = r.GetAncestors(l.Id) }, l.Version)))
-            .WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
+        var locations = api.MapGroup("/locations").WithTags("Locations").RequireAuthentication();
+        locations.MapGet("/", ListLocationsAsync).WithName("Locations_ListLocations")
+            .WithSummary("The visible tree (view=configuration: the whole tree), flat, ordered by path");
+        locations.MapGet("/{id:guid}", GetLocationAsync).WithName("Locations_GetLocation").WithSummary("One location with its ancestors");
 
-        var tags = api.MapGroup(string.Empty).WithTags("Tags").RequirePermission(ViewPermission);
-        tags.MapGet("/tags", ([FromServices] IRegistryReader r) => ApiResults.Page(r.GetTags(), null)).WithName("Tags_ListTags");
-        tags.MapGet("/tag-families", ([FromServices] IRegistryReader r) => ApiResults.Page(r.GetTagFamilies(), null)).WithName("Tags_ListTagFamilies");
+        var tags = api.MapGroup(string.Empty).WithTags("Tags").RequireAuthentication();
+        tags.MapGet("/tags", ListTagsAsync).WithName("Tags_ListTags");
+        tags.MapGet("/tag-families", ListTagFamiliesAsync).WithName("Tags_ListTagFamilies");
 
-        var servers = api.MapGroup("/servers").WithTags("Servers").RequirePermission(ViewPermission);
-        servers.MapGet("/", ListServers).WithPaging().WithName("Servers_ListServers");
-        servers.MapGet("/{id:guid}", (Guid id, HttpContext http, [FromServices] IRegistryReader r) =>
-            HttpResults.From(r.GetServer(ServerId.From(id)), s => HttpResults.Versioned(ServerDto.Of(s, http.CurrentUser().Language), s.Version)))
-            .WithName("Servers_GetServer");
+        var servers = api.MapGroup("/servers").WithTags("Servers").RequireAuthentication();
+        servers.MapGet("/", ListServersAsync).WithPaging().WithName("Servers_ListServers");
+        servers.MapGet("/{id:guid}", GetServerAsync).WithName("Servers_GetServer");
 
         var devices = api.MapGroup("/devices").WithTags("Devices");
         var read = devices.MapGroup(string.Empty).RequirePermission(ViewPermission);
         read.MapGet("/", ListDevicesAsync).WithPaging().WithName("Devices_ListDevices").WithSummary("Devices matching the filters (location = subtree)");
         read.MapGet("/{id:guid}", GetDeviceAsync).WithName("Devices_GetDevice").WithSummary("One device, displayName in the caller's culture");
-        read.MapGet("/{id:guid}/children", (Guid id, HttpContext http, [FromServices] IRegistryReader r) =>
-            ApiResults.Page(r.GetChildren(DeviceId.From(id)).Select(d => DeviceDto.Of(d, http.CurrentUser().Language)).ToList(), null))
-            .WithName("Devices_ListChildren");
-        read.MapGet("/{id:guid}/links", (Guid id, [FromServices] IRegistryReader r) => ApiResults.Page(r.GetLinks(DeviceId.From(id)), null))
-            .WithName("Devices_ListLinks");
+        var related = devices.MapGroup(string.Empty).RequireAuthentication();
+        related.MapGet("/{id:guid}/children", ListChildrenAsync).WithName("Devices_ListChildren");
+        related.MapGet("/{id:guid}/links", ListLinksAsync).WithName("Devices_ListLinks");
         devices.MapPatch("/{id:guid}", PatchDeviceAsync).RequirePermission(EditPermission).ConfigurationEndpoint().Versioned()
             .WithName("Devices_PatchDevice").WithSummary("JSON Merge Patch of name, locationId, tags, enabled, maintenance, attributes (If-Match)");
 
         var connections = api.MapGroup("/connections/{id:guid}/discovered").WithTags("Discovered");
-        connections.MapGet("/", ListDiscoveredAsync).RequirePermission(ViewPermission).WithName("Discovered_ListDiscovered");
+        connections.MapGet("/", ListDiscoveredAsync).RequirePermission("config.integrations.view").WithName("Discovered_ListDiscovered");
         connections.MapPost("/import", ImportAsync).RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Discovered_ImportDiscovered");
         connections.MapPost("/ignore", IgnoreAsync).RequirePermission(EditPermission).ConfigurationEndpoint().WithName("Discovered_IgnoreDiscovered");
 
@@ -226,13 +226,164 @@ public static class RegistryEndpoints
         return HttpResults.From(applied, () => Results.Json(new { applied = changes.Changes.Count }, ApiJson.Options));
     }
 
-    private static IResult ListServers(HttpContext http, Guid? connection, Guid? location, string? text, [FromServices] IRegistryReader registry) =>
-        HttpResults.From(http.Paging(), p =>
+    private static async Task<IResult> ListLocationsAsync(HttpContext http, string? view, [FromServices] IRegistryReader registry)
+    {
+        var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
+        return read.Refusal ?? ApiResults.Page(
+            read.Visible is { } v ? registry.GetLocationTree().Where(l => v.Locations.Contains(l.Id)).ToList() : registry.GetLocationTree(), null);
+    }
+
+    private static async Task<IResult> GetLocationAsync(Guid id, HttpContext http, string? view, [FromServices] IRegistryReader registry)
+    {
+        var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
+        var locationId = LocationId.From(id);
+        if (read.Refusal is not null)
+        {
+            return read.Refusal;
+        }
+
+        if (read.Visible is { } v && !v.Locations.Contains(locationId))
+        {
+            return HttpResults.Problem(RegistryErrors.LocationNotFound(id.ToString()));
+        }
+
+        return HttpResults.From(registry.GetLocation(locationId),
+            l => HttpResults.Versioned(new { location = l, ancestors = registry.GetAncestors(l.Id) }, l.Version));
+    }
+
+    private static async Task<IResult> ListTagsAsync(HttpContext http, string? view, [FromServices] IRegistryReader registry)
+    {
+        var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
+        return read.Refusal ?? ApiResults.Page(
+            read.Visible is { } v ? registry.GetTags().Where(t => v.Tags.Contains(t.Id)).ToList() : registry.GetTags(), null);
+    }
+
+    private static async Task<IResult> ListTagFamiliesAsync(HttpContext http, string? view, [FromServices] IRegistryReader registry)
+    {
+        var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
+        return read.Refusal ?? ApiResults.Page(
+            read.Visible is { } v ? registry.GetTagFamilies().Where(f => v.Families.Contains(f.Id)).ToList() : registry.GetTagFamilies(), null);
+    }
+
+    private static async Task<IResult> ListServersAsync(HttpContext http, Guid? connection, Guid? location, string? text, string? view,
+        [FromServices] IRegistryReader registry)
+    {
+        var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
+        return read.Refusal ?? HttpResults.From(http.Paging(), p =>
         {
             var page = registry.QueryServers(new ServerQuery(connection is { } cid ? ConnectionId.From(cid) : null,
-                location is { } lid ? LocationId.From(lid) : null, null, text), p.Page);
+                location is { } lid ? LocationId.From(lid) : null, null, text, read.Visible?.Servers), p.Page);
             return ApiResults.Page(page.Items.Select(s => ServerDto.Of(s, http.CurrentUser().Language)).ToList(), page.NextCursor);
         });
+    }
+
+    private static async Task<IResult> GetServerAsync(Guid id, HttpContext http, string? view, [FromServices] IRegistryReader registry)
+    {
+        var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
+        var serverId = ServerId.From(id);
+        if (read.Refusal is not null)
+        {
+            return read.Refusal;
+        }
+
+        if (read.Visible is { } v && !v.Servers.Contains(serverId))
+        {
+            return HttpResults.Problem(RegistryErrors.ServerNotFound(id.ToString()));
+        }
+
+        return HttpResults.From(registry.GetServer(serverId),
+            s => HttpResults.Versioned(ServerDto.Of(s, http.CurrentUser().Language), s.Version));
+    }
+
+    private static async Task<IResult> ListChildrenAsync(Guid id, HttpContext http, string? view, [FromServices] IRegistryReader registry)
+    {
+        var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
+        var deviceId = DeviceId.From(id);
+        if (read.Refusal is not null)
+        {
+            return read.Refusal;
+        }
+
+        if ((read.Devices is { } visible && !visible.Contains(deviceId)) || !registry.GetDevice(deviceId).IsSuccess)
+        {
+            return HttpResults.Problem(RegistryErrors.DeviceNotFound(id.ToString()));
+        }
+
+        var children = registry.GetChildren(deviceId).Where(d => read.Devices?.Contains(d.Id) != false);
+        return ApiResults.Page(children.Select(d => DeviceDto.Of(d, http.CurrentUser().Language)).ToList(), null);
+    }
+
+    private static async Task<IResult> ListLinksAsync(Guid id, HttpContext http, string? view, [FromServices] IRegistryReader registry)
+    {
+        var read = await ReadScopeAsync(http, view, registry).ConfigureAwait(false);
+        var deviceId = DeviceId.From(id);
+        if (read.Refusal is not null)
+        {
+            return read.Refusal;
+        }
+
+        if ((read.Devices is { } visible && !visible.Contains(deviceId)) || !registry.GetDevice(deviceId).IsSuccess)
+        {
+            return HttpResults.Problem(RegistryErrors.DeviceNotFound(id.ToString()));
+        }
+
+        var links = registry.GetLinks(deviceId);
+        return ApiResults.Page(
+            read.Devices is { } set ? links.Where(l => set.Contains(l.From) && set.Contains(l.To)).ToList() : links, null);
+    }
+
+    /// <summary>
+    /// What a registry read may show (spec REG §11): by default what the operator's rights cover, whatever else the user
+    /// holds; with <c>view=configuration</c> everything, for who holds a configuration view permission. Null sets mean
+    /// everything.
+    /// </summary>
+    private static async Task<ReadScope> ReadScopeAsync(HttpContext http, string? view, IRegistryReader registry)
+    {
+        var user = http.CurrentUser();
+        var ct = http.RequestAborted;
+        if (view is not null && view != ConfigurationView)
+        {
+            return new(HttpResults.Problem(CommonErrors.ValidationFailed([FieldError.Create("/query/view", CommonErrorCodes.ValueNotAllowed)])));
+        }
+
+        // The answer depends on who asks: nothing on the way keeps it for another user or view.
+        http.Response.Headers.CacheControl = "private, no-store";
+        var operate = view is null && await user.HasPermissionAsync(PermissionCode.FromTrusted(ViewPermission), ct).ConfigureAwait(false);
+        if (!operate && !await HoldsConfigurationViewAsync(user, ct).ConfigureAwait(false))
+        {
+            return new(HttpResults.Problem(CommonErrors.Forbidden(
+                PermissionCode.FromTrusted(view is null ? ViewPermission : ConfigurationViewPermissions[0]))));
+        }
+
+        if (view is not null)
+        {
+            return default;
+        }
+
+        var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(ViewPermission), ct).ConfigureAwait(false);
+        if (scope.IsEverything)
+        {
+            return default;
+        }
+
+        var devices = scope.Devices ?? new HashSet<DeviceId>();
+        return new(null, devices, RegistryVisibility.Of(registry, devices, scope.Locations ?? new HashSet<LocationId>()));
+    }
+
+    private static async Task<bool> HoldsConfigurationViewAsync(ICurrentUser user, CancellationToken ct)
+    {
+        foreach (var permission in ConfigurationViewPermissions)
+        {
+            if (await user.HasPermissionAsync(PermissionCode.FromTrusted(permission), ct).ConfigureAwait(false))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private readonly record struct ReadScope(IResult? Refusal, IReadOnlySet<DeviceId>? Devices = null, RegistryVisibility? Visible = null);
 
     private static async Task<IResult> ListDiscoveredAsync(Guid id, string? status, HttpContext http, [FromServices] IInventoryReconciler reconciler)
     {

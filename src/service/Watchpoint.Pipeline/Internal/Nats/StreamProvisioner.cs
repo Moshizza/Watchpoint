@@ -16,12 +16,19 @@ namespace Watchpoint.Pipeline.Internal.Nats;
 /// <item>a cluster that cannot yet place a stream on its replicas is waited for (<c>PlacementTimeout</c>), then
 /// start-up stops with <c>pipeline.stream.too_few_peers</c>;</item>
 /// <item>JetStream reserves the maximum size of a stream: when it has less storage, the size is halved until it fits
-/// (never below the current size of an existing stream) and a warning is logged.</item>
+/// (never below the current size of an existing stream) and a warning is logged;</item>
+/// <item>in a cluster, the creation of a stream after another one waits until the servers have reported the reservation of the first.</item>
 /// </list>
 /// </summary>
 internal sealed class StreamProvisioner(
     ILogBroker broker, PipelineOptions options, TimeProvider timeProvider, ILogger<StreamProvisioner> logger) : IEventLogSetup
 {
+    /// <summary>
+    /// The servers of a cluster report what they have reserved at most once a second. A stream placed before that report counts as if
+    /// there were still room, and what is reserved too much stays: no size fits any more, and JetStream refuses to shrink the others.
+    /// </summary>
+    private static readonly TimeSpan _reservationReport = TimeSpan.FromSeconds(2);
+
     private readonly LogNaming _naming = new(options);
     private volatile bool _ready;
 
@@ -45,6 +52,13 @@ internal sealed class StreamProvisioner(
         var wait = new PlacementWait(options, timeProvider, logger);
         foreach (var stream in desired)
         {
+            // This node or another one that starts now may have created the stream before this one a moment ago.
+            if (stream.Replicas > 1 && stream != desired[0]
+                && await BrokerRetry.RunAsync(token => broker.GetStreamAsync(stream.Name, token), options, timeProvider, logger, ct).ConfigureAwait(false) is null)
+            {
+                await Task.Delay(_reservationReport, timeProvider, ct).ConfigureAwait(false);
+            }
+
             while (true)
             {
                 try
@@ -215,7 +229,9 @@ internal sealed class StreamProvisioner(
                 if (candidate.MaxBytes <= floor)
                 {
                     throw new PipelineException(
-                        PipelineErrors.StreamIncompatible(desired.Name, $"JetStream cannot reserve {candidate.MaxBytes} bytes: {ex.Message}"), ex);
+                        PipelineErrors.StreamIncompatible(desired.Name, $"JetStream cannot reserve {candidate.MaxBytes} bytes: {ex.Message}. "
+                            + "The streams that exist have reserved the storage limit of the servers, or more: raise max_file_store on every NATS server "
+                            + "and restart them (the bundled server takes 20 % of the free disk: free or add disk space); no data is lost."), ex);
                 }
 
                 candidate = candidate with { MaxBytes = Math.Max(candidate.MaxBytes / 2, floor) };

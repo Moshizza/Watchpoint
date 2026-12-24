@@ -14,6 +14,7 @@ using Watchpoint.Pipeline.Internal;
 using Watchpoint.Pipeline.Internal.Ingest;
 using Watchpoint.Pipeline.Internal.Partitions;
 using Watchpoint.Pipeline.Internal.SideEffects;
+using Watchpoint.Pipeline.Tests.Fakes;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Testing.Logging;
@@ -62,15 +63,29 @@ internal sealed class IngestHarness : IAsyncDisposable
     public IngestHarness(
         Action<IngestOptions>? configure, IEnumerable<ILastValueSource>? lastValues, bool logTimeouts, IWorkOwnership? ownership,
         params IPartitionSubscriber[] subscribers)
+        : this(configure, lastValues, logTimeouts, ownership, null, null, subscribers)
     {
-        var logOptions = new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_" };
+    }
+
+    /// <param name="configure">Changes the ingest options.</param>
+    /// <param name="lastValues">The sources of current values at recovery.</param>
+    /// <param name="logTimeouts">Whether the log writer gives up after the times of the spec.</param>
+    /// <param name="ownership">The cluster ownership of the node (default: a single node owning everything).</param>
+    /// <param name="otherNode">Another node of the same cluster: the log, the clock and the network are shared with it.</param>
+    /// <param name="logOptions">The options of the log (default: a test prefix).</param>
+    /// <param name="subscribers">The partition subscribers.</param>
+    public IngestHarness(
+        Action<IngestOptions>? configure, IEnumerable<ILastValueSource>? lastValues, bool logTimeouts, IWorkOwnership? ownership,
+        IngestHarness? otherNode, PipelineOptions? logOptions, params IPartitionSubscriber[] subscribers)
+    {
+        logOptions ??= new PipelineOptions { SubjectPrefix = "t1.wp", StreamPrefix = "T1_" };
         if (!logTimeouts)
         {
             logOptions.AttemptTimeout = TimeSpan.FromDays(1);
             logOptions.AppendTimeout = TimeSpan.FromDays(2);
         }
 
-        Log = new PipelineHarness(logOptions, ownership: ownership);
+        Log = new PipelineHarness(logOptions, otherNode?.Time, ownership, otherNode?.Log.Broker);
 
         // No linger: the workers wait on the fake clock, which only moves when a test moves it.
         Options = new IngestOptions { Linger = TimeSpan.Zero };
@@ -80,9 +95,18 @@ internal sealed class IngestHarness : IAsyncDisposable
         Router = new PartitionRouter(
             Options, Log.Options, Log.Writer, Log.Reader, Log.Registry, subscribers, lastValues ?? [], SideEffects, Time, Metrics,
             LoggerFactory.CreateLogger<PartitionRouter>(), ownership);
+        _ids = otherNode is null ? 0 : 500_000;
+        Transport = otherNode?.Transport ?? new InMemoryObservationTransport(Time);
+        if (ownership is { IsClustered: true })
+        {
+            Intake = new ObservationIntake(Router, ownership, Transport, Time, LoggerFactory.CreateLogger<ObservationIntake>());
+            Lanes = new ObservationLanes(
+                Router, Intake, Transport, ownership, Log.Reader, Options, Log.Options, Time, Metrics, LoggerFactory.CreateLogger<ObservationLanes>());
+        }
+
         Ingest = new IngestService(
             new ObservationValidator(Directory, _model.Value.Validator, Options), Router, Options, Time, Metrics, [Flooding],
-            LoggerFactory.CreateLogger<IngestService>());
+            LoggerFactory.CreateLogger<IngestService>(), Lanes);
 
         Directory.Servers[Server] = new IngestTarget(Connection, true, _model.Value.Server, new HashSet<CapabilityId>());
         Directory.Devices[Door] = new IngestTarget(Connection, true, DoorType, new HashSet<CapabilityId>());
@@ -105,6 +129,13 @@ internal sealed class IngestHarness : IAsyncDisposable
     public PartitionRouter Router { get; }
 
     public IngestService Ingest { get; }
+
+    /// <summary>The network between the nodes of a cluster.</summary>
+    public InMemoryObservationTransport Transport { get; }
+
+    public ObservationIntake? Intake { get; }
+
+    public ObservationLanes? Lanes { get; }
 
     public SideEffectQueue SideEffects { get; }
 
@@ -198,6 +229,12 @@ internal sealed class IngestHarness : IAsyncDisposable
     public async ValueTask DisposeAsync()
     {
         Ingest.Dispose();
+        if (Lanes is not null)
+        {
+            await Lanes.DisposeAsync();
+            await Intake!.DisposeAsync();
+        }
+
         await Router.DisposeAsync();
         LoggerFactory.Dispose();
         await SideEffects.DisposeAsync();

@@ -140,6 +140,7 @@ Record kind for system events: `sysevent` with body `{ kind, payload, severity?,
 | `maintenance.started`, `maintenance.ended`, `maintenance.overdue`, `maintenance.reminder` | MNT (M3) | warning / info / warning / info |
 | `integrations.hostCrashLoop` | IHO | fault |
 | `history.lagWarning` | HIS | warning |
+| `eventLog.recordsLost` | STA (T9.02k) | fault |
 | `rights.changed` | RGT | info |
 | `health.warning`, `health.error`, `health.recovered` | HLT (M9) | warning / fault / info |
 | `licence.*` | LIC (M7) | various |
@@ -175,7 +176,7 @@ public sealed record OperatorNoteRequest(UserId Author, string Text /* 1–2,000
 ### 7.1 Personal data masking
 
 `PersonalDataMasker` replaces fields listed in `PersonalDataFields` with
-`{ "k":"str","v":"•••" }` and adds `"masked": true`, unless the caller holds
+`{ "k":"str","v":"•••" }` in the payload and in the title arguments of the same name, and adds `"masked": true`, unless the caller holds
 `operate.personalData.view` (scope-aware). Masking happens in the API layer (journal DTO, live
 topic, exports). Person reference filters (`PersonRef`) require the permission too.
 
@@ -183,8 +184,10 @@ topic, exports). Person reference filters (`PersonRef`) require the permission t
 
 - Filter: same fields as `EventQuery` without time range, plus `"includeHealth": bool`.
 - Source: in-process subscriber on partition records of kinds `event`, `sysevent` (device-bound),
-  `operator.note`, and (when included) `alarm.*`, `command.*`; plus a WP_SYS ordered consumer for
-  global records. Each record projected to `JournalEvent` and matched against subscriptions
+  `operator.note`, and (when included) `alarm.*`, `command.*`; plus the global records of WP_SYS, which
+  **every node** follows on its own (`FollowAsync`, PIP §5.4) from the moment it starts. A durable consumer would share
+  them: each event would reach the clients of one node at most. After an error the node goes on with the record after the last
+  batch; a record that cannot be projected is left out and logged (2530). Each record projected to `JournalEvent` and matched against subscriptions
   (index by kind and location).
 - Snapshot on subscribe: the last 200 matching events from HIS (most recent first), then live
   deltas; resume supported within the log retention (sequence = WP_LOG sequence; WP_SYS events
@@ -250,6 +253,8 @@ Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 | EVT-U-031 | U | An event keeps the record id its publisher chose |
 | EVT-U-032 | U | An event declares its subject fields, which exist in its payload; the built-in events have one and the identity sink keeps it (T5.04c) |
 | EVT-U-040 | U | The `events` topic reads rights again for every snapshot and event | A right ends without a resync → its events are not sent; a resync shows the rights of that moment |
+| EVT-U-041 | U | Export titles in the language of the exporting user, with their arguments; the key in a column of its own (T1.25i) |
+| EVT-U-042 | U | A title argument named as a personal field is masked like the field (T1.25i) |
 | X-EVT-ALL-C-001 | C | Every kind a module raises is registered, titled in en/fr/ar and accepted by the real publisher |
 | EVT-I-001 | I | Simulator events appear in live topic and in history |
 | EVT-I-002 | I | Health events derived end-to-end (simulator device offline) |
@@ -282,10 +287,14 @@ Where the implementation refines this spec (`docs-mismatch`):
   `admin.systemEvents.view`, masking `operate.personalData.view`. Hub subscriptions are **not resumable** (each gets its own sequence; device
   records and WP_SYS records have separate sequences): a reconnect gets a fresh snapshot, which the client merges by event id.
 - Export: `POST /api/v1/events/export` starts the job; the finished job result names the file, served by
-  `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour. CSV is UTF-8 with BOM and neutralises formula prefixes.
+  `GET /api/v1/events/export/{jobId}/file` to the same user for 1 hour. CSV is UTF-8 with BOM and neutralises formula prefixes. The *Title* column is the title
+  in the exporting user's language (English when it lacks a text): device events from the type translations, system events from
+  the UI's `app` bundle, which the module embeds; a placeholder without a title argument takes the (masked) payload value.
+  *Title key* holds the translation key.
 
 ## 12. Tasks
 
 | Task | Sections | Tests |
 |---|---|---|
 | T2.05 | All | EVT-U-001…EVT-U-020, EVT-I-001…EVT-I-008 |
+| T1.25i | §9 (export titles), §7.1 (masked title arguments) | EVT-U-041, EVT-U-042 |

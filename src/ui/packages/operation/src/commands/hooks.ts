@@ -32,11 +32,17 @@ export function commonBatchableCommands(perDevice: readonly (readonly AvailableC
   if (first === undefined) {
     return [];
   }
-  return first.filter(
-    (candidate) =>
-      candidate.batchable &&
-      rest.every((list) => list.some((other) => other.command === candidate.command && other.batchable)),
-  );
+  return first
+    .filter(
+      (candidate) =>
+        candidate.batchable &&
+        rest.every((list) => list.some((other) => other.command === candidate.command && other.batchable)),
+    )
+    .map((candidate) => ({
+      ...candidate,
+      // Any device's need is asked for: the grants may differ from one device to another.
+      byArgument: perDevice.flatMap((list) => list.find((c) => c.command === candidate.command)?.byArgument ?? []),
+    }));
 }
 
 /** The body of `POST /api/v1/commands`. */
@@ -68,10 +74,12 @@ export function useStepUp() {
 
 /** One group with its children, refreshed by the caller when its live counters move. */
 export function useCommandGroup(groupId: string | undefined) {
-  return useApiQuery<{ id: string; command: string; children: CommandGroupChild[] }>(
-    '/api/v1/command-groups/{id}',
-    { path: { id: groupId } },
-    { enabled: groupId !== undefined },
+  return keptQuery(
+    useApiQuery<{ id: string; command: string; children: CommandGroupChild[] }>(
+      '/api/v1/command-groups/{id}',
+      { path: { id: groupId } },
+      { enabled: groupId !== undefined },
+    ),
   );
 }
 

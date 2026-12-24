@@ -23,7 +23,8 @@ internal sealed class DraftPublisher(
     IPublishStore store,
     TimeProvider time,
     ILogger<DraftPublisher> logger,
-    IConfigScheduler? scheduler = null) : IDraftPublisher, IDisposable
+    IConfigScheduler? scheduler = null,
+    IConfigAudit? audit = null) : IDraftPublisher, IDisposable
 {
     /// <summary>The permission to approve or reject a draft (spec RGT §4.1); <c>config.publish</c> does not include it.</summary>
     public static readonly PermissionCode ApprovePermission = PermissionCode.FromTrusted("config.approve");
@@ -48,16 +49,17 @@ internal sealed class DraftPublisher(
         if (approval.RequiresApproval([.. draft.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal)]))
         {
             if (!(await drafts.SetStatusAsync(draft, DraftStatus.AwaitingApproval, publishAt, new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false))
-                .TryGetValue(out _, out var waitError))
+                .TryGetValue(out var waiting, out var waitError))
             {
                 return waitError;
             }
 
             _comments[id] = comment;
+            await audit.RecordAsync(logger, ConfigAuditStep.ApprovalRequested, waiting, actor, comment).ConfigureAwait(false);
             return new PublishOutcome(DraftStatus.AwaitingApproval, null);
         }
 
-        return await PublishOrScheduleAsync(draft, actor, comment, publishAt, ct).ConfigureAwait(false);
+        return await PublishOrScheduleAsync(draft, actor, comment, publishAt, null, ct).ConfigureAwait(false);
     }
 
     public async Task<Result<PublishOutcome>> ApproveAsync(DraftId id, UserId approver, CancellationToken ct)
@@ -89,7 +91,9 @@ internal sealed class DraftPublisher(
         }
 
         _comments.TryRemove(id, out var comment);
-        return await PublishOrScheduleAsync(open, request.RequestedBy, comment, draft.PublishAt, ct).ConfigureAwait(false);
+        var approved = request with { ApprovedBy = approver, ApprovedAt = time.GetUtcNow() };
+        await audit.RecordAsync(logger, ConfigAuditStep.Approved, draft with { Approval = approved }, approver, null).ConfigureAwait(false);
+        return await PublishOrScheduleAsync(open, request.RequestedBy, comment, draft.PublishAt, approved, ct).ConfigureAwait(false);
     }
 
     public async Task<Result> RejectAsync(DraftId id, UserId approver, string reason, CancellationToken ct)
@@ -117,9 +121,13 @@ internal sealed class DraftPublisher(
         var rejected = new Problem(ProblemSeverity.Warning, ConfigurationErrors.ApprovalRejected,
             new Dictionary<string, object?> { ["reason"] = reason, ["by"] = approver.Value }, null, null, []);
         _comments.TryRemove(id, out _);
-        return (await drafts.SetStatusAsync(draft, DraftStatus.Open, null, null, [.. draft.Problems, rejected], ct).ConfigureAwait(false)).IsSuccess
-            ? Result.Success()
-            : ConfigurationErrors.VersionConflict(draft.Version, -1);
+        if (!(await drafts.SetStatusAsync(draft, DraftStatus.Open, null, null, [.. draft.Problems, rejected], ct).ConfigureAwait(false)).IsSuccess)
+        {
+            return ConfigurationErrors.VersionConflict(draft.Version, -1);
+        }
+
+        await audit.RecordAsync(logger, ConfigAuditStep.Rejected, draft, approver, reason).ConfigureAwait(false);
+        return Result.Success();
     }
 
     public async Task<Result<RebaseResult>> RebaseEntryAsync(DraftId id, UserId actor, long expectedVersion, Guid entryId, JsonElement? resolved, CancellationToken ct)
@@ -197,13 +205,14 @@ internal sealed class DraftPublisher(
             return;
         }
 
-        if (!(await PublishNowAsync(open, publisherId, comment, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused))
+        if (!(await PublishNowAsync(open, publisherId, comment, draft.Approval, ct).ConfigureAwait(false)).TryGetValue(out _, out var refused))
         {
             ConfigurationLog.ScheduledFailed(logger, id.Value, refused.Code.Value);
         }
     }
 
-    private async Task<Result<PublishOutcome>> PublishOrScheduleAsync(Draft draft, UserId actor, string? comment, DateTimeOffset? publishAt, CancellationToken ct)
+    private async Task<Result<PublishOutcome>> PublishOrScheduleAsync(
+        Draft draft, UserId actor, string? comment, DateTimeOffset? publishAt, ApprovalInfo? approved, CancellationToken ct)
     {
         if (publishAt is { } at && at > time.GetUtcNow())
         {
@@ -212,7 +221,7 @@ internal sealed class DraftPublisher(
                 return Error.Create(ErrorKind.Unavailable, CommonErrorCodes.Unavailable.Value, ("service", "scheduling"));
             }
 
-            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
+            if (!(await drafts.SetStatusAsync(draft, DraftStatus.Scheduled, at, approved ?? new ApprovalInfo(actor, time.GetUtcNow()), null, ct).ConfigureAwait(false)).TryGetValue(out _, out var error))
             {
                 return error;
             }
@@ -222,17 +231,17 @@ internal sealed class DraftPublisher(
             return new PublishOutcome(DraftStatus.Scheduled, null);
         }
 
-        return await PublishNowAsync(draft, actor, comment, ct).ConfigureAwait(false);
+        return await PublishNowAsync(draft, actor, comment, approved, ct).ConfigureAwait(false);
     }
 
-    private async Task<Result<PublishOutcome>> PublishNowAsync(Draft draft, UserId actor, string? comment, CancellationToken ct)
+    private async Task<Result<PublishOutcome>> PublishNowAsync(Draft draft, UserId actor, string? comment, ApprovalInfo? approved, CancellationToken ct)
     {
         if (!(await drafts.BuildChangeSetAsync(draft.Id, draft.Owner, actor, ct).ConfigureAwait(false)).TryGetValue(out var changeSet, out var invalid))
         {
             return invalid;
         }
 
-        return (await publisher.PublishAsync(changeSet, actor, comment, ct).ConfigureAwait(false)).TryGetValue(out var version, out var error)
+        return (await publisher.PublishAsync(changeSet with { Approval = approved }, actor, comment, ct).ConfigureAwait(false)).TryGetValue(out var version, out var error)
             ? new PublishOutcome(DraftStatus.Published, version)
             : error;
     }

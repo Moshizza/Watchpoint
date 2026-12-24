@@ -60,7 +60,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Node resources | CPU %, memory working set, GC pause p99, thread pool queue, disk free per data volume, open handles | CPU 80/95 %; memory 80/90 % of limit; disk free 15/5 % (or 20/5 GB) immediate |
 | Clock | NTP offset vs peers (cluster) and vs `GET /api/v1/time` peers | 1 s / 2 s (CLU skew limit) |
 | Database | Reachable, latency p95, connections used/max, replication lag (HA), database size, longest transaction, table bloat estimate (weekly) | latency 50/200 ms; connections 80/95 %; lag 5/30 s |
-| History jobs | TimescaleDB policy jobs: one site item each for retention, compression and the aggregates, showing its worst job. The passes a node runs itself (HIS §8–§10, event 3211): one item per node and kind. Consecutive failures, missed runs, hours since the last success, error code | failures 3/20; missed runs 2/4 |
+| History jobs | TimescaleDB policy jobs: one site item each for retention, compression and the aggregates, showing its worst job. The passes a node runs itself (HIS §8–§10, event 3211) and the removal of personal data (HIS §12, event 3231): one item per node and kind. Consecutive failures, missed runs, hours since the last success, error code | failures 3/20; missed runs 2/4 |
 | Event log | NATS cluster members up, JetStream storage used, stream lag per consumer, R3 health; `log.effectiveRetention` = bytes the stream may hold (`MaxBytes` actually reserved, PIP §5.1) / ingest bytes per second, shown as a duration next to `Log:Retention` | storage 80/90 %; consumer lag 10,000/100,000 records; effective retention < `Log:Retention` → Warning, < 2 × `State:SnapshotInterval` → Error, and `ready` degraded (reason `logRetention`) while the stream is sized at its 64 MB floor |
 | Pipeline | Ingest rate, latency p95 (received → subscribers done), partition backlog, coalesced and quota-dropped counts, side-effect queues depth | latency 300 ms / 1 s; backlog 5,000/50,000 |
 | Integrations | Per connection state, reasons, flooding, silent connector; per host state, restarts | state Faulted → Error; Degraded/Reconnecting > 5 min → Warning |
@@ -75,7 +75,8 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 History jobs: **missed runs** is how long a job is behind, divided by its own schedule, so one rule fits a 15-minute
 refresh and a daily retention. A job that does not fail is behind once its next start has passed; a failing one, since
 its last success. For a database job the time is never counted from before the database server started, so a server that
-was off for days is not late while its jobs catch up; a job not due yet (a new installation) is not behind. Three
+was off for days is not late while its jobs catch up; a job not due yet (a new installation) is not behind.
+The removal of personal data is behind by the age of its oldest open day, on a schedule of one day. Three
 failures in a row are a warning (one is often a busy table or a restart). A job switched off is a warning. The database jobs are the
 same on every node (scope `Site`); the passes are each node's own (scope `Node`). Without TimescaleDB only the passes
 count, and compression is reported as not used. Statistics that cannot be read
@@ -93,7 +94,8 @@ The owning modules give small read-only statistics that the host turns into thes
 server metadata or a cached value, never a table or a stream (T9.05c):
 
 - **Event log** (PIP `IEventLogStatistics`): account and stream metadata and the durable consumers, 3 s at most. No
-  answer: `log.cluster`, `log.storage` and `log.retention` are Unknown. Storage is held against the account limit, else
+  answer: `log.cluster`, `log.storage`, `log.retention` and `log.positions` are Unknown. `log.positions` is Warning while a
+  snapshot still holds positions of a lost or restored event log (STA §8.4). Storage is held against the account limit, else
   against the bundled server's `max_file_store` on a single server; otherwise it is Unknown. The ingest rate is what the
   last sequence of `WP_LOG` moved over at most 10 min times the mean message size; before 30 s of it, retention is Unknown.
 - **Pipeline** (PIP `IPipelineStatistics`, node items): counters in memory; the latency is the p95 of the newest
@@ -119,7 +121,7 @@ and logged (3704), as is one the publisher refuses. The events are published bes
 
 Each collector declares its `Scope` (a reading can name its own): `Site` for items that every node measures alike (Database,
 Event log, Files, Security, Licence, Backups), `Node` (the default) for items that one node alone reports (its resources),
-`Roaming` for work that runs on one node at a time and moves between them (the connections). The
+`Roaming` for work that runs on one node at a time and moves between them (the connections, the sessions of the remote hosts). The
 events of node items are raised by their node, those of site and roaming items by one node of the cluster (§6). `Site` is only right when
 every node sees the item: what the reporting node does not see raises no event. So a database that one *other* node cannot
 reach raises none; the dashboard shows it on that node.
@@ -134,7 +136,8 @@ reach raises none; the dashboard shows it on that node.
   `WP_SYS` stream (30 days / 2 GB) and reach its HIS/ALM consumers for nothing; a missed snapshot
   is replaced 10 s later. `ClusterHealthAggregator` on every front node merges the latest
   snapshots (stale node snapshot > 30 s → node and its items Unknown; a member that never
-  published → Unknown; site-wide items reported by several nodes are kept once, freshest first).
+  published → Unknown; site-wide items reported by several nodes are kept once, freshest first,
+  roaming items with their best status).
   A collector that throws keeps its previous items, marked Unknown. A receiver of the snapshot
   (system events, history) that throws is logged (3706) and stops neither the others nor the loop.
 - **Site-wide items raise their events once per site** (T9.05e). Every node measures them and keeps its own thresholds state;
@@ -157,6 +160,11 @@ reach raises none; the dashboard shows it on that node.
   - Each node sends the statuses of the roaming items it has with its snapshot (`Roaming`). The `site-health` node compares
     them with the same `SiteHealthReport`, so ids, waiting events and the takeover work as above. While an item moves, two
     nodes can list it: the best status counts. Snapshots older than 30 s do not count.
+  - A **remote host** is paired with the site and has its session with one node, but every node lists it, `Unavailable` where the
+    session is not (IHO §7). The best status counts here too: it is in error once no node has its session. The dashboard shows
+    the same: a node is not in error for a remote host that is connected to another one. Isolated hosts belong to their node.
+  - While a member is silent (its last snapshot is older than 30 s), a status gets worse only after 15 s: the silent node may
+    have the session, and after a NATS outage this node's snapshot can come just before the others.
   - A state can be **undecided**: it is shown on the dashboard, but neither raises nor ends a fault. A connection is undecided
     while it starts, reconnects (for at most 5 min, then it is a warning) or stops, so a connector that fails at every
     restart is one fault, not one per attempt.
@@ -225,7 +233,7 @@ Each recommendation: severity, evidence (metrics, charts link), action text with
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/health` | `admin.health.view` | Current cluster snapshot |
-| `GET /api/v1/health/items/{id}/history?from=&to=` | `admin.health.view` | 5-min series |
+| `GET /api/v1/health/history?item=&from=&to=` | `admin.health.view` | 5-min series of an item. The id is a query parameter: ids hold volume paths and names with `/` (T9.05j) |
 | `GET /api/v1/health/recommendations` | `admin.health.view` | Capacity advisor |
 | `GET/PUT /api/v1/health/thresholds` | `config.system.health` | Thresholds document |
 | `POST /api/v1/health/bundles` | `admin.diagnostics.export` | Bundle preview (§8 step 1) |
@@ -244,10 +252,14 @@ drawer (metrics, thresholds, history chart, help link, related system events); r
 panel; bundle wizard. RTL, accessibility as UIC.
 
 - **Sparklines** (CPU, memory, the fullest data volume) show the last six hours of the item history.
+- **History charts** draw a series of one point as a point. A history that cannot be read says so; it is not shown as
+  empty (T9.05j).
 - **Related events**: the `health.*` system events of the item over seven days (of the newest 200), for users who may
   read the event journal; without that right the section is not shown.
 - **Operation side**: `/system-health` (`/health` is the server's own path), a top bar link for `admin.health.view`;
   no thresholds editor and no bundle there.
+- **Threshold names and units** (T9.05j): the thresholds answer gives the `unit` of each metric that has one, shown
+  beside the warning and error fields; no two metrics share a name.
 - **Thresholds editor** (`config.system.health`): one row per default; a row that differs from the default is saved as
   an override, an empty field removes that threshold.
 

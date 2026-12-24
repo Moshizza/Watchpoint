@@ -141,6 +141,13 @@ is refused when the calendar is being deleted (conflict). A **stored** rule whos
 run (2640); one that names it only in a condition still runs, with `inSchedule` false. Both are reported as faulty (SCH §8, HLT
 `configuration.calendars`), and the rules are compiled again as soon as the calendar exists.
 
+**Scopes limited to places (T1.25i).** When a scope names devices, locations, servers or tags, its types are those of the
+devices it matches (none yet: the catalogue's, narrowed by `types` and `categories`). The rules are compiled again when a
+device change gives such a scope other types. A new or changed rule must compile for all of them. A **stored** rule never
+stops because a device is added: it runs for the types that compile and is reported (2646,
+`alarms.rule.types_left_out` with `types`); with no type left it does not run. `GET /api/v1/alarm-rules/problems`
+(`config.alarms.view`) lists the stored rules with a problem, and the configuration UI shows it on the rule.
+
 ### 4.3 Rule index
 
 Built per rule-set version (atomic swap):
@@ -401,8 +408,14 @@ API:
 | `GET /api/v1/alarm-rule-templates` | `config.alarms.view` | Templates with "changed since rule creation" flags |
 | `GET/PUT /api/v1/alarm-settings` | `config.alarms.edit` | Priority bands, sounds per band |
 
-The session's workstation comes from the `X-Workstation` header (REST) or the `workstation` member of the
-filter (live) — see §13.
+The workstation of a reader and of an actor is the one of the session (token claim `wks`, IDN §12), in REST and live — see §13.
+
+**Names** (T2.16c). Whoever may read an alarm may read the names of who acted on it and of who owns it: the alarm DTO (REST and
+live) carries `acknowledgedByName`, `ownerUserName` and `ownerGroupName` (in the reader's language) next to the ids, a timeline entry
+`actorUserName` and `actorWorkstationName`. The server reads them when it answers: users (`IUserNames`, IDN §4) and groups
+(`IAlarmViewerDirectory`) from memory, workstations from their store with one query. So a rename shows with the next answer or
+change of the alarm; `null` for an unknown or deleted one. Records hold no names. The body of a timeline entry holds the id of the
+`workstation` when the session of the actor has one.
 
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =
@@ -453,6 +466,10 @@ not written when the partition was lost is dropped with it. The durable `alarms-
 The stored snapshot of a gained partition is loaded first (STA §8.3) and can be older than what this node wrote before it lost the partition. The
 replay of `WP_SYS` normally skips records this node wrote, because their effect is in memory; after a load it is not, so the ids of the
 partition are forgotten and its records are applied. A load during a replay starts the replay of that partition again.
+
+**A lost or restored stream** (T9.02k, STA §8.4). The stored evaluation state also has the `WP_SYS` stream its sequence belongs to. When
+the position is not in the stream, both sequences go to the new one, so no system event is skipped; alarms stay as stored, and the
+`alarm.*` records of the new stream are followed as in every replay, so what they record is not raised again.
 
 **Open lists** (T1.25g). A stored snapshot and a replay set alarms without a transition, so nothing is sent for each of them. When the
 partitions recovered together are complete (`OnPartitionsRecovered`, PIP §7.4), and when the replay of `WP_SYS` has restored system
@@ -621,6 +638,8 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 | 2644 | Error | The rules could not be compiled again after a change of the calendars; the next change tries again |
 | 2645 | Information | Record {RecordId} ({Kind}) of a system alarm is not written: partition {Partition} went to another node |
+| 2646 | Warning | Rule {RuleId} has a problem and does not run, or runs without some device types: {Problems} |
+| 2647 | Error | The rules limited to places could not be compiled again after a device change |
 
 Metrics: `watchpoint.alarms.active` (gauge by band, state), `watchpoint.alarms.raised` (counter by
 rule), `watchpoint.alarms.ack.latency` (histogram s, raised→ack), `watchpoint.alarms.eval.duration`
@@ -805,6 +824,10 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-170 | A system alarm raised, snapshotted, then acknowledged and raised again here; partition lost and gained again from that older snapshot → the records this node wrote are applied: same state, count and operator (T9.02g) |
 | ALM-U-171 | A snapshot replaces the alarms and the checkpoint of a gained partition: an alarm closed on the other node goes (T9.02g) |
 | ALM-U-172 | The position of the alarms, in memory and in a stored snapshot, has the sequences of `WP_LOG` and `WP_SYS` (T9.02g, STA §8.3) |
+| ALM-U-181 | A rule limited to places compiles against the types found there (T1.25i) |
+| ALM-U-182 | A stored rule goes on for the types that have its members and names the others |
+| ALM-U-183 | A stored rule with no type left is a problem |
+| ALM-U-184 | A device of another type recompiles the rule and reports the type left out |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -844,5 +867,6 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10f | §9 (what a replay restores, system alarms) | ALM-U-149…ALM-U-155, ALM-I-021, ALM-I-022 |
 | T9.02g | §9 (system alarms in a cluster), §17 (2645) | ALM-U-168…ALM-U-172, ALM-I-023, ALM-I-024 |
 | T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |
+| T1.25i | §4.2 (places) | ALM-U-181…ALM-U-184 |
 | T0.20f | §11 (one change per escalation) | ALM-U-163 |
 | T1.25g | §9 (open lists after a recovery) | ALM-U-164…ALM-U-166 |

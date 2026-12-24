@@ -11,6 +11,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Maintenance.Contracts;
 using Watchpoint.Model.Contracts;
@@ -18,6 +19,7 @@ using Watchpoint.Notifications.Contracts;
 using Watchpoint.Notifications.Internal;
 using Watchpoint.Notifications.Internal.Adapters;
 using Watchpoint.Notifications.Internal.Outbox;
+using Watchpoint.Notifications.Internal.Routing;
 using Watchpoint.Pipeline.Contracts;
 using Xunit;
 using static Watchpoint.Notifications.Tests.NotificationsHarness;
@@ -93,6 +95,54 @@ public sealed partial class AdapterAndAdminTests : IDisposable
     }
 
     [Fact]
+    public async Task NOT_U_077_A_maintenance_message_names_the_user_and_the_locations_the_recipient_may_see()
+    {
+        await _h.AddChannelsAsync();
+        var initiator = await _h.VerifiedUserAsync("Initiator");
+        var (all, some, none) = (await _h.VerifiedUserAsync("All"), await _h.VerifiedUserAsync("Some"), await _h.VerifiedUserAsync("None"));
+        var (campus, north, south) = (LocationId.New(), LocationId.New(), LocationId.New());
+        (LocationId, LocalizedName) Named(LocationId id, string name) => (id, LocalizedName.Of(name));
+        _h.Locations[north] = [Named(campus, "Campus"), Named(north, "North")];
+        _h.Locations[south] = [Named(campus, "Campus"), Named(south, "South")];
+        _h.Rights.VisibleLocations[some] = [north]; // Not the campus: its name is not shown either.
+        _h.Rights.VisibleLocations[none] = [];
+        var notifier = Notifier();
+        notifier.Start();
+        _h.Maintenance.Start(MaintenanceNotificationMode.Continue, _h.Groups.Add(all, some, none), initiator, new MaintenanceScope(false, [north, south]));
+
+        await notifier.HandleAsync("maintenance.started", new Dictionary<string, WpValue>(), null, Ct);
+
+        var messages = (await _h.MessagesAsync()).ToDictionary(m => m.RecipientId!.Value);
+        messages[all.Value].Subject.ShouldBe("Maintenance started: Campus / North, Campus / South");
+        messages[some.Value].Subject.ShouldBe("Maintenance started: North, other locations");
+        messages[none.Value].Subject.ShouldBe("Maintenance started: part of the site");
+        messages.Values.ShouldAllBe(m => m.Body.Contains("by Initiator."));
+        foreach (var id in new[] { campus.Value, north.Value, south.Value, initiator.Value })
+        {
+            messages.Values.ShouldAllBe(m => !(m.Subject + m.Body).Contains(id.ToString()));
+        }
+    }
+
+    [Fact]
+    public void NOT_U_078_Names_replace_every_id_of_the_model_in_the_culture_of_the_message()
+    {
+        var gone = UserId.New();
+        var group = _h.Groups.Add();
+        ResolvedRecipient To(string culture) => new("email:x", "address", null, "X", "x@example.com", true, null, false, null, culture, "UTC", [ChannelKind.Email], null, null);
+        JsonElement Model(Alarm alarm, string culture) => _h.Messages.Complete(
+            new NotificationRequest(NotificationKind.AlarmReminder, [], null, null, NotificationsJson.Element(new AlarmModel(null).Build(alarm)), NotificationPriority.Normal,
+                new NotificationContext(Guid.CreateVersion7(), new NotificationIssuer("Alarms"))), To(culture), culture).GetProperty("alarm");
+        var alarm = FakeAlarmQuery.Alarm("Door forced", 20, _h.Clock.GetUtcNow());
+
+        Model(alarm, "en").TryGetProperty("owner", out _).ShouldBeFalse("nobody owns it");
+        Model(alarm with { Owner = new AlarmOwner(null, group) }, "en").GetProperty("owner").GetString().ShouldBe("Group");
+        Model(alarm with { Owner = new AlarmOwner(null, UserGroupId.New()) }, "fr").GetProperty("owner").GetString().ShouldBe("Groupe inconnu");
+        var owned = Model(alarm with { Owner = new AlarmOwner(gone, null) }, "ar");
+        owned.GetProperty("owner").GetString().ShouldBe("مستخدم غير معروف");
+        owned.GetRawText().ShouldNotContain(gone.Value.ToString(), Case.Insensitive, "a custom template must not find the id under any name");
+    }
+
+    [Fact]
     public async Task NOT_U_032_Maintenance_notifier_start_reminders_and_end_to_the_notify_group()
     {
         await _h.AddChannelsAsync();
@@ -117,6 +167,7 @@ public sealed partial class AdapterAndAdminTests : IDisposable
             ("maintenance.ended", member.Value),
         ], ignoreOrder: true);
         messages.Single(m => m.Kind == "maintenance.reminder" && m.RecipientId == member.Value).Subject.ShouldBe("Maintenance ends in 15 min");
+        messages.Single(m => m.Kind == "maintenance.started").Subject.ShouldBe("Maintenance started: Main site", "the whole site has a name too");
 
         // Without a notify group only the initiator's reminders remain.
         _h.Maintenance.Start(MaintenanceNotificationMode.Continue);

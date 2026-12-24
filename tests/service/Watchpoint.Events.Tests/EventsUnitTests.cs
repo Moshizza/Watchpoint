@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal;
@@ -9,10 +12,13 @@ using Watchpoint.Events.Internal.Live;
 using Watchpoint.History.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
+using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Testing.Time;
 using Xunit;
@@ -373,6 +379,19 @@ public sealed class JournalTests
     }
 
     [Fact]
+    public void EVT_U_042_A_title_argument_named_as_a_personal_field_is_masked_too()
+    {
+        var row = JournalProjector.Project(T.Row("credential.rejected", personal: """{"name":{"k":"str","v":"Ana"}}"""));
+        var e = row with { Title = Message.Of("events.x.title", ("name", "Ana"), ("device", "Main door")) };
+
+        var masked = PersonalDataMasker.Apply(e, canViewPersonalData: false);
+
+        masked.Title.Args["name"].ShouldBe("•••");
+        masked.Title.Args["device"].ShouldBe("Main door");
+        PersonalDataMasker.Apply(e, canViewPersonalData: true).Title.Args["name"].ShouldBe("Ana");
+    }
+
+    [Fact]
     public async Task EVT_U_015_Person_filter_requires_personal_data_permission()
     {
         var denied = await Journal().QueryAsync(Query() with { PersonRef = "holder-1", CanViewPersonalData = false }, new PageRequest(), CancellationToken.None);
@@ -454,13 +473,107 @@ public sealed class JournalTests
         topic.Publish(T.Event(source: T.Source()));
         subscription.Channel.Reader.Count.ShouldBe(1);
     }
+
+    [Fact]
+    public async Task EVT_U_043_The_live_feed_of_the_system_stream_goes_on_where_it_stopped()
+    {
+        var registry = T.Registry();
+        var topic = new EventsTopic(Journal(), _clock);
+        using var subscription = topic.Subscribe(new EventFilter());
+        var stream = new FollowedStream();
+        using var feeder = new SystemStreamFeeder(
+            stream, registry, new RecordProjector(registry, new FakeSources(), new FakeCatalog()), topic, _clock, NullLogger<SystemStreamFeeder>.Instance);
+        await feeder.StartAsync(TestContext.Current.CancellationToken);
+
+        // It starts at the end of the stream.
+        stream.Send(40);
+        var first = Record(registry, 41, "a");
+        stream.Send(41, first);
+        await Shown(first);
+
+        // A record that cannot be projected holds nothing back.
+        var broken = first with { Sequence = 42, Envelope = first.Envelope with { Id = Guid.CreateVersion7(), Body = JsonDocument.Parse("[]").RootElement } };
+        var second = Record(registry, 43, "b");
+        stream.Send(43, broken, second);
+        await Shown(second);
+
+        // The log does not answer: the feed goes on after the last batch, with nothing twice.
+        stream.Fail();
+        await Eventually.UntilAsync(
+            () =>
+            {
+                _clock.Advance(SystemStreamFeeder.RetryDelay);
+                return stream.Froms.Count == 2;
+            },
+            because: "the feed follows again",
+            ct: TestContext.Current.CancellationToken);
+        var third = Record(registry, 44, "c");
+        stream.Send(44, third);
+        await Shown(third);
+        stream.Froms.ShouldBe([null, 44]);
+        await feeder.StopAsync(TestContext.Current.CancellationToken);
+
+        async Task Shown(LogRecord record) => (await subscription.Channel.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask()
+            .WaitAsync(TestTimeouts.Default, TestContext.Current.CancellationToken)).Id.ShouldBe(record.Envelope.Id);
+    }
+
+    private static LogRecord Record(ILogRecordTypeRegistry registry, long sequence, string user) => new(sequence, new LogEnvelope(
+        Guid.CreateVersion7(), HistoryRecordKinds.SysEvent, T.Now, null, 0, null, null, RecordOrigin.System, RecordCorrelation.None,
+        registry.SerializeBody(HistoryRecordKinds.SysEvent, new SysEventBody("test.live", new Dictionary<string, WpValue> { ["user"] = WpValue.String(user) }))));
+
+    /// <summary>A system stream whose batches the test sends.</summary>
+    private sealed class FollowedStream : ILogConsumerFactory
+    {
+        private Channel<LogFollowerBatch> _batches = Channel.CreateUnbounded<LogFollowerBatch>();
+
+        public ConcurrentQueue<long?> Froms { get; } = [];
+
+        public void Send(long position, params LogRecord[] records) => _batches.Writer.TryWrite(new LogFollowerBatch(records, position)).ShouldBeTrue();
+
+        public void Fail()
+        {
+            var failed = Interlocked.Exchange(ref _batches, Channel.CreateUnbounded<LogFollowerBatch>());
+            failed.Writer.Complete(new InvalidOperationException("The log does not answer."));
+        }
+
+        public async IAsyncEnumerable<LogFollowerBatch> FollowAsync(
+            LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            Froms.Enqueue(fromSequence);
+            await foreach (var batch in Volatile.Read(ref _batches).Reader.ReadAllAsync(ct))
+            {
+                yield return batch;
+            }
+        }
+
+        public ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options) => throw new NotSupportedException();
+    }
 }
 
 public sealed class ExportTests
 {
+    /// <summary>The standard library's translations, as the type catalogue serves them.</summary>
+    private sealed class TypeTexts : ITypeResources
+    {
+        public ReadOnlyMemory<byte> GetTranslationBundle(string culture, out string etag)
+        {
+            etag = culture;
+            var directory = new DirectoryInfo(AppContext.BaseDirectory);
+            while (!Directory.Exists(Path.Combine(directory.FullName, "types", "i18n")))
+            {
+                directory = directory.Parent!;
+            }
+
+            return File.ReadAllBytes(Path.Combine(directory.FullName, "types", "i18n", culture + ".json"));
+        }
+
+        public Result<ReadOnlyMemory<byte>> GetSymbol(string symbolId, OverallState state) => throw new NotSupportedException();
+    }
+
     private readonly FakeHistory _history = new();
 
-    private EventExporter Exporter() => new(new EventJournal(_history, new OperatorNotes(new RecordingLog(), T.Registry(), new TestClock())));
+    private EventExporter Exporter() => new(new EventJournal(_history, new OperatorNotes(new RecordingLog(), T.Registry(), new TestClock())), new TypeTexts());
 
     [Fact]
     public async Task EVT_U_024_Csv_export_masks_personal_data_and_neutralises_formulas()
@@ -469,7 +582,7 @@ public sealed class ExportTests
         var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = false };
         using var stream = new MemoryStream();
 
-        var rows = await Exporter().ExportAsync(query, ExportFormat.Csv, stream, CancellationToken.None);
+        var rows = await Exporter().ExportAsync(query, ExportFormat.Csv, stream, "en", CancellationToken.None);
 
         rows.Value.ShouldBe(1);
         var text = Encoding.UTF8.GetString(stream.ToArray());
@@ -480,6 +593,26 @@ public sealed class ExportTests
         text.ShouldStartWith("﻿Time (UTC)");
     }
 
+    [Theory]
+    [InlineData("en", "Sign-in failed", "Access denied (•••)")]
+    [InlineData("fr", "Échec de connexion", "Accès refusé (•••)")]
+    public async Task EVT_U_041_Export_titles_are_in_the_language_of_the_exporter_with_the_key_beside_them(string language, string system, string device)
+    {
+        _history.Events.Add(T.Row("identity.signInFailed") with { TitleKey = "events.identity.signInFailed.title" });
+        // `reason` is not in the title arguments (as for a personal field): it comes from the payload, masked or not.
+        _history.Events.Add(T.Row("accessEvents.denied", personal: """{"reason":{"k":"str","v":"Ana"}}""") with { TitleKey = "capabilities.accessEvents.events.denied.title" });
+        var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = false };
+        using var stream = new MemoryStream();
+
+        (await Exporter().ExportAsync(query, ExportFormat.Csv, stream, language, CancellationToken.None)).IsSuccess.ShouldBeTrue();
+
+        var text = Encoding.UTF8.GetString(stream.ToArray());
+        text.ShouldContain(",Title,Title key,");
+        text.ShouldContain($",{system},events.identity.signInFailed.title,");
+        text.ShouldContain($",{device},capabilities.accessEvents.events.denied.title,");
+        text.ShouldNotContain("Ana");
+    }
+
     [Fact]
     public async Task EVT_U_025_Xlsx_export_can_be_read_back()
     {
@@ -487,7 +620,7 @@ public sealed class ExportTests
         var query = new EventQuery(T.Now.AddDays(-1), T.Now.AddDays(1)) { CanViewSystemEvents = true, CanViewPersonalData = true };
         using var stream = new MemoryStream();
 
-        (await Exporter().ExportAsync(query, ExportFormat.Xlsx, stream, CancellationToken.None)).Value.ShouldBe(1);
+        (await Exporter().ExportAsync(query, ExportFormat.Xlsx, stream, "en", CancellationToken.None)).Value.ShouldBe(1);
 
         stream.Position = 0;
         using var workbook = new ClosedXML.Excel.XLWorkbook(stream);

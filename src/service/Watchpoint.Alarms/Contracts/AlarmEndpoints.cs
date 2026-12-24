@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
@@ -8,6 +9,7 @@ using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Live;
 using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Documents;
@@ -67,6 +69,7 @@ public static class AlarmEndpoints
 
         var rules = endpoints.MapGroup("/api/v1/alarm-rules").WithTags("Alarm rules");
         rules.MapGet("/", (AlarmRuleService s) => Results.Json(s.List(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_List").WithSummary("List rules");
+        rules.MapGet("/problems", (AlarmRuleService s) => Results.Json(s.Faults(), ApiJson.Options)).RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_Problems").WithSummary("Stored rules with a problem");
         rules.MapGet("/{id:guid}", (Guid id, AlarmRuleService s) => HttpResults.From(s.Get(AlarmRuleId.From(id)), r => HttpResults.Versioned(r, r.Version)))
             .RequirePermission(AlarmPermissions.ConfigView).WithName("AlarmRules_Get").WithSummary("One rule");
         rules.MapPost("/", async (AlarmRule? body, AlarmRuleService s, HttpContext h) =>
@@ -189,7 +192,20 @@ public static class AlarmEndpoints
     /// <param name="Dismissed">A user deleted the site rule: the template is not installed again.</param>
     internal sealed record TemplateDto(string Key, AlarmRule Template, Guid? RuleId, bool Installed, bool Changed, bool Dismissed);
 
-    internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<AlarmTimelineEntry> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
+    /// <summary>A timeline entry of the history, with the names of the actor and of the session's workstation as they are now.</summary>
+    internal sealed record TimelineDto(DateTimeOffset Time, Guid RecordId, string Kind, Guid? ActorUser, string? ActorUserName, Guid? ActorSession, short? ClientKind,
+        string? ActorWorkstationName, JsonElement Body)
+    {
+        public static TimelineDto Of(AlarmTimelineEntry e, IUserNames names, IReadOnlyDictionary<Guid, string> workstations) =>
+            new(e.Time, e.RecordId, e.Kind, e.ActorUser, names.NameOf(e.ActorUser is { } user ? UserId.From(user) : null), e.ActorSession, e.ClientKind,
+                WorkstationOf(e) is { } workstation ? workstations.GetValueOrDefault(workstation) : null, e.Body);
+
+        public static Guid? WorkstationOf(AlarmTimelineEntry e) =>
+            e.Body.ValueKind is JsonValueKind.Object && e.Body.TryGetProperty("workstation", out var id) && id.ValueKind is JsonValueKind.String
+                && Guid.TryParse(id.GetString(), out var workstation) ? workstation : null;
+    }
+
+    internal sealed record DetailDto(AlarmDto Alarm, IReadOnlyList<TimelineDto> Timeline, Internal.Procedures.ProcedureDto? Procedure = null,
         IReadOnlyDictionary<string, ProcedureAnswer>? ProcedureAnswers = null);
 
     private static IReadOnlyList<TemplateDto> Templates(IEnumerable<IAlarmRuleTemplateSource> sources, AlarmRuleService rules, IReadOnlyDictionary<string, TemplateState> states)
@@ -208,7 +224,7 @@ public static class AlarmEndpoints
         _ = service;
         _ = id;
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, http.Request.Headers["X-Workstation"].FirstOrDefault());
+        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId);
         return HttpResults.From(await action(actor, http.RequestAborted).ConfigureAwait(false), () => Results.NoContent());
     }
 
@@ -220,7 +236,7 @@ public static class AlarmEndpoints
         }
 
         var user = http.CurrentUser();
-        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, http.Request.Headers["X-Workstation"].FirstOrDefault());
+        var actor = new AlarmActor(user.UserId, user.SessionId, user.ClientKind, user.WorkstationId);
         var result = await service.AcknowledgeManyAsync([.. ids.Select(AlarmId.From)], actor, http.RequestAborted).ConfigureAwait(false);
         return HttpResults.From(result, r => Results.Json(
             new { results = r.Items.Select(i => new { id = i.Id.Value, ok = i.Error is null, error = i.Error is null ? null : new { code = i.Error.Code.Value, args = i.Error.Args } }) }, ApiJson.Options));
@@ -236,7 +252,7 @@ public static class AlarmEndpoints
         }
 
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
-        return Results.Json(query.GetActive(f, scope).Select(a => dto.Dto(a)).ToList(), ApiJson.Options);
+        return Results.Json(query.GetActive(f, scope).Select(a => dto.Dto(a, user.Language)).ToList(), ApiJson.Options);
     }
 
     private static async Task<IResult> CountersAsync(HttpContext http, [FromServices] IAlarmQuery query)
@@ -253,7 +269,8 @@ public static class AlarmEndpoints
     }
 
     private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] IAlarmQuery query, [FromServices] AlarmsTopic dto, [FromServices] IHistoryQueries history,
-        [FromServices] Internal.Procedures.IProcedureCatalog procedures, [FromServices] Internal.Procedures.IAlarmContactDirectory contacts, [FromServices] AlarmQuery visibility)
+        [FromServices] Internal.Procedures.IProcedureCatalog procedures, [FromServices] Internal.Procedures.IAlarmContactDirectory contacts, [FromServices] AlarmQuery visibility,
+        [FromServices] IUserNames names, [FromServices] IWorkstationService workstations)
     {
         var user = http.CurrentUser();
         if (!query.Get(AlarmId.From(id)).TryGetValue(out var alarm, out var error))
@@ -262,24 +279,26 @@ public static class AlarmEndpoints
         }
 
         var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(AlarmPermissions.View), http.RequestAborted).ConfigureAwait(false);
-        if (!visibility.Matches(alarm, AlarmFilter.All with { ForUser = user.UserId, Workstation = Workstation(http) }, scope))
+        if (!visibility.Matches(alarm, AlarmFilter.All with { ForUser = user.UserId, Workstation = Workstation(user) }, scope))
         {
             return HttpResults.Problem(Error.NotFound(AlarmErrors.NotFound, ("id", id.ToString())));
         }
 
         var timeline = await history.GetAlarmTimelineAsync(alarm.Id, http.RequestAborted).ConfigureAwait(false);
+        var entries = timeline.TryGetValue(out var read, out _) ? read : [];
+        var stations = await workstations.NamesAsync([.. entries.Select(TimelineDto.WorkstationOf).OfType<Guid>().Distinct()], http.RequestAborted).ConfigureAwait(false);
         var procedure = alarm.Procedure is { } pid ? (alarm.ProcedureVersion is { } v ? procedures.Version(pid, v) : null) ?? procedures.Current(pid) : null;
         return Results.Json(
-            new DetailDto(dto.Dto(alarm), timeline.TryGetValue(out var entries, out _) ? entries : [],
+            new DetailDto(dto.Dto(alarm, user.Language), [.. entries.Select(e => TimelineDto.Of(e, names, stations))],
                 procedure is null ? null : Internal.Procedures.ProcedureDto.For(procedure, alarm, contacts), procedure is null ? null : alarm.ProcedureAnswers),
             ApiJson.Options);
     }
 
-    /// <summary>The session's workstation (header <c>X-Workstation</c>, as for operator actions), for the audience check (ALM §13).</summary>
-    /// <param name="http">The request.</param>
+    /// <summary>The session's workstation, for the audience check (ALM §13).</summary>
+    /// <param name="user">The reader.</param>
     /// <returns>The workstation, or <see langword="null"/>.</returns>
-    internal static WorkstationId? Workstation(HttpContext http) =>
-        Guid.TryParse(http.Request.Headers["X-Workstation"].FirstOrDefault(), out var w) && w != Guid.Empty ? WorkstationId.From(w) : null;
+    internal static WorkstationId? Workstation(ICurrentUser user) =>
+        Guid.TryParse(user.WorkstationId, out var w) && w != Guid.Empty ? WorkstationId.From(w) : null;
 
     internal static Result<AlarmFilter> Bind(HttpContext http, ICurrentUser user)
     {
@@ -329,7 +348,7 @@ public static class AlarmEndpoints
         var rules = Many("rule", t => Guid.TryParse(t, out var g) ? AlarmRuleId.From(g) : (AlarmRuleId?)null);
         var filter = new AlarmFilter(
             Int("minPriority"), Int("maxPriority"), states.Count > 0 ? states : null, locations.Count > 0 ? locations : null, categories.Count > 0 ? categories : null,
-            Flag("mine"), Flag("unassigned"), user.UserId, rules.Count > 0 ? rules : null, Workstation(http));
+            Flag("mine"), Flag("unassigned"), user.UserId, rules.Count > 0 ? rules : null, Workstation(user));
         return errors.Count > 0 ? CommonErrors.ValidationFailed(errors) : filter;
     }
 }

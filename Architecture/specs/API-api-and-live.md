@@ -128,6 +128,7 @@ public interface ICurrentUser
     UserId UserId { get; }
     SessionId SessionId { get; }
     ClientKind ClientKind { get; }
+    string? WorkstationId { get; }          // of the session (claim wks), null when it has none
     bool IsAdministrator { get; }
     string Language { get; }
     ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct);
@@ -144,6 +145,9 @@ public interface ICurrentUser
   endpoint using `GetVisibleScopeAsync` (e.g. REG `DeviceQuery.Within`) — the filter checks only
   that the user holds the permission somewhere.
 - Denied → 403 problem `common.forbidden` with arg `permission`.
+- The registry reads follow the user's scope by default and give whole lists only with `?view=configuration`
+  (REG §11). After `Resync("rightsChanged")` or `Resync("common.forbidden")` a client reads again what it holds
+  from REST, once per change, not once per subscription.
 
 ### 5.3 Client kind rule for configuration
 

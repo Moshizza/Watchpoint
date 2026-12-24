@@ -397,9 +397,14 @@ is `Open` with its problems as they are now, and the caller gets the module's er
 step 4 (its error code) or an exception → the modules that prepared are aborted (`AbortApplyAsync`), the transaction is
 rolled back, the draft is `Failed` with one problem `config.publish.failed` (arg `reason`), log 1303. In step 6 a failing
 `CompleteApplyAsync` is logged (1304) and followed by `ReloadAsync` of the affected objects (1305 if that fails too); the
-`config.published` record and the audit (`IConfigAudit`, implemented by AUD in T3.06; until then publishes are only
-logged, 1301) never undo a committed version (1306). The system event `configuration.published` comes with AUD. The
+`config.published` record and the audit (`IConfigAudit`) never undo a committed version (1306). The system event `configuration.published` comes with AUD. The
 publish lock key is a constant of `wp_config` (`pg_advisory_xact_lock`). `config.published` also carries `nodeId`.
+**Audit (T3.02g).** `ConfigAuditTrail` writes AUD's `config.published`, right after the commit and before anything else of step 6, so neither a failing module or
+WP_CFG nor a caller who left loses it; and `config.approvalRequested`, `config.approved` and `config.rejected` (a failure is logged, 1309). The actor of
+`config.published` is who asked for the publish, the version's author; details: `draftId`, `version`, `summary`, `objectCount`, `requestedBy`/`requestedAt` and
+`approvedBy`/`approvedAt` when it was approved or scheduled (`ApprovalInfo` keeps the approver until the scheduled time). Objects are type and id, at most
+1,000; the correlation id is the draft's; the reason is the comment, or the reason of the rejection. Documents, and so secrets, are never in a record.
+
 Metrics: `watchpoint.config.publishes` by `outcome` (`published`, `invalid`, `conflict`, `rejected`, `failed`).
 
 Atomicity relies on all configuration stores being in the **same database** (STO default; the
@@ -594,6 +599,7 @@ in en, fr and ar (CFG-U-018).
 | 1306 | Error | Version {Version} committed but its config.published record or audit failed |
 | 1307 | Warning | Scheduled publish of draft {DraftId} failed: {Code} |
 | 1308 | Warning | The secrets of draft {DraftId}, published as version {Version}, could not be deleted from the vault |
+| 1309 | Error | Could not audit {Step} of draft {DraftId} |
 | 1310 | Information | Rollback draft {DraftId} created from version {Version} |
 | 1320 | Warning | Soft lock of {Type} {ObjectId} held by {Holder} broken by {UserId}: {Reason} |
 | 1321 | Information | Import into draft {DraftId} by {UserId}: {Creates} creates, {Updates} updates |
@@ -657,7 +663,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-046 | U | Three-way merge: conflicting paths reported |
 | CFG-U-047 | U | Rebase endpoint updates BaseVersion; a conflict answer carries the base, live and mine documents |
 | CFG-U-048 | U | Outdated entry warning |
-| CFG-U-049 | U | Audit record per publish |
+| CFG-U-049 | U | Audit record per publish, none for a refused one |
 | CFG-U-050 | U | Reload on other node from `config.published` (M9 path, unit with fake) |
 | CFG-U-051 | U | Soft lock acquire, renew, expire, release |
 | CFG-U-052 | U | Edit without lock refused; held-by error args |
@@ -705,6 +711,9 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-U-098 | U | The requester needs the publish permission when the approval is given and when the scheduled time comes |
 | CFG-U-100 | U | Objects in use: each reader of a draft sees those they may see and how many more; 409 at publish with the same list; one nobody checked shows none (T3.02f) |
 | CFG-U-101 | U | A conflict while applying rolls back and opens the draft again; the appliers see the whole change set (T3.02f) |
+| CFG-U-103 | U | The audit says who asked for a publish and who approved or rejected it, also when it is published later or comes from a quick edit |
+| CFG-U-104 | U | A committed publish is audited although the caller left and WP_CFG is down |
+| CFG-U-105 | U | Audit records: actor, objects (at most 1,000 and their number), version, requester, approver; never a document |
 | CFG-I-001 | I | Publish across REG + ALM + IRT in one transaction with real PostgreSQL |
 | CFG-I-002 | I | Crash between commit and CompleteApply → restart loads committed state |
 | CFG-I-003 | I | Concurrent publishes serialised |
@@ -721,6 +730,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | CFG-I-014 | I | IDN users with their group and grants in one publish: no password, reload, sign-in is no conflict, rollback, privileges and last administrators, sessions end, delete and restore, nothing left when a later applier refuses |
 | CFG-I-015 | I | IDN providers: secret moved to the vault and in no draft or version, kept, exchanged and removed; conflict, rollback, refused publish |
 | CFG-I-016 | I | A calendar used by an alarm rule and a grant goes only with both, which keep working until then; the rollback brings all three back (T3.02f) |
+| CFG-I-017 | I | The audit trail in the database: asked for, approved, a restart, published at the scheduled time (T3.02g) |
 
 ## 14. Tasks
 
@@ -732,6 +742,7 @@ Metrics: `watchpoint.config.publish.duration`, `watchpoint.config.publishes` (co
 | T3.02b2 | §4 (SCH, HIS and RGT documents and appliers) | CFG-U-080…CFG-U-091, CFG-I-010…CFG-I-013 |
 | T3.02e | §4 (IDN documents and applier), §6.3, §8 (who publishes) | CFG-U-092…CFG-U-098, CFG-I-014, CFG-I-015, IDN-U-149…IDN-U-154, RGT-I-009 |
 | T3.02f | §5, §7.1 (objects in use, conflicts while applying) | CFG-U-081, CFG-U-100, CFG-U-101, CFG-I-016 |
+| T3.02g (audit) | §7.1, §8 | CFG-U-103…CFG-U-105, CFG-I-017 |
 | T3.02c | §4 (ALM types) | CFG-I-001 (ALM part), CFG-I-005 (rule part) |
 | T3.03 | §9–§10 | CFG-U-051…CFG-U-070 |
 | T3.02d | §6.1, §7.3, §8–§10 (REST API, `drafts` topic) | CFG-U-071…CFG-U-079, CFG-I-009 |

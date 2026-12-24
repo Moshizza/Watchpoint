@@ -223,6 +223,28 @@ public sealed class ConnectorContextTests
     }
 
     [Fact]
+    public async Task IRT_U_093_A_connection_shown_as_connected_accepts_a_reconciliation()
+    {
+        await using var h = new ConnectionHarness();
+        h.Host.Configure = c => c.OnStart = (_, _) => ValueTask.CompletedTask;
+        var id = await h.StartedAsync(ConnectionState.Starting);
+        var runtime = h.Manager.Runtime(id)!;
+        await Eventually.UntilAsync(() => runtime.Current?.Services is not null, because: "the connector is initialised", ct: Ct);
+
+        // The transition reads the counters right after it published the status: hold it there.
+        bool accepts;
+        lock (runtime.Counters.SnapshotLock)
+        {
+            h.Host.Created.Single().Context.Health.Report(ConnectorStatus.Connected);
+            SpinWait.SpinUntil(() => runtime.Status.State == ConnectionState.Connected, TestTimeouts.Default).ShouldBeTrue("connected");
+            accepts = runtime.Running is not null;
+        }
+
+        accepts.ShouldBeTrue("whoever sees Connected can call the connector");
+        (await h.Manager.DescribeAndReconcileAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task IRT_U_054_Gate_priority_and_concurrency()
     {
         await using var h = new ConnectionHarness();
@@ -536,6 +558,37 @@ public sealed class ConnectorContextTests
         await using var allowed = Endpoints(tcp, enabled: true);
         var registration = await allowed.RegisterTcpAsync(0, IPAddress.Loopback, Handler, Ct);
         registration.Address.ShouldContain(IPAddress.Loopback.ToString());
+    }
+
+    [Fact]
+    public async Task IRT_U_092_A_source_time_that_goes_back_is_counted_and_logged_once_an_hour_and_the_value_kept()
+    {
+        await using var h = new ConnectionHarness();
+        await using var sink = Sink(h, out var counters);
+        var now = h.Clock.GetUtcNow();
+
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"), sourceTime: now);
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("closed"), sourceTime: now);
+        sink.ReportProperty(_d1, "lockable.lockState", WpValue.Enum("locked"), sourceTime: now.AddMinutes(-5));
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("ajar"));
+        counters.Snapshot().SourceTimesBack.ShouldBe(0, "the same time, another property, or no time is no step back");
+
+        // The clock of the source is set back: the value is a real change and goes on, the next one is measured against it.
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"), sourceTime: now.AddSeconds(-30));
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("closed"), sourceTime: now.AddSeconds(-20));
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("open"), sourceTime: now.AddSeconds(-25));
+        await sink.FlushAsync(Ct);
+
+        h.Ingest.All.Count.ShouldBe(7, "every value goes to the ingest, the last to arrive wins");
+        counters.Snapshot().SourceTimesBack.ShouldBe(2);
+        h.Logs.WithEventId(1899).Count().ShouldBe(1);
+
+        h.Clock.Advance(TimeSpan.FromHours(1));
+        sink.ReportProperty(_d1, "doorPosition.position", WpValue.Enum("closed"), sourceTime: now.AddSeconds(-40));
+
+        counters.Snapshot().SourceTimesBack.ShouldBe(3);
+        h.Logs.WithEventId(1899).Count().ShouldBe(2);
+        h.Logs.WithEventId(1899).Last().Properties["Count"].ShouldBe(2L, "with the one not logged before");
     }
 
     [Fact]

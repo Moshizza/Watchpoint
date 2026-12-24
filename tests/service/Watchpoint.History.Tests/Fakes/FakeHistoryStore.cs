@@ -8,6 +8,10 @@ internal sealed class FakeHistoryStore : IHistoryStore
     private readonly Lock _gate = new();
     private int _failures;
 
+    public FakePrivacyStore PrivacyStore { get; } = new();
+
+    public IHistoryPrivacyStore Privacy => PrivacyStore;
+
     public List<IReadOnlyList<HistoryEventRow>> EventWrites { get; } = [];
 
     public List<(IReadOnlyList<HistoryAlarmRow> Alarms, IReadOnlyList<HistoryAlarmTimelineRow> Timeline)> AlarmWrites { get; } = [];

@@ -204,6 +204,8 @@ Performance:
 ### 6.1 Adapters
 
 - `ICurrentUser` (API §5.2) implemented with this evaluator (replaces the M1–M2 fallback).
+- Registry reads (REG §11): the visible devices and locations of `operate.devices.view`; the locations on the way to
+  a visible one are added by REG, so that alarm and notification visibility of a location is unchanged.
 - `ICommandAuthorizer` (CMD §5 step 6): `Authorize(user, "commands.<cap>.<cmd>", Device)` →
   allowed + constraints (reason, four-eyes, step-up, client kinds). Script/automation identities are
   evaluated like users.

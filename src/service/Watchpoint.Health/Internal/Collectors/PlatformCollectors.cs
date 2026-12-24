@@ -69,11 +69,14 @@ internal sealed class EventLogCollector(IEventLogHealthSource? source) : IHealth
         var s = await source.SampleAsync(ct).ConfigureAwait(false);
         if (s is null)
         {
-            return [NoAnswer("log.cluster", "eventLogCluster"), NoAnswer("log.storage", "eventLogStorage"), NoAnswer("log.retention", "eventLogRetention")];
+            return [NoAnswer("log.cluster", "eventLogCluster"), NoAnswer("log.storage", "eventLogStorage"), NoAnswer("log.retention", "eventLogRetention"), NoAnswer("log.positions", "eventLogPositions")];
         }
 
         var readings = new List<HealthReading>
         {
+            new("log.positions", Category, Texts.Item("eventLogPositions"), [],
+                s.SnapshotsOfALostLog ? HealthStatus.Warning : HealthStatus.Ok,
+                s.SnapshotsOfALostLog ? Texts.Says("eventLogRecordsLost") : null),
             new("log.cluster", Category, Texts.Item("eventLogCluster"), [new MetricReading(LogMembersUp, s.MembersUp, null)],
                 s.MembersUp == 0 ? HealthStatus.Error : s.MembersUp < s.MembersTotal ? HealthStatus.Warning : HealthStatus.Ok,
                 s.MembersUp < s.MembersTotal ? Texts.Says("eventLogMembersDown", ("up", s.MembersUp), ("total", s.MembersTotal)) : null),

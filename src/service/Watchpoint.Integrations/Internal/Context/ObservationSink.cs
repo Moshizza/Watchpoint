@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions.Context;
@@ -16,11 +17,21 @@ internal sealed class ConnectionCounterSource
 {
     private readonly Lock _latencyLock = new();
     private readonly Queue<double> _latencies = new();
+
+    /// <summary>Gets the lock a snapshot takes: a test holds it to stop a transition right after its status is visible (IRT-U-093).</summary>
+    internal Lock SnapshotLock => _latencyLock;
     private long _accepted;
     private long _rejected;
     private long _unknown;
     private long _commandsSucceeded;
     private long _commandsFailed;
+    private readonly Lock _backLock = new();
+    private long _back;
+    private long _backSinceLog;
+    private long? _lastBackLog;
+
+    /// <summary>The shortest time between two logs of source times that went back.</summary>
+    public static readonly TimeSpan BackLogInterval = TimeSpan.FromHours(1);
 
     public long Accepted => Interlocked.Read(ref _accepted);
 
@@ -47,6 +58,25 @@ internal sealed class ConnectionCounterSource
         }
     }
 
+    /// <summary>Counts a source time that went back.</summary>
+    /// <returns>How many to log now: at most once in <see cref="BackLogInterval"/>, else 0.</returns>
+    public long CountSourceTimeBack(TimeProvider time)
+    {
+        lock (_backLock)
+        {
+            _back++;
+            _backSinceLog++;
+            if (_lastBackLog is { } last && time.GetElapsedTime(last) < BackLogInterval)
+            {
+                return 0;
+            }
+
+            _lastBackLog = time.GetTimestamp();
+            (var count, _backSinceLog) = (_backSinceLog, 0);
+            return count;
+        }
+    }
+
     public ConnectionCounters Snapshot()
     {
         double p95;
@@ -56,7 +86,7 @@ internal sealed class ConnectionCounterSource
             p95 = sorted.Length == 0 ? 0 : sorted[Math.Clamp((int)Math.Ceiling(sorted.Length * 0.95) - 1, 0, sorted.Length - 1)];
         }
 
-        return new ConnectionCounters(Accepted, Rejected, Unknown, Interlocked.Read(ref _commandsSucceeded), Interlocked.Read(ref _commandsFailed), p95);
+        return new ConnectionCounters(Accepted, Rejected, Unknown, Interlocked.Read(ref _commandsSucceeded), Interlocked.Read(ref _commandsFailed), p95, Interlocked.Read(ref _back));
     }
 }
 
@@ -119,6 +149,9 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private int _heldCount;
     private bool _mapRebuilt;
     private readonly Dictionary<(Guid Target, string Path), Entry> _coalescible = [];
+
+    // The source time of the last value of each property that has one (guarded by _lock), as UTC ticks.
+    private readonly Dictionary<(Guid Target, string Path), long> _sourceTimes = [];
     private readonly List<(long Seq, TaskCompletionSource Done)> _waiters = [];
     private readonly Dictionary<string, Connectivity> _serverConnectivity = new(StringComparer.Ordinal);
     private readonly Channel<bool> _wake = Channel.CreateBounded<bool>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropWrite });
@@ -717,7 +750,23 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
             _mapRebuilt = true;
             var map = _map.Snapshot;
             _knownUnknown.RemoveWhere(t => InMap(map, t));
+            ForgetSourceTimes(map);
             ReplayHeld(all: first);
+        }
+    }
+
+    /// <summary>Forgets the source times of the devices and servers that are no longer in the map.</summary>
+    private void ForgetSourceTimes(DeviceMapSnapshot map)
+    {
+        if (_sourceTimes.Count == 0)
+        {
+            return;
+        }
+
+        HashSet<Guid> known = [.. map.Ids.Values.Select(d => d.Value), .. map.Servers.Values.Select(s => s.Id.Value)];
+        foreach (var key in _sourceTimes.Keys.Where(k => !known.Contains(k.Target)).ToList())
+        {
+            _sourceTimes.Remove(key);
         }
     }
 
@@ -838,6 +887,7 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
     private void Enqueue(Observation observation, (Guid, string)? coalesceKey)
     {
         bool wake;
+        CheckSourceTime(observation);
         lock (_lock)
         {
             if (_closed)
@@ -871,6 +921,40 @@ internal sealed class ObservationSink : IObservationSink, IReplayedEventSink, IH
         if (wake)
         {
             _wake.Writer.TryWrite(true);
+        }
+    }
+
+    /// <summary>
+    /// Counts a value whose source time is before that of the value reported before it. It is kept all the same (IRT §8.2): when the
+    /// clock of a source is set back, refusing it would lose a real change. The count shows a connector that breaks INT §6.1.
+    /// </summary>
+    private void CheckSourceTime(Observation observation)
+    {
+        if (observation is not { Kind: ObservationKind.Property, SourceTime: { } sourceTime, Property: { } property }
+            || (observation.Device?.Value ?? observation.Server?.Value) is not { } target)
+        {
+            return;
+        }
+
+        long previous;
+        lock (_lock)
+        {
+            if (_closed)
+            {
+                return;
+            }
+
+            ref var last = ref CollectionsMarshal.GetValueRefOrAddDefault(_sourceTimes, (target, property.Value), out var known);
+            (previous, last) = (last, sourceTime.UtcTicks);
+            if (!known || previous <= sourceTime.UtcTicks)
+            {
+                return;
+            }
+        }
+
+        if (_counters.CountSourceTimeBack(_time) is > 0 and var count)
+        {
+            IntegrationLog.SourceTimeWentBack(_logger, _connection.Value, count, property.Value, new DateTimeOffset(previous, TimeSpan.Zero), sourceTime.ToUniversalTime());
         }
     }
 

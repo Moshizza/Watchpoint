@@ -9,8 +9,8 @@ import type { ApiClient, ApiError } from '@watchpoint/api-client';
 import { useApiClient, useApiQuery } from '@watchpoint/api-client/react';
 import type { Location, LocalizedName, WpValue } from '@watchpoint/model';
 import { useCulture } from '@watchpoint/i18n';
-import { useCallback } from 'react';
-import { keptQuery } from './keptQuery.ts';
+import { useCallback, useMemo } from 'react';
+import { keptQueries, keptQuery, type KeptQuery } from './keptQuery.ts';
 import { deviceTitle, type DeviceRow } from './names.ts';
 
 export interface SiteInfo {
@@ -98,8 +98,8 @@ export function deviceQueryString(query: DeviceListQuery, extra: Record<string, 
   return params.toString();
 }
 
-/** One page of `GET /devices` (also used for lazy children of the server tree). */
-export function fetchDevices(api: ApiClient, query: DeviceListQuery, extra: Record<string, string> = {}) {
+/** One page of `GET /devices`. */
+function fetchDevices(api: ApiClient, query: DeviceListQuery, extra: Record<string, string> = {}) {
   return api.request('GET', `/api/v1/devices?${deviceQueryString(query, extra)}`) as Promise<Page<DeviceRow>>;
 }
 
@@ -121,6 +121,18 @@ export function useDeviceList(query: DeviceListQuery, pageSize = 100) {
     hasNextPage: kept.data !== undefined && list.hasNextPage,
     fetchNextPage: list.fetchNextPage,
   };
+}
+
+/** The devices directly below servers and devices (the open nodes of the server tree), in the order of `queries`. */
+export function useDeviceChildren(queries: readonly DeviceListQuery[]): KeptQuery<Page<DeviceRow>>[] {
+  const api = useApiClient();
+  return useQueries({
+    queries: queries.map((query) => ({
+      queryKey: ['/api/v1/devices', 'children', query],
+      queryFn: () => fetchDevices(api, query, { limit: '200' }),
+    })),
+    combine: keptQueries<Page<DeviceRow>>,
+  });
 }
 
 /** Full device record from `GET /devices/{id}` (404 → registry.device.not_found). */
@@ -194,20 +206,21 @@ async function readBlock(api: ApiClient, block: [string, DeviceRead][]) {
 }
 
 /**
- * Display names of the devices with these ids; undefined while loading and for a device the caller cannot read. Read in
- * blocks, only for ids not in the query cache yet (also not as a device page's own read).
+ * The devices with these ids, by id; `data` is null for a device the caller cannot read. Read in blocks, only for ids not
+ * in the query cache yet (also not as a device page's own read).
  */
-export function useDeviceNames(ids: readonly string[]): (id: string) => string | undefined {
+export function useDeviceReads(ids: readonly string[]): ReadonlyMap<string, KeptQuery<DeviceRow | null>> {
   const api = useApiClient();
   const client = useQueryClient();
-  const { culture } = useCulture();
+  const key = [...new Set(ids)].sort().join(',');
+  const sorted = useMemo(() => (key === '' ? [] : key.split(',')), [key]);
   const combine = useCallback(
     (results: UseQueryResult<DeviceRow | null>[]) =>
-      new Map(results.flatMap(({ data }) => (data ? [[data.id, data] as const] : []))),
-    [],
+      new Map(keptQueries(results).map((read, index) => [sorted[index] ?? '', read])),
+    [sorted],
   );
-  const devices = useQueries({
-    queries: [...new Set(ids)].sort().map((id) => ({
+  return useQueries({
+    queries: sorted.map((id) => ({
       queryKey: ['deviceName', id],
       queryFn: () => readDevice(api, id),
       initialData: () => client.getQueryData<DeviceRow>(['/api/v1/devices/{id}', { path: { id } }]),
@@ -216,10 +229,16 @@ export function useDeviceNames(ids: readonly string[]): (id: string) => string |
     })),
     combine,
   });
+}
+
+/** Display names of the devices with these ids; undefined while loading and for a device the caller cannot read. */
+export function useDeviceNames(ids: readonly string[]): (id: string) => string | undefined {
+  const { culture } = useCulture();
+  const devices = useDeviceReads(ids);
   return useCallback(
     (id: string) => {
-      const device = devices.get(id);
-      return device === undefined ? undefined : deviceTitle(device, culture);
+      const device = devices.get(id)?.data;
+      return device ? deviceTitle(device, culture) : undefined;
     },
     [devices, culture],
   );

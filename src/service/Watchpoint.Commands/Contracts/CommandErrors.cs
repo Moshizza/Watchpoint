@@ -55,6 +55,14 @@ public static class CommandErrors
     /// <returns>The error.</returns>
     public static Error GroupTooLarge(int max, int count) => Error.Create(ErrorKind.Validation, "commands.group.too_large", ("max", max), ("count", count));
 
+    /// <summary><c>commands.key_reused</c>: the client key belongs to another request of the last 24 h.</summary>
+    /// <returns>The error.</returns>
+    public static Error KeyReused() => Error.Conflict("commands.key_reused");
+
+    /// <summary><c>commands.group.key_reused</c>: the client key belongs to another request of the last 24 h.</summary>
+    /// <returns>The error.</returns>
+    public static Error GroupKeyReused() => Error.Conflict("commands.group.key_reused");
+
     /// <summary><c>commands.cancel.too_late</c>: the command is dispatched or finished.</summary>
     /// <param name="state">Its state.</param>
     /// <returns>The error.</returns>

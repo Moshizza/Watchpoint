@@ -7,8 +7,16 @@ export interface NavNode {
   label: string;
   kind: string;
   hasChildren: boolean;
-  /** Static children (location tree); lazy nodes are loaded by `loadChildren`. */
+  /** Static children (location tree); the children of lazy nodes come from `lazyChildren` once they are open. */
   children?: NavNode[];
+}
+
+/** What is below an open lazy node. */
+export interface LazyChildren {
+  /** Undefined while they load and when they may not be shown. */
+  nodes: NavNode[] | undefined;
+  /** Shown in the row of the node: why there are no children, or that they may not be current. */
+  note?: ReactNode;
 }
 
 interface Row {
@@ -24,15 +32,17 @@ export function NavTree(props: {
   label: string;
   nodes: NavNode[];
   selectedId?: string | undefined;
-  loadChildren?: (node: NavNode) => Promise<NavNode[]>;
+  /** Children of the lazy nodes reported by `onOpen`, by node id. */
+  lazyChildren?: ReadonlyMap<string, LazyChildren>;
+  /** The lazy nodes that are open and on screen. */
+  onOpen?(nodes: readonly NavNode[]): void;
   onSelect(node: NavNode): void;
   onVisible?(nodes: readonly NavNode[]): void;
   renderBadge?(node: NavNode): ReactNode;
 }) {
   const t = useT('app');
-  const { nodes, loadChildren, onSelect, onVisible, renderBadge, selectedId } = props;
+  const { nodes, lazyChildren, onOpen, onSelect, onVisible, renderBadge, selectedId } = props;
   const [expanded, setExpanded] = useState<ReadonlySet<string>>(new Set());
-  const [loaded, setLoaded] = useState<ReadonlyMap<string, NavNode[]>>(new Map());
   const [focused, setFocused] = useState<string>();
 
   const rows = useMemo(() => {
@@ -41,13 +51,13 @@ export function NavTree(props: {
       for (const node of items) {
         list.push({ node, depth });
         if (expanded.has(node.id)) {
-          walk(loaded.get(node.id) ?? node.children ?? [], depth + 1);
+          walk(node.children ?? lazyChildren?.get(node.id)?.nodes ?? [], depth + 1);
         }
       }
     };
     walk(nodes, 0);
     return list;
-  }, [nodes, expanded, loaded]);
+  }, [nodes, expanded, lazyChildren]);
 
   const visibleKey = rows.map((row) => row.node.id).join(',');
   useEffect(() => {
@@ -55,16 +65,21 @@ export function NavTree(props: {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [visibleKey]);
 
-  const toggle = async (node: NavNode) => {
-    if (expanded.has(node.id)) {
-      setExpanded((current) => new Set([...current].filter((id) => id !== node.id)));
-      return;
-    }
-    if (node.children === undefined && loadChildren !== undefined && !loaded.has(node.id)) {
-      const children = await loadChildren(node);
-      setLoaded((current) => new Map(current).set(node.id, children));
-    }
-    setExpanded((current) => new Set(current).add(node.id));
+  const open = rows.map((row) => row.node).filter((node) => node.children === undefined && expanded.has(node.id));
+  const openKey = open.map((node) => node.id).join(',');
+  useEffect(() => {
+    onOpen?.(open);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openKey]);
+
+  const toggle = (node: NavNode) => {
+    setExpanded((current) => {
+      const next = new Set(current);
+      if (!next.delete(node.id)) {
+        next.add(node.id);
+      }
+      return next;
+    });
   };
 
   const onKeyDown = (event: KeyboardEvent) => {
@@ -90,7 +105,7 @@ export function NavTree(props: {
         return;
       }
       if (row.node.hasChildren) {
-        void toggle(row.node);
+        toggle(row.node);
       }
     }
   };
@@ -126,7 +141,7 @@ export function NavTree(props: {
               className="flex h-4 w-4 items-center justify-center text-wp-text-muted"
               onClick={(event) => {
                 event.stopPropagation();
-                void toggle(node);
+                toggle(node);
               }}
             >
               {expanded.has(node.id) ? (
@@ -139,6 +154,7 @@ export function NavTree(props: {
             <span className="h-4 w-4 shrink-0" />
           )}
           <span className="flex-1 truncate">{node.label}</span>
+          {expanded.has(node.id) ? lazyChildren?.get(node.id)?.note : null}
           {renderBadge?.(node)}
         </div>
       ))}

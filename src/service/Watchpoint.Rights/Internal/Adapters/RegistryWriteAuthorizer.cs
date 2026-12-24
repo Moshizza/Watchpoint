@@ -10,22 +10,18 @@ namespace Watchpoint.Rights.Internal.Adapters;
 /// </summary>
 internal sealed class RegistryWriteAuthorizer(IRightsEvaluator evaluator, IRegistryReader registry, TimeProvider time) : IRegistryWriteAuthorizer
 {
-    /// <summary>Locations nest far less deep; a batch with a cycle ends here (and is refused by the registry's own rules).</summary>
-    private const int MaxDepth = 64;
-
     private static readonly PermissionCode _edit = PermissionCode.FromTrusted(RegistryEndpoints.EditPermission);
 
-    /// <summary>No place on the site: only a site-wide grant covers it.</summary>
-    private static readonly AuthorizationTarget _site = new AuthorizationTarget.System();
+    private readonly RegistryPlaces _places = new(registry);
 
-    public bool MayWriteAt(UserId user, LocationId? location) => Covers(user, location is { } at ? new AuthorizationTarget.WholeLocation(at) : _site);
+    public bool MayWriteAt(UserId user, LocationId? location) => Covers(user, location is { } at ? RegistryPlaces.Whole(at) : RegistryPlaces.Site);
 
     public bool MayApply(UserId user, RegistryChangeBatch batch)
     {
         ArgumentNullException.ThrowIfNull(batch);
 
         // A site-wide grant (and an administrator) needs no look at the changes.
-        if (Covers(user, _site))
+        if (Covers(user, RegistryPlaces.Site))
         {
             return true;
         }
@@ -36,9 +32,8 @@ internal sealed class RegistryWriteAuthorizer(IRightsEvaluator evaluator, IRegis
             created[location.Location.Id] = location.Location.ParentId;
         }
 
-        var links = new Lazy<Dictionary<LinkId, DeviceLink>>(() => RegistryScan.Devices(registry, new DeviceQuery())
-            .SelectMany(d => registry.GetLinks(d.Id, null, LinkDirection.Outgoing)).DistinctBy(l => l.Id).ToDictionary(l => l.Id));
-        return batch.Changes.SelectMany(c => Places(c, created, links)).Distinct().All(p => Covers(user, p));
+        var links = new Lazy<Dictionary<LinkId, DeviceLink>>(() => _places.Links().DistinctBy(l => l.Id).ToDictionary(l => l.Id));
+        return batch.Changes.SelectMany(c => Places(c, id => created.GetValueOrDefault(id), links)).Distinct().All(p => Covers(user, p));
     }
 
     private static bool Same(IReadOnlyList<TagId> a, IReadOnlyList<TagId> b) => a.ToHashSet().SetEquals(b);
@@ -46,78 +41,56 @@ internal sealed class RegistryWriteAuthorizer(IRightsEvaluator evaluator, IRegis
     private bool Covers(UserId user, AuthorizationTarget place) => evaluator.Authorize(user, _edit, place, time.GetUtcNow()).Allowed;
 
     /// <summary>Every place a change touches: where the object is, where it goes, and what goes with it.</summary>
-    private IEnumerable<AuthorizationTarget> Places(RegistryChange change, Dictionary<LocationId, LocationId?> created, Lazy<Dictionary<LinkId, DeviceLink>> links)
+    private IEnumerable<AuthorizationTarget> Places(RegistryChange change, Func<LocationId, LocationId?> parentOf, Lazy<Dictionary<LinkId, DeviceLink>> links)
     {
         switch (change)
         {
             case RegistryChange.UpsertLocation { Location: var location }:
                 if (!registry.GetLocation(location.Id).TryGetValue(out var before, out _))
                 {
-                    return [Place(location.ParentId, created)];
+                    return [_places.At(location.ParentId, parentOf)];
                 }
 
-                return before.ParentId == location.ParentId ? [Whole(location.Id)] : [Whole(location.Id), Place(location.ParentId, created)];
+                return before.ParentId == location.ParentId ? [RegistryPlaces.Whole(location.Id)] : [RegistryPlaces.Whole(location.Id), _places.At(location.ParentId, parentOf)];
             case RegistryChange.DeleteLocation delete:
-                return delete.ReassignTo is { } target ? [Place(delete.Id, created), Place(target, created)] : [Place(delete.Id, created)];
+                return delete.ReassignTo is { } target ? [_places.At(delete.Id, parentOf), _places.At(target, parentOf)] : [_places.At(delete.Id, parentOf)];
             case RegistryChange.UpsertServer { Server: var server }:
                 return registry.GetServer(server.Id).TryGetValue(out var old, out _)
-                    ? [Whole(old.LocationId), Place(server.LocationId, created)]
-                    : [Place(server.LocationId, created)];
+                    ? [RegistryPlaces.Whole(old.LocationId), _places.At(server.LocationId, parentOf)]
+                    : [_places.At(server.LocationId, parentOf)];
             case RegistryChange.DeleteServer delete:
                 return registry.GetServer(delete.Id).TryGetValue(out var gone, out _)
-                    ? [Whole(gone.LocationId), .. RegistryScan.Devices(registry, new DeviceQuery(Servers: [delete.Id])).Select(d => On(d.Id))]
-                    : [_site];
+                    ? [RegistryPlaces.Whole(gone.LocationId), .. _places.Devices(new DeviceQuery(Servers: [delete.Id])).Select(d => RegistryPlaces.On(d.Id))]
+                    : [RegistryPlaces.Site];
             case RegistryChange.UpsertDevice { Device: var device }:
                 if (!registry.GetDevice(device.Id).TryGetValue(out var was, out _))
                 {
-                    return [Place(device.LocationId, created)];
+                    return [_places.At(device.LocationId, parentOf)];
                 }
 
                 // What a grant can be limited by: as long as it stays, the device stays covered as it was.
                 var stays = was.LocationId == device.LocationId && was.ServerId == device.ServerId && was.Type == device.Type && Same(was.Tags, device.Tags);
-                return stays ? [On(device.Id)] : [On(device.Id), Place(device.LocationId, created)];
+                return stays ? [RegistryPlaces.On(device.Id)] : [RegistryPlaces.On(device.Id), _places.At(device.LocationId, parentOf)];
             case RegistryChange.PatchDevice { Patch: var patch } change2:
                 if (!registry.GetDevice(change2.Id).TryGetValue(out var patched, out _))
                 {
-                    return [_site];
+                    return [RegistryPlaces.Site];
                 }
 
                 var to = patch.Location.IsSpecified ? patch.Location.Value : patched.LocationId;
                 var retagged = patch.TagsSet.IsSpecified || patch.TagsAdd is { Count: > 0 } || patch.TagsRemove is { Count: > 0 };
-                return to == patched.LocationId && !retagged ? [On(change2.Id)] : [On(change2.Id), Place(to, created)];
+                return to == patched.LocationId && !retagged ? [RegistryPlaces.On(change2.Id)] : [RegistryPlaces.On(change2.Id), _places.At(to, parentOf)];
             case RegistryChange.DeleteDevice delete:
-                return registry.GetDevice(delete.Id).IsSuccess ? [On(delete.Id), .. Descendants(delete.Id).Select(On)] : [_site];
+                return registry.GetDevice(delete.Id).IsSuccess ? [RegistryPlaces.On(delete.Id), .. Descendants(delete.Id).Select(RegistryPlaces.On)] : [RegistryPlaces.Site];
             case RegistryChange.UpsertLink { Link: var link }:
                 return links.Value.TryGetValue(link.Id, out var changed)
-                    ? [End(changed.From), End(changed.To), End(link.From), End(link.To)]
-                    : [End(link.From), End(link.To)];
+                    ? [_places.At(changed.From), _places.At(changed.To), _places.At(link.From), _places.At(link.To)]
+                    : [_places.At(link.From), _places.At(link.To)];
             case RegistryChange.DeleteLink delete:
-                return links.Value.TryGetValue(delete.Id, out var removed) ? [End(removed.From), End(removed.To)] : [_site];
+                return links.Value.TryGetValue(delete.Id, out var removed) ? [_places.At(removed.From), _places.At(removed.To)] : [RegistryPlaces.Site];
             default:
-                return [_site];
+                return [RegistryPlaces.Site];
         }
-    }
-
-    private static AuthorizationTarget.Device On(DeviceId device) => new(device);
-
-    private static AuthorizationTarget.WholeLocation Whole(LocationId location) => new(location);
-
-    private AuthorizationTarget End(DeviceId device) => registry.GetDevice(device).IsSuccess ? On(device) : _site;
-
-    /// <summary>The first live location at or above one: a location the batch creates is where its parent is.</summary>
-    private AuthorizationTarget Place(LocationId? location, Dictionary<LocationId, LocationId?> created)
-    {
-        for (var depth = 0; location is { } id && depth < MaxDepth; depth++)
-        {
-            if (registry.GetLocation(id).IsSuccess)
-            {
-                return Whole(id);
-            }
-
-            location = created.GetValueOrDefault(id);
-        }
-
-        return _site;
     }
 
     private IEnumerable<DeviceId> Descendants(DeviceId device)

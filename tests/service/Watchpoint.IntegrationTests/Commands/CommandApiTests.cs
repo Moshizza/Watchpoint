@@ -66,6 +66,10 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             var log = await node.ReadLogAsync(Ct);
             log.Count(r => r.Envelope.Kind == CommandRecordKinds.Requested && r.Envelope.Corr.Command?.Value == id).ShouldBe(1);
 
+            // The same key with another content: refused, not answered with the first command.
+            (await PostAsync(alice, "api/v1/commands", new { target = new { deviceId = doors[1].Value }, body.command, body.arguments, body.clientCommandId },
+                HttpStatusCode.Conflict))["code"]!.GetValue<string>().ShouldBe("commands.key_reused");
+
             // A refused request: the error carries the id of the rejected command, recorded in the log.
             var refused = await PostAsync(alice, "api/v1/commands",
                 new { target = new { deviceId = Guid.CreateVersion7() }, command = "openable.open", arguments = new { } }, HttpStatusCode.NotFound);
@@ -186,6 +190,12 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             var forAlice = await GetArrayAsync(alice, $"api/v1/devices/{doors[0].Value}/commands");
             forBob.ShouldContain("openable.open");
             forBob.ShouldContain("doorMode.setMode");
+            // The values that make `setMode` critical: offered to the administrator only, as the request itself would be.
+            async Task<IEnumerable<string>> Raising(HttpClient client) =>
+                (await GetArrayAsync(client, $"api/v1/devices/{doors[0].Value}/commands")).Single(c => c!["command"]!.GetValue<string>() == "doorMode.setMode")!
+                    ["byArgument"]!.AsArray().Select(r => r!["value"]!.GetValue<string>());
+            (await Raising(bob)).ShouldContain("lockedDown");
+            (await Raising(alice)).ShouldBeEmpty();
 
             // The door's definitions are normal or sensitive: an operator may run them all (critical comes only from
             // arguments). Each entry says what running it takes. Unknown users may run nothing.
@@ -246,6 +256,41 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
             retry["targetCount"]!.GetValue<int>().ShouldBe(2);
             var retried = await GetAsync(alice, $"api/v1/command-groups/{retry["id"]!.GetValue<string>()}", HttpStatusCode.OK);
             retried["retryOf"]!.GetValue<string>().ShouldBe(groupId.ToString());
+        });
+    }
+
+    [Fact]
+    public async Task CMD_I_016_A_group_request_sent_again_after_a_restart_gives_the_same_group()
+    {
+        await using var node = await StartAsync("i016");
+        await CommandIntegrationTests.Diagnosed(node, async () =>
+        {
+            var (_, doors) = await CommandIntegrationTests.SimulatorAsync(node, _calm, 2);
+            var body = new
+            {
+                target = new { deviceIds = doors.Take(2).Select(d => d.Value).ToArray() },
+                command = "openable.open",
+                reason = "evening round",
+                stepUpToken = "ok",
+                clientCommandId = "round-1",
+            };
+            string groupId;
+            using (var alice = Http(node, _users.Alice))
+            {
+                groupId = (await PostAsync(alice, "api/v1/commands", body, HttpStatusCode.Accepted))["id"]!.GetValue<string>();
+                await UntilAsync(async () => await GetAsync(alice, $"api/v1/command-groups/{groupId}", HttpStatusCode.OK) is { } g
+                    && g["completedAt"] is not null ? g : null, "the group to complete");
+            }
+
+            await node.RestartAsync(Ct);
+
+            using var again = Http(node, _users.Alice);
+            var repeated = await PostAsync(again, "api/v1/commands", body, HttpStatusCode.Accepted);
+            repeated["id"]!.GetValue<string>().ShouldBe(groupId);
+            repeated["targetCount"]!.GetValue<int>().ShouldBe(2);
+            (await PostAsync(again, "api/v1/commands", new { body.target, body.command, reason = "another round", stepUpToken = "ok-2", body.clientCommandId },
+                HttpStatusCode.Conflict))["code"]!.GetValue<string>().ShouldBe("commands.group.key_reused");
+            (await GetPageAsync(again, "api/v1/commands")).Count.ShouldBe(2, "no second command");
         });
     }
 
@@ -330,6 +375,7 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
         return ConnectionNode.StartAsync(postgres, "cmdapi-" + name, new NodeOptions(modules, settings, services =>
         {
             services.AddSingleton<IUserDirectory>(_users);
+            services.AddSingleton<IUserNames>(_users);
             services.TryAddSingleton<IStepUpValidator, AnyStepUp>();
             if (authorizer is not null)
             {
@@ -404,7 +450,7 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
     }
 
     /// <summary>Alice and Carol (operators), Bob (administrator); any other user is unknown.</summary>
-    private sealed class TestUsers : IUserDirectory
+    private sealed class TestUsers : IUserDirectory, IUserNames
     {
         private readonly Dictionary<UserId, User> _users = [];
 
@@ -426,6 +472,8 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
         public bool IsAdministrator(UserId id) => _users.TryGetValue(id, out var user) && user.Administrator;
 
         public Result<User> Get(UserId id) => _users.TryGetValue(id, out var user) ? user : Error.NotFound("identity.user.not_found", ("id", id.Value));
+
+        public string? NameOf(UserId? id) => id is { } user && _users.TryGetValue(user, out var found) ? found.DisplayName : null;
 
         public Result<User> FindByLogin(string login) => throw new NotSupportedException();
 

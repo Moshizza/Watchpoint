@@ -34,7 +34,8 @@ internal sealed class HistoryWriters(
 {
     public IReadOnlyList<HistoryConsumerDefinition> Create()
     {
-        var events = new EventRowMapper(registry, enrichment, catalog);
+        var personal = new Privacy.PersonalFields(catalog);
+        var events = new EventRowMapper(registry, enrichment, catalog, personal);
         var alarms = new AlarmFolder(registry, enrichment);
         var commands = new CommandFolder(enrichment);
         var logger = loggers.CreateLogger("Watchpoint.History");
@@ -63,7 +64,7 @@ internal sealed class HistoryWriters(
         void Skipped(string consumer, LogRecord record, string reason) =>
             HistoryLog.RecordSkipped(logger, consumer, record.Envelope.Id, record.Envelope.Kind, reason);
 
-        var properties = new PropertyWriter(registry, enrichment, policies, cache, store, logger, "his-properties");
+        var properties = new PropertyWriter(registry, enrichment, policies, cache, personal, store, logger, "his-properties");
         return
         [
             new("his-events", LogStream.Log, [RecordKinds.Event, HistoryRecordKinds.SysEvent, HistoryRecordKinds.OperatorNote], "events",

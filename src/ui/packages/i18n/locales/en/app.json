@@ -157,6 +157,7 @@
       },
       "privacy": {
         "personalDataViewed": "Personal data viewed",
+        "personalDataPurged": "Personal data of the history purged",
         "subjectExported": "Subject data exported",
         "subjectErased": "Subject data erased",
         "eventsExported": "Events exported"
@@ -508,6 +509,8 @@
       "result": "Result"
     },
     "journal": {
+      "unknownUser": "Unknown user",
+      "unknownDevice": "Unknown device",
       "title": "Command journal",
       "mine": "My commands",
       "all": "All commands",
@@ -634,6 +637,11 @@
     "host": {
       "childProcessFailed": {
         "title": "Service process failed"
+      }
+    },
+    "eventLog": {
+      "recordsLost": {
+        "title": "Records of the event log are missing"
       }
     },
     "history": {
@@ -988,8 +996,8 @@
     "count": "×{count}",
     "siteTime": "Site time ({zone})",
     "noOwner": "—",
-    "ownerGroup": "Group {id}",
-    "unknownUser": "User {id}",
+    "unknownGroup": "Unknown group",
+    "unknownUser": "Unknown user",
     "select": "Select {title}",
     "selected": "{count} selected",
     "filters": {
@@ -1076,6 +1084,7 @@
       "personalHidden": "Personal data hidden"
     },
     "timeline": {
+      "workstation": "workstation {name}",
       "title": "Timeline",
       "behind": "The history may be incomplete.",
       "reload": "Reload",
@@ -2682,6 +2691,7 @@
         "commandsSucceeded": "Commands succeeded",
         "commandsFailed": "Commands failed",
         "commandLatencyP95Ms": "Command time (95 %)",
+        "sourceTimesBack": "Updates with a time that went back",
         "milliseconds": "{value} ms"
       },
       "details": {
@@ -2780,6 +2790,7 @@
       "disk": "Disk {volume} of {node}",
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
+      "eventLogPositions": "Event log positions",
       "eventLogRetention": "Event log retention",
       "eventLogStorage": "Event log storage",
       "failedSignIns": "Failed sign-ins on {node}",
@@ -2790,6 +2801,7 @@
       "historyAggregatesNode": "History aggregates on {node}",
       "historyCompression": "History compression",
       "historyCompressionNode": "History compression on {node}",
+      "historyPrivacyNode": "Removal of personal data on {node}",
       "historyRetention": "History retention",
       "historyRetentionNode": "History retention on {node}",
       "host": "Integration host {name}",
@@ -2813,6 +2825,7 @@
       "connectionState": "The connection is {state, select, connected {connected} degraded {degraded} reconnecting {reconnecting} faulted {faulted} other {stopped}} since {since}.",
       "databaseUnreachable": "The database cannot be reached.",
       "eventLogAtFloor": "The event log stream is at its minimum size: retention is short.",
+      "eventLogRecordsLost": "The event log was lost or restored; records may be missing",
       "eventLogMembersDown": "{up} of {total} event log servers are up.",
       "gatewayDown": "The gateway is down.",
       "historyJobFailing": "The job for {table} has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
@@ -2868,7 +2881,7 @@
         "offset": "Offset"
       },
       "db": {
-        "latencyP95": "Latency (p95)",
+        "latencyP95": "Database latency (p95)",
         "connections": "Connections used",
         "replicationLag": "Replication lag",
         "sizeBytes": "Size",
@@ -2885,7 +2898,7 @@
       },
       "pipeline": {
         "ingestRate": "Ingest rate",
-        "latencyP95": "Latency (p95)",
+        "latencyP95": "Pipeline latency (p95)",
         "backlog": "Backlog",
         "coalesced": "Coalesced",
         "quotaDropped": "Dropped (quota)",
@@ -2988,7 +3001,17 @@
         "resetMetric": "Restore the default of {metric}",
         "cancel": "Cancel",
         "save": "Save"
-      }
+      },
+      "historyFailed": "History could not be read."
+    },
+    "units": {
+      "percent": "%",
+      "gigabytes": "GB",
+      "seconds": "s",
+      "milliseconds": "ms",
+      "records": "records",
+      "days": "days",
+      "hours": "h"
     }
   }
 }

@@ -1,0 +1,145 @@
+using Microsoft.EntityFrameworkCore;
+using Watchpoint.Storage.Contracts;
+
+namespace Watchpoint.Files.Internal.Storage;
+
+internal class FilesDbContext(DbContextOptions options, StorageContextInfo info) : ConfigurationDbContextBase(options, info)
+{
+    public const string ModuleName = "Files";
+
+    public DbSet<FileRecord> Files => Set<FileRecord>();
+
+    public DbSet<FileRefRecord> References => Set<FileRefRecord>();
+
+    public DbSet<BlobRecord> Blobs => Set<BlobRecord>();
+
+    public DbSet<CategoryUsageRecord> Categories => Set<CategoryUsageRecord>();
+
+    protected override void OnModuleModelCreating(ModelBuilder modelBuilder)
+    {
+        modelBuilder.HasDefaultSchema("wp_files");
+        var postgres = Database.ProviderName?.Contains("Npgsql", StringComparison.Ordinal) == true;
+
+        modelBuilder.Entity<FileRecord>(b =>
+        {
+            b.ToTable("files");
+            b.HasKey(e => e.Id);
+            b.Property(e => e.Id).HasColumnName("id");
+            b.Property(e => e.Name).HasColumnName("name").IsRequired();
+            b.Property(e => e.ContentType).HasColumnName("content_type").IsRequired();
+            b.Property(e => e.Size).HasColumnName("size");
+            b.Property(e => e.Sha256).HasColumnName("sha256").HasMaxLength(64).IsFixedLength().IsRequired();
+            b.Property(e => e.Category).HasColumnName("category").IsRequired();
+            b.Property(e => e.CreatedBy).HasColumnName("created_by");
+            b.Property(e => e.CreatedByModule).HasColumnName("created_by_module");
+            b.Property(e => e.CreatedAt).HasColumnName("created_at");
+            b.Property(e => e.ExpiresAt).HasColumnName("expires_at");
+            b.Property(e => e.Metadata).HasColumnName("metadata").IsRequired();
+            b.Property(e => e.State).HasColumnName("state");
+            b.Property(e => e.DeletedAt).HasColumnName("deleted_at");
+            b.Property(e => e.Node).HasColumnName("node_id");
+            b.Property(e => e.Revision).HasColumnName("revision");
+            if (postgres)
+            {
+                b.Property(e => e.Metadata).HasColumnType("jsonb");
+            }
+
+            b.HasIndex(e => e.Sha256);
+            b.HasIndex(e => new { e.Category, e.CreatedAt });
+            b.HasIndex(e => e.ExpiresAt);
+        });
+
+        modelBuilder.Entity<FileRefRecord>(b =>
+        {
+            b.ToTable("file_refs");
+            b.HasKey(e => new { e.FileId, e.OwnerModule, e.EntityType, e.EntityId, e.Role });
+            b.Property(e => e.FileId).HasColumnName("file_id");
+            b.Property(e => e.OwnerModule).HasColumnName("owner_module");
+            b.Property(e => e.EntityType).HasColumnName("entity_type");
+            b.Property(e => e.EntityId).HasColumnName("entity_id");
+            b.Property(e => e.Role).HasColumnName("role");
+            b.HasIndex(e => new { e.OwnerModule, e.EntityType, e.EntityId });
+        });
+
+        modelBuilder.Entity<BlobRecord>(b =>
+        {
+            b.ToTable("blobs");
+            b.HasKey(e => new { e.Node, e.Sha256 });
+            b.Property(e => e.Node).HasColumnName("node_id");
+            b.Property(e => e.Sha256).HasColumnName("sha256").HasMaxLength(64).IsFixedLength();
+            b.Property(e => e.Revision).HasColumnName("revision");
+        });
+
+        modelBuilder.Entity<CategoryUsageRecord>(b =>
+        {
+            b.ToTable("category_usage");
+            b.HasKey(e => e.Category);
+            b.Property(e => e.Category).HasColumnName("category");
+            b.Property(e => e.Revision).HasColumnName("revision");
+        });
+    }
+}
+
+internal sealed class FilesPostgresDbContext(DbContextOptions options, StorageContextInfo info) : FilesDbContext(options, info);
+
+internal sealed class FileRecord
+{
+    public Guid Id { get; set; }
+
+    public string Name { get; set; } = string.Empty;
+
+    public string ContentType { get; set; } = string.Empty;
+
+    public long Size { get; set; }
+
+    public string Sha256 { get; set; } = string.Empty;
+
+    public string Category { get; set; } = string.Empty;
+
+    public Guid? CreatedBy { get; set; }
+
+    public string? CreatedByModule { get; set; }
+
+    public DateTimeOffset CreatedAt { get; set; }
+
+    public DateTimeOffset? ExpiresAt { get; set; }
+
+    public string Metadata { get; set; } = "{}";
+
+    public short State { get; set; }
+
+    public DateTimeOffset? DeletedAt { get; set; }
+
+    public Guid Node { get; set; }
+
+    public long Revision { get; set; }
+}
+
+internal sealed class FileRefRecord
+{
+    public Guid FileId { get; set; }
+
+    public string OwnerModule { get; set; } = string.Empty;
+
+    public string EntityType { get; set; } = string.Empty;
+
+    public Guid EntityId { get; set; }
+
+    public string Role { get; set; } = string.Empty;
+}
+
+internal sealed class BlobRecord
+{
+    public Guid Node { get; set; }
+
+    public string Sha256 { get; set; } = string.Empty;
+
+    public long Revision { get; set; }
+}
+
+internal sealed class CategoryUsageRecord
+{
+    public string Category { get; set; } = string.Empty;
+
+    public long Revision { get; set; }
+}

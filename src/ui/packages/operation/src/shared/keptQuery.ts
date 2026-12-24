@@ -16,7 +16,7 @@ export interface KeptQuery<TData> {
  * The failure says nothing about the object itself: the server is starting or unreachable, or did not answer in time.
  * Anything else (not found, signed out, access taken away) does.
  */
-function isTransient(error: unknown): boolean {
+export function isTransient(error: unknown): boolean {
   return !(error instanceof ApiError) || error.status >= 500 || error.status === 408;
 }
 
@@ -34,4 +34,9 @@ export function keptQuery<TData>(
   return data !== undefined && isTransient(error)
     ? { data, error: null, outdated: true, isPending }
     : { data: undefined, error, outdated: false, isPending };
+}
+
+/** {@link keptQuery} for every result of `useQueries` (its `combine`), whose errors have no type of their own. */
+export function keptQueries<TData>(results: readonly UseQueryResult<TData>[]): KeptQuery<TData>[] {
+  return results.map((result) => keptQuery(result as UseQueryResult<TData, ApiError>));
 }

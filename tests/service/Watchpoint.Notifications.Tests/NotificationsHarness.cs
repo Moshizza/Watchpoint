@@ -56,7 +56,10 @@ internal sealed class NotificationsHarness : IDisposable
         Schemas = new ModelSchemas();
         Renderer = new TemplateRenderer(new TemplateValidator(Schemas), Metrics);
         Catalog = new TemplateCatalog(Defaults);
-        Messages = new MessageFactory(Catalog, Renderer, Options, () => "Main site");
+        Messages = new MessageFactory(Catalog, Renderer, Options, () => "Main site", new RecipientNames(
+            id => Users.Get(id).TryGetValue(out var user, out _) ? user.DisplayName : null,
+            id => Groups.Get(id).TryGetValue(out var group, out _) ? group.Name : null,
+            id => Locations.GetValueOrDefault(id) ?? [], Rights, Defaults, Clock));
         Verified = new VerifiedAddresses(Factory);
         Resolver = new RecipientResolver(Users, Groups, Rosters, "Europe/Paris");
         Router = new NotificationRouter(Outbox, Config, Resolver, new SubscriptionMatcher(Ancestors), new AlarmVisibility(Rights, Viewers), new QuietHours(Calendar),
@@ -82,6 +85,9 @@ internal sealed class NotificationsHarness : IDisposable
     public NotificationsMetrics Metrics { get; } = new();
 
     public FakeUsers Users { get; } = new();
+
+    /// <summary>Gets the locations, each after its ancestors.</summary>
+    public Dictionary<LocationId, IReadOnlyList<(LocationId Id, LocalizedName Name)>> Locations { get; } = [];
 
     public FakeGroups Groups { get; } = new();
 
@@ -333,6 +339,9 @@ internal sealed class FakeRights : IRightsEvaluator
     /// <summary>Gets the alarm scope per user: devices, or <see langword="null"/> for everything (default).</summary>
     public Dictionary<UserId, HashSet<DeviceId>?> Scopes { get; } = [];
 
+    /// <summary>Gets the visible locations per user; everybody else sees every one.</summary>
+    public Dictionary<UserId, HashSet<LocationId>> VisibleLocations { get; } = [];
+
     public void Grant(UserId user, string permission) => _grants.Add((user, permission));
 
     public bool HasPermission(UserId user, PermissionCode permission, DateTimeOffset now) => _grants.Contains((user, permission.Value));
@@ -341,13 +350,13 @@ internal sealed class FakeRights : IRightsEvaluator
         throw new NotSupportedException();
 
     public IVisibleScope GetVisibleScope(UserId user, PermissionCode permission, DateTimeOffset now) =>
-        new Scope(Scopes.TryGetValue(user, out var devices) ? devices : null);
+        new Scope(Scopes.TryGetValue(user, out var devices) ? devices : null, VisibleLocations.GetValueOrDefault(user));
 
     public IReadOnlyList<GrantExplanation> Explain(UserId user, PermissionCode permission, AuthorizationTarget target, DateTimeOffset now) => throw new NotSupportedException();
 
-    private sealed class Scope(HashSet<DeviceId>? devices) : IVisibleScope
+    private sealed class Scope(HashSet<DeviceId>? devices, HashSet<LocationId>? locations) : IVisibleScope
     {
-        public bool Everything => devices is null;
+        public bool Everything => devices is null && locations is null;
 
         public IReadOnlySet<DeviceId>? Devices => devices;
 
@@ -357,7 +366,7 @@ internal sealed class FakeRights : IRightsEvaluator
 
         public bool ContainsDevice(DeviceId id) => devices?.Contains(id) ?? true;
 
-        public bool ContainsLocation(LocationId id) => devices is null;
+        public bool ContainsLocation(LocationId id) => locations?.Contains(id) ?? devices is null;
     }
 }
 
@@ -382,9 +391,9 @@ internal sealed class FakeMaintenance : IMaintenanceStatus
 
     public bool IsDeviceSuspended(DeviceId device) => IsSiteWide;
 
-    public MaintenancePeriod Start(MaintenanceNotificationMode mode, UserGroupId? notifyGroup = null, UserId? startedBy = null)
+    public MaintenancePeriod Start(MaintenanceNotificationMode mode, UserGroupId? notifyGroup = null, UserId? startedBy = null, MaintenanceScope? scope = null)
     {
-        var period = new MaintenancePeriod(Guid.NewGuid(), MaintenanceScope.Site, "Upgrade", startedBy ?? UserId.New(), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(2),
+        var period = new MaintenancePeriod(Guid.NewGuid(), scope ?? MaintenanceScope.Site, "Upgrade", startedBy ?? UserId.New(), DateTimeOffset.UnixEpoch, DateTimeOffset.UnixEpoch.AddHours(2),
             true, mode, false, notifyGroup, null, null, null, 1);
         _active.Add(period);
         Changed?.Invoke(new MaintenanceChange(period));

@@ -16,6 +16,10 @@ public sealed record Command
     /// <summary>The issuer's idempotency key (at most 64 characters).</summary>
     public string? ClientCommandId { get; init; }
 
+    /// <summary>With a key: a hash of what was requested; the key with another content is refused. Missing in records of earlier versions.</summary>
+    [JsonInclude]
+    internal string? ClientContent { get; init; }
+
     /// <summary>The group the command belongs to (T2.03).</summary>
     public CommandId? GroupId { get; init; }
 

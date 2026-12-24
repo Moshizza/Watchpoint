@@ -11,6 +11,7 @@ using Watchpoint.Alarms.Internal.Rules;
 using Watchpoint.Alarms.Internal.Service;
 using Watchpoint.Alarms.Internal.Storage;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Time;
 using Watchpoint.Storage.Contracts;
 using Watchpoint.Pipeline.Contracts;
@@ -120,6 +121,7 @@ public static class AlarmsModule
         services.AddSingleton<IHostedService, TemplateInstallTrigger>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Watchpoint.Scheduling.Contracts.ICalendarReferenceProvider, Internal.Rules.RuleCalendars>());
         services.AddSingleton<IHostedService, RuleCalendarTrigger>();
+        services.AddSingleton<IHostedService, RulePlacesTrigger>();
         services.TryAddSingleton<AlarmRuleLoader>();
 
         // Configuration (CFG §4, §7.1): the alarms.* object types (registered at load, when the configuration module is installed) and their applier.
@@ -140,7 +142,8 @@ public static class AlarmsModule
         services.TryAddSingleton<IAlarmNotificationHook, LoggingNotificationHook>();
         services.TryAddSingleton<AlarmsTopic>(sp => new AlarmsTopic(sp.GetRequiredService<AlarmRuntime>(), sp.GetRequiredService<AlarmQuery>(),
             sp.GetRequiredService<PriorityBands>(), sp.GetRequiredService<IAlarmNoticeSender>(), sp.GetRequiredService<Internal.Actions.AlarmPopupChannel>(),
-            sp.GetService<IAlarmViewerDirectory>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>()));
+            sp.GetService<IAlarmViewerDirectory>(), sp.GetService<Microsoft.Extensions.Logging.ILogger<AlarmsTopic>>(),
+            sp.GetRequiredService<IUserNames>()));
         services.TryAddSingleton<Internal.Actions.AlarmPopupChannel>();
         services.TryAddSingleton<Internal.Actions.AlarmMetrics>();
         // Built with the runtime, i.e. by the pipeline (the runtime is its subscriber): the handlers (CMD) and the partitions (the

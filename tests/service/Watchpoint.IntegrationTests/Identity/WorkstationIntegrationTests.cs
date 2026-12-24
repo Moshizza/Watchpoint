@@ -74,6 +74,7 @@ public sealed class WorkstationIntegrationTests(PostgresContainerFixture postgre
 
         // Revoke.
         (await workstations.RevokeAsync(enrolled.WorkstationId, admin, Ct)).IsSuccess.ShouldBeTrue();
+        (await workstations.NamesAsync([enrolled.WorkstationId, Guid.NewGuid()], Ct)).ShouldHaveSingleItem().ShouldBe(new(enrolled.WorkstationId, listed.Name), "also of a revoked one");
         (await ScalarAsync<long>(db.ConnectionString, "SELECT count(*) FROM wp_identity.workstations WHERE revoked_at IS NOT NULL")).ShouldBe(1);
         (await workstations.AuthenticateAsync(certificate, null, Ct)).Error.Code.Value.ShouldBe("identity.signin.workstation_certificate_invalid");
     }

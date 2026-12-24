@@ -68,6 +68,12 @@ public sealed class FollowerTests : IDisposable
         await NextAsync(inside);
         (await NextAsync(inside)).ShouldBe("4 5 -> 5");
         _harness.Logs.WithEventId(1618).Count().ShouldBe(1);
+
+        // Below 1: the oldest there is, nothing is missing.
+        await using var oldest = Follow(0);
+        await NextAsync(oldest);
+        (await NextAsync(oldest)).ShouldBe("4 5 -> 5");
+        _harness.Logs.WithEventId(1618).Count().ShouldBe(1);
     }
 
     [Fact]
