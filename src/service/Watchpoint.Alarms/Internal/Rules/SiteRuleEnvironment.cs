@@ -11,9 +11,13 @@ namespace Watchpoint.Alarms.Internal.Rules;
 /// <param name="systemEvents">The system event catalogue.</param>
 /// <param name="calendars">The calendars.</param>
 /// <param name="procedures">The procedures.</param>
-internal sealed class SiteRuleEnvironment(ITypeCatalog catalog, ISystemEventCatalogue systemEvents, ICalendarProbe calendars, Procedures.IProcedureCatalog? procedures = null)
-    : IRuleEnvironment
+/// <param name="facts">The devices, for scopes limited to places.</param>
+internal sealed class SiteRuleEnvironment(ITypeCatalog catalog, ISystemEventCatalogue systemEvents, ICalendarProbe calendars, Procedures.IProcedureCatalog? procedures = null,
+    IDeviceFactsSource? facts = null) : IRuleEnvironment
 {
+    private readonly Lock _lock = new();
+    private (long Revision, List<DeviceFacts> Devices)? _devices;
+
     /// <inheritdoc />
     public IReadOnlySet<string> Calendars { get; } = new CalendarSet(calendars);
 
@@ -26,9 +30,34 @@ internal sealed class SiteRuleEnvironment(ITypeCatalog catalog, ISystemEventCata
             return [];
         }
 
+        // ALM §4.2: a scope limited to places has the types of the devices found there. With none there yet, the catalogue's.
+        if (facts is not null && scope.NamesPlaces)
+        {
+            var found = Devices().Where(f => f.Types.Count > 0 && ScopeResolver.Check(scope, f)).Select(f => f.Types[0]).ToHashSet();
+            if (found.Count > 0)
+            {
+                return [.. catalog.List(new TypeQuery(Role: TypeRole.Device)).Where(t => found.Contains(t.Ref.Id))];
+            }
+        }
+
         return [.. catalog.List(new TypeQuery(Role: TypeRole.Device, Category: scope.Categories is { Count: 1 } one ? one[0] : null))
             .Where(t => (scope.Types is not { } types || t.Lineage.Any(l => types.Contains(l.Id)))
                 && (scope.Categories is not { } categories || categories.Contains(t.Category)))];
+    }
+
+    // Read once per registry revision: every rule of a rebuild asks.
+    private List<DeviceFacts> Devices()
+    {
+        lock (_lock)
+        {
+            var revision = facts!.Revision;
+            if (_devices is not { } known || known.Revision != revision)
+            {
+                _devices = known = (revision, [.. facts.All()]);
+            }
+
+            return known.Devices;
+        }
     }
 
     /// <inheritdoc />
