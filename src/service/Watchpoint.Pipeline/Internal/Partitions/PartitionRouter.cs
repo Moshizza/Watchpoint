@@ -26,6 +26,9 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
     private readonly SemaphoreSlim _lifecycle = new(1, 1);
     private readonly IWorkOwnership _ownership;
     private readonly bool[] _started = new bool[Partitioning.PartitionCount];
+
+    // The lease a partition was recovered under. Under another one, another node may have had it in between.
+    private readonly ulong?[] _fences = new ulong?[Partitioning.PartitionCount];
     private readonly Lock _pendingGate = new();
     private readonly Dictionary<int, bool> _pending = [];
     private Task _changes = Task.CompletedTask;
@@ -173,6 +176,7 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                 {
                     if (!_pending.ContainsKey(p) && _ownership.OwnsPartition(p))
                     {
+                        _fences[p] = _ownership.PartitionFence(p);
                         _workers[p].Start();
                         _started[p] = true;
                     }
@@ -295,6 +299,30 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
             try
             {
                 subscriber.OnPartitionsRecovered(partitions);
+            }
+#pragma warning disable CA1031 // One faulty module must not stop supervision (spec PIP §7.3).
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                PipelineLog.SubscriberFailed(_services.Logger, ex, subscriber.Name, Guid.Empty);
+                _services.Metrics.SubscriberFailed(subscriber.Name);
+            }
+        }
+    }
+
+    /// <summary>The subscribers load what is stored about gained partitions (spec PIP §7.4).</summary>
+    private async Task LoadGainedAsync(HashSet<int> partitions)
+    {
+        if (partitions.Count == 0)
+        {
+            return;
+        }
+
+        foreach (var subscriber in _services.Subscribers)
+        {
+            try
+            {
+                await subscriber.OnPartitionsGainedAsync(partitions, CancellationToken.None).ConfigureAwait(false);
             }
 #pragma warning disable CA1031 // One faulty module must not stop supervision (spec PIP §7.3).
             catch (Exception ex)
@@ -461,15 +489,22 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
 
             foreach (var (p, gained) in pending)
             {
-                if (!gained || !_ownership.OwnsPartition(p))
+                // Lost and gained back since the last batch: only the gain is left of the two changes.
+                if (!gained || !_ownership.OwnsPartition(p) || (_started[p] && _ownership.PartitionFence(p) != _fences[p]))
                 {
                     await StopPartitionAsync(p).ConfigureAwait(false);
                 }
             }
 
             var gaining = new HashSet<int>(pending.Where(e => e.Value && !_started[e.Key] && _ownership.OwnsPartition(e.Key)).Select(e => e.Key));
+            foreach (var p in gaining)
+            {
+                _fences[p] = _ownership.PartitionFence(p);
+            }
+
             try
             {
+                await LoadGainedAsync(gaining).ConfigureAwait(false);
                 await RecoverPartitionsAsync(gaining, CancellationToken.None).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is PipelineException or OperationCanceledException)

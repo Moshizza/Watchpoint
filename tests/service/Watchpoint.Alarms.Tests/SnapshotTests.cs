@@ -83,4 +83,21 @@ public sealed class SnapshotTests : AlarmRig
         contribution.Upserts.ShouldBeEmpty();
         contribution.Deletes.Single().Key.ShouldBe(alarm.Id.Value);
     }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public void ALM_U_171_A_snapshot_replaces_the_alarms_a_running_node_holds_for_a_gained_partition()
+    {
+        var rule = Load();
+        var alarm = Raise(rule, Ids.D1);
+        _evaluators.Advance(alarm.Partition, 7);
+
+        // The other node resolved and removed it: nothing is stored for the partition any more.
+        _alarms.Restore(alarm.Partition, []);
+        _alarms.RestoreCheckpoint(alarm.Partition, 5);
+
+        _runtime.Find(alarm.Id).ShouldBeNull();
+        _runtime.Partition(alarm.Partition).All.ShouldBeEmpty();
+        _evaluators.Sequence(alarm.Partition).ShouldBe(5);
+    }
 }

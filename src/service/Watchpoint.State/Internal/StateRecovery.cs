@@ -17,6 +17,9 @@ namespace Watchpoint.State.Internal;
 /// </summary>
 internal sealed class StateRecovery : IStateLifecycle
 {
+    /// <summary>How long the stored snapshots of gained partitions may take: the partitions stand still meanwhile.</summary>
+    private static readonly TimeSpan _loadTimeout = TimeSpan.FromSeconds(10);
+
     private readonly StateStore _store;
     private readonly Snapshotter _snapshotter;
     private readonly IStateStore _persistence;
@@ -57,19 +60,8 @@ internal sealed class StateRecovery : IStateLifecycle
 
         _started = _time.GetTimestamp();
         var partitions = Enumerable.Range(0, Partitioning.PartitionCount).ToArray();
-        var checkpoints = await _persistence.ReadCheckpointsAsync(StateSerializer.Consumer, ct).ConfigureAwait(false);
-        var persisted = new Dictionary<Guid, PersistedEntity>();
-        await foreach (var item in _persistence.ReadItemsAsync(StateSerializer.Kind, partitions, ct).ConfigureAwait(false))
-        {
-            try
-            {
-                persisted[item.Key] = StateSerializer.Deserialize(item.PayloadJson.Span);
-            }
-            catch (JsonException)
-            {
-                // An unreadable item is treated as missing: the entity is initialised as new and the replay fills it.
-            }
-        }
+        var stored = await ReadAsync(partitions, ct).ConfigureAwait(false);
+        var (checkpoints, persisted) = (stored.Checkpoints, stored.Entities);
 
         // The live change feed restarts above every sequence an earlier process can have used (STA §6.5): before the
         // restore and the replay emit their first change.
@@ -109,7 +101,7 @@ internal sealed class StateRecovery : IStateLifecycle
 
         for (var i = 0; i < _snapshotter.Participants.Count; i++)
         {
-            await RestoreParticipantAsync(i, _snapshotter.Participants[i], partitions, ct).ConfigureAwait(false);
+            Restore(i, partitions, stored.Participants[i]);
         }
 
         _restored = true;
@@ -121,8 +113,94 @@ internal sealed class StateRecovery : IStateLifecycle
     /// <inheritdoc />
     public Task StopAsync(CancellationToken ct) => _snapshotter.StopAsync(ct);
 
-    /// <summary>The checkpoint the state module reports to the pipeline for a partition (spec STA §8.2 step 2).</summary>
-    public long GetCheckpoint(int partition) => _snapshotter.Checkpoint(partition);
+    /// <summary>
+    /// The checkpoint the state module reports to the pipeline for a partition (spec STA §8.2 step 2): the sequence its state
+    /// reflects, which is the checkpoint of the snapshot once that is restored.
+    /// </summary>
+    public long GetCheckpoint(int partition) => _store.PartitionStore(partition).Sequence;
+
+    /// <summary>
+    /// A running node gains partitions (spec STA §8.3): their stored snapshots replace what this node holds of them, for the
+    /// state and for every participant, and their entities follow the registry. Then the pipeline replays the log after the
+    /// checkpoints. When the database does not answer, the state in memory is kept: it is older, and right after the replay.
+    /// </summary>
+    /// <param name="partitions">The partitions; their workers do not run.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>A task that completes when the partitions can be recovered.</returns>
+    public async Task LoadGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(partitions);
+        if (!_restored || partitions.Count == 0)
+        {
+            return;
+        }
+
+        var started = _time.GetTimestamp();
+        Stored? stored = null;
+        using (var timeout = new CancellationTokenSource(_loadTimeout, _time))
+        using (var either = CancellationTokenSource.CreateLinkedTokenSource(ct, timeout.Token))
+        {
+            try
+            {
+                stored = await ReadAsync([.. partitions], either.Token).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // Whatever the database answers, the partitions must run.
+            catch (Exception ex) when (!ct.IsCancellationRequested)
+#pragma warning restore CA1031
+            {
+                StateLog.GainedNotLoaded(_logger, partitions.Count, ex);
+            }
+        }
+
+        var now = _time.GetUtcNow();
+        var registered = new HashSet<Guid>();
+        foreach (var info in RegisteredEntities().Where(i => partitions.Contains(Partitioning.Of(i.Id)) && registered.Add(i.Id)))
+        {
+            if (stored is null)
+            {
+                // Changed in the registry while another node had the partition.
+                _store.UpdateEntity(info, now);
+            }
+            else
+            {
+                _store.ReloadEntity(info, stored.Entities.GetValueOrDefault(info.Id), now, stored.Checkpoints.GetValueOrDefault(Partitioning.Of(info.Id)));
+            }
+        }
+
+        foreach (var partition in partitions)
+        {
+            foreach (var id in _store.PartitionStore(partition).Snapshot().Select(s => s.EntityId).Where(id => !registered.Contains(id)).ToList())
+            {
+                _store.RemoveEntity(id, now);
+            }
+        }
+
+        if (stored is null)
+        {
+            return;
+        }
+
+        foreach (var partition in partitions)
+        {
+            var store = _store.PartitionStore(partition);
+            store.ClearDirty();
+            store.Sequence = stored.Checkpoints.GetValueOrDefault(partition);
+            _snapshotter.Loaded(partition, store.Sequence);
+        }
+
+        foreach (var id in stored.Entities.Keys.Where(id => !registered.Contains(id)))
+        {
+            _store.PartitionStore(Partitioning.Of(id)).MarkDeleted([id]);
+        }
+
+        for (var i = 0; i < _snapshotter.Participants.Count; i++)
+        {
+            Restore(i, partitions, stored.Participants[i]);
+        }
+
+        var duration = (long)_time.GetElapsedTime(started).TotalMilliseconds;
+        StateLog.GainedLoaded(_logger, partitions.Count, duration);
+    }
 
     /// <summary>Counts records replayed during the recovery (log 1701).</summary>
     public void CountReplayed(int records) => Interlocked.Add(ref _replayed, records);
@@ -182,21 +260,52 @@ internal sealed class StateRecovery : IStateLifecycle
         while (cursor is not null);
     }
 
-    private async Task RestoreParticipantAsync(int index, ISnapshotParticipant participant, int[] partitions, CancellationToken ct)
+    /// <summary>Reads all that is stored about partitions, before anything in memory changes. The checkpoints first: an item may be newer than them, never older.</summary>
+    private async Task<Stored> ReadAsync(int[] partitions, CancellationToken ct)
     {
-        var checkpoints = await _persistence.ReadCheckpointsAsync(participant.Consumer, ct).ConfigureAwait(false);
-        var byPartition = new Dictionary<int, List<StateItem>>();
-        await foreach (var item in _persistence.ReadItemsAsync(participant.Kind, partitions, ct).ConfigureAwait(false))
+        var checkpoints = await _persistence.ReadCheckpointsAsync(StateSerializer.Consumer, ct).ConfigureAwait(false);
+        var entities = new Dictionary<Guid, PersistedEntity>();
+        await foreach (var item in _persistence.ReadItemsAsync(StateSerializer.Kind, partitions, ct).ConfigureAwait(false))
         {
-            (byPartition.TryGetValue(item.Partition, out var list) ? list : byPartition[item.Partition] = []).Add(item);
+            try
+            {
+                entities[item.Key] = StateSerializer.Deserialize(item.PayloadJson.Span);
+            }
+            catch (JsonException)
+            {
+                // An unreadable item is treated as missing: the entity is initialised as new and the replay fills it.
+            }
         }
 
+        var participants = new List<StoredParticipant>();
+        foreach (var participant in _snapshotter.Participants)
+        {
+            var own = await _persistence.ReadCheckpointsAsync(participant.Consumer, ct).ConfigureAwait(false);
+            var items = new Dictionary<int, List<StateItem>>();
+            await foreach (var item in _persistence.ReadItemsAsync(participant.Kind, partitions, ct).ConfigureAwait(false))
+            {
+                (items.TryGetValue(item.Partition, out var list) ? list : items[item.Partition] = []).Add(item);
+            }
+
+            participants.Add(new StoredParticipant(own, items));
+        }
+
+        return new Stored(checkpoints, entities, participants);
+    }
+
+    private void Restore(int index, IEnumerable<int> partitions, StoredParticipant stored)
+    {
+        var participant = _snapshotter.Participants[index];
         foreach (var partition in partitions)
         {
-            participant.Restore(partition, byPartition.TryGetValue(partition, out var items) ? items : []);
-            var checkpoint = checkpoints.GetValueOrDefault(partition);
+            participant.Restore(partition, stored.Items.TryGetValue(partition, out var items) ? items : []);
+            var checkpoint = stored.Checkpoints.GetValueOrDefault(partition);
             participant.RestoreCheckpoint(partition, checkpoint);
             _snapshotter.SetParticipantCheckpoint(index, partition, checkpoint);
         }
     }
+
+    private sealed record Stored(IReadOnlyDictionary<int, long> Checkpoints, Dictionary<Guid, PersistedEntity> Entities, IReadOnlyList<StoredParticipant> Participants);
+
+    private sealed record StoredParticipant(IReadOnlyDictionary<int, long> Checkpoints, Dictionary<int, List<StateItem>> Items);
 }

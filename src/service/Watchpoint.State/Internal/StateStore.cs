@@ -623,6 +623,33 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
     }
 
     /// <summary>
+    /// Replaces the state of an entity by the stored one on a running node (spec STA §8.3) and tells the change feed what is
+    /// different: views that are open here follow it. Nothing when the stored state is the older one: the replay goes past what
+    /// they show, and tells them. Runs while the partition's worker does not run.
+    /// </summary>
+    public void ReloadEntity(EntityInfo info, PersistedEntity? persisted, DateTimeOffset now, long checkpoint)
+    {
+        ArgumentNullException.ThrowIfNull(info);
+        var store = PartitionOf(info.Id);
+        store.TryGet(info.Id, out var before);
+        RestoreEntity(info, persisted, now);
+        if (checkpoint <= store.Sequence || before is null || !store.TryGet(info.Id, out var after))
+        {
+            return;
+        }
+
+        var properties = after.Properties
+            .Where(p => !before.Properties.TryGetValue(p.Key, out var old) || old.Sequence != p.Value.Sequence || old.Quality != p.Value.Quality)
+            .Select(p => p.Key).ToList();
+        var health = (after.Health.Connectivity, after.Health.Since, after.Health.LastContact) != (before.Health.Connectivity, before.Health.Since, before.Health.LastContact);
+        var overall = after.Summary.State != before.Summary.State;
+        if (properties.Count > 0 || health || overall)
+        {
+            EmitChange(info.Id, properties, health, overall ? after.Summary.State : null, now, checkpoint);
+        }
+    }
+
+    /// <summary>
     /// Recomputes <see cref="DeviceState.ServerUnavailable"/> of every device of a partition from the health of its
     /// server chain (spec STA §8.2 step 3), after the replay of every partition. A server is unavailable when it is
     /// offline, or unknown after it was heard from (the classification the runtime cascade reaches, STA §6.1).

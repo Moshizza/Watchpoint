@@ -36,8 +36,9 @@ internal sealed class PendingCommandSnapshot(CommandProcessor processor, TimePro
             .Select(i => JsonSerializer.Deserialize(i.PayloadJson.Span, CommandRecordCodec.Info<Command>())
                 ?? throw new JsonException($"Snapshot item {i.Key} is empty."));
         processor.Restore(partition, commands, time.GetUtcNow());
-        var sequence = items.Where(i => i.Partition == partition).Select(i => i.Sequence).DefaultIfEmpty(0).Max();
-        processor.Store(partition).Sequence = Math.Max(processor.Store(partition).Sequence, sequence);
+
+        // Replaced like the commands: a running node can have been further than the snapshot, or behind it.
+        processor.Store(partition).Sequence = items.Where(i => i.Partition == partition).Select(i => i.Sequence).DefaultIfEmpty(0).Max();
     }
 
     string ISnapshotParticipant.Consumer => Consumer;

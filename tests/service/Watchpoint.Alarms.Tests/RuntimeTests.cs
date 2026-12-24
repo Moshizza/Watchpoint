@@ -16,6 +16,7 @@ using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Live;
 using Xunit;
 
@@ -327,6 +328,10 @@ public sealed class SystemAlarmTests : AlarmRig
         public void Append(int partition, LogEnvelope record) => Records.Add(record);
 
         public bool WroteHere(Guid id) => Records.Any(r => r.Id == id);
+
+        public void Forget(int partition)
+        {
+        }
     }
 
     public SystemAlarmTests()
@@ -598,6 +603,130 @@ public sealed class SystemAlarmTests : AlarmRig
     }
 
     /// <summary>The partitions a node holds, with the lease of each.</summary>
+    [Fact]
+    public async Task ALM_U_170_What_this_node_wrote_after_the_loaded_snapshot_of_a_gained_partition_is_replayed()
+    {
+        var rule = SystemRule(Locked, "locked");
+        var partition = AlarmFunctions.SystemPartition(rule.Id);
+        var ownership = new Watchpoint.Kernel.Testing.TestWorkOwnership();
+        ownership.Gain(partition, 1);
+        var stream = new SystemStream();
+        using var log = new GlobalSystemAlarmLog(stream, ownership);
+        var evaluators = new AlarmEvaluators(_h.NewEvaluator);
+        var runtime = new AlarmRuntime(_rules, new AlarmRecordCodec(_runtime.Registry), _runtime.Registry, log);
+        var processor = new SystemAlarmProcessor(_rules, evaluators, runtime, _partitions, ownership);
+        using var worker = new SystemAlarmWorker(stream, stream, _runtime.Registry, processor, log, Microsoft.Extensions.Logging.Abstractions.NullLogger<SystemAlarmWorker>.Instance, ownership);
+        Watchpoint.State.Contracts.ISnapshotParticipant[] participants = [new AlarmSnapshot(runtime, evaluators), new AlarmEvaluationSnapshot(evaluators, log)];
+        await log.StartAsync(Ct);
+        await worker.StartAsync(Ct);
+        Alarm? Current() => runtime.Partitions.SelectMany(p => p.All).SingleOrDefault();
+
+        // Held: an alarm, a snapshot, then an acknowledgement and a second event that this node writes itself.
+        stream.Add(SysEvent(0, "identity.accountLocked", 1).Envelope);
+        await Eventually.UntilAsync(() => Current()?.Count == 1 && stream.Count == 2, ct: Ct);
+        var saved = participants.Select(p => p.Collect(partition).Upserts).ToList();
+        runtime.Publish(new FakeEmitter(partition, _t0, []), runtime.Partition(partition).Acknowledge(Current()!.Id, _op, _t0.AddSeconds(2)).Value);
+        stream.Add(SysEvent(0, "identity.accountLocked", 3).Envelope);
+        await Eventually.UntilAsync(() => Current()?.Count == 2 && stream.Count == 5, ct: Ct);
+        var expected = (Current()!.State, Current()!.Count, Current()!.AcknowledgedBy);
+
+        // Lost, and gained again: the stored snapshot is the older one.
+        ownership.Lose(partition);
+        ownership.Gain(partition, 2);
+        for (var i = 0; i < participants.Length; i++)
+        {
+            participants[i].Restore(partition, saved[i]);
+            participants[i].RestoreCheckpoint(partition, 0);
+        }
+
+        await Eventually.UntilAsync(() => Current() is { } a && (a.State, a.Count, a.AcknowledgedBy) == expected, because: "the stream after the snapshot is applied to it", ct: Ct);
+        await worker.StopAsync(Ct);
+        await log.StopAsync(Ct);
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    /// <summary>The system stream in memory.</summary>
+    private sealed class SystemStream : IEventLogWriter, IEventLogReader, ILogConsumerFactory
+    {
+        private readonly List<LogRecord> _records = [];
+        private TaskCompletionSource _added = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public int Count
+        {
+            get
+            {
+                lock (_records)
+                {
+                    return _records.Count;
+                }
+            }
+        }
+
+        public long Add(LogEnvelope envelope)
+        {
+            lock (_records)
+            {
+                _records.Add(new LogRecord(_records.Count + 1, envelope));
+                _added.SetResult();
+                _added = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+                return _records.Count;
+            }
+        }
+
+        public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct) => ValueTask.FromResult(Add(record));
+
+        public async IAsyncEnumerable<LogRecord> ReadGlobalAsync(LogStream stream, long fromSequence, [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            await Task.Yield();
+            foreach (var record in From(fromSequence))
+            {
+                ct.ThrowIfCancellationRequested();
+                yield return record;
+            }
+        }
+
+        public async IAsyncEnumerable<LogFollowerBatch> FollowAsync(
+            LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            var next = fromSequence ?? 1;
+            while (true)
+            {
+                Task added;
+                lock (_records)
+                {
+                    added = _added.Task;
+                }
+
+                var records = From(next);
+                next += records.Count;
+                yield return new LogFollowerBatch([.. records.Where(r => kindFilter.Contains(r.Envelope.Kind))], next - 1);
+                await added.WaitAsync(ct);
+            }
+        }
+
+        public ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options) => throw new NotSupportedException();
+
+        public ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, CancellationToken ct) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<LogRecord> ReadPartitionAsync(int partition, long fromSequence, CancellationToken ct) => throw new NotSupportedException();
+
+        public IAsyncEnumerable<LogRecord> ReadPartitionsAsync(IReadOnlySet<int> partitions, long fromSequence, CancellationToken ct) => throw new NotSupportedException();
+
+        public ValueTask<long> GetLastSequenceAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        public ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct) => throw new NotSupportedException();
+
+        private List<LogRecord> From(long sequence)
+        {
+            lock (_records)
+            {
+                return [.. _records.Where(r => r.Sequence >= sequence)];
+            }
+        }
+    }
+
     private sealed class Ownership : Dictionary<int, ulong>, IWorkOwnership
     {
         public event Action<WorkOwnershipChange>? Changed

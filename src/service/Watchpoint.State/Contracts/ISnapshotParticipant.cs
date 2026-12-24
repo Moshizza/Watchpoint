@@ -23,14 +23,18 @@ public interface ISnapshotParticipant
     /// <returns>The changes since the previous call.</returns>
     SnapshotContribution Collect(int partition);
 
-    /// <summary>Called during recovery, before the replay, with every persisted item of the partition.</summary>
+    /// <summary>
+    /// Called during recovery, before the replay, with every persisted item of the partition: they replace what the participant
+    /// holds for it. That is nothing at the start of a node, and an older or a newer state when a running cluster node gains the
+    /// partition (spec STA §8.3). The partition's worker does not run; the workers of other partitions may.
+    /// </summary>
     /// <param name="partition">The partition, 0…63.</param>
     /// <param name="items">The persisted items of <see cref="Kind"/> in the partition.</param>
     void Restore(int partition, IReadOnlyList<StateItem> items);
 
     /// <summary>
     /// Called during recovery after <see cref="Restore"/> with the persisted checkpoint of <see cref="Consumer"/> for
-    /// the partition (0 when none), so the participant's own partition subscriber can report it to the pipeline
+    /// the partition (0 when none). It replaces the sequence the participant had, also by a lower one, so the participant's own partition subscriber can report it to the pipeline
     /// (<c>IPartitionSubscriber.GetRecoveryCheckpoint</c>).
     /// </summary>
     /// <param name="partition">The partition, 0…63.</param>

@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Text.Json;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
@@ -41,17 +42,12 @@ internal sealed class AlarmSnapshot(AlarmRuntime runtime, AlarmEvaluators evalua
     public void Restore(int partition, IReadOnlyList<StateItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        var lifecycle = runtime.Partition(partition);
-        foreach (var item in items.Where(i => i.Kind == ItemKind && i.Partition == partition))
-        {
-            lifecycle.Load(JsonSerializer.Deserialize(item.PayloadJson.Span, AlarmJson.Info<Alarm>()) ?? throw new JsonException($"Snapshot item {item.Key} is empty."));
-        }
-
-        lifecycle.TakeChanges();
+        runtime.Restore(partition, items.Where(i => i.Kind == ItemKind && i.Partition == partition)
+            .Select(i => JsonSerializer.Deserialize(i.PayloadJson.Span, AlarmJson.Info<Alarm>()) ?? throw new JsonException($"Snapshot item {i.Key} is empty.")));
     }
 
     /// <inheritdoc />
-    public void RestoreCheckpoint(int partition, long checkpoint) => evaluators.Advance(partition, checkpoint);
+    public void RestoreCheckpoint(int partition, long checkpoint) => evaluators.Reset(partition, checkpoint);
 }
 
 /// <summary>
@@ -59,12 +55,14 @@ internal sealed class AlarmSnapshot(AlarmRuntime runtime, AlarmEvaluators evalua
 /// windows, sequence progress and open event alarms. Written only when it changed.
 /// </summary>
 /// <param name="evaluators">The evaluators.</param>
-internal sealed class AlarmEvaluationSnapshot(AlarmEvaluators evaluators) : ISnapshotParticipant
+/// <param name="systemLog">The writer of the system alarms: what it wrote after a stored snapshot is replayed onto that snapshot.</param>
+internal sealed class AlarmEvaluationSnapshot(AlarmEvaluators evaluators, ISystemAlarmLog? systemLog = null) : ISnapshotParticipant
 {
     /// <summary>The item kind.</summary>
     public const string ItemKind = "alarm-eval";
 
-    private readonly Dictionary<int, byte[]> _last = [];
+    // One partition can be restored while another one is collected.
+    private readonly ConcurrentDictionary<int, byte[]> _last = [];
 
     /// <inheritdoc />
     public string Consumer => AlarmSnapshot.ConsumerName;
@@ -94,13 +92,23 @@ internal sealed class AlarmEvaluationSnapshot(AlarmEvaluators evaluators) : ISna
     public void Restore(int partition, IReadOnlyList<StateItem> items)
     {
         ArgumentNullException.ThrowIfNull(items);
-        if (items.FirstOrDefault(i => i.Kind == ItemKind && i.Partition == partition) is { } item)
+        var item = items.FirstOrDefault(i => i.Kind == ItemKind && i.Partition == partition);
+
+        // Before the restored state is announced: the replay onto it asks which records were written here.
+        systemLog?.Forget(partition);
+        evaluators.Restore(partition, item is null
+            ? new EvaluationSnapshot([], [], [], [])
+            : JsonSerializer.Deserialize(item.PayloadJson.Span, AlarmJson.Info<EvaluationSnapshot>()) ?? throw new JsonException("Empty evaluation snapshot."));
+        if (item is null)
         {
-            evaluators.For(partition).Import(JsonSerializer.Deserialize(item.PayloadJson.Span, AlarmJson.Info<EvaluationSnapshot>()) ?? throw new JsonException("Empty evaluation snapshot."));
+            _last.TryRemove(partition, out _);
+        }
+        else
+        {
             _last[partition] = item.PayloadJson.ToArray();
         }
     }
 
     /// <inheritdoc />
-    public void RestoreCheckpoint(int partition, long checkpoint) => evaluators.Advance(partition, checkpoint);
+    public void RestoreCheckpoint(int partition, long checkpoint) => evaluators.Reset(partition, checkpoint);
 }
