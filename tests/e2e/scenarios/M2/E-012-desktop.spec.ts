@@ -92,6 +92,8 @@ test('E-012 refused and unverified commands', async () => {
   expect(refused[0]!.failure).toMatchObject({ category: 'refusedBySystem' });
 
   // Step 2: door mode lockedDown, then "Open" → Failed with the simulator's "locked down" message.
+  // The refusal of step 1 ends; then `lockedDown`, set by the operator.
+  await admin.setSimulatorSettings('Simulator', { failures: [] });
   // `lockedDown` is critical by argument: the prompt asks for the reason and the step-up proof before sending.
   const setMode = page.getByTestId('command-doorMode.setMode');
   await sendCommandFromPage(page, setMode, {
