@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Json;
 using System.Threading.Channels;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Integration.Abstractions;
@@ -83,6 +84,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     private bool _deleting;
     private bool _packageAvailable = true;
     private bool _owned = true;
+    private bool _following;
     private KernelMessage? _stopReason;
     private ITimer? _restartTimer;
     private int _restartToken;
@@ -206,6 +208,54 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     });
 
     /// <summary>
+    /// Takes the row another node wrote (spec IRT §7.6): a running connector stops when it is disabled and restarts when its
+    /// settings, secrets or host changed. Returns at once, without waiting for a stop.
+    /// </summary>
+    public Task FollowAsync(Connection connection) => Invoke(() => Following(() =>
+    {
+        var before = _connection;
+        _connection = connection;
+        ApplyTrace();
+        var restart = !JsonElement.DeepEquals(before.Settings, connection.Settings) || before.HostMode != connection.HostMode || before.HostId != connection.HostId
+            || before.Secrets.Count != connection.Secrets.Count || before.Secrets.Except(connection.Secrets).Any();
+        if (restart || (connection.Enabled && !before.Enabled))
+        {
+            _blocked = false;
+            CancelRestartTimer();
+        }
+
+        if (!connection.Enabled)
+        {
+            _stopReason = null;
+        }
+        else if (restart)
+        {
+            _describedOnce = false;
+            if (_instance is not null)
+            {
+                _restartRequested = true;
+                _stopReason = KernelMessage.Of("irt.connection.settingsChanged");
+            }
+        }
+
+        Converge();
+    }));
+
+    /// <summary>Runs a change made on another node: a node that does not own the connection keeps its transitions to itself.</summary>
+    private void Following(Action change)
+    {
+        _following = true;
+        try
+        {
+            change();
+        }
+        finally
+        {
+            _following = false;
+        }
+    }
+
+    /// <summary>
     /// The trace takes effect on the running instance at once: in this process through <see cref="Trace"/>, in a host process
     /// through the instance's proxy. An instance being launched takes it over itself (<see cref="LaunchAsync"/>).
     /// </summary>
@@ -290,7 +340,8 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
     }
 
     /// <summary>Stops the connector before the connection is deleted.</summary>
-    public async Task DeleteAsync()
+    /// <param name="byOtherNode">Whether another node deleted the connection (spec IRT §7.6).</param>
+    public async Task DeleteAsync(bool byOtherNode = false)
     {
         var stopped = await InvokeAsync(() =>
         {
@@ -298,7 +349,15 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
             _connection = _connection with { Enabled = false };
             _stopReason = KernelMessage.Of("irt.connection.deleted");
             CancelRestartTimer();
-            Converge();
+            if (byOtherNode)
+            {
+                Following(Converge);
+            }
+            else
+            {
+                Converge();
+            }
+
             return WhenStopped();
         }).ConfigureAwait(false);
         await stopped.ConfigureAwait(false);
@@ -943,7 +1002,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
         var status = new ConnectionStatus(_connection.Id, next, reason, _time.GetUtcNow(), Volatile.Read(ref _restartCount),
             LastConnected, ConnectionCounters.Zero);
         Volatile.Write(ref _status, status);
-        var transition = new ConnectionTransition(_connection, previous, status with { Counters = Counters.Snapshot() });
+        var transition = new ConnectionTransition(_connection, previous, status with { Counters = Counters.Snapshot() }, Recorded: _owned || !_following);
         _records.Post(() => _services.Recorder.RecordAsync(transition, _sender));
     }
 

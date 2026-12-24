@@ -22,8 +22,9 @@ internal sealed class EventExportService(EventExporter exporter, IJobRegistry jo
     /// <param name="owner">The user who started it.</param>
     /// <param name="query">The query with the caller's permissions.</param>
     /// <param name="format">The format.</param>
+    /// <param name="language">The language of the titles (the exporting user's).</param>
     /// <returns>The job.</returns>
-    public JobInfo Start(UserId owner, Contracts.EventQuery query, ExportFormat format)
+    public JobInfo Start(UserId owner, Contracts.EventQuery query, ExportFormat format, string language)
     {
         Directory.CreateDirectory(directory);
         Sweep();
@@ -37,7 +38,7 @@ internal sealed class EventExportService(EventExporter exporter, IJobRegistry jo
             var file = new FileStream(path, FileMode.CreateNew, FileAccess.Write, FileShare.None);
             await using (file.ConfigureAwait(false))
             {
-                rows = await exporter.ExportAsync(query, format, file, ct).ConfigureAwait(false);
+                rows = await exporter.ExportAsync(query, format, file, language, ct).ConfigureAwait(false);
             }
 
             if (!rows.TryGetValue(out var count, out var error))

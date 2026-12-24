@@ -12,8 +12,9 @@ namespace Watchpoint.Commands.Internal.Live;
 
 /// <summary>
 /// The <c>commandGroups</c> topic (spec CMD §11): filter <c>{ "ids": [...] }</c>. The snapshot holds the listed groups the
-/// subscriber may read (their own, or every group with <c>commands.viewAll</c>); then the group with its counters each
-/// time the coordinator publishes progress (at most every 500 ms per group) and on completion, coalesced by group.
+/// subscriber may read (their own, or those with a device <c>commands.viewAll</c> covers), counted over those devices; then
+/// the group again when the coordinator publishes progress (at most every 500 ms per group) or completion and these counts
+/// changed, coalesced by group.
 /// Per-node sequence: no resume.
 /// </summary>
 internal sealed class CommandGroupsTopic : ILiveTopic
@@ -64,6 +65,7 @@ internal sealed class CommandGroupsTopic : ILiveTopic
 
     private sealed class Subscription(CommandGroupsTopic topic, ICurrentUser user, HashSet<Guid> initial, ILiveSink sink) : LiveSubscription<CommandId>(topic._feed, sink)
     {
+        private readonly Dictionary<Guid, CommandGroupLiveItem> _sent = [];
         private HashSet<Guid> _ids = initial;
 
         public override async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
@@ -80,22 +82,39 @@ internal sealed class CommandGroupsTopic : ILiveTopic
 
         protected override async ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct)
         {
-            var viewAll = await ViewsAllAsync(ct).ConfigureAwait(false);
-            return [.. _ids.Select(id => topic._groups.View(CommandId.From(id))).OfType<CommandGroup>().Where(g => viewAll || IsOwn(g))
-                .Select(g => (object)CommandGroupLiveItem.Of(g, topic._names))];
+            _sent.Clear();
+            foreach (var id in _ids)
+            {
+                if (await ItemAsync(CommandId.From(id), ct).ConfigureAwait(false) is { } item)
+                {
+                    _sent[id] = item;
+                }
+            }
+
+            return [.. _sent.Values];
         }
 
         protected override async ValueTask DeliverAsync(long sequence, CommandId change, CancellationToken ct)
         {
-            if (_ids.Contains(change.Value) && topic._groups.View(change) is { } group && (IsOwn(group) || await ViewsAllAsync(ct).ConfigureAwait(false)))
+            // Unchanged for this subscriber: only hidden devices moved.
+            if (_ids.Contains(change.Value) && await ItemAsync(change, ct).ConfigureAwait(false) is { } item
+                && !(_sent.TryGetValue(change.Value, out var sent) && sent == item))
             {
-                Sink.Delta(sequence, CommandGroupLiveItem.Of(group, topic._names), change.Value.ToString("N"));
+                _sent[change.Value] = item;
+                Sink.Delta(sequence, item, change.Value.ToString("N"));
             }
         }
 
-        private bool IsOwn(CommandGroup group) => group.Issuer.Identity == user.UserId;
+        /// <summary>The group as the user may see it now; the rights are read for every message, so one taken away also stops the changes already queued.</summary>
+        private async ValueTask<CommandGroupLiveItem?> ItemAsync(CommandId id, CancellationToken ct)
+        {
+            if (topic._groups.Find(id) is not { } group)
+            {
+                return null;
+            }
 
-        /// <summary>Read for every message: a right taken away also stops the changes already queued.</summary>
-        private ValueTask<bool> ViewsAllAsync(CancellationToken ct) => user.HasPermissionAsync(PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission), ct);
+            var visible = await CommandsEndpoints.GroupDevicesAsync(user, group.Request.Issuer.Identity, ct).ConfigureAwait(false);
+            return topic._groups.Item(id, visible, topic._names);
+        }
     }
 }

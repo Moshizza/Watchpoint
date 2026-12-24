@@ -6,6 +6,8 @@ import { summarizeArguments, type CommandItem, type CommandState } from './model
 import { useMyCommands } from './MyCommands.tsx';
 import { useOperationText } from './text.ts';
 import { useDeviceNames } from '../shared/queries.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 
 const states: readonly CommandState[] = [
   'awaitingApproval',
@@ -69,6 +71,7 @@ export function CommandJournal({ canViewAll, deviceName: givenName }: CommandJou
   const [text, setText] = useState('');
   const [state, setState] = useState<CommandState | ''>('');
   const mine = useMyCommands();
+  const liveStale = useLiveStale();
   const all = useLiveCommands(view === 'all' && canViewAll ? { all: true } : undefined);
   const source = view === 'all' && canViewAll ? all.items : mine.items;
   const readName = useDeviceNames(givenName === undefined ? source.map((item) => item.deviceId) : []);
@@ -150,6 +153,7 @@ export function CommandJournal({ canViewAll, deviceName: givenName }: CommandJou
           </select>
         </div>
       </div>
+      {liveStale ? <StaleNote /> : null}
       <table className="text-sm w-full">
         <thead>
           <tr>

@@ -106,7 +106,7 @@ public sealed class LiveOrderTests : IDisposable
     }
 
     [Fact]
-    public async Task CMD_U_067_Commands_restored_by_a_recovery_reach_the_open_lists()
+    public async Task CMD_U_081_Commands_restored_by_a_recovery_reach_the_open_lists()
     {
         // This node: one command in the stored snapshot, one only in the log after it.
         var partition = Partitioning.Of(_h.Door);
@@ -135,7 +135,7 @@ public sealed class LiveOrderTests : IDisposable
     }
 
     [Fact]
-    public async Task CMD_U_067_A_replayed_child_moves_the_group_in_the_open_list()
+    public async Task CMD_U_081_A_replayed_child_moves_the_group_in_the_open_list()
     {
         var doors = new[] { _h.AddDoor(TestIds.Device(501)), _h.AddDoor(TestIds.Device(502)) };
         var group = (await _h.AcceptAsync(_h.Request() with { Target = new CommandTargetSpec.Devices(doors) })).Id;
@@ -155,7 +155,7 @@ public sealed class LiveOrderTests : IDisposable
     }
 
     [Fact]
-    public async Task CMD_U_078_A_command_and_a_group_carry_the_names_of_who_acted_on_them()
+    public async Task CMD_U_084_A_command_and_a_group_carry_the_names_of_who_acted_on_them()
     {
         _names.Set(_h.Operator, "Olga Operator");
         _names.Set(_h.Supervisor, "Sam Supervisor");
@@ -170,13 +170,14 @@ public sealed class LiveOrderTests : IDisposable
 
         var doors = new[] { _h.AddDoor(TestIds.Device(601)), _h.AddDoor(TestIds.Device(602)) };
         var group = _h.Groups.View((await _h.AcceptAsync(_h.Request() with { Target = new CommandTargetSpec.Devices(doors) })).Id)!;
-        CommandGroupLiveItem.Of(group, _names).IssuerUserName.ShouldBe("Olga Operator");
+        _h.Groups.Item(group.Id, null, _names)!.IssuerUserName.ShouldBe("Olga Operator");
         CommandsEndpoints.ToDto(group, _names).IssuerUserName.ShouldBe("Olga Operator");
 
         // Deleted: the id stays, there is no name.
         _names.Set(_h.Operator, null);
         item = CommandLiveItem.Of(approved, _names);
         (item.IssuerUser, item.IssuerUserName).ShouldBe((_h.Operator.Value, null));
+        _h.Groups.Item(group.Id, null, _names)!.IssuerUserName.ShouldBeNull("not kept with the counted item");
     }
 
     private static Task<ILiveSubscription> StartingAsync(ILiveTopic topic, UserId user, LiveClientModel client, string filter) => Task.Run(

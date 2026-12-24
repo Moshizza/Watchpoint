@@ -117,19 +117,4 @@ public sealed record CommandGroupLiveItem(
     [property: Key(11)] int Pending,
     [property: Key(12)] Guid? RetryOf,
     [property: Key(13)] DateTimeOffset? CompletedAt,
-    [property: Key(14)] string? IssuerUserName = null)
-{
-    /// <summary>The item of <paramref name="group"/>.</summary>
-    /// <param name="group">The group.</param>
-    /// <param name="names">The display names.</param>
-    /// <returns>The item.</returns>
-    public static CommandGroupLiveItem Of(CommandGroup group, IUserNames names)
-    {
-        ArgumentNullException.ThrowIfNull(group);
-        ArgumentNullException.ThrowIfNull(names);
-        var c = group.Counters;
-        return new(group.Id.Value, group.Path.Value, group.Issuer.Identity.Value, group.RequestedAt, c.Total, c.Succeeded, c.Failed, c.TimedOut,
-            c.Verified, c.Unverified, c.Rejected, c.Pending, group.RetryOf?.Value, group.CompletedAt,
-            names.NameOf(group.Issuer.Identity));
-    }
-}
+    [property: Key(14)] string? IssuerUserName = null);

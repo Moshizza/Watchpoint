@@ -371,6 +371,10 @@
           }
         },
         "calendars": {
+          "view": {
+            "label": "Voir les calendriers",
+            "description": "Voir les calendriers et les jours fériés dans la configuration."
+          },
           "edit": {
             "label": "Modifier les calendriers",
             "description": "Modifier les calendriers et les jours fériés."
@@ -428,6 +432,16 @@
           "health": {
             "label": "Configurer les seuils de santé",
             "description": "Modifier les seuils du tableau de bord de santé du système."
+          }
+        },
+        "history": {
+          "view": {
+            "label": "Voir les réglages de l'historique",
+            "description": "Voir la durée de conservation de l'historique et ce qui est enregistré."
+          },
+          "edit": {
+            "label": "Modifier les réglages de l'historique",
+            "description": "Modifier la durée de conservation de l'historique et ce qui est enregistré. Une durée plus courte supprime de l'historique."
           }
         }
       }
@@ -2670,6 +2684,7 @@
         "commandsSucceeded": "Commandes réussies",
         "commandsFailed": "Commandes échouées",
         "commandLatencyP95Ms": "Durée des commandes (95 %)",
+        "sourceTimesBack": "Mises à jour dont l'heure recule",
         "milliseconds": "{value} ms"
       },
       "details": {

@@ -121,6 +121,7 @@ public static class AlarmsModule
         services.AddSingleton<IHostedService, TemplateInstallTrigger>();
         services.TryAddEnumerable(ServiceDescriptor.Singleton<Watchpoint.Scheduling.Contracts.ICalendarReferenceProvider, Internal.Rules.RuleCalendars>());
         services.AddSingleton<IHostedService, RuleCalendarTrigger>();
+        services.AddSingleton<IHostedService, RulePlacesTrigger>();
         services.TryAddSingleton<AlarmRuleLoader>();
 
         // Configuration (CFG §4, §7.1): the alarms.* object types (registered at load, when the configuration module is installed) and their applier.

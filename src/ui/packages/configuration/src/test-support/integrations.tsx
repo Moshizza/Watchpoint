@@ -162,6 +162,7 @@ export function connection(extra: Partial<ConnectionRecord> = {}): ConnectionRec
         commandsSucceeded: 5,
         commandsFailed: 1,
         commandLatencyP95Ms: 42,
+        sourceTimesBack: 0,
       },
     },
     ...extra,

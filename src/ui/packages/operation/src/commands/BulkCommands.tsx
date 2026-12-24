@@ -12,6 +12,10 @@ import {
   useRetryGroup,
   useSendCommand,
 } from './hooks.ts';
+import { useErrorText } from '../shared/errors.ts';
+import { keptQueries } from '../shared/keptQuery.ts';
+import { StaleNote } from '../shared/StaleNote.tsx';
+import { useLiveStale } from '../shell/useLiveStatus.ts';
 import type { AvailableCommand, CommandGroupItem } from './model.ts';
 import { useOperationText } from './text.ts';
 
@@ -30,6 +34,7 @@ const availablePath = '/api/v1/devices/{id}/commands';
 /** Commands available on every selected device and batchable, sent as one group with a progress panel (UIO §10.1). */
 export function BulkCommands({ devices }: BulkCommandsProps) {
   const { t, errorText } = useOperationText();
+  const problemText = useErrorText();
   const api = useApiClient();
   const send = useSendCommand();
   const [groupId, setGroupId] = useState<string | undefined>();
@@ -48,7 +53,9 @@ export function BulkCommands({ devices }: BulkCommandsProps) {
         staleTime: 60_000,
       };
     }),
+    combine: keptQueries<AvailableCommand[]>,
   });
+  const refused = lists.find((q) => q.error !== null)?.error;
   const loaded = lists.every((q) => q.data !== undefined);
   // A few small lists: intersected on every render.
   const common = loaded ? commonBatchableCommands(lists.map((q) => q.data ?? [])) : [];
@@ -72,6 +79,12 @@ export function BulkCommands({ devices }: BulkCommandsProps) {
   return (
     <section aria-label={target} data-testid="bulk-commands" className="flex flex-col gap-3">
       <h3 className="text-sm font-semibold">{target}</h3>
+      {lists.some((q) => q.outdated) ? <StaleNote /> : null}
+      {refused ? (
+        <span role="alert" className="text-xs text-wp-state-alarm">
+          {problemText(refused).title}
+        </span>
+      ) : null}
       {loaded && common.length === 0 ? <p className="text-sm text-wp-text-muted">{t('commands.bulk.none')}</p> : null}
       <div className="flex flex-wrap gap-2">
         {common.map((available) => (
@@ -132,8 +145,10 @@ function BulkProgress(props: {
   onRetried: (groupId: string) => void;
 }) {
   const { t, errorText } = useOperationText();
+  const problemText = useErrorText();
   const live = useLiveCommandGroups([props.groupId]);
   const details = useCommandGroup(props.groupId);
+  const liveStale = useLiveStale();
   const invalidate = useInvalidateCommandGroup();
   const retry = useRetryGroup();
   const group = live.items.get(props.groupId);
@@ -163,10 +178,16 @@ function BulkProgress(props: {
   const done = group === undefined ? 0 : group.total - group.pending;
   return (
     <div data-testid="bulk-progress" className="flex flex-col gap-2 p-3 rounded border border-wp-border">
+      {liveStale || details.outdated ? <StaleNote /> : null}
       <progress value={done} max={total} aria-label={t('commands.bulk.progress', { done, total })} />
       <span data-testid="bulk-progress-text" className="text-sm">
         {t('commands.bulk.progress', { done, total })}
       </span>
+      {details.error ? (
+        <span role="alert" className="text-xs text-wp-state-alarm">
+          {problemText(details.error).title}
+        </span>
+      ) : null}
       <table className="text-sm">
         <thead>
           <tr>

@@ -250,6 +250,41 @@ public sealed class CommandApiTests(PostgresContainerFixture postgres)
     }
 
     [Fact]
+    public async Task CMD_I_016_A_group_request_sent_again_after_a_restart_gives_the_same_group()
+    {
+        await using var node = await StartAsync("i016");
+        await CommandIntegrationTests.Diagnosed(node, async () =>
+        {
+            var (_, doors) = await CommandIntegrationTests.SimulatorAsync(node, _calm, 2);
+            var body = new
+            {
+                target = new { deviceIds = doors.Take(2).Select(d => d.Value).ToArray() },
+                command = "openable.open",
+                reason = "evening round",
+                stepUpToken = "ok",
+                clientCommandId = "round-1",
+            };
+            string groupId;
+            using (var alice = Http(node, _users.Alice))
+            {
+                groupId = (await PostAsync(alice, "api/v1/commands", body, HttpStatusCode.Accepted))["id"]!.GetValue<string>();
+                await UntilAsync(async () => await GetAsync(alice, $"api/v1/command-groups/{groupId}", HttpStatusCode.OK) is { } g
+                    && g["completedAt"] is not null ? g : null, "the group to complete");
+            }
+
+            await node.RestartAsync(Ct);
+
+            using var again = Http(node, _users.Alice);
+            var repeated = await PostAsync(again, "api/v1/commands", body, HttpStatusCode.Accepted);
+            repeated["id"]!.GetValue<string>().ShouldBe(groupId);
+            repeated["targetCount"]!.GetValue<int>().ShouldBe(2);
+            (await PostAsync(again, "api/v1/commands", new { body.target, body.command, reason = "another round", stepUpToken = "ok-2", body.clientCommandId },
+                HttpStatusCode.Conflict))["code"]!.GetValue<string>().ShouldBe("commands.group.key_reused");
+            (await GetPageAsync(again, "api/v1/commands")).Count.ShouldBe(2, "no second command");
+        });
+    }
+
+    [Fact]
     public async Task CMD_I_014_Cancel_via_the_API_by_the_issuer_or_with_cancelAny()
     {
         await using var node = await StartAsync("i014");

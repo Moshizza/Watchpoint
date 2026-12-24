@@ -30,11 +30,15 @@ internal sealed class CommandService(
     StepUpGuard stepUp,
     TimeProvider time,
     CommandMetrics metrics,
-    Groups.GroupCommandCoordinator groups) : ICommandService
+    Groups.GroupCommandCoordinator groups,
+    Groups.GroupClientKeys groupKeys) : ICommandService
 {
     private const int ListCursorVersion = 1;
 
     private readonly ConcurrentDictionary<CommandId, CommandAccepted> _groups = InitGroups(processor, groups);
+
+    /// <summary>By client key: a group whose record was sent to the log and whose children were not requested, because the log stopped answering in between.</summary>
+    private readonly ConcurrentDictionary<(UserId Identity, string Key), CommandId> _unstarted = new();
 
     public async Task<Result<CommandAccepted>> RequestAsync(CommandRequest request, CancellationToken ct)
     {
@@ -264,13 +268,113 @@ internal sealed class CommandService(
             return CommandErrors.GroupTooLarge(CommandsOptions.MaxGroupSize, distinct.Count);
         }
 
-        var key = request.ClientCommandId;
-        if (key is not null && directory.FindKey(request.Issuer.Identity, key, now) is { } knownGroup && _groups.TryGetValue(knownGroup, out var accepted))
+        if (request.ClientCommandId is not { } key)
         {
-            metrics.Request(path, "duplicate");
-            return accepted;
+            return await CreateGroupAsync(request, distinct, now, retryOf, null, ct).ConfigureAwait(false);
         }
 
+        // An idempotent repeat returns the existing group, also after a restart or a failover: the records of WP_SYS decide,
+        // and they are read up to now before the request counts as new (CMD §10).
+        using var turn = await groupKeys.EnterAsync(request.Issuer.Identity, key, ct).ConfigureAwait(false);
+        var content = Groups.GroupClientKeys.ContentOf(request);
+        try
+        {
+            await groupKeys.CatchUpAsync(ct).ConfigureAwait(false);
+            var entry = groupKeys.Find(request.Issuer.Identity, key);
+            if (entry is not null && entry.Content == content && _unstarted.TryGetValue((request.Issuer.Identity, key), out var unstarted)
+                && unstarted == entry.Group && groups.Find(unstarted) is { } recorded)
+            {
+                // The first attempt was recorded and then failed: this one goes on with it.
+                _unstarted.TryRemove((request.Issuer.Identity, key), out _);
+                return await RequestChildrenAsync(unstarted, request, recorded.Targets, now).ConfigureAwait(false);
+            }
+
+            if (Known(request.Issuer.Identity, key, content, now) is { } known)
+            {
+                // Another node, or this one before its restart, took the request: the rights and the step-up are checked again here.
+                if (known.IsSuccess && !_groups.ContainsKey(known.Value.Id) && DecideGroup(request, distinct, now, repeat: true) is { } refusal)
+                {
+                    known = refusal;
+                }
+
+                metrics.Request(path, known.IsSuccess ? "duplicate" : "rejected");
+                return known;
+            }
+
+            return await CreateGroupAsync(request, distinct, now, retryOf, content, ct).ConfigureAwait(false);
+        }
+        catch (PipelineException ex)
+        {
+            metrics.Request(path, "rejected");
+            return ex.Error;
+        }
+    }
+
+    /// <summary>What a client key of a group request stands for already: the group, a refusal, or <see langword="null"/>.</summary>
+    private Result<CommandAccepted>? Known(UserId identity, string key, string content, DateTimeOffset now)
+    {
+        if (groupKeys.Find(identity, key) is { } entry)
+        {
+            return entry.Content != content ? CommandErrors.GroupKeyReused()
+                : _groups.TryGetValue(entry.Group, out var accepted) ? accepted
+                : new CommandAccepted(entry.Group, true, directory.All(now).FirstOrDefault(c => c.GroupId == entry.Group)?.State ?? CommandState.Requested, entry.Count);
+        }
+
+        return directory.FindKey(identity, key, now) is not null ? CommandErrors.GroupKeyReused() : (Result<CommandAccepted>?)null;
+    }
+
+    /// <summary>Decides and records a new group and requests its children; <paramref name="content"/> comes with a client key.</summary>
+    private async Task<Result<CommandAccepted>> CreateGroupAsync(CommandRequest request, List<DeviceId> distinct, DateTimeOffset now, CommandId? retryOf,
+        string? content, CancellationToken ct)
+    {
+        var path = request.Path.Value;
+        if (DecideGroup(request, distinct, now, repeat: false) is { } refusal)
+        {
+            metrics.Request(path, "rejected");
+            return refusal;
+        }
+
+        var groupId = CommandId.New();
+        // commandGroup.requested in WP_SYS, then one child per device (CMD §10).
+        if (content is not null)
+        {
+            if (_unstarted.TryGetValue((request.Issuer.Identity, request.ClientCommandId!), out var lost))
+            {
+                groups.Withdraw(lost); // an earlier attempt whose record never reached the log
+            }
+
+            _unstarted[(request.Issuer.Identity, request.ClientCommandId!)] = groupId;
+        }
+
+        await groups.BeginAsync(new Groups.GroupRequest(groupId, request with { StepUpToken = null, ClientCommandId = null }, distinct, now, retryOf,
+            content is null ? null : request.ClientCommandId, content), content is null ? ct : CancellationToken.None).ConfigureAwait(false);
+        if (content is not null)
+        {
+            // Another node may have recorded the same request at the same moment: the first record in the stream counts.
+            await groupKeys.CatchUpAsync(CancellationToken.None).ConfigureAwait(false);
+            if (groupKeys.Find(request.Issuer.Identity, request.ClientCommandId!) is { } first && first.Group != groupId)
+            {
+                _unstarted.TryRemove((request.Issuer.Identity, request.ClientCommandId!), out _);
+                groups.Withdraw(groupId);
+                metrics.Request(path, "duplicate");
+                return Known(request.Issuer.Identity, request.ClientCommandId!, content, now)!.Value;
+            }
+
+            _unstarted.TryRemove((request.Issuer.Identity, request.ClientCommandId!), out _);
+        }
+
+        return await RequestChildrenAsync(groupId, request, distinct, now).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What a group decides once for all its children: reason and step-up, on a risk one level above its highest child's (CMD §10).
+    /// A <paramref name="repeat"/> creates no child that could be refused on its own: it is refused when no target is allowed any more.
+    /// </summary>
+    /// <returns>The refusal, or <see langword="null"/>.</returns>
+    private Error? DecideGroup(CommandRequest request, List<DeviceId> distinct, DateTimeOffset now, bool repeat)
+    {
+        Error? denial = null;
+        var allowed = false;
         var highest = Risk.Normal;
         var constraints = CommandConstraints.None;
         foreach (var target in distinct)
@@ -281,8 +385,10 @@ internal sealed class CommandService(
                 var risk = resolved.Definition.EffectiveRisk(arguments);
                 highest = risk > highest ? risk : highest;
                 var decision = authorizer.Authorize(request.Issuer, resolved.Device, resolved.Definition, risk, arguments, now);
+                denial ??= decision.Denial;
                 if (decision.Allowed)
                 {
+                    allowed = true;
                     constraints = constraints with
                     {
                         ReasonRequired = constraints.ReasonRequired || decision.Constraints.ReasonRequired,
@@ -292,34 +398,35 @@ internal sealed class CommandService(
             }
         }
 
+        if (repeat && !allowed && denial is not null)
+        {
+            return denial;
+        }
+
         var groupRisk = highest == Risk.Normal ? Risk.Sensitive : Risk.Critical;
         if (CommandValidator.CheckReason(request.Reason, groupRisk == Risk.Critical || constraints.ReasonRequired) is { } reasonError)
         {
-            metrics.Request(path, "rejected");
             return reasonError;
         }
 
         if (request.Issuer is CommandIssuer.User user && validator.RequiresStepUp(groupRisk, constraints)
             && stepUp.Consume(request.StepUpToken, user.SessionId, now) is { IsSuccess: false } stepUpFailure)
         {
-            metrics.Request(path, "rejected");
             return stepUpFailure.Error;
         }
 
-        var groupId = CommandId.New();
-        if (key is not null && directory.Reserve(request.Issuer.Identity, key, groupId, now) is { } holder && _groups.TryGetValue(holder, out var raced))
-        {
-            return raced;
-        }
+        return null;
+    }
 
-        // commandGroup.requested in WP_SYS, then one child per device (CMD §10).
-        await groups.BeginAsync(new Groups.GroupRequest(groupId, request with { StepUpToken = null, ClientCommandId = null }, distinct, now, retryOf), ct)
-            .ConfigureAwait(false);
+    /// <summary>One child per device of a recorded group.</summary>
+    private async Task<Result<CommandAccepted>> RequestChildrenAsync(CommandId groupId, CommandRequest request, IReadOnlyList<DeviceId> distinct, DateTimeOffset now)
+    {
+        // From here on the group stands and a repeat returns it: a client that goes away no longer stops its commands half way.
         var decided = new GroupDecision(groupId);
         var state = CommandState.Rejected;
         foreach (var target in distinct)
         {
-            var child = await RequestOneAsync(request with { ClientCommandId = null }, target, decided, now, ct).ConfigureAwait(false);
+            var child = await RequestOneAsync(request with { ClientCommandId = null }, target, decided, now, CancellationToken.None).ConfigureAwait(false);
             if (child.IsSuccess && state != CommandState.Queued)
             {
                 state = child.Value.State;

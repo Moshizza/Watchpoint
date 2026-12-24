@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { BulkCommands } from './BulkCommands.tsx';
 import { CommandJournal } from './CommandJournal.tsx';
@@ -6,7 +6,7 @@ import { commonBatchableCommands } from './hooks.ts';
 import type { CommandGroupItem, CommandState } from './model.ts';
 import { operationPermissions, usePermissions } from '../permissions/permissions.ts';
 import { device } from '../test-support/fixtures.ts';
-import { available, commandItem, fakeServer, json, renderOperation } from './test-utils.tsx';
+import { available, commandItem, fakeServer, json, problem, renderOperation } from './test-utils.tsx';
 
 afterEach(cleanup);
 
@@ -260,5 +260,65 @@ describe('command journal', () => {
     cleanup();
     await renderOperation(<Gated />, { server: allowed });
     await waitFor(() => expect(screen.getByTestId('journal-view-all')).toBeTruthy());
+  });
+});
+
+describe('command data that may not be current', () => {
+  it('UIO-U-114 the command journal is marked stale', async () => {
+    const view = await renderOperation(<CommandJournal canViewAll={false} deviceName={() => 'Door'} />);
+    act(() => view.live.emitSnapshot('commands', [commandItem()], 1));
+    expect(screen.queryByTestId('stale-note')).toBeNull();
+
+    act(() => view.liveStatus.set('reconnecting'));
+
+    expect(screen.getByTestId('stale-note')).not.toBeNull();
+    expect(screen.getAllByTestId('journal-row')).toHaveLength(1);
+  });
+
+  const openBulk = async () => {
+    const server = fakeServer();
+    server.on('GET /api/v1/devices/:id/commands', () => json([available('openable.open')]));
+    server.on('POST /api/v1/commands', () => json({ id: 'g1', isGroup: true, state: 'queued', targetCount: 1 }, 202));
+    server.on('GET /api/v1/command-groups/:id', () =>
+      json({ id: 'g1', command: 'openable.open', children: [{ deviceId: 'd1', commandId: 'c1', state: 'queued' }] }),
+    );
+    const view = await renderOperation(<BulkCommands devices={devices} />, { server });
+    fireEvent.click(await screen.findByTestId('bulk-command-button'));
+    await screen.findByTestId('bulk-row');
+    return { server, view, refetch: () => act(() => view.queryClient.invalidateQueries()) };
+  };
+
+  it('UIO-U-114 the progress of a bulk command is marked stale', async () => {
+    const { view } = await openBulk();
+    expect(screen.queryByTestId('stale-note')).toBeNull();
+
+    act(() => view.liveStatus.set('reconnecting'));
+
+    expect(within(screen.getByTestId('bulk-progress')).getByTestId('stale-note')).not.toBeNull();
+  });
+
+  it('UIO-U-112 refused bulk commands and results leave the screen', async () => {
+    const { server, refetch } = await openBulk();
+
+    server.on('GET /api/v1/devices/:id/commands', () => problem(403, 'common.forbidden'));
+    server.on('GET /api/v1/command-groups/:id', () => problem(403, 'common.forbidden'));
+    await refetch();
+
+    await waitFor(() => expect(screen.queryByTestId('bulk-row')).toBeNull());
+    expect(screen.queryByTestId('bulk-command-button')).toBeNull();
+    expect(screen.getAllByRole('alert')).toHaveLength(2);
+    expect(screen.queryByText('No command is available on all selected devices.')).toBeNull();
+  });
+
+  it('UIO-U-113 a server fault keeps the bulk commands and results, marked stale', async () => {
+    const { server, refetch } = await openBulk();
+
+    server.on('GET /api/v1/devices/:id/commands', () => problem(503, 'http.503'));
+    server.on('GET /api/v1/command-groups/:id', () => problem(503, 'http.503'));
+    await refetch();
+
+    await waitFor(() => expect(screen.getAllByTestId('stale-note')).toHaveLength(2));
+    expect(screen.getByTestId('bulk-row')).not.toBeNull();
+    expect(screen.getByTestId('bulk-command-button')).not.toBeNull();
   });
 });

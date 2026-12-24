@@ -204,6 +204,14 @@ internal static partial class ArchitectureRules
             var dir = RepositoryPaths.ServiceProjectDirectory(repositoryRoot, assembly.Name);
             foreach (var literal in SourceLiterals.ScanLiterals(dir, LiteralTargets.PermissionCodeTargets))
             {
+                if (literal is { Value: null, Within: "PermissionFor" })
+                {
+                    // An object type's permissions (CFG §4) are written out: one put together at run time was unknown for months (#402).
+                    violations.Add($"{assembly.Name}: {RepositoryPaths.Relative(repositoryRoot, literal.File)}:{literal.Line} " +
+                        "names the permission of an object type in a way this test cannot read: write the code out");
+                    continue;
+                }
+
                 if (literal.Value is null || exact.Contains(literal.Value) || prefixes.Any(p => literal.Value.StartsWith(p + ".", StringComparison.Ordinal)))
                 {
                     continue;
