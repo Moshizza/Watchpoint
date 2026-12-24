@@ -2,6 +2,7 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Shouldly;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.Validation;
 using Xunit;
 
@@ -118,20 +119,77 @@ public class ClockGuardTests : IDisposable
     }
 
     [Fact]
-    public async Task LIC_U_040_Database_row_disagreeing_with_the_file_is_detected_as_tampered()
+    public async Task LIC_U_083_A_second_node_with_its_own_file_never_reads_tampered()
+    {
+        var first = new ClockGuard(_dbFactory, _filePath, _time);
+        var second = new ClockGuard(_dbFactory, _filePath + ".node2", _time);
+
+        for (var round = 0; round < 3; round++)
+        {
+            (await first.CheckAsync(TestContext.Current.CancellationToken)).Tampered.ShouldBeFalse();
+            (await second.CheckAsync(TestContext.Current.CancellationToken)).Tampered.ShouldBeFalse();
+            _time.Advance(TimeSpan.FromMinutes(10));
+        }
+    }
+
+    [Fact]
+    public async Task LIC_U_084_A_restored_database_is_not_tampering_and_the_newer_value_is_kept()
     {
         var guard = new ClockGuard(_dbFactory, _filePath, _time);
-        await guard.CheckAsync(CancellationToken.None);
+        await guard.CheckAsync(TestContext.Current.CancellationToken);
+        var backup = await RowAsync();
+        _time.Advance(TimeSpan.FromDays(5));
+        await guard.CheckAsync(TestContext.Current.CancellationToken);
+        var newest = _time.GetUtcNow();
+        await RestoreAsync(backup);
+
+        var result = await guard.CheckAsync(TestContext.Current.CancellationToken);
+
+        result.Tampered.ShouldBeFalse();
+        result.MaxSeenUtc.ShouldBe(newest);
+        (await RowAsync()).MaxSeenUtc.ShouldBe(newest);
+    }
+
+    [Fact]
+    public async Task LIC_U_085_A_stop_between_the_two_writes_is_not_tampering()
+    {
+        var guard = new ClockGuard(_dbFactory, _filePath, _time);
+        await guard.CheckAsync(TestContext.Current.CancellationToken);
+        var oldFile = await File.ReadAllTextAsync(_filePath, TestContext.Current.CancellationToken);
+        _time.Advance(TimeSpan.FromMinutes(10));
+        await guard.CheckAsync(TestContext.Current.CancellationToken);
+        await File.WriteAllTextAsync(_filePath, oldFile, TestContext.Current.CancellationToken);
+
+        (await guard.CheckAsync(TestContext.Current.CancellationToken)).Tampered.ShouldBeFalse();
+    }
+
+    [Fact]
+    public async Task LIC_U_086_A_database_row_edited_without_its_signature_is_detected()
+    {
+        var guard = new ClockGuard(_dbFactory, _filePath, _time);
+        await guard.CheckAsync(TestContext.Current.CancellationToken);
 
         await using (var db = _dbFactory.CreateDbContext())
         {
             var row = db.ClockGuard.AsTracking().Single();
-            row.MaxSeenUtc = row.MaxSeenUtc.AddDays(-5); // DB reset to an earlier point without touching the file
+            row.MaxSeenUtc = row.MaxSeenUtc.AddDays(-5);
             await db.SaveChangesAsync(TestContext.Current.CancellationToken);
         }
 
-        var result = await guard.CheckAsync(CancellationToken.None);
-        result.Tampered.ShouldBeTrue();
+        (await guard.CheckAsync(TestContext.Current.CancellationToken)).Tampered.ShouldBeTrue();
+    }
+
+    private async Task<ClockGuardRecord> RowAsync()
+    {
+        await using var db = _dbFactory.CreateDbContext();
+        return await db.ClockGuard.SingleAsync(TestContext.Current.CancellationToken);
+    }
+
+    private async Task RestoreAsync(ClockGuardRecord backup)
+    {
+        await using var db = _dbFactory.CreateDbContext();
+        db.ClockGuard.Update(backup);
+        await db.SaveChangesAsync(TestContext.Current.CancellationToken);
     }
 
     public void Dispose()
