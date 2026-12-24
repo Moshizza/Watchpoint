@@ -163,8 +163,16 @@ public sealed record StateChange(Guid EntityId, long Sequence, IReadOnlyList<Pro
 
 ### 6.4 Aggregates
 
-- Each entity remembers its current **membership set** (location ancestors incl. self
+- Aggregates count **devices only**: a server entity is in no scope, so a count means the same
+  as the device list (a lost server already shows on its devices).
+- Each device remembers its current **membership set** (location ancestors incl. self
   location, server and its ancestors, tags, site) and current overall state.
+- **Within rights** (RGT §6): REST `/aggregates` and the live topic count only what the user may
+  see (`VisibleAggregates`). A user who sees everything gets the counters. For others, a scope
+  whose devices are all visible gets the counter too; else its visible devices are counted. A
+  scope without a visible device counts zero, like one that does not exist. The members per scope
+  are derived once per distinct visible set, shared by the open views of that set, rebuilt when
+  a membership changes and dropped with the last view (a REST call keeps nothing).
 - On overall-state change A → B: for each scope in the membership set, `Interlocked`
   decrement counter A, increment B.
 - On membership change: decrement all old scopes for the current state, increment new ones.
@@ -373,6 +381,7 @@ longer, but a failover does not need PostgreSQL. Only the registry is followed t
 | 1730 | Error | Aggregate drift detected for {Scope}: {Details}; corrected |
 | 1731 | Debug | Aggregate check skipped partition {Partition} |
 | 1740 | Warning | Listener {Listener} overflowed |
+| 1750 | Warning | The counts of a live subscription cannot be read; nothing is sent until they can |
 
 Metrics: `watchpoint.state.entities` (gauge by `kind`), `watchpoint.state.apply.duration`
 (histogram ms), `watchpoint.state.stale` (gauge: number of stale properties),
@@ -463,6 +472,9 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-070 | U | A gained partition continues from the other node's snapshot (#447) | Value changed, device added and device deleted elsewhere → states, counts, participant items and checkpoints equal the other node's; the change feed tells it |
 | STA-U-071 | U | Changes collected before a load (#447) | A failed write waits, then the partition is loaded → it is never written |
 | STA-U-072 | U | A gained partition without the database (#447) | Reads fail → values and checkpoint from memory; devices added and deleted meanwhile are followed |
+| STA-U-075 | U | Aggregates count devices, not servers | |
+| STA-U-076 | U | A partly visible scope counts only the visible devices | |
+| STA-U-077 | U | A scope without a visible device counts like an unknown one | |
 | STA-I-001 | I | Snapshot persisted to PostgreSQL | After interval, `wp_state.items` has rows with JSON payloads; checkpoint rows per partition |
 | STA-I-002 | I | Restart restores state | Ingest, stop node gracefully, start → same states (excluding derived timestamps) |
 | STA-I-003 | I | Crash restores state | Kill node without shutdown snapshot → restart → state equals last acknowledged ingest (replay) |

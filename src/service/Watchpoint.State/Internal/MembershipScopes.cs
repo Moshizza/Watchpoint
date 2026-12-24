@@ -5,7 +5,7 @@ using Watchpoint.State.Contracts;
 namespace Watchpoint.State.Internal;
 
 /// <summary>
-/// Computes the aggregate scopes an entity belongs to (spec STA §6.4): its location and ancestors, its hosting
+/// Computes the aggregate scopes a device belongs to (spec STA §6.4): its location and ancestors, its hosting
 /// server and ancestor servers, its tags, and the site. Entities remember this set to move or decrement/increment
 /// counters without recomputation on every overall-state change.
 /// </summary>
@@ -18,6 +18,12 @@ internal static class MembershipScopes
     public static IReadOnlyList<AggregateScope> Compute(IRegistryReader reader, EntityInfo info)
     {
         ArgumentNullException.ThrowIfNull(reader);
+        // Counts are counts of devices (spec STA §6.4): a server is in no scope.
+        if (info.Kind == EntityKind.Server)
+        {
+            return [];
+        }
+
         var scopes = new List<AggregateScope>();
         scopes.Add(new AggregateScope(AggregateScopeKind.Location, info.LocationId.Value));
         foreach (var ancestor in reader.GetAncestors(info.LocationId))
