@@ -4,13 +4,13 @@ import { ConfirmDialog, SchemaForm, type JSONSchemaProperty } from '@watchpoint/
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useDrafts } from '../drafts/DraftProvider.tsx';
 import { useUserTimeZone } from '../drafts/PublishDialog.tsx';
-import type { Problem } from '../shared/configApi.ts';
+import { stepUpRequired, type Problem } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import type { ConfigObjectType, ObjectSchema } from '../shared/objectTypes.ts';
 import { fieldIdOf, useCodeText } from '../shared/problems.ts';
 import { usePermission } from '../shared/usePermission.ts';
-import { useDraftObject, useObjectSave } from './useDraftObject.ts';
+import { useDraftObject, useObjectSave, useSaveInNewDraft } from './useDraftObject.ts';
 import { useSoftLock } from './useSoftLock.ts';
 import { mergeProblems, validateClient } from './validation.ts';
 
@@ -99,12 +99,13 @@ export function ObjectEditor(props: {
   const { setLeaveGuard } = useTabs();
   const loaded = useDraftObject(objectType.type, id, { enabled: props.isNew !== true });
   const save = useObjectSave(objectType.type, id);
+  const saveInNewDraft = useSaveInNewDraft(objectType.type, id);
   const lock = useSoftLock(ref, objectType.lockable === true && props.isNew !== true);
   const breakLocks = usePermission('config.locks.break');
   const [baseline, setBaseline] = useState<Doc>({});
   const [value, setValue] = useState<Doc>({});
   const [serverProblems, setServerProblems] = useState<Problem[] | undefined>(undefined);
-  const [status, setStatus] = useState<'saved' | 'draft' | 'conflict' | undefined>(undefined);
+  const [status, setStatus] = useState<'saved' | 'draft' | 'conflict' | 'confirm' | undefined>(undefined);
   const [error, setError] = useState<unknown>(undefined);
   const [leaving, setLeaving] = useState<(() => void) | undefined>(undefined);
   const [takingOver, setTakingOver] = useState(false);
@@ -215,6 +216,26 @@ export function ObjectEditor(props: {
         setServerProblems(undefined);
         setStatus(outcome.kind === 'saved' ? 'saved' : undefined);
       }
+    } catch (failure) {
+      // A quick edit cannot carry the confirmation this change needs: a draft can, when it is published.
+      if (stepUpRequired(failure)) {
+        setStatus('confirm');
+      } else {
+        setError(failure);
+      }
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const storeInNewDraft = async () => {
+    setSaving(true);
+    try {
+      setError(undefined);
+      const sent = documentToSend(schema, value);
+      setServerProblems(await saveInNewDraft(props.title, sent, operation, loaded.data?.baseVersion));
+      setBaseline(value);
+      setStatus('draft');
     } catch (failure) {
       setError(failure);
     } finally {
@@ -329,6 +350,14 @@ export function ObjectEditor(props: {
           </button>
           <button type="button" className={buttonClass} onClick={() => void reload(false)}>
             {t('config.editor.reload')}
+          </button>
+        </div>
+      ) : null}
+      {status === 'confirm' && draft === undefined && dirty ? (
+        <div role="alert" data-testid="confirm-prompt" className="flex flex-wrap items-center gap-2 text-sm">
+          <span>{t('config.editor.confirmNeeded')}</span>
+          <button type="button" className={buttonClass} disabled={saving} onClick={() => void storeInNewDraft()}>
+            {t('config.editor.saveInNewDraft')}
           </button>
         </div>
       ) : null}

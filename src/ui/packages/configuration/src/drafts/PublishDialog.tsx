@@ -1,10 +1,10 @@
 import { useQuery } from '@tanstack/react-query';
 import { ApiError } from '@watchpoint/api-client';
 import { useT } from '@watchpoint/i18n';
-import { TabLink, useOperation } from '@watchpoint/operation';
+import { StepUpDialog, TabLink, useOperation } from '@watchpoint/operation';
 import { DateTimeInput } from '@watchpoint/ui';
 import { useState } from 'react';
-import type { Draft, PublishOutcome } from '../shared/configApi.ts';
+import { stepUpInvalid, stepUpRequired, type Draft, type PublishOutcome } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { Dialog, buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
 import { ObjectUsers } from '../shared/ObjectUsers.tsx';
@@ -22,7 +22,8 @@ type Result = { kind: 'outcome'; outcome: PublishOutcome } | { kind: 'failed'; e
 
 /**
  * Publishes the active draft (UIF §5.4): comment (required when the site says so), now or at a date-time, the types
- * needing approval, the blocking errors and the warnings to acknowledge; then the result.
+ * needing approval, the blocking errors and the warnings to acknowledge; then the result. When the server asks for it
+ * (CFG §7.1), the user confirms their identity first; cancelled or refused, the form is as it was.
  */
 export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
   const t = useT('app');
@@ -35,6 +36,8 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
   const [at, setAt] = useState(() => new Date(Date.now() + 3_600_000));
   const [acknowledged, setAcknowledged] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [confirming, setConfirming] = useState(false);
+  const [refused, setRefused] = useState<unknown>(undefined);
   const [result, setResult] = useState<Result | undefined>(undefined);
   const { draft } = props;
 
@@ -54,12 +57,15 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
     return known === undefined ? type : t(known.labelKey);
   };
 
-  const publish = async () => {
+  const publish = async (stepUpToken?: string) => {
     setBusy(true);
+    setConfirming(false);
+    setRefused(undefined);
     try {
       const outcome = await api.publish(draft, {
         ...(comment.trim() === '' ? {} : { comment: comment.trim() }),
         ...(schedule ? { publishAt: at.toISOString() } : {}),
+        ...(stepUpToken === undefined ? {} : { stepUpToken }),
       });
       setResult({ kind: 'outcome', outcome });
       if (outcome.status === 'published') {
@@ -68,12 +74,34 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
         await reload();
       }
     } catch (error) {
+      if (stepUpRequired(error) && stepUpToken === undefined) {
+        setConfirming(true);
+        return;
+      }
+      if (stepUpRequired(error) || stepUpInvalid(error)) {
+        setRefused(error);
+        return;
+      }
       setResult({ kind: 'failed', error });
       await reload();
     } finally {
       setBusy(false);
     }
   };
+
+  // In place of the form, which keeps what was typed.
+  if (confirming) {
+    return (
+      <StepUpDialog
+        open
+        description={t('config.publish.stepUp')}
+        onCancel={() => {
+          setConfirming(false);
+        }}
+        onVerified={(token) => void publish(token)}
+      />
+    );
+  }
 
   if (result !== undefined) {
     return (
@@ -135,6 +163,7 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
         </>
       }
     >
+      {refused === undefined ? null : <PageError error={refused} />}
       <label className="flex flex-col gap-1 text-sm">
         <span>
           {t('config.publish.comment')}
