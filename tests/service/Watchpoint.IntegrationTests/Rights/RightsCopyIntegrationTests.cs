@@ -4,10 +4,12 @@ using System.Text.Json.Nodes;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
 using Shouldly;
+using Watchpoint.Api.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Host.Modules;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.IntegrationTests.Integrations;
+using Watchpoint.IntegrationTests.Testing;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
@@ -176,6 +178,60 @@ public sealed class RightsCopyIntegrationTests(PostgresContainerFixture postgres
 
         (await publisher.PublishDraftAsync(draft.Id, manager, draft.Version, null, null, Ct)).Value.Status.ShouldBe(DraftStatus.Published);
         node.Services.GetRequiredService<IRegistryReader>().GetDevice(site.DoorA).Value.DisplayName!.Default.ShouldBe("Renamed");
+    }
+
+    [Fact]
+    public async Task RGT_I_011_Direct_registry_writes_over_HTTP_stay_in_the_part_of_the_site_the_grant_covers()
+    {
+        var users = new TestDirectory();
+        await using var node = await StartAsync("i011", users);
+        var site = await SeedAsync(node);
+        var manager = users.Add("manager of A");
+        await Store(node).ReplaceAsync(manager, [Grant(manager, "config.registry.edit", new GrantScope(LocationsSubtree: [site.BuildingA]))], Ct);
+        var registry = node.Services.GetRequiredService<IRegistryReader>();
+        var server = registry.GetServer(registry.GetDevice(site.DoorA).Value.ServerId).Value;
+        TypeRef door = new(TypeId.FromTrusted("ac.door"), SemVersion.Parse("1.0.0").Value);
+        InventoryDevice Found(string id) => new(id, server.NativeId, null, door, id, new Dictionary<string, WpValue>(), new HashSet<CapabilityId>(), []);
+        (await node.Services.GetRequiredService<IInventoryReconciler>().ReconcileAsync(server.ConnectionId,
+            new InventoryReport([], [Found("new-1"), Found("new-2")], IsComplete: false), new ReconcileOptions(false, site.BuildingB), Ct)).IsSuccess.ShouldBeTrue();
+        using var http = new HttpClient { BaseAddress = node.BaseAddress }.WithToken(TestApi.UserToken(manager, administrator: false));
+        async Task<System.Net.HttpStatusCode> SendAsync(HttpMethod method, string path, object body, long? version = null)
+        {
+            using var request = new HttpRequestMessage(method, "/api/v1" + path) { Content = new StringContent(JsonSerializer.Serialize(body, ApiJson.Options), System.Text.Encoding.UTF8, "application/json") };
+            if (version is { } v)
+            {
+                request.Headers.IfMatch.Add(new System.Net.Http.Headers.EntityTagHeaderValue("\"" + v + "\""));
+            }
+
+            using var response = await http.SendAsync(request, Ct);
+            return response.StatusCode;
+        }
+
+        // Attributes are not in the configuration document: this patch goes to the registry directly.
+        Task<System.Net.HttpStatusCode> PatchAsync(DeviceId device, LocationId at) =>
+            SendAsync(HttpMethod.Patch, $"/devices/{device.Value}", new { locationId = at.Value, attributes = new { } }, registry.GetDevice(device).Value.Version);
+        Task<System.Net.HttpStatusCode> BatchAsync(DeviceId device, LocationId at) =>
+            SendAsync(HttpMethod.Post, "/registry/batch", new { changes = new[] { new { op = "patchDevice", id = device.Value, patch = new { locationId = at.Value, maintenance = true } } } });
+        foreach (var write in new[] { PatchAsync, BatchAsync })
+        {
+            (await write(site.DoorB, site.BuildingB)).ShouldBe(System.Net.HttpStatusCode.Forbidden);
+            (await write(site.DoorB, site.BuildingA)).ShouldBe(System.Net.HttpStatusCode.Forbidden);
+            (await write(site.DoorA, site.BuildingB)).ShouldBe(System.Net.HttpStatusCode.Forbidden);
+            registry.GetDevice(site.DoorA).Value.LocationId.ShouldBe(site.BuildingA);
+            registry.GetDevice(site.DoorB).Value.LocationId.ShouldBe(site.BuildingB);
+            (await write(site.DoorA, site.BuildingA)).ShouldBe(System.Net.HttpStatusCode.OK);
+        }
+
+        string[] first = ["new-1"], second = ["new-2"];
+        var discovered = $"/connections/{server.ConnectionId.Value}/discovered";
+        (await SendAsync(HttpMethod.Post, discovered + "/import", new { nativeIds = first, defaultLocation = site.BuildingB.Value })).ShouldBe(System.Net.HttpStatusCode.Forbidden);
+        ((int)await SendAsync(HttpMethod.Post, discovered + "/import", new { nativeIds = first, defaultLocation = site.BuildingA.Value })).ShouldBeInRange(200, 204);
+        registry.FindDeviceByNativeId(server.Id, "new-1").Value.LocationId.ShouldBe(site.BuildingA);
+        ((int)await SendAsync(HttpMethod.Post, discovered + "/ignore", new { nativeIds = second })).ShouldBeInRange(200, 204);
+
+        // The server is in building A; for somebody responsible for B the same item is out of reach.
+        await Store(node).ReplaceAsync(manager, [Grant(manager, "config.registry.edit", new GrantScope(LocationsSubtree: [site.BuildingB]))], Ct);
+        (await SendAsync(HttpMethod.Post, discovered + "/ignore", new { nativeIds = second, ignored = false })).ShouldBe(System.Net.HttpStatusCode.Forbidden);
     }
 
     private static IGrantStore Store(ConnectionNode node) => node.Services.GetRequiredService<IGrantStore>();
