@@ -58,6 +58,8 @@ internal sealed class SystemTopic(LiveSystemState state) : ILiveTopic
 
     public int? MaxPerConnection => 1;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(SystemStateDto)];
+
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>
         ValueTask.FromResult<Result<ILiveSubscription>>(Result.Success<ILiveSubscription>(new Subscription(state, sink)));
 

@@ -521,6 +521,11 @@ internal sealed class LiveConnection : IAsyncDisposable
 
         public void Snapshot(long sequence, IReadOnlyList<object> items, bool last)
         {
+            foreach (var item in items)
+            {
+                Declared(item);
+            }
+
             List<ReadOnlyMemory<byte>>? ready = null;
             var result = EnqueueResult.None;
             lock (_lock)
@@ -548,6 +553,18 @@ internal sealed class LiveConnection : IAsyncDisposable
 
         public void Delta(long sequence, object item, string? coalesceKey)
         {
+            if (item is ILiveDeltaBatch batch)
+            {
+                foreach (var one in batch.Items)
+                {
+                    Declared(one);
+                }
+            }
+            else
+            {
+                Declared(item);
+            }
+
             EnqueueResult result;
             lock (_lock)
             {
@@ -560,6 +577,15 @@ internal sealed class LiveConnection : IAsyncDisposable
             }
 
             connection.Handle(result);
+        }
+
+        // What ILiveTopic.ItemTypes lists is what a test can check for a MessagePack form.
+        private void Declared(object item)
+        {
+            if (!topic.ItemTypes.Contains(item.GetType()))
+            {
+                throw new InvalidOperationException($"Topic '{topic.Name}' does not declare the item type {item.GetType().Name}.");
+            }
         }
 
         public void Resync(string reason)
