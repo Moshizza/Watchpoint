@@ -3,7 +3,6 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
 using System.Diagnostics.Metrics;
-using System.Text.Json;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Api.Internal.Live;
@@ -187,7 +186,7 @@ public sealed class LivePermissionLostTests
                     var state = new HealthLiveState();
                     var snapshot = new HealthSnapshot(DateTimeOffset.UnixEpoch, HealthStatus.Ok, [], [], []);
                     state.Publish(snapshot);
-                    return (new Sendable(new HealthTopic(state, null!)), () =>
+                    return (new HealthTopic(state, null!), () =>
                     {
                         // Another state each time, so that each publication is a change.
                         snapshot = snapshot with { Overall = snapshot.Overall == HealthStatus.Ok ? HealthStatus.Error : HealthStatus.Ok };
@@ -195,37 +194,6 @@ public sealed class LivePermissionLostTests
                     });
             }
         }
-    }
-
-    /// <summary>
-    /// The health topic with a placeholder for each item: the health documents have no MessagePack form yet, so the hub cannot
-    /// send them. Permission and subscription are those of the real topic.
-    /// </summary>
-    private sealed class Sendable(ILiveTopic inner) : ILiveTopic
-    {
-        public string Name => inner.Name;
-
-        public PermissionCode? Permission => inner.Permission;
-
-        public bool FiltersByRights => inner.FiltersByRights;
-
-        public bool Coalescable => inner.Coalescable;
-
-        public int? MaxPerConnection => inner.MaxPerConnection;
-
-        public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>
-            inner.CreateAsync(user, filter, resumeFrom, new PlaceholderSink(sink), ct);
-    }
-
-    private sealed class PlaceholderSink(ILiveSink inner) : ILiveSink
-    {
-        public string SubscriptionId => inner.SubscriptionId;
-
-        public void Snapshot(long sequence, IReadOnlyList<object> items, bool last) => inner.Snapshot(sequence, [.. items.Select(_ => (object)"item")], last);
-
-        public void Delta(long sequence, object item, string? coalesceKey) => inner.Delta(sequence, "item", coalesceKey);
-
-        public void Resync(string reason) => inner.Resync(reason);
     }
 
     /// <summary>One permission, held up to a moment: <see langword="null"/> when the grant is removed.</summary>
