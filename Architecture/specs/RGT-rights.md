@@ -232,6 +232,9 @@ can publish from then on; the node logs how many users besides the administrator
   devices it covers, but does not change their location, add to it, move them or change their tags.
 - A location created in the same draft is where its first existing ancestor is. An unknown one (or one that does not exist any more) needs a
   site-wide grant; so undoing a version that deleted a location together with what was in it takes one.
+- **Direct writes to the registry** (REG §11: batch, patch, import of discovered devices) follow the same rule (`RegistryWriteAuthorizer`, the implementation of REG's
+  `IRegistryWriteAuthorizer`). What a deletion takes with it needs a grant too: the devices of a server, the children of a device. A device keeps its cover while its location,
+  server, type and tags stay. A discovered device is ignored where its server is. Refused: `403 common.forbidden`, the same for an object elsewhere and for one that does not exist.
 
 ## 7. User groups (T3.04)
 

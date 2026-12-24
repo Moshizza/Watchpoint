@@ -1,7 +1,6 @@
 using System.Text.Json;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
-using Watchpoint.Kernel.Paging;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
 
@@ -129,25 +128,5 @@ internal sealed class ConfigurationAuthorizer(IRightsEvaluator evaluator, IPermi
         return _site;
     }
 
-    private DeviceLink? FindLink(Guid id) => Devices().SelectMany(d => registry.GetLinks(d.Id, null, LinkDirection.Outgoing)).FirstOrDefault(l => l.Id.Value == id);
-
-    private IEnumerable<Device> Devices()
-    {
-        var page = new PageRequest(1000);
-        while (true)
-        {
-            var devices = registry.QueryDevices(new DeviceQuery(), page);
-            foreach (var device in devices.Items)
-            {
-                yield return device;
-            }
-
-            if (devices.NextCursor is not { } next)
-            {
-                yield break;
-            }
-
-            page = new PageRequest(1000, next);
-        }
-    }
+    private DeviceLink? FindLink(Guid id) => RegistryScan.Devices(registry, new DeviceQuery()).SelectMany(d => registry.GetLinks(d.Id, null, LinkDirection.Outgoing)).FirstOrDefault(l => l.Id.Value == id);
 }

@@ -442,6 +442,9 @@ remain for **quick edits** and internally create a draft + publish through CFG):
 | `POST /api/v1/connections/{id}/discovered/import` | `{ "nativeIds": [...], "overrides": {...} }` |
 | `POST /api/v1/connections/{id}/discovered/ignore` | `{ "nativeIds": [...], "ignored": true }` |
 
+Every write a user asks for needs `config.registry.edit` for the places it touches, checked by `IRegistryWriteAuthorizer` (implemented by RGT, rule in RGT §6.2): the batch and the direct
+patch before they are applied, the import when it is known where each device goes, `ignore` where the item's server is. What the node does by itself is not asked.
+
 JSON shape of a device (API):
 
 ```json
