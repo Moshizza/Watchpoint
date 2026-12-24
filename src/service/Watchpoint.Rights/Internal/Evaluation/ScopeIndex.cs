@@ -177,7 +177,7 @@ internal sealed class ScopeIndex
             return true;
         }
 
-        if (OnlyLocations(scope) && scope.LocationsSubtree!.Any(root => LocationWithin(location, root)))
+        if (CoversWholeLocation(scope, location))
         {
             return true;
         }
@@ -193,6 +193,13 @@ internal sealed class ScopeIndex
 
         return false;
     }
+
+    /// <summary>Whether a grant scope covers a location with everything in it, not only some of its devices.</summary>
+    /// <param name="scope">The scope.</param>
+    /// <param name="location">The location.</param>
+    /// <returns><see langword="true"/> when covered.</returns>
+    public bool CoversWholeLocation(GrantScope scope, LocationId location) =>
+        scope.Everything || (OnlyLocations(scope) && scope.LocationsSubtree!.Any(root => LocationWithin(location, root)));
 
     /// <summary>The locations a scope covers as a whole (subtrees of a location-only scope).</summary>
     /// <param name="scope">The scope.</param>

@@ -96,7 +96,7 @@ internal sealed record BrokerLastMessage(long Sequence, string? MessageId);
 internal readonly record struct BrokerAck(long Sequence, bool Duplicate);
 
 /// <summary>The state of a stream.</summary>
-internal readonly record struct BrokerStreamState(long FirstSequence, long LastSequence, long Messages);
+internal readonly record struct BrokerStreamState(long FirstSequence, long LastSequence, long Messages, DateTimeOffset Created = default);
 
 /// <summary>A message read from a stream.</summary>
 internal sealed record BrokerDelivery(long Sequence, string Subject, IReadOnlyDictionary<string, string> Headers, ReadOnlyMemory<byte> Payload);

@@ -361,6 +361,10 @@ internal sealed class TestParticipant : ISnapshotParticipant
 
     public long StoredSystem { get; set; }
 
+    public Dictionary<int, (SnapshotPosition Position, bool Reset)> Continued { get; } = [];
+
+    public void GoOn(int partition, SnapshotPosition position, bool reset) => Continued[partition] = (position, reset);
+
     public SnapshotPosition Position(int partition) => Positions.GetValueOrDefault(partition);
 
     public SnapshotPosition StoredPosition(long checkpoint, IReadOnlyList<StateItem> items) => new(checkpoint, StoredSystem);

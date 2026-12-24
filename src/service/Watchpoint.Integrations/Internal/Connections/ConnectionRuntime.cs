@@ -721,9 +721,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     _hostReturnStarts = 0;
                     Interlocked.Exchange(ref _lastConnectedTicks, _time.GetUtcNow().UtcTicks);
 
-                    // Resume the polling loops before the state is published, as the disconnect path pauses them before
-                    // it: whoever sees Connected also sees polling running (IRT-U-053 failed on the reverse order).
+                    // Resume the polling loops and accept calls before the state is published, as the disconnect path stops
+                    // both before it: whoever sees Connected also sees polling running (IRT-U-053 failed on the reverse
+                    // order) and can call the connector (IRT-U-093: a reconciliation was refused as "not running").
                     services.Scheduler.SetConnected(true);
+                    Volatile.Write(ref _running, instance);
                     Transition(next, _flooding ? _reason : message);
 
                     // Symmetric to MarkRootServersUnknownAsync (ConnectionStateRecorder, on Faulted/Stopping/Disabled,
@@ -742,7 +744,6 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                             status == ConnectorStatus.Connected ? "irt.connection.connected" : "irt.connection.degraded"));
                     }
 
-                    Volatile.Write(ref _running, instance);
                     if (firstConnect)
                     {
                         OnConnected(instance);

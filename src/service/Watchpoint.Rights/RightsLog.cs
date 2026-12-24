@@ -16,6 +16,9 @@ internal static partial class RightsLog
     [LoggerMessage(EventId = 2803, Level = LogLevel.Warning, Message = "Could not apply the grant schedules; tried again")]
     public static partial void ScheduleWatchFailed(ILogger logger, Exception exception);
 
+    [LoggerMessage(EventId = 2804, Level = LogLevel.Warning, Message = "{Count} users who are not administrators can publish configuration (config.publish)")]
+    public static partial void ConfigurationPublishers(ILogger logger, int count);
+
     [LoggerMessage(EventId = 2810, Level = LogLevel.Information, Message = "Rights copy {OperationId} by {Actor}: {Targets} targets, +{Added} −{Removed} ~{Changed}")]
     public static partial void CopyApplied(ILogger logger, Guid operationId, Guid actor, int targets, int added, int removed, int changed);
 

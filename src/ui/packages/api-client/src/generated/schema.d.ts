@@ -1912,7 +1912,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Drafts the caller owns (mine=true) or also collaborates on */
+        /** Drafts the caller owns (mine=true), or also collaborates on or may approve */
         get: operations["Drafts_List"];
         put?: never;
         /** Create an open draft */
@@ -2136,7 +2136,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** A version with its entries and diff (entries of the types the caller may view) */
+        /** A version with its entries and diff (entries of the objects the caller may view) */
         get: operations["Versions_Get"];
         put?: never;
         post?: never;

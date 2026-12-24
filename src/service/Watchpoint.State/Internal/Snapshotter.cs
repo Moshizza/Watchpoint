@@ -15,7 +15,7 @@ namespace Watchpoint.State.Internal;
 /// next interval. In a cluster only the partitions of this node are written, each under the lease it was collected under; what was
 /// collected from a partition lost meanwhile is kept for the case that it comes back.
 /// </summary>
-internal sealed class Snapshotter : IAsyncDisposable
+internal sealed class Snapshotter : IAsyncDisposable, ILostRecordsStatus
 {
     private readonly StateStore _store;
     private readonly IPartitionWork _work;
@@ -30,6 +30,9 @@ internal sealed class Snapshotter : IAsyncDisposable
     // slot i + 1 the participant i) has another epoch, and what was collected from it before is worth nothing.
     private readonly Lock _sync = new();
     private readonly Dictionary<(int Slot, int Partition), int> _epochs = [];
+
+    // Which event-log stream the sequences of a slot belong to, and the stored checkpoint that is still to be lowered.
+    private readonly Dictionary<(int Slot, int Partition), (long? Stream, long? ResetFrom)> _streams = [];
     private readonly long[] _checkpoints = new long[Partitioning.PartitionCount];
     private readonly Dictionary<(int Participant, int Partition), Dictionary<(string Kind, Guid Key), StateItem?>> _pendingParticipant = [];
     private readonly Dictionary<(int Participant, int Partition), long> _participantCheckpoints = [];
@@ -104,6 +107,43 @@ internal sealed class Snapshotter : IAsyncDisposable
             _epochs[(0, partition)] = Epoch(0, partition) + 1;
             _unwritten.Remove(partition);
             SetCheckpoint(partition, checkpoint);
+        }
+    }
+
+    /// <summary>Sets the stream of what is written for a slot (0 the state, i + 1 the participant i), and the checkpoint to lower.</summary>
+    public void SetStream(int slot, int partition, long? stream, long? resetFrom)
+    {
+        lock (_sync)
+        {
+            _streams[(slot, partition)] = (stream, resetFrom);
+        }
+    }
+
+    /// <summary>Gets a value indicating whether a partition of this node still has a checkpoint of a lost stream stored.</summary>
+    public bool Pending
+    {
+        get
+        {
+            lock (_sync)
+            {
+                return _streams.Any(s => s.Value.ResetFrom is not null && _ownership.OwnsPartition(s.Key.Partition));
+            }
+        }
+    }
+
+    private (long? Stream, long? ResetFrom) StreamOf(int slot, int partition)
+    {
+        lock (_sync)
+        {
+            return _streams.GetValueOrDefault((slot, partition));
+        }
+    }
+
+    private void ResetDone(int slot, int partition)
+    {
+        if (_streams.TryGetValue((slot, partition), out var stream))
+        {
+            _streams[(slot, partition)] = (stream.Stream, null);
         }
     }
 
@@ -288,7 +328,8 @@ internal sealed class Snapshotter : IAsyncDisposable
     {
         var partition = snapshot.Partition;
         var previous = Checkpoint(partition);
-        if (snapshot.Upserts.Count == 0 && snapshot.Deletes.Count == 0 && snapshot.Sequence == previous)
+        var (stream, resetFrom) = StreamOf(0, partition);
+        if (snapshot.Upserts.Count == 0 && snapshot.Deletes.Count == 0 && snapshot.Sequence == previous && resetFrom is null)
         {
             Written(0, partition, epoch, () => _unwritten.Remove(partition));
             return true;
@@ -299,7 +340,7 @@ internal sealed class Snapshotter : IAsyncDisposable
         {
             var (upserts, deletes) = batches[b];
             var last = b == batches.Count - 1;
-            var batch = new StateSnapshotBatch(StateSerializer.Consumer, partition, last ? snapshot.Sequence : previous, upserts, deletes) { CollectedAt = snapshot.Sequence };
+            var batch = new StateSnapshotBatch(StateSerializer.Consumer, partition, last ? snapshot.Sequence : previous, upserts, deletes) { CollectedAt = snapshot.Sequence, Stream = stream, ResetFrom = resetFrom };
             try
             {
                 if (!await _persistence.WriteSnapshotAsync(batch, ct).ConfigureAwait(false))
@@ -319,6 +360,7 @@ internal sealed class Snapshotter : IAsyncDisposable
         {
             _unwritten.Remove(partition);
             SetCheckpoint(partition, snapshot.Sequence);
+            ResetDone(0, partition);
         });
         StateLog.SnapshotWritten(_logger, partition, snapshot.Upserts.Count, snapshot.Sequence);
         return true;
@@ -378,7 +420,8 @@ internal sealed class Snapshotter : IAsyncDisposable
 
         var upserts = merged.Values.Where(v => v is not null).Select(v => v!).ToList();
         var deletes = merged.Where(kv => kv.Value is null).Select(kv => new StateItemKey(kv.Key.Kind, kv.Key.Key)).ToList();
-        if (upserts.Count == 0 && deletes.Count == 0 && previous == sequence)
+        var (stream, resetFrom) = StreamOf(index + 1, partition);
+        if (upserts.Count == 0 && deletes.Count == 0 && previous == sequence && resetFrom is null)
         {
             return true;
         }
@@ -389,7 +432,7 @@ internal sealed class Snapshotter : IAsyncDisposable
             var (u, d) = batches[b];
             try
             {
-                var batch = new StateSnapshotBatch(participant.Consumer, partition, b == batches.Count - 1 ? sequence : previous, u, d) { CollectedAt = sequence };
+                var batch = new StateSnapshotBatch(participant.Consumer, partition, b == batches.Count - 1 ? sequence : previous, u, d) { CollectedAt = sequence, Stream = stream, ResetFrom = resetFrom };
                 if (!await _persistence.WriteSnapshotAsync(batch, ct).ConfigureAwait(false))
                 {
                     StateLog.SnapshotOutdated(_logger, partition, sequence);
@@ -407,6 +450,7 @@ internal sealed class Snapshotter : IAsyncDisposable
         {
             merged.Clear();
             _participantCheckpoints[key] = sequence;
+            ResetDone(index + 1, partition);
         });
         return true;
     }

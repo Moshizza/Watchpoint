@@ -508,6 +508,8 @@
       "result": "النتيجة"
     },
     "journal": {
+      "unknownUser": "مستخدم غير معروف",
+      "unknownDevice": "جهاز غير معروف",
       "title": "سجل الأوامر",
       "mine": "أوامري",
       "all": "كل الأوامر",
@@ -634,6 +636,11 @@
     "host": {
       "childProcessFailed": {
         "title": "فشلت إحدى عمليات الخدمة"
+      }
+    },
+    "eventLog": {
+      "recordsLost": {
+        "title": "سجلات من سجل الأحداث مفقودة"
       }
     },
     "history": {
@@ -988,8 +995,8 @@
     "count": "×{count}",
     "siteTime": "توقيت الموقع ({zone})",
     "noOwner": "—",
-    "ownerGroup": "المجموعة {id}",
-    "unknownUser": "المستخدم {id}",
+    "unknownGroup": "مجموعة غير معروفة",
+    "unknownUser": "مستخدم غير معروف",
     "select": "تحديد {title}",
     "selected": "{count} محدد",
     "filters": {
@@ -1076,6 +1083,7 @@
       "personalHidden": "البيانات الشخصية مخفية"
     },
     "timeline": {
+      "workstation": "محطة العمل {name}",
       "title": "التسلسل الزمني",
       "behind": "قد يكون السجل غير مكتمل.",
       "reload": "إعادة التحميل",
@@ -1263,6 +1271,7 @@
       "before": "الحالي",
       "after": "المسودة",
       "empty": "لا تحتوي المسودة على تغييرات.",
+      "hidden": "{count, plural, one {تغيير واحد لعنصر لا يمكنك رؤيته غير معروض.} two {تغييران لعناصر لا يمكنك رؤيتها غير معروضين.} few {# تغييرات لعناصر لا يمكنك رؤيتها غير معروضة.} other {# تغييرًا لعناصر لا يمكنك رؤيتها غير معروضة.}}",
       "versions": "الأساس v{base} · الحالي v{live}",
       "changedMeanwhile": "تغيّر في الأثناء: حلّ",
       "revert": "تراجع",
@@ -2780,6 +2789,7 @@
       "disk": "القرص {volume} في {node}",
       "eventLogCluster": "عنقود سجل الأحداث",
       "eventLogConsumer": "مستهلك سجل الأحداث {consumer}",
+      "eventLogPositions": "مواضع سجل الأحداث",
       "eventLogRetention": "مدة الاحتفاظ بسجل الأحداث",
       "eventLogStorage": "تخزين سجل الأحداث",
       "failedSignIns": "محاولات تسجيل الدخول الفاشلة على {node}",
@@ -2813,6 +2823,7 @@
       "connectionState": "حالة الاتصال: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
       "databaseUnreachable": "تعذّر الوصول إلى قاعدة البيانات.",
       "eventLogAtFloor": "تدفق سجل الأحداث في حده الأدنى: مدة الاحتفاظ قصيرة.",
+      "eventLogRecordsLost": "فُقد سجل الأحداث أو استُعيد؛ قد تكون بعض السجلات مفقودة",
       "eventLogMembersDown": "{up} من {total} من خوادم سجل الأحداث تعمل.",
       "gatewayDown": "البوابة متوقفة.",
       "historyJobFailing": "فشلت مهمة {table} {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",

@@ -99,6 +99,19 @@ public interface IFileReplicator                                   // M9 (CLU); 
 }
 ```
 
+Contract rules:
+
+- `IFileReferences.AddAsync`, `RemoveAsync` and `ReplaceForEntityAsync` return `Task<Result>`: a file that does not exist or
+  is deleted cannot be referenced (`files.file.not_found`), and a refused replacement changes nothing.
+- `NewFile.Category` and `CopyAsync` take the category **code**.
+- `CreateSignedUrl` is `Task<Result<string>> CreateSignedUrlAsync(FileId id, ICurrentUser user, TimeSpan lifetime, …)`: it runs
+  the category's `CanRead` for that user before it signs. `DeleteAsync` has no force: a referenced file is not deleted.
+- The name is the last segment of what the client sent (either separator), display only. Paths on disk are built from a
+  UUID or a computed SHA-256 only.
+- Nothing tells a user that the same content was already stored: an upload is read, written and renamed over the blob
+  whether or not it exists, and quotas count every file row, not the distinct blobs.
+- `IFileReplicator` does not throw from `OnStoredAsync`: the file is already stored.
+
 Categories are registered by modules at start-up (phase `Catalogue`) — a file can only be
 stored in a registered category. v1 categories:
 
@@ -123,11 +136,15 @@ stored in a registered category. v1 categories:
   Identical content is stored once (reference counting by metadata rows).
 - Metadata in `wp_files` (§9). A blob is deleted when no `files` row with state ≠ Deleted points
   to it and the GC grace period passed.
+- Writers and the garbage collector of all nodes serialise on a row per (node, sha256) in `wp_files.blobs`; an upload
+  renames the blob and inserts the file row under that lock. A crash leaves at most a file in `tmp/` (removed at start) or
+  a blob without a row (removed by the collector after the grace period). The blob folders are flushed after the rename.
 - Integrity: a weekly job re-hashes a sample (1 % or 10 GB, whichever smaller) of blobs; mismatch →
   `files.integrity.mismatch` health warning, file quarantined, replicator asked for a good copy
   (M9).
 - Disk space: before accepting uploads, free space must stay above `Files:MinFreeBytes`
-  (default 5 GB) → `files.disk.full` (503-like Unavailable).
+  (default 5 GB) → `files.disk.full` (503-like Unavailable). The reserve is for the database and NATS on the same volume;
+  an upload stops as soon as it would use it.
 
 ## 6. Upload and download
 
@@ -145,7 +162,10 @@ stored in a registered category. v1 categories:
 | `DELETE /api/v1/files/{id}` | owner module rule | Soft delete (refused if referenced: `files.file.referenced`) |
 
 Permission checks are delegated: each category registers an `IFileAccessPolicy` (`CanUpload`,
-`CanRead(file, user)`, `CanDelete`) — e.g. VID checks `video.export` + device scope of the clip.
+`CanRead(file, references, user)`, `CanDelete`) — e.g. VID checks `video.export` + device scope of the clip. The policy is
+asked about the file **and the entities that reference it** (an upload names its target entity), not only about a general
+permission. A category without a policy refuses everyone. A user without the right gets `files.file.not_found` (404), as for
+a file that does not exist. PDF and SVG are served as attachments.
 
 ### 6.2 Signed URLs
 
@@ -158,7 +178,9 @@ client page, which requests a signed URL with the user's own session.
 ### 6.3 Validation and scanning
 
 1. Size ≤ category max; declared content type in allowed set.
-2. `ContentSniffer`: magic bytes must match the declared type (PNG, JPEG, PDF, ZIP/XLSX, MP4,
+2. A type that needs a category validator (SVG, PDF) is refused (`files.content.type_not_allowed`) while no validator for it
+   is installed. Without a declared type, the magic bytes decide. Text types must be UTF-8 with no control characters.
+   `ContentSniffer`: magic bytes must match the declared type (PNG, JPEG, PDF, ZIP/XLSX, MP4,
    SVG/XML, JSON, CSV text) → mismatch `files.content.type_mismatch`.
 3. Category validator (`IFileValidator`): images decoded header-only (dimensions ≤ 30,000 px,
    decompression-bomb guard: width × height ≤ 400 MP); SVG sanitised (§6.4); PDF: header and
@@ -196,13 +218,19 @@ metadata `sanitised=true` and counts of removed items.
 
 `FileStore` calls `IFileReplicator.OnStoredAsync` after storing; `OpenAsync` calls
 `FetchMissingAsync` when metadata exists but the blob is missing locally (another node stored it).
-Single node: `NoopReplicator` (missing blob → `files.blob.missing`, health error).
+Single node: `NoopReplicator` (a blob lost on the node that stored it → `files.blob.missing`, health error).
+
+Until replication exists (T9.03), a file lives on the node that stored it (`files.node_id`). Another node serves its metadata,
+and answers `files.blob.elsewhere` (503, args `node`) for its content and for chunks of its upload sessions: no proxy, no
+redirect, no health error, never a quarantine. The collector of a node purges only that node's blobs.
 
 ## 9. Data (`wp_files`)
 
 | Table | Columns |
 |---|---|
-| `files` | id, name, content_type, size, sha256 char(64), category, created_by, created_by_module, created_at, expires_at, metadata jsonb, state smallint, deleted_at — index sha256, (category, created_at), expires_at |
+| `files` | id, name, content_type, size, sha256 char(64), category, created_by, created_by_module, created_at, expires_at, metadata jsonb, state smallint, deleted_at, node_id, revision (row lock) — index sha256, (category, created_at), expires_at |
+| `blobs` | node_id, sha256, revision — PK (node_id, sha256); the lock of a blob |
+| `category_usage` | category (PK), revision; the lock under which a quota is checked |
 | `file_refs` | file_id, owner_module, entity_type, entity_id, role — PK (file_id, owner_module, entity_type, entity_id, role); index (owner_module, entity_type, entity_id) |
 | `upload_sessions` | id, name, category, size, sha256, created_by, created_at, expires_at, received jsonb (ranges), tmp_path |
 
@@ -221,18 +249,20 @@ Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown
 `files.content.invalid` (validator), `files.content.infected`, `files.quota.exceeded`,
 `files.disk.full`, `files.upload.not_found`, `files.upload.range_invalid`,
 `files.upload.hash_mismatch`, `files.url.invalid_signature`, `files.url.expired`,
-`files.blob.missing`.
+`files.content.range_invalid`, `files.blob.missing`, `files.blob.elsewhere`.
 
 ## 11. Observability
 
 | EventId | Level | Message |
 |---|---|---|
-| 2300 | Debug | File {FileId} stored ({Category}, {Size} bytes, dedup {Dedup}) |
+| 2300 | Debug | File {FileId} stored ({Category}, {Size} bytes) |
 | 2301 | Warning | Upload rejected: {Reason} |
 | 2310 | Warning | File {FileId} quarantined: {Threat} |
 | 2320 | Information | GC: {Deleted} files soft-deleted, {Purged} blobs purged, {Freed} bytes freed |
 | 2330 | Error | Blob integrity mismatch for {Sha256} |
-| 2331 | Error | Disk free space below minimum ({Free} bytes) |
+| 2331 | Error | Disk free space below minimum |
+| 2332 | Error | The blob of file {FileId} is missing |
+| 2333 | Information | Removed {Count} unfinished uploads |
 
 Metrics: `watchpoint.files.bytes` (gauge per category), `watchpoint.files.uploads` (counter,
 result), `watchpoint.files.downloads` (counter, category).

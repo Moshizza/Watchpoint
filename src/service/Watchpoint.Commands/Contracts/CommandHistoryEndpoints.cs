@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
 using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Model.Contracts;
@@ -28,12 +29,13 @@ internal static class CommandHistoryEndpoints
     internal sealed record HistoryCommandDto(
         Guid Id, Guid? GroupId, Guid DeviceId, string? DeviceName, string Command, JsonElement Arguments, JsonElement Issuer, string? Reason, Risk? EffectiveRisk,
         CommandPriority? Priority, CommandState State, DateTimeOffset RequestedAt, DateTimeOffset? QueuedAt, DateTimeOffset? DispatchedAt,
-        DateTimeOffset? CompletedAt, DateTimeOffset? VerifiedAt, int Attempt, Guid? ApprovedBy, CommandsEndpoints.FailureDto? Failure, RejectionDto? Rejection);
+        DateTimeOffset? CompletedAt, DateTimeOffset? VerifiedAt, int Attempt, Guid? ApprovedBy, string? ApprovedByName, CommandsEndpoints.FailureDto? Failure, RejectionDto? Rejection,
+        string? IssuerUserName);
 
     /// <summary>Why a command was rejected.</summary>
     internal sealed record RejectionDto(string Code, IReadOnlyDictionary<string, string?> Args);
 
-    private static async Task<IResult> ListAsync(HttpContext http, [FromServices] IHistoryQueries history, [FromServices] TimeProvider time, CancellationToken ct)
+    private static async Task<IResult> ListAsync(HttpContext http, [FromServices] IHistoryQueries history, [FromServices] IUserNames names, [FromServices] TimeProvider time, CancellationToken ct)
     {
         if (!http.Paging().TryGetValue(out var paging, out var error)
             || !Bind(http.Request.Query, time.GetUtcNow(), out var mine).TryGetValue(out var query, out error))
@@ -41,14 +43,14 @@ internal static class CommandHistoryEndpoints
             return HttpResults.Problem(error);
         }
 
-        // As GET /commands: those of other users need commands.viewAll, within its scope; without it the caller's own.
+        // As GET /commands: the caller's own, and with commands.viewAll those of others within its scope.
         var user = http.CurrentUser();
         var viewAll = PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission);
         query = query with { Reader = user.UserId };
         if (!mine && await user.HasPermissionAsync(viewAll, ct).ConfigureAwait(false))
         {
             var scope = await user.GetVisibleScopeAsync(viewAll, ct).ConfigureAwait(false);
-            query = query with { Scope = scope.IsEverything ? null : new HistoryScope(null, [.. scope.Devices ?? new HashSet<DeviceId>()]) };
+            query = query with { Scope = scope.IsEverything ? null : new HistoryScope(null, [.. scope.Devices ?? new HashSet<DeviceId>()]), OwnUser = user.UserId };
         }
         else
         {
@@ -56,7 +58,7 @@ internal static class CommandHistoryEndpoints
         }
 
         var page = await history.QueryCommandsAsync(query, paging.Page, ct).ConfigureAwait(false);
-        return HttpResults.From(page, p => ApiResults.Page([.. p.Items.Select(ToDto)], p.NextCursor));
+        return HttpResults.From(page, p => ApiResults.Page([.. p.Items.Select(r => ToDto(r, names))], p.NextCursor));
     }
 
     /// <summary>Binds <c>from</c>, <c>to</c>, <c>device</c>, <c>state</c>, <c>path</c> and <c>location</c>; <c>mine</c> is returned apart (the endpoint sets the issuer).</summary>
@@ -80,16 +82,21 @@ internal static class CommandHistoryEndpoints
             : new CommandHistoryQuery(from, to, devices, States: states, Path: path?.Value, LocationsSubtree: locations);
     }
 
-    internal static HistoryCommandDto ToDto(CommandHistoryRow r)
+    internal static HistoryCommandDto ToDto(CommandHistoryRow r, IUserNames names)
     {
+        var approvedBy = ApprovedBy(r);
+
         // A record of failure has a category; one of rejection has the code of the error.
         var failed = r.Failure is { ValueKind: JsonValueKind.Object } f && f.TryGetProperty("category", out _);
         return new HistoryCommandDto(
             r.Id, r.GroupId, r.DeviceId, r.DeviceName, r.Path, r.Arguments, r.Issuer, r.Reason, r.Risk < 0 ? null : (Risk)r.Risk,
             r.Priority < 0 ? null : (CommandPriority)r.Priority, Enum.Parse<CommandState>(r.State.ToString()), r.RequestedAt, r.QueuedAt, r.DispatchedAt,
-            r.CompletedAt, r.VerifiedAt, r.Attempt, ApprovedBy(r),
+            r.CompletedAt, r.VerifiedAt, r.Attempt, approvedBy, Name(approvedBy),
             failed ? r.Failure!.Value.Deserialize<CommandsEndpoints.FailureDto>(ApiJson.Options) : null,
-            failed || r.Failure is null ? null : r.Failure.Value.Deserialize<RejectionDto>(ApiJson.Options));
+            failed || r.Failure is null ? null : r.Failure.Value.Deserialize<RejectionDto>(ApiJson.Options),
+            Name(r.IssuerUser));
+
+        string? Name(Guid? user) => names.NameOf(user is { } id ? UserId.From(id) : null);
     }
 
     private static Guid? ApprovedBy(CommandHistoryRow r) =>

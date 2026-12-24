@@ -416,6 +416,7 @@ describe('drafts', () => {
           items: url.searchParams.get('mine') === 'true' ? [] : [summaryOf(theirs), summaryOf(mine)],
         }),
         'GET /api/v1/drafts/{id}': ({ params }) => (params['id'] === 'd2' ? theirs : mine),
+        'GET /api/v1/drafts/{id}/diff': ({ params }) => ({ items: [], hiddenEntries: params['id'] === 'd2' ? 2 : 0 }),
         'POST /api/v1/drafts/{id}/approve': ({ params }) => {
           calls.push(`approve ${params['id'] ?? ''}`);
           return { status: 'published', version: 8 };
@@ -434,6 +435,8 @@ describe('drafts', () => {
 
     await user.click(within(panel).getByRole('button', { name: 'Bob changes' }));
     const item = await within(panel).findByTestId('approval-item');
+    // What they may not see is counted, so that nobody takes the diff for all there is.
+    await within(item).findByText('2 changes of objects you may not see are not shown.');
     await user.click(await within(item).findByRole('button', { name: 'Approve' }));
     await waitFor(() => expect(calls).toEqual(['approve d2']));
 

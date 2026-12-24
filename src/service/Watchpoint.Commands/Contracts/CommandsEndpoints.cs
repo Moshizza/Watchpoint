@@ -9,6 +9,7 @@ using Microsoft.Extensions.Primitives;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Commands.Internal.Groups;
 using Watchpoint.Integration.Abstractions.Model;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
@@ -76,35 +77,42 @@ public static class CommandsEndpoints
         Guid Id, string? ClientCommandId, Guid? GroupId, Guid DeviceId, string Command, IReadOnlyDictionary<string, WpValue> Arguments,
         CommandIssuer Issuer, string? Reason, Risk EffectiveRisk, CommandPriority Priority, TimeSpan Timeout, DateTimeOffset? NotBefore,
         DateTimeOffset ExpiresAt, ApprovalDto? Approval, CommandState State, DateTimeOffset RequestedAt, DateTimeOffset? QueuedAt,
-        DateTimeOffset? DispatchedAt, DateTimeOffset? CompletedAt, DateTimeOffset? VerifiedAt, int Attempt, FailureDto? Failure);
+        DateTimeOffset? DispatchedAt, DateTimeOffset? CompletedAt, DateTimeOffset? VerifiedAt, int Attempt, FailureDto? Failure,
+        string? IssuerUserName);
 
     /// <summary>The approval of a four-eyes command.</summary>
-    internal sealed record ApprovalDto(Guid? ApprovedBy, DateTimeOffset? ApprovedAt, DateTimeOffset RequestExpiresAt);
+    internal sealed record ApprovalDto(Guid? ApprovedBy, string? ApprovedByName, DateTimeOffset? ApprovedAt, DateTimeOffset RequestExpiresAt);
 
     /// <summary>Why a command did not succeed.</summary>
     internal sealed record FailureDto(FailureCategory Category, string MessageKey, IReadOnlyDictionary<string, string?> Args, string? VendorCode);
 
     /// <summary>A command a caller may run on a device.</summary>
     internal sealed record AvailableDto(string Command, JsonElement Parameters, Risk EffectiveRisk, bool RequiresReason, bool RequiresStepUp,
-        bool RequiresApproval, bool Batchable);
+        bool RequiresApproval, bool Batchable, IReadOnlyList<ArgumentRequirement> ByArgument)
+    {
+        public static AvailableDto Of(AvailableCommand a) =>
+            new(a.Path.Value, a.Parameters.RawElement, a.EffectiveRisk, a.RequiresReason, a.RequiresStepUp, a.RequiresApproval, a.Batchable, a.ByArgument);
+    }
 
     /// <summary>A group with its counters and children.</summary>
     internal sealed record GroupDto(Guid Id, string Command, CommandIssuer Issuer, DateTimeOffset RequestedAt, CommandGroupCounters Counters,
-        IReadOnlyList<GroupChildDto> Children, Guid? RetryOf, DateTimeOffset? CompletedAt);
+        IReadOnlyList<GroupChildDto> Children, Guid? RetryOf, DateTimeOffset? CompletedAt, string? IssuerUserName);
 
     /// <summary>A child of a group.</summary>
     internal sealed record GroupChildDto(Guid DeviceId, Guid? CommandId, CommandState State);
 
-    internal static CommandDto ToDto(Command c) => new(
+    internal static CommandDto ToDto(Command c, IUserNames names) => new(
         c.Id.Value, c.ClientCommandId, c.GroupId?.Value, c.Target.Value, c.Path.Value, c.Arguments, c.Issuer, c.Reason, c.EffectiveRisk, c.Priority,
         c.Timeout, c.NotBefore, c.ExpiresAt,
-        c.Approval is { } a ? new ApprovalDto(a.ApprovedBy?.Value, a.ApprovedAt, a.RequestExpiresAt) : null,
+        c.Approval is { } a ? new ApprovalDto(a.ApprovedBy?.Value, names.NameOf(a.ApprovedBy), a.ApprovedAt, a.RequestExpiresAt) : null,
         c.State, c.RequestedAt, c.QueuedAt, c.DispatchedAt, c.CompletedAt, c.VerifiedAt, c.Attempt,
-        c.Failure is { } f ? new FailureDto(f.Category, f.MessageKey, f.Args, f.VendorCode) : null);
+        c.Failure is { } f ? new FailureDto(f.Category, f.MessageKey, f.Args, f.VendorCode) : null,
+        names.NameOf(c.Issuer.Identity));
 
-    internal static GroupDto ToDto(CommandGroup g) => new(
+    internal static GroupDto ToDto(CommandGroup g, IUserNames names) => new(
         g.Id.Value, g.Path.Value, g.Issuer, g.RequestedAt, g.Counters,
-        [.. g.Children.Select(c => new GroupChildDto(c.Target.Value, c.CommandId?.Value, c.State))], g.RetryOf?.Value, g.CompletedAt);
+        [.. g.Children.Select(c => new GroupChildDto(c.Target.Value, c.CommandId?.Value, c.State))], g.RetryOf?.Value, g.CompletedAt,
+        names.NameOf(g.Issuer.Identity));
 
     /// <summary>The issuer of a request made through the API: the current user and session.</summary>
     internal static CommandIssuer.User IssuerOf(ICurrentUser user) => new(user.UserId, user.SessionId, user.ClientKind, null);
@@ -268,7 +276,7 @@ public static class CommandsEndpoints
     }
 
     private static async Task<IResult> GetAsync(Guid id, HttpContext http, [FromServices] ICommandService commands, [FromServices] ICommandAuthorizer authorizer,
-        [FromServices] TimeProvider time, CancellationToken ct)
+        [FromServices] TimeProvider time, [FromServices] IUserNames names, CancellationToken ct)
     {
         var commandId = CommandId.From(id);
         if (!commands.Get(commandId).TryGetValue(out var command, out var error))
@@ -278,11 +286,11 @@ public static class CommandsEndpoints
 
         // Not readable by the caller: as if it did not exist.
         return await CanViewAsync(http.CurrentUser(), command, authorizer, time, ct).ConfigureAwait(false)
-            ? ApiResults.Ok(ToDto(command))
+            ? ApiResults.Ok(ToDto(command, names))
             : HttpResults.Problem(CommandErrors.CommandNotFound(commandId));
     }
 
-    private static async Task<IResult> List(HttpContext http, [FromServices] ICommandService commands, CancellationToken ct)
+    private static async Task<IResult> List(HttpContext http, [FromServices] ICommandService commands, [FromServices] IUserNames names, CancellationToken ct)
     {
         var paging = http.Paging();
         if (!paging.TryGetValue(out var p, out var pagingError))
@@ -296,13 +304,13 @@ public static class CommandsEndpoints
             return HttpResults.Problem(error);
         }
 
-        // Other users' commands need commands.viewAll, within its scope; without it the list holds the caller's own.
+        // The caller's own, to any device, and with commands.viewAll those of others within its scope.
         var user = http.CurrentUser();
         var viewAll = PermissionCode.FromTrusted(ViewAllPermission);
         if (!mine && await user.HasPermissionAsync(viewAll, ct).ConfigureAwait(false))
         {
             var scope = await user.GetVisibleScopeAsync(viewAll, ct).ConfigureAwait(false);
-            query = query with { Within = scope.IsEverything ? null : scope.Devices ?? new HashSet<DeviceId>() };
+            query = query with { Within = scope.IsEverything ? null : scope.Devices ?? new HashSet<DeviceId>(), Own = user.UserId };
         }
         else
         {
@@ -310,7 +318,7 @@ public static class CommandsEndpoints
         }
 
         var page = commands.List(query, p.Page);
-        return HttpResults.From(page, x => ApiResults.Page([.. x.Items.Select(ToDto)], x.NextCursor));
+        return HttpResults.From(page, x => ApiResults.Page([.. x.Items.Select(c => ToDto(c, names))], x.NextCursor));
     }
 
     /// <summary>Binds <c>device</c>, <c>state</c> (repeated or comma-separated), <c>from</c>, <c>to</c>, <c>group</c>; <c>mine</c> is returned apart (the endpoint sets the issuer).</summary>
@@ -427,10 +435,10 @@ public static class CommandsEndpoints
 
     private static IResult Available(Guid id, HttpContext http, [FromServices] ICommandService commands) =>
         ApiResults.Ok(commands.GetAvailable(DeviceId.From(id), IssuerOf(http.CurrentUser()))
-            .Select(a => new AvailableDto(a.Path.Value, a.Parameters.RawElement, a.EffectiveRisk, a.RequiresReason, a.RequiresStepUp, a.RequiresApproval, a.Batchable))
+            .Select(AvailableDto.Of)
             .ToList());
 
-    internal static async Task<IResult> GetGroupAsync(Guid id, HttpContext http, [FromServices] GroupCommandCoordinator groups, CancellationToken ct)
+    internal static async Task<IResult> GetGroupAsync(Guid id, HttpContext http, [FromServices] GroupCommandCoordinator groups, [FromServices] IUserNames names, CancellationToken ct)
     {
         var groupId = CommandId.From(id);
         if (groups.Find(groupId) is not { } found)
@@ -442,7 +450,7 @@ public static class CommandsEndpoints
 
         // None of its devices readable by the caller: as if it did not exist.
         return groups.View(groupId, visible) is { } group
-            ? ApiResults.Ok(ToDto(group))
+            ? ApiResults.Ok(ToDto(group, names))
             : HttpResults.Problem(CommandErrors.CommandNotFound(groupId));
     }
 

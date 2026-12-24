@@ -40,7 +40,8 @@ internal static class Simulators
         created.IsSuccess.ShouldBeTrue(created.IsSuccess ? null : created.Error.Code.Value + " " + created.Error.DeveloperDetail);
         await Eventually.UntilAsync(() => manager.GetStatus(created.Value).State == ConnectionState.Connected, TestTimeouts.Container,
             "the simulator connected", ct: Ct);
-        (await manager.DescribeAndReconcileAsync(created.Value, Ct)).IsSuccess.ShouldBeTrue();
+        var reconciled = await manager.DescribeAndReconcileAsync(created.Value, Ct);
+        reconciled.IsSuccess.ShouldBeTrue(reconciled.IsSuccess ? null : reconciled.Error.Code.Value + " " + reconciled.Error.DeveloperDetail);
         await Eventually.UntilAsync(() => node.Get<IRegistryReader>().GetServersOfConnection(created.Value).Count > 0, TestTimeouts.Container, "imported", ct: Ct);
         return created.Value;
     }

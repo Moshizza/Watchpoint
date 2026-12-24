@@ -136,6 +136,7 @@
       "orphaned": "Device {deviceId} is no longer reported by its system."
     },
     "not_supported": "This device does not support the command {path}.",
+    "key_reused": "This request key was already used for another command; send the command again with a new key.",
     "outside_schedule": "You may not run this command at this time.",
     "client_kind_not_allowed": "This command cannot be run from this client ({clientKind}).",
     "reason": {
@@ -461,7 +462,8 @@
       "unavailable": "The data log is unavailable; try again later."
     },
     "observation": {
-      "malformed": "The observation is malformed."
+      "malformed": "The observation is malformed.",
+      "superseded": "The connection now runs on another node, which reports the current values."
     },
     "partition": {
       "not_owned": "Partition {partition} is handled by another node; try again on that node."
@@ -877,6 +879,32 @@
       "negative": "Thresholds cannot be negative.",
       "order": "The error threshold ({error}) must be beyond the warning threshold ({warning}).",
       "sustain_range": "The duration must be between 0 and {max}."
+    }
+  },
+  "files": {
+    "file": {
+      "not_found": "The file was not found."
+    },
+    "category": {
+      "unknown": "Unknown file category ({category})."
+    },
+    "size": {
+      "too_large": "The file is too large (at most {limit} bytes)."
+    },
+    "content": {
+      "type_not_allowed": "This type of file is not accepted here.",
+      "type_mismatch": "The content of the file does not match its type ({type}).",
+      "range_invalid": "The requested part is outside the file."
+    },
+    "quota": {
+      "exceeded": "The storage space for this kind of file is full (limit: {limit} bytes)."
+    },
+    "disk": {
+      "full": "There is not enough free disk space on the server."
+    },
+    "blob": {
+      "missing": "The content of the file is missing on the server.",
+      "elsewhere": "The content of the file is on another node ({node})."
     }
   }
 }

@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { expectNoUntranslatedText } from '@watchpoint/testing';
 import { describe, expect, it } from 'vitest';
 import { device, loc } from '../test-support/fixtures.ts';
-import { json, problem, renderOperation, type Handler } from '../test-support/harness.tsx';
+import { problem, renderOperation, type Handler } from '../test-support/harness.tsx';
 import { alarmsExtension } from './extension.tsx';
 import { compareAlarms, type AlarmItem } from './model.ts';
 import { alarm } from './test-utils.ts';
@@ -17,7 +17,6 @@ const base: Record<string, Handler> = {
   'GET /api/v1/devices/{id}': ({ params }) =>
     device(params['id'] ?? '', params['id'] === 'd2' ? 'Lobby camera' : 'Front door'),
   'GET /api/v1/site': () => ({ id: 's', name: { default: 'Main' }, defaultTimezone: 'UTC', version: 1 }),
-  'GET /api/v1/users/{id}': ({ params }) => ({ id: params['id'], login: 'sara', displayName: 'Sara' }),
   'POST /api/v1/alarms/{id}/acknowledge': () => new Response(null, { status: 204 }),
   'POST /api/v1/alarms/acknowledge': ({ body }) => ({
     results: ((body as { ids: string[] }).ids ?? []).map((id) => ({ id, ok: true, error: null })),
@@ -223,11 +222,9 @@ describe('alarm console', () => {
     const h = await openConsole({
       'POST /api/v1/alarms/{id}/acknowledge': () => problem(409, 'alarms.already_acknowledged'),
       'GET /api/v1/alarms/{id}': () => ({
-        alarm: { ...a, state: 'acknowledged', acknowledgedBy: 'u-2' },
+        alarm: { ...a, state: 'acknowledged', acknowledgedBy: 'u-2', acknowledgedByName: 'Sara' },
         timeline: [],
       }),
-      'GET /api/v1/users/{id}': ({ params }) =>
-        params['id'] === 'u-2' ? { id: 'u-2', login: 'sara', displayName: 'Sara' } : json({}, 404),
     });
     snapshot(h, [a]);
     fireEvent.click(await screen.findByTestId('alarm-ack'));

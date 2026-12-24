@@ -508,6 +508,8 @@
       "result": "Résultat"
     },
     "journal": {
+      "unknownUser": "Utilisateur inconnu",
+      "unknownDevice": "Appareil inconnu",
       "title": "Journal des commandes",
       "mine": "Mes commandes",
       "all": "Toutes les commandes",
@@ -634,6 +636,11 @@
     "host": {
       "childProcessFailed": {
         "title": "Échec d’un processus du service"
+      }
+    },
+    "eventLog": {
+      "recordsLost": {
+        "title": "Des enregistrements du journal d'événements manquent"
       }
     },
     "history": {
@@ -988,8 +995,8 @@
     "count": "×{count}",
     "siteTime": "Heure du site ({zone})",
     "noOwner": "—",
-    "ownerGroup": "Groupe {id}",
-    "unknownUser": "Utilisateur {id}",
+    "unknownGroup": "Groupe inconnu",
+    "unknownUser": "Utilisateur inconnu",
     "select": "Sélectionner {title}",
     "selected": "{count, plural, one {# sélectionnée} other {# sélectionnées}}",
     "filters": {
@@ -1076,6 +1083,7 @@
       "personalHidden": "Données personnelles masquées"
     },
     "timeline": {
+      "workstation": "poste {name}",
       "title": "Chronologie",
       "behind": "L’historique est peut-être incomplet.",
       "reload": "Recharger",
@@ -1263,6 +1271,7 @@
       "before": "En service",
       "after": "Brouillon",
       "empty": "Le brouillon ne contient aucune modification.",
+      "hidden": "{count, plural, one {# modification d’un objet que vous ne pouvez pas voir n’est pas affichée.} other {# modifications d’objets que vous ne pouvez pas voir ne sont pas affichées.}}",
       "versions": "base v{base} · en service v{live}",
       "changedMeanwhile": "Modifié entre-temps : résoudre",
       "revert": "Annuler la modification",
@@ -2780,6 +2789,7 @@
       "disk": "Disque {volume} de {node}",
       "eventLogCluster": "Cluster du journal d’événements",
       "eventLogConsumer": "Consommateur {consumer} du journal",
+      "eventLogPositions": "Positions du journal d'événements",
       "eventLogRetention": "Rétention du journal d’événements",
       "eventLogStorage": "Stockage du journal d’événements",
       "failedSignIns": "Connexions échouées sur {node}",
@@ -2813,6 +2823,7 @@
       "connectionState": "La connexion est {state, select, connected {connectée} degraded {dégradée} reconnecting {en reconnexion} faulted {en défaut} other {arrêtée}} depuis {since}.",
       "databaseUnreachable": "La base de données est injoignable.",
       "eventLogAtFloor": "Le flux du journal est à sa taille minimale : la rétention est courte.",
+      "eventLogRecordsLost": "Le journal d'événements a été perdu ou restauré ; des enregistrements peuvent manquer",
       "eventLogMembersDown": "{up} serveurs du journal sur {total} sont actifs.",
       "gatewayDown": "La passerelle est arrêtée.",
       "historyJobFailing": "La tâche pour {table} a échoué {count, plural, one {# fois} other {# fois}} de suite (erreur {error}).",

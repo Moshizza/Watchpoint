@@ -18,6 +18,11 @@ public sealed record EntryRequest(ConfigObjectRef Ref, EntryOperation Operation,
 /// <param name="Problems">The problems of the entry and of the entries that refer to it.</param>
 public sealed record EntryResult(Draft Draft, DraftEntry? Entry, IReadOnlyList<Problem> Problems);
 
+/// <summary>A draft as one reader sees it.</summary>
+/// <param name="Draft">The draft, without the entries (and their problems) of objects the reader may not view.</param>
+/// <param name="HiddenEntries">How many entries are left out; 0 for the owner and the collaborators.</param>
+public sealed record DraftReading(Draft Draft, int HiddenEntries);
+
 /// <summary>A validation that runs in the background (spec CFG §5: large drafts).</summary>
 public interface IValidationJob
 {
@@ -48,9 +53,19 @@ public interface IDraftService
     /// <returns>The draft, or <c>config.draft.not_found</c> (also for a draft the user may not see).</returns>
     Task<Result<Draft>> GetAsync(DraftId id, UserId actor, CancellationToken ct);
 
+    /// <summary>
+    /// Reads a draft like <see cref="GetAsync"/>, and for somebody who may approve (<c>config.approve</c>) also one that awaits approval: with the entries
+    /// of the objects they may view, and how many others there are. Reading is all it allows; changing the draft stays with its makers.
+    /// </summary>
+    /// <param name="id">The draft.</param>
+    /// <param name="reader">The user.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The draft for the reader, or <c>config.draft.not_found</c>.</returns>
+    Task<Result<DraftReading>> ReadAsync(DraftId id, UserId reader, CancellationToken ct);
+
     /// <summary>Lists the drafts of a user.</summary>
     /// <param name="actor">The user.</param>
-    /// <param name="mine"><see langword="true"/> for the drafts the user owns, else also those shared with the user.</param>
+    /// <param name="mine"><see langword="true"/> for the drafts the user owns, else also those shared with the user and those the user may approve.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The drafts.</returns>
     Task<IReadOnlyList<Draft>> ListAsync(UserId actor, bool mine, CancellationToken ct);

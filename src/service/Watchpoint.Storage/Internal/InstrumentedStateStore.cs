@@ -32,4 +32,10 @@ internal sealed class InstrumentedStateStore(IStateStore inner, StorageMetrics m
         StateStoreRules.ValidateName(consumer, nameof(consumer));
         return inner.ReadCheckpointsAsync(consumer, ct);
     }
+
+    public Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct)
+    {
+        StateStoreRules.ValidateName(consumer, nameof(consumer));
+        return inner.ReadStreamsAsync(consumer, ct);
+    }
 }

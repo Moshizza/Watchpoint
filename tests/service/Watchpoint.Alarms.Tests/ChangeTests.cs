@@ -265,14 +265,14 @@ public sealed class ChangeTests : AlarmRig
         await _service.AcknowledgeAsync(alarm.Id, _op, Ct);
         var topic = new AlarmsTopic(_runtime, _query, _bands, new DiscardingNoticeSender());
 
-        using var json = JsonDocument.Parse(JsonSerializer.Serialize(topic.Dto(Current(alarm.Id)), ApiJson.Options));
+        using var json = JsonDocument.Parse(JsonSerializer.Serialize(topic.Dto(Current(alarm.Id), "en"), ApiJson.Options));
         var root = json.RootElement;
 
         root.EnumerateObject().Select(p => p.Name).ShouldBe(
         [
             "id", "ruleId", "ruleKey", "device", "state", "priority", "band", "titleKey", "titleArgs", "raisedAt", "lastOccurrenceAt", "count",
             "conditionActive", "acknowledgedAt", "acknowledgedBy", "ownerUser", "ownerGroup", "shelvedUntil", "procedureId", "escalationLevel", "removed",
-            "louderSound",
+            "louderSound", "acknowledgedByName", "ownerUserName", "ownerGroupName",
         ], ignoreOrder: true);
         root.GetProperty("id").GetGuid().ShouldBe(alarm.Id.Value);
         root.GetProperty("state").GetString().ShouldBe("acknowledged");
@@ -362,7 +362,7 @@ public sealed class ChangeTests : AlarmRig
     }
 
     [Fact]
-    public void ALM_U_188_History_and_recovery_keep_the_state_of_closed_and_shelved_alarms()
+    public void ALM_U_190_History_and_recovery_keep_the_state_of_closed_and_shelved_alarms()
     {
         foreach (var state in Enum.GetValues<AlarmState>())
         {

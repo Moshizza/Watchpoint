@@ -38,6 +38,12 @@ internal sealed class EventLogReader(
         return state.Messages > 0 ? state.FirstSequence : state.LastSequence + 1;
     }
 
+    public async ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct)
+    {
+        var state = await StateAsync(stream, ct).ConfigureAwait(false);
+        return new LogStreamEnd(state.Created.UtcTicks, state.LastSequence);
+    }
+
     private ValueTask<BrokerStreamState> StateAsync(LogStream stream, CancellationToken ct) =>
         BrokerRetry.RunAsync(token => broker.GetStateAsync(_naming.StreamName(stream), token), options, timeProvider, logger, ct);
 
