@@ -879,7 +879,8 @@
   },
   "files": {
     "file": {
-      "not_found": "Le fichier est introuvable."
+      "not_found": "Le fichier est introuvable.",
+      "referenced": "Le fichier est encore utilisé et ne peut pas être supprimé."
     },
     "category": {
       "unknown": "Catégorie de fichier inconnue ({category})."

@@ -140,7 +140,7 @@ stored in a registered category. v1 categories:
 - Writers and the garbage collector of all nodes serialise on a row per (node, sha256) in `wp_files.blobs`; an upload
   renames the blob and inserts the file row under that lock. A crash leaves at most a file in `tmp/` (removed at start) or
   a blob without a row (removed by the collector after the grace period). The blob folders are flushed after the rename.
-- Integrity: a weekly job re-hashes a sample (1 % or 10 GB, whichever smaller) of blobs; mismatch →
+- Integrity (§7): a weekly job re-hashes a sample (1 % or 10 GB, whichever smaller) of blobs; mismatch →
   `files.integrity.mismatch` health warning, file quarantined, replicator asked for a good copy
   (M9).
 - Disk space: before accepting uploads, free space must stay above `Files:MinFreeBytes`
@@ -236,13 +236,21 @@ served as attachments only.
   synoptics) call `ReplaceForEntityAsync` inside their CFG publish transaction, so references
   follow published configuration exactly (drafts reference files as `draft` owner entries that are
   replaced at publish or dropped on discard).
-- **GC** (hourly): files with no references, older than `Files:UnreferencedGrace` (default 24 h),
-  and no retention → soft-deleted; soft-deleted rows older than 7 days purged with their blob if
-  unshared.
-- **Retention**: files with `ExpiresAt` passed are soft-deleted even if referenced (the
-  reference becomes dangling; owners handle missing files — e.g. an alarm snapshot shows "expired").
-- Quotas: per category `QuotaBytes` (site settings) → uploads refused `files.quota.exceeded`;
-  usage exposed in HLT.
+- **GC** (hourly, on any node; each removal locks the row that references and uploads lock, then looks again):
+  - soft delete: files with no retention and no reference, stored and last released more than `Files:UnreferencedGrace`
+    (default 24 h, at least 1 h) ago. Files the integrity check quarantined are kept.
+  - purge: rows soft-deleted 7 days ago are removed by the node that stored them, with their blob unless a file that is not
+    deleted has the same content.
+  - orphans: a blob older than the grace with no row at all (a crash between rename and row).
+- **Retention**: files with `ExpiresAt` passed are soft-deleted even if referenced (the reference becomes dangling; owners
+  handle missing files — e.g. an alarm snapshot shows "expired").
+- A soft-deleted file cannot be referenced again. A configuration module that can roll back to an earlier version keeps a
+  reference for every version it can return to.
+- Quotas: per category `QuotaBytes` (site settings) → uploads refused `files.quota.exceeded`; usage exposed in HLT through
+  `IFileStatistics`.
+- Integrity (weekly, this node's blobs): 1 % of their bytes, at most 10 GB, at least one blob. A bad or lost blob is first
+  asked from a peer; without a good copy its files are quarantined (2330, health error) and the content is kept until a
+  file is deleted.
 
 ## 8. Replication interface (implemented in M9)
 
@@ -258,7 +266,7 @@ redirect, no health error, never a quarantine. The collector of a node purges on
 
 | Table | Columns |
 |---|---|
-| `files` | id, name, content_type, size, sha256 char(64), category, created_by, created_by_module, created_at, expires_at, metadata jsonb, state smallint, deleted_at, node_id, revision (row lock) — index sha256, (category, created_at), expires_at |
+| `files` | id, name, content_type, size, sha256 char(64), category, created_by, created_by_module, created_at, expires_at, metadata jsonb, state smallint, deleted_at, released_at, integrity_failed, node_id, revision (row lock) — index sha256, (category, created_at), expires_at |
 | `blobs` | node_id, sha256, revision — PK (node_id, sha256); the lock of a blob |
 | `category_usage` | category (PK), revision; the lock under which a quota is checked |
 | `file_refs` | file_id, owner_module, entity_type, entity_id, role — PK (file_id, owner_module, entity_type, entity_id, role); index (owner_module, entity_type, entity_id) |
@@ -289,11 +297,13 @@ Errors: `files.file.not_found`, `files.file.referenced`, `files.category.unknown
 | 2301 | Warning | Upload rejected: {Reason} |
 | 2310 | Warning | File {FileId} quarantined: {Threat} |
 | 2311 | Warning | The scanner failed: {Reason} |
-| 2320 | Information | GC: {Deleted} files soft-deleted, {Purged} blobs purged, {Freed} bytes freed |
+| 2320 | Information | GC: {Deleted} files soft-deleted, {Purged} purged, {Freed} bytes freed |
+| 2321 | Information | File {FileId} deleted: {Reason} |
 | 2330 | Error | Blob integrity mismatch for {Sha256} |
 | 2331 | Error | Disk free space below minimum |
 | 2332 | Error | The blob of file {FileId} is missing |
 | 2333 | Information | Removed {Count} unfinished uploads |
+| 2334 | Error | File collection or integrity check failed |
 
 Metrics: `watchpoint.files.bytes` (gauge per category), `watchpoint.files.uploads` (counter,
 result), `watchpoint.files.downloads` (counter, category).

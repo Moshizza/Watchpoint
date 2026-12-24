@@ -879,7 +879,8 @@
   },
   "files": {
     "file": {
-      "not_found": "The file was not found."
+      "not_found": "The file was not found.",
+      "referenced": "The file is still in use and cannot be deleted."
     },
     "category": {
       "unknown": "Unknown file category ({category})."

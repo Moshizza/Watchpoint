@@ -8,6 +8,7 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Storage;
 using Watchpoint.Files.Internal.Validation;
 using Watchpoint.Kernel.Ids;
@@ -36,6 +37,7 @@ internal sealed class FilesHarness : IDisposable
         Categories.Register(new FileCategory(Plan, "test", max,
             new HashSet<string> { "image/png", "image/jpeg", "image/svg+xml", "application/pdf", "text/csv", "application/json" },
             QuotaBytes: quota));
+        Categories.Register(new FileCategory(Kept, "test", max, new HashSet<string> { "image/png" }, DefaultRetention: TimeSpan.FromDays(30)));
         Store = Create(Node);
     }
 
@@ -61,10 +63,19 @@ internal sealed class FilesHarness : IDisposable
 
     public FileStore Create(NodeId node, string? directory = null, bool acceptOnScanError = false)
     {
-        var settings = new FilesSettings(directory ?? Directory, node, 100, new Dictionary<string, long>(), acceptOnScanError);
+        var settings = Settings(node, directory, acceptOnScanError);
         return new FileStore(Factory, new LocalBlobStore(settings.Directory, Disk, settings.MinFreeBytes), Categories, Replicator,
             [new ImageValidator(), new SvgSanitizer(), new PdfValidator()], Scanner, Audit, settings, Clock, NullLogger<FileStore>.Instance);
     }
+
+    public const string Kept = "test.kept";
+
+    public FileGarbageCollector Collector => new(Factory, Blobs(), Settings(Node), Clock, NullLogger<FileGarbageCollector>.Instance);
+
+    public FileIntegrityCheck Integrity => new(Factory, Blobs(), Replicator, Settings(Node), NullLogger<FileIntegrityCheck>.Instance);
+
+    /// <summary>Makes a blob look as old as the clock says.</summary>
+    public void Age(string sha) => File.SetLastWriteTimeUtc(BlobPath(sha), Clock.GetUtcNow().UtcDateTime);
 
     public static byte[] Png(int length = 40, byte fill = 1)
     {
@@ -76,6 +87,11 @@ internal sealed class FilesHarness : IDisposable
     }
 
     /// <summary>A PNG header with these dimensions; only the header is read.</summary>
+    private FilesSettings Settings(NodeId node, string? directory = null, bool acceptOnScanError = false) =>
+        new(directory ?? Directory, node, 100, new Dictionary<string, long>(), acceptOnScanError);
+
+    private LocalBlobStore Blobs() => new(Directory, Disk, 100);
+
     public static byte[] RealPng(int width, int height)
     {
         var bytes = new byte[33];

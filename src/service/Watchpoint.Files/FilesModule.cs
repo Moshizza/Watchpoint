@@ -7,6 +7,7 @@ using Watchpoint.Audit.Contracts;
 using Watchpoint.Files.Contracts;
 using Watchpoint.Files.Internal;
 using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Lifecycle;
 using Watchpoint.Files.Internal.Scanning;
 using Watchpoint.Files.Internal.Storage;
 using Watchpoint.Files.Internal.Validation;
@@ -46,6 +47,10 @@ public static class FilesModule
         services.TryAddSingleton<FileStore>();
         services.TryAddSingleton<IFileStore>(sp => sp.GetRequiredService<FileStore>());
         services.TryAddSingleton<IFileReferences>(sp => sp.GetRequiredService<FileStore>());
+        services.TryAddSingleton<IFileStatistics>(sp => sp.GetRequiredService<FileStore>());
+        services.TryAddSingleton<FileGarbageCollector>();
+        services.TryAddSingleton<FileIntegrityCheck>();
+        services.AddHostedService<FileLifecycleService>();
         return services;
     }
 
@@ -73,7 +78,15 @@ public static class FilesModule
             "accept" => true,
             _ => throw new InvalidOperationException($"{section.Path}:ScannerFailurePolicy must be reject or accept."),
         };
-        return new FilesSettings(directory, node, minFree, quotas, accept);
+        TimeSpan? grace = null;
+        if (section["UnreferencedGrace"] is { Length: > 0 } text)
+        {
+            grace = TimeSpan.TryParse(text, CultureInfo.InvariantCulture, out var parsed) && parsed >= TimeSpan.FromHours(1)
+                ? parsed
+                : throw new InvalidOperationException($"{section.Path}:UnreferencedGrace must be a time of an hour or more, e.g. 1.00:00:00.");
+        }
+
+        return new FilesSettings(directory, node, minFree, quotas, accept, grace);
     }
 
     private static IFileScanner Scanner(IConfigurationSection section)

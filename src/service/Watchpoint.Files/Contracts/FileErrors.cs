@@ -6,6 +6,9 @@ public static class FileErrors
     /// <summary>No such file.</summary>
     public const string FileNotFound = "files.file.not_found";
 
+    /// <summary>The file cannot be deleted: something references it.</summary>
+    public const string FileReferenced = "files.file.referenced";
+
     /// <summary>The category is not registered.</summary>
     public const string CategoryUnknown = "files.category.unknown";
 

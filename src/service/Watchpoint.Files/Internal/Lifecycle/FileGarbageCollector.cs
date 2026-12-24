@@ -1,0 +1,127 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
+using Watchpoint.Files.Contracts;
+using Watchpoint.Files.Internal.Blobs;
+using Watchpoint.Files.Internal.Storage;
+
+namespace Watchpoint.Files.Internal.Lifecycle;
+
+/// <summary>
+/// Retention and collection (spec FIL §7). It runs on every node at any time: each removal locks its file or blob row, the
+/// same rows that a reference or an upload locks, and looks again under the lock.
+/// </summary>
+internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> factory, LocalBlobStore blobs, FilesSettings settings,
+    TimeProvider time, ILogger<FileGarbageCollector> logger)
+{
+    /// <summary>How long a deleted file keeps its row and its content.</summary>
+    public static readonly TimeSpan PurgeAfter = TimeSpan.FromDays(7);
+
+    private const int Batch = 1000;
+
+    public async Task<GcReport> RunAsync(CancellationToken ct)
+    {
+        var deleted = await SoftDeleteAsync(ct).ConfigureAwait(false);
+        var (purged, freed) = await PurgeAsync(ct).ConfigureAwait(false);
+        var (orphans, orphanBytes) = await SweepOrphansAsync(ct).ConfigureAwait(false);
+        var report = new GcReport(deleted, purged + orphans, freed + orphanBytes);
+        if (report is not { Deleted: 0, Purged: 0 })
+        {
+            FilesLog.Collected(logger, report.Deleted, report.Purged, report.FreedBytes);
+        }
+
+        return report;
+    }
+
+    // Retention removes referenced files too; a file without retention goes when it has had no reference for the grace.
+    private static IQueryable<FileRecord> Due(FilesDbContext db, DateTimeOffset now, DateTimeOffset unused) =>
+        db.Files.Where(f => f.State != (short)FileState.Deleted
+            && (f.ExpiresAt <= now
+                || (f.ExpiresAt == null && !f.IntegrityFailed && f.CreatedAt < unused && (f.ReleasedAt == null || f.ReleasedAt < unused)
+                    && !db.References.Any(r => r.FileId == f.Id))));
+
+    private async Task<int> SoftDeleteAsync(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var unused = now - settings.UnreferencedGrace;
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var due = await Due(db, now, unused).Select(f => f.Id).Take(Batch).ToListAsync(ct).ConfigureAwait(false);
+        var deleted = 0;
+        foreach (var id in due)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await db.Files.Where(f => f.Id == id)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Revision, f => f.Revision + 1), ct).ConfigureAwait(false);
+
+            // A second statement: it sees what was committed while the first waited for the lock.
+            if (await Due(db, now, unused).AnyAsync(f => f.Id == id, ct).ConfigureAwait(false))
+            {
+                await db.Files.Where(f => f.Id == id).ExecuteUpdateAsync(
+                    s => s.SetProperty(f => f.State, (short)FileState.Deleted).SetProperty(f => f.DeletedAt, now), ct).ConfigureAwait(false);
+                deleted++;
+            }
+
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+        }
+
+        return deleted;
+    }
+
+    // Each node purges what it stored: only it has the content.
+    private async Task<(int Count, long Bytes)> PurgeAsync(CancellationToken ct)
+    {
+        var before = time.GetUtcNow() - PurgeAfter;
+        var node = settings.Node.Value;
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var due = await db.Files.Where(f => f.State == (short)FileState.Deleted && f.Node == node && f.DeletedAt < before)
+            .Select(f => new { f.Id, f.Sha256 }).Take(Batch).ToListAsync(ct).ConfigureAwait(false);
+        var count = 0;
+        long bytes = 0;
+        foreach (var file in due)
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+            await db.LockBlobAsync(node, file.Sha256, ct).ConfigureAwait(false);
+            await db.References.Where(r => r.FileId == file.Id).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            count += await db.Files.Where(f => f.Id == file.Id && f.State == (short)FileState.Deleted)
+                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            if (!await db.Files.AnyAsync(f => f.Sha256 == file.Sha256 && f.State != (short)FileState.Deleted, ct).ConfigureAwait(false))
+            {
+                bytes += blobs.Delete(file.Sha256);
+            }
+
+            await transaction.CommitAsync(ct).ConfigureAwait(false);
+        }
+
+        return (count, bytes);
+    }
+
+    // What a crash left between the rename and the row. Old only, and checked again under the blob's lock.
+    private async Task<(int Count, long Bytes)> SweepOrphansAsync(CancellationToken ct)
+    {
+        var before = time.GetUtcNow() - settings.UnreferencedGrace;
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        var count = 0;
+        long bytes = 0;
+        // Asked in groups: most blobs have a row, and there may be very many.
+        foreach (var group in blobs.Enumerate().Where(b => b.Written < before).Select(b => b.Sha256).Chunk(500))
+        {
+            var known = await db.Files.Where(f => group.Contains(f.Sha256)).Select(f => f.Sha256).Distinct().ToListAsync(ct).ConfigureAwait(false);
+            foreach (var sha256 in group.Except(known))
+            {
+                await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                await db.LockBlobAsync(settings.Node.Value, sha256, ct).ConfigureAwait(false);
+                if (!await db.Files.AnyAsync(f => f.Sha256 == sha256, ct).ConfigureAwait(false))
+                {
+                    bytes += blobs.Delete(sha256);
+                    count++;
+                }
+
+                await transaction.CommitAsync(ct).ConfigureAwait(false);
+            }
+        }
+
+        return (count, bytes);
+    }
+}
+
+/// <summary>What one collection did.</summary>
+internal sealed record GcReport(int Deleted, int Purged, long FreedBytes);

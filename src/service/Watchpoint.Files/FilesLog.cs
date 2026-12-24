@@ -16,6 +16,18 @@ internal static partial class FilesLog
     [LoggerMessage(EventId = 2311, Level = LogLevel.Warning, Message = "The scanner failed: {Reason}")]
     public static partial void ScanFailed(ILogger logger, string reason);
 
+    [LoggerMessage(EventId = 2320, Level = LogLevel.Information, Message = "GC: {Deleted} files soft-deleted, {Purged} purged, {Freed} bytes freed")]
+    public static partial void Collected(ILogger logger, int deleted, int purged, long freed);
+
+    [LoggerMessage(EventId = 2321, Level = LogLevel.Information, Message = "File {FileId} deleted: {Reason}")]
+    public static partial void Deleted(ILogger logger, Guid fileId, string reason);
+
+    [LoggerMessage(EventId = 2330, Level = LogLevel.Error, Message = "Blob integrity mismatch for {Sha256}")]
+    public static partial void IntegrityMismatch(ILogger logger, string sha256);
+
+    [LoggerMessage(EventId = 2334, Level = LogLevel.Error, Message = "File collection or integrity check failed")]
+    public static partial void LifecycleFailed(ILogger logger, Exception exception);
+
     [LoggerMessage(EventId = 2331, Level = LogLevel.Error, Message = "Disk free space below minimum")]
     public static partial void DiskFull(ILogger logger);
 
