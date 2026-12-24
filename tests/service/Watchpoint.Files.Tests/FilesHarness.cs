@@ -87,10 +87,10 @@ internal sealed class FilesHarness : IDisposable
     }
 
     /// <summary>A PNG header with these dimensions; only the header is read.</summary>
-    private FilesSettings Settings(NodeId node, string? directory = null, bool acceptOnScanError = false) =>
+    public FilesSettings Settings(NodeId node, string? directory = null, bool acceptOnScanError = false) =>
         new(directory ?? Directory, node, 100, new Dictionary<string, long>(), acceptOnScanError);
 
-    private LocalBlobStore Blobs() => new(Directory, Disk, 100);
+    public LocalBlobStore Blobs() => new(Directory, Disk, 100);
 
     public static byte[] RealPng(int width, int height)
     {

@@ -19,9 +19,7 @@ public sealed class FilesModule : IWatchpointModule
     }
 
     /// <inheritdoc />
-    public void MapEndpoints(IEndpointRouteBuilder endpoints)
-    {
-    }
+    public void MapEndpoints(IEndpointRouteBuilder endpoints) => Watchpoint.Files.FilesEndpoints.MapFilesEndpoints(endpoints);
 
     /// <summary>Phase <c>Configuration</c>: removes what a crash left of uploads, before anything can upload.</summary>
     private sealed class FilesStartupTask(IServiceProvider services) : IStartupTask
@@ -33,7 +31,7 @@ public sealed class FilesModule : IWatchpointModule
         public Task ExecuteAsync(CancellationToken ct)
         {
             Watchpoint.Files.FilesModule.CleanUnfinished(services);
-            return Task.CompletedTask;
+            return Watchpoint.Files.FilesModule.ReopenUploadsAsync(services, ct);
         }
     }
 }

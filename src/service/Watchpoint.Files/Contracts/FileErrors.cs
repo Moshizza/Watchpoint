@@ -39,6 +39,27 @@ public static class FileErrors
     /// <summary>Not enough free disk space.</summary>
     public const string DiskFull = "files.disk.full";
 
+    /// <summary>No such upload session of this user.</summary>
+    public const string UploadNotFound = "files.upload.not_found";
+
+    /// <summary>The chunk does not fit the upload.</summary>
+    public const string UploadRangeInvalid = "files.upload.range_invalid";
+
+    /// <summary>Not every byte has arrived.</summary>
+    public const string UploadIncomplete = "files.upload.incomplete";
+
+    /// <summary>The bytes are not those the client announced.</summary>
+    public const string UploadHashMismatch = "files.upload.hash_mismatch";
+
+    /// <summary>The user has too many unfinished uploads.</summary>
+    public const string UploadTooMany = "files.upload.too_many";
+
+    /// <summary>The address was not signed here for this file.</summary>
+    public const string InvalidSignature = "files.url.invalid_signature";
+
+    /// <summary>The address has expired.</summary>
+    public const string UrlExpired = "files.url.expired";
+
     /// <summary>The content is lost on the node that stored it.</summary>
     public const string BlobMissing = "files.blob.missing";
 

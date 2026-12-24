@@ -22,6 +22,7 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
     {
         var deleted = await SoftDeleteAsync(ct).ConfigureAwait(false);
         var (purged, freed) = await PurgeAsync(ct).ConfigureAwait(false);
+        await RemoveUploadsAsync(ct).ConfigureAwait(false);
         var (orphans, orphanBytes) = await SweepOrphansAsync(ct).ConfigureAwait(false);
         var report = new GcReport(deleted, purged + orphans, freed + orphanBytes);
         if (report is not { Deleted: 0, Purged: 0 })
@@ -92,6 +93,22 @@ internal sealed class FileGarbageCollector(IDbContextFactory<FilesDbContext> fac
         }
 
         return (count, bytes);
+    }
+
+    // Upload sessions that expired, and assembled files that lost their session.
+    private async Task RemoveUploadsAsync(CancellationToken ct)
+    {
+        var now = time.GetUtcNow();
+        var node = settings.Node.Value;
+        await using var db = await factory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        await db.Uploads.Where(u => u.ExpiresAt <= now && u.Node == node).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        foreach (var (session, written) in blobs.EnumerateUploads())
+        {
+            if (written < now - TimeSpan.FromHours(1) && !await db.Uploads.AnyAsync(u => u.Id == session, ct).ConfigureAwait(false))
+            {
+                blobs.DeleteUpload(session);
+            }
+        }
     }
 
     // What a crash left between the rename and the row. Old only, and checked again under the blob's lock.
