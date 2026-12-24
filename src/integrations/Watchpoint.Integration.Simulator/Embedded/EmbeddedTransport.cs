@@ -83,7 +83,8 @@ public sealed class EmbeddedTransport : IAsyncDisposable
         _context.Sink.ReportInventoryChanged(snapshot);
     }
 
-    private DeviceKey FindDeviceKey(string nativeId)
+    /// <summary>The key of a device: its server comes from the site while the platform has not imported the device yet.</summary>
+    internal DeviceKey FindDeviceKey(string nativeId)
     {
         if (_context.Devices.TryGet(new DeviceKey("sim-root", nativeId), out var handle))
         {
