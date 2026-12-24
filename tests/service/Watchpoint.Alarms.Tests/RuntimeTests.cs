@@ -11,6 +11,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.History.Contracts;
 using AlarmActor = Watchpoint.Alarms.Contracts.AlarmActor;
 using Watchpoint.Identity.Contracts;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Pipeline;
 using Watchpoint.Pipeline.Contracts;
@@ -48,9 +49,20 @@ internal sealed class FakePartitions(DateTimeOffset now) : IAlarmPartitions
 
     public DateTimeOffset Now { get; set; } = now;
 
+    /// <summary>The partitions of another node.</summary>
+    public Func<int, bool>? Refuses { get; set; }
+
+    public Action? Refusing { get; set; }
+
     public Task<T> RunAsync<T>(int partition, Func<IAlarmEmitter, T> work, CancellationToken ct)
     {
         Ran.Add(partition);
+        if (Refuses?.Invoke(partition) == true)
+        {
+            Refusing?.Invoke();
+            throw new PipelineException(PipelineErrors.PartitionNotOwned(partition));
+        }
+
         return Task.FromResult(work(new FakeEmitter(partition, Now, Records, effects: Effects)));
     }
 }
@@ -310,7 +322,7 @@ public sealed class SystemAlarmTests : AlarmRig
     {
         public List<LogEnvelope> Records { get; } = [];
 
-        public void Append(LogEnvelope record) => Records.Add(record);
+        public void Append(int partition, LogEnvelope record) => Records.Add(record);
 
         public bool WroteHere(Guid id) => Records.Any(r => r.Id == id);
     }
@@ -332,22 +344,29 @@ public sealed class SystemAlarmTests : AlarmRig
     }
 
     /// <summary>One run of the node for the system rules, over the stream it reads and writes.</summary>
-    private sealed class Run(SystemAlarmTests test)
+    private sealed class Run(SystemAlarmTests test, Ownership? ownership = null)
     {
         private readonly CapturingLog _written = new();
         private readonly AlarmEvaluators _evaluators = new(test._h.NewEvaluator);
         private AlarmRuntime? _runtime;
         private SystemAlarmProcessor? _processor;
+        private bool _started;
 
         public AlarmRuntime Runtime => _runtime ??= new AlarmRuntime(test._rules, new AlarmRecordCodec(test._runtime.Registry), test._runtime.Registry, _written);
 
-        public SystemAlarmProcessor Processor => _processor ??= new SystemAlarmProcessor(test._rules, _evaluators, Runtime, test._partitions);
+        public SystemAlarmProcessor Processor => _processor ??= new SystemAlarmProcessor(test._rules, _evaluators, Runtime, test._partitions, ownership);
 
         public List<(string Key, AlarmState State, int Count)> Alarms =>
             [.. Runtime.Partitions.SelectMany(p => p.All).OrderBy(a => a.RuleKey, StringComparer.Ordinal).Select(a => (a.RuleKey, a.State, a.Count))];
 
+        /// <summary>Events that come live; a node replays what it owns first, here an empty stream.</summary>
         public async Task EventsAsync(params LogRecord[] events)
         {
+            if (!_started)
+            {
+                await RecoverAsync([]);
+            }
+
             foreach (var record in events)
             {
                 await Processor.ProcessAsync(record, false, Ct);
@@ -375,7 +394,8 @@ public sealed class SystemAlarmTests : AlarmRig
                 new AlarmEvaluationSnapshot(_evaluators).Restore(partition, evaluation);
             }
 
-            var from = (await Processor.ReplayFromAsync(Ct))!.Value;
+            _started = true;
+            var from = await Processor.ReplayFromAsync(Ct);
             foreach (var record in stream.Where(r => r.Sequence >= from))
             {
                 await (record.Envelope.Kind == HistoryRecordKinds.SysEvent ? Processor.ProcessAsync(record, true, Ct) : Processor.ReplayAsync(record, Ct));
@@ -462,6 +482,110 @@ public sealed class SystemAlarmTests : AlarmRig
     }
 
     [Fact]
+    public async Task ALM_U_166_A_node_handles_the_system_rules_of_its_own_partitions_and_catches_up_on_a_gained_one()
+    {
+        var here = AlarmFunctions.SystemPartition(SystemRule(Locked, "here").Id);
+        var tries = 0;
+        AlarmRule other;
+        do
+        {
+            other = SystemRule(Locked, "there" + ++tries, _t0.AddDays(-1));
+        }
+        while (AlarmFunctions.SystemPartition(other.Id) == here);
+        var there = AlarmFunctions.SystemPartition(other.Id);
+        var ownership = new Ownership { [here] = 1 };
+        _partitions.Refuses = p => !ownership.OwnsPartition(p);
+        var node = new Run(this, ownership);
+        var first = SysEvent(1, "identity.accountLocked", 1);
+        await node.RecoverAsync([]);
+        await node.EventsAsync(first);
+        node.Alarms.Select(a => a.Key).ShouldNotContain(other.Key);
+        node.Alarms.ShouldContain(("here", AlarmState.Active, 1));
+
+        // Another partition is gained: only it is replayed, and only it lacks the first event.
+        ownership[there] = 7;
+        await node.EventsAsync(SysEvent(2, "identity.accountLocked", 2));
+        node.Alarms.Select(a => a.Key).ShouldNotContain(other.Key, "not live before its replay");
+        await node.RecoverAsync([first, SysEvent(2, "identity.accountLocked", 2)]);
+        node.Alarms.ShouldContain((other.Key, AlarmState.Active, 2));
+        node.Alarms.ShouldContain(("here", AlarmState.Active, 2));
+
+        // Lost while the event is on its way: no error, and the other partition goes on.
+        _partitions.Refuses = p => p == there;
+        _partitions.Refusing = () => ownership.Remove(there);
+        await node.EventsAsync(SysEvent(3, "identity.accountLocked", 3));
+        node.Alarms.ShouldContain(("here", AlarmState.Active, 3));
+
+        // Lost and gained again between two events (another lease): the events are not handled before the replay.
+        _partitions.Refuses = _ => false;
+        ownership[there] = 9;
+        await node.EventsAsync(SysEvent(4, "identity.accountLocked", 4));
+        node.Alarms.ShouldContain((other.Key, AlarmState.Active, 2));
+    }
+
+    [Fact]
+    public async Task ALM_U_167_A_queued_record_of_a_system_alarm_is_dropped_when_its_partition_went_to_another_node()
+    {
+        var ownership = new Ownership { [1] = 1, [2] = 1, [3] = 1 };
+        var writer = new BlockedWriter();
+        using var log = new GlobalSystemAlarmLog(writer, ownership);
+        LogEnvelope[] records = [.. Enumerable.Range(1, 3).Select(i => SysEvent(i, "identity.accountLocked", i).Envelope)];
+        for (var i = 0; i < records.Length; i++)
+        {
+            log.Append(i + 1, records[i]);
+        }
+
+        // The log is away when partition 1 is lost, and 2 is lost and gained again.
+        ownership.Remove(1);
+        ownership[2] = 5;
+        await log.StartAsync(TestContext.Current.CancellationToken);
+        (await writer.Written.Task.WaitAsync(TimeSpan.FromSeconds(10), TestContext.Current.CancellationToken)).ShouldBe(records[2].Id);
+        records.Select(r => log.WroteHere(r.Id)).ShouldBe([false, false, true], "a replay applies the next owner's record");
+        await log.StopAsync(TestContext.Current.CancellationToken);
+    }
+
+    /// <summary>The partitions a node holds, with the lease of each.</summary>
+    private sealed class Ownership : Dictionary<int, ulong>, IWorkOwnership
+    {
+        public event Action<WorkOwnershipChange>? Changed
+        {
+            add { }
+            remove { }
+        }
+
+        public bool IsClustered => true;
+
+        public bool OwnsPartition(int partition) => ContainsKey(partition);
+
+        public ulong? PartitionFence(int partition) => TryGetValue(partition, out var fence) ? fence : null;
+
+        public bool OwnsConnection(ConnectionId connection) => false;
+
+        public ulong? ConnectionFence(ConnectionId connection) => null;
+
+        public void DeclareConnections(IReadOnlyCollection<ConnectionId> connections)
+        {
+        }
+
+        public void ReportFencedOut(int partition)
+        {
+        }
+    }
+
+    private sealed class BlockedWriter : IEventLogWriter
+    {
+        public TaskCompletionSource<Guid> Written { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+
+        public ValueTask<IReadOnlyList<long>> AppendAsync(IReadOnlyList<LogEnvelope> records, CancellationToken ct) => throw new NotSupportedException();
+
+        public ValueTask<long> AppendGlobalAsync(LogStream stream, LogEnvelope record, CancellationToken ct)
+        {
+            Written.TrySetResult(record.Id);
+            return ValueTask.FromResult(1L);
+        }
+    }
+
+    [Fact]
     public async Task ALM_U_134_A_system_event_raises_an_alarm_in_the_partition_of_the_rule_with_its_record_in_the_system_stream()
     {
         var rule = _h.Load(Harness.Rule(new RuleTrigger.OnEvent(["sysevent:identity.accountLocked"], null, new EndMode.Manual()), key: "std.system.accountLocked",
@@ -472,6 +596,9 @@ public sealed class SystemAlarmTests : AlarmRig
         var evaluators = new AlarmEvaluators(_h.NewEvaluator);
         var processor = new SystemAlarmProcessor(_rules, evaluators, runtime, _partitions);
 
+        await processor.ReplayFromAsync(TestContext.Current.CancellationToken);
+        await processor.CompleteReplayAsync(TestContext.Current.CancellationToken);
+        _partitions.Ran.Clear();
         await processor.ProcessAsync(SysEvent(1, "identity.accountLocked", 0), false, TestContext.Current.CancellationToken);
 
         var partition = AlarmFunctions.SystemPartition(rule.Rule.Id);

@@ -247,7 +247,11 @@ public interface ILogConsumerFactory
     // Durable pull consumer (survives restarts), at-least-once, explicit ack, used by HIS and other nodes.
     ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter,
                                LogConsumerOptions options);
+    // Follower: every caller gets every record, nothing is stored in JetStream (T9.02g).
+    IAsyncEnumerable<LogFollowerBatch> FollowAsync(LogStream stream, IReadOnlyList<string> kindFilter,
+        long? fromSequence /* null = only new records */, int maxBatch, TimeSpan pollInterval, CancellationToken ct);
 }
+public sealed record LogFollowerBatch(IReadOnlyList<LogRecord> Records, long Position);
 public interface ILogConsumer : IAsyncDisposable
 {
     IAsyncEnumerable<LogRecordBatch> ReadBatchesAsync(CancellationToken ct);   // up to MaxBatch records or MaxWait
@@ -297,6 +301,18 @@ Durable consumer rules (at-least-once, **in stream order**):
   would be acknowledged first, and the late ones dropped by sequence. Nothing handled is handled again: a rewind
   happens only while no batch is open, and records up to the last acknowledged one are dropped by sequence.
 - A NATS outage is retried with back-off (log 1602); the consumer resumes by itself.
+
+Follower rules (T9.02g), for work that **every** node of a cluster does with the whole stream. A durable consumer is shared by the nodes
+that open it under one name, so each record reaches one of them; a durable per node would stay behind when a node leaves for good.
+
+- The caller keeps the position. The first batch is empty and says where the follower starts; every later one carries the position up to
+  which the stream was read, also when the last records were of other kinds. Nothing is acknowledged: a caller that failed follows
+  again from its last position, and may see records again.
+- Every `pollInterval` the follower asks for the end of the stream and reads up to it, as a replay does. A read that breaks off resumes after
+  the last record; without an answer for `Log:AppendTimeout` the follower ends with `pipeline.log.unavailable`.
+- **Behind the retention**: when records it did not read yet were removed by the retention (a node was away, or too slow, for longer than the
+  stream keeps them), it goes on with the oldest record there is and says so (log 1618). The records between are lost for this caller; waiting would
+  not bring them back.
 
 `ProcessAsync` (the way modules consume): calls the handler once per record in sequence order;
 skips records at or below the last applied sequence (`LogProcessingOptions.LastAppliedSequence`:
@@ -795,6 +811,7 @@ contracts return values, not `Result`.
 | 1615 | Information | Registry outbox publisher lost the lease {Lease}; publishing stops until it is held again |
 | 1616 | Warning | Waiting for the NATS cluster: stream {Stream} needs {Replicas} peers and cannot be placed yet ({Reason}); giving up in {Remaining} |
 | 1617 | Warning | Consumer {Consumer} did not receive all records the log delivered to it, up to sequence {Last}; it is rewound and reads again after sequence {Acknowledged} |
+| 1618 | Warning | A follower of stream {Stream} is behind the retention: wanted {Wanted}, first available {First}; the records between are lost for it |
 | 1620 | Warning | Connection {ConnectionId} rejected {Count} observations with {Code} in the last minute; sample {Sample} |
 | 1630 | Warning | Connection {ConnectionId} over quota; coalescing active |
 | 1631 | Error | Connection {ConnectionId} flooding: {Pending} pending events |
@@ -924,6 +941,8 @@ with real NATS (Testcontainers, scoped prefixes).
 | PIP-U-065 | U | Other refusals fail at once | 10005 is a storage shortage only for `insufficient storage` without `peer offline` / `miscellaneous issue`, else placement; another refusal → `pipeline.stream.incompatible` after one call, no 1616 |
 | PIP-U-066 | U | An observation sent again with its id (T1.16f) | The log answers with the old sequence → accepted, dispatched once, the partition's sequence does not go back, also inside a batch |
 | PIP-U-067 | U | Which answers about a stream count (#419) | One server or one replica → yes; leader in contact with more than half of the replicas → yes; no leader, or no contact for 4 s (a former leader) → no |
+| PIP-U-069 | U | A follower gives every record once, from its position on (T9.02g) | Three followers of one stream (from 1, from 4, only new) → each gets its records and then the new ones, also when a read breaks off; records of other kinds move the position; no durable consumer |
+| PIP-U-070 | U | A follower behind the retention, or without a log (T9.02g) | Records 1…3 removed, wanted from 2 → goes on with 4, one 1618; wanted from 4 → none; no answer for `Log:AppendTimeout` → error |
 | PIP-I-001 | I | Streams provisioned on real NATS | Start module → three streams with expected subjects/retention |
 | PIP-I-002 | I | Provisioning idempotent | Restart → no error, configs unchanged |
 | PIP-I-003 | I | Append and replay one or several partitions | 1,000 records over 4 partitions → replay of p returns its records in order; `ReadPartitionsAsync({p, q})` returns the records of p and q in global sequence order, nothing else |
@@ -961,3 +980,4 @@ with real NATS (Testcontainers, scoped prefixes).
 | T9.02d | §5.1 (cluster still forming), §11 (`pipeline.stream.too_few_peers`), §12 (1616) | PIP-U-063…PIP-U-065, PIP-I-020, PIP-I-021 |
 | T0.20f | §5.4 (records lost on the way), §12 (1617) | PIP-I-022, PIP-I-023 |
 | T9.05f | §5.4 (end of a replay in a cluster) | PIP-U-067, PIP-I-024 |
+| T9.02g | §5.4 (follower), §12 (1618) | PIP-U-069, PIP-U-070 |
