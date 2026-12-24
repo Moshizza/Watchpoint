@@ -65,6 +65,10 @@ Sources, later overriding earlier: `appsettings.json` (shipped defaults) →
 `<config folder>/watchpoint.json` (installation) → environment variables `WATCHPOINT__…`
 (double underscore = section separator) → command line `--Section:Key=value`.
 
+`watchpoint.json` is reloaded when it changes. It is watched by the node itself, on its own folder only: the framework's
+`PhysicalFileProvider` watcher (10.0) can end the process on a rename anywhere below the folder (#405). For the same
+reason the builder's `appsettings.json` sources are not reloaded.
+
 | Key | Type | Default | Validation |
 |---|---|---|---|
 | `Node:Id` | uuid | generated at first start and written back to `watchpoint.json` | v7 uuid |
@@ -636,6 +640,9 @@ Added by T1.02 (state machine and platform behaviour in detail):
 | HST-U-049 | U | Configured lists replace the defaults | `Http:Urls`, `Management:Urls`, `Node:Roles` set in configuration → exactly the configured items (no default URL or role kept); not set → the defaults |
 | HST-U-050 | U | Desktop sign-in listener | `Http:DesktopSignIn:Port` default 8444 on the hosts of the https URLs; 0 or no https URL → no listener; out of range or equal to a port of `Http:Urls` → validation error |
 | HST-U-051 | U | Shutdown ends a waiting startup task | A task waiting on its token, then `ApplicationStopping` → the run ends; no later task, not ready, exit code 0 |
+| HST-U-052 | U | Cause of #405 | The framework's `PhysicalFilesWatcher` throws `ArgumentOutOfRangeException` for a rename without a new name below a root with a one-character sub-folder |
+| HST-U-053 | U | `watchpoint.json` reloaded | New value after an edit, a rename over the file and an atomic save |
+| HST-U-054 | U | `watchpoint.json` in a folder created later | Loaded once folder and file exist |
 | HST-U-045 | U | Ready line printed at once is not missed | Child whose stdout already holds the `StdoutLine` text when it starts → Running (the probe is registered before the output is read), 50 rounds |
 | HST-I-009 | I | Real child process (Linux) | Own process group; 20,000 lines drained; environment, working directory, stderr; child ignoring SIGTERM with a descendant → both killed after the grace period; exit code reported |
 | HST-I-010 | I | Development stack pinned and consistent | Compose images pinned by digest and equal to the test fixtures and `deploy/versions.env`; loopback ports; dev settings valid; sample seed valid |
