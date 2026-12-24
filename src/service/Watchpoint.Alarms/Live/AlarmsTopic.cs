@@ -46,6 +46,7 @@ public sealed class AlarmsTopic : ILiveTopic
         _logger = logger;
         _changes = new LiveFeed<Change>(Name, logger);
         runtime.Transitioned += OnTransition;
+        runtime.Recovered += () => _changes.Publish(new Change(null, null));
         if (popups is not null)
         {
             popups.Requested += OnPopup;
@@ -205,7 +206,7 @@ public sealed class AlarmsTopic : ILiveTopic
 
     /// <summary>
     /// An alarm after a transition, or a new filter of one subscription: the alarms that leave it are announced under a sequence of their own,
-    /// after the changes before it.
+    /// after the changes before it. Neither: a recovery restored alarms without a transition, every subscription gets a fresh snapshot.
     /// </summary>
     private sealed record Change(Alarm? Alarm, Subscription? Filtered);
 
@@ -283,6 +284,10 @@ public sealed class AlarmsTopic : ILiveTopic
             else if (change.Filtered == this)
             {
                 ApplyFilter(sequence);
+            }
+            else if (change.Filtered is null)
+            {
+                await SendFreshSnapshotAsync(ct).ConfigureAwait(false);
             }
         }
 

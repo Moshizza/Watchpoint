@@ -69,6 +69,12 @@ Sources, later overriding earlier: `appsettings.json` (shipped defaults) →
 `PhysicalFileProvider` watcher (10.0) can end the process on a rename anywhere below the folder (#405). For the same
 reason the builder's `appsettings.json` sources are not reloaded.
 
+A changed file that cannot be read (missing, empty, half written, not JSON) changes nothing: the last good settings stay, log
+1106, and the next change is read again (T0.30, #452). At the start such a file ends the start. The node writes its generated
+ids into a temporary file beside `watchpoint.json` and then replaces it in one step (access rights and links are kept); only
+where the folder does not allow that, it writes in place. Without any `Database:Databases` entry the node uses the default
+database (STO §8) and says so (log 1107); it does not refuse, because the default is a valid single-machine set-up.
+
 | Key | Type | Default | Validation |
 |---|---|---|---|
 | `Node:Id` | uuid | generated at first start and written back to `watchpoint.json` | v7 uuid |
@@ -526,6 +532,8 @@ Every step is idempotent: applying the seed again creates nothing twice.
 | 1103 | Critical | Refusing to start as a privileged process (root/Administrator) in Production without --allow-elevated |
 | 1104 | Warning | Running as a privileged process (root/Administrator) in Production (--allow-elevated) |
 | 1105 | Warning | Could not persist Node:Id to {Path} |
+| 1106 | Warning | The changed {Path} cannot be read, the last good settings stay in use: {Reason} |
+| 1107 | Warning | No database is configured (`Database:Databases` in {Path} or the environment): the node uses the default localhost:5432/watchpoint |
 | 1110 | Information | Startup task {Task} (phase {Phase}) starting |
 | 1111 | Information | Startup task {Task} completed in {DurationMs} ms |
 | 1112 | Critical | Startup task {Task} failed |
@@ -646,6 +654,9 @@ Added by T1.02 (state machine and platform behaviour in detail):
 | HST-U-052 | U | Cause of #405 | The framework's `PhysicalFilesWatcher` throws `ArgumentOutOfRangeException` for a rename without a new name below a root with a one-character sub-folder |
 | HST-U-053 | U | `watchpoint.json` reloaded | New value after an edit, a rename over the file and an atomic save |
 | HST-U-054 | U | `watchpoint.json` in a folder created later | Loaded once folder and file exist |
+| HST-U-055 | U | Changed `watchpoint.json` that cannot be read (T0.30) | Emptied, cut in the middle, or deleted → the settings stay, log 1106; a good file after it is loaded |
+| HST-U-056 | U | Ids written in one step (T0.30) | A reader that has the file open reads all of the old one; access rights and a symbolic link stay; no temporary file left |
+| HST-U-057 | U | Default database is said (T0.30) | No `Database:Databases` → log 1107; one configured → nothing |
 | HST-U-045 | U | Ready line printed at once is not missed | Child whose stdout already holds the `StdoutLine` text when it starts → Running (the probe is registered before the output is read), 50 rounds |
 | HST-I-009 | I | Real child process (Linux) | Own process group; 20,000 lines drained; environment, working directory, stderr; child ignoring SIGTERM with a descendant → both killed after the grace period; exit code reported |
 | HST-I-010 | I | Development stack pinned and consistent | Compose images pinned by digest and equal to the test fixtures and `deploy/versions.env`; loopback ports; dev settings valid; sample seed valid |
@@ -673,6 +684,7 @@ above also covers the watchdog end to end.
 | T9.02d | §5.3 (shutdown during a startup task) | HST-U-051 |
 | T1.10c | §5.3 (no synchronous database access at start-up) | HST-I-011, HST-I-012 |
 | T0.29 | §6.1 (failed start) | HST-I-013 |
+| T0.30 | §4 (reload and writing of `watchpoint.json`) | HST-U-055…HST-U-057 |
 | HST-I-012 | I | Requests refused until the sessions are loaded | `wp_identity.sessions` locked during the start → API with a token and `/health/ready` answer 503; lock released → ready, the token is refused with 401 |
 
 Note: HST-I-008 needs IRT, C-SIM and IDN; it is implemented in T1.02 but enabled when those

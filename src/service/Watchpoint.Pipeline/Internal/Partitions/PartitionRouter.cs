@@ -265,6 +265,28 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
         var owned = new HashSet<int>(Enumerable.Range(0, _workers.Length).Where(_ownership.OwnsPartition));
         await RecoverPartitionsAsync(owned, ct).ConfigureAwait(false);
         _recovered = true;
+
+        // Also without partitions: the modules restored their stored snapshots, whoever owns the partitions.
+        TellRecovered(owned);
+    }
+
+    /// <summary>One call per subscriber for all the partitions recovered together (spec PIP §7.4).</summary>
+    private void TellRecovered(HashSet<int> partitions)
+    {
+        foreach (var subscriber in _services.Subscribers)
+        {
+            try
+            {
+                subscriber.OnPartitionsRecovered(partitions);
+            }
+#pragma warning disable CA1031 // One faulty module must not stop supervision (spec PIP §7.3).
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                PipelineLog.SubscriberFailed(_services.Logger, ex, subscriber.Name, Guid.Empty);
+                _services.Metrics.SubscriberFailed(subscriber.Name);
+            }
+        }
     }
 
     /// <summary>The recovery handshake for some partitions: at start, or when a cluster node gains partitions.</summary>
@@ -443,6 +465,11 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
                 }
 
                 return;
+            }
+
+            if (gaining.Count > 0)
+            {
+                TellRecovered(gaining);
             }
 
             foreach (var p in gaining)

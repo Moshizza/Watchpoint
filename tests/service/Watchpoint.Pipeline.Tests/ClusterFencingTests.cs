@@ -133,6 +133,65 @@ public sealed class ClusterFencingTests
     }
 
     [Fact]
+    public async Task PIP_U_068_Subscribers_are_told_once_when_the_partitions_recovered_together_are_complete()
+    {
+        var ownership = new TestWorkOwnership();
+        var faulty = new RecordingSubscriber("faulty", 50) { OnPartitionsRecoveredHook = () => throw new InvalidOperationException("bug") };
+        var subscriber = new RecordingSubscriber("sta", 100);
+        await using var harness = new IngestHarness(null, null, false, ownership, faulty, subscriber);
+        var p = Partitioning.Of(harness.Door);
+        var gained = Enumerable.Range(1, 5).Select(i => (p + i) % Partitioning.PartitionCount).Order().ToArray();
+        var doors = gained.Select((q, i) => harness.AddDoor(i + 2, q)).ToList();
+        foreach (var q in gained)
+        {
+            subscriber.Checkpoints[q] = 0;
+        }
+
+        // At the start, also on a node that owns nothing yet: the stored snapshots were restored.
+        await harness.StartAsync();
+        subscriber.RecoveredTogether.Single().Partitions.ShouldBeEmpty();
+
+        var otherNode = new TestWorkOwnership();
+        foreach (var q in gained)
+        {
+            otherNode.Gain(q, 3);
+        }
+
+        using (var other = harness.Log.OtherWriter(otherNode))
+        {
+            await other.AppendAsync([.. doors.Select((d, i) => harness.Log.Envelope(i + 1, d))], Ct);
+        }
+
+        // The changes that arrive while the first is applied are taken together.
+        foreach (var q in gained)
+        {
+            ownership.Gain(q, 9);
+        }
+
+        await harness.Router.OwnershipChangesApplied();
+
+        var calls = subscriber.RecoveredTogether.Skip(1).ToList();
+        calls.SelectMany(c => c.Partitions).Order().ShouldBe(gained);
+        var before = 0;
+        foreach (var call in calls)
+        {
+            // Every partition of the group had completed and its tail was replayed.
+            before += call.Partitions.Length;
+            call.Completed.ShouldBe(before);
+            call.Records.ShouldBe(before);
+        }
+
+        // A subscriber that fails does not stop the partitions.
+        (await harness.IngestAsync(harness.PositionOf(doors[0], "closed"))).Accepted.ShouldBe(1);
+
+        // A lost partition recovers nothing.
+        var count = subscriber.RecoveredTogether.Count;
+        ownership.Lose(gained[0]);
+        await harness.Router.OwnershipChangesApplied();
+        subscriber.RecoveredTogether.Count.ShouldBe(count);
+    }
+
+    [Fact]
     public async Task CLU_U_041_A_partition_gained_back_replays_only_the_other_owners_tail_after_its_checkpoint_then_runs_its_timers()
     {
         var ownership = new TestWorkOwnership();
