@@ -49,7 +49,8 @@ public sealed record ProcedureAnswer(string Value, bool FalseAlarm = false);
 /// <param name="Session">The session.</param>
 /// <param name="ClientKind">The client kind.</param>
 /// <param name="WorkstationId">The id of the workstation of the session, when it has one.</param>
-public sealed record AlarmActor(UserId? User, SessionId? Session, ClientKind ClientKind, string? WorkstationId = null)
+/// <param name="WorkstationName">The name the client gave its workstation, not verified, when there is no <paramref name="WorkstationId"/>.</param>
+public sealed record AlarmActor(UserId? User, SessionId? Session, ClientKind ClientKind, string? WorkstationId = null, string? WorkstationName = null)
 {
     /// <summary>Gets the system as actor (auto-close, shelve expiry, escalation).</summary>
     public static AlarmActor System { get; } = new(null, null, ClientKind.Api);

@@ -13,6 +13,7 @@ export const signInBodySchema = z.strictObject({
   clientKind: z.literal('desktop'),
   clientInstanceId: z.string().min(1).max(100),
   workstationId: z.string().max(100).nullable().optional(),
+  workstationName: z.string().max(100).optional(),
   side: z.enum(['operation', 'configuration']).optional(),
 });
 export type SignInBody = z.infer<typeof signInBodySchema>;

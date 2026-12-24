@@ -21,6 +21,9 @@ public interface ICurrentUser
     /// <summary>Gets the id of the workstation whose certificate signed the session in (token claim <c>wks</c>), else <see langword="null"/>.</summary>
     string? WorkstationId => null;
 
+    /// <summary>Gets the name the client gave its workstation at sign-in, not verified (token claim <c>wkn</c>), or <see langword="null"/>. To show only, never to decide.</summary>
+    string? WorkstationName => null;
+
     /// <summary>Gets a value indicating whether the user is an administrator (token claim <c>adm</c>).</summary>
     bool IsAdministrator { get; }
 
