@@ -1242,6 +1242,7 @@
       }
     },
     "publish": {
+      "stepUp": "Pour publier ce brouillon, vous devez vous identifier à nouveau.",
       "title": "Publier le brouillon",
       "comment": "Commentaire",
       "when": "Quand",
@@ -1318,6 +1319,8 @@
       "delete": "Supprimer",
       "history": "Historique",
       "saved": "Enregistré et publié.",
+      "confirmNeeded": "Cette modification ne peut être publiée qu’après confirmation de votre identité. Enregistrez-la dans un brouillon, puis publiez-le.",
+      "saveInNewDraft": "Enregistrer dans un nouveau brouillon",
       "savedInDraft": "Enregistré dans le brouillon.",
       "needsDraft": "Choisissez un brouillon pour modifier cet objet.",
       "conflict": "Quelqu’un a modifié cet objet entre-temps.",

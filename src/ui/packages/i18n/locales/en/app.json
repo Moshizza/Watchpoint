@@ -1242,6 +1242,7 @@
       }
     },
     "publish": {
+      "stepUp": "Publishing this draft requires you to sign in again.",
       "title": "Publish the draft",
       "comment": "Comment",
       "when": "When",
@@ -1318,6 +1319,8 @@
       "delete": "Delete",
       "history": "History",
       "saved": "Saved and published.",
+      "confirmNeeded": "This change can only be published after you confirm your identity. Save it in a draft, then publish the draft.",
+      "saveInNewDraft": "Save in a new draft",
       "savedInDraft": "Saved in the draft.",
       "needsDraft": "Choose a draft to change this object.",
       "conflict": "Someone changed this object meanwhile.",

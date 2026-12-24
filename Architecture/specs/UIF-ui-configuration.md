@@ -91,6 +91,8 @@ packages/configuration/src/
   without a draft → quick edit through the module endpoint (`If-Match` with the row version),
   `202` (approval required) shows "awaiting approval" notice with link. A stale version (`409` per CFG §6.4, or `412`)
   shows a prompt: **reload**, or **reload and keep my changes** (the fields the user changed go back on top of live).
+  A quick edit cannot carry a proof (CFG §7.1): refused with `identity.stepup.required`, the editor keeps the change and offers **Save in a new
+  draft**, named after the editor's title and made active; its publish asks for the proof (§5.4).
 - Objects changed in the active draft show a **draft dot** in grids and trees; deleted ones are
   struck through.
 
@@ -117,6 +119,11 @@ Comment (required if site setting says so: `GET /api/v1/config/settings` → `pu
 shows approval requirement (types needing approval: `approvalRequiredFor` of the same endpoint), blocking errors list (publish disabled
 while errors exist), warnings (acknowledge checkbox). Result: version number with link to
 version page, or "awaiting approval", or failure with problems.
+
+**Confirming the identity** (T8.02a). A publish answered `403 identity.stepup.required` (CFG §7.1), now or for later, opens the step-up dialog of
+the commands (UIO §10.1) in place of the form, then publishes again with the `stepUpToken`. A wrong password or code keeps asking; cancelled, or
+when the proof is refused, the form is back with everything that was typed and the draft is unchanged. Approving asks for nothing: the proof is
+given by who asks for the publish.
 
 ### 5.5 Approval panel
 
