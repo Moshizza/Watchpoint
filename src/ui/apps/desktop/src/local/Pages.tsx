@@ -21,6 +21,15 @@ export interface PageProps {
   confirm?: (message: string) => boolean;
 }
 
+/** `url` without the slashes at its end. */
+function withoutTrailingSlashes(url: string): string {
+  let end = url.length;
+  while (url[end - 1] === '/') {
+    end -= 1;
+  }
+  return url.slice(0, end);
+}
+
 const go = (props: PageProps, page: string) => {
   (props.navigate ?? ((target: string) => window.location.assign(target)))(page);
 };
@@ -77,7 +86,7 @@ export function ProfilesPage(props: PageProps) {
     event.preventDefault();
     await probe(url);
   };
-  const known = new Set(profiles?.flatMap((profile) => profile.urls.map((u) => u.replace(/\/+$/, ''))) ?? []);
+  const known = new Set(profiles?.flatMap((profile) => profile.urls.map(withoutTrailingSlashes)) ?? []);
   const discovered = found?.filter((site) => !known.has(site.url));
   const remove = async (profile: ProfileView) => {
     if ((props.confirm ?? ((message: string) => window.confirm(message)))(t('removeConfirm', { name: profile.name }))) {
