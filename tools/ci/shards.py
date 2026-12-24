@@ -1,16 +1,20 @@
 #!/usr/bin/env python3
 """Test shards of the ci workflow (Architecture/README.md §10.1).
 
-Every shard computes the same plan from the same inputs: the list of tests and the measured times in
-tools/ci/test-timings.json. A test class or scenario file without a measured time gets a default time, so a new
+Every shard computes the same plan from the same inputs: the list of tests and the measured times. These come from the last full
+run of main (the build job puts them into ci-output), else from tools/ci/test-timings.json. A test class or scenario file without a measured time gets a default time, so a new
 one always lands in a shard. After the run, "verify" compares the reports of all jobs with the list of all tests.
 
-  shards.py classes   --tests tests.json --shards 4 --shard 0     xunit filter options of one .NET shard
+  shards.py classes   --tests A.json [B.json] --shards 7 --shard 0 --out DIR
+                                                                  one shard of these assemblies together: its xunit filter options,
+                                                                  one file DIR/<assembly> for each assembly that has classes in it
   shards.py scenarios --list DIR --shards 3 --shard 0       scenario files of one E2E shard;
                                                                   fails for a scenario file that is in no project
   shards.py verify-dotnet --lists DIR --reports DIR               every .NET test ran exactly once
   shards.py verify-e2e --reports DIR                              every E2E scenario ran exactly once
-  shards.py timings --reports DIR [--e2e DIR] [--write]           new times from the reports of a run
+  shards.py timings --reports DIR [--e2e DIR] [--write | --blend FILE]
+                                                                  new times from the reports of a run; --blend: the average of FILE
+                                                                  (when it exists) and this run, written to FILE
 
 Standard library only: it runs on the runner's Python.
 """
@@ -25,6 +29,7 @@ import xml.etree.ElementTree as ElementTree
 
 TIMINGS = pathlib.Path(__file__).with_name("test-timings.json")
 ROOT = pathlib.Path(__file__).resolve().parents[2]
+MEASURED = ROOT / "ci-output/test-timings.json"  # Of the last full run of main; only in CI.
 SHARDED = {"Watchpoint.IntegrationTests": "integration", "Watchpoint.ContractTests": "contract"}  # Assembly → key in the timings.
 
 
@@ -32,17 +37,27 @@ SHARDED = {"Watchpoint.IntegrationTests": "integration", "Watchpoint.ContractTes
 TOGETHER = ("Watchpoint.IntegrationTests.Testing.ParallelIsolation",)  # TST-I-010
 
 
-def plan(times, shards):
-    """Longest first, each to the shard with the least work: deterministic, within 4/3 of the best plan."""
+ASSEMBLY_START = 10.0  # Seconds to start one more test assembly on a runner, with its containers.
+
+
+def plan(times, shards, assembly_of=lambda name: None):
+    """Longest first, each to the shard that ends first with it: deterministic, within 4/3 of the best plan."""
     units = collections.defaultdict(list)
     for name in sorted(times):
         units[next((prefix for prefix in TOGETHER if name.startswith(prefix)), name)].append(name)
     seconds = {unit: sum(times[name] for name in names) for unit, names in units.items()}
     loads = [0.0] * shards
     assigned = [[] for _ in range(shards)]
+    started = [set() for _ in range(shards)]
     for unit in sorted(units, key=lambda u: (-seconds[u], u)):
-        target = min(range(shards), key=lambda i: (loads[i], i))
-        loads[target] += seconds[unit]
+        assembly = assembly_of(units[unit][0])
+
+        def load_with(i, assembly=assembly, unit=unit):
+            return loads[i] + seconds[unit] + (ASSEMBLY_START if started[i] and assembly not in started[i] else 0.0)
+
+        target = min(range(shards), key=lambda i: (load_with(i), i))
+        loads[target] = load_with(target)
+        started[target].add(assembly)
         assigned[target] += units[unit]
     return assigned, loads
 
@@ -57,13 +72,28 @@ def times_for(names, measured):
     return {name: measured.get(name, default) for name in names}
 
 
-def select(names, kind, args):
+def known_times():
+    """The times to plan with. Any doubt about those of main: the committed ones, which is only a less even plan."""
+    committed = json.loads(TIMINGS.read_text(encoding="utf-8"))
+    try:
+        measured = json.loads(MEASURED.read_text(encoding="utf-8"))
+        return {kind: {str(name): float(seconds) for name, seconds in measured[kind].items()} for kind in committed}
+    except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+        print(f"Planned with {TIMINGS.name} of the repository ({error!r}).", file=sys.stderr)
+        return committed
+
+
+def select(names, args, kind_of):
+    """The names of one shard. kind_of: name → key in the timings."""
     if not 0 <= args.shard < args.shards:
         raise SystemExit(f"Shard {args.shard} is not one of 0..{args.shards - 1}.")
     if not names:
         raise SystemExit("The list of tests is empty.")
-    measured = json.loads(TIMINGS.read_text(encoding="utf-8")).get(kind, {})
-    assigned, loads = plan(times_for(names, measured), args.shards)
+    known = known_times()
+    times = {}
+    for kind in sorted({kind_of(name) for name in names}):
+        times |= times_for({name for name in names if kind_of(name) == kind}, known.get(kind, {}))
+    assigned, loads = plan(times, args.shards, kind_of)
     print("Planned seconds per shard: " + ", ".join(f"{load:.0f}" for load in loads), file=sys.stderr)
     if not assigned[args.shard]:
         raise SystemExit(f"Shard {args.shard} has nothing to run: use fewer shards.")
@@ -79,10 +109,15 @@ def read_test_list(path):
 
 
 def classes(args):
-    path = pathlib.Path(args.tests)
-    for name in select({t["Class"] for t in read_test_list(path)}, SHARDED[path.stem], args):
-        print("--filter-class")
-        print(name)
+    assembly = {t["Class"]: path.stem for path in map(pathlib.Path, args.tests) for t in read_test_list(path)}
+    filters = collections.defaultdict(list)
+    for name in select(set(assembly), args, lambda name: SHARDED[assembly[name]]):
+        filters[assembly[name]] += ["--filter-class", name]
+    folder = pathlib.Path(args.out)
+    folder.mkdir(parents=True)
+    for name, options in sorted(filters.items()):
+        (folder / name).write_text("\n".join(options) + "\n", encoding="utf-8")
+        print(f"{name}:", *options[1::2], sep="\n  ")
 
 
 def scenario_files(listing):
@@ -133,7 +168,7 @@ def scenarios(args):
                 for file in in_no_project(ROOT, files)]
     if problems:
         raise SystemExit("\n".join(problems))  # To stderr: stdout is the list of files.
-    print("\n".join(select({CONTRACT if f.startswith(CONTRACT + "/") else f for f in files}, "e2e", args)))
+    print("\n".join(select({CONTRACT if f.startswith(CONTRACT + "/") else f for f in files}, args, lambda _: "e2e")))
 
 
 def executed_tests(reports):
@@ -249,6 +284,15 @@ def timings(args):
         e2e[CONTRACT] += json.loads(path.read_text(encoding="utf-8"))["stats"]["duration"] / 1000
     if e2e:
         data["e2e"] = {name: round(seconds, 1) for name, seconds in sorted(e2e.items())}
+    if args.blend:
+        # One slow run must not turn the plan over; half of a change is in the next plan, three quarters in the one after. What did not run keeps its times.
+        blended = pathlib.Path(args.blend)
+        old = json.loads(blended.read_text(encoding="utf-8")) if blended.exists() else {}
+        ran = {*measured, *(["e2e"] if e2e else [])}
+        data = {kind: {name: round((seconds + old.get(kind, {}).get(name, seconds)) / 2, 1) for name, seconds in times.items()}
+                if kind in ran else old.get(kind, times) for kind, times in data.items()}
+        blended.parent.mkdir(parents=True, exist_ok=True)
+        blended.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
     text = json.dumps(data, indent=2) + "\n"
     if args.write:
         TIMINGS.write_text(text, encoding="utf-8")
@@ -267,13 +311,14 @@ def main():
         sub.set_defaults(action=action)
         return sub
 
-    command("classes", classes, "--tests", "--shards", "--shard")
+    command("classes", classes, "--shards", "--shard", "--out").add_argument("--tests", required=True, nargs="+")
     command("scenarios", scenarios, "--list", "--shards", "--shard")
     command("verify-dotnet", verify_dotnet, "--lists", "--reports")
     command("verify-e2e", verify_e2e, "--reports")
     update = command("timings", timings, "--reports")
     update.add_argument("--e2e")
     update.add_argument("--write", action="store_true")
+    update.add_argument("--blend")
     args = parser.parse_args()
     args.action(args)
 

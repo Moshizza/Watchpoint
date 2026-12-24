@@ -4229,6 +4229,7 @@ export interface components {
             comment: null | string;
             /** Format: date-time */
             publishAt: unknown;
+            stepUpToken?: null | string;
         };
         ReasonBody: {
             reason: null | string;

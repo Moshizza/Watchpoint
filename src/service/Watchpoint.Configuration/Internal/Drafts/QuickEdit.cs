@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Publish;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Text;
@@ -59,6 +60,13 @@ internal sealed class QuickEdit(
         {
             await drafts.DiscardAsync(draft.Id, actor, ct).ConfigureAwait(false);
             return new QuickEditResult(QuickEditStatus.Invalid, draft.Id, null, draft.Problems);
+        }
+
+        // A quick edit carries no proof: such an object is published from a draft (spec CFG §7.1).
+        if (await drafts.RequiresStepUpAsync(draft.Entries, actor, ct).ConfigureAwait(false))
+        {
+            await drafts.DiscardAsync(draft.Id, actor, ct).ConfigureAwait(false);
+            return IdentityErrors.StepUpRequired();
         }
 
         if (approval.RequiresApproval([.. entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal)]))
