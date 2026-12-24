@@ -4,9 +4,8 @@
  * desktop UI asks the shell to fail over (live status lost > 30 s and REST failing), the shell reloads the
  * UI on the second node, and the refresh token from the vault resumes the session there: no sign-in page.
  *
- * Written with T3.16; enabled by T9.03 (cluster placement, client node lists). Until then it is `fixme`
- * and its file name keeps it out of the "desktop" project (`-desktop.spec.ts`); T9.03 renames it and
- * removes the `fixme`.
+ * Written with T3.16. It is `fixme`, so every report shows it as skipped, until T9.03 (cluster placement, client node
+ * lists) removes the `fixme`.
  *
  * Harness contract assumed here (to be provided with CLU): `startCluster({ seed, nodes })` returns
  * `{ nodes: RunningNode[], stop }` with the nodes sharing one site CA and session store; `adminPassword` is

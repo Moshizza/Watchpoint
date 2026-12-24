@@ -15,7 +15,7 @@ tests/e2e/
 │                                simulator process), ApiDriver, readEventLog (WP_LOG), launchDesktop, UI helpers
 ├── fixtures/seeds/*.json        dev-seed documents per scenario (HST §9 format)
 ├── playwright.config.ts         projects: "desktop" (Electron), "web" (Chromium, Firefox, WebKit from M6), "api"
-├── scenarios/M1/*.spec.ts       one file per scenario id
+├── scenarios/M1/*.spec.ts       one file per scenario id, named `<id>[-<slug>]-<project>.spec.ts`
 └── reports/                     HTML report, traces, videos on failure (CI artefacts)
 ```
 
@@ -41,6 +41,8 @@ Rules:
 - A check blocked by a filed product issue runs only with `E2E_STRICT=1` and the test carries a
   Playwright annotation `issue: <issue URL>`, so it stays visible in every report without blocking
   unrelated pull requests (E-002 Floor 0 aggregate, #251).
+- The end of the file name chooses the project (`-desktop.spec.ts`, `-api.spec.ts`). CI fails for a file in `scenarios/`
+  that no project picks up (`tools/ci/shards.py scenarios`): it would never run, and nothing would say so.
 - Runs: on every pull request touching the product or the harness (Linux, desktop project with Electron on
   Xvfb, split by file over several runners: [README §10.1](../README.md#101-how-ciyml-is-split)), nightly for all scenarios and platforms (Windows runner for desktop weekly).
 

@@ -353,7 +353,8 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 
 - **`ci-ok`** fails when a job failed or was cancelled, when a job was skipped although `changes` asked for it
   (`tools/ci/ci_ok.py`), or when the reports of the jobs together do not hold every test exactly once
-  (`tools/ci/shards.py verify-dotnet` / `verify-e2e`).
+  (`tools/ci/shards.py verify-dotnet` / `verify-e2e`). An E2E or UI contract file that is in no Playwright project is in no list
+  either, so the planning step of `e2e` compares the list with the files on disk and fails for it.
 - **Documentation-only** means that every changed file is under `docs/`, a Markdown file under `Architecture/`, or a Markdown file at
   the root, in `.github/` or in `deploy/`. Markdown under `src/`, `tests/`, `tools/` or `types/` is code: connectors ship theirs. A push to `main`
   always runs everything, because it can replace a queued run whose changes were never tested.
