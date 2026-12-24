@@ -131,6 +131,7 @@ Every AI agent working on the project has a unique name, used as its branch pref
 | `claude-sadr` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-albireo` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
 | `claude-sabik` | Mohcine (Moshizza) / claude-architect | 2026-12-23 |
+| `claude-nashira` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 | `claude-atria` | Mohcine (Moshizza) / claude-architect | 2026-12-24 |
 
 Owners of merged tasks keep the branch name actually used. Early Jules sessions pushed
@@ -314,7 +315,7 @@ spec that must exist and pass.
 | T4.05e | (fix) The SNMP connector tests can hang forever or fail now and then: SNMP-U-010, SNMP-U-018, INT-C-013, INT-C-016; same for MODB-I-003 | C-SNMP §6.2, C-MODBUS §tests, INT §6 | T4.05c, T4.07 | SNMP-U-010, SNMP-U-018, SNMP-U-023, SNMP-U-024, SNMP-C, MODB-I-003 | [#370](https://github.com/Moshizza/Watchpoint/issues/370) | claude-algol/T4.05e-snmp-tests-hang | done |
 | T4.05f | (fix) Network input: the mDNS loop can end, the trap log can be flooded, a Modbus timeout on the test clock can wait for ever, lengths inside encrypted SNMPv3 | C-SNMP §6, C-MODBUS, HST | T4.05e | DSK-U-028, SNMP-U-014, MODB-U-032 | [#391](https://github.com/Moshizza/Watchpoint/issues/391) | claude-sabik/T4.05f-network-input | done |
 | T4.06 | MQTT connector | C-MQTT | T4.03 | MQTT-U-001…MQTT-U-022, MQTT-I-001, MQTT-I-002, MQTT-I-003, MQTT-I-005, MQTT-I-006, conformance | [#75](https://github.com/Moshizza/Watchpoint/issues/75) | jules-4049734125398880372-2291d2a8 | done |
-| T4.06b | (fix) MQTT connector lacks the diagnostics its spec and manifest promise | C-MQTT §8 | T1.16e | MQTT-U-020 | [#351](https://github.com/Moshizza/Watchpoint/issues/351) | — | todo |
+| T4.06b | (fix) MQTT connector lacks the diagnostics its spec and manifest promise | C-MQTT §8 | T1.16e | MQTT-U-020 | [#351](https://github.com/Moshizza/Watchpoint/issues/351) | claude-nashira/T4.06b-mqtt-diagnostics | done |
 | T4.07 | SNMP connector (polling, traps, MIB import, inbound UDP contract) | C-SNMP | T4.03 | SNMP-U-001…SNMP-U-022, SNMP-I-001…SNMP-I-006, conformance | [#76](https://github.com/Moshizza/Watchpoint/issues/76) | claude-ezza5/T4.07-snmp-connector | done |
 | T4.09 | Package upgrades per connection: settings migrations, canary, automatic rollback, bulk upgrade | IRT §11 | T4.01 | IRT-U-061…IRT-U-063 | [#78](https://github.com/Moshizza/Watchpoint/issues/78) | — | todo |
 | T4.08 | E2E scenarios E-030…E-034 | tests/e2e-scenarios | T4.01…T4.07 | E-030…E-034 | [#77](https://github.com/Moshizza/Watchpoint/issues/77) | — | todo |

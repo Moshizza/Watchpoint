@@ -4,7 +4,48 @@
       "integration": {
         "mqtt": {
           "name": "MQTT Connector",
-          "description": "MQTT 5.0 and 3.1.1 connector"
+          "description": "MQTT 5.0 and 3.1.1 connector",
+          "messages": {
+            "diagnostics": {
+              "sniff": "{count} messages on {filter} ({omitted} not shown):\n{samples}",
+              "sniffLost": "The broker closed the sniffing connection after {count} messages on {filter} ({omitted} not shown):\n{samples}",
+              "testMapping": "Device {deviceId} ({type}, {name}): {target} = {value} (time {time}). Nothing was published or reported.",
+              "testNoMatch": "The topic {topic} does not match the rule (subscription {filter}).",
+              "testDecodeError": "The rule cannot decode the payload: {error}",
+              "publish": "Published {bytes} bytes to {topic} (QoS {qos}, retain {retain}).",
+              "stats": "{received} messages matched a rule; decode errors {decodeErrors}, coalesced {coalesced}, dropped {dropped}, devices created {devicesCreated}.\n{rules}\nLast error: {lastError}"
+            }
+          },
+          "diagnostics": {
+            "connected": "Connected to the broker",
+            "received": "Messages matching a rule",
+            "decodeErrors": "Decode errors",
+            "coalesced": "Messages coalesced",
+            "dropped": "Messages dropped",
+            "devicesCreated": "Devices created",
+            "waitingAcknowledgements": "Messages waiting to be acknowledged",
+            "lastError": "Last decode error",
+            "actions": {
+              "sniff": "Listen to topics",
+              "testMapping": "Test a mapping rule",
+              "publish": "Publish a message",
+              "stats": "Statistics"
+            }
+          },
+          "errors": {
+            "mqtt": {
+              "diagnostics": {
+                "unknown_action": "Unknown diagnostic action {actionId}.",
+                "invalid_filter": "Invalid topic filter (shared subscriptions are not allowed).",
+                "invalid_topic": "A topic to publish to has no wildcard.",
+                "command_rule": "A command rule decodes no message.",
+                "sniff_failed": "Could not listen to the broker: {reason}",
+                "not_connected": "The connector is not connected to the broker.",
+                "publish_refused": "The broker refused the message ({reason}).",
+                "publish_failed": "Could not publish: {reason}"
+              }
+            }
+          }
         }
       }
     }
