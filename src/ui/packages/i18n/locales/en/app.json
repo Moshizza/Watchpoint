@@ -1263,6 +1263,7 @@
       "before": "Live",
       "after": "Draft",
       "empty": "The draft has no changes.",
+      "hidden": "{count, plural, one {# change of an object you may not see is not shown.} other {# changes of objects you may not see are not shown.}}",
       "versions": "base v{base} · live v{live}",
       "changedMeanwhile": "Changed meanwhile: resolve",
       "revert": "Revert",
