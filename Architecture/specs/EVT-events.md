@@ -175,7 +175,7 @@ public sealed record OperatorNoteRequest(UserId Author, string Text /* 1–2,000
 ### 7.1 Personal data masking
 
 `PersonalDataMasker` replaces fields listed in `PersonalDataFields` with
-`{ "k":"str","v":"•••" }` and adds `"masked": true`, unless the caller holds
+`{ "k":"str","v":"•••" }` in the payload and in the title arguments of the same name, and adds `"masked": true`, unless the caller holds
 `operate.personalData.view` (scope-aware). Masking happens in the API layer (journal DTO, live
 topic, exports). Person reference filters (`PersonRef`) require the permission too.
 
@@ -251,6 +251,7 @@ Metrics: `watchpoint.events.recorded` (counter by `category`, `severity`),
 | EVT-U-032 | U | An event declares its subject fields, which exist in its payload; the built-in events have one and the identity sink keeps it (T5.04c) |
 | EVT-U-040 | U | The `events` topic reads rights again for every snapshot and event | A right ends without a resync → its events are not sent; a resync shows the rights of that moment |
 | EVT-U-041 | U | Export titles in the language of the exporting user, with their arguments; the key in a column of its own (T1.25i) |
+| EVT-U-042 | U | A title argument named as a personal field is masked like the field (T1.25i) |
 | X-EVT-ALL-C-001 | C | Every kind a module raises is registered, titled in en/fr/ar and accepted by the real publisher |
 | EVT-I-001 | I | Simulator events appear in live topic and in history |
 | EVT-I-002 | I | Health events derived end-to-end (simulator device offline) |
@@ -293,4 +294,4 @@ Where the implementation refines this spec (`docs-mismatch`):
 | Task | Sections | Tests |
 |---|---|---|
 | T2.05 | All | EVT-U-001…EVT-U-020, EVT-I-001…EVT-I-008 |
-| T1.25i | §9 (export titles) | EVT-U-041 |
+| T1.25i | §9 (export titles), §7.1 (masked title arguments) | EVT-U-041, EVT-U-042 |

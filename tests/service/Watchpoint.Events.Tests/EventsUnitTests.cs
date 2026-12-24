@@ -1,4 +1,5 @@
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.DependencyInjection;
@@ -371,6 +372,19 @@ public sealed class JournalTests
         var visible = PersonalDataMasker.Apply(e, canViewPersonalData: true);
         visible.Masked.ShouldBeFalse();
         visible.Payload["name"].AsString().ShouldBe("Ana");
+    }
+
+    [Fact]
+    public void EVT_U_042_A_title_argument_named_as_a_personal_field_is_masked_too()
+    {
+        var row = JournalProjector.Project(T.Row("credential.rejected", personal: """{"name":{"k":"str","v":"Ana"}}"""));
+        var e = row with { Title = Message.Of("events.x.title", ("name", "Ana"), ("device", "Main door")) };
+
+        var masked = PersonalDataMasker.Apply(e, canViewPersonalData: false);
+
+        masked.Title.Args["name"].ShouldBe("•••");
+        masked.Title.Args["device"].ShouldBe("Main door");
+        PersonalDataMasker.Apply(e, canViewPersonalData: true).Title.Args["name"].ShouldBe("Ana");
     }
 
     [Fact]
