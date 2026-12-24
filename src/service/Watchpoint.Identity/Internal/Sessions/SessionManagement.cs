@@ -42,7 +42,7 @@ internal sealed class SessionManagement(
             return IdentityErrors.SessionForbidden();
         }
 
-        if (!sessions.Get(session).TryGetValue(out var target, out _))
+        if (!(await sessions.GetAsync(session, ct).ConfigureAwait(false)).TryGetValue(out var target, out _))
         {
             return IdentityErrors.SessionNotFound(session);
         }
