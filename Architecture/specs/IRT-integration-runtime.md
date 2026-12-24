@@ -713,6 +713,7 @@ Integration: `Watchpoint.IntegrationTests/Integrations` (real PostgreSQL, NATS, 
 | IRT-U-080 | U | Restarting reports the root server available again | Stop marks the root server Unknown; the next connect ingests Online for it |
 | IRT-U-081 | U | A flush for devices waits for their held reports only (T1.16f) | Completes when the device is imported and its reports are durable, or when the hold ends (unknown); other devices do not wait; the first rebuild keeps the wait of what it does not contain; closing the sink cancels it |
 | IRT-U-082 | U | A held report keeps its time and id (T1.16f) | Without a source time it gets the time of the report; one given an id by a host keeps it |
+| IRT-U-083 | U | Package folder watcher error (T0.25) | Error reported, folder watched again, a throwing subscriber does not leave the handler |
 | IRT-I-001 | I | Builtin simulator package verified and active at start | |
 | IRT-I-002 | I | Package rows persisted | `wp_integrations.packages` has state |
 | IRT-I-003 | I | Upload `.wpkg` through API | 201 + Verified; invalid package → 422 with problems |
