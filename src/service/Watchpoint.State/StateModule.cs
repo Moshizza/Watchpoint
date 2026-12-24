@@ -49,6 +49,7 @@ public static class StateModule
         services.AddSingleton<StateStore>();
         services.AddSingleton<IStateReader>(sp => sp.GetRequiredService<StateStore>());
         services.AddSingleton<IAggregateReader>(sp => sp.GetRequiredService<StateStore>());
+        services.AddSingleton(sp => new Live.VisibleAggregates(sp.GetRequiredService<StateStore>(), sp.GetRequiredService<IStateChangeFeed>()));
         services.AddSingleton<IPartitionWork, DispatcherPartitionWork>();
         services.AddSingleton<ServerAvailabilityCascade>();
         services.AddSingleton<StateSubscriber>();
