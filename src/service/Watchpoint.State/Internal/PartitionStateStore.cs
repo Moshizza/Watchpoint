@@ -40,6 +40,9 @@ internal sealed class PartitionStateStore(int partition, PartitionAggregates agg
     /// <summary>Gets the stale-property scheduler of this partition.</summary>
     public StaleTracker StaleTracker { get; } = new();
 
+    /// <summary>Gets or sets a value indicating whether another node owns the partition: nothing is scheduled to become stale here.</summary>
+    public bool Followed { get; set; }
+
     /// <summary>Gets or sets the last event log sequence applied to this partition.</summary>
     public long Sequence { get; set; }
 

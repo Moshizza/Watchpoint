@@ -1,0 +1,287 @@
+using Shouldly;
+using Watchpoint.Kernel.Ids;
+using Watchpoint.Kernel.Testing;
+using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Async;
+using Xunit;
+
+namespace Watchpoint.Pipeline.Tests;
+
+/// <summary>The partitions of the other nodes on this one (spec PIP §7.5): node B shows what node A writes.</summary>
+public sealed class FollowedPartitionTests : IAsyncLifetime
+{
+    private readonly TestWorkOwnership _ownsA = new();
+    private readonly TestWorkOwnership _ownsB = new();
+    private readonly RecordingFollower _view = new();
+    private readonly RecordingFollower _state = new() { KeepsPosition = true };
+    private readonly IngestHarness _a;
+    private readonly IngestHarness _b;
+    private readonly int _p;
+    private readonly int _q;
+    private readonly DeviceId _doorQ;
+
+    public FollowedPartitionTests()
+    {
+        _a = new IngestHarness(null, null, false, _ownsA);
+        _b = new IngestHarness(null, null, false, _ownsB, _a, null, _view, _state);
+        _p = Partitioning.Of(_a.Door);
+        _q = (_p + 1) % Partitioning.PartitionCount;
+        _doorQ = _a.AddDoor(2, _q);
+        _b.AddDoor(2, _q);
+    }
+
+    private static CancellationToken Ct => TestContext.Current.CancellationToken;
+
+    public ValueTask InitializeAsync() => ValueTask.CompletedTask;
+
+    public async ValueTask DisposeAsync()
+    {
+        await _b.DisposeAsync();
+        await _a.DisposeAsync();
+    }
+
+    [Fact]
+    public async Task PIP_U_087_A_node_shows_the_records_of_every_partition_each_once_and_in_order()
+    {
+        await StartAsync();
+        for (var i = 0; i < 6; i++)
+        {
+            await WriteAsync(_a, _a.Door, i);
+            await WriteAsync(_a, _doorQ, i);
+        }
+
+        await SeenAsync(24);
+        foreach (var follower in new[] { _view, _state })
+        {
+            follower.Sequences(_p).ShouldBe(InTheLog(_p));
+            follower.Sequences(_q).ShouldBe(InTheLog(_q));
+            follower.Recovering.ShouldBeEmpty("all of it happened after the start");
+        }
+
+        // Its own partitions come from their worker, not from the log.
+        _ownsB.Gain(_q, 9);
+        _ownsA.Lose(_q);
+        await _b.Router.OwnershipChangesApplied();
+        await WriteAsync(_b, _doorQ, 8);
+        await WriteAsync(_a, _a.Door, 8);
+        await SeenAsync(28);
+        _view.Sequences(_q).ShouldBe(InTheLog(_q));
+        _view.FromWorker.ShouldBe(InTheLog(_q)[^2..]);
+    }
+
+    [Fact]
+    public async Task PIP_U_088_A_partition_that_comes_and_goes_loses_nothing_and_doubles_nothing()
+    {
+        await StartAsync();
+        for (var round = 0; round < 8; round++)
+        {
+            await WriteAsync(_a, _doorQ, 2 * round);
+
+            // B gains it before it has looked at the log again: the record above must still reach the view.
+            _ownsA.Lose(_q);
+            _ownsB.Gain(_q, (ulong)(10 + (2 * round)));
+            await _a.Router.OwnershipChangesApplied();
+            await _b.Router.OwnershipChangesApplied();
+            await WriteAsync(_b, _doorQ, (2 * round) + 1);
+
+            _ownsB.Lose(_q);
+            _ownsA.Gain(_q, (ulong)(11 + (2 * round)));
+            await _b.Router.OwnershipChangesApplied();
+            await _a.Router.OwnershipChangesApplied();
+        }
+
+        await SeenAsync(32);
+        _view.Sequences(_q).ShouldBe(InTheLog(_q));
+        _state.Sequences(_q).ShouldBe(InTheLog(_q));
+    }
+
+    [Fact]
+    public async Task PIP_U_089_What_is_older_than_the_node_completes_its_state_but_is_no_news()
+    {
+        _ownsA.Gain(_p, 1);
+        _ownsA.Gain(_q, 2);
+        await _a.StartAsync();
+        for (var i = 0; i < 4; i++)
+        {
+            await WriteAsync(_a, _a.Door, i);
+        }
+
+        _state.Positions[_p] = InTheLog(_p)[1];
+        await _b.StartAsync();
+        await PumpUntilAsync(() => _state.Following.Count > 0);
+        _state.Sequences(_p).ShouldBe(InTheLog(_p).Skip(2));
+        _state.Recovering.ShouldBe(InTheLog(_p).Skip(2));
+        _state.Following.Order().ShouldBe(Enumerable.Range(0, Partitioning.PartitionCount));
+        _view.Sequences(_p).ShouldBeEmpty();
+
+        await WriteAsync(_a, _a.Door, 5);
+        await SeenAsync(1);
+        _view.Recovering.ShouldBeEmpty();
+        _state.Recovering.Count.ShouldBe(6);
+    }
+
+    [Fact]
+    public async Task PIP_U_090_Work_for_what_a_node_shows_runs_wherever_the_partition_is_and_waits_while_it_moves()
+    {
+        await StartAsync();
+        var emitted = _b.Records().Count;
+        await RunAsync(context => context.Emit(_a.Log.Envelope(1, _doorQ)));
+        _b.Records().Count.ShouldBe(emitted, "nothing is written for another node's partition");
+        await Should.ThrowAsync<PipelineException>(() => _b.Router.PostAsync(_q, _ => ValueTask.CompletedTask, Ct).AsTask());
+
+        // While B takes the partition over, the work waits; then it runs on the worker.
+        var loading = new TaskCompletionSource();
+        _view.Loading = loading.Task;
+        _ownsA.Lose(_q);
+        _ownsB.Gain(_q, 9);
+        await Eventually.UntilAsync(() => _view.LoadingStarted, ct: Ct);
+        var waiting = RunAsync(_ => _b.Router.RunningWorker(_q).ShouldNotBeNull());
+        (await _b.Router.Follower!.TryPostAsync(_q, _ => ValueTask.CompletedTask)).ShouldBeFalse();
+        waiting.IsCompleted.ShouldBeFalse();
+        loading.SetResult();
+        await waiting;
+
+        _ownsB.Lose(_q);
+        await RunAsync(_ => _b.Router.RunningWorker(_q).ShouldBeNull());
+        await _b.Router.StopAsync(Ct);
+        await Should.ThrowAsync<PipelineException>(() => RunAsync(_ => { }));
+    }
+
+    [Fact]
+    public async Task PIP_U_091_When_the_log_does_not_answer_the_view_is_late_but_complete()
+    {
+        await StartAsync();
+        await WriteAsync(_a, _a.Door, 0);
+        await SeenAsync(1);
+        _a.Log.Broker.StateUnavailable = true;
+        await PumpUntilAsync(() => _b.Logs.Entries.Any(e => e.EventId == 1675), TimeSpan.FromHours(1));
+        await _a.Log.Writer.AppendAsync([.. Enumerable.Range(1, 3).Select(i => _a.Log.Envelope(i, _a.Door))], Ct);
+        _view.Sequences(_p).Count.ShouldBe(2);
+        _a.Log.Broker.StateUnavailable = false;
+        await SeenAsync(5);
+        _view.Sequences(_p).ShouldBe(InTheLog(_p));
+    }
+
+    [Fact]
+    public async Task PIP_U_092_A_single_node_follows_nothing()
+    {
+        var view = new RecordingFollower();
+        await using var single = new IngestHarness(null, view);
+        await single.StartAsync();
+        single.Router.Follower.ShouldBeNull();
+        (await single.IngestAsync(single.PositionOf(single.Door, "open"))).Accepted.ShouldBe(1);
+        single.Time.Advance(TimeSpan.FromSeconds(1));
+        await single.Router.PostLocalAsync(Partitioning.Of(single.Door), _ => ValueTask.CompletedTask, Ct);
+        view.FromWorker.Count.ShouldBe(1);
+        view.Sequences(Partitioning.Of(single.Door)).Count.ShouldBe(1);
+        view.Following.ShouldBeEmpty();
+    }
+
+    /// <summary>A has both partitions, B none; both run.</summary>
+    private async Task StartAsync()
+    {
+        _ownsA.Gain(_p, 1);
+        _ownsA.Gain(_q, 2);
+        await _a.StartAsync();
+        await _b.StartAsync();
+        await PumpUntilAsync(() => _view.Following.Count > 0);
+    }
+
+    private static async Task WriteAsync(IngestHarness node, DeviceId door, int n) =>
+        (await node.IngestAsync(node.PositionOf(door, n % 2 == 0 ? "open" : "closed"), node.Event(door)).WaitAsync(TestTimeouts.Default, Ct)).Rejected.ShouldBeEmpty();
+
+    private Task RunAsync(Action<PartitionContext> work) =>
+        _b.Router.PostLocalAsync(
+            _q,
+            context =>
+            {
+                work(context);
+                return ValueTask.CompletedTask;
+            },
+            Ct).AsTask().WaitAsync(TestTimeouts.Default, Ct);
+
+    /// <summary>Waits until the view has at least this many records and the last one of the log.</summary>
+    private Task SeenAsync(int records) => PumpUntilAsync(() => _view.Count >= records && _view.Last == _b.Records()[^1].Sequence);
+
+    private Task PumpUntilAsync(Func<bool> condition, TimeSpan? step = null) => Eventually.UntilAsync(
+        () =>
+        {
+            _b.Time.Advance(step ?? TimeSpan.FromMilliseconds(50));
+            return condition();
+        },
+        ct: Ct);
+
+    private List<long> InTheLog(int partition) => [.. _b.Records().Where(r => r.Envelope.P == partition).Select(r => r.Sequence)];
+
+    /// <summary>Records what it is given; with <see cref="KeepsPosition"/> like the state module, without like a live view.</summary>
+    private sealed class RecordingFollower : IPartitionFollower
+    {
+        private readonly Lock _gate = new();
+        private readonly List<(int Partition, long Sequence, bool Recovering, bool Worker)> _records = [];
+        private readonly List<int> _following = [];
+
+        public bool KeepsPosition { get; init; }
+
+        public Dictionary<int, long> Positions { get; } = [];
+
+        public Task? Loading { get; set; }
+
+        public bool LoadingStarted { get; private set; }
+
+        public int Order => KeepsPosition ? 100 : 400;
+
+        public string Name => KeepsPosition ? "state" : "view";
+
+        public int Count => Read(r => r.Count);
+
+        public long Last => Read(r => r.Count == 0 ? 0 : r.Max(x => x.Sequence));
+
+        public List<long> Recovering => Read(r => r.Where(x => x.Recovering).Select(x => x.Sequence).ToList());
+
+        public List<long> FromWorker => Read(r => r.Where(x => x.Worker).Select(x => x.Sequence).ToList());
+
+        public List<int> Following => Read(_ => _following.ToList());
+
+        public List<long> Sequences(int partition) => Read(r => r.Where(x => x.Partition == partition).Select(x => x.Sequence).ToList());
+
+        public void OnRecords(PartitionContext context, IReadOnlyList<LogRecord> records) => Add(context, records, true);
+
+        public void OnFollowed(PartitionContext context, IReadOnlyList<LogRecord> records) => Add(context, records, false);
+
+        public void OnFollowing(IReadOnlyCollection<int> partitions)
+        {
+            lock (_gate)
+            {
+                _following.AddRange(partitions);
+            }
+        }
+
+        public long? GetRecoveryCheckpoint(int partition) => KeepsPosition ? Read(_ => Positions.GetValueOrDefault(partition)) : null;
+
+        public async ValueTask OnPartitionsGainedAsync(IReadOnlyCollection<int> partitions, CancellationToken ct)
+        {
+            LoadingStarted = true;
+            if (Loading is { } loading)
+            {
+                await loading;
+            }
+        }
+
+        private void Add(PartitionContext context, IReadOnlyList<LogRecord> records, bool worker)
+        {
+            lock (_gate)
+            {
+                _records.AddRange(records.Select(r => (context.Partition, r.Sequence, context.IsRecovering, worker)));
+                Positions[context.Partition] = records[^1].Sequence;
+            }
+        }
+
+        private T Read<T>(Func<List<(int Partition, long Sequence, bool Recovering, bool Worker)>, T> read)
+        {
+            lock (_gate)
+            {
+                return read(_records);
+            }
+        }
+    }
+}
