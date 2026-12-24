@@ -374,7 +374,7 @@ stream as the leader gives it, `WP_LOG` and, for system alarms, `WP_SYS`:
 | The same stream (or an unknown one), position past its end | Its present end |
 | The end cannot be read | The stored position: nothing is decided on doubt |
 
-A memory past the end of its stream is not kept for a gained partition (§8.3). The state of the snapshot is **kept**. What was written after it and is no longer in the log is **lost**. One error (log 1725). The lower
+A memory past the end of its stream is not kept for a gained partition (§8.3). Keeping the state raises nothing twice: a new stream holds nothing the snapshot already has, and a rolled-back one is gone on from its end. The state of the snapshot is **kept**. What was written after it and is no longer in the log is **lost**. One error (log 1725). The lower
 checkpoint is written only from the one that was read (STO §7.3), so a former owner of the partition cannot do it.
 
 The operator gets one system event per recovery and stream (`eventLog.recordsLost`: stream, old and new position; log 1727 when it cannot
