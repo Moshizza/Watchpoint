@@ -27,6 +27,8 @@ internal sealed class CurrentUser : ICurrentUser
 
     public string? WorkstationId => Claims?.WorkstationId;
 
+    public string? WorkstationName => Claims?.WorkstationName;
+
     public bool IsAdministrator => Claims?.Administrator ?? false;
 
     public string Language => Claims?.Language ?? "en";

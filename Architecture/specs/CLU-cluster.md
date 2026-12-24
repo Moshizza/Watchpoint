@@ -403,6 +403,7 @@ Errors: `cluster.no_quorum`, `cluster.join.token_invalid`, `cluster.node.not_fou
 | 3521 | Warning | Stale fencing token {Token} rejected for {Key} |
 | 3530 | Information | Rebalance moved {Key} from {From} to {To} |
 | 3540 | Error | Cluster loop {Loop} failed; restarting |
+| 3541 | Warning | The NATS connection of the cluster did not close cleanly: {Reason} |
 
 Metrics: `watchpoint.cluster.members` (gauge by state), `watchpoint.cluster.quorum` (gauge),
 `watchpoint.cluster.leases.owned` (gauge per node), `watchpoint.cluster.failover.duration`

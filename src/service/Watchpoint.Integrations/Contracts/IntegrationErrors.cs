@@ -32,6 +32,12 @@ public static class IntegrationErrors
     public const string StoreLimit = "irt.store.limit";
     public const string InventoryTypeUnknown = "irt.inventory.type_unknown";
     public const string ServerTypeUnknown = "irt.connection.server_type_unknown";
+
+    /// <summary>A settings migration of the target version does not apply (args <c>to</c>, <c>operation</c>, <c>op</c>).</summary>
+    public const string UpgradeMigrationFailed = "irt.upgrade.migration_failed";
+
+    /// <summary>The connection already runs the requested version.</summary>
+    public const string UpgradeSameVersion = "irt.upgrade.same_version";
     public const string SecretRequired = "irt.connection.secret_required";
     public const string SecretUnknown = "irt.connection.secret_unknown";
     public const string LocationUnknown = "irt.connection.location_unknown";

@@ -44,6 +44,61 @@ class Plan(unittest.TestCase):
         self.assertEqual(sorted(times), sorted(name for shard in assigned for name in shard))
         self.assertEqual(sum(times.values()), sum(loads))
 
+    def test_a_second_assembly_costs_its_start(self):
+        times = {"A1": 10.0, "B1": 10.0, "B2": 2.0, "A2": 1.0}
+        assigned, loads = shards.plan(times, 2, lambda name: name[0])
+        self.assertEqual([["A1", "A2"], ["B1", "B2"]], assigned)
+        self.assertEqual([11.0, 12.0], loads)
+        assigned, loads = shards.plan({"A1": 30.0, "A2": 1.0, "B1": 9.0}, 2, lambda name: name[0])
+        self.assertEqual([["A1"], ["B1", "A2"]], assigned)
+        self.assertEqual([30.0, 10.0 + shards.ASSEMBLY_START], loads)
+
+    def test_every_class_of_both_assemblies_is_in_one_filter_file(self):
+        lists = {"Watchpoint.IntegrationTests": [f"I{i}" for i in range(20)], "Watchpoint.ContractTests": [f"C{i}" for i in range(6)]}
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            root = pathlib.Path(folder)
+            for name, names in lists.items():
+                (root / f"{name}.json").write_text(json.dumps([case(n) for n in names]), encoding="utf-8")
+            found = {name: [] for name in lists}
+            for shard in range(4):
+                shards.classes(argparse.Namespace(tests=[root / f"{name}.json" for name in lists], shards=4, shard=shard, out=root / str(shard)))
+                for path in (root / str(shard)).iterdir():
+                    lines = path.read_text(encoding="utf-8").splitlines()
+                    self.assertEqual({"--filter-class"}, set(lines[::2]))
+                    found[path.name] += lines[1::2]
+        self.assertEqual({name: sorted(names) for name, names in lists.items()}, {name: sorted(names) for name, names in found.items()})
+
+    def test_times_of_main_win_and_a_bad_file_is_ignored(self):
+        committed = json.loads(shards.TIMINGS.read_text(encoding="utf-8"))
+        before = shards.MEASURED
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()):
+            shards.MEASURED = pathlib.Path(folder) / "t.json"
+            try:
+                self.assertEqual(committed, shards.known_times(), "no file")
+                good = {kind: {"A": 2.0} for kind in committed}
+                shards.MEASURED.write_text(json.dumps(good), encoding="utf-8")
+                self.assertEqual(good, shards.known_times())
+                for bad in ("", "[]", "{}", json.dumps(good | {"e2e": {"A": "x"}}), json.dumps(good | {"e2e": 3})):
+                    shards.MEASURED.write_text(bad, encoding="utf-8")
+                    self.assertEqual(committed, shards.known_times(), bad)
+            finally:
+                shards.MEASURED = before
+
+    def test_blend_is_the_average_and_forgets_classes_that_are_gone(self):
+        report = """<assemblies><assembly name="/x/Watchpoint.ContractTests.dll" start-rtf="2026-12-24T10:00:00+00:00"><collection>
+            <test type="A" method="M" name="A.M" result="Pass" time="8" start-rtf="2026-12-24T10:00:00+00:00" finish-rtf="2026-12-24T10:00:08+00:00"/>
+            <test type="N" method="M" name="N.M" result="Pass" time="2" start-rtf="2026-12-24T10:00:08+00:00" finish-rtf="2026-12-24T10:00:10+00:00"/>
+            </collection></assembly></assemblies>"""
+        with tempfile.TemporaryDirectory() as folder, contextlib.redirect_stderr(io.StringIO()), contextlib.redirect_stdout(io.StringIO()):
+            root = pathlib.Path(folder)
+            (root / "r.xml").write_text(report, encoding="utf-8")
+            times = root / "out" / "t.json"
+            for expected in ({"A": 8.0, "N": 2.0}, {"A": 6.0, "N": 2.0}):
+                shards.timings(argparse.Namespace(reports=root, e2e=root, write=False, blend=times))
+                self.assertEqual(expected, json.loads(times.read_text(encoding="utf-8"))["contract"])
+                times.write_text(json.dumps({"contract": {"A": 4.0, "Gone": 9.0}, "e2e": {"not run": 5.0}}), encoding="utf-8")
+            self.assertEqual({"not run": 5.0}, json.loads(times.read_text(encoding="utf-8"))["e2e"])
+
     def test_unmeasured_name_gets_the_average(self):
         with contextlib.redirect_stderr(io.StringIO()):
             self.assertEqual(shards.times_for({"new", "a"}, {"a": 4.0, "gone": 8.0}), {"a": 4.0, "new": 6.0})
@@ -52,7 +107,7 @@ class Plan(unittest.TestCase):
     def test_kind_without_measured_times_is_planned(self):
         names = {"A", "B", "C"}
         with contextlib.redirect_stderr(io.StringIO()):
-            parts = [shards.select(names, "never-measured", argparse.Namespace(shards=2, shard=i)) for i in range(2)]
+            parts = [shards.select(names, argparse.Namespace(shards=2, shard=i), lambda _: "never-measured") for i in range(2)]
         self.assertEqual(sorted(parts[0] + parts[1]), sorted(names))
 
 
@@ -196,11 +251,11 @@ class CiOk(unittest.TestCase):
         return ci_ok.problems(needs)
 
     def test_results(self):
-        self.assertEqual(self.problems(integration="success", specs="skipped"), [])
-        self.assertEqual(self.problems(code="false", integration="skipped", e2e="skipped"), [])
-        self.assertEqual(self.problems(integration="skipped"), ["integration: skipped"])
-        self.assertEqual(self.problems(integration="cancelled"), ["integration: cancelled"])
-        self.assertEqual(self.problems(code="false", integration="failure"), ["integration: failure"])
+        self.assertEqual(self.problems(service="success", specs="skipped"), [])
+        self.assertEqual(self.problems(code="false", service="skipped", e2e="skipped"), [])
+        self.assertEqual(self.problems(service="skipped"), ["service: skipped"])
+        self.assertEqual(self.problems(service="cancelled"), ["service: cancelled"])
+        self.assertEqual(self.problems(code="false", service="failure"), ["service: failure"])
         self.assertEqual(self.problems(code="false", semgrep="skipped"), ["semgrep: skipped"])
         self.assertEqual(self.problems(changes_result="failure", code="", unit="skipped"), ["changes: failure", "unit: skipped"])
 

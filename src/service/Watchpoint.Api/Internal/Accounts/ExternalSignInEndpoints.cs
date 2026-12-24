@@ -35,7 +35,8 @@ internal static class ExternalSignInEndpoints
         providers.MapDelete("/{id:guid}", DeleteProviderAsync).RequirePermission(UsersEdit).WithName("IdentityProviders_Delete").WithSummary("Delete a provider and its account links");
     }
 
-    internal sealed record ExchangeBody(string? ExchangeCode, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null);
+    internal sealed record ExchangeBody(string? ExchangeCode, string? ClientKind, string? ClientInstanceId, string? WorkstationId, string? Side = null,
+        string? WorkstationName = null);
 
     internal sealed record ProviderBody(string? Name, IdentityProviderKind? Kind, bool? Enabled, int? Order, ProvisioningMode? Provisioning,
         IReadOnlyList<DirectoryGroupMapping>? Mappings, LdapProviderSettings? Ldap, OidcProviderSettings? Oidc, string? Secret)
@@ -83,7 +84,7 @@ internal static class ExternalSignInEndpoints
             fields.Add(FieldError.Create("/exchangeCode", CommonErrorCodes.ValueRequired));
         }
 
-        var client = AuthEndpoints.Client(http, body.ClientKind, body.ClientInstanceId, body.WorkstationId, body.Side, fields);
+        var client = AuthEndpoints.Client(http, body.ClientKind, body.ClientInstanceId, body.WorkstationId, body.Side, fields, body.WorkstationName);
         if (fields.Count > 0)
         {
             return HttpResults.Problem(CommonErrors.ValidationFailed(fields));
