@@ -78,10 +78,10 @@ public sealed class MqttDiagnosticsTests
 
         var running = RunAsync(connector, "sniff", new { filter = "big/#", max = 1 });
         await broker.SubscribedAsync("big/#");
-        await broker.PublishAsync("big/one", new string('x', 1024) + new string('y', 5000));
+        await broker.PublishAsync("big/one", new string('x', 1024) + new string('Q', 5000));
         var samples = (string)Succeeded(await running.WaitAsync(TimeSpan.FromSeconds(30), Ct)).Args["samples"]!;
         samples.ShouldContain(new string('x', 1024));
-        samples.ShouldNotContain("y");
+        samples.ShouldNotContain("Q");
         samples.ShouldContain("6024");
 
         var many = RunAsync(connector, "sniff", new { filter = "many/#", max = 1000 });
@@ -248,18 +248,20 @@ public sealed class MqttDiagnosticsTests
         var (connector, _) = await ConnectorAsync(broker.Port, maxMessagesPerSecond: 2);
         await InjectAsync(connector, "sensors/s1/temp", "1");
         await InjectAsync(connector, "sensors/s1/temp", "not a number");
-        for (var i = 0; i < 6; i++)
+        for (var i = 0; i < 5; i++)
         {
-            // Over 2 a second per topic the rest is coalesced, over three times that dropped.
+            // Over 2 a second per topic the latest value of the rest is kept (coalesced); what has none is dropped.
             await InjectAsync(connector, "sensors/s1/temp", "2");
         }
+
+        await InjectAsync(connector, "sensors/s1/temp", "no value at all");
 
         var message = Succeeded(await RunAsync(connector, "stats", new { }));
 
         message.Key.ShouldBe("messages.diagnostics.stats");
-        message.Args["rules"].ShouldBe("r1: 2 messages, 1 decode errors");
+        message.Args["rules"].ShouldBe("r1: 8 messages, 1 decode errors");
         (message.Args["received"], message.Args["decodeErrors"], message.Args["devicesCreated"]).ShouldBe((8L, 1L, 1L));
-        (message.Args["coalesced"], message.Args["dropped"]).ShouldBe((4L, 2L));
+        (message.Args["coalesced"], message.Args["dropped"]).ShouldBe((5L, 1L));
         ((string)message.Args["lastError"]!).ShouldStartWith("r1: ");
 
         var items = await ((IDiagnostics)connector).GetDiagnosticsAsync(Ct);
@@ -327,6 +329,35 @@ public sealed class MqttDiagnosticsTests
         var (connector, _) = await ConnectorAsync(1);
         var unknown = await RunAsync(connector, "nope", new { });
         unknown.IsSuccess.ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("en")]
+    [InlineData("fr")]
+    [InlineData("ar")]
+    public async Task MQTT_U_022_Every_diagnostics_message_and_action_is_translated(string language)
+    {
+        var root = new DirectoryInfo(AppContext.BaseDirectory);
+        while (!File.Exists(Path.Combine(root.FullName, "global.json")))
+        {
+            root = root.Parent!;
+        }
+
+        var path = Path.Combine(root.FullName, "src", "integrations", "Watchpoint.Integration.Mqtt", "i18n", language + ".json");
+        using var bundle = JsonDocument.Parse(await File.ReadAllTextAsync(path, Ct));
+        var mqtt = bundle.RootElement.GetProperty("packages").GetProperty("watchpoint").GetProperty("integration").GetProperty("mqtt");
+
+        string[] actions = ["sniff", "testMapping", "publish", "stats"];
+        foreach (var key in MqttMessages.All.Concat(actions.Select(a => "diagnostics.actions." + a)))
+        {
+            var node = mqtt;
+            foreach (var part in key.Split('.'))
+            {
+                node.TryGetProperty(part, out node).ShouldBeTrue($"{language}: {key}");
+            }
+
+            node.GetString().ShouldNotBeNullOrWhiteSpace();
+        }
     }
 
     private static JsonElement Json(string json)
@@ -406,7 +437,8 @@ public sealed class MqttDiagnosticsTests
             var port = ((IPEndPoint)probe.LocalEndpoint).Port;
             probe.Stop();
             var server = new MqttFactory().CreateMqttServer(new MqttServerOptionsBuilder()
-                .WithDefaultEndpoint().WithDefaultEndpointBoundIPAddress(IPAddress.Loopback).WithDefaultEndpointPort(port).Build());
+                .WithDefaultEndpoint().WithDefaultEndpointBoundIPAddress(IPAddress.Loopback)
+                .WithDefaultEndpointBoundIPV6Address(IPAddress.None).WithDefaultEndpointPort(port).WithMaxPendingMessagesPerClient(5000).Build());
             var broker = new Broker(server, port);
             server.ValidatingConnectionAsync += e =>
             {
