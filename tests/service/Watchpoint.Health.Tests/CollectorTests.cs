@@ -187,7 +187,7 @@ public sealed class CollectorTests
     public async Task HLT_U_070_An_event_log_that_does_not_answer_or_is_not_measured_yet_is_unknown()
     {
         var silent = await RunAsync(new EventLogCollector(new SilentEventLog()));
-        silent.Keys.Order().ShouldBe(["log.cluster", "log.retention", "log.storage"]);
+        silent.Keys.Order().ShouldBe(["log.cluster", "log.positions", "log.retention", "log.storage"]);
         silent.Values.ShouldAllBe(i => i.Status == HealthStatus.Unknown);
 
         var items = await RunAsync(new EventLogCollector(new FakeEventLog(new EventLogSample(1, 1, 95, null, [],

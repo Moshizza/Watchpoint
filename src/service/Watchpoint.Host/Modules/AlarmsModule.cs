@@ -71,6 +71,9 @@ public sealed class AlarmsModule : IWatchpointModule
             var range = system.EffectiveConstraints.Priorities;
             return new AlarmViewer(memberOf, range?.Min ?? 1, range?.Max ?? 1000, system.Allowed);
         }
+
+        public string? GroupName(Watchpoint.Kernel.Ids.UserGroupId group, string language) =>
+            groups is not null && groups.Get(group).TryGetValue(out var found, out _) ? found.Name.Resolve(language) : null;
     }
 
     private sealed class UnrestrictedViewers : IAlarmViewerDirectory

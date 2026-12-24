@@ -222,7 +222,7 @@ Integration points (implemented in the owning modules by T9.01/T9.02):
 
 | Module | Change |
 |---|---|
-| PIP | `PartitionRouter` starts/stops workers on ownership changes (M1 behaviour = own all); on gain: restore snapshot + replay tail (PIP recovery path), then live; observations and invocations for a partition owned elsewhere are refused with `pipeline.partition.not_owned` (Unavailable; see the open item in §7) |
+| PIP | `PartitionRouter` starts/stops workers on ownership changes (M1 behaviour = own all); on gain: restore snapshot + replay tail (PIP recovery path), then live; observations for a partition owned elsewhere go to its owner (PIP §8.1); invocations are refused with `pipeline.partition.not_owned` (Unavailable) |
 | IRT | `ConnectionManager` runs only owned connections; on gain: start connection (resync, catch-up); on loss: stop within the deadline (stop reason `irt.connection.notOwned`) |
 | CMD | Command queues are per partition → follow partition ownership; dispatch carries the connection lease token |
 | ALM/AUT timers | In partition state → restored by replay on gain |
@@ -247,10 +247,9 @@ Sequence on node loss (A owns partitions P and connections C):
 5. Clients reconnect to other nodes (API node list §10), live streams resume from sequences
    (API §8).
 
-**Open item (architect 2026-12-05):** observations that arrive on a node for a partition owned by another node are
-refused (`pipeline.partition.not_owned`) rather than forwarded. A connection and its devices' partitions can be on
-different nodes, so a later task (T9.02 or T9.03) forwards ingest across nodes (or places connections with their
-partitions).
+**Work of one device on two nodes (T9.02b).** A connection and its devices' partitions can be on different nodes. The rule: requests
+go to the owner, everything shown is read from the log. Observations go from the node of the connection to the owner of the partition
+(PIP §8.1).
 
 As built (T9.02):
 
@@ -275,8 +274,8 @@ As built (T9.02):
   `GET /api/v1/cluster/nodes/public`; drain exclusion: T9.03); access/refresh tokens are valid on every node (shared signing
   keys, sessions in the shared database). Live streams resume only within the serving process's feed epoch (API §8.4): a
   client reconnecting to another node gets a snapshot (CLU-U-058…060).
-- **Forwarding** of observations, command dispatch and partition invocations to the owner on another node is **T9.02b**
-  (with CLU-I-007, 010…013, 015); the Object Store replicator and CLU-I-014 are T9.03.
+- **Forwarding** of command dispatch and partition invocations to the owner on another node is **T9.02b**, after the observations
+  (with CLU-I-007, 010, 011, 013, 015; CLU-I-012 belongs to the automations, T8.01); the Object Store replicator and CLU-I-014 are T9.03.
 
 Targets (verified by CLU-I tests): failover < 30 s p95 for 2,000 devices and 20 connections; zero
 lost events from catch-up-capable connectors; zero duplicate command dispatch.

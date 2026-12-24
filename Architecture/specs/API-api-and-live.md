@@ -129,6 +129,7 @@ public interface ICurrentUser
     UserId UserId { get; }
     SessionId SessionId { get; }
     ClientKind ClientKind { get; }
+    string? WorkstationId { get; }          // of the session (claim wks), null when it has none
     bool IsAdministrator { get; }
     string Language { get; }
     ValueTask<bool> HasPermissionAsync(PermissionCode permission, CancellationToken ct);

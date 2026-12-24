@@ -3,6 +3,7 @@ using Microsoft.Extensions.Logging;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Commands.Contracts;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -19,12 +20,14 @@ internal sealed class CommandsTopic : ILiveTopic
     private static readonly PermissionCode _viewAll = PermissionCode.FromTrusted(CommandsEndpoints.ViewAllPermission);
     private readonly CommandDirectory _directory;
     private readonly TimeProvider _time;
+    private readonly IUserNames _names;
     private readonly LiveFeed<Command> _feed;
 
-    public CommandsTopic(CommandDirectory directory, TimeProvider time, ILogger<CommandsTopic>? logger = null)
+    public CommandsTopic(CommandDirectory directory, IUserNames names, TimeProvider time, ILogger<CommandsTopic>? logger = null)
     {
         _directory = directory;
         _time = time;
+        _names = names;
         _feed = new LiveFeed<Command>(Name, logger);
 
         // For the life of the node: the changes of one command come in order, from its partition.
@@ -110,14 +113,14 @@ internal sealed class CommandsTopic : ILiveTopic
             var visible = await VisibleAsync(user, _selection, ct).ConfigureAwait(false);
             return [.. topic._directory.All(topic._time.GetUtcNow()).Where(visible)
                 .OrderByDescending(c => c.RequestedAt).Take(LiveFilters.MaxSnapshot)
-                .Select(c => (object)CommandLiveItem.Of(c))];
+                .Select(c => (object)CommandLiveItem.Of(c, topic._names))];
         }
 
         protected override async ValueTask DeliverAsync(long sequence, Command change, CancellationToken ct)
         {
             if (_selection.Wants(change) && (await VisibleAsync(user, _selection, ct).ConfigureAwait(false))(change))
             {
-                Sink.Delta(sequence, CommandLiveItem.Of(change), null);
+                Sink.Delta(sequence, CommandLiveItem.Of(change, topic._names), null);
             }
         }
     }

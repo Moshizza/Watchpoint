@@ -167,6 +167,17 @@ internal sealed class WorkstationService(
             .Select(w => new Workstation(w.Id, w.Name, w.Os, w.OsVersion, w.ShellVersion, w.EnrolledAt, w.EnrolledBy, w.LastSeenAt, w.CertificateNotAfter, w.RevokedAt))];
     }
 
+    public async Task<IReadOnlyDictionary<Guid, string>> NamesAsync(IReadOnlyCollection<Guid> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0)
+        {
+            return new Dictionary<Guid, string>();
+        }
+
+        await using var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+        return await db.Workstations.AsNoTracking().Where(w => ids.Contains(w.Id)).ToDictionaryAsync(w => w.Id, w => w.Name, ct).ConfigureAwait(false);
+    }
+
     public async Task<Result> RevokeAsync(Guid id, UserId actor, CancellationToken ct)
     {
         await using (var db = await dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false))

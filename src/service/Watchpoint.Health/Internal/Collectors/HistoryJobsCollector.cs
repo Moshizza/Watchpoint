@@ -26,7 +26,7 @@ internal sealed class HistoryJobsCollector(IHistoryJobsHealthSource? source) : I
 
         var sample = await source.SampleAsync(ct).ConfigureAwait(false);
         var readings = new List<HealthReading>(3);
-        foreach (var group in Enum.GetValues<HistoryJobGroup>())
+        foreach (var group in Enum.GetValues<HistoryJobGroup>().Where(g => g != HistoryJobGroup.Privacy))
         {
             if (Read(group, sample.DatabaseJobs, [.. sample.Jobs.Where(j => j.Group == group)]) is { } reading)
             {
@@ -94,6 +94,7 @@ internal sealed class HistoryPassCollector(HealthNode node, IHistoryJobsHealthSo
         {
             HistoryJobGroup.Retention => ("retention", Texts.Item("historyRetentionNode", ("node", node.Name))),
             HistoryJobGroup.Compression => ("compression", Texts.Item("historyCompressionNode", ("node", node.Name))),
+            HistoryJobGroup.Privacy => ("privacy", Texts.Item("historyPrivacyNode", ("node", node.Name))),
             _ => ("aggregates", Texts.Item("historyAggregatesNode", ("node", node.Name))),
         };
         var message = pass.ConsecutiveFailures > 0

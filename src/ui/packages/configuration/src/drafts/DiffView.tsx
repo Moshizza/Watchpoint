@@ -69,6 +69,7 @@ export function DiffView(props: { draft: Draft; readOnly?: boolean }) {
     return <PageError error={diff.error} />;
   }
   const items = diff.data?.items ?? [];
+  const hidden = diff.data?.hiddenEntries ?? 0;
   const groups = new Map<string, DraftDiffEntry[]>();
   for (const item of items) {
     groups.set(item.ref.type, [...(groups.get(item.ref.type) ?? []), item]);
@@ -89,7 +90,10 @@ export function DiffView(props: { draft: Draft; readOnly?: boolean }) {
   return (
     <div data-testid="diff-view" className="flex flex-col gap-4">
       {error === undefined ? null : <PageError error={error} />}
-      {diff.isSuccess && items.length === 0 ? <p className="text-wp-text-muted">{t('config.diff.empty')}</p> : null}
+      {diff.isSuccess && items.length === 0 && hidden === 0 ? (
+        <p className="text-wp-text-muted">{t('config.diff.empty')}</p>
+      ) : null}
+      {hidden > 0 ? <p data-testid="diff-hidden">{t('config.diff.hidden', { count: hidden })}</p> : null}
       {[...groups.entries()].map(([type, entries]) => (
         <section key={type} data-testid="diff-group" aria-label={typeName(type)}>
           <h2 className="mb-2 font-semibold">{typeName(type)}</h2>

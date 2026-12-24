@@ -41,6 +41,14 @@ internal sealed class PendingCommandSnapshot(CommandProcessor processor, TimePro
         processor.Store(partition).Sequence = items.Where(i => i.Partition == partition).Select(i => i.Sequence).DefaultIfEmpty(0).Max();
     }
 
+    public void GoOn(int partition, SnapshotPosition position, bool reset)
+    {
+        if (reset)
+        {
+            processor.Store(partition).Sequence = position.Log;
+        }
+    }
+
     public SnapshotPosition Position(int partition) => new(processor.Store(partition).Sequence);
 
     string ISnapshotParticipant.Consumer => Consumer;

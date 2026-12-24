@@ -26,14 +26,7 @@ export function useAcknowledge() {
     async (id: string) => {
       const get = api.GET as unknown as (path: string, init: unknown) => Promise<{ data?: unknown }>;
       const detail = (await get('/api/v1/alarms/{id}', { params: { path: { id } } })).data as AlarmDetail | undefined;
-      const by = detail?.alarm.acknowledgedBy;
-      if (by == null) {
-        return t('alarms.toast.someoneElse');
-      }
-      const user = (await get('/api/v1/users/{id}', { params: { path: { id: by } } }).catch(() => ({}))) as {
-        data?: { displayName?: string | null; login?: string };
-      };
-      return user.data?.displayName ?? user.data?.login ?? t('alarms.toast.someoneElse');
+      return detail?.alarm.acknowledgedByName ?? t('alarms.toast.someoneElse');
     },
     [api, t],
   );

@@ -223,6 +223,28 @@ public sealed class ConnectorContextTests
     }
 
     [Fact]
+    public async Task IRT_U_093_A_connection_shown_as_connected_accepts_a_reconciliation()
+    {
+        await using var h = new ConnectionHarness();
+        h.Host.Configure = c => c.OnStart = (_, _) => ValueTask.CompletedTask;
+        var id = await h.StartedAsync(ConnectionState.Starting);
+        var runtime = h.Manager.Runtime(id)!;
+        await Eventually.UntilAsync(() => runtime.Current?.Services is not null, because: "the connector is initialised", ct: Ct);
+
+        // The transition reads the counters right after it published the status: hold it there.
+        bool accepts;
+        lock (runtime.Counters.SnapshotLock)
+        {
+            h.Host.Created.Single().Context.Health.Report(ConnectorStatus.Connected);
+            SpinWait.SpinUntil(() => runtime.Status.State == ConnectionState.Connected, TestTimeouts.Default).ShouldBeTrue("connected");
+            accepts = runtime.Running is not null;
+        }
+
+        accepts.ShouldBeTrue("whoever sees Connected can call the connector");
+        (await h.Manager.DescribeAndReconcileAsync(id, Ct)).IsSuccess.ShouldBeTrue();
+    }
+
+    [Fact]
     public async Task IRT_U_054_Gate_priority_and_concurrency()
     {
         await using var h = new ConnectionHarness();

@@ -191,7 +191,7 @@ internal sealed class HistoryNode : IAsyncDisposable
 
         public Result<DeviceTypeDefinition> GetLatest(TypeId id, int major) => throw new NotSupportedException();
 
-        public IReadOnlyList<DeviceTypeDefinition> List(TypeQuery query) => throw new NotSupportedException();
+        public IReadOnlyList<DeviceTypeDefinition> List(TypeQuery query) => [];
 
         public Result<CapabilityDefinition> GetCapability(CapabilityId id, SemVersion version) => throw new NotSupportedException();
 

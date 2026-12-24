@@ -37,4 +37,19 @@ public interface IEventLogReader
     /// <param name="ct">The cancellation token.</param>
     /// <returns>The first available sequence.</returns>
     ValueTask<long> GetFirstAvailableSequenceAsync(CancellationToken ct);
+
+    /// <summary>
+    /// Returns which stream this is and where it ends, as its leader says (spec PIP §5.4): a recovery compares the stored
+    /// positions with it.
+    /// </summary>
+    /// <param name="stream">The stream.</param>
+    /// <param name="ct">The cancellation token.</param>
+    /// <returns>The end, or <see langword="null"/> when this reader cannot tell: then nothing is decided.</returns>
+    /// <exception cref="PipelineException"><c>pipeline.log.unavailable</c>: the leader cannot be read.</exception>
+    ValueTask<LogStreamEnd?> GetEndAsync(LogStream stream, CancellationToken ct) => ValueTask.FromResult<LogStreamEnd?>(null);
 }
+
+/// <summary>A stream and its end (spec PIP §5.4).</summary>
+/// <param name="Stream">What tells this stream from another one of the same name: the ticks of its creation time.</param>
+/// <param name="LastSequence">The sequence of its last record.</param>
+public sealed record LogStreamEnd(long Stream, long LastSequence);

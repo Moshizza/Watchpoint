@@ -136,6 +136,7 @@
       "orphaned": "L'équipement {deviceId} n'est plus signalé par son système."
     },
     "not_supported": "Cet équipement ne prend pas en charge la commande {path}.",
+    "key_reused": "Cette clé de requête a déjà servi à une autre commande ; renvoyez la commande avec une nouvelle clé.",
     "outside_schedule": "Vous ne pouvez pas exécuter cette commande en ce moment.",
     "client_kind_not_allowed": "Cette commande ne peut pas être exécutée depuis ce client ({clientKind}).",
     "reason": {
@@ -464,7 +465,8 @@
       "unavailable": "Le journal de données est indisponible ; réessayez plus tard."
     },
     "observation": {
-      "malformed": "L'observation est mal formée."
+      "malformed": "L'observation est mal formée.",
+      "superseded": "La connexion fonctionne désormais sur un autre nœud, qui transmet les valeurs actuelles."
     },
     "partition": {
       "not_owned": "La partition {partition} est traitée par un autre nœud ; réessayez sur ce nœud."
@@ -880,6 +882,37 @@
       "negative": "Les seuils ne peuvent pas être négatifs.",
       "order": "Le seuil d’erreur ({error}) doit dépasser le seuil d’avertissement ({warning}).",
       "sustain_range": "La durée doit être comprise entre 0 et {max}."
+    }
+  },
+  "files": {
+    "file": {
+      "not_found": "Le fichier est introuvable."
+    },
+    "category": {
+      "unknown": "Catégorie de fichier inconnue ({category})."
+    },
+    "size": {
+      "too_large": "Le fichier est trop volumineux ({limit} octets au plus)."
+    },
+    "content": {
+      "type_not_allowed": "Ce type de fichier n'est pas accepté ici.",
+      "type_mismatch": "Le contenu du fichier ne correspond pas à son type ({type}).",
+      "range_invalid": "La partie demandée est en dehors du fichier.",
+      "invalid": "Le fichier a été refusé par le contrôle du contenu ({check}).",
+      "infected": "Une menace a été détectée dans le fichier ; il n'a pas été enregistré."
+    },
+    "quota": {
+      "exceeded": "L'espace de stockage de ce type de fichier est plein (limite : {limit} octets)."
+    },
+    "disk": {
+      "full": "L'espace disque libre du serveur est insuffisant."
+    },
+    "blob": {
+      "missing": "Le contenu du fichier manque sur le serveur.",
+      "elsewhere": "Le contenu du fichier se trouve sur un autre nœud ({node})."
+    },
+    "scanner": {
+      "unavailable": "Le fichier ne peut pas être analysé pour le moment ; réessayez plus tard."
     }
   }
 }

@@ -141,6 +141,7 @@ internal sealed class CommandValidator(
         {
             Id = id,
             ClientCommandId = request.ClientCommandId,
+            ClientContent = request.ClientCommandId is null ? null : Groups.GroupClientKeys.ContentOf(request),
             GroupId = group?.GroupId,
             Target = target,
             Path = request.Path,

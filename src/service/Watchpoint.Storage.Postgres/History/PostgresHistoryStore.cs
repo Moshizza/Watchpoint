@@ -10,7 +10,7 @@ namespace Watchpoint.Storage.Postgres.History;
 /// partitions otherwise. Bulk writes use binary COPY into a temporary table and one <c>INSERT … SELECT … ON CONFLICT</c>
 /// per batch, in one transaction.
 /// </summary>
-internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IHistoryStore
+internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IHistoryStore, IHistoryPrivacyStore
 {
     private const string EventColumns =
         "time, id, seq, kind, category, severity, source_time, entity_id, entity_kind, server_id, location_id, location_ids, type_id, tag_keys, " +
@@ -124,6 +124,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                     await writer.CompleteAsync(ct).ConfigureAwait(false);
                 }
 
+                await MarkLateDaysAsync(connection, transaction, "events", "tmp_events", ct).ConfigureAwait(false);
                 return await ExecuteAsync(
                     connection,
                     transaction,
@@ -211,6 +212,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                         await writer.CompleteAsync(ct).ConfigureAwait(false);
                     }
 
+                    await MarkLateDaysAsync(connection, transaction, "alarm_timeline", "tmp_timeline", ct).ConfigureAwait(false);
                     written += await ExecuteAsync(
                         connection,
                         transaction,
@@ -311,6 +313,7 @@ internal sealed partial class PostgresHistoryStore(NpgsqlDataSource source) : IH
                     await writer.CompleteAsync(ct).ConfigureAwait(false);
                 }
 
+                await MarkLateDaysAsync(connection, transaction, "property_changes", "tmp_props", ct).ConfigureAwait(false);
                 return await ExecuteAsync(
                     connection,
                     transaction,

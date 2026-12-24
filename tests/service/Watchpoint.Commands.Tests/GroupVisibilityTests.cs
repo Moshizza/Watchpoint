@@ -8,6 +8,7 @@ using Watchpoint.Commands.Internal.Live;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Testing;
+using Watchpoint.Testing.Identity;
 using Watchpoint.Testing.Live;
 using Xunit;
 
@@ -109,7 +110,7 @@ public sealed class GroupVisibilityTests : IDisposable
     {
         var context = new DefaultHttpContext();
         context.Features.Set<ICurrentUser>(user);
-        return await CommandsEndpoints.GetGroupAsync(group.Value, context, _h.Groups, Ct);
+        return await CommandsEndpoints.GetGroupAsync(group.Value, context, _h.Groups, new FakeUserNames(), Ct);
     }
 
     private static CommandsEndpoints.GroupDto Body(IResult result) =>
@@ -118,7 +119,7 @@ public sealed class GroupVisibilityTests : IDisposable
     private async Task<ILiveSubscription> SubscribeAsync(User user, LiveClientModel client, CommandId group)
     {
         var filter = JsonDocument.Parse($$"""{"ids":["{{group.Value}}"]}""").RootElement;
-        var subscription = (await new CommandGroupsTopic(_h.Groups).CreateAsync(user, filter, null, client, Ct)).Value;
+        var subscription = (await new CommandGroupsTopic(_h.Groups, new FakeUserNames()).CreateAsync(user, filter, null, client, Ct)).Value;
         await subscription.StartAsync(Ct);
         return subscription;
     }

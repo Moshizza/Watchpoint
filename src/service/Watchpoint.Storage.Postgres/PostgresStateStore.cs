@@ -23,11 +23,14 @@ internal sealed class PostgresStateStore(NpgsqlDataSource source) : IStateStore
         """;
 
     private const string CheckpointSql = """
-        INSERT INTO wp_state.checkpoints (consumer, partition, sequence, written_at)
-        VALUES (@consumer, @partition, @sequence, now())
+        INSERT INTO wp_state.checkpoints (consumer, partition, sequence, stream, written_at)
+        VALUES (@consumer, @partition, @sequence, @stream, now())
         ON CONFLICT (consumer, partition) DO UPDATE
-        SET sequence = GREATEST(checkpoints.sequence, EXCLUDED.sequence), written_at = now()
-        WHERE checkpoints.sequence <= @collected
+        SET sequence = CASE WHEN checkpoints.sequence = @reset AND checkpoints.stream IS DISTINCT FROM @stream OR checkpoints.sequence = @reset AND @reset > @collected
+                            THEN EXCLUDED.sequence ELSE GREATEST(checkpoints.sequence, EXCLUDED.sequence) END,
+            stream = COALESCE(EXCLUDED.stream, checkpoints.stream), written_at = now()
+        WHERE (checkpoints.sequence = @reset AND (checkpoints.stream IS DISTINCT FROM @stream OR @reset > @collected))
+           OR (checkpoints.sequence <= @collected AND (checkpoints.stream IS NULL OR @stream::bigint IS NULL OR checkpoints.stream = @stream))
         """;
 
     /// <summary>Test hook (STO-I-010): runs after the writes, before the commit.</summary>
@@ -49,6 +52,8 @@ internal sealed class PostgresStateStore(NpgsqlDataSource source) : IStateStore
             command.Parameters.Add(new NpgsqlParameter<short>("partition", checked((short)batch.Partition)));
             command.Parameters.Add(new NpgsqlParameter<long>("sequence", batch.Sequence));
             command.Parameters.Add(new NpgsqlParameter<long>("collected", batch.CollectedAt));
+            command.Parameters.Add(new NpgsqlParameter("stream", NpgsqlDbType.Bigint) { Value = (object?)batch.Stream ?? DBNull.Value });
+            command.Parameters.Add(new NpgsqlParameter("reset", NpgsqlDbType.Bigint) { Value = (object?)batch.ResetFrom ?? DBNull.Value });
             if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
             {
                 return false;
@@ -117,5 +122,21 @@ internal sealed class PostgresStateStore(NpgsqlDataSource source) : IStateStore
         }
 
         return checkpoints;
+    }
+
+    public async Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct)
+    {
+        StateStoreRules.ValidateName(consumer, nameof(consumer));
+        await using var connection = await source.OpenConnectionAsync(ct).ConfigureAwait(false);
+        await using var command = new NpgsqlCommand("SELECT partition, stream FROM wp_state.checkpoints WHERE consumer = @consumer AND stream IS NOT NULL", connection);
+        command.Parameters.Add(new NpgsqlParameter<string>("consumer", consumer));
+        var streams = new Dictionary<int, long>();
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            streams[reader.GetInt16(0)] = reader.GetInt64(1);
+        }
+
+        return streams;
     }
 }

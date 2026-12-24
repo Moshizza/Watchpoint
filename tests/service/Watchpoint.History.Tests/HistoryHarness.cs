@@ -7,6 +7,7 @@ using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal;
 using Watchpoint.History.Internal.Lag;
 using Watchpoint.History.Internal.Policies;
+using Watchpoint.History.Internal.Privacy;
 using Watchpoint.History.Internal.Writers;
 using Watchpoint.History.Tests.Fakes;
 using Watchpoint.Kernel.Ids;
@@ -91,13 +92,13 @@ internal sealed class HistoryHarness : IDisposable
     public static HistorySource Source(DeviceId device, string name) => new(
         device.Value, false, name, Server.Value, LocationFloor, [LocationRoot, LocationFloor], ["Site", "Floor 1"], ["entrance", "vip"], DoorType, "ac.door");
 
-    public EventRowMapper EventMapper() => new(Registry, Enrichment, Catalog);
+    public EventRowMapper EventMapper() => new(Registry, Enrichment, Catalog, new PersonalFields(Catalog));
 
     public AlarmFolder AlarmFolder() => new(Registry, Enrichment);
 
     public CommandFolder CommandFolder() => new(Enrichment);
 
-    public PropertyWriter PropertyWriter() => new(Registry, Enrichment, Policies, Cache, Store, _loggers.CreateLogger("test"), "his-properties");
+    public PropertyWriter PropertyWriter() => new(Registry, Enrichment, Policies, Cache, new PersonalFields(Catalog), Store, _loggers.CreateLogger("test"), "his-properties");
 
     public LogRecord Record<TBody>(long sequence, string kind, TBody body, DeviceId? device = null, ServerId? server = null, DateTimeOffset? ts = null,
         RecordOrigin? origin = null, RecordCorrelation? correlation = null, DateTimeOffset? source = null, bool global = false)

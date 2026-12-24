@@ -4,6 +4,7 @@ using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Commands.Contracts;
 using Watchpoint.Commands.Internal.Groups;
+using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -19,11 +20,13 @@ namespace Watchpoint.Commands.Internal.Live;
 internal sealed class CommandGroupsTopic : ILiveTopic
 {
     private readonly GroupCommandCoordinator _groups;
+    private readonly IUserNames _names;
     private readonly LiveFeed<CommandId> _feed;
 
-    public CommandGroupsTopic(GroupCommandCoordinator groups, ILogger<CommandGroupsTopic>? logger = null)
+    public CommandGroupsTopic(GroupCommandCoordinator groups, IUserNames names, ILogger<CommandGroupsTopic>? logger = null)
     {
         _groups = groups;
+        _names = names;
         _feed = new LiveFeed<CommandId>(Name, logger);
 
         // For the life of the node.
@@ -113,7 +116,7 @@ internal sealed class CommandGroupsTopic : ILiveTopic
             }
 
             var visible = await CommandsEndpoints.GroupDevicesAsync(user, group.Request.Issuer.Identity, ct).ConfigureAwait(false);
-            return topic._groups.Item(id, visible);
+            return topic._groups.Item(id, visible, topic._names);
         }
     }
 }

@@ -365,6 +365,26 @@ changes afterwards; this matters only if the database itself lost data.
 If the database does not answer within 10 s, or fails, the partitions go on from the state in memory (log 1723): it is older, so the replay is
 longer, but a failover does not need PostgreSQL. Only the registry is followed then.
 
+### 8.4 The event log was lost or restored (T9.02k, #469)
+
+The stream can be emptied, lost or put back from an older backup while the database is not. A stored position is then not in it, and the node
+would skip every record up to the old number. Every snapshot therefore stores which stream it belongs to (its creation time; `NULL` in a
+database of an older version), and at every recovery, the start and a gained partition, each stored position is compared with the end of its
+stream as the leader gives it, `WP_LOG` and, for system alarms, `WP_SYS`:
+
+| Found | Goes on from |
+|---|---|
+| Another stream than the stored one | Its beginning |
+| The same stream (or an unknown one), position past its end | Its present end |
+| The end cannot be read | The stored position: nothing is decided on doubt |
+
+A memory past the end of its stream is not kept for a gained partition (§8.3). Keeping the state raises nothing twice: a new stream holds nothing the snapshot already has, and a rolled-back one is gone on from its end. The state of the snapshot is **kept**. What was written after it and is no longer in the log is **lost**. One error (log 1725). The lower
+checkpoint is written only from the one that was read (STO §7.3), so a former owner of the partition cannot do it.
+
+The operator gets one system event per recovery and stream (`eventLog.recordsLost`: stream, old and new position; log 1727 when it cannot
+be written), and the health item `log.positions` is Warning until every affected partition of the node has written a snapshot against the
+new stream.
+
 ## 9. Settings
 
 | Key | Default | Range |
@@ -392,6 +412,9 @@ longer, but a failover does not need PostgreSQL. Only the registry is followed t
 | 1722 | Information | Loaded the stored snapshots of {Partitions} gained partitions in {DurationMs} ms |
 | 1723 | Warning | The stored snapshots of {Partitions} gained partitions cannot be read: they go on from the state this node has, with a longer replay |
 | 1724 | Warning | Stored snapshots of gained partitions end before the records the log still has. Kept from memory: {Kept}. Records lost to both, the newer state taken: {Lost} |
+| 1725 | Error | The event log was lost or restored from a backup: stored positions are not in it, records may be missing. Gone on from: {Positions} |
+| 1726 | Warning | The end of {Stream} cannot be read: the stored positions are not checked against it |
+| 1727 | Warning | The journal entry about records missing from {Stream} could not be written |
 | 1730 | Error | Aggregate drift detected for {Scope}: {Details}; corrected |
 | 1731 | Debug | Aggregate check skipped partition {Partition} |
 | 1740 | Warning | Listener {Listener} overflowed |
