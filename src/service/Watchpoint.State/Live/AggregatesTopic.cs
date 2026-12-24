@@ -28,9 +28,6 @@ public sealed class AggregatesTopic(IAggregateReader aggregates, IStateReader st
     private const int ListenerCapacity = 10_000;
 
     /// <inheritdoc />
-    public bool FiltersByRights => true;
-
-    /// <inheritdoc />
     public string Name => "aggregates";
 
     /// <inheritdoc />
