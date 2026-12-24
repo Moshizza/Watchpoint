@@ -28,6 +28,9 @@ const valueText = (value: RegistryValue): string =>
         ? JSON.stringify(value)
         : String(value);
 
+/** The browser's calendar button is black unless it knows that the page is dark. */
+const darkPicker = 'in-data-[theme=dark]:[color-scheme:dark] in-data-[theme=high-contrast]:[color-scheme:dark]';
+
 /** Texts typed in attribute inputs that do not parse yet, by attribute key (save waits for them). */
 export type PendingTexts = Readonly<Record<string, string>>;
 
@@ -77,7 +80,7 @@ function TypedInput(props: {
         <input
           id={id}
           type={props.input === 'date' ? 'date' : 'text'}
-          className={fieldClass}
+          className={`${fieldClass}${props.input === 'date' ? ` ${darkPicker}` : ''}`}
           inputMode={props.input === 'integer' || props.input === 'number' ? 'decimal' : undefined}
           value={props.text}
           disabled={props.disabled}
