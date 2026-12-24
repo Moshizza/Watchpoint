@@ -1,6 +1,9 @@
+using System.Collections.Concurrent;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Channels;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Events.Contracts;
 using Watchpoint.Events.Internal;
@@ -13,6 +16,7 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
 using Watchpoint.Testing.Time;
 using Xunit;
@@ -453,6 +457,82 @@ public sealed class JournalTests
         _history.LastQuery!.Descending.ShouldBeTrue();
         topic.Publish(T.Event(source: T.Source()));
         subscription.Channel.Reader.Count.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task EVT_U_043_The_live_feed_of_the_system_stream_goes_on_where_it_stopped()
+    {
+        var registry = T.Registry();
+        var topic = new EventsTopic(Journal(), _clock);
+        using var subscription = topic.Subscribe(new EventFilter());
+        var stream = new FollowedStream();
+        using var feeder = new SystemStreamFeeder(
+            stream, registry, new RecordProjector(registry, new FakeSources(), new FakeCatalog()), topic, _clock, NullLogger<SystemStreamFeeder>.Instance);
+        await feeder.StartAsync(TestContext.Current.CancellationToken);
+
+        // It starts at the end of the stream.
+        stream.Send(40);
+        var first = Record(registry, 41, "a");
+        stream.Send(41, first);
+        await Shown(first);
+
+        // A record that cannot be projected holds nothing back.
+        var broken = first with { Sequence = 42, Envelope = first.Envelope with { Id = Guid.CreateVersion7(), Body = JsonDocument.Parse("[]").RootElement } };
+        var second = Record(registry, 43, "b");
+        stream.Send(43, broken, second);
+        await Shown(second);
+
+        // The log does not answer: the feed goes on after the last batch, with nothing twice.
+        stream.Fail();
+        await Eventually.UntilAsync(
+            () =>
+            {
+                _clock.Advance(SystemStreamFeeder.RetryDelay);
+                return stream.Froms.Count == 2;
+            },
+            because: "the feed follows again",
+            ct: TestContext.Current.CancellationToken);
+        var third = Record(registry, 44, "c");
+        stream.Send(44, third);
+        await Shown(third);
+        stream.Froms.ShouldBe([null, 44]);
+        await feeder.StopAsync(TestContext.Current.CancellationToken);
+
+        async Task Shown(LogRecord record) => (await subscription.Channel.Reader.ReadAsync(TestContext.Current.CancellationToken).AsTask()
+            .WaitAsync(TestTimeouts.Default, TestContext.Current.CancellationToken)).Id.ShouldBe(record.Envelope.Id);
+    }
+
+    private static LogRecord Record(ILogRecordTypeRegistry registry, long sequence, string user) => new(sequence, new LogEnvelope(
+        Guid.CreateVersion7(), HistoryRecordKinds.SysEvent, T.Now, null, 0, null, null, RecordOrigin.System, RecordCorrelation.None,
+        registry.SerializeBody(HistoryRecordKinds.SysEvent, new SysEventBody("test.live", new Dictionary<string, WpValue> { ["user"] = WpValue.String(user) }))));
+
+    /// <summary>A system stream whose batches the test sends.</summary>
+    private sealed class FollowedStream : ILogConsumerFactory
+    {
+        private Channel<LogFollowerBatch> _batches = Channel.CreateUnbounded<LogFollowerBatch>();
+
+        public ConcurrentQueue<long?> Froms { get; } = [];
+
+        public void Send(long position, params LogRecord[] records) => _batches.Writer.TryWrite(new LogFollowerBatch(records, position)).ShouldBeTrue();
+
+        public void Fail()
+        {
+            var failed = Interlocked.Exchange(ref _batches, Channel.CreateUnbounded<LogFollowerBatch>());
+            failed.Writer.Complete(new InvalidOperationException("The log does not answer."));
+        }
+
+        public async IAsyncEnumerable<LogFollowerBatch> FollowAsync(
+            LogStream stream, IReadOnlyList<string> kindFilter, long? fromSequence, int maxBatch, TimeSpan pollInterval,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken ct)
+        {
+            Froms.Enqueue(fromSequence);
+            await foreach (var batch in Volatile.Read(ref _batches).Reader.ReadAllAsync(ct))
+            {
+                yield return batch;
+            }
+        }
+
+        public ILogConsumer CreateDurable(string name, LogStream stream, IReadOnlyList<string> kindFilter, LogConsumerOptions options) => throw new NotSupportedException();
     }
 }
 
