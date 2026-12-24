@@ -1,2 +1,0 @@
-obj/Release/net10.0/HostLink.cs \
-obj/Release/net10.0/HostLinkGrpc.cs: ../Protos/host_link.proto
