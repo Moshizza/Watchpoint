@@ -77,12 +77,20 @@ public static class Program
         var polling = System.Environment.GetEnvironmentVariable("DOTNET_USE_POLLING_FILE_WATCHER");
         if (polling is "1" || string.Equals(polling, "true", StringComparison.OrdinalIgnoreCase))
         {
-            configBuilder.AddJsonFile(path, optional: true, reloadOnChange: true);
+            var polled = new NodeConfigurationSource { Path = path, Optional = true, ReloadOnChange = true };
+            polled.ResolveFileProvider();
+            configBuilder.Add(polled);
             return;
         }
 
         var file = Path.GetFullPath(path);
-        configBuilder.AddJsonFile(new ConfigFileProvider(Path.GetDirectoryName(file)!), Path.GetFileName(file), optional: true, reloadOnChange: true);
+        configBuilder.Add(new NodeConfigurationSource
+        {
+            FileProvider = new ConfigFileProvider(Path.GetDirectoryName(file)!),
+            Path = Path.GetFileName(file),
+            Optional = true,
+            ReloadOnChange = true,
+        });
     }
 
     /// <summary>Main entry point.</summary>
@@ -137,6 +145,7 @@ public static class Program
             // Node and site ID persistence (spec HST §4, HST-U-004, HST-U-046)
             EnsureNodeId(settings, watchpointJsonPath, bootstrap);
             EnsureSiteId(settings, watchpointJsonPath, bootstrap);
+            WarnDefaultDatabase(builder.Configuration, watchpointJsonPath, bootstrap);
         }
 
         // Resolve paths and ensure directories
@@ -346,6 +355,12 @@ public static class Program
         }
 
         var app = builder.Build();
+
+        // Changes of watchpoint.json that cannot be read are logged (spec HST §4).
+        foreach (var source in ((IConfigurationBuilder)builder.Configuration).Sources.OfType<NodeConfigurationSource>())
+        {
+            source.UseLogger(app.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Watchpoint.Host"));
+        }
 
         // Non-health endpoint traffic barrier before Edge (spec HST §6.1):
         // Until Edge phase is reached, non-health endpoints return 503 Service Unavailable
@@ -740,6 +755,23 @@ public static class Program
     }
 
     /// <summary>
+    /// Logs <c>HST1107</c> when no database is configured: the node then uses the default one (spec HST §4, STO §8), which
+    /// must not go unnoticed when the settings were expected to name another.
+    /// </summary>
+    /// <param name="configuration">The configuration of the node.</param>
+    /// <param name="watchpointJsonPath">The <c>watchpoint.json</c> path.</param>
+    /// <param name="logger">The logger.</param>
+    public static void WarnDefaultDatabase(IConfiguration configuration, string watchpointJsonPath, Microsoft.Extensions.Logging.ILogger logger)
+    {
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentNullException.ThrowIfNull(logger);
+        if (!configuration.GetSection("Database:Databases").GetChildren().Any())
+        {
+            HostingLog.LogDefaultDatabase(logger, watchpointJsonPath);
+        }
+    }
+
+    /// <summary>
     /// Readiness response (spec HST §6.2): 200 when start-up passed <c>Edge</c>, the node is not draining and every
     /// <c>ready</c> check is healthy; else 503 with the reasons (<c>storage</c> check → <c>database</c>, start-up →
     /// <c>startup</c>, other checks by name).
@@ -800,7 +832,46 @@ public static class Program
 
         sectionObj["Id"] = id.ToString();
 
-        File.WriteAllText(path, JsonSerializer.Serialize(root, _indentedJsonOptions));
+        ReplaceText(path, JsonSerializer.Serialize(root, _indentedJsonOptions));
+    }
+
+    /// <summary>
+    /// Writes the whole file beside the old one, then puts it in its place in one step: a reader never sees an empty or
+    /// partial file (spec HST §4). The access rights stay, a link stays a link. Where the folder does not allow it (a single
+    /// mounted file, a folder that is read-only) the file is written in place.
+    /// </summary>
+    private static void ReplaceText(string path, string content)
+    {
+        var target = File.Exists(path) ? File.ResolveLinkTarget(path, returnFinalTarget: true)?.FullName ?? path : path;
+        var temp = target + "." + Guid.NewGuid().ToString("N") + ".tmp";
+        try
+        {
+            var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+            if (!OperatingSystem.IsWindows() && File.Exists(target))
+            {
+                options.UnixCreateMode = File.GetUnixFileMode(target); // it can hold secrets
+            }
+
+            using (var stream = new FileStream(temp, options))
+            {
+                stream.Write(System.Text.Encoding.UTF8.GetBytes(content));
+                stream.Flush(flushToDisk: true);
+            }
+
+            if (File.Exists(target))
+            {
+                File.Replace(temp, target, destinationBackupFileName: null);
+            }
+            else
+            {
+                File.Move(temp, target);
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            File.Delete(temp);
+            File.WriteAllText(target, content);
+        }
     }
 
     private static bool IsPrivilegedProcess()
