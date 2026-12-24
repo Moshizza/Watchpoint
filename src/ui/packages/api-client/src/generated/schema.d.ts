@@ -2917,6 +2917,74 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/report-templates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The reports the caller can run */
+        get: operations["ReportTemplates_List"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-templates/{key}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** One report and its parameters */
+        get: operations["ReportTemplates_Get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/report-data-sources": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** The data sources of templates */
+        get: operations["ReportDataSources_List"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/reports/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** A report as an HTML document, tables cut at 200 rows */
+        post: operations["Reports_Preview"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/health/history": {
         parameters: {
             query?: never;
@@ -3802,6 +3870,31 @@ export interface components {
             entityId?: null | string;
             role?: null | string;
         };
+        DataArgument: {
+            name: string;
+            kind: components["schemas"]["ParameterKind"];
+            /** @default false */
+            required: boolean;
+            options?: null | string[];
+        };
+        DataColumnDto: {
+            name: string;
+            labelKey: string;
+            type: components["schemas"]["DataType"];
+            numeric: boolean;
+        };
+        DataSourceDto: {
+            key: string;
+            labelKey: string;
+            arguments: components["schemas"]["DataArgument"][];
+            columns: components["schemas"]["DataColumnDto"][];
+            sensitive: boolean;
+        };
+        DataSourceListDto: {
+            items: components["schemas"]["DataSourceDto"][];
+        };
+        /** @enum {unknown} */
+        DataType: "text" | "term" | "wholeNumber" | "number" | "percent" | "duration" | "time" | "date" | "boolean";
         /** @description A directory group → Watchpoint template and user groups mapping (spec IDN §8, §9; RGT §8). */
         DirectoryGroupMapping: {
             /** @description The directory group: its DN (LDAP, compared case-insensitively) or the value of the groups claim (OIDC). */
@@ -4175,6 +4268,8 @@ export interface components {
             /** @description Gets the claim map, or the defaults. */
             effectiveClaims?: components["schemas"]["OidcClaimMap"];
         };
+        /** @enum {unknown} */
+        ParameterKind: "timeRange" | "scope" | "users" | "userGroups" | "priority" | "text" | "number" | "boolean" | "enum";
         PasswordBody: {
             password: null | string;
             /** @default true */
@@ -4185,6 +4280,9 @@ export interface components {
             sample: null | string;
             model: null | components["schemas"]["JsonElement"];
             cultures: null | string[];
+        };
+        PreviewDto: {
+            html: string;
         };
         PriorityBand: {
             name: string;
@@ -4254,6 +4352,15 @@ export interface components {
          * @enum {unknown}
          */
         RepeatBehaviour: "counter" | "newAlarm";
+        ReportParameter: {
+            name: string;
+            kind: components["schemas"]["ParameterKind"];
+            label: components["schemas"]["LocalizedName"];
+            default?: unknown;
+            /** @default false */
+            required: boolean;
+            options?: null | string[];
+        };
         RequestBody: {
             target: null | components["schemas"]["TargetBody"];
             command: null | string;
@@ -4445,8 +4552,22 @@ export interface components {
             body: string;
             format: components["schemas"]["TemplateFormat"];
         };
+        TemplateDto: {
+            /** Format: uuid */
+            id: null | string;
+            key: string;
+            name: components["schemas"]["LocalizedName"];
+            description: null | components["schemas"]["LocalizedName"];
+            parameters: components["schemas"]["ReportParameter"][];
+            standard: boolean;
+            /** Format: int64 */
+            version: number;
+        };
         /** @enum {unknown} */
         TemplateFormat: "text" | "html" | "json";
+        TemplateListDto: {
+            items: components["schemas"]["TemplateDto"][];
+        };
         TestBody: {
             channelInstance: null | string;
             address: null | string;
@@ -18161,6 +18282,272 @@ export interface operations {
             };
             /** @description Problem details (RFC 9457) */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ReportTemplates_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateListDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ReportTemplates_Get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                key: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemplateDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    ReportDataSources_List: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DataSourceListDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+        };
+    };
+    Reports_Preview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": null | components["schemas"]["PreviewBody"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PreviewDto"];
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/problem+json": unknown;
+                };
+            };
+            /** @description Problem details (RFC 9457) */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
