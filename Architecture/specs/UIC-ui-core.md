@@ -331,6 +331,7 @@ All components: keyboard accessible, `aria-*` labels from translations, visible 
 | UIC-U-064 | live | `Resync("common.forbidden")` is reported as `common.forbidden` and the topic is not asked for again (API §8.6) |
 | UIC-U-065 | ui | DataGrid header sort cycle, column widths and reported selection (T0.32) |
 | UIC-U-066 | ui | DataGrid headers sort only where the sorting is handled, also by keyboard (T3.11c) |
+| UIC-U-067 | live | A change of rights is told once to `onRightsChanged`, however many lists the server says it for (API §8.6) |
 
 ## 12. Tasks
 
