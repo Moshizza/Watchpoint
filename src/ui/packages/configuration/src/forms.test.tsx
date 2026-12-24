@@ -348,6 +348,9 @@ describe('object editor', () => {
       '/rows invalid {}',
     ]);
     expect(check({ 'a/b': 'ab', gone: 'x', count: 6 })).toEqual(['/count maximum {"limit":5}']);
+    // Not a valid expression: the server checks it.
+    const broken = { type: 'object', properties: { id: { type: 'string', pattern: '^[a-z' } } } as typeof schema;
+    expect(validateClient(broken, { id: '1' })).toEqual([]);
   });
 
   it('UIF-U-024 server problems are merged onto fields by JSON pointer, over client messages', async () => {

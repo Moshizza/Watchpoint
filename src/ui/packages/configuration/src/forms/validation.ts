@@ -44,6 +44,15 @@ const hasType = (value: unknown, type: string): boolean => {
   }
 };
 
+/** A pattern of a package that is no valid expression here is left to the server: it must not take the editor down. */
+const matches = (pattern: string, value: string): boolean => {
+  try {
+    return new RegExp(pattern, 'u').test(value);
+  } catch {
+    return true;
+  }
+};
+
 const token = (name: string) => name.replaceAll('~', '~0').replaceAll('/', '~1');
 
 function* problemsOf(rules: Rules, value: unknown, path: string): Generator<ClientProblem> {
@@ -76,7 +85,7 @@ function* problemsOf(rules: Rules, value: unknown, path: string): Generator<Clie
     if (rules.maxLength !== undefined && length > rules.maxLength) {
       yield problem('maxLength', { limit: rules.maxLength });
     }
-    if (rules.pattern !== undefined && !new RegExp(rules.pattern, 'u').test(value)) {
+    if (rules.pattern !== undefined && !matches(rules.pattern, value)) {
       yield problem('pattern');
     }
   } else if (Array.isArray(value)) {
