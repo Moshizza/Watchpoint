@@ -391,10 +391,10 @@ public interface ILiveSink
   client reconnects and resumes or resyncs).
 - **Rights changes** (RGT event `rights.changed` for a user) → all subscriptions of that user's
   connections re-validated: filters re-resolved with the new visible scope → `Resync("rightsChanged")`.
-- **Permission lost** (topics with a `Permission` that do not filter by rights: `connections`, `hosts`, `health`): a
+- **Permission lost** (topics with a `Permission` that do not filter by rights: `aggregates`, `connections`, `hosts`, `health`): a
   user who no longer holds it gets `Resync("common.forbidden")`, the code a new `Subscribe` is refused with, and the
   subscription is over: nothing follows, and `UpdateSubscription` answers `api.live.subscription_unknown`. Checked on
-  `rights.changed` and every second, as a grant that ends by its schedule announces nothing. The client drops its state,
+  `rights.changed` (also published when a schedule begins or ends, RGT §6) and, as a safety net, every second. The client drops its state,
   shows that access ended and does not subscribe again by itself; a new `Subscribe` works once the right is back. A new
   topic gets this by declaring its `Permission`; one that filters by rights says so (`ILiveTopic.FiltersByRights`).
 - **Session revoked** (`session.revoked`) → `Closing("sessionRevoked")` then close.
@@ -562,7 +562,10 @@ Integration: `Watchpoint.IntegrationTests/Api` (full host with PostgreSQL, NATS,
 | API-U-072 | U | A right gained back can be subscribed again | Refused with `common.forbidden` while lost, then snapshot and deltas |
 | API-U-073 | U | A rights change that keeps the right resyncs | `Resync("rightsChanged")` and a new snapshot |
 | API-U-074 | A | Every live topic states how it follows a lost right | A topic in none of the groups fails the test |
-| API-U-080 | U | Every type that a live topic sends can be serialized | For each `ILiveTopic` of the solution, every type of `ItemTypes`, and its members, has a MessagePack form |
+| API-U-080 | I | Devices follow a schedule | A grant's schedule begins and ends, no change of data → `rightsChanged` and a snapshot with the devices of that moment |
+| API-U-081 | I | Aggregates end with the last right | The schedule of the only grant ends → `Resync("common.forbidden")` |
+| API-U-082 | I | Aggregates resync when a schedule begins | `rightsChanged` and a new snapshot |
+| API-U-083 | U | Every type that a live topic sends can be serialized | For each `ILiveTopic` of the solution, every type of `ItemTypes`, and its members, has a MessagePack form |
 | API-I-001 | I | Sign-in then GET devices with token through real host; step-up proof with the password, wrong password refused (T2.16) |
 | API-I-002 | I | Device PATCH with ETag through real host |
 | API-I-003 | I | Problem details for registry validation error with field paths |

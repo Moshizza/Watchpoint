@@ -57,8 +57,9 @@ public sealed class AlarmsTopic : ILiveTopic
     /// A <c>Popup</c> action (ALM §14): the <c>alarm.popup</c> notice to the sessions that see the alarm, limited to members of the user groups when the
     /// action names some. Sessions carry no workstation yet, so the workstations of the action are not applied (WKS, later).
     /// </summary>
-    private int OnPopup(Internal.Actions.AlarmPopup popup)
+    private async Task<int> OnPopup(Internal.Actions.AlarmPopup popup)
     {
+        await ReadScopesAsync().ConfigureAwait(false);
         var groups = popup.Audience.UserGroups;
         return Notify(popup.Alarm, s => groups.Count == 0 || (_viewers is not null && _viewers.Viewer(s.User).Groups.Overlaps(groups)));
     }
@@ -113,29 +114,34 @@ public sealed class AlarmsTopic : ILiveTopic
             while (_popups.TryDequeue(out var popup))
             {
                 var (number, alarm) = popup;
-                foreach (var subscription in Subscriptions())
-                {
-                    try
-                    {
-                        await subscription.ReadScopeAsync(CancellationToken.None).ConfigureAwait(false);
-                    }
-#pragma warning disable CA1031 // The rights of one session must not keep the popup from the others.
-                    catch (Exception ex)
-#pragma warning restore CA1031
-                    {
-                        if (_logger is not null)
-                        {
-                            AlarmsLog.PopupRightsFailed(_logger, subscription.Session.Value, ex);
-                        }
-                    }
-                }
-
+                await ReadScopesAsync().ConfigureAwait(false);
                 Notify(alarm, s => s.PopupsBefore < number); // Not to one that came after the alarm: its snapshot holds it.
             }
 
             Volatile.Write(ref _sendingPopups, 0);
         }
         while (!_popups.IsEmpty && Interlocked.Exchange(ref _sendingPopups, 1) == 0);
+    }
+
+    /// <summary>The scopes as they are now: a right that ended without a change since must not let a popup through.</summary>
+    private async Task ReadScopesAsync()
+    {
+        foreach (var subscription in Subscriptions())
+        {
+            try
+            {
+                await subscription.ReadScopeAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+#pragma warning disable CA1031 // The rights of one session must not keep the popup from the others.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (_logger is not null)
+                {
+                    AlarmsLog.PopupRightsFailed(_logger, subscription.Session.Value, ex);
+                }
+            }
+        }
     }
 
     private static NoticeMessage Notice(Alarm alarm) => new("alarm.popup",

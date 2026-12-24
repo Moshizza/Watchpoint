@@ -97,12 +97,12 @@ internal sealed record AlarmPopup(Alarm Alarm, PopupActionParameters Audience);
 internal sealed class AlarmPopupChannel
 {
     /// <summary>Raised for every popup; the handler returns the number of sessions it was sent to.</summary>
-    public event Func<AlarmPopup, int>? Requested;
+    public event Func<AlarmPopup, Task<int>>? Requested;
 
     /// <summary>Sends a popup.</summary>
     /// <param name="popup">The popup.</param>
     /// <returns>The number of sessions it was sent to.</returns>
-    public int Send(AlarmPopup popup) => Requested?.Invoke(popup) ?? 0;
+    public Task<int> SendAsync(AlarmPopup popup) => Requested?.Invoke(popup) ?? Task.FromResult(0);
 }
 
 /// <summary><c>Popup</c> actions (spec ALM §14): a live <c>Notice</c> <c>alarm.popup</c> to the sessions that see the alarm, limited to the user groups given.</summary>
@@ -113,16 +113,16 @@ internal sealed class PopupActionHandler(AlarmPopupChannel channel) : IAlarmActi
     public AlarmActionKind Kind => AlarmActionKind.Popup;
 
     /// <inheritdoc />
-    public Task<Result> ExecuteAsync(AlarmActionRequest request, CancellationToken ct)
+    public async Task<Result> ExecuteAsync(AlarmActionRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
         var invalid = AlarmActionParameters.ParsePopup(request.Action.Parameters, out var audience);
         if (invalid is not null || audience is null)
         {
-            return Task.FromResult(Result.Failure(CommandActionHandler.Invalid(invalid)));
+            return Result.Failure(CommandActionHandler.Invalid(invalid));
         }
 
-        channel.Send(new AlarmPopup(request.Alarm, audience));
-        return Task.FromResult(Result.Success());
+        await channel.SendAsync(new AlarmPopup(request.Alarm, audience)).ConfigureAwait(false);
+        return Result.Success();
     }
 }
