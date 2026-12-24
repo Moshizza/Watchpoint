@@ -50,6 +50,8 @@ public sealed class AggregatesTopic(VisibleAggregates aggregates, IStateReader s
     /// <inheritdoc />
     public int? MaxPerConnection => null;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(AggregateItem)];
+
     /// <inheritdoc />
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {

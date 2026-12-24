@@ -26,6 +26,12 @@ public interface ILiveTopic
     /// <summary>Gets the subscriptions of this topic one connection may hold, <see langword="null"/> for the hub limit only.</summary>
     int? MaxPerConnection { get; }
 
+    /// <summary>
+    /// Gets the type of every item the topic sends, in snapshots and deltas (for a <see cref="ILiveDeltaBatch"/>, the
+    /// types of its items). Each one has a MessagePack form (spec API §8.3); the hub refuses a type that is not listed.
+    /// </summary>
+    IReadOnlyList<Type> ItemTypes { get; }
+
     /// <summary>Creates a subscription; nothing is sent before <see cref="ILiveSubscription.StartAsync"/>.</summary>
     /// <param name="user">The subscriber.</param>
     /// <param name="filter">The filter (<c>{}</c> when none).</param>

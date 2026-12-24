@@ -72,6 +72,9 @@ internal sealed class PartitionRouter : IPartitionDispatcher, IPipelineLifecycle
 
     public bool Running => _running;
 
+    /// <summary>Observations waiting in the most loaded partition.</summary>
+    internal int MaxQueued => _workers.Max(w => w.Queued);
+
     internal PartitionWorker Worker(int partition) => _workers[partition];
 
     /// <summary>

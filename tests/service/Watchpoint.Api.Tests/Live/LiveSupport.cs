@@ -97,6 +97,8 @@ internal sealed class ScriptTopic(string name, bool coalescable, PermissionCode?
 
     public int? MaxPerConnection => maxPerConnection;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(TestDelta)];
+
     public Func<JsonElement, Error?> Validate { get; set; } = _ => null;
 
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)

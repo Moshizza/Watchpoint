@@ -40,6 +40,8 @@ internal sealed class ApprovalsTopic : ILiveTopic
 
     public int? MaxPerConnection => null;
 
+    public IReadOnlyList<Type> ItemTypes => [typeof(CommandLiveItem)];
+
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(user);

@@ -737,7 +737,10 @@
     "servers": "Servers",
     "favourites": "Favourites",
     "connection": "Connection",
-    "noFavourites": "No favourites yet"
+    "noFavourites": "No favourites yet",
+    "journals": "Journals",
+    "events": "Events",
+    "commands": "Commands"
   },
   "deviceList": {
     "title": "Devices",
@@ -2764,7 +2767,7 @@
       "eventLogConsumer": "Event log consumer {consumer}",
       "eventLogRetention": "Event log retention",
       "eventLogStorage": "Event log storage",
-      "failedSignIns": "Failed sign-ins",
+      "failedSignIns": "Failed sign-ins on {node}",
       "fileCategory": "Files: {category}",
       "fileIntegrity": "File integrity",
       "gateway": "Video gateway {name}",

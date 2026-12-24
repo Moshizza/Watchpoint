@@ -40,7 +40,7 @@ Rules:
   and `node ready` markers into the log; readiness-probe failures are allowed only between them.
 - A check blocked by a filed product issue runs only with `E2E_STRICT=1` and the test carries a
   Playwright annotation `issue: <issue URL>`, so it stays visible in every report without blocking
-  unrelated pull requests (E-002 Floor 0 aggregate, #251).
+  unrelated pull requests.
 - The end of the file name chooses the project (`-desktop.spec.ts`, `-api.spec.ts`). CI fails for a file in `scenarios/`
   that no project picks up (`tools/ci/shards.py scenarios`): it would never run, and nothing would say so.
 - Runs: on every pull request touching the product or the harness (Linux, desktop project with Electron on

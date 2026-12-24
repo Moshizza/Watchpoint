@@ -52,10 +52,14 @@ public static class PipelineModule
         services.TryAddSingleton(TimeProvider.System);
         services.AddSingleton(options);
         services.AddSingleton<PipelineMetrics>();
+        services.AddSingleton<IPipelineStatistics, PipelineStatisticsSource>();
         services.AddSingleton<ILogRecordTypeRegistry>(_ => CreateRegistry());
         services.AddSingleton<NatsConnectionProvider>();
         services.AddSingleton<IEventLogConnectionOptions, EventLogConnectionOptions>();
-        services.AddSingleton<ILogBroker, NatsLogBroker>();
+        services.AddSingleton<NatsLogBroker>();
+        services.AddSingleton<ILogBroker>(sp => sp.GetRequiredService<NatsLogBroker>());
+        services.AddSingleton<IEventLogStatistics>(sp => new EventLogStatisticsSource(
+            sp.GetRequiredService<NatsLogBroker>(), sp.GetRequiredService<PipelineOptions>(), sp.GetRequiredService<TimeProvider>()));
         services.AddSingleton<IEventLogWriter, EventLogWriter>();
         services.AddSingleton<IEventLogReader, EventLogReader>();
         services.AddSingleton<ILogConsumerFactory, LogConsumerFactory>();
