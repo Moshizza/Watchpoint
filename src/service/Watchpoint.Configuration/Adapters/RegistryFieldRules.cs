@@ -2,6 +2,7 @@ using System.Runtime.CompilerServices;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Configuration.Internal.Validation;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 using Watchpoint.Kernel.Values;
@@ -107,8 +108,7 @@ internal sealed class RegistryFieldRules(IRegistryReader registry)
             var holders = live is null ? 0 : RegistryDocuments.Devices(registry).Count(d => d.CustomFields.ContainsKey(id));
             if (holders > 0)
             {
-                var warning = RegistryErrors.CustomFieldValuesDeleted(live!.Key, holders);
-                yield return new Problem(ProblemSeverity.Warning, warning.Code.Value, warning.Args, null, null, []);
+                yield return new Problem(ProblemSeverity.Warning, RegistryErrors.CustomFieldValuesDeleted, Args.Of(("key", live!.Key), ("devices", holders)), null, null, []);
             }
 
             yield break;

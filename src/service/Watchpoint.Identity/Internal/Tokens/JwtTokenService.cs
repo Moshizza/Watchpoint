@@ -67,6 +67,11 @@ internal sealed class JwtTokenService : ITokenService
             // The workstation proved its certificate (spec IDN §12); absent = not verified (UI warning).
             claims["wkv"] = true;
         }
+        else if (!string.IsNullOrEmpty(session.WorkstationName))
+        {
+            // What the client calls its workstation: shown as not verified, never an identity.
+            claims["wkn"] = session.WorkstationName;
+        }
 
         var descriptor = new SecurityTokenDescriptor
         {
@@ -220,6 +225,7 @@ internal sealed class JwtTokenService : ITokenService
             jsonToken.IssuedAt,
             jsonToken.ValidTo,
             jti,
-            wkv);
+            wkv,
+            !wkv && jsonToken.TryGetClaim("wkn", out var wkn) ? wkn.Value : null);
     }
 }

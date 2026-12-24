@@ -138,7 +138,7 @@ internal static class PackageUnpacker
         foreach (var entry in zip.Entries)
         {
             var name = entry.FullName;
-            if (!IsSafeRelativePath(name) || !IsInside(root, name))
+            if (!IsSafeRelativePath(name) || Destination(root, name) is null)
             {
                 return IntegrationErrors.UnsafeArchive("path", name);
             }
@@ -177,7 +177,12 @@ internal static class PackageUnpacker
         var buffer = new byte[81920];
         foreach (var entry in zip.Entries)
         {
-            var destination = Path.GetFullPath(Path.Combine(root, entry.FullName));
+            // Checked again where it is used: the path that is written is the path that was checked.
+            if (Destination(root, entry.FullName) is not { } destination)
+            {
+                return IntegrationErrors.UnsafeArchive("path", entry.FullName);
+            }
+
             if (entry.FullName.EndsWith('/'))
             {
                 Directory.CreateDirectory(destination);
@@ -225,7 +230,7 @@ internal static class PackageUnpacker
                     return IntegrationErrors.UnsafeArchive("symlink", relative);
                 }
 
-                if (!IsSafeRelativePath(relative) || !IsInside(root, relative))
+                if (!IsSafeRelativePath(relative) || Destination(root, relative) is not { } destination)
                 {
                     return IntegrationErrors.UnsafeArchive("path", relative);
                 }
@@ -235,7 +240,6 @@ internal static class PackageUnpacker
                     return IntegrationErrors.UnsafeArchive("tooManyFiles");
                 }
 
-                var destination = Path.GetFullPath(Path.Combine(root, relative));
                 if (entry is DirectoryInfo)
                 {
                     Directory.CreateDirectory(destination);
@@ -259,11 +263,11 @@ internal static class PackageUnpacker
         return Result.Success();
     }
 
-    /// <summary>Zip-slip guard: the resolved path of <paramref name="relative"/> stays strictly inside <paramref name="root"/>.</summary>
-    private static bool IsInside(string root, string relative)
+    /// <summary>The full path of <paramref name="relative"/>, or <see langword="null"/> unless it stays strictly inside <paramref name="root"/>.</summary>
+    private static string? Destination(string root, string relative)
     {
         var full = Path.GetFullPath(Path.Combine(root, relative));
         var prefix = root.EndsWith(Path.DirectorySeparatorChar) ? root : root + Path.DirectorySeparatorChar;
-        return full.StartsWith(prefix, StringComparison.Ordinal) && full.Length > prefix.Length;
+        return full.StartsWith(prefix, StringComparison.Ordinal) && full.Length > prefix.Length ? full : null;
     }
 }

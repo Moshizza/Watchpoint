@@ -124,4 +124,7 @@ internal static partial class PipelineLog
 
     [LoggerMessage(EventId = 1675, Level = LogLevel.Warning, Message = "The partitions of the other nodes cannot be followed at the moment; what this node shows of them is not up to date")]
     public static partial void FollowingInterrupted(ILogger logger, Exception exception);
+
+    [LoggerMessage(EventId = 1676, Level = LogLevel.Warning, Message = "The NATS {Name} connection did not close cleanly: {Reason}")]
+    public static partial void ConnectionCloseFailed(ILogger logger, string name, string reason);
 }

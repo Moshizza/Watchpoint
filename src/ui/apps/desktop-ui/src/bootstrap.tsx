@@ -70,6 +70,7 @@ export async function startDesktopUi(env: {
       clientInstanceId: info.clientInstanceId,
       appVersion: info.shellVersion,
       ...(info.workstationId === undefined ? {} : { workstationId: info.workstationId }),
+      ...(info.workstationName === undefined ? {} : { workstationName: info.workstationName }),
     },
     info.workstationId === undefined ? {} : { signInWithCertificate: (body) => bridge.workstation.signIn(body) },
   );

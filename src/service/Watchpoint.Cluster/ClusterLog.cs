@@ -49,4 +49,7 @@ internal static partial class ClusterLog
 
     [LoggerMessage(EventId = 3540, Level = LogLevel.Error, Message = "Cluster loop {Loop} failed; restarting")]
     public static partial void LoopFailed(ILogger logger, string loop, Exception exception);
+
+    [LoggerMessage(EventId = 3541, Level = LogLevel.Warning, Message = "The NATS connection of the cluster did not close cleanly: {Reason}")]
+    public static partial void ConnectionCloseFailed(ILogger logger, string reason);
 }
