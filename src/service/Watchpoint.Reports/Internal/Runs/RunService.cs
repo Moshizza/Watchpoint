@@ -153,6 +153,7 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
         progress.Report(50);
         await audit.WriteAsync(template, data, reader, ct).ConfigureAwait(false);
         var sources = string.Join(',', ReportExecutor.SourcesOf(template.Template));
+        var byPerson = executor.IsByPerson(template.Template) ? "true" : "false";
         List<ReportOutput> outputs = [];
         foreach (var format in formats)
         {
@@ -166,7 +167,7 @@ internal sealed partial class RunService(ReportService reports, ReportExecutor e
                 content.Position = 0;
                 var name = $"{FileNames.Safe(template.Template.Name.Resolve(run.Culture))}-{run.QueuedAt:yyyyMMdd-HHmmss}.{extension}";
                 var stored = await files.PutAsync(new NewFile(name, type, FileCategory, reader.UserId, ReportsDbContext.ModuleName, Retention,
-                    new Dictionary<string, string> { [OutputPolicy.SourcesKey] = sources, ["template"] = run.Template, ["run"] = run.Id.ToString("D") },
+                    new Dictionary<string, string> { [OutputPolicy.SourcesKey] = sources, [OutputPolicy.ByPersonKey] = byPerson, ["template"] = run.Template, ["run"] = run.Id.ToString("D") },
                     new FileRef(default, ReportsDbContext.ModuleName, "run", run.Id), Generated: true), content, ct).ConfigureAwait(false);
                 if (!stored.TryGetValue(out var file, out error))
                 {
@@ -213,6 +214,8 @@ internal sealed class OutputPolicy(ReportExecutor executor) : IFileAccessPolicy
 {
     public const string SourcesKey = "sources";
 
+    public const string ByPersonKey = "byPerson";
+
     public string Category => RunService.FileCategory;
 
     public ValueTask<bool> CanUploadAsync(UploadTarget? target, ICurrentUser user, CancellationToken ct) => ValueTask.FromResult(false);
@@ -221,9 +224,9 @@ internal sealed class OutputPolicy(ReportExecutor executor) : IFileAccessPolicy
     {
         ArgumentNullException.ThrowIfNull(file);
         ArgumentNullException.ThrowIfNull(user);
-        return file.CreatedBy == user.UserId && file.Metadata.TryGetValue(SourcesKey, out var sources)
+        return file.CreatedBy == user.UserId && file.Metadata.TryGetValue(SourcesKey, out var sources) && file.Metadata.TryGetValue(ByPersonKey, out var byPerson)
             && await user.HasPermissionAsync(PermissionCode.FromTrusted(ReportPermissions.Run), ct).ConfigureAwait(false)
-            && await executor.MayUseAsync(sources.Split(',', StringSplitOptions.RemoveEmptyEntries), user, ct).ConfigureAwait(false);
+            && await executor.MayUseAsync(sources.Split(',', StringSplitOptions.RemoveEmptyEntries), byPerson != "false", user, ct).ConfigureAwait(false);
     }
 
     public ValueTask<bool> CanDeleteAsync(Files.Contracts.FileInfo file, IReadOnlyList<FileRef> references, ICurrentUser user, CancellationToken ct) => ValueTask.FromResult(false);

@@ -8,6 +8,7 @@ using Watchpoint.Reports.Internal;
 using Watchpoint.Reports.Internal.Catalogue;
 using Watchpoint.Reports.Internal.Configuration;
 using Watchpoint.Reports.Internal.Model;
+using Watchpoint.Reports.Internal.Providers;
 using Watchpoint.Reports.Internal.Rendering;
 using Watchpoint.Reports.Internal.Storage;
 using Watchpoint.Testing.Identity;
@@ -26,6 +27,7 @@ public sealed class ServiceTests : IDisposable
     private readonly MemoryTemplates _db = new();
     private readonly TestClock _clock = new(R.Now);
     private readonly FakeAudit _audit = new();
+    private readonly Rights _rights = new();
     private readonly TemplateStore _store;
     private readonly ReportService _service;
     private readonly ReportTemplateObjectType _type;
@@ -35,7 +37,7 @@ public sealed class ServiceTests : IDisposable
         _store = new TemplateStore(_db);
         var catalogue = new DataSourceCatalogue([_stats]);
         _service = new ReportService(_store, R.Executor([_stats], _clock), new HtmlRenderer(new ReportTexts()), _clock, AuditOf(_stats));
-        _type = new ReportTemplateObjectType(_store, new TemplateValidator(catalogue), catalogue);
+        _type = new ReportTemplateObjectType(_store, new TemplateValidator(catalogue), catalogue, _rights);
     }
 
     private ReportAudit AuditOf(params IReportDataSource[] sources) => new(R.Executor(sources), _audit, new FakeUserNames((TestIds.User(1), "Ana Lopez")));
@@ -148,6 +150,37 @@ public sealed class ServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task RPT_U_030_Who_may_not_see_the_work_of_the_operators_makes_no_template_by_person()
+    {
+        var alarms = new AlarmListSource(new FakeAlarms(), new LocationNames(new Places()), new FakeUserNames());
+        var catalogue = new DataSourceCatalogue([alarms]);
+        var type = new ReportTemplateObjectType(_store, new TemplateValidator(catalogue), catalogue, _rights);
+        var data = R.Data("alarms.list");
+        var byPerson = R.Template(new TableBlock("t", data), new ChartBlock("a", data, ChartKind.Bar, "acknowledgedBy", ["timeToAcknowledge"]), new ChartBlock("b", data, ChartKind.StackedBar, "rule", ["timeToAcknowledge"], "closedBy"),
+            new GroupBlock("g", data, "rule", [new GroupBlock("h", data, "acknowledgedBy", [new TableBlock("u", data)])]));
+        async Task<IEnumerable<string?>> Paths(ReportTemplate template, Watchpoint.Kernel.Ids.UserId? actor)
+        {
+            var entry = Entry(Guid.CreateVersion7(), template);
+            return (await type.ValidateAsync(entry, new Draft([entry], actor), R.Ct)).Where(p => (string?)p.Args["reason"] == "needs_reports.operators").Select(p => p.Path);
+        }
+
+        string[] all = ["/blocks/1/x", "/blocks/2/splitBy", "/blocks/3/blocks/0/by"];
+        (await Paths(byPerson, TestIds.User(1))).ShouldBe(all);
+        (await Paths(byPerson, null)).ShouldBe(all);
+        _rights.Operators.Add(TestIds.User(1));
+        (await Paths(byPerson, TestIds.User(1))).ShouldBeEmpty();
+
+        // The names in a table are what the history shows; and the run looks again, and is audited.
+        (await Paths(R.Template(new TableBlock("t", data)), null)).ShouldBeEmpty();
+        var executor = R.Executor([alarms]);
+        (await executor.ForbiddenSourceAsync(byPerson, new Reader("alarms.view"), R.Ct)).ShouldBe("reports.operators");
+        (await executor.ForbiddenSourceAsync(byPerson, new Reader("alarms.view", "reports.operators"), R.Ct)).ShouldBeNull();
+        (await executor.ForbiddenSourceAsync(R.Template(new TableBlock("t", data)), new Reader("alarms.view"), R.Ct)).ShouldBeNull();
+        executor.SensitiveSources(byPerson).ShouldBe(["alarms.list"]);
+        executor.SensitiveSources(R.Template(new TableBlock("t", data))).ShouldBeEmpty();
+    }
+
+    [Fact]
     public async Task RPT_U_030_The_object_type_lists_the_templates_of_the_site_and_the_locations_they_name()
     {
         var id = Guid.CreateVersion7();
@@ -171,8 +204,18 @@ public sealed class ServiceTests : IDisposable
         _type.GetReferences(R.Json("""{"blocks":[null,{"type":"table","id":"t"}]}""")).ShouldBeEmpty();
     }
 
-    private sealed class Draft(IReadOnlyCollection<DraftEntry> entries) : IDraftView
+    private sealed class Rights : IConfigurationAuthorizer
     {
+        public HashSet<Watchpoint.Kernel.Ids.UserId> Operators { get; } = [];
+
+        public ValueTask<bool> IsAllowedAsync(Watchpoint.Kernel.Ids.UserId user, Watchpoint.Kernel.Ids.PermissionCode permission, ConfigObjectRef? scope, CancellationToken ct) =>
+            ValueTask.FromResult(permission.Value == "reports.operators" && Operators.Contains(user));
+    }
+
+    private sealed class Draft(IReadOnlyCollection<DraftEntry> entries, Watchpoint.Kernel.Ids.UserId? actor = null) : IDraftView
+    {
+        public Watchpoint.Kernel.Ids.UserId? Actor => actor;
+
         public IReadOnlyCollection<DraftEntry> Entries => entries;
 
         public ValueTask<DraftObjectState> GetAsync(ConfigObjectRef reference, CancellationToken ct) => throw new NotSupportedException();

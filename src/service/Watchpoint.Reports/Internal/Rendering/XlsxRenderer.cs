@@ -50,6 +50,11 @@ internal sealed class XlsxRenderer(ReportTexts texts)
             Text(sheet.Cell(i + 1, 2), rows[i].Value);
         }
 
+        for (var i = 0; i < report.Notes.Count; i++)
+        {
+            Text(sheet.Cell(rows.Count + 2 + i, 1), format.Texts.Of(report.Notes[i]));
+        }
+
         sheet.Column(1).Width = 28;
         sheet.Column(2).Width = 60;
     }

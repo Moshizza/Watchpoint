@@ -162,7 +162,12 @@ public sealed class RunTests : IDisposable
 
         // A file that does not say what it holds, or holds what does not exist any more, is for nobody.
         (await CanRead(new Reader("reports.run", "alarms.view"), file with { Metadata = new Dictionary<string, string>() })).ShouldBeFalse();
-        (await CanRead(new Reader("reports.run", "alarms.view"), file with { Metadata = new Dictionary<string, string> { ["sources"] = "test,gone" } })).ShouldBeFalse();
+        (await CanRead(new Reader("reports.run", "alarms.view"), file with { Metadata = new Dictionary<string, string> { ["sources"] = "test,gone", ["byPerson"] = "false" } })).ShouldBeFalse();
+
+        // By person it needs the right to see the work of the operators.
+        var byPerson = file with { Metadata = new Dictionary<string, string> { ["sources"] = "test", ["byPerson"] = "true" } };
+        (await CanRead(new Reader("reports.run", "alarms.view"), byPerson)).ShouldBeFalse();
+        (await CanRead(new Reader("reports.run", "alarms.view", "reports.operators"), byPerson)).ShouldBeTrue();
         (await _policy.CanUploadAsync(null, new Reader("reports.run", "alarms.view"), R.Ct)).ShouldBeFalse();
     }
 

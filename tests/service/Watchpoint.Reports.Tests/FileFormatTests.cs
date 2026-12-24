@@ -99,7 +99,7 @@ public sealed class FileFormatTests
         sheet.Cell(2, 2).GetString().ShouldBe("=HYPERLINK(\"http://x\",\"y\")");
         sheet.Cell(4, 2).GetString().ShouldBe("@SUM(A1)\ufffd");
         sheet.Cell(2, 4).GetDouble().ShouldBe(1234);
-        sheet.Cell(3, 6).GetDouble().ShouldBe(3725d / 86_400, 1e-9);
+        sheet.Cell(3, 6).Value.GetUnifiedNumber().ShouldBe(3725d / 86_400, 1e-9);
         sheet.Cell(3, 6).Style.NumberFormat.Format.ShouldBe("[h]:mm:ss");
         sheet.Cell(3, 5).IsEmpty().ShouldBeTrue();
         sheet.SheetView.SplitRow.ShouldBe(1);

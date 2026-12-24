@@ -3222,6 +3222,9 @@
     "figures": "Key figures",
     "figure": "Figure",
     "value": "Value",
-    "valueBefore": "Period before"
+    "valueBefore": "Period before",
+    "notes": {
+      "deletedRules": "Alarms of deleted rules are not included."
+    }
   }
 }

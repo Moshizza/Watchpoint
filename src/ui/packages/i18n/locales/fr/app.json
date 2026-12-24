@@ -3222,6 +3222,9 @@
     "figures": "Chiffres clés",
     "figure": "Chiffre",
     "value": "Valeur",
-    "valueBefore": "Période précédente"
+    "valueBefore": "Période précédente",
+    "notes": {
+      "deletedRules": "Les alarmes des règles supprimées ne sont pas incluses."
+    }
   }
 }

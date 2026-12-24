@@ -115,11 +115,16 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 
 - A run with a **sensitive** source is written to the audit trail (`reports.run`: who, template, sources, range) before it is shown; without the
   record there is no report.
+- `alarms.list` names who acknowledged and closed an alarm, as the history does. A template that **groups, splits or charts by** such a column is a
+  report about named people: to edit or publish it (`reports.template.invalid`, `needs_reports.operators`) and to run it needs
+  `reports.operators`, and each run is audited.
 - `devices.availability`: an outage is cut at the range. What was offline before is looked for 31 days back; coming back without having left
   counts from the start of the range. What had neither outage nor fault is not listed. While a server is away its devices have no
   events (EVT §5): the server is listed, not each device.
 - `intrusion.arming`: armed within 30 minutes after the end is on time. Before its first known change an area was in the other state.
 - `property.series` (values of a property) comes with the template editor (T5.07), which can choose devices.
+- The alarms of deleted rules are only for who sees everything (ALM §13). For the others a line of the report says that they are not included,
+  without a number.
 - `alarms.stats` and `events.counts` take `range`, `locations`, `period` (hour, day, week, month of the reader's time zone), `groupBy` and
   `thenBy`; they are computed by the database (HIS §7), at most 10,000 rows. Events: at most 32 days.
 - Limits: lists 50,000 rows for XLSX and CSV, 5,000 for HTML and PDF, 200 in a preview; what was cut says so in the output. A source has
@@ -130,22 +135,16 @@ Catalogue v1 (sources live in RPT and call the module that owns the data; all pe
 
 ### 6.1 Run
 
-```csharp
-public interface IReportService
-{
-    Task<Result<JobRef>> RunAsync(ReportRunRequest request, ReportIdentity identity, CancellationToken ct);   // API job
-    Task<Result<ReportPreview>> PreviewAsync(ReportRunRequest request, ReportIdentity identity, CancellationToken ct); // HTML, row limit 200
-}
-public sealed record ReportRunRequest(ReportTemplateId Template, IReadOnlyDictionary<string, JsonElement> Parameters,
-    IReadOnlySet<ReportFormat> Formats /* Html | Pdf | Xlsx | Csv */, string? Culture, string? TimeZone);
-```
+A **preview** answers at once (HTML, tables cut at 200 rows). A **run** makes files in a job:
 
-1. Resolve parameters (relative ranges §8.1, defaults, validation).
-2. Execute data bindings (deduplicated identical bindings; parallel up to 4).
-3. Render requested formats; store each output in FIL category `report.output` (retention 90
-   days) with metadata (template key/version, parameters, identity, row counts).
-4. Record `report_runs` row (status, durations, outputs, warnings); audit `reports.run` for
-   templates containing `audit.list` or personal data.
+1. The request is checked: template, rights, parameters. A relative range is the one of the request. The run is a row of `runs`.
+2. It waits for its turn: one report at a time per node, at most 20 waiting (`reports.queue_full`), at most 3 of one person (`reports.busy`).
+3. When it is made, the rights are those of that moment: who was disabled, or lost a right, has none (`reports.datasource.forbidden`).
+4. The sources are read (a question asked twice is read once; 4 at a time), the formats are written to a temporary file, not to memory, and
+   stored in FIL (category `report.output`, 200 MB, 90 days, sensitive). One limit of 10 min covers reading and rendering.
+5. **A file is for the person the report was made for**, as long as that person holds `reports.run` and the permission of every source in it
+   (and `reports.operators` for a report by person). Nobody else can open it, not even an administrator.
+6. A run that the node could not end is `reports.interrupted` at its next start. Runs are forgotten with their files.
 
 ### 6.2 HTML
 
@@ -173,11 +172,14 @@ public sealed record ReportRunRequest(ReportTemplateId Template, IReadOnlyDictio
 
 ### 6.4 XLSX and CSV
 
-- XLSX: one sheet per table/chart data set (sheet names from block titles, ≤ 31 chars,
-  deduplicated), header styles, typed cells (numbers, dates in the time zone with format),
-  auto-filter, frozen header, column widths; a "Parameters" sheet; RTL sheets for Arabic.
-- CSV: one file per data set (zip if several), RFC 4180, UTF-8 with BOM (option), culture-
-  independent invariant numbers and ISO 8601 times with offset.
+Every data set is there once, whatever shows it, with the columns that have values; the key figures are a data set of their own.
+
+- XLSX: a sheet with the parameters and a sheet per data set (names from the titles, ≤ 31 characters, different), frozen header, filter, right
+  to left for Arabic. Numbers, times (in the report's zone) and durations are values with a format. **Text is always text**, whatever it begins
+  with. At most 1,000,000 values, because a workbook is held in memory (about 200 MB, 5 s): what is left out is said.
+- CSV: a file per data set, a ZIP file for several; RFC 4180, UTF-8 with BOM, written row by row. For programs: numbers with a point,
+  durations in seconds, shares from 0 to 1, ISO 8601 times with offset. Text that a spreadsheet would run as a formula gets an apostrophe
+  (`CsvText.Field` in Kernel, also used by the exports of events and audit).
 
 ## 7. Standard templates and BI views (T5.06)
 
@@ -243,17 +245,16 @@ schedules), `reports.schedule.manage` (None), `config.reports.view/edit` (None),
 
 ## 9. Data and API
 
-Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules`, `runs` (id, template_id, version, parameters,
-identity, formats, status, started_at, finished_at, outputs jsonb (file ids), warnings,
-error), `schedule_state` (schedule_id, last_run_at, next_run_at).
+Tables `wp_reports`: `templates` (id, key, document, row_version), `schedules`, `runs` (id, template, template_version, reader, node, parameters,
+culture, time_zone, status, queued_at, started_at, finished_at, outputs, rows, error), `schedule_state` (schedule_id, last_run_at, next_run_at).
 
 | Method and path | Permission | Description |
 |---|---|---|
 | `GET /api/v1/report-templates`, `{key}` | `reports.run` | Templates the user can run (all data sources permitted). They are changed in drafts (CFG) |
 | `GET /api/v1/report-data-sources` | `config.reports.edit` | Catalogue with schemas |
 | `POST /api/v1/reports/preview` `{ template, parameters, culture?, timeZone? }` | `reports.run` | `{ html }`, tables cut at 200 rows; to be shown in a sandboxed frame |
-| `POST /api/v1/reports/runs` | `reports.run` | → job; result = run with outputs |
-| `GET /api/v1/reports/runs?mine=` / `{id}` | `reports.run` (own) / `admin.audit.view` (all) | |
+| `POST /api/v1/reports/runs` `{ template, formats, parameters?, culture?, timeZone? }` | `reports.run` | → job; result `{ run, outputs }` |
+| `GET /api/v1/reports/runs`, `{id}` | `reports.run` (own); `?all=true` and those of others: `admin.audit.view`, without their files | |
 | `GET/POST/PATCH/DELETE /api/v1/report-schedules…` | `reports.schedule` (own) / `reports.schedule.manage` | |
 | `POST /api/v1/report-schedules/{id}/run-now` | same | |
 | `POST /api/v1/reports/bi/password` | `admin.bi.manage` | Set BI role password |
@@ -261,7 +262,8 @@ error), `schedule_state` (schedule_id, last_run_at, next_run_at).
 ## 10. Errors, observability
 
 Errors: `reports.template.invalid`, `reports.template.not_found`, `reports.datasource.unknown`,
-`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`,
+`reports.datasource.forbidden` (args source), `reports.parameter.invalid`, `reports.timeout`, `reports.busy`, `reports.queue_full`,
+`reports.run.not_found`, `reports.interrupted`,
 `reports.render.failed`, `reports.schedule.owner_rights`, `reports.delivery.personal_data_external`,
 `reports.export.folder_not_allowed`.
 

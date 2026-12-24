@@ -19,19 +19,31 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
 
     public TimeSpan SourceTimeout { get; init; } = TimeSpan.FromSeconds(60);
 
-    /// <summary>The first source the reader may not use, or <see langword="null"/>.</summary>
-    public Task<string?> ForbiddenSourceAsync(ReportTemplate template, ICurrentUser reader, CancellationToken ct) => ForbiddenAsync(SourcesOf(template), reader, ct);
+    /// <summary>The first source the reader may not use (or <c>reports.operators</c> when only that is missing), or <see langword="null"/>.</summary>
+    public async Task<string?> ForbiddenSourceAsync(ReportTemplate template, ICurrentUser reader, CancellationToken ct) =>
+        await ForbiddenAsync(SourcesOf(template), reader, ct).ConfigureAwait(false) ?? (IsByPerson(template) && !await MaySeePeopleAsync(reader, ct).ConfigureAwait(false) ? ReportPermissions.Operators : null);
 
-    /// <summary>Whether the reader may use all of the sources; one that does not exist any more is for nobody.</summary>
-    public async Task<bool> MayUseAsync(IReadOnlyCollection<string> sources, ICurrentUser reader, CancellationToken ct) =>
-        sources.All(s => catalogue.Find(s) is not null) && await ForbiddenAsync(sources, reader, ct).ConfigureAwait(false) is null;
+    /// <summary>Whether the reader may see what a report made earlier holds; a source that does not exist any more is for nobody.</summary>
+    /// <param name="sources">Its sources.</param>
+    /// <param name="byPerson">Whether it arranges its data by person.</param>
+    /// <param name="reader">The reader.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<bool> MayUseAsync(IReadOnlyCollection<string> sources, bool byPerson, ICurrentUser reader, CancellationToken ct) =>
+        sources.All(s => catalogue.Find(s) is not null) && await ForbiddenAsync(sources, reader, ct).ConfigureAwait(false) is null
+            && (!byPerson || await MaySeePeopleAsync(reader, ct).ConfigureAwait(false));
 
     /// <summary>The sources of a template.</summary>
     public static IReadOnlyList<string> SourcesOf(ReportTemplate template) => [.. Sources(template.Blocks).Distinct(StringComparer.Ordinal)];
 
+    /// <summary>Whether a template arranges what the reader may see by person: that is a report about these people (RPT §5).</summary>
+    public bool IsByPerson(ReportTemplate template) => catalogue.ByPerson(template.Blocks).Any();
+
     /// <summary>The sources of a template whose runs are audited.</summary>
-    public IReadOnlyList<string> SensitiveSources(ReportTemplate template) =>
-        [.. SourcesOf(template).Where(s => catalogue.Find(s)?.Descriptor.Sensitive == true)];
+    public IReadOnlyList<string> SensitiveSources(ReportTemplate template)
+    {
+        var byPerson = IsByPerson(template);
+        return [.. SourcesOf(template).Where(s => catalogue.Find(s)?.Descriptor is { } d && (d.Sensitive || (byPerson && d.Columns.Any(c => c.Person))))];
+    }
 
     public async Task<Result<ReportData>> RunAsync(ReportRequest request, ICurrentUser reader, CancellationToken ct)
     {
@@ -113,6 +125,9 @@ internal sealed class ReportExecutor(DataSourceCatalogue catalogue, TemplateVali
 
         return null;
     }
+
+    private static async Task<bool> MaySeePeopleAsync(ICurrentUser reader, CancellationToken ct) =>
+        await reader.HasPermissionAsync(PermissionCode.FromTrusted(ReportPermissions.Operators), ct).ConfigureAwait(false);
 
     private static async Task<bool> MayReadAsync(DataSourceDescriptor source, ICurrentUser reader, CancellationToken ct)
     {
