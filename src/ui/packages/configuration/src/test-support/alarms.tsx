@@ -144,6 +144,9 @@ export async function renderAlarms(options: AlarmOptions = {}) {
           : undefined;
   const routes: Record<string, Handler> = {
     'GET /api/v1/alarm-rules': () => rules,
+    'GET /api/v1/alarm-rules/problems': () => [
+      { rule: 'r2', problems: [{ code: 'alarms.rule.types_left_out', path: '/scope', args: { types: 'ac.door' } }] },
+    ],
     'GET /api/v1/alarm-rules/{id}': ({ params }) => rules.find((r) => r.id === params['id']) ?? {},
     'GET /api/v1/alarm-rule-overrides': () => overrides,
     'GET /api/v1/procedures': () => procedures,

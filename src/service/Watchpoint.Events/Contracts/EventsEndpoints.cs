@@ -205,7 +205,7 @@ public static class EventsEndpoints
             qb.MinSeverity is { } m && Enum.TryParse<Severity>(m, ignoreCase: true, out var sev) ? sev : null,
             Text: qb.Text, IncludeAlarmActivity: qb.Alarms, IncludeCommandActivity: qb.Commands);
         query = await WithPermissionsAsync(query, user, http.RequestAborted).ConfigureAwait(false);
-        var job = exports.Start(user.UserId, query, format);
+        var job = exports.Start(user.UserId, query, format, user.Language);
         return ApiResults.Accepted(job);
     }
 

@@ -726,6 +726,7 @@
       "absent_position": "The absent step position is not valid.",
       "action_invalid": "An alarm action has invalid parameters.",
       "calendar_unknown": "This calendar does not exist.",
+      "types_left_out": "The rule does not watch these device types, which lack values it names: {types}.",
       "condition_not_bool": "The condition must evaluate to true or false.",
       "count_range": "The count is out of range.",
       "delay_range": "The delay is out of range.",

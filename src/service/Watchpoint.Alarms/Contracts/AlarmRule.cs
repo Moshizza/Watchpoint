@@ -108,6 +108,10 @@ public sealed record RuleScope(
     IReadOnlyList<TagId>? TagsExclude = null,
     bool System = false)
 {
+    /// <summary>Gets a value indicating whether the scope depends on where devices are or which they are (devices, locations, servers, tags).</summary>
+    [global::System.Text.Json.Serialization.JsonIgnore]
+    public bool NamesPlaces => Devices is not null || LocationsSubtree is not null || Servers is not null || TagsAll is not null || TagsAny is not null;
+
     /// <summary>Initializes a scope from its stored form (<paramref name="typeKeys"/> as text).</summary>
     /// <param name="devices">Devices.</param>
     /// <param name="typeKeys">Device type ids as text.</param>

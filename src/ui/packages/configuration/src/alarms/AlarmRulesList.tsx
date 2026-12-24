@@ -18,6 +18,7 @@ import {
   useOverrideRecords,
   usePriorityBands,
   useProcedureRecords,
+  useRuleProblems,
   useRuleRecords,
   useScopeModel,
 } from './queries.ts';
@@ -74,6 +75,8 @@ export function AlarmRulesPage() {
   const [copyId, setCopyId] = useState(() => crypto.randomUUID());
   const saveCopy = useObjectSave(alarmTypes.rule, copyId);
   const [error, setError] = useState<unknown>(undefined);
+  const faults = useRuleProblems().data;
+  const tErrors = useT('errors');
   const list = filterRules(rules.data ?? [], filters, (rule) => text(rule.name));
   const typeName = (id: string) => {
     const name = tTypes(`types.${id}.name`);
@@ -180,6 +183,17 @@ export function AlarmRulesPage() {
                 <TabLink to={`/config/alarm-rules/${rule.id}`}>
                   <DraftLabel objectRef={{ type: alarmTypes.rule, id: rule.id }}>{text(rule.name)}</DraftLabel>
                 </TabLink>
+                {faults
+                  ?.find((fault) => fault.rule === rule.id)
+                  ?.problems.map((problem) => (
+                    <p
+                      key={`${problem.code}${problem.path}`}
+                      className="text-xs text-wp-state-warning"
+                      data-testid="rule-problem"
+                    >
+                      {tErrors(problem.code, problem.args)}
+                    </p>
+                  ))}
               </td>
               <td data-testid="rule-trigger">{triggerSummary(rule.trigger, env, exprText, t)}</td>
               <td data-testid="rule-scope">

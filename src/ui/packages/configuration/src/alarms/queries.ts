@@ -5,6 +5,11 @@ import { useOperation } from '@watchpoint/operation';
 import { useEffect, useMemo, useState } from 'react';
 import { alarmApi, defaultPriorityBands, typeInfoOf, type RuleScope, type TypeSummary } from './alarmApi.ts';
 
+export interface RuleFault {
+  rule: string;
+  problems: { code: string; path: string; args: Record<string, unknown> }[];
+}
+
 /** The alarm API over the shell's client. */
 export function useAlarmApi() {
   const { api } = useOperation();
@@ -25,6 +30,19 @@ export const alarmKeys = {
 export function useRuleRecords() {
   const alarms = useAlarmApi();
   return useQuery({ queryKey: alarmKeys.rules, queryFn: () => alarms.rules() });
+}
+
+/** The stored rules the server reports as faulty (ALM §4.2), by rule id; empty when the list cannot be read. */
+export function useRuleProblems() {
+  const { api } = useOperation();
+  return useQuery({
+    queryKey: ['alarms', 'ruleProblems'],
+    queryFn: async () => {
+      const get = api.GET as unknown as (path: string) => Promise<{ data: unknown }>;
+      return (await get('/api/v1/alarm-rules/problems')).data as RuleFault[];
+    },
+    retry: false,
+  });
 }
 
 export function useOverrideRecords() {

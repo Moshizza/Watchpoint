@@ -250,7 +250,7 @@ public sealed class PublishTests : IDisposable
         h.Store.Versions.ShouldBeEmpty();
 
         (await h.Publisher.ApproveAsync(draft.Id, Alice, Ct)).ShouldFailWith(ConfigurationErrors.ApprovalSelfForbidden);
-        h.Config.Authorizer.Denied.Add((Bob, "config.registry.publish"));
+        h.Config.Authorizer.Denied.Add((Bob, "config.publish"));
         (await h.Publisher.ApproveAsync(draft.Id, Bob, Ct)).ShouldFailWith("common.forbidden");
         h.Config.Authorizer.Denied.Clear();
 
