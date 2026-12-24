@@ -1,42 +1,29 @@
 namespace Watchpoint.Licensing.Internal.Validation;
 
 /// <summary>
-/// Provides this installation's id (spec LIC §4 <c>site.installationId</c>, matched for
-/// <see cref="Format.LicenceType.OnlineValidated"/> licences): generated once and persisted locally.
+/// This installation's id (spec LIC §4 <c>site.installationId</c>): <c>Site:Id</c>, shared by every node of the site.
+/// Older versions generated an id per node and kept it in a file; it is read, never written, so that a licence accepted
+/// with it stays valid.
 /// </summary>
-/// <param name="filePath">The file the id is persisted to.</param>
-internal sealed class InstallationIdProvider(string filePath)
+/// <param name="siteId">The site id (<c>Site:Id</c>).</param>
+/// <param name="legacyFilePath">The file of the older per-node id.</param>
+internal sealed class InstallationIdProvider(Guid siteId, string legacyFilePath)
 {
-    private string? _cached;
+    /// <summary>Gets the installation id.</summary>
+    public string Current { get; } = siteId.ToString();
 
-    /// <summary>Gets the installation id, generating and persisting one on first use.</summary>
-    /// <returns>The installation id.</returns>
-    public string GetOrCreate()
+    /// <summary>Reads the id an older version generated on this node.</summary>
+    /// <returns>The id, or <see langword="null"/> when this node never had one or it cannot be read.</returns>
+    public string? ReadLegacy()
     {
-        if (_cached is not null)
+        try
         {
-            return _cached;
+            var id = File.Exists(legacyFilePath) ? File.ReadAllText(legacyFilePath).Trim() : string.Empty;
+            return id.Length > 0 ? id : null;
         }
-
-        if (File.Exists(filePath))
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            var existing = File.ReadAllText(filePath).Trim();
-            if (existing.Length > 0)
-            {
-                _cached = existing;
-                return existing;
-            }
+            return null;
         }
-
-        var id = Guid.CreateVersion7().ToString();
-        var directory = Path.GetDirectoryName(filePath);
-        if (!string.IsNullOrEmpty(directory))
-        {
-            Directory.CreateDirectory(directory);
-        }
-
-        File.WriteAllText(filePath, id);
-        _cached = id;
-        return id;
     }
 }

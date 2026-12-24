@@ -24,6 +24,11 @@ internal sealed class DraftRow
 
     public bool Hidden { get; set; }
 
+    /// <summary>What a rollback draft undoes; written once, with the draft.</summary>
+    public long? RollbackVersion { get; set; }
+
+    public bool? RollbackRestore { get; set; }
+
     public DateTimeOffset CreatedAt { get; set; }
 
     public DateTimeOffset UpdatedAt { get; set; }
@@ -365,4 +370,24 @@ internal sealed class ConfigLocksMigration : Migration
     }
 
     protected override void Down(MigrationBuilder migrationBuilder) => migrationBuilder.DropTable(name: "locks", schema: Schema);
+}
+
+/// <summary>What a rollback draft undoes, for the audit of its publish (T3.02g).</summary>
+[DbContext(typeof(ConfigPostgresDbContext))]
+[Migration("20261224000000_DraftRollback")]
+internal sealed class DraftRollbackMigration : Migration
+{
+    private const string Schema = "wp_config";
+
+    protected override void Up(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.AddColumn<long>(name: "rollback_version", schema: Schema, table: "drafts", type: "bigint", nullable: true);
+        migrationBuilder.AddColumn<bool>(name: "rollback_restore", schema: Schema, table: "drafts", type: "boolean", nullable: true);
+    }
+
+    protected override void Down(MigrationBuilder migrationBuilder)
+    {
+        migrationBuilder.DropColumn(name: "rollback_restore", schema: Schema, table: "drafts");
+        migrationBuilder.DropColumn(name: "rollback_version", schema: Schema, table: "drafts");
+    }
 }

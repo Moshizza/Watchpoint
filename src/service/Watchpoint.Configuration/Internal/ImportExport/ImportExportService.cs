@@ -15,12 +15,13 @@ internal sealed class ImportExportService : IImportExportService
     private readonly TabularImporter _tables;
 
     public ImportExportService(
-        DraftService drafts, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, TimeProvider time, ILogger<ImportExportService>? logger = null)
+        DraftService drafts, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, TimeProvider time, ILogger<ImportExportService>? logger = null,
+        IConfigAudit? audit = null)
     {
         var log = (ILogger?)logger ?? NullLogger.Instance;
-        _exporter = new BundleExporter(types, authorizer, time);
-        _importer = new BundleImporter(drafts, types, authorizer, log);
-        _tables = new TabularImporter(drafts, types, authorizer, log);
+        _exporter = new BundleExporter(types, authorizer, time, audit);
+        _importer = new BundleImporter(drafts, types, authorizer, log, audit);
+        _tables = new TabularImporter(drafts, types, authorizer, log, audit);
     }
 
     public Task<Result<ConfigBundle>> ExportAsync(ExportRequest request, UserId actor, CancellationToken ct) => _exporter.ExportAsync(request, actor, ct);

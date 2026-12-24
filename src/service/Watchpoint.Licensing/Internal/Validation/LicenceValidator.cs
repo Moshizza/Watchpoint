@@ -43,6 +43,7 @@ internal sealed class LicenceValidator : IDisposable
     private readonly SemaphoreSlim _runGate = new(1, 1);
     private LicenceStatus? _cached;
     private readonly TrustedKeys _keys;
+    private readonly LastKnownStatus? _store;
 
     /// <summary>Creates the validator.</summary>
     public LicenceValidator(
@@ -54,6 +55,7 @@ internal sealed class LicenceValidator : IDisposable
         IReleaseDateProvider releaseDate,
         TimeProvider time,
         ILogger<LicenceValidator> logger,
+        LastKnownStatus? lastKnown = null,
         TrustedKeys? keys = null)
     {
         _dbFactory = dbFactory;
@@ -65,7 +67,19 @@ internal sealed class LicenceValidator : IDisposable
         _time = time;
         _logger = logger;
         _keys = keys ?? TrustedKeys.Embedded;
+        _store = lastKnown;
+
+        if (lastKnown?.Read() is { } stored)
+        {
+            LastKnown = new LicenceStatus(stored.State, [.. stored.Issues.Select(i => new LicenceIssue(i.Kind, i.Since, i.GraceUntil, new Dictionary<string, object?>()))],
+                stored.Licence, Usage.Empty(stored.EvaluatedAt), stored.EvaluatedAt);
+            CachedQuotas = stored.Quotas;
+            CachedFeatures = new HashSet<string>(stored.Features, StringComparer.Ordinal);
+        }
     }
+
+    /// <summary>Gets the status stored by an earlier run of this node, or <see langword="null"/> when there is none.</summary>
+    public LicenceStatus? LastKnown { get; }
 
     /// <summary>Gets the most recently computed status, or <see langword="null"/> before the first <see cref="ValidateAsync"/>.</summary>
     public LicenceStatus? Cached
@@ -134,6 +148,11 @@ internal sealed class LicenceValidator : IDisposable
         if (document is not null)
         {
             summary = ValidateDocument(document, issues, previous, now);
+            if (document.Payload.Type == LicenceType.OnlineValidated)
+            {
+                CheckInstallation(db, licenceRow!, document.Payload.Site.InstallationId, issues, previous, now);
+            }
+
             var resolvedQuotas = Editions.ResolveQuotas(document.Payload.Edition, document.Payload.Quotas);
             CachedQuotas = new UsageQuotas(resolvedQuotas.DeviceUnits, resolvedQuotas.DesktopSeats, resolvedQuotas.WebSeats, resolvedQuotas.MobileUsers, resolvedQuotas.Nodes, resolvedQuotas.RemoteHosts);
             CachedFeatures = new HashSet<string>(Editions.ResolveFeatures(document.Payload.Edition, document.Payload.Features), StringComparer.Ordinal);
@@ -170,6 +189,8 @@ internal sealed class LicenceValidator : IDisposable
         var state = ComputeState(licenceRow, document, issues, now);
         var status = new LicenceStatus(state, issues, summary, usage, now);
         await PersistAsync(db, status, ct).ConfigureAwait(false);
+        _store?.Write(new StoredStatus(state, [.. issues.Select(i => new PersistedStatusIssue(i.Kind, i.Since, i.GraceUntil))],
+            summary, CachedQuotas, [.. CachedFeatures], now));
 
         if (summary is not null && issues.Count == 0)
         {
@@ -208,14 +229,7 @@ internal sealed class LicenceValidator : IDisposable
         var payload = document.Payload;
         var matches = new List<NodeFootprintMatch>();
 
-        if (payload.Type == LicenceType.OnlineValidated)
-        {
-            if (!string.Equals(payload.Site.InstallationId, _installationId.GetOrCreate(), StringComparison.Ordinal))
-            {
-                Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("reason", "installation_mismatch"));
-            }
-        }
-        else
+        if (payload.Type == LicenceType.HardwareBound)
         {
             var footprintResult = _footprintCollector.Collect();
             if (!footprintResult.IsSuccess)
@@ -258,6 +272,27 @@ internal sealed class LicenceValidator : IDisposable
         }
 
         return new LicenceSummary(payload.LicenceId, payload.Version, payload.Edition, payload.Model.Kind, validUntil, matches);
+    }
+
+    // The row remembers that it was accepted under the id of an older version, so that the nodes without that file agree.
+    private void CheckInstallation(LicensingDbContext db, LicenceRecord licence, string licensed, List<LicenceIssue> issues,
+        IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)
+    {
+        bool Is(string? id) => string.Equals(licensed, id, StringComparison.OrdinalIgnoreCase);
+
+        if (Is(_installationId.Current) || Is(licence.AcceptedInstallationId))
+        {
+            return;
+        }
+
+        if (_installationId.ReadLegacy() is { } legacy && Is(legacy))
+        {
+            db.Attach(licence);
+            licence.AcceptedInstallationId = legacy;
+            return;
+        }
+
+        Add(issues, previous, now, LicenceIssueKind.FootprintMismatch, ("reason", "installation_mismatch"));
     }
 
     private static void ValidateQuotas(LicenceDocument document, Usage usage, List<LicenceIssue> issues, IReadOnlyDictionary<LicenceIssueKind, DateTimeOffset> previous, DateTimeOffset now)

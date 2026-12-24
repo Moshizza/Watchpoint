@@ -381,6 +381,9 @@
       "limit_reached": "Vous avez atteint le maximum de {max} sessions ouvertes ; fermez-en une d'abord.",
       "not_found": "La session {sessionId} est introuvable."
     },
+    "sessions": {
+      "unconfirmed": "Ce nœud ne peut pas joindre la base de données et ne peut donc pas vérifier que votre session est toujours valide. Vous pouvez consulter, mais rien modifier."
+    },
     "signin": {
       "client_not_allowed": "Ce compte ne peut pas se connecter depuis cette application.",
       "disabled": "Ce compte est désactivé.",
@@ -911,6 +914,18 @@
     },
     "scanner": {
       "unavailable": "Le fichier ne peut pas être analysé pour le moment ; réessayez plus tard."
+    },
+    "upload": {
+      "not_found": "L'envoi est introuvable ou a expiré.",
+      "range_invalid": "Cette partie ne correspond pas à l'envoi.",
+      "incomplete": "L'envoi n'est pas encore terminé.",
+      "hash_mismatch": "Le fichier reçu diffère du fichier envoyé ; envoyez-le de nouveau.",
+      "too_many": "Vous avez trop d'envois inachevés ({max} au plus).",
+      "completing": "L'envoi est en cours de finalisation ; réessayez dans un instant."
+    },
+    "url": {
+      "invalid_signature": "Ce lien de téléchargement n'est pas valide.",
+      "expired": "Ce lien de téléchargement a expiré."
     }
   }
 }

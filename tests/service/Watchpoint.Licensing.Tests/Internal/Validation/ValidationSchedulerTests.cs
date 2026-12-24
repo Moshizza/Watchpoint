@@ -31,9 +31,9 @@ public class ValidationSchedulerTests : IDisposable
         var clockGuard = new ClockGuard(_dbFactory, Path.Combine(_tempDir, "clock-guard.json"), _time);
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
-        var installationId = new InstallationIdProvider(Path.Combine(_tempDir, "installation-id"));
+        var installationId = new InstallationIdProvider(Guid.Empty, Path.Combine(_tempDir, "installation-id"));
         var releaseDate = new FixedReleaseDateProvider(DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
-        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, releaseDate, _time, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted);
+        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, releaseDate, _time, NullLogger<LicenceValidator>.Instance, keys: LicenceDbFixtures.Trusted);
     }
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : IReleaseDateProvider

@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Identity.Internal.Storage;
+using Watchpoint.Kernel.Cluster;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -11,6 +12,15 @@ namespace Watchpoint.Identity.Internal.Sessions;
 /// <summary>In-memory and DbContext-backed session registry (spec IDN §6.3).</summary>
 internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 {
+    /// <summary>How often a node of a cluster reads what the others changed.</summary>
+    public static readonly TimeSpan ReadInterval = TimeSpan.FromSeconds(2);
+
+    /// <summary>How far a read goes back before the last one: rows committed later than the time they carry.</summary>
+    public static readonly TimeSpan ReadOverlap = TimeSpan.FromMinutes(5);
+
+    /// <summary>After this time without a read a node cannot vouch for a session any more (<see cref="MayMissRevocations"/>).</summary>
+    public static readonly TimeSpan UnconfirmedAfter = TimeSpan.FromSeconds(60);
+
     private readonly IDbContextFactory<IdentityDbContext> _dbFactory;
     private readonly ISessionEventSink? _eventSink;
     private readonly TimeProvider _clock;
@@ -27,20 +37,30 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 
     // Serialises the database part of revocations, so that one session is revoked (and published) once.
     private readonly SemaphoreSlim _revokeGate = new(1, 1);
-    private readonly Lock _loadGate = new();
+
+    // One read of the table at a time; guards _readUntil.
+    private readonly SemaphoreSlim _reading = new(1, 1);
+    private readonly IDatabaseClock? _databaseClock;
+    private readonly IWorkOwnership? _ownership;
+    private DateTimeOffset _readUntil;
+    private long _lastRead;
     private volatile bool _loaded;
-    private int _registrations;
+    private int _additions;
 
     public SessionRegistry(
         IDbContextFactory<IdentityDbContext> dbFactory,
         TimeProvider clock,
         ISessionEventSink? eventSink = null,
-        ILogger<SessionRegistry>? logger = null)
+        ILogger<SessionRegistry>? logger = null,
+        IWorkOwnership? ownership = null,
+        IDatabaseClock? databaseClock = null)
     {
         _dbFactory = dbFactory ?? throw new ArgumentNullException(nameof(dbFactory));
         _clock = clock ?? throw new ArgumentNullException(nameof(clock));
         _eventSink = eventSink;
         _logger = logger;
+        _ownership = ownership;
+        _databaseClock = databaseClock;
     }
 
     /// <summary>Registers an active session newly created by authentication.</summary>
@@ -50,10 +70,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 
         await LoadAsync(ct).ConfigureAwait(false);
         _activeSessions[session.Id] = session;
-        if (Interlocked.Increment(ref _registrations) % 256 == 0)
-        {
-            Prune();
-        }
+        Added();
 
         await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
         db.Sessions.Add(new SessionEntity
@@ -72,39 +89,76 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             RevokedAt = session.RevokedAt,
             RevokedReason = session.RevokedReason,
             WorkstationVerified = session.WorkstationVerified,
+            Side = session.Side.ToString(),
+            ChangedAt = await DatabaseNowAsync(db, ct).ConfigureAwait(false),
         });
 
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Loads the sessions that have not ended from the database, once: after a restart the revocation set and the
-    /// active list would otherwise be empty, so a revoked session's access token would be accepted again and
-    /// concurrent-session limits and <see cref="RevokeWhereAsync"/> would miss sessions (spec IDN §6.2, §6.3).
-    /// </summary>
     /// <summary>Whether the sessions of the database are in memory.</summary>
     public bool IsLoaded => _loaded;
 
+    /// <summary>Whether other nodes create and revoke sessions too: then the table has to be read again and again.</summary>
+    public bool HasOtherNodes => _ownership is { IsClustered: true };
+
+    /// <inheritdoc />
+    public bool MayMissRevocations => HasOtherNodes && (!_loaded || _clock.GetElapsedTime(Interlocked.Read(ref _lastRead)) > UnconfirmedAfter);
+
     /// <summary>
-    /// Loads the unexpired sessions of the database, asynchronously: Watchpoint's data sources refuse to open a connection
-    /// synchronously (#272). A no-op once loaded; <see cref="SessionRegistryLoader"/> calls it when the node starts.
+    /// Loads the sessions that have not ended from the database, once: after a restart the revocation set and the active list
+    /// would otherwise be empty, so a revoked session's access token would be accepted again and concurrent-session limits and
+    /// <see cref="RevokeWhereAsync"/> would miss sessions (spec IDN §6.2, §6.3). Asynchronously: Watchpoint's data sources refuse
+    /// to open a connection synchronously (#272).
     /// </summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A task.</returns>
-    public async Task LoadAsync(CancellationToken ct)
+    public Task LoadAsync(CancellationToken ct) => _loaded ? Task.CompletedTask : ReadAsync(ct);
+
+    /// <summary>
+    /// Reads what changed in the table since the last read: the sessions created and revoked by the other nodes (spec IDN §6.2).
+    /// The first read takes every session that has not ended. Each read starts <see cref="ReadOverlap"/> before the last one that
+    /// succeeded, by the clock of the database, so nothing is missed after failed reads, however many.
+    /// </summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>A task.</returns>
+    public async Task ReadAsync(CancellationToken ct)
     {
-        if (_loaded)
+        await _reading.WaitAsync(ct).ConfigureAwait(false);
+        try
         {
-            return;
+            // From the start of the read: what is revoked while it runs may be missing.
+            var started = _clock.GetTimestamp();
+            await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
+            var now = await DatabaseNowAsync(db, ct).ConfigureAwait(false);
+            var rows = db.Sessions.AsNoTracking();
+            if (_loaded)
+            {
+                var since = (_readUntil < now ? _readUntil : now) - ReadOverlap;
+                rows = rows.Where(s => s.ChangedAt >= since);
+            }
+            else
+            {
+                rows = rows.Where(s => s.ExpiresAt > now);
+            }
+
+            foreach (var row in await rows.ToListAsync(ct).ConfigureAwait(false))
+            {
+                Apply(Map(row));
+            }
+
+            _readUntil = now;
+            Interlocked.Exchange(ref _lastRead, started);
+            _loaded = true;
         }
-
-        var now = _clock.GetUtcNow();
-        await using var db = await _dbFactory.CreateDbContextAsync(ct).ConfigureAwait(false);
-
-        // Filtered in memory: the SQLite provider of the unit tests cannot compare DateTimeOffset.
-        var entities = await db.Sessions.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
-        Apply(entities.Where(s => s.ExpiresAt > now));
+        finally
+        {
+            _reading.Release();
+        }
     }
+
+    private Task<DateTimeOffset> DatabaseNowAsync(IdentityDbContext db, CancellationToken ct) =>
+        _databaseClock is null ? Task.FromResult(_clock.GetUtcNow()) : _databaseClock.NowAsync(db, ct);
 
     // Fails closed: until the revocations are in memory no session is answered for, neither as valid nor as revoked. The node
     // refuses requests until then (HST §6.1).
@@ -116,27 +170,35 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
         }
     }
 
-    // Keeps the first load only: sessions registered or revoked since are already in memory, and newer than the rows read.
-    private void Apply(IEnumerable<SessionEntity> entities)
+    // Only adds: a session this node created, touched or revoked meanwhile is newer in memory than the row read, and a
+    // revocation is never taken back.
+    private void Apply(Session row)
     {
-        lock (_loadGate)
+        if (_activeSessions.TryAdd(row.Id, row))
         {
-            if (_loaded)
-            {
-                return;
-            }
+            Added();
+        }
 
-            foreach (var entity in entities)
-            {
-                var session = Map(entity);
-                _activeSessions.TryAdd(session.Id, session);
-                if (session.RevokedAt is { } revokedAt)
-                {
-                    _revokedSessions.TryAdd(session.Id, revokedAt);
-                }
-            }
+        if (row.RevokedAt is { } revokedAt)
+        {
+            _revokedSessions.TryAdd(row.Id, revokedAt);
+            MarkRevoked(row.Id, revokedAt, row.RevokedReason);
+        }
+    }
 
-            _loaded = true;
+    private void MarkRevoked(SessionId id, DateTimeOffset at, string? reason)
+    {
+        while (_activeSessions.TryGetValue(id, out var current) && current.RevokedAt is null &&
+               !_activeSessions.TryUpdate(id, current with { RevokedAt = at, RevokedReason = reason }, current))
+        {
+        }
+    }
+
+    private void Added()
+    {
+        if (Interlocked.Increment(ref _additions) % 256 == 0)
+        {
+            Prune();
         }
     }
 
@@ -162,8 +224,9 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             clientKind = ClientKind.Desktop;
         }
 
-        // SessionEntity has no Side column yet (tracked separately before persisting it); a session reloaded after
-        // a restart maps back to the default Operation side regardless of what it was signed in as.
+        // Sessions older than the column have no side: they count as operation sessions, as before.
+        _ = Enum.TryParse<SessionSide>(entity.Side, out var side);
+
         return new Session(
             entity.Id,
             entity.UserId,
@@ -178,7 +241,8 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             entity.ExpiresAt,
             entity.RevokedAt,
             entity.RevokedReason,
-            entity.WorkstationVerified);
+            entity.WorkstationVerified,
+            side);
     }
 
     public IReadOnlyList<Session> ListActive(SessionQuery query)
@@ -242,10 +306,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
 
         // In memory first: the session is refused from this instant, whatever happens to the database write.
         _revokedSessions.TryAdd(id, now);
-        while (_activeSessions.TryGetValue(id, out var current) && current.RevokedAt is null &&
-               !_activeSessions.TryUpdate(id, current with { RevokedAt = now, RevokedReason = reason }, current))
-        {
-        }
+        MarkRevoked(id, now, reason);
 
         Session? revoked = null;
         await _revokeGate.WaitAsync(ct).ConfigureAwait(false);
@@ -259,6 +320,7 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
             {
                 entity.RevokedAt = now;
                 entity.RevokedReason = reason;
+                entity.ChangedAt = await DatabaseNowAsync(db, ct).ConfigureAwait(false);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
                 revoked = Map(entity);
             }
@@ -321,7 +383,8 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
     {
         ArgumentNullException.ThrowIfNull(predicate);
 
-        await LoadAsync(ct).ConfigureAwait(false);
+        // Also the sessions that another node created a moment ago.
+        await (HasOtherNodes ? ReadAsync(ct) : LoadAsync(ct)).ConfigureAwait(false);
         var sessionsToRevoke = _activeSessions.Values
             .Where(s => s.RevokedAt is null && !IsRevoked(s.Id) && predicate(s))
             .Select(s => s.Id)
@@ -382,5 +445,6 @@ internal sealed class SessionRegistry : ISessionRegistry, IDisposable
     public void Dispose()
     {
         _revokeGate.Dispose();
+        _reading.Dispose();
     }
 }

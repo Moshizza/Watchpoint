@@ -38,7 +38,7 @@ internal sealed class VersionService(IPublishStore store, DraftService drafts, I
 
         IReadOnlyList<DraftEntry> entries = restore ? Restore(await store.AfterAsync(version, ct).ConfigureAwait(false)) : record.Inverse;
         var name = restore ? "Restore to version " + version.ToString(CultureInfo.InvariantCulture) : "Undo version " + version.ToString(CultureInfo.InvariantCulture);
-        var draft = (await drafts.CreateCoreAsync(LocalizedName.Of(name), actor, hidden: false, ct).ConfigureAwait(false)).Value;
+        var draft = (await drafts.CreateCoreAsync(LocalizedName.Of(name), actor, hidden: false, ct, new DraftRollback(version, restore)).ConfigureAwait(false)).Value;
         foreach (var entry in entries)
         {
             var set = await drafts.SetEntryAsync(draft.Id, actor, draft.Version, new EntryRequest(entry.Ref, entry.Operation, entry.BaseVersion, entry.Content), ct)

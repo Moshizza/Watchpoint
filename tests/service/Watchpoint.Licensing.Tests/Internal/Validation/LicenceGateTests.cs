@@ -1,7 +1,9 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Shouldly;
 using Watchpoint.Kernel.Testing;
 using Watchpoint.Licensing.Contracts;
+using Watchpoint.Licensing.Internal.Storage;
 using Watchpoint.Licensing.Internal.UsageCalculation;
 using Watchpoint.Licensing.Internal.Validation;
 using Watchpoint.Licensing.Tests.Internal.UsageCalculation;
@@ -22,15 +24,16 @@ public class LicenceGateTests : IDisposable
         Directory.CreateDirectory(_tempDir);
     }
 
-    private LicenceValidator BuildValidator()
+    private LicenceValidator BuildValidator(IDbContextFactory<LicensingDbContext>? database = null)
     {
         var collector = new FakeFootprintCollector(FakeFootprintCollector.MatchingFootprint);
         var clockGuard = new ClockGuard(_dbFactory, Path.Combine(_tempDir, "clock-guard.json"), _time);
         var usage = new UsageCalculator(new FakeRegistryReader(), new FakeLicenceClassResolver(), new FakeSessionRegistry(),
             new FakeMobileUserSightings(), new FakeRemoteHostsSource(), new FakeFeatureUsageSource(), _time);
-        var installationId = new InstallationIdProvider(Path.Combine(_tempDir, "installation-id"));
+        var installationId = new InstallationIdProvider(Guid.Empty, Path.Combine(_tempDir, "installation-id"));
         var releaseDate = new FixedReleaseDateProvider(DateOnly.FromDateTime(_time.GetUtcNow().UtcDateTime));
-        return new LicenceValidator(_dbFactory, collector, clockGuard, usage, installationId, releaseDate, _time, NullLogger<LicenceValidator>.Instance, LicenceDbFixtures.Trusted);
+        return new LicenceValidator(database ?? _dbFactory, collector, clockGuard, usage, installationId, releaseDate, _time, NullLogger<LicenceValidator>.Instance,
+            new LastKnownStatus(StatePath, NullLogger.Instance), LicenceDbFixtures.Trusted);
     }
 
     private sealed class FixedReleaseDateProvider(DateOnly date) : Watchpoint.Licensing.Internal.Validation.IReleaseDateProvider
@@ -53,12 +56,57 @@ public class LicenceGateTests : IDisposable
         validator.Cached.ShouldBe(status);
     }
 
-    [Fact]
-    public void LIC_U_045_Gate_Status_before_any_validation_is_a_safe_default()
+    private string StatePath => Path.Combine(_tempDir, "last-status.json");
+
+    private sealed class AwayDatabase : IDbContextFactory<LicensingDbContext>
     {
-        var validator = BuildValidator();
-        var gate = new LicenceGate(validator, _time);
-        gate.Status.State.ShouldBe(LicenceState.Unlicensed);
+        public LicensingDbContext CreateDbContext() => throw new InvalidOperationException("The database is away.");
+    }
+
+    [Fact]
+    public void LIC_U_089_Before_the_first_validation_nothing_is_restricted()
+    {
+        var gate = new LicenceGate(BuildValidator(), _time);
+
+        gate.Status.State.ShouldBe(LicenceState.Unknown);
+        gate.CheckQuota(QuotaName.DeviceUnits, 10_000m).Allowed.ShouldBeTrue();
+        gate.IsAllowed("int.salto").ShouldBeTrue();
+    }
+
+    [Fact]
+    public async Task LIC_U_090_A_restart_without_the_database_keeps_the_last_known_state_and_limits()
+    {
+        var document = LicenceDbFixtures.SignedDocument(LicenceDbFixtures.PayloadJson(quotasJson: """{"deviceUnits":10}""", featuresJson: """["int.salto"]"""));
+        await LicenceDbFixtures.InsertCurrentAsync(_dbFactory, document);
+        var before = await BuildValidator().ValidateAsync(TestContext.Current.CancellationToken);
+
+        var restarted = BuildValidator(new AwayDatabase());
+        var gate = new LicenceGate(restarted, _time);
+        await new ValidationScheduler(restarted, new LicensingOptions(), _time, NullLogger<ValidationScheduler>.Instance)
+            .RunAtStartAsync(TestContext.Current.CancellationToken);
+
+        gate.Status.State.ShouldBe(before.State);
+        gate.Status.Licence!.LicenceId.ShouldBe("LIC-2026-000123");
+        gate.CheckQuota(QuotaName.DeviceUnits, 11m).Allowed.ShouldBeFalse();
+        gate.CheckQuota(QuotaName.DeviceUnits, 10m).Allowed.ShouldBeTrue();
+        gate.IsAllowed("int.salto").ShouldBeTrue();
+        gate.IsAllowed("int.other").ShouldBeFalse();
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("{")]
+    [InlineData("null")]
+    [InlineData("{}")]
+    public async Task LIC_U_091_A_stored_state_that_cannot_be_read_and_a_database_that_is_away_do_not_stop_the_start(string content)
+    {
+        await File.WriteAllTextAsync(StatePath, content, TestContext.Current.CancellationToken);
+        var validator = BuildValidator(new AwayDatabase());
+
+        await new ValidationScheduler(validator, new LicensingOptions(), _time, NullLogger<ValidationScheduler>.Instance)
+            .RunAtStartAsync(TestContext.Current.CancellationToken);
+
+        new LicenceGate(validator, _time).Status.State.ShouldBe(LicenceState.Unknown);
     }
 
     [Fact]

@@ -36,6 +36,7 @@ public sealed class ConfigurationModule : IWatchpointModule
         {
             // Scheduled publish through SCH one-shot triggers (owner "config"), when SCH is composed.
             services.AddSingleton<IConfigScheduler>(sp => new SchedulingConfigScheduler(sp.GetRequiredService<ITimeTriggerService>()));
+            services.AddSingleton<ITriggerOwner, ConfigurationTriggerOwner>();
         }
 
         services.AddConfigurationPublishing();
@@ -78,6 +79,17 @@ public sealed class ConfigurationSchedulesStartupTask(IServiceProvider services)
 
     /// <inheritdoc />
     public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Configuration.ConfigurationModule.ResumeScheduledPublishesAsync(services, ct);
+}
+
+/// <summary>The scheduled drafts as triggers of SCH: also those another node took (spec SCH §5).</summary>
+/// <param name="services">The services.</param>
+public sealed class ConfigurationTriggerOwner(IServiceProvider services) : ITriggerOwner
+{
+    /// <inheritdoc />
+    public string Owner => "config";
+
+    /// <inheritdoc />
+    public Task RegisterTriggersAsync(CancellationToken ct) => Watchpoint.Configuration.ConfigurationModule.ResumeScheduledPublishesAsync(services, ct);
 }
 
 /// <summary>Scheduled publish through SCH one-shot triggers (spec CFG §8).</summary>

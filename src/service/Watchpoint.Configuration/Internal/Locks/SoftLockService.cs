@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Configuration.Contracts;
+using Watchpoint.Configuration.Internal.Publish;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
 
@@ -18,7 +19,8 @@ internal sealed class SoftLockService(
     ConfigurationSettings settings,
     TimeProvider time,
     ISoftLockNotifier? notifier = null,
-    ILogger<SoftLockService>? logger = null) : ILockService
+    ILogger<SoftLockService>? logger = null,
+    IConfigAudit? audit = null) : ILockService
 {
     /// <summary>The permission to break someone else's lock.</summary>
     public static readonly PermissionCode BreakPermission = PermissionCode.FromTrusted("config.locks.break");
@@ -113,6 +115,7 @@ internal sealed class SoftLockService(
         }
 
         ConfigurationLog.LockBroken(_logger, obj.Type, obj.Id, current.User.Value, admin.Value, reason);
+        await audit.RecordAsync(_logger, "config.lockBroken", obj.Id, a => a.LockBrokenAsync(current, admin, reason, CancellationToken.None)).ConfigureAwait(false);
         await NotifyAsync(new SoftLockChange(SoftLockChangeKind.Broken, current, admin, reason), ct).ConfigureAwait(false);
         return Result.Success();
     }

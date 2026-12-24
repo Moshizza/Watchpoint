@@ -6,8 +6,8 @@ namespace Watchpoint.Host.Modules;
 /// <summary>
 /// Scheduling module (spec SCH, HST §5.2): calendars and time triggers. Registered before <c>Alarms</c> and <c>Rights</c>,
 /// whose calendar adapters (<c>ICalendarProbe</c>, <c>IRightsCalendars</c>) resolve <see cref="ICalendarService"/> when present.
-/// Calendars and holiday sets are stored in <c>wp_scheduling</c> and published by the configuration module (CFG §4); the trigger
-/// state is still in memory, and the calendar endpoints (SCH §7) come with their task.
+/// Calendars and holiday sets are stored in <c>wp_scheduling</c> and published by the configuration module (CFG §4); the last
+/// fire times of the triggers are stored there too, and the calendar endpoints (SCH §7) come with their task.
 /// </summary>
 public sealed class SchedulingModule : IWatchpointModule
 {
@@ -22,6 +22,7 @@ public sealed class SchedulingModule : IWatchpointModule
         services.AddScheduling();
         services.AddSchedulingStorage();
         services.AddStartupTask<SchedulingStartupTask>();
+        services.AddStartupTask<TriggersStartupTask>();
     }
 
     /// <summary>Phase <c>Configuration</c>: loads the calendars once the schema migrations have run, before the rules and grants that use them.</summary>
@@ -34,5 +35,21 @@ public sealed class SchedulingModule : IWatchpointModule
         public string Name => "Scheduling: load calendars";
 
         public Task ExecuteAsync(CancellationToken ct) => services.LoadSchedulingAsync(ct);
+    }
+
+    /// <summary>Last of the phase <c>Runtime</c>: the modules whose triggers may be overdue are ready.</summary>
+    private sealed class TriggersStartupTask(IServiceProvider services) : IStartupTask
+    {
+        public StartupPhase Phase => StartupPhase.Runtime;
+
+        public int Order => 1000;
+
+        public string Name => "Scheduling: time triggers";
+
+        public Task ExecuteAsync(CancellationToken ct)
+        {
+            services.StartTimeTriggers();
+            return Task.CompletedTask;
+        }
     }
 }

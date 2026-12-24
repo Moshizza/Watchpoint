@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Licensing.Contracts;
 using Watchpoint.Licensing.Internal.Footprints;
 using Watchpoint.Licensing.Internal.Storage;
@@ -45,14 +46,17 @@ public static class LicensingModule
             sp.GetRequiredService<IDbContextFactory<LicensingDbContext>>(),
             sp.GetRequiredService<LicensingOptions>().ClockGuardFilePath,
             sp.GetRequiredService<TimeProvider>()));
-        services.TryAddSingleton(sp => new InstallationIdProvider(sp.GetRequiredService<LicensingOptions>().InstallationIdFilePath));
+        services.TryAddSingleton(sp => new InstallationIdProvider(
+            sp.GetRequiredService<LicensingOptions>().SiteId, sp.GetRequiredService<LicensingOptions>().InstallationIdFilePath));
         services.TryAddSingleton<IReleaseDateProvider, TodayReleaseDateProvider>();
         services.TryAddSingleton<IDeviceLicenceClassResolver, TypeCatalogLicenceClassResolver>();
         services.TryAddSingleton<IMobileUserSightings, EfMobileUserSightings>();
         services.TryAddSingleton<IRemoteHostsSource, NotYetAvailableRemoteHostsSource>();
         services.TryAddSingleton<IFeatureUsageSource, NotYetAvailableFeatureUsageSource>();
         services.TryAddSingleton<UsageCalculator>();
-        services.TryAddSingleton<LicenceValidator>();
+        services.TryAddSingleton(sp => new LastKnownStatus(sp.GetRequiredService<LicensingOptions>().LastStatusFilePath,
+            sp.GetRequiredService<ILogger<LicenceValidator>>()));
+        services.TryAddSingleton(sp => ActivatorUtilities.CreateInstance<LicenceValidator>(sp, sp.GetRequiredService<LastKnownStatus>()));
         services.TryAddSingleton<ILicenceGate>(sp => new LicenceGate(sp.GetRequiredService<LicenceValidator>(), sp.GetRequiredService<TimeProvider>()));
         services.TryAddSingleton<ValidationScheduler>();
         services.AddHostedService(sp => sp.GetRequiredService<ValidationScheduler>());
@@ -69,6 +73,6 @@ public static class LicensingModule
     public static async Task LoadAsync(IServiceProvider services, CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(services);
-        await services.GetRequiredService<ValidationScheduler>().RunNowAsync(cancellationToken).ConfigureAwait(false);
+        await services.GetRequiredService<ValidationScheduler>().RunAtStartAsync(cancellationToken).ConfigureAwait(false);
     }
 }

@@ -424,6 +424,33 @@ public sealed class ConfigurationIntegrationTests(PostgresContainerFixture postg
     }
 
     [Fact]
+    public async Task CFG_I_018_A_scheduled_publish_missed_while_the_node_was_down_is_done_once_after_the_start()
+    {
+        await using var node = await ConnectionNode.StartAsync(postgres, "cfg-i018", new NodeOptions([new SchedulingModule(), new ConfigurationModule()], new Dictionary<string, string?>(),
+            services => services.TryAddSingleton<IConfigurationAuthorizer, AllowAll>()), Ct);
+        var lobby = Guid.CreateVersion7();
+        var draft = await NewDraftAsync(node);
+        draft = await SetAsync(node, draft, "registry.location", lobby, EntryOperation.Create, $$"""{"name":{"default":"Lobby"},"kind":"zone","parentId":"{{node.Root.Value}}"}""");
+        var publisher = node.Services.GetRequiredService<IDraftPublisher>();
+        (await publisher.PublishDraftAsync(draft.Id, _alice, draft.Version, null, DateTimeOffset.UtcNow.AddHours(1), Ct)).Value.Status.ShouldBe(DraftStatus.Scheduled);
+
+        // Its time passes while the node is down.
+        await node.ScalarAsync<object>("UPDATE wp_config.drafts SET publish_at = now() - interval '10 minutes' WHERE id = @id RETURNING 1", Ct, ("id", draft.Id.Value));
+        await node.RestartAsync(Ct);
+
+        await Eventually.UntilAsync(() => node.Registry.GetLocation(LocationId.From(lobby)).IsSuccess, _wait, "published after the start", ct: Ct);
+        await Eventually.UntilAsync(async () => await node.ScalarAsync<long>("SELECT count(*) FROM wp_scheduling.trigger_state WHERE owner = 'config' AND key = @key", Ct,
+            ("key", "draft:" + draft.Id.Value.ToString("D"))) == 1, _wait, "stored as done", ct: Ct);
+
+        node.Logs.WithEventId(2351).Count().ShouldBe(1, "caught up");
+
+        await node.RestartAsync(Ct);
+        await Eventually.UntilAsync(() => node.Logs.WithEventId(2359).Any(), _wait, "the triggers fire again", ct: Ct);
+        node.Logs.WithEventId(2351).ShouldBeEmpty("not once more after the second start");
+        (await node.ScalarAsync<long>("SELECT count(*) FROM wp_config.versions", Ct)).ShouldBe(1);
+    }
+
+    [Fact]
     public async Task CFG_I_008_Approval_end_to_end()
     {
         await using var node = await StartAsync("i008", settings: new Dictionary<string, string?> { ["Configuration:ApprovalRequiredFor:0"] = "registry.location" });

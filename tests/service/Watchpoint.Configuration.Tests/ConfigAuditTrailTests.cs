@@ -30,7 +30,7 @@ public sealed class ConfigAuditTrailTests
             .Select(n => new AppliedEntry(Location(n), EntryOperation.Update, 2, document.RootElement, document.RootElement)).ToList();
         var version = new ConfigVersion(7, _at.AddMinutes(6), alice, "new wing", DraftId.New(), new Dictionary<string, int> { ["registry.location:update"] = entries.Count });
 
-        await trail.PublishedAsync(version, approval, entries, Ct);
+        await trail.PublishedAsync(version, approval, null, entries, Ct);
 
         var record = sink.Records.Single();
         (record.Action.Value, record.Outcome, record.Severity, record.Actor.Id, record.Reason).ShouldBe(("config.published", AuditOutcome.Success, AuditSeverity.Sensitive, alice.Value, "new wing"));
@@ -57,6 +57,33 @@ public sealed class ConfigAuditTrailTests
         steps.ShouldAllBe(s => s.Actor.Id == bob.Value && s.Reason == "why" && s.CorrelationId == draft.Id.Value && s.Objects.Count == 1);
         steps.ShouldAllBe(s => s.Details!.Value.GetProperty("requestedBy").GetGuid() == alice.Value && !s.Details!.Value.GetRawText().Contains(Hidden));
         sink.Records.ShouldAllBe(s => AuditAction.IsValid(s.Action.Value));
+    }
+
+    [Fact]
+    public async Task CFG_U_108_A_rollback_a_broken_lock_an_import_and_an_export_have_records_of_their_own()
+    {
+        var sink = new Sink();
+        var trail = new ConfigAuditTrail(sink);
+        UserId alice = UserId.New(), bob = UserId.New();
+        var version = new ConfigVersion(7, _at, alice, "back", DraftId.New(), new Dictionary<string, int>());
+        await trail.PublishedAsync(version, null, new DraftRollback(3, Restore: false), [], Ct);
+        await trail.PublishedAsync(version, null, new DraftRollback(4, Restore: true), [], Ct);
+        sink.Records.Select(r => r.Action.Value).ShouldBe(["config.published", "config.rolledBack", "config.published", "config.rolledBack"]);
+        sink.Records[0].Details!.Value.TryGetProperty("undoneVersion", out _).ShouldBeFalse();
+        sink.Records[1].Details!.Value.GetProperty("undoneVersion").GetInt64().ShouldBe(3);
+        sink.Records[3].Details!.Value.GetProperty("restoredVersion").GetInt64().ShouldBe(4);
+        sink.Records.ShouldAllBe(r => r.CorrelationId == version.Draft.Value && r.Actor.Id == alice.Value);
+
+        sink.Records.Clear();
+        await trail.LockBrokenAsync(new SoftLock(Guid.NewGuid(), Location(1), bob, _at, _at.AddMinutes(5)), alice, "urgent", Ct);
+        await trail.ImportedAsync(version.Draft, alice, "csv", [Location(1), Location(2)], Ct);
+        await trail.ExportedAsync(alice, "bundle", [Location(1)], Ct);
+        sink.Records.Select(r => (r.Action.Value, r.Reason, r.CorrelationId, r.Objects.Count)).ShouldBe(
+            [("config.lockBroken", "urgent", null, 1), ("config.imported", null, version.Draft.Value, 2), ("config.exported", null, null, 1)]);
+        sink.Records[0].Details!.Value.GetProperty("heldBy").GetGuid().ShouldBe(bob.Value);
+        sink.Records[1].Details!.Value.GetProperty("types").GetProperty(Location(1).Type).GetInt32().ShouldBe(2);
+        sink.Records[2].Details!.Value.GetProperty("format").GetString().ShouldBe("bundle");
+        sink.Records.ShouldAllBe(r => AuditAction.IsValid(r.Action.Value) && r.Severity == AuditSeverity.Sensitive);
     }
 
     private sealed class Sink : IAuditSink
