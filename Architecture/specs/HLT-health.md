@@ -242,6 +242,14 @@ partitions/connections); categories grid with items (status icon + colour + text
 drawer (metrics, thresholds, history chart, help link, related system events); recommendations
 panel; bundle wizard. RTL, accessibility as UIC.
 
+- **Sparklines** (CPU, memory, the fullest data volume) show the last six hours of the item history.
+- **Related events**: the `health.*` system events of the item over seven days (of the newest 200), for users who may
+  read the event journal; without that right the section is not shown.
+- **Operation side**: `/system-health` (`/health` is the server's own path), a top bar link for `admin.health.view`;
+  no thresholds editor and no bundle there.
+- **Thresholds editor** (`config.system.health`): one row per default; a row that differs from the default is saved as
+  an override, an empty field removes that threshold.
+
 `config.system.health` added to RGT catalogue.
 
 ## 10. Errors, observability
@@ -313,6 +321,9 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-060 | The snapshot and the delta of the `health` topic can be serialized; a delta holds only the items that changed |
 | HLT-U-061 | Deltas that wait for a slow client are merged into one |
 | HLT-U-062 | The dashboard follows the `health` topic from the bytes the server writes, without a reload |
+| HLT-U-078 | Node card sparklines; related system events in the drawer, by keyboard, without axe violations |
+| HLT-U-079 | The operation side shows the dashboard read-only |
+| HLT-U-080 | Thresholds editor: saves what differs from the defaults against the version read; needs `config.system.health` |
 | HLT-U-070 | An event log that does not answer or is not measured yet is Unknown |
 | HLT-U-071 | Own certificates and refused sign-ins are node items; an unread certificate is Unknown |
 | HLT-U-072, 073 | Pipeline and event log statistics |

@@ -7,13 +7,17 @@
   quick  the pull request is a draft: the jobs of ci_ok.FULL_ONLY wait until it is ready for review. The other lines still say
          what the pull request needs, so ci-ok is red as long as a needed job has not run
 
-Usage: changes.py EVENT_NAME [DRAFT], DRAFT is "true" for a draft pull request. A pull request's checkout is the merge commit, so its changes are HEAD^1..HEAD. Any
-other event runs everything: a push to main may replace a queued run whose changes were never tested.
+Usage: changes.py EVENT_NAME [DRAFT], DRAFT is "true" for a draft pull request. A pull request's checkout is the merge
+commit, so its changes are HEAD^1..HEAD. A push to main runs everything, because it may replace a queued run whose changes
+were never tested, unless a green full run of exactly this content exists (proof.py). Any other event, like the nightly
+run, always runs everything.
 """
 
 import re
 import subprocess
 import sys
+
+import proof
 
 # Markdown under src/, tests/, tools/ and types/ can be part of the product (connector documentation) or a test input.
 DOCUMENTATION = re.compile(r"^(docs/.*|Architecture/.*\.md|\.github/[^/]*\.md|deploy/[^/]*\.md|[^/]*\.md)$")
@@ -23,7 +27,10 @@ E2E = re.compile(
     r"|(Directory\.(Build|Packages)\.props|global\.json|package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml|\.nvmrc|\.npmrc)$)")
 
 
-def decide(event, files, draft=False):
+def decide(event, files, draft=False, tested=None):
+    """tested: the green full run of the same content, if there is one."""
+    if event == "push" and tested:
+        return {"code": False, "specs": False, "e2e": False, "quick": False}
     quick = draft and event == "pull_request"
     if event != "pull_request" or not files:
         return {"code": True, "specs": False, "e2e": True, "quick": quick}
@@ -45,7 +52,10 @@ def main():
         output = subprocess.run(
             ["git", "diff", "--name-only", "--no-renames", "-z", "HEAD^1", "HEAD"], check=True, capture_output=True, text=True).stdout
         files = [f for f in output.split("\0") if f]
-    for name, value in decide(event, files, draft).items():
+    tested = proof.find(proof.tree()) if event == "push" else None
+    if tested:
+        print(f"::notice::Exactly this content was tested in {tested}: the heavy jobs are skipped.", file=sys.stderr)
+    for name, value in decide(event, files, draft, tested).items():
         print(f"{name}={str(value).lower()}")
 
 
