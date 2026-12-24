@@ -72,15 +72,16 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private Dictionary<string, DeviceProfile> _profiles = new(StringComparer.Ordinal);
     private Dictionary<string, AgentRuntime> _agents = new(StringComparer.Ordinal);
     private ISnmpClient _client = null!;
+    private SnmpTrace _trace = null!;
     private CancellationTokenSource? _runCts;
 
     /// <summary>Cancelled when the connector stops; set before anything can poll, and still cancelled afterwards.</summary>
     private CancellationToken _run;
-    private readonly ConcurrentDictionary<string, DateTimeOffset> _informs = new(StringComparer.Ordinal);
-    /// <summary>The informs of <see cref="_informs"/> whose events the sink still holds (C-SNMP §6.3): not acknowledged yet.</summary>
+    /// <summary>The informs of <see cref="Informs"/> whose events the sink still holds (C-SNMP §6.3): not acknowledged yet.</summary>
     private readonly ConcurrentDictionary<string, bool> _heldInforms = new(StringComparer.Ordinal);
     private readonly UnknownSourceLog _unknownLog = new(UnknownSourceLogInterval);
     private int _inventoryPending;
+    private DateTimeOffset _informsFullLogged = DateTimeOffset.MinValue;
     private long _skipped;
     private TrapReceiver _receiver = null!;
     private InboundRegistration? _trapRegistration;
@@ -92,7 +93,13 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     {
     }
 
-    internal SnmpConnector(Func<IConnectorContext, ISnmpClient> clientFactory) => _clientFactory = clientFactory;
+    internal SnmpConnector(Func<IConnectorContext, ISnmpClient> clientFactory)
+    {
+        _clientFactory = clientFactory;
+        Informs = new InformMemory(DuplicateWindow, _heldInforms.ContainsKey);
+    }
+
+    internal InformMemory Informs { get; }
 
     private static UdpSnmpClient CreateClient(IConnectorContext context)
     {
@@ -163,6 +170,7 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         _runCts = CancellationTokenSource.CreateLinkedTokenSource(context.Stopping);
         _run = _runCts.Token;
         _client = _clientFactory(context);
+        _trace = new SnmpTrace(Logger);
         _agents = new Dictionary<string, AgentRuntime>(StringComparer.Ordinal);
         var position = 0;
         foreach (var agent in _settings.Agents)
@@ -229,13 +237,16 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
                 set.ContextName is null ? null : new OctetString(set.ContextName), privacy);
         }
 
+        runtime.Session.Trace = _trace;
         runtime.Poller = new AgentPoller(_client, runtime.Session, runtime.Profiles, Context.Time);
     }
 
     private async ValueTask<string?> SecretAsync(string fieldId, CancellationToken ct)
     {
         using var secret = await Context.Secrets.GetAsync(fieldId, ct).ConfigureAwait(false);
-        return secret?.UseAsString(value => value);
+        var text = secret?.UseAsString(value => value);
+        _trace.AddSecret(text ?? string.Empty);
+        return text;
     }
 
     // ------------------------------------------------------------------ inventory
@@ -784,6 +795,11 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         if (runtime is null && !_settings.Traps.AcceptUnknownSources)
         {
             // Another connection on the shared port may own this source: count it, log it now and then.
+            if (_trace.Enabled)
+            {
+                _trace.Write("RECEIVED", datagram.Remote + " datagram from an unknown source, ignored", datagram.Data.Length);
+            }
+
             TrapStats.Count(ref TrapCounters.UnknownSources);
             var now = Context.Time.GetUtcNow();
             var key = source.ToString();
@@ -804,8 +820,21 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
         }
 
         var decoded = _receiver.Decode(datagram.Data);
+        if (_trace.Enabled)
+        {
+            var what = decoded.Notification is { } n
+                ? $"{datagram.Remote} {(n.IsInform ? "inform" : "trap")} {n.Oid}"
+                : $"{datagram.Remote} {(decoded.Reply is null ? "datagram not decoded" : "engine request")}";
+            _trace.Write("RECEIVED", what, datagram.Data.Length, decoded.Notification?.Varbinds);
+        }
+
         if (decoded.Reply is { } immediate && datagram.Reply is { } send)
         {
+            if (_trace.Enabled)
+            {
+                _trace.Write("SENT", datagram.Remote + " report", immediate.Length);
+            }
+
             await send(immediate, ct).ConfigureAwait(false);
         }
 
@@ -895,14 +924,14 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
             await settled.ConfigureAwait(false);
 
             // Retransmissions under way are recognised from now on for the whole window, and acknowledged.
-            _informs[key] = Context.Time.GetUtcNow();
+            Informs.Refresh(key, Context.Time.GetUtcNow());
             _heldInforms.TryRemove(key, out _);
             await AcknowledgeAsync(datagram, inform, CancellationToken.None).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {
             // The connection stopped and the event is lost: unacknowledged, the agent sends the inform again.
-            _informs.TryRemove(key, out _);
+            Informs.Remove(key);
             _heldInforms.TryRemove(key, out _);
         }
         catch (Exception ex) when (ex is SocketException or ObjectDisposedException)
@@ -914,19 +943,27 @@ public sealed partial class SnmpConnector : ConnectorBase, IStateRefresh, IComma
     private bool IsDuplicate(string key)
     {
         var now = Context.Time.GetUtcNow();
-        foreach (var old in _informs.Where(i => now - i.Value > DuplicateWindow && !_heldInforms.ContainsKey(i.Key)).Select(i => i.Key).ToList())
+        var seen = Informs.Seen(key, now, out var full);
+        if (full && now - _informsFullLogged >= TimeSpan.FromMinutes(1))
         {
-            _informs.TryRemove(old, out _);
+            _informsFullLogged = now;
+            SnmpLog.InformsForgotten(Logger, Informs.Max);
         }
 
-        return !_informs.TryAdd(key, now);
+        return seen;
     }
 
     private async ValueTask AcknowledgeAsync(UdpDatagram datagram, TrapNotification inform, CancellationToken ct)
     {
         if (datagram.Reply is { } send)
         {
-            await send(_receiver.Acknowledge(inform), ct).ConfigureAwait(false);
+            var response = _receiver.Acknowledge(inform);
+            if (_trace.Enabled)
+            {
+                _trace.Write("SENT", datagram.Remote + " inform response", response.Length);
+            }
+
+            await send(response, ct).ConfigureAwait(false);
             TrapStats.Count(ref TrapCounters.Acknowledged);
         }
     }

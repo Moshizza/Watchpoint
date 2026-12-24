@@ -14,21 +14,21 @@ internal sealed class HealthEventPublisher(ISystemEventPublisher events, ILogger
 
     /// <summary>Publishes a transition; one that the publisher refuses is logged and counts as done.</summary>
     /// <param name="transition">The transition.</param>
-    /// <param name="id">The record id, or null for a new one.</param>
+    /// <param name="id">The record id, the same at every attempt.</param>
     /// <param name="waiting">How many events wait, for the log.</param>
     /// <param name="ct">The cancellation token.</param>
     /// <returns><see langword="false"/> when the event log is unavailable: try again later.</returns>
-    public async ValueTask<bool> TryPublishAsync(HealthTransition transition, Guid? id, int waiting, CancellationToken ct)
+    public async ValueTask<bool> TryPublishAsync(HealthTransition transition, Guid id, int waiting, CancellationToken ct)
     {
         try
         {
             var payload = Payload(transition);
-            await events.PublishAsync(id ?? Guid.CreateVersion7(), transition.EventKind, payload, null, RecordOrigin.System, ct).ConfigureAwait(false);
+            await events.PublishAsync(id, transition.EventKind, payload, null, RecordOrigin.System, ct).ConfigureAwait(false);
             _unavailable = false;
         }
         catch (PipelineException e) when (e.Error.Kind == ErrorKind.Unavailable)
         {
-            // Each attempt waits for the log's append timeout: one per snapshot, logged once per outage.
+            // Logged once per outage.
             if (!_unavailable)
             {
                 _unavailable = true;

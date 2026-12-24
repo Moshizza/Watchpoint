@@ -262,6 +262,8 @@ names — in en, fr, ar.
 Connector metrics: `sim_events_emitted`, `sim_changes_emitted`, `sim_commands` (via
 `IConnectorMetrics`).
 
+**Protocol trace** (INT §10): every message of the remote link with its size and up to 256 characters, the token masked; in embedded mode the commands, their results and the events, changes, health and inventory the site emits (the reads of refresh and catch-up are calls, not messages, and are not traced).
+
 ## 11. Tests
 
 Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
@@ -320,6 +322,7 @@ Unit: `tests/integrations/Watchpoint.Integration.Simulator.Tests` (engine with
 | SIM-I-007 | I | Remote event held when the connection stops is caught up once (T1.16f) | |
 | SIM-I-008 | I | Remote reports before the import name the server of their device | Empty device map: the refresh after connecting and the first live event → keys of the inventory (`sim-ctrl-01`), not `sim-root` |
 | SIM-I-009 | I | Remote changes and snapshots arrive in the order of the site | 50 doors count up at once while snapshots are asked for → for no door a number comes after a higher one |
+| SIM-I-010 | I | Protocol trace: messages traced, secrets never shown (T1.16g) |
 
 The conformance suite (INT §12) runs against this connector in remote mode in T4.03.
 

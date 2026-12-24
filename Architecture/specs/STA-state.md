@@ -315,10 +315,16 @@ other snapshot participants (`ISnapshotParticipant`: CMD, ALM) restore inside it
 3. Recompute summaries (at step 1 and on every replayed record), `ServerUnavailable` (in
    `OnRecoveryCompleted`, once every partition is replayed: a device is unavailable when a
    server of its chain is offline, or unknown after it was heard from — the classification the
-   runtime cascade of §6.1 reaches), aggregates (built at step 1, kept by the replay, checked
+   runtime cascade of §6.1 reaches; a value that changes also recomputes the summary, moves the
+   aggregates and publishes the change, as at run time), aggregates (built at step 1, kept by the replay, checked
    from scratch by the consistency check after the last partition).
 4. Provide current values to PIP's last value cache (`ILastValueSource.ProvideLastValues`, called by PIP after the replay, just before `OnRecoveryCompleted`).
 5. Mark readiness for the State module.
+
+A running node that gains partitions (failover, CLU §7) does steps 2 to 4 for these. A replayed record
+starts no cascade (§6.1), and a gained partition can hold servers whose devices are in partitions that
+already run here: once all gained partitions are complete (`OnPartitionsRecovered`, PIP §7.4), the
+`ServerUnavailable` of those devices is recomputed too, on the workers of their partitions.
 
 Target: 25,000 devices with 10 properties each recovered in < 60 s including replay of
 1 million records (STA-I-005).
@@ -447,6 +453,8 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | STA-U-060 | U | Shared counters judged only when unchanged | A corrupted shared counter and a partition changing after its visit → left alone; next quiet check corrects it |
 | STA-U-061 | U | Partition that cannot run the check | One partition refuses the work → the others are verified, the shared counters are not judged |
 | STA-U-062 | U | Periodic job runs on the partition workers | After `ConsistencyCheckInterval` the job posts work to all 64 partitions |
+| STA-U-063 | U | A failover updates the devices of a server | Node gains the partition of a server (or of its devices and the server) with a replayed health record, offline then online → devices also in partitions already running here: `ServerUnavailable`, summary, aggregates right, one change each to an open view |
+| STA-U-064 | U | Restart while a server is lost | Snapshot with a server offline → restart → summaries and aggregates of its devices as before |
 | STA-U-065 | U | A partition lost before its snapshot is written (#447) | Lost, or lost and gained again, between collection and write → nothing written; when it is back, the changes of the state and of a participant are written |
 | STA-U-066 | U | A snapshot older than the one of the next owner (#447) | The next owner writes just before the paused node → its items and checkpoints stay |
 | STA-U-067 | U | A job cancelled because its partition was lost (#447) | The next partition is written, the periodic snapshots go on |
@@ -473,3 +481,4 @@ Integration: `Watchpoint.IntegrationTests/State`.
 | T1.12 | §8 | STA-U-036…STA-U-047, STA-I-001…STA-I-003, STA-I-005, CMD-I-007 (STA-I-004 and STA-I-006 need the API: with T1.19) |
 | T9.02g | §8.1 (snapshots in a cluster, #447), §8.3, §11 (1721…1723) | STA-U-065…STA-U-072, STA-I-007 |
 | T1.25d | §6.5 (numbering and publishing in one step) | STA-U-057 |
+| T9.02h | §8.2 (availability of servers after a failover or restart) | STA-U-063, STA-U-064 |

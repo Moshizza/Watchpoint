@@ -15,7 +15,8 @@ namespace Watchpoint.IntegrationHost.Context;
 /// process (UDP through the host's <see cref="UdpDispatcher"/>, so instances of the host can share a port). Everything registered
 /// is released when the instance ends.
 /// </summary>
-internal sealed partial class HostInbound(string instance, HostSession session, IReadOnlySet<string> permissions, bool tcpEnabled, ILogger logger)
+internal sealed partial class HostInbound(string instance, HostSession session, IReadOnlySet<string> permissions, bool tcpEnabled, ILogger logger,
+    TimeProvider? time = null, Action<long>? tcpRefused = null)
     : IInboundEndpoints, IAsyncDisposable
 {
     /// <summary>The manifest permission of inbound TCP listeners.</summary>
@@ -104,7 +105,8 @@ internal sealed partial class HostInbound(string instance, HostSession session, 
         var listener = new TcpListener(bindAddress, port);
         listener.Start();
         var cts = new CancellationTokenSource();
-        var loop = Task.Run(() => AcceptAsync(listener, handler, cts.Token), CancellationToken.None);
+        var limit = new InboundTcpLimit(time ?? TimeProvider.System);
+        var loop = Task.Run(() => AcceptAsync(listener, handler, limit, cts.Token), CancellationToken.None);
         return ValueTask.FromResult(Add(new InboundRegistration(listener.LocalEndpoint.ToString()!, async () =>
         {
             await cts.CancelAsync().ConfigureAwait(false);
@@ -199,7 +201,7 @@ internal sealed partial class HostInbound(string instance, HostSession session, 
         throw new ObjectDisposedException(nameof(HostInbound));
     }
 
-    private async Task AcceptAsync(TcpListener listener, Func<Stream, CancellationToken, ValueTask> handler, CancellationToken ct)
+    private async Task AcceptAsync(TcpListener listener, Func<Stream, CancellationToken, ValueTask> handler, InboundTcpLimit limit, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested)
         {
@@ -224,6 +226,18 @@ internal sealed partial class HostInbound(string instance, HostSession session, 
                 continue;
             }
 
+            if (!limit.TryEnter(out var log))
+            {
+                client.Dispose();
+                tcpRefused?.Invoke(limit.Refused);
+                if (log)
+                {
+                    LogTcpRefused(logger, instance, InboundTcpLimit.MaxConnections);
+                }
+
+                continue;
+            }
+
             _ = Task.Run(async () =>
             {
                 using (client)
@@ -236,6 +250,10 @@ internal sealed partial class HostInbound(string instance, HostSession session, 
                     {
                         LogHandlerFailed(logger, ex, "tcp");
                     }
+                    finally
+                    {
+                        limit.Exit();
+                    }
                 }
             }, CancellationToken.None);
         }
@@ -243,4 +261,7 @@ internal sealed partial class HostInbound(string instance, HostSession session, 
 
     [LoggerMessage(EventId = 1847, Level = LogLevel.Warning, Message = "The inbound handler for {Path} failed")]
     private static partial void LogHandlerFailed(ILogger logger, Exception exception, string path);
+
+    [LoggerMessage(EventId = 1854, Level = LogLevel.Warning, Message = "Connector {ConnectionId}: inbound TCP connections over the limit of {Limit} are closed (logged once a minute)")]
+    private static partial void LogTcpRefused(ILogger logger, string connectionId, int limit);
 }

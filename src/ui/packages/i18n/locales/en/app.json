@@ -1180,6 +1180,7 @@
       "none": "You have no configuration permission."
     },
     "notYet": "This editor is not available yet.",
+    "accessEnded": "Your access to this page has ended.",
     "forbidden": "You are not allowed to open this page.",
     "drafts": {
       "active": "Active draft",

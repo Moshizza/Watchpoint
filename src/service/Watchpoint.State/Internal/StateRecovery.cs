@@ -232,6 +232,9 @@ internal sealed class StateRecovery : IStateLifecycle
         _recovered = true;
     }
 
+    /// <summary>Whether a partition completed a recovery on this node (it may have been lost since).</summary>
+    public bool Completed(int partition) => _completed[partition];
+
     private IEnumerable<EntityInfo> RegisteredEntities()
     {
         string? cursor = null;

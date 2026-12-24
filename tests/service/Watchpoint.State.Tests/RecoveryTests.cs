@@ -140,6 +140,80 @@ public sealed class RecoveryTests
         restoredParticipant.RestoredCheckpoints[partition].ShouldBe(record.Sequence);
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task STA_U_063_A_failover_tells_the_open_views_which_devices_lost_or_got_back_their_server(bool ofTheServer)
+    {
+        // Another node wrote the health of the server. This node gains the partition of the server, or that of the devices
+        // (with the server's, whose record it has to replay first).
+        var fixture = new StateFixture();
+        fixture.Evaluator.StaleIsUnknown = true;
+        var (server, devices) = Seed(fixture, 8);
+        fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Online));
+        devices.ForEach(d => fixture.Apply(fixture.Records.Property(d.Id, null, TestTypes.Position, WpValue.Enum("closed"))));
+        await fixture.RecoverAsync();
+        var ofServer = Partitioning.Of(server.Id.Value);
+        int[] gained = ofTheServer ? [ofServer] : [.. devices.Select(d => Partitioning.Of(d.Id)).Append(ofServer).Distinct()];
+        using var listener = fixture.Fanout.Subscribe("view", 1_000);
+
+        foreach (var (connectivity, unavailable) in new[] { (Connectivity.Offline, true), (Connectivity.Online, false) })
+        {
+            fixture.Gain(gained, fixture.Records.Health(null, server.Id, connectivity));
+
+            var expected = unavailable ? OverallState.Unknown : OverallState.Normal;
+            foreach (var device in devices)
+            {
+                var state = fixture.Store.Get(device.Id.Value).Value;
+                state.ServerUnavailable.ShouldBe(unavailable);
+                state.Summary.State.ShouldBe(expected);
+            }
+
+            fixture.Store.Get(new AggregateScope(AggregateScopeKind.Server, server.Id.Value)).ByState[expected].ShouldBeGreaterThanOrEqualTo(devices.Count);
+            var changes = await ReadAsync(listener, devices.Count + 1);
+            foreach (var device in devices)
+            {
+                var change = changes.Single(c => c.EntityId == device.Id.Value);
+                change.ChangedProperties.ShouldContain(TestTypes.Position);
+                change.NewOverallState.ShouldBe(expected);
+            }
+        }
+    }
+
+    [Fact]
+    public async Task STA_U_064_After_a_restart_the_devices_of_a_lost_server_have_the_state_they_had()
+    {
+        var fixture = new StateFixture();
+        fixture.Evaluator.StaleIsUnknown = true;
+        var (server, devices) = Seed(fixture, 4);
+        var scope = new AggregateScope(AggregateScopeKind.Server, server.Id.Value);
+        fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Online));
+        devices.ForEach(d => fixture.Apply(fixture.Records.Property(d.Id, null, TestTypes.Position, WpValue.Enum("closed"))));
+        fixture.Apply(fixture.Records.Health(null, server.Id, Connectivity.Offline));
+        devices.ShouldAllBe(d => fixture.Store.Get(d.Id.Value).Value.Summary.State == OverallState.Unknown);
+        var counts = fixture.Store.Get(scope);
+        await fixture.Snapshotter.SnapshotAsync(onWorkers: true, CancellationToken.None);
+
+        var restarted = fixture.Restart();
+        restarted.Evaluator.StaleIsUnknown = true;
+        await restarted.RecoverAsync();
+
+        devices.ShouldAllBe(d => restarted.Store.Get(d.Id.Value).Value.Summary.State == OverallState.Unknown);
+        restarted.Store.Get(scope).ShouldBeEquivalentTo(counts);
+    }
+
+    private static async Task<List<StateChange>> ReadAsync(IStateChangeListener listener, int count)
+    {
+        using var limit = new CancellationTokenSource(TimeSpan.FromSeconds(5));
+        var changes = new List<StateChange>();
+        while (changes.Count < count)
+        {
+            changes.Add(await listener.Changes.ReadAsync(limit.Token));
+        }
+
+        return changes;
+    }
+
     [Fact]
     public async Task STA_U_070_A_gained_partition_continues_from_the_snapshot_of_the_node_that_had_it()
     {
