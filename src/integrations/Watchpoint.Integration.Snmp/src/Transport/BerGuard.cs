@@ -12,7 +12,8 @@ internal static class BerGuard
 
     /// <summary>
     /// Whether the datagram is made of whole BER sequences whose elements, at every level, fit in the element around them. This includes
-    /// the security parameters of a v3 message (a sequence inside an octet string), not the content of an encrypted PDU.
+    /// the security parameters of a v3 message (a sequence inside an octet string). The content of an encrypted PDU is checked once
+    /// decrypted (<see cref="CheckedPrivacyProvider"/>).
     /// </summary>
     public static bool IsWellFormed(ReadOnlySpan<byte> datagram)
     {
@@ -33,6 +34,12 @@ internal static class BerGuard
 
         return true;
     }
+
+    /// <summary>
+    /// Whether the data starts with a whole sequence whose elements all fit in it (a decrypted scoped PDU, followed by padding).
+    /// </summary>
+    public static bool StartsWithWellFormedSequence(ReadOnlySpan<byte> data) =>
+        TryRead(ref data, out var tag, out var content) && tag == Sequence && Fits(content, 1);
 
     private static bool Fits(ReadOnlySpan<byte> elements, int depth)
     {
