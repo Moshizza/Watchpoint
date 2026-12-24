@@ -328,6 +328,11 @@ Implementation rules (T1.16):
   `StartAsync` 5 s (the "hung start" of §7.3: log 1861, `Faulted`, restart with back-off), `StopAsync` 15 s then
   `DisposeAsync` 15 s. A connection never has two live instances: a new instance starts once the previous one is
   stopped or abandoned.
+- **Once torn down, an instance records nothing.** Whatever it still reports or writes after its `DisposeAsync`
+  returned or was given up (observations, events, health, inventory, a late description, store writes) is refused,
+  counted as a rejected observation and logged once per instance (1817); a store write throws. A command result that
+  arrives after the teardown began is discarded. In process an abandoned instance goes on running beside its
+  successor (ADR-003): this is what keeps it mute, not its device connection closed.
 - The instance accepts calls (commands, reconciliation) before `Connected` or `Degraded` is visible, and stops
   accepting them before another state is: whoever reads the status can act on it (T4.05k).
 - `Starting` + connector reports `Connecting` stays `Starting`; `Starting` + `Disconnected` → `Reconnecting` (the
@@ -616,6 +621,7 @@ Live stream topic `connections` (API §8): status changes.
 | 1813 | Warning | Development key {File} ignored: {Reason} |
 | 1814 | Warning | Package {Package}@{Version} ships its own copy of shared assembly {Assembly}; the host's copy is used |
 | 1815 | Information | Package {FileName} installed by {Actor} |
+| 1817 | Warning | Connector {ConnectionId} still reports after its instance ended; refused and counted |
 | 1816 | Debug | Load context {Context} unloaded |
 | 1820 (T1.16) | Information | Connection {ConnectionId} ({Name}) state {From} → {To}: {Reason} |
 | 1821–1826 (T1.16) | Error/Warning | StatusChanged handler failed; state not recorded; runtime operation failed; connection created/updated/deleted by actor (Information); connection not loaded; plain HTTP allowed |

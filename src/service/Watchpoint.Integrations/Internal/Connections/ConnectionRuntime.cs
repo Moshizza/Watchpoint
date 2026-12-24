@@ -1079,6 +1079,11 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                 instance.Services = _services.Contexts.Create(connection, schema, hosted, _store, Counters,
                     (status, reason) =>
                     {
+                        if (instance.Services?.End.Refuses() == true)
+                        {
+                            return;
+                        }
+
                         Interlocked.Exchange(ref instance.LastActivity, _time.GetTimestamp());
                         Post("health", () => OnHealth(instance, status, reason));
                     },
@@ -1162,6 +1167,7 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
 
             if (services is not null)
             {
+                services.End.End();
                 await services.ReleaseAsync(_sinkDrain).ConfigureAwait(false);
             }
 
@@ -1274,6 +1280,12 @@ internal sealed class ConnectionRuntime : IAsyncDisposable
                     Fault(instance, ex, "describe");
                     return Error.Internal("describe failed: " + HostingErrors.ExceptionTypeOf(ex));
                 }
+            }
+
+            // Described by an instance that is over meanwhile: its successor's description counts.
+            if (instance.Services?.End.Refuses() == true)
+            {
+                return IntegrationErrors.NotRunning(_connection.Id, ConnectionColumns.StateText(ConnectionState.Stopping));
             }
 
             Result<ReconciliationResult> result;

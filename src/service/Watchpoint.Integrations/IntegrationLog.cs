@@ -187,4 +187,7 @@ internal static partial class IntegrationLog
 
     [LoggerMessage(EventId = 1898, Level = LogLevel.Information, Message = "Connection {ConnectionId} failed over to backup host {HostId}: its host {PrimaryHostId} is unavailable since {UnavailableSince}")]
     public static partial void ConnectionFailedOver(ILogger logger, Guid connectionId, Guid hostId, Guid primaryHostId, DateTimeOffset unavailableSince);
+
+    [LoggerMessage(EventId = 1817, Level = LogLevel.Warning, Message = "Connector {ConnectionId} still reports after its instance ended; refused and counted")]
+    public static partial void EndedInstanceRefused(ILogger logger, Guid connectionId);
 }
