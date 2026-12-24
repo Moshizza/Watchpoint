@@ -19,3 +19,6 @@ CREATE TABLE IF NOT EXISTS wp_state.checkpoints (
   written_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (consumer, partition)
 );
+
+-- Which event-log stream a checkpoint belongs to (#469). NULL: written by an older version.
+ALTER TABLE wp_state.checkpoints ADD COLUMN IF NOT EXISTS stream bigint;

@@ -338,7 +338,13 @@ CREATE TABLE IF NOT EXISTS wp_state.checkpoints (
   written_at  timestamptz NOT NULL DEFAULT now(),
   PRIMARY KEY (consumer, partition)
 );
+-- Which event-log stream a checkpoint belongs to (#469). NULL: written by an older version.
+ALTER TABLE wp_state.checkpoints ADD COLUMN IF NOT EXISTS stream bigint;
 ```
+
+A batch carries the stream its sequences belong to. A batch of another stream than the stored one is not written. After the event log was
+lost or restored, a batch with `ResetFrom` lowers the checkpoint (and takes the new stream) only while the stored checkpoint is still the one
+that was read, so a node that had the partition before cannot do it again (#469).
 
 `WriteSnapshotAsync` (PostgreSQL): one transaction; first the checkpoint upsert, `sequence = GREATEST(stored, new)` where the stored one is
 not newer than `CollectedAt`: no row means that another node wrote later, and nothing is written (#447). Its row lock lets one node at a
@@ -464,6 +470,7 @@ the `CertificationContext` module whose provider migration each provider supplie
 | STO-I-014 | I | UTC precision | Save `…:30.1234567Z` → read `…:30.123Z` |
 | STO-I-015 | I | Certification suite skeleton runs for postgres | Abstract certification tests (this table's I tests are the first members) executed via `PostgresCertificationTests` |
 | STO-I-016 | I | A snapshot older than the stored one is not written (#447) | Checkpoint 100 stored; batch collected at 90 → false, items and checkpoint unchanged; collected at 120 with checkpoint 10 → written, checkpoint stays 100 |
+| STO-I-017 | I | A checkpoint of a lost or restored stream (#469) | Another stream is not written without a reset; a reset applies only from the stored position; the old owner can neither write nor reset |
 
 ## 13. Tasks
 
@@ -472,4 +479,5 @@ the `CertificationContext` module whose provider migration each provider supplie
 | T1.03 | §4, §5, §6, §9, §10, §11 | STO-U-001…STO-U-015, STO-I-001…STO-I-006 |
 | T1.04 | §7, §8 | STO-U-016…STO-U-025, STO-I-007…STO-I-015 |
 | T9.02g | §7.2, §7.3 (checkpoint never goes back, #447) | STO-I-016 |
+| T9.02k | §7.3 (stream of a checkpoint, reset) | STO-I-017 |
 | T1.10c | §6.3 (start-up loads) | STO-U-026 |

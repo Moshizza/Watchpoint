@@ -24,6 +24,11 @@ internal sealed class FakeStateStore : IStateStore
 
     public IReadOnlyCollection<StateItem> Items => [.. _items.Values];
 
+    private readonly ConcurrentDictionary<(string Consumer, int Partition), long> _streams = new();
+
+    public Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<int, long>>(_streams.Where(kv => kv.Key.Consumer == consumer).ToDictionary(kv => kv.Key.Partition, kv => kv.Value));
+
     public long? CheckpointOf(string consumer, int partition) => _checkpoints.TryGetValue((consumer, partition), out var value) ? value : null;
 
     public async Task<bool> WriteSnapshotAsync(StateSnapshotBatch batch, CancellationToken ct)
@@ -44,7 +49,9 @@ internal sealed class FakeStateStore : IStateStore
         lock (Batches)
         {
             var stored = _checkpoints.GetValueOrDefault((batch.Consumer, batch.Partition));
-            if (stored > batch.CollectedAt)
+            var has = _streams.TryGetValue((batch.Consumer, batch.Partition), out var stream);
+            var reset = batch.ResetFrom == stored && ((has ? stream : (long?)null) != batch.Stream || batch.ResetFrom > batch.CollectedAt);
+            if (!reset && (stored > batch.CollectedAt || (has && batch.Stream is { } other && other != stream)))
             {
                 return false;
             }
@@ -59,7 +66,12 @@ internal sealed class FakeStateStore : IStateStore
                 _items.TryRemove((key.Kind, key.Key), out _);
             }
 
-            _checkpoints[(batch.Consumer, batch.Partition)] = Math.Max(stored, batch.Sequence);
+            _checkpoints[(batch.Consumer, batch.Partition)] = reset ? batch.Sequence : Math.Max(stored, batch.Sequence);
+            if (batch.Stream is { } now)
+            {
+                _streams[(batch.Consumer, batch.Partition)] = now;
+            }
+
             Batches.Add(batch);
         }
 
