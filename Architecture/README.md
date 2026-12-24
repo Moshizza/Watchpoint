@@ -343,17 +343,23 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 | `changes` | Always | `tools/ci/changes.py` decides what the pull request needs; also runs the tests of the CI helpers |
 | `build` | Code changes | Restore, build (warnings as errors), list of all tests; `bin/Release` of every project becomes the artifact `dotnet-output` |
 | `unit` | Code changes | Every test assembly except the two below; type library validation |
-| `integration` | Code changes | `Watchpoint.IntegrationTests` in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
-| `contract` | Code changes | `Watchpoint.ContractTests`, in shards the same way |
-| `e2e` | Changes to the product, the harness or the build | E2E scenarios and UI contract tests in shards, on the output of `build` |
+| `integration` | Code changes, not on a draft | `Watchpoint.IntegrationTests` in shards, one runner each ([TST §8.1](specs/TST-test-infrastructure.md#81-test-shards-in-ci)) |
+| `contract` | Code changes, not on a draft | `Watchpoint.ContractTests`, in shards the same way |
+| `e2e` | Changes to the product, the harness or the build, not on a draft | E2E scenarios and UI contract tests in shards, on the output of `build` |
 | `specs` | Documentation-only changes under `Architecture/specs/` | The architecture tests that read the specs (ARCH-9 to ARCH-11) |
-| `ui`, `dotnet-windows` | Code changes | Independent of `build` |
+| `ui` | Code changes | Independent of `build` |
+| `dotnet-windows` | Code changes, not on a draft | Independent of `build` |
 | `secret-scan`, `semgrep` | Always | |
 | `ci-ok` | Always | The one required check |
 
 - **`ci-ok`** fails when a job failed or was cancelled, when a job was skipped although `changes` asked for it
   (`tools/ci/ci_ok.py`), or when the reports of the jobs together do not hold every test exactly once
   (`tools/ci/shards.py verify-dotnet` / `verify-e2e`).
+- **Drafts** run the quick jobs only (about 9 of the 60 runner minutes of a full run). Marking the pull request ready for review starts the
+  full run, and so does every push after that. `ci-ok` stays red on a draft with code changes and says why: a commit that had only the
+  quick jobs is never green. For the full run on a draft, start the workflow by hand on its branch:
+  `gh api -X POST repos/Moshizza/Watchpoint/actions/workflows/ci.yml/dispatches -f ref=<branch>`. It tests the branch as it is, not merged
+  with `main`.
 - **Documentation-only** means that every changed file is under `docs/`, a Markdown file under `Architecture/`, or a Markdown file at
   the root, in `.github/` or in `deploy/`. Markdown under `src/`, `tests/`, `tools/` or `types/` is code: connectors ship theirs. A push to `main`
   always runs everything, because it can replace a queued run whose changes were never tested.
