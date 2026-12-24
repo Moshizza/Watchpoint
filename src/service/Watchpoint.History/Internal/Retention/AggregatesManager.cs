@@ -9,7 +9,8 @@ namespace Watchpoint.History.Internal.Retention;
 /// tables incrementally. With TimescaleDB the continuous aggregates refresh themselves through their own policy, so the
 /// ticking loop becomes a cheap no-op (the store reports nothing written).
 /// </summary>
-internal sealed class AggregatesManager(IHistoryStore store, HistorySettings settings, TimeProvider time, ILogger<AggregatesManager> logger)
+internal sealed class AggregatesManager(IHistoryStore store, HistorySettings settings, TimeProvider time, ILogger<AggregatesManager> logger,
+    HistoryPassLog? passes = null)
 {
     /// <summary>Ensures the schema, then ticks every <see cref="HistorySettings.AggregateRefreshInterval"/> until <paramref name="ct"/> is cancelled.</summary>
     public async Task RunAsync(CancellationToken ct)
@@ -29,6 +30,7 @@ internal sealed class AggregatesManager(IHistoryStore store, HistorySettings set
         try
         {
             var written = await store.RefreshAggregatesAsync(time.GetUtcNow(), ct).ConfigureAwait(false);
+            passes?.Succeeded(HistoryJobKind.Aggregates);
             if (written.Count > 0)
             {
                 var rows = written.Values.Sum();
@@ -44,6 +46,7 @@ internal sealed class AggregatesManager(IHistoryStore store, HistorySettings set
 #pragma warning restore CA1031
         {
             HistoryLog.RetentionFailed(logger, ex.GetType().Name);
+            passes?.Failed(HistoryJobKind.Aggregates, ex);
         }
     }
 
@@ -66,6 +69,7 @@ internal sealed class AggregatesManager(IHistoryStore store, HistorySettings set
 #pragma warning restore CA1031
             {
                 HistoryLog.SchemaFailed(logger, ex.GetType().Name);
+                passes?.Failed(HistoryJobKind.Aggregates, ex);
             }
 
             try

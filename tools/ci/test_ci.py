@@ -90,6 +90,28 @@ class VerifyDotnet(unittest.TestCase):
         self.assertIn("1 of 2 test cases", self.verify([case("A"), case("A")], [("A", "M", "Pass")]))
 
 
+class ScenarioFiles(unittest.TestCase):
+    def check(self, *listed, files=("M1/E-001-desktop.spec.ts", "M2/E-015-api.spec.ts")):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            for file in [*(f"e2e/scenarios/{f}" for f in files), "ui/contract/live.contract.ts", "ui/contract/support.ts"]:
+                path = root / "tests" / file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            return shards.in_no_project(root, [*listed])
+
+    def test_every_file_in_a_project_passes(self):
+        self.assertEqual([], self.check("M1/E-001-desktop.spec.ts", "M2/E-015-api.spec.ts", "ui-contract/live.contract.ts"))
+
+    def test_file_that_no_project_matches_is_named(self):
+        files = ("M1/E-001-desktop.spec.ts", "M2/DSK-U-029-undock.spec.ts", "M2/E-020-desktop.ts")
+        self.assertEqual(["M2/DSK-U-029-undock.spec.ts", "M2/E-020-desktop.ts"],
+                         self.check("M1/E-001-desktop.spec.ts", "ui-contract/live.contract.ts", files=files))
+
+    def test_contract_file_is_checked_and_its_helpers_are_not(self):
+        self.assertEqual(["ui-contract/live.contract.ts"], self.check("M1/E-001-desktop.spec.ts", "M2/E-015-api.spec.ts"))
+
+
 class Changes(unittest.TestCase):
     def decide(self, *files, event="pull_request"):
         return tuple(changes.decide(event, list(files)).values())

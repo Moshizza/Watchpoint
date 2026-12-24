@@ -9,6 +9,7 @@ using Npgsql;
 using Shouldly;
 using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Containers;
+using Watchpoint.Testing.Net;
 using Xunit;
 
 namespace Watchpoint.IntegrationTests.Host;
@@ -149,7 +150,7 @@ public sealed class HostIntegrationTests(PostgresContainerFixture postgres)
         // Same settings format as a real database, but on a port nothing listens on.
         await using var db = await postgres.CreateDatabaseAsync(nameof(HostIntegrationTests), Ct);
         var database = HostProcess.DatabaseSection(db.ConnectionString, startupWait: "PT3S");
-        var closedPort = HostProcess.GetFreePort();
+        var closedPort = TestPorts.Free();
         database["Databases"]!["default"]!["Host"] = "127.0.0.1";
         database["Databases"]!["default"]!["Port"] = closedPort.ToString(System.Globalization.CultureInfo.InvariantCulture);
         await using var host = await HostProcess.StartWithNatsAsync("i002", new Dictionary<string, JsonNode> { ["Database"] = database }, Ct);

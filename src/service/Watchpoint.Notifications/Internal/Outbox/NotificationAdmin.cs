@@ -75,7 +75,8 @@ internal sealed class NotificationAdmin(
             return Error.NotFound(NotificationErrors.ChannelNotFound, ("instance", instance));
         }
 
-        if (await channels.GetAsync(instance!, ct).ConfigureAwait(false) is not { } channel)
+        using var lease = await channels.LeaseAsync(instance!, ct).ConfigureAwait(false);
+        if (lease?.Channel is not { } channel)
         {
             return Error.Unavailable(NotificationErrors.ChannelUnavailable, ("instance", instance));
         }

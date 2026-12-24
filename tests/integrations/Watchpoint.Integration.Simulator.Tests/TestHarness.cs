@@ -31,8 +31,8 @@ internal sealed class TestDeviceMap : IDeviceMap
 
 internal sealed class TestObservationSink : IObservationSink
 {
-    public List<(DeviceKey Device, string PropertyPath, WpValue Value, Quality Quality, DateTimeOffset? SourceTime)> Properties { get; } = [];
-    public List<(DeviceKey Device, string EventPath, IReadOnlyDictionary<string, WpValue>? Payload, DateTimeOffset? SourceTime)> Events { get; } = [];
+    public System.Collections.Concurrent.ConcurrentQueue<(DeviceKey Device, string PropertyPath, WpValue Value, Quality Quality, DateTimeOffset? SourceTime)> Properties { get; } = new();
+    public System.Collections.Concurrent.ConcurrentQueue<(DeviceKey Device, string EventPath, IReadOnlyDictionary<string, WpValue>? Payload, DateTimeOffset? SourceTime)> Events { get; } = new();
     public List<(DeviceKey Device, Connectivity Connectivity)> DeviceHealths { get; } = [];
     public List<(string ServerNativeId, Connectivity Connectivity)> ServerHealths { get; } = [];
     public List<InventorySnapshot> InventoryChanges { get; } = [];
@@ -41,12 +41,12 @@ internal sealed class TestObservationSink : IObservationSink
 
     public void ReportProperty(DeviceKey device, string propertyPath, WpValue value, Quality quality = Quality.Good, DateTimeOffset? sourceTime = null, string? unit = null, Guid? causedByCommand = null)
     {
-        Properties.Add((device, propertyPath, value, quality, sourceTime));
+        Properties.Enqueue((device, propertyPath, value, quality, sourceTime));
     }
 
     public void ReportEvent(DeviceKey device, string eventPath, IReadOnlyDictionary<string, WpValue>? payload = null, DateTimeOffset? sourceTime = null)
     {
-        Events.Add((device, eventPath, payload, sourceTime));
+        Events.Enqueue((device, eventPath, payload, sourceTime));
     }
 
     public void ReportDeviceHealth(DeviceKey device, Connectivity connectivity, IReadOnlyList<string>? faults = null, string? reason = null)

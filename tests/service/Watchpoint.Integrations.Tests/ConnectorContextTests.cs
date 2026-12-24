@@ -20,6 +20,7 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Net;
 using ConnectorStatus = Watchpoint.Integration.Abstractions.Context.ConnectionStatus;
 
 namespace Watchpoint.Integrations.Tests;
@@ -490,11 +491,6 @@ public sealed class ConnectorContextTests
         var secrets = new SecretAccessor(ConnectionId.New(), new Dictionary<string, SecretId>(), h.Vault, new SecretRedaction([]), h.Logger);
         InboundEndpoints Endpoints(bool permitted) =>
             new(ConnectionId.New(), h.Router, secrets, new HashSet<string>(), false, false, h.Logger, h.Udp, permitted);
-        int FreePort()
-        {
-            using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-            return ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
-        }
 
         var received = new[] { new List<string>(), new List<string>() };
         Func<UdpDatagram, CancellationToken, ValueTask> Handler(int index) => async (datagram, ct) =>
@@ -513,7 +509,7 @@ public sealed class ConnectorContextTests
         // Without the inboundUdp permission: refused.
         Should.Throw<UnauthorizedAccessException>(() => Endpoints(permitted: false).RegisterUdpAsync(0, IPAddress.Loopback, "snmp-traps", Handler(0), Ct).AsTask());
 
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var first = Endpoints(permitted: true);
         await using var second = Endpoints(permitted: true);
         var a = await first.RegisterUdpAsync(port, IPAddress.Loopback, "snmp-traps", Handler(0), Ct);

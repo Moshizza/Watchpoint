@@ -250,6 +250,41 @@ public sealed class SnmpConnectorTests
     }
 
     [Fact]
+    public async Task SNMP_U_025_A_poll_that_read_before_a_command_does_not_replace_the_value_read_back()
+    {
+        var ct = TestContext.Current.CancellationToken;
+        await using var agent = new TestAgent();
+        SnmpPollingTests.Switch(agent, (1, 6));
+        agent.Writable.Add(AdminStatus + ".1");
+        await using var h = await SnmpHarness.CreateAsync(Settings(SnmpHarness.Agent(agent)), new Dictionary<string, string> { ["community:default"] = "private" });
+        await h.StartAsync();
+        await h.PollAsync();
+
+        // A poll has read "up" and is held right before it reports that.
+        using var reporting = new ManualResetEventSlim();
+        using var goOn = new ManualResetEventSlim();
+        var first = 1;
+        h.Context.Sink.BeforeProperty = (device, property) =>
+        {
+            if (device.NativeId == "if1" && property == "net.interface.adminStatus" && Interlocked.Exchange(ref first, 0) == 1)
+            {
+                reporting.Set();
+                goOn.Wait(TimeSpan.FromSeconds(30), CancellationToken.None);
+            }
+        };
+        var poll = Task.Run(async () => await h.Connector.RefreshAsync(RefreshScope.All, ct), ct);
+        reporting.Wait(TimeSpan.FromSeconds(30), ct).ShouldBeTrue();
+
+        var command = Task.Run(async () => await h.Connector.ExecuteAsync(Command("if1", "net.interface.disable"), ct), ct);
+        await Task.WhenAny(command, Task.Delay(TimeSpan.FromMilliseconds(500), TimeProvider.System, ct));
+        goOn.Set();
+        await Task.WhenAll(poll, command).WaitAsync(TimeSpan.FromSeconds(30), ct);
+
+        (await command).Outcome.ShouldBe(CommandOutcome.Succeeded);
+        h.Context.Sink.Properties.Last(p => p.Device.NativeId == "if1" && p.PropertyPath == "net.interface.adminStatus").Value.ShouldBe(WpValue.Enum("down"));
+    }
+
+    [Fact]
     public async Task SNMP_U_024_Stopping_ends_although_a_refresh_polled_before_the_connector_was_connected()
     {
         await using var agent = new TestAgent();

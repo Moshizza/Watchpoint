@@ -406,8 +406,11 @@ filter (live) — see §13.
 
 Live topic `alarms`: filter = `AlarmFilter`; snapshot = active alarms matching (visible scope +
 audience: user's groups/workstation); deltas = alarm DTO after every transition (`Coalescable =
-false`), plus `removed` marker when an alarm no longer matches (closed or out of filter). Popup
-actions are delivered as `Notice` messages (`alarm.popup`) to targeted sessions.
+false`), plus `removed` marker when an alarm no longer matches (closed or out of filter; a new filter removes all of them in one delta).
+The partition worker only numbers and queues a transition; matching and deltas are the
+subscription's own task (API §8.4), so a slow subscriber never delays an alarm. The popup of a raised alarm goes out on a path
+of its own, once per session: a subscription that gets a fresh snapshot instead of its deltas loses none and repeats none.
+Popup actions are delivered as `Notice` messages (`alarm.popup`) to targeted sessions.
 
 ## 9. Persistence of active state
 
@@ -468,6 +471,8 @@ it is applied after the replay **with** its actions. A partition taken over from
   (NotAcknowledged: state Active/ActiveResolved; NotResolved: ConditionActive; NotClosed: not
   Closed; RepeatedCount: Count ≥ threshold) → apply: priority raised (`alarm.priorityChanged`),
   `alarm.escalated` record with step index, notify groups (NOT hook), louder sound flag in DTO.
+  The live alarm changes once: a reader never sees the new priority with the old level. The timeline comes from the
+  history (HIS), which is written a moment later and record by record.
 - Steps fire once each, when due and their `When` holds (a due step whose condition does not hold
   yet stays pending); cancelled when the alarm closes; shelved alarms do not escalate. Escalated
   steps and the louder-sound flag (`louderSound`, live key 21) are restored on replay. Notifications
@@ -594,6 +599,8 @@ identity is needed in M2. A failure at start is logged (2634) and retried at the
 | 2632 | Error | Alarm action {Kind} for {AlarmId} threw |
 | 2633 | Information | Created the alarm action identity {UserId} (Script user "Alarm actions") |
 | 2634 | Warning | The alarm action identity could not be created; the first command action tries again |
+| 2635 | Warning | The popup of alarm {AlarmId} could not be sent |
+| 2636 | Warning | The rights of session {SessionId} could not be read for a popup; the last known ones are used |
 | 2643 | Warning | The default rules could not be installed; the next change of devices or types tries again |
 | 2644 | Error | The rules could not be compiled again after a change of the calendars; the next change tries again |
 
@@ -763,9 +770,14 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | ALM-U-153 | A system alarm raised after the last snapshot is restored from `WP_SYS`, with its later transitions (T2.10f) |
 | ALM-U-154 | A system event nobody handled raises its alarm once after the replay (T2.10f) |
 | ALM-U-155 | A rule does not raise for, or count, replayed events older than itself (T2.10f) |
+| ALM-U-156 | Popups: a subscriber more than 10,000 changes behind and one that resyncs → each popup once per session; the fresh snapshot holds the alarms the deltas did not bring (T1.25e) |
+| ALM-U-157 | A device taken out of the visible scope while its alarm is queued → not sent, nor in the next snapshot (T1.25e) |
+| ALM-U-158 | Popups: the rights of one session cannot be read, or its notice fails → every other session still gets the popup (T1.25e) |
+| ALM-U-159 | Transitions applied after a replay reach an open list in order, once (T1.25e) |
 | ALM-U-160 | A rule reports every calendar it names, in force and in a draft, holds them while it is saved, and is refused when one is being deleted (T3.02f) |
 | ALM-U-161 | A calendar that does not exist is refused in a condition too (T3.02f) |
 | ALM-U-162 | A stored rule whose calendar is missing is reported; it runs again when the calendar is back (T3.02f) |
+| ALM-U-163 | A reader never sees half an escalation: priority and level change together (T0.20f) |
 | ALM-I-001 | Simulator forced door → alarm raised, ack, resolved, auto-closed — records in log and history |
 | ALM-I-002 | Restart with open alarms → identical after recovery |
 | ALM-I-003 | Kill (no last snapshot) with open alarms of event, count and sequence rules, twice → same alarms, counts and timelines, no duplicate |
@@ -802,3 +814,4 @@ Unit: `tests/service/Watchpoint.Alarms.Tests` (fake STA/REG, real EXP, TestClock
 | T2.10d | §9 (replay after a kill) | ALM-U-143…ALM-U-148, ALM-I-003 |
 | T2.10f | §9 (what a replay restores, system alarms) | ALM-U-149…ALM-U-155, ALM-I-021, ALM-I-022 |
 | T3.02f | §4.2 (calendars) | ALM-U-160…ALM-U-162 |
+| T0.20f | §11 (one change per escalation) | ALM-U-163 |

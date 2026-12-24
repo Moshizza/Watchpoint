@@ -24,36 +24,17 @@ internal sealed class HealthTopic(HealthLiveState state, HealthService service) 
     public ValueTask<Result<ILiveSubscription>> CreateAsync(ICurrentUser user, JsonElement filter, long? resumeFrom, ILiveSink sink, CancellationToken ct) =>
         ValueTask.FromResult<Result<ILiveSubscription>>(Result.Success<ILiveSubscription>(new Subscription(state, service, sink)));
 
-    private sealed class Subscription(HealthLiveState state, HealthService service, ILiveSink sink) : ILiveSubscription
+    private sealed class Subscription(HealthLiveState state, HealthService service, ILiveSink sink) : LiveSubscription<HealthDelta>(state.Feed, sink)
     {
-        private IDisposable? _observation;
+        public override ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct) => ValueTask.FromResult(Result.Success());
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
+        protected override ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct) =>
+            ValueTask.FromResult<IReadOnlyList<object>>([state.Current ?? service.Snapshot()]);
+
+        protected override ValueTask DeliverAsync(long sequence, HealthDelta change, CancellationToken ct)
         {
-            _observation = state.Observe((sequence, delta) => sink.Delta(sequence, delta, TopicName));
-            return ValueTask.FromResult(new SubscribeOutcome(false, SendSnapshot()));
-        }
-
-        public ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct) => ValueTask.FromResult(Result.Success());
-
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
-        {
-            sink.Resync(reason);
-            SendSnapshot();
+            Sink.Delta(sequence, change, TopicName);
             return ValueTask.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            _observation?.Dispose();
-            return ValueTask.CompletedTask;
-        }
-
-        private long SendSnapshot()
-        {
-            var (sequence, snapshot) = state.Current();
-            sink.SendSnapshot(sequence, [snapshot ?? service.Snapshot()]);
-            return sequence;
         }
     }
 }

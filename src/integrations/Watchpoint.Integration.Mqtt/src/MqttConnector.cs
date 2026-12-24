@@ -567,6 +567,9 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     /// <summary>Gets the messages whose acknowledgement waits for the sink (tests).</summary>
     internal int WaitingAcknowledgements => _heldAcks.Waiting;
 
+    /// <summary>Gets the settled messages of an earlier link that the broker has yet to send again (tests).</summary>
+    internal int SettledForRedelivery => _heldAcks.SettledForRedelivery;
+
     /// <summary>A new link is about to open. Before it does: the broker may send again what waits at once.</summary>
     internal void OnConnecting() => _heldAcks.OnConnecting();
 

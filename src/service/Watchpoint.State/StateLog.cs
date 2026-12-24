@@ -17,6 +17,9 @@ internal static partial class StateLog
     [LoggerMessage(EventId = 1730, Level = LogLevel.Error, Message = "Aggregate drift detected for a scope: {Details}; corrected")]
     public static partial void AggregateDriftCorrected(ILogger logger, string details);
 
+    [LoggerMessage(EventId = 1731, Level = LogLevel.Debug, Message = "Aggregate check skipped partition {Partition}")]
+    public static partial void AggregateCheckSkipped(ILogger logger, int partition, Exception exception);
+
     [LoggerMessage(EventId = 1740, Level = LogLevel.Warning, Message = "Listener {Listener} overflowed")]
     public static partial void ListenerOverflowed(ILogger logger, string listener);
 }

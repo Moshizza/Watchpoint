@@ -22,7 +22,7 @@ internal sealed record EntityMeta(IReadOnlyList<AggregateScope> Scopes, DeviceFl
 /// dispatcher) so no lock is needed; readers on any thread see a complete, immutable <see cref="DeviceState"/> per
 /// entity.
 /// </summary>
-internal sealed class PartitionStateStore(int partition)
+internal sealed class PartitionStateStore(int partition, PartitionAggregates aggregates)
 {
     private readonly ConcurrentDictionary<Guid, DeviceState> _entities = new();
     private readonly Dictionary<Guid, EntityMeta> _meta = [];
@@ -32,6 +32,9 @@ internal sealed class PartitionStateStore(int partition)
 
     /// <summary>Gets the partition number.</summary>
     public int Partition { get; } = partition;
+
+    /// <summary>Gets what this partition has added to the overall-state counters (writer thread only).</summary>
+    public PartitionAggregates Aggregates { get; } = aggregates;
 
     /// <summary>Gets the stale-property scheduler of this partition.</summary>
     public StaleTracker StaleTracker { get; } = new();
