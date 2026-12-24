@@ -1,10 +1,12 @@
-import { useQueryClient } from '@tanstack/react-query';
-import { useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
+import { useInfiniteQuery, useQueryClient, type InfiniteData } from '@tanstack/react-query';
+import type { ApiError } from '@watchpoint/api-client';
+import { useApiClient, useApiMutation, useApiQuery } from '@watchpoint/api-client/react';
+import { useCulture } from '@watchpoint/i18n';
 import { useLiveSubscription } from '@watchpoint/live';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { Raw } from '../commands/model.ts';
 import { keptQuery } from '../shared/keptQuery.ts';
-import { decodeAlarm, type AlarmItem } from './model.ts';
+import { decodeAlarm, pastAlarm, type AlarmItem, type HistoryAlarm } from './model.ts';
 import type { Procedure, ProcedureAnswers } from './procedure.ts';
 
 export interface LiveAlarms {
@@ -111,8 +113,80 @@ export interface AlarmDetail {
 
 export const alarmDetailPath = '/api/v1/alarms/{id}';
 
-export function useAlarmDetail(id: string | undefined) {
-  return keptQuery(useApiQuery<AlarmDetail>(alarmDetailPath, { path: { id } }, { enabled: id !== undefined }));
+/**
+ * An alarm's details. The server remembers a closed alarm for 24 hours; with `raisedAt`, an older one is read from the
+ * history (HIS §7.1), without its procedure: `past`.
+ */
+export function useAlarmDetail(id: string | undefined, raisedAt?: string) {
+  const { culture } = useCulture();
+  const recent = keptQuery(useApiQuery<AlarmDetail>(alarmDetailPath, { path: { id } }, { enabled: id !== undefined }));
+  const past = raisedAt !== undefined && recent.error?.code === 'alarms.not_found';
+  const history = keptQuery(
+    useApiQuery<{ alarm: HistoryAlarm; timeline: TimelineEntry[] }>(
+      '/api/v1/history/alarms/{id}',
+      { path: { id }, query: { raisedAt } },
+      { enabled: past, retry: false },
+    ),
+  );
+  const old = history.data;
+  const data = useMemo<AlarmDetail | undefined>(
+    () => (old === undefined ? undefined : { alarm: pastAlarm(old.alarm, culture), timeline: old.timeline }),
+    [old, culture],
+  );
+  return past ? { ...history, data, past } : { ...recent, past };
+}
+
+/** Days of closed alarms on the device page. */
+export const historyDays = 30;
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+interface HistoryPage {
+  items: HistoryAlarm[];
+  nextCursor: string | null;
+  /** The range the page was read with: a cursor is only valid with the same one. */
+  range: { from: string; to: string };
+}
+
+/**
+ * The closed alarms of a device, last raised first (`GET /history/alarms`, HIS §7.1). Every read from the start takes the
+ * last {@link historyDays} days of that moment, so that a page that stays open follows the time.
+ */
+export function useDeviceAlarmHistory(deviceId: string) {
+  const api = useApiClient();
+  const list = useInfiniteQuery<HistoryPage, ApiError>({
+    queryKey: ['/api/v1/history/alarms', 'device', deviceId],
+    initialPageParam: undefined,
+    queryFn: async ({ pageParam }) => {
+      const next = pageParam as { cursor: string; range: HistoryPage['range'] } | undefined;
+      const now = Date.now();
+      const range = next?.range ?? {
+        from: new Date(now - historyDays * dayMs).toISOString(),
+        // The clock of this computer may be behind the server's.
+        to: new Date(now + dayMs).toISOString(),
+      };
+      const get = api.GET as unknown as (p: string, init: unknown) => Promise<{ data: unknown }>;
+      const query = {
+        device: deviceId,
+        state: 'closed',
+        limit: 50,
+        ...range,
+        ...(next === undefined ? {} : { cursor: next.cursor }),
+      };
+      const page = (await get('/api/v1/history/alarms', { params: { query } })).data as Omit<HistoryPage, 'range'>;
+      return { ...page, range };
+    },
+    getNextPageParam: (last) => (last.nextCursor === null ? undefined : { cursor: last.nextCursor, range: last.range }),
+  });
+  const kept = keptQuery<InfiniteData<HistoryPage>>(list);
+  return {
+    ...kept,
+    // A list that was taken off the screen has no next page to offer.
+    hasNextPage: kept.data !== undefined && list.hasNextPage,
+    isFetchingNextPage: list.isFetchingNextPage,
+    fetchNextPage: list.fetchNextPage,
+    refetch: list.refetch,
+  };
 }
 
 /** Re-reads the alarm's details (after an action, or when the live item changed). */

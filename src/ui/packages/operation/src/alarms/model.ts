@@ -1,3 +1,4 @@
+import { localize, type LocalizedName } from '@watchpoint/model';
 import { maybeText, maybeTime, num, text, time, type Raw } from '../commands/model.ts';
 
 /** Alarm states (ALM §7.1), camel-cased as the API sends them. */
@@ -185,3 +186,55 @@ export interface AlarmPreset {
   name: string;
   filters: AlarmFilters;
 }
+
+/** An alarm of `GET /history/alarms` (HIS §7.1). */
+export interface HistoryAlarm {
+  id: string;
+  raisedAt: string;
+  ruleId: string;
+  ruleKey: string;
+  /** The name of the rule today; null once the rule is deleted. */
+  ruleName: LocalizedName | null;
+  device: string | null;
+  sourceName: string | null;
+  state: AlarmState;
+  priority: number;
+  band: string;
+  count: number;
+  lastOccurrenceAt: string;
+  acknowledgedAt: string | null;
+  acknowledgedBy: string | null;
+  resolvedAt: string | null;
+  closedAt: string | null;
+  escalationLevel: number;
+}
+
+/** A past alarm as the details show it. History keeps no title: it is the name of the rule. */
+export function pastAlarm(alarm: HistoryAlarm, culture: string): AlarmItem {
+  return {
+    id: alarm.id,
+    ruleId: alarm.ruleId,
+    ruleKey: alarm.ruleKey,
+    device: alarm.device,
+    state: alarm.state,
+    priority: alarm.priority,
+    band: alarm.band,
+    titleKey: 'alarms.title',
+    titleArgs: { name: pastTitle(alarm, culture) },
+    raisedAt: alarm.raisedAt,
+    lastOccurrenceAt: alarm.lastOccurrenceAt,
+    count: alarm.count,
+    conditionActive: false,
+    acknowledgedAt: alarm.acknowledgedAt,
+    acknowledgedBy: alarm.acknowledgedBy,
+    ownerUser: null,
+    ownerGroup: null,
+    shelvedUntil: null,
+    procedureId: null,
+    escalationLevel: alarm.escalationLevel,
+    removed: false,
+  };
+}
+
+export const pastTitle = (alarm: Pick<HistoryAlarm, 'ruleName' | 'ruleKey'>, culture: string): string =>
+  alarm.ruleName === null ? alarm.ruleKey : localize(alarm.ruleName, culture);

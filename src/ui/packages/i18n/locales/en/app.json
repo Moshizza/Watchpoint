@@ -946,6 +946,12 @@
   },
   "alarms": {
     "title": "{name}",
+    "history": {
+      "title": "History (last 30 days)",
+      "empty": "No alarm closed in the last 30 days",
+      "closed": "Closed",
+      "loadMore": "Load more"
+    },
     "console": "Alarm console",
     "tab": "Alarms",
     "loading": "Loading alarms…",
