@@ -142,6 +142,14 @@ public interface IConfigAudit
     /// <param name="ct">Cancels the write.</param>
     /// <returns>A task.</returns>
     ValueTask ExportedAsync(UserId actor, string format, IReadOnlyList<ConfigObjectRef> objects, CancellationToken ct);
+
+    /// <summary>Records a change of the live configuration that makes no version (a registry batch).</summary>
+    /// <param name="actor">Who changed it.</param>
+    /// <param name="objects">The objects.</param>
+    /// <param name="comment">The comment.</param>
+    /// <param name="ct">Cancels the write.</param>
+    /// <returns>A task.</returns>
+    ValueTask ChangedDirectlyAsync(UserId actor, IReadOnlyList<ConfigObjectRef> objects, string? comment, CancellationToken ct);
 }
 
 /// <summary>Announces a publish: <c>config.published</c> on <c>WP_CFG</c> (the pipeline's writer in the host).</summary>

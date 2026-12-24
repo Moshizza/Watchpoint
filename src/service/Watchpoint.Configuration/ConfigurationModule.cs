@@ -97,7 +97,8 @@ public static class ConfigurationModule
         }
 
         services.AddSingleton<Watchpoint.Registry.Contracts.IRegistryQuickEditRouter>(sp => new RegistryQuickEditRouter(
-            sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<IQuickEdit>()));
+            sp.GetRequiredService<Watchpoint.Registry.Contracts.IRegistryReader>(), sp.GetRequiredService<IQuickEdit>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(),
+            sp.GetRequiredService<IConfigurationAuthorizer>(), sp.GetRequiredService<IApprovalPolicy>(), sp.GetRequiredService<ILogger<RegistryQuickEditRouter>>(), sp.GetService<IConfigAudit>()));
         services.TryAddSingleton(sp => new PublishOrchestrator(
             sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IConfigObjectTypeRegistry>(),
             sp.GetServices<IConfigApplier>(), sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(),
