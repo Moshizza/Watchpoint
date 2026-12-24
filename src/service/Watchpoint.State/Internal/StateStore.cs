@@ -18,7 +18,7 @@ namespace Watchpoint.State.Internal;
 /// <see cref="SetServerUnavailable"/>) must be called only on the worker thread of the partition it names — the
 /// single writer per partition (spec STA §6.1) — so none of them takes a lock.
 /// </summary>
-internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSource
+internal sealed class StateStore : IStateReader, IScopeMembers, ILastValueSource
 {
     private static readonly IReadOnlyDictionary<PropertyPath, PropertyState> _emptyProperties = new Dictionary<PropertyPath, PropertyState>();
     private static readonly IReadOnlyDictionary<EventPath, LastEvent> _emptyLastEvents = new Dictionary<EventPath, LastEvent>();
@@ -825,10 +825,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         Interlocked.Increment(ref _membershipFinished);
     }
 
-    /// <summary>
-    /// A number that moves with every change of who belongs to which aggregate scope, readable from any thread;
-    /// <c>-1</c> while such a change is under way.
-    /// </summary>
+    /// <inheritdoc />
     public long MembershipStamp
     {
         get
@@ -839,7 +836,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         }
     }
 
-    /// <summary>Gets the aggregate scopes of an entity, from any thread.</summary>
+    /// <inheritdoc />
     public bool TryGetScopes(Guid id, out IReadOnlyList<AggregateScope> scopes)
     {
         var meta = PartitionOf(id).GetMeta(id);
@@ -847,7 +844,7 @@ internal sealed class StateStore : IStateReader, IAggregateReader, ILastValueSou
         return meta is not null;
     }
 
-    /// <summary>Gets the overall state of an entity, from any thread.</summary>
+    /// <inheritdoc />
     public bool TryGetState(Guid id, out OverallState state)
     {
         var found = PartitionOf(id).TryGet(id, out var current);

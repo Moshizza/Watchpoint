@@ -15,14 +15,14 @@ public sealed class VisibleAggregates
 {
     private static readonly int _stateCount = Enum.GetValues<OverallState>().Length;
 
-    private readonly StateStore _store;
+    private readonly IScopeMembers _store;
     private readonly IStateChangeFeed _feed;
     private readonly Lock _lock = new();
 
     // Open sets by an order-independent hash of their devices.
     private readonly Dictionary<long, List<Set>> _sets = [];
 
-    internal VisibleAggregates(StateStore store, IStateChangeFeed feed)
+    internal VisibleAggregates(IScopeMembers store, IStateChangeFeed feed)
     {
         _store = store;
         _feed = feed;
