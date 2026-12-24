@@ -26,8 +26,9 @@ export function ConnectionsPage() {
   const edit = usePermission('config.integrations.edit');
   const rows = useMemo(
     () => [...(connections.data ?? [])].sort((a, b) => nameText(a.name).localeCompare(nameText(b.name), culture)),
+    // New rows when a column's value can change, so that a sorted grid orders them again.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `nameText` follows the culture
-    [connections.data, culture],
+    [connections.data, culture, live, paths, texts],
   );
   const columns = useMemo<DataGridColumn<ConnectionRecord>[]>(
     () => [
@@ -50,7 +51,8 @@ export function ConnectionsPage() {
       },
       {
         id: 'state',
-        accessorFn: (connection) => statusOf(connection, live.get(connection.id)).state,
+        accessorFn: (connection) =>
+          t(`config.integrations.states.${statusOf(connection, live.get(connection.id)).state}`),
         header: t('config.integrations.status.state'),
         cell: ({ row }) => (
           <ConnectionStateMark
@@ -73,7 +75,7 @@ export function ConnectionsPage() {
       },
       {
         id: 'package',
-        accessorFn: (connection) => connection.packageId,
+        accessorFn: (connection) => `${texts.packageName(connection.packageId)} ${connection.packageVersion}`,
         header: t('config.integrations.connections.package'),
         cell: ({ row }) =>
           t('config.integrations.packages.nameAndVersion', {
@@ -103,6 +105,7 @@ export function ConnectionsPage() {
       <DataGrid
         data={rows}
         columns={columns}
+        sortRows
         isLoading={connections.isLoading}
         getRowId={(connection) => connection.id}
       />
