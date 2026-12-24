@@ -16882,6 +16882,12 @@
           },
           "publishAt": {
             "format": "date-time"
+          },
+          "stepUpToken": {
+            "type": [
+              "null",
+              "string"
+            ]
           }
         }
       },

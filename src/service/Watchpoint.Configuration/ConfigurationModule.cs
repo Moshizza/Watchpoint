@@ -108,7 +108,7 @@ public static class ConfigurationModule
             sp.GetRequiredService<DraftService>(), sp.GetRequiredService<IDraftRepository>(), sp.GetRequiredService<IPublishService>(),
             sp.GetRequiredService<IConfigObjectTypeRegistry>(), sp.GetRequiredService<IConfigurationAuthorizer>(), sp.GetRequiredService<IApprovalPolicy>(),
             sp.GetRequiredService<IPublishStore>(), sp.GetRequiredService<TimeProvider>(), sp.GetRequiredService<ILogger<DraftPublisher>>(),
-            sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>()));
+            sp.GetService<IConfigScheduler>(), sp.GetService<IConfigAudit>(), sp.GetService<IAuthenticationService>() is { } sessions ? new Adapters.IdentityPublishStepUp(sessions) : null));
         services.TryAddSingleton<IDraftPublisher>(sp => sp.GetRequiredService<DraftPublisher>());
         services.TryAddSingleton<IVersionService, VersionService>();
         return services;
@@ -155,7 +155,7 @@ public static class ConfigurationModule
         {
             if (modules.TryGetValue(definition.Module, out var documents))
             {
-                registry.Register(new DocumentObjectType(definition with { Rule = documents.ValidateAsync, DraftRule = documents.ValidateDraftAsync }, documents));
+                registry.Register(new DocumentObjectType(definition with { Rule = documents.ValidateAsync, DraftRule = documents.ValidateDraftAsync, StepUp = documents.RequiresStepUpAsync }, documents));
             }
             else if (definition.Module is "Registry" or "Integrations")
             {
