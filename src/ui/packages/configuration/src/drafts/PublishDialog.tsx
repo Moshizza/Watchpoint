@@ -7,6 +7,7 @@ import { useState } from 'react';
 import type { Draft, PublishOutcome } from '../shared/configApi.ts';
 import { PageError } from '../shared/ConfigPage.tsx';
 import { Dialog, buttonClass, primaryButtonClass } from '../shared/Dialog.tsx';
+import { ObjectUsers } from '../shared/ObjectUsers.tsx';
 import { useCodeText } from '../shared/problems.ts';
 import { useDrafts } from './DraftProvider.tsx';
 
@@ -94,7 +95,10 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
               {result.error instanceof ApiError && result.error.status === 422 ? (
                 <ul className="list-disc ps-5 text-sm">
                   {draft.problems.map((problem, index) => (
-                    <li key={index}>{codeText(problem.code, problem.args)}</li>
+                    <li key={index}>
+                      {codeText(problem.code, problem.args)}
+                      <ObjectUsers args={problem.args} />
+                    </li>
                   ))}
                 </ul>
               ) : null}
@@ -181,7 +185,10 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
           <p>{t('config.publish.blocked', { count: errors.length })}</p>
           <ul className="list-disc ps-5">
             {errors.map((problem, index) => (
-              <li key={index}>{codeText(problem.code, problem.args)}</li>
+              <li key={index}>
+                {codeText(problem.code, problem.args)}
+                <ObjectUsers args={problem.args} />
+              </li>
             ))}
           </ul>
         </section>
@@ -190,7 +197,10 @@ export function PublishDialog(props: { draft: Draft; onClose: () => void }) {
         <section data-testid="publish-warnings" className="text-sm">
           <ul className="list-disc ps-5">
             {warnings.map((problem, index) => (
-              <li key={index}>{codeText(problem.code, problem.args)}</li>
+              <li key={index}>
+                {codeText(problem.code, problem.args)}
+                <ObjectUsers args={problem.args} />
+              </li>
             ))}
           </ul>
           <label className="flex items-center gap-2">

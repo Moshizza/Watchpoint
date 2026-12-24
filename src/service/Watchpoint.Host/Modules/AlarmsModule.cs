@@ -41,11 +41,21 @@ public sealed class AlarmsModule : IWatchpointModule
         public Task ExecuteAsync(CancellationToken ct) => Watchpoint.Alarms.AlarmsModule.LoadAsync(services, ct);
     }
 
-    private sealed class SchedulingProbe(ICalendarService calendars) : ICalendarProbe
+    private sealed class SchedulingProbe : ICalendarProbe
     {
-        public bool IsActive(string calendar, DateTimeOffset at) => calendars.IsActive(calendar, at);
+        private readonly ICalendarService _calendars;
 
-        public bool Exists(string calendar) => calendars.Get(calendar).IsSuccess;
+        public SchedulingProbe(ICalendarService calendars)
+        {
+            _calendars = calendars;
+            _calendars.Changed += (_, _) => Changed?.Invoke(this, EventArgs.Empty);
+        }
+
+        public event EventHandler? Changed;
+
+        public bool IsActive(string calendar, DateTimeOffset at) => _calendars.IsActive(calendar, at);
+
+        public bool Exists(string calendar) => _calendars.Get(calendar).IsSuccess;
     }
 
     /// <summary>The audience facts from RGT (ALM §13): the user's groups, the priority range and system scope of <c>alarms.view</c>.</summary>
@@ -71,6 +81,12 @@ public sealed class AlarmsModule : IWatchpointModule
     private sealed class NoCalendars : ICalendarProbe
     {
         public static readonly NoCalendars Instance = new();
+
+        public event EventHandler? Changed
+        {
+            add { }
+            remove { }
+        }
 
         public bool IsActive(string calendar, DateTimeOffset at) => false;
 

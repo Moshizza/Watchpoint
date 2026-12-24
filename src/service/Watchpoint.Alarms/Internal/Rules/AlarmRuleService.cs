@@ -1,7 +1,9 @@
 using System.Collections.Immutable;
 using Watchpoint.Alarms.Contracts;
+using Watchpoint.Configuration.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Scheduling.Contracts;
 
 namespace Watchpoint.Alarms.Internal.Rules;
 
@@ -22,14 +24,19 @@ internal sealed record AlarmRuleValidation(bool Valid, IReadOnlyList<AlarmRulePr
 /// <param name="rules">The rules in force.</param>
 /// <param name="overrideResolver">The override resolver of the engine.</param>
 /// <param name="templates">The template states: deleting the rule of a template dismisses the template (ALM §4.4); <see langword="null"/> keeps none.</param>
-internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compiler, RuleSet rules, OverrideResolver overrideResolver, TemplateStates? templates = null)
-    : IDisposable
+/// <param name="calendarUsage">The guard against a calendar that is deleted while a rule starts to use it; <see langword="null"/> without scheduling.</param>
+internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compiler, RuleSet rules, OverrideResolver overrideResolver, TemplateStates? templates = null,
+    ICalendarUsage? calendarUsage = null) : IDisposable
 {
     private readonly SemaphoreSlim _gate = new(1, 1);
 
     // Written under the gate, read by requests and the engine without it: immutable, replaced at every change.
     private volatile ImmutableDictionary<AlarmRuleId, AlarmRule> _all = ImmutableDictionary<AlarmRuleId, AlarmRule>.Empty;
     private volatile IReadOnlyList<RuleOverride> _overrides = [];
+
+    // The calendars each stored rule names, and the rules that do not run because one of theirs does not exist.
+    private volatile IReadOnlyList<(AlarmRule Rule, IReadOnlyList<string> Calendars)> _calendars = [];
+    private volatile HashSet<AlarmRuleId> _withoutCalendar = [];
 
     /// <inheritdoc />
     public void Dispose() => _gate.Dispose();
@@ -71,13 +78,56 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     public IReadOnlyList<string> UsingProcedure(ProcedureId procedure) =>
         [.. _all.Values.Where(r => r.Procedure == procedure).Select(r => r.Key).Concat(_overrides.Where(o => o.Procedure == procedure).Select(o => "override:" + o.Id))];
 
+    /// <summary>Gets the stored rules that name a calendar, with the calendars.</summary>
+    /// <returns>The rules, by key.</returns>
+    public IReadOnlyList<(AlarmRule Rule, IReadOnlyList<string> Calendars)> UsingCalendars() => _calendars;
+
+    /// <summary>Gets the calendars a rule names, whether they exist or not.</summary>
+    /// <param name="rule">The rule.</param>
+    /// <returns>The calendar keys.</returns>
+    public IReadOnlyList<string> CalendarsOf(AlarmRule rule) => compiler.Compile(rule).Calendars;
+
+    /// <summary>Announces that rules are being saved (CFG §7.1): the calendars they name are not deleted until the lease is disposed.</summary>
+    /// <param name="saved">The rules.</param>
+    /// <param name="draft">The entries of the publish.</param>
+    /// <returns>The lease, or <c>alarms.rule.calendar_unknown</c>.</returns>
+    public Result<IDisposable> UseCalendars(IReadOnlyCollection<AlarmRule> saved, IReadOnlyCollection<DraftEntry> draft)
+    {
+        ArgumentNullException.ThrowIfNull(saved);
+        return Use([.. saved.SelectMany(CalendarsOf)], draft);
+    }
+
+    /// <summary>Compiles the rules again when one that did not run for want of a calendar can run now (the calendar was created).</summary>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task.</returns>
+    public async Task CalendarsChangedAsync(CancellationToken ct)
+    {
+        if (_withoutCalendar.Count == 0)
+        {
+            return;
+        }
+
+        // Not in the calendar event itself: a publish raises it while it holds the gate.
+        await _gate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            Rebuild();
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
     /// <summary>Checks a rule without saving it.</summary>
     /// <param name="rule">The rule.</param>
+    /// <param name="draft">The draft the rule is part of, which may create or delete calendars.</param>
     /// <returns>The problems, if any.</returns>
-    public AlarmRuleValidation Validate(AlarmRule rule)
+    public AlarmRuleValidation Validate(AlarmRule rule, IReadOnlyCollection<DraftEntry>? draft = null)
     {
         ArgumentNullException.ThrowIfNull(rule);
-        var problems = compiler.Compile(rule, OtherKeys(rule)).Problems.Select(p => new AlarmRuleProblem(p.Code, p.Path, p.Args)).ToList();
+        Func<string, bool>? exists = calendarUsage is null || draft is null ? null : key => calendarUsage.Exists(key, draft);
+        var problems = compiler.Compile(rule, OtherKeys(rule), exists).Problems.Select(p => new AlarmRuleProblem(p.Code, p.Path, p.Args)).ToList();
         return new AlarmRuleValidation(problems.Count == 0, problems);
     }
 
@@ -112,6 +162,13 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
                 return Invalid(compiled.Problems);
             }
 
+            // Until the rule is in force, and so found by whoever deletes the calendar.
+            if (!Use(compiled.Calendars, []).TryGetValue(out var calendars, out var gone))
+            {
+                return gone;
+            }
+
+            using var use = calendars;
             await store.SaveRuleAsync(stored, ct).ConfigureAwait(false);
             _all = _all.SetItem(stored.Id, stored);
             Rebuild();
@@ -254,6 +311,18 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
         Rebuild();
     }
 
+    private Result<IDisposable> Use(IReadOnlyList<string> calendars, IReadOnlyCollection<DraftEntry> draft)
+    {
+        if (calendarUsage is null)
+        {
+            return new NoLease();
+        }
+
+        return calendarUsage.Begin(calendars, draft).TryGetValue(out var lease, out var gone)
+            ? Result.Success(lease)
+            : Error.Conflict(AlarmErrors.RuleCalendarUnknown, ("calendar", gone.Args.GetValueOrDefault("calendar")));
+    }
+
     private static Error Invalid(IReadOnlyList<RuleProblem> problems) =>
         Error.Validation(AlarmErrors.RuleInvalid, [.. problems.Select(p => new FieldError(p.Path, ErrorCode.FromTrusted(p.Code), p.Args))]);
 
@@ -263,11 +332,23 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
     {
         var compiled = new List<CompiledRule>();
         var failed = new List<(AlarmRuleId, IReadOnlyList<AlarmRuleProblem>)>();
+        var calendars = new List<(AlarmRule, IReadOnlyList<string>)>();
+        var withoutCalendar = new HashSet<AlarmRuleId>();
 
         // By key: the map has no order, and the order of the rules is the order in which one record raises their alarms.
         foreach (var rule in List())
         {
-            var result = compiler.Compile(rule, OtherKeys(rule));
+            var result = compiler.Compile(rule, OtherKeys(rule), stored: true);
+            if (result.Calendars.Count > 0)
+            {
+                calendars.Add((rule, result.Calendars));
+            }
+
+            if (result.Problems.Any(p => p.Code == AlarmErrors.RuleCalendarUnknown))
+            {
+                withoutCalendar.Add(rule.Id);
+            }
+
             if (result.Compiled is { } c && result.Problems.Count == 0)
             {
                 compiled.Add(c);
@@ -278,8 +359,17 @@ internal sealed class AlarmRuleService(IAlarmRuleStore store, RuleCompiler compi
             }
         }
 
+        _calendars = calendars;
+        _withoutCalendar = withoutCalendar;
         overrideResolver.SetOverrides(_overrides);
         rules.Replace(RuleIndex.Build(compiled), _all.Keys.ToHashSet());
         return failed;
+    }
+
+    private sealed class NoLease : IDisposable
+    {
+        public void Dispose()
+        {
+        }
     }
 }

@@ -27,6 +27,7 @@ using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Secrets.Contracts;
+using Watchpoint.Scheduling.Contracts;
 using Watchpoint.Storage.Contracts;
 
 namespace Watchpoint.Notifications;
@@ -95,6 +96,8 @@ public static class NotificationsModule
         services.TryAddSingleton<NotificationAdmin>();
         services.TryAddSingleton<ContactService>();
         services.TryAddSingleton<SubscriptionService>();
+        services.TryAddSingleton(sp => new QuietCalendars(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<IUserDirectory>(), sp.GetService<ICalendarUsage>()));
+        services.TryAddEnumerable(ServiceDescriptor.Singleton<ICalendarReferenceProvider, QuietCalendars>(sp => sp.GetRequiredService<QuietCalendars>()));
         services.TryAddSingleton<ChannelValidator>(sp => new ChannelValidator(sp.GetService<ISecretVault>()));
         services.TryAddSingleton(sp => new AlarmModel(sp.GetService<IRegistryReader>()));
         services.TryAddSingleton(sp => new TemplateService(sp.GetRequiredService<NotificationConfigStore>(), sp.GetRequiredService<Contracts.Templates.ITemplateRenderer>(),

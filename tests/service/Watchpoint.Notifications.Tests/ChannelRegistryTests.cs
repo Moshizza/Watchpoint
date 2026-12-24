@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Watchpoint.Notifications.Tests;
 
-/// <summary>The live channels while they are used and changed (spec NOT §7, NOT-U-071…073).</summary>
+/// <summary>The live channels while they are used and changed (spec NOT §7, NOT-U-072…074).</summary>
 [Trait("layer", "U")]
 [Trait("spec", "NOT")]
 public sealed class ChannelRegistryTests : IDisposable
@@ -29,7 +29,7 @@ public sealed class ChannelRegistryTests : IDisposable
     private async Task<ChannelLease> LeaseAsync() => (await _registry.LeaseAsync("hook", Ct)).ShouldNotBeNull();
 
     [Fact]
-    public async Task NOT_U_071_Concurrent_uses_share_one_channel_and_none_is_closed()
+    public async Task NOT_U_072_Concurrent_uses_share_one_channel_and_none_is_closed()
     {
         await SaveAsync("a.test");
         await _h.Config.GetAsync(Ct);
@@ -50,7 +50,7 @@ public sealed class ChannelRegistryTests : IDisposable
     }
 
     [Fact]
-    public async Task NOT_U_072_A_send_in_progress_ends_on_the_old_channel_which_is_then_closed()
+    public async Task NOT_U_073_A_send_in_progress_ends_on_the_old_channel_which_is_then_closed()
     {
         await SaveAsync("a.test");
         var sending = await LeaseAsync();
@@ -77,7 +77,7 @@ public sealed class ChannelRegistryTests : IDisposable
     }
 
     [Fact]
-    public async Task NOT_U_073_An_instance_created_again_under_the_same_name_uses_its_own_settings()
+    public async Task NOT_U_074_An_instance_created_again_under_the_same_name_uses_its_own_settings()
     {
         await SaveAsync("a.test");
         await SaveAsync("b.test");

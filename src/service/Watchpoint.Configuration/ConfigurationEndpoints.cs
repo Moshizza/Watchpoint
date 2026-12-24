@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Routing;
+using Microsoft.Extensions.DependencyInjection;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Api;
@@ -57,7 +58,7 @@ public static class ConfigurationEndpoints
         }).Config("Drafts_Create", "Create an open draft");
 
         drafts.MapGet("/{id:guid}", async (Guid id, HttpContext http, [FromServices] IDraftService s) =>
-            HttpResults.From(await s.GetAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), DraftResult))
+            await DraftResultAsync(http, await s.GetAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)).ConfigureAwait(false))
             .Config("Drafts_Get", "A draft with its entries (summary) and problems; ETag = draft version");
 
         drafts.MapDelete("/{id:guid}", async (Guid id, HttpContext http, [FromServices] IDraftService s) =>
@@ -72,8 +73,14 @@ public static class ConfigurationEndpoints
             }
 
             var result = await s.SetEntryAsync(DraftId.From(id), http.CurrentUser().UserId, http.ExpectedVersion()!.Value, request, http.RequestAborted).ConfigureAwait(false);
-            return HttpResults.From(result, r => HttpResults.Versioned(
-                new EntryResultDto(DraftDto.Of(r.Draft), r.Entry is { } e ? EntryDto.Of(e) : null, [.. r.Problems.Select(ProblemDto.Of)]), r.Draft.Version));
+            if (!result.TryGetValue(out var set, out var refused))
+            {
+                return HttpResults.Problem(refused);
+            }
+
+            var problems = await VisibleAsync(http, set.Problems).ConfigureAwait(false);
+            return HttpResults.Versioned(
+                new EntryResultDto(DraftDto.Of(await VisibleAsync(http, set.Draft).ConfigureAwait(false)), set.Entry is { } e ? EntryDto.Of(e) : null, [.. problems.Select(ProblemDto.Of)]), set.Draft.Version);
         }).Config("Drafts_SetEntry", "Add or replace the entry of an object (If-Match: draft version)").Versioned();
 
         drafts.MapGet("/{id:guid}/entries/{entryId:guid}", async (Guid id, Guid entryId, HttpContext http, [FromServices] IDraftService s) =>
@@ -90,8 +97,8 @@ public static class ConfigurationEndpoints
         }).Config("Drafts_GetEntry", "An entry with its document");
 
         drafts.MapDelete("/{id:guid}/entries/{entryId:guid}", async (Guid id, Guid entryId, HttpContext http, [FromServices] IDraftService s) =>
-            HttpResults.From(await s.RemoveEntryAsync(DraftId.From(id), http.CurrentUser().UserId, http.ExpectedVersion()!.Value, entryId, http.RequestAborted).ConfigureAwait(false),
-                DraftResult))
+            await DraftResultAsync(http, await s.RemoveEntryAsync(DraftId.From(id), http.CurrentUser().UserId, http.ExpectedVersion()!.Value, entryId, http.RequestAborted)
+                .ConfigureAwait(false)).ConfigureAwait(false))
             .Config("Drafts_RemoveEntry", "Revert one object (If-Match: draft version)").Versioned();
 
         drafts.MapPost("/{id:guid}/entries/{entryId:guid}/rebase", async (Guid id, Guid entryId, RebaseBody? body, HttpContext http, [FromServices] IDraftPublisher p) =>
@@ -102,7 +109,9 @@ public static class ConfigurationEndpoints
             }
 
             var result = await p.RebaseEntryAsync(DraftId.From(id), http.CurrentUser().UserId, expected, entryId, body?.Resolved, http.RequestAborted).ConfigureAwait(false);
-            return HttpResults.From(result, r => HttpResults.Versioned(new RebaseDto(r.Merged, r.Conflicts, r.LiveVersion, DraftDto.Of(r.Draft), r.Base, r.Live, r.Mine), r.Draft.Version));
+            return result.TryGetValue(out var r, out var refused)
+                ? HttpResults.Versioned(new RebaseDto(r.Merged, r.Conflicts, r.LiveVersion, DraftDto.Of(await VisibleAsync(http, r.Draft).ConfigureAwait(false)), r.Base, r.Live, r.Mine), r.Draft.Version)
+                : HttpResults.Problem(refused);
         }).Config("Drafts_Rebase", "Three-way merge an entry with live; with resolved, take the resolution (If-Match: draft version)").Versioned();
 
         drafts.MapGet("/{id:guid}/objects/{type}/{objectId:guid}", async (Guid id, string type, Guid objectId, HttpContext http, [FromServices] IDraftService s) =>
@@ -142,7 +151,7 @@ public static class ConfigurationEndpoints
 
             if (draft.Entries.Count <= settings.ValidationChunkSize)
             {
-                return HttpResults.From(await s.ValidateAsync(draft.Id, actor, http.RequestAborted).ConfigureAwait(false), DraftResult);
+                return await DraftResultAsync(http, await s.ValidateAsync(draft.Id, actor, http.RequestAborted).ConfigureAwait(false)).ConfigureAwait(false);
             }
 
             // Large drafts validate in the background; the job reports the progress and ends with the draft summary.
@@ -170,8 +179,8 @@ public static class ConfigurationEndpoints
                 return HttpResults.Problem(ApiErrors.VersionRequired());
             }
 
-            return HttpResults.From(await s.AddCollaboratorAsync(DraftId.From(id), http.CurrentUser().UserId, expected, UserId.From(body.User), http.RequestAborted)
-                .ConfigureAwait(false), DraftResult);
+            return await DraftResultAsync(http, await s.AddCollaboratorAsync(DraftId.From(id), http.CurrentUser().UserId, expected, UserId.From(body.User), http.RequestAborted)
+                .ConfigureAwait(false)).ConfigureAwait(false);
         }).Config("Drafts_AddCollaborator", "Add a collaborator (owner; If-Match: draft version)").Versioned();
 
         drafts.MapPost("/{id:guid}/publish", async (Guid id, PublishBody? body, HttpContext http, [FromServices] IDraftPublisher p, [FromServices] ConfigurationSettings settings) =>
@@ -187,11 +196,11 @@ public static class ConfigurationEndpoints
             }
 
             var result = await p.PublishDraftAsync(DraftId.From(id), http.CurrentUser().UserId, expected, body?.Comment, body?.PublishAt, http.RequestAborted).ConfigureAwait(false);
-            return HttpResults.From(result, Outcome);
+            return await OutcomeAsync(http, id, result).ConfigureAwait(false);
         }).Config("Drafts_Publish", "Publish now, schedule (publishAt) or request approval, by settings (If-Match: draft version)").Versioned();
 
         drafts.MapPost("/{id:guid}/approve", async (Guid id, HttpContext http, [FromServices] IDraftPublisher p) =>
-            HttpResults.From(await p.ApproveAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false), Outcome))
+            await OutcomeAsync(http, id, await p.ApproveAsync(DraftId.From(id), http.CurrentUser().UserId, http.RequestAborted).ConfigureAwait(false)).ConfigureAwait(false))
             .Config("Drafts_Approve", "Approve a draft awaiting approval (not by its requester)");
 
         drafts.MapPost("/{id:guid}/reject", async (Guid id, ReasonBody body, HttpContext http, [FromServices] IDraftPublisher p) =>
@@ -263,8 +272,9 @@ public static class ConfigurationEndpoints
                 return HttpResults.Problem(error);
             }
 
-            return HttpResults.From(await drafts.GetAsync(id, actor, http.RequestAborted).ConfigureAwait(false),
-                d => HttpResults.CreatedVersioned("/api/v1/drafts/" + d.Id.Value.ToString("D"), DraftDto.Of(d), d.Version));
+            return (await drafts.GetAsync(id, actor, http.RequestAborted).ConfigureAwait(false)).TryGetValue(out var d, out var missing)
+                ? HttpResults.CreatedVersioned("/api/v1/drafts/" + d.Id.Value.ToString("D"), DraftDto.Of(await VisibleAsync(http, d).ConfigureAwait(false)), d.Version)
+                : HttpResults.Problem(missing);
         }).Config("Versions_Rollback", "Create a draft undoing a version (restore=true: undoing every version after it)");
 
         versions.MapGet("/{version:long}/objects/{type}/{objectId:guid}", async (long version, string type, Guid objectId, HttpContext http, [FromServices] IVersionService s,
@@ -394,11 +404,39 @@ public static class ConfigurationEndpoints
     private static RouteHandlerBuilder Config(this RouteHandlerBuilder builder, string name, string summary) =>
         builder.RequireAuthentication().ConfigurationEndpoint().WithName(name).WithSummary(summary);
 
-    private static IResult DraftResult(Draft draft) => HttpResults.Versioned(DraftDto.Of(draft), draft.Version);
+    private static async Task<IResult> DraftResultAsync(HttpContext http, Result<Draft> result) => result.TryGetValue(out var draft, out var error)
+        ? HttpResults.Versioned(DraftDto.Of(await VisibleAsync(http, draft).ConfigureAwait(false)), draft.Version)
+        : HttpResults.Problem(error);
 
-    private static IResult Outcome(PublishOutcome outcome) => outcome.Status == DraftStatus.Published
-        ? ApiResults.Ok(new PublishOutcomeDto(outcome.Status, outcome.Version))
-        : Results.Json(new PublishOutcomeDto(outcome.Status, outcome.Version), ApiJson.Options, statusCode: StatusCodes.Status202Accepted);
+    /// <summary>
+    /// The outcome of a publish or an approval. One that others' use of an object stops is a <c>409</c> with the member <c>problems</c>: those
+    /// problems of the draft, with the objects the caller may see (CFG §7.1).
+    /// </summary>
+    private static async Task<IResult> OutcomeAsync(HttpContext http, Guid draftId, Result<PublishOutcome> result)
+    {
+        if (result.TryGetValue(out var outcome, out var error))
+        {
+            return outcome.Status == DraftStatus.Published
+                ? ApiResults.Ok(new PublishOutcomeDto(outcome.Status, outcome.Version))
+                : Results.Json(new PublishOutcomeDto(outcome.Status, outcome.Version), ApiJson.Options, statusCode: StatusCodes.Status202Accepted);
+        }
+
+        // From the repository: an approver is not one of the draft's editors.
+        if (error.Kind == ErrorKind.Conflict
+            && await http.RequestServices.GetRequiredService<IDraftRepository>().GetAsync(DraftId.From(draftId), http.RequestAborted).ConfigureAwait(false) is { } draft
+            && draft.Problems.Where(p => p.Code == error.Code.Value && ObjectsInUse.Is(p)).ToList() is { Count: > 0 } inUse)
+        {
+            var visible = await VisibleAsync(http, inUse).ConfigureAwait(false);
+            return HttpResults.Problem(error, "problems", visible.Select(ProblemDto.Of).ToList());
+        }
+
+        return HttpResults.Problem(error);
+    }
+
+    private static async Task<Draft> VisibleAsync(HttpContext http, Draft draft) => draft with { Problems = await VisibleAsync(http, draft.Problems).ConfigureAwait(false) };
+
+    private static Task<IReadOnlyList<Problem>> VisibleAsync(HttpContext http, IReadOnlyList<Problem> problems) =>
+        VisibleProblems.ForAsync(problems, http.CurrentUser().UserId, http.RequestServices.GetRequiredService<IConfigurationAuthorizer>(), http.RequestAborted);
 
     private static async Task<bool> HoldsAsync(ILockService locks, Guid lockId, HttpContext http)
     {

@@ -10,14 +10,15 @@ namespace Watchpoint.Scheduling.Internal.Configuration;
 /// <summary>
 /// Applies the published <c>scheduling.*</c> entries (spec CFG §7.1): calendars and holiday sets are written in the publish transaction and
 /// evaluated from the commit on. Publishing is the only writer of <c>wp_scheduling.calendars</c> and <c>holiday_sets</c>, and publishes are
-/// serialised, so nothing is locked between the prepare and the complete.
+/// serialised, so nothing is locked between the prepare and the complete; but nobody starts to use a calendar that is being deleted or renamed.
 /// </summary>
 /// <param name="calendars">The calendars in force.</param>
 /// <param name="documents">The documents and their rules.</param>
 /// <param name="store">The store.</param>
-internal sealed class SchedulingConfigApplier(CalendarService calendars, SchedulingConfigDocuments documents, ICalendarStore store) : IConfigApplier
+/// <param name="uses">Who uses the calendars.</param>
+internal sealed class SchedulingConfigApplier(CalendarService calendars, SchedulingConfigDocuments documents, ICalendarStore store, CalendarUses uses) : IConfigApplier
 {
-    private readonly ConcurrentDictionary<ChangeSetId, SchedulingWrite> _prepared = new();
+    private readonly ConcurrentDictionary<ChangeSetId, (SchedulingWrite Write, IDisposable Closed)> _prepared = new();
 
     /// <inheritdoc />
     public string Module => SchedulingDocuments.Module;
@@ -78,24 +79,50 @@ internal sealed class SchedulingConfigApplier(CalendarService calendars, Schedul
             applied.Add(new AppliedEntry(entry.Ref, entry.Operation, after?.Version ?? 0, before?.Content, after?.Content));
         }
 
-        if (await CheckTogetherAsync(changed, deleted, ct).ConfigureAwait(false) is { } conflict)
+        if (KeyTwice(changed, deleted) is { } conflict)
         {
             return conflict;
         }
 
-        var write = new SchedulingWrite(sets, deletedSets, changed, deleted);
-        await store.WriteAsync(write, connection, transaction, ct).ConfigureAwait(false);
-        _prepared[context.ChangeSet] = write;
-        return applied;
+        // The keys that go: from here to the complete or abort nobody starts to use them.
+        var gone = deleted.Select(calendars.Find).Concat(changed.Select(c => calendars.Find(c.Id) is { } live && live.Key != c.Key ? live : null)).OfType<Calendar>().Select(c => c.Key).ToList();
+        if (!(await uses.CloseAsync(gone, context.Entries, ct).ConfigureAwait(false)).TryGetValue(out var closed, out var used))
+        {
+            return used;
+        }
+
+        var kept = false;
+        try
+        {
+            var write = new SchedulingWrite(sets, deletedSets, changed, deleted);
+            await store.WriteAsync(write, connection, transaction, ct).ConfigureAwait(false);
+            _prepared[context.ChangeSet] = (write, closed);
+            kept = true;
+            return applied;
+        }
+        finally
+        {
+            if (!kept)
+            {
+                closed.Dispose();
+            }
+        }
     }
 
     /// <inheritdoc />
     public ValueTask CompleteApplyAsync(IReadOnlyList<AppliedEntry> applied, ConfigApplyContext context, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (_prepared.TryRemove(context.ChangeSet, out var write))
+        if (_prepared.TryRemove(context.ChangeSet, out var prepared))
         {
-            calendars.ApplyCommitted(write);
+            try
+            {
+                calendars.ApplyCommitted(prepared.Write);
+            }
+            finally
+            {
+                prepared.Closed.Dispose();
+            }
         }
 
         return ValueTask.CompletedTask;
@@ -105,7 +132,11 @@ internal sealed class SchedulingConfigApplier(CalendarService calendars, Schedul
     public ValueTask AbortApplyAsync(ConfigApplyContext context, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(context);
-        _prepared.TryRemove(context.ChangeSet, out _);
+        if (_prepared.TryRemove(context.ChangeSet, out var prepared))
+        {
+            prepared.Closed.Dispose();
+        }
+
         return ValueTask.CompletedTask;
     }
 
@@ -134,27 +165,11 @@ internal sealed class SchedulingConfigApplier(CalendarService calendars, Schedul
     private static Error Invalid(DraftEntry entry, string reason) =>
         Error.Create(ErrorKind.Validation, ConfigurationErrors.EntryInvalid, ("reason", reason), ("type", entry.Ref.Type), ("id", entry.Ref.Id));
 
-    /// <summary>What only all the entries together decide: unique keys afterwards, and no calendar in use deleted or renamed.</summary>
-    private async ValueTask<Error?> CheckTogetherAsync(List<Calendar> changed, List<CalendarId> deleted, CancellationToken ct)
+    /// <summary>What only all the entries together decide: every key is still unique.</summary>
+    private Error? KeyTwice(List<Calendar> changed, List<CalendarId> deleted)
     {
         var touched = changed.Select(c => c.Id).Concat(deleted).ToHashSet();
         var keys = calendars.Calendars.Where(c => !touched.Contains(c.Id)).Select(c => c.Key).ToHashSet(StringComparer.Ordinal);
-        foreach (var calendar in changed)
-        {
-            if (!keys.Add(calendar.Key))
-            {
-                return SchedulingErrors.CalendarKeyTaken(calendar.Key);
-            }
-        }
-
-        foreach (var id in deleted.Concat(changed.Where(c => calendars.Find(c.Id) is { } live && live.Key != c.Key).Select(c => c.Id)))
-        {
-            if (await documents.UsedAsync(id, ct).ConfigureAwait(false) is { } used)
-            {
-                return used;
-            }
-        }
-
-        return null;
+        return changed.Find(c => !keys.Add(c.Key)) is { } twice ? SchedulingErrors.CalendarKeyTaken(twice.Key) : null;
     }
 }

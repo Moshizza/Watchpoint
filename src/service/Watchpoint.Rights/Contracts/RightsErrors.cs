@@ -6,6 +6,9 @@ namespace Watchpoint.Rights.Contracts;
 /// <summary>Errors of the rights module (spec RGT §13).</summary>
 public static class RightsErrors
 {
+    /// <summary>The code of <see cref="CalendarUnknown"/>.</summary>
+    public const string CalendarUnknownCode = "rights.grant.calendar_unknown";
+
     /// <summary>Unknown permission.</summary>
     public const string PermissionUnknownCode = "rights.permission.unknown";
 
@@ -164,4 +167,10 @@ public static class RightsErrors
     /// <param name="id">The operation id.</param>
     /// <returns>The error.</returns>
     public static Error CopyAlreadyUndone(Guid id) => Error.Create(ErrorKind.Conflict, CopyAlreadyUndoneCode, ("id", id.ToString()));
+
+    /// <summary>A grant names a calendar that does not exist or is being deleted.</summary>
+    /// <param name="kind">Validation for a request, conflict for a publish that was valid when it was checked.</param>
+    /// <param name="calendar">The calendar key.</param>
+    /// <returns>The error.</returns>
+    public static Error CalendarUnknown(ErrorKind kind, string calendar) => Error.Create(kind, CalendarUnknownCode, ("calendar", calendar));
 }
