@@ -2667,6 +2667,7 @@
         "commandsSucceeded": "Commandes réussies",
         "commandsFailed": "Commandes échouées",
         "commandLatencyP95Ms": "Durée des commandes (95 %)",
+        "sourceTimesBack": "Mises à jour dont l'heure recule",
         "milliseconds": "{value} ms"
       },
       "details": {

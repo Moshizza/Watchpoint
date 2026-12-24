@@ -497,8 +497,8 @@ runs without remote hosts.
   buffer** (durable locally) — so S4 (flush before cursor) still holds.
 - On reconnect: replay in sequence order at up to 20,000 observations/s; observations keep their
   `sourceTime` (the buffered time when the connector gave none), so histories are complete and
-  ordered by source time; STA applies its normal rule (older observations do not overwrite newer
-  values) so states converge to the latest values. Replayed events older than
+  ordered by source time. The replay keeps the order of the reports and the newer ones follow it, so the last value to
+  arrive is the latest one and the states converge (the state never compares source times, INT §6.1). Replayed events older than
   `Hosts:ReplayAlarmCutoff` (default 15 min) are flagged `replayed` (the node sets it on the ingest item; it is
   carried in the event record body, `EventRecordBody.Replayed`, PIP §5.3) and ALM does not raise new event-type alarms
   for them (they appear in the event journal; ALM §5, test ALM-U-126). Events that are not replayed have no flag.

@@ -91,6 +91,9 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1840, Level = LogLevel.Warning, Message = "Connection {ConnectionId} dropped {Count} reports for unknown devices in the last minute")]
     public static partial void UnknownDevices(ILogger logger, Guid connectionId, long count);
 
+    [LoggerMessage(EventId = 1899, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the source time of {Count} property values went back, last {Property} from {Previous} to {SourceTime}; the value that arrives last is kept")]
+    public static partial void SourceTimeWentBack(ILogger logger, Guid connectionId, long count, string property, DateTimeOffset previous, DateTimeOffset sourceTime);
+
     [LoggerMessage(EventId = 1841, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: the ingest failed for a batch of {Count} observations; retrying")]
     public static partial void SinkIngestFailed(ILogger logger, Exception exception, Guid connectionId, int count);
 
