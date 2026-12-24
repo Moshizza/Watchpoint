@@ -1,7 +1,5 @@
-using System.Collections.Concurrent;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
 using Watchpoint.Api.Contracts;
 using Watchpoint.Api.Contracts.Live;
 using Watchpoint.Configuration.Contracts;
@@ -65,18 +63,26 @@ internal sealed class NotifyingDraftRepository(IDraftRepository inner, DraftChan
 /// version</c>): a delta on every entry change, validation result and status change (publishing, published, failed, discarded).
 /// A draft that leaves the caller's view gets one last delta, so that the client drops it. Per-node sequence: no resume.
 /// </summary>
-internal sealed class DraftsTopic(
-    DraftChangeFeed feed, IDraftRepository repository, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, ILogger<DraftsTopic>? logger = null) : ILiveTopic
+internal sealed class DraftsTopic : ILiveTopic
 {
     private const int MaxIds = 500;
     private const int MaxSnapshot = 1_000;
-    private readonly Lock _gate = new();
-    private readonly ILogger _logger = logger ?? NullLogger<DraftsTopic>.Instance;
-    private long _sequence;
+    private readonly IDraftRepository _repository;
+    private readonly IConfigObjectTypeRegistry _types;
+    private readonly IConfigurationAuthorizer _authorizer;
+    private readonly LiveFeed<Draft> _changes;
 
-    private DraftChangeFeed Feed { get; } = feed;
+    public DraftsTopic(
+        DraftChangeFeed feed, IDraftRepository repository, IConfigObjectTypeRegistry types, IConfigurationAuthorizer authorizer, ILogger<DraftsTopic>? logger = null)
+    {
+        _repository = repository;
+        _types = types;
+        _authorizer = authorizer;
+        _changes = new LiveFeed<Draft>(Name, logger);
 
-    private IDraftRepository Repository { get; } = repository;
+        // For the life of the node.
+        feed.Changed += _changes.Publish;
+    }
 
     public string Name => "drafts";
 
@@ -122,7 +128,7 @@ internal sealed class DraftsTopic(
 
         foreach (var typeName in draft.Entries.Select(e => e.Ref.Type).Distinct(StringComparer.Ordinal))
         {
-            if (types.Find(typeName) is not { } type || !await authorizer.IsAllowedAsync(user, type.PermissionFor(ConfigAccess.Publish), null, ct).ConfigureAwait(false))
+            if (_types.Find(typeName) is not { } type || !await _authorizer.IsAllowedAsync(user, type.PermissionFor(ConfigAccess.Publish), null, ct).ConfigureAwait(false))
             {
                 return false;
             }
@@ -162,73 +168,32 @@ internal sealed class DraftsTopic(
         return ids;
     }
 
-    private long Current()
-    {
-        lock (_gate)
-        {
-            return _sequence;
-        }
-    }
-
-    private void Next(Action<long> send)
-    {
-        lock (_gate)
-        {
-            send(++_sequence);
-        }
-    }
-
-    private sealed class Subscription(DraftsTopic topic, UserId user, HashSet<Guid>? ids, ILiveSink sink) : ILiveSubscription
+    private sealed class Subscription(DraftsTopic topic, UserId user, HashSet<Guid>? ids, ILiveSink sink) : LiveSubscription<Draft>(topic._changes, sink)
     {
         // The drafts sent to the client: their next change is sent once more, even when it hides them.
-        private readonly ConcurrentDictionary<Guid, byte> _sent = new();
+        private readonly HashSet<Guid> _sent = [];
         private HashSet<Guid>? _ids = ids;
-        private bool _observing;
 
-        public async ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
+        public override async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
-            topic.Feed.Changed += OnChange;
-            _observing = true;
-            return new SubscribeOutcome(false, await SendSnapshotAsync(ct).ConfigureAwait(false));
-        }
-
-        public async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
-        {
-            if (!IdsOf(filter).TryGetValue(out var ids, out var error))
+            if (!IdsOf(filter).TryGetValue(out var next, out var error))
             {
                 return error;
             }
 
-            _ids = ids;
-            await SendSnapshotAsync(ct).ConfigureAwait(false);
+            // A complete snapshot: it replaces what the client shows, so the drafts outside the new filter leave it.
+            await RestartAsync(null, () => _ids = next, ct).ConfigureAwait(false);
             return Result.Success();
         }
 
-        public async ValueTask ResyncAsync(string reason, CancellationToken ct)
+        protected override async ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct)
         {
-            sink.Resync(reason);
-            await SendSnapshotAsync(ct).ConfigureAwait(false);
-        }
-
-        public ValueTask DisposeAsync()
-        {
-            if (_observing)
-            {
-                topic.Feed.Changed -= OnChange;
-            }
-
-            return ValueTask.CompletedTask;
-        }
-
-        private async Task<long> SendSnapshotAsync(CancellationToken ct)
-        {
-            var sequence = topic.Current();
             var candidates = new List<Draft>();
             if (_ids is { } wanted)
             {
                 foreach (var id in wanted)
                 {
-                    if (await topic.Repository.GetAsync(DraftId.From(id), ct).ConfigureAwait(false) is { } draft)
+                    if (await topic._repository.GetAsync(DraftId.From(id), ct).ConfigureAwait(false) is { } draft)
                     {
                         candidates.Add(draft);
                     }
@@ -236,8 +201,8 @@ internal sealed class DraftsTopic(
             }
             else
             {
-                candidates.AddRange(await topic.Repository.ListAsync(user, ownedOnly: false, ct).ConfigureAwait(false));
-                candidates.AddRange(await topic.Repository.ListByStatusAsync(DraftStatus.AwaitingApproval, ct).ConfigureAwait(false));
+                candidates.AddRange(await topic._repository.ListAsync(user, ownedOnly: false, ct).ConfigureAwait(false));
+                candidates.AddRange(await topic._repository.ListByStatusAsync(DraftStatus.AwaitingApproval, ct).ConfigureAwait(false));
             }
 
             var visible = new List<Draft>();
@@ -252,52 +217,29 @@ internal sealed class DraftsTopic(
                 }
             }
 
-            _sent.Clear();
             var items = visible.OrderByDescending(d => d.UpdatedAt).Take(MaxSnapshot).ToList();
-            foreach (var draft in items)
-            {
-                _sent[draft.Id.Value] = 0;
-            }
-
-            sink.SendSnapshot(sequence, [.. items.Select(d => (object)DraftSummaryDto.Of(d))]);
-            return sequence;
+            _sent.Clear();
+            _sent.UnionWith(items.Select(d => d.Id.Value));
+            return [.. items.Select(d => (object)DraftSummaryDto.Of(d))];
         }
 
-        private void OnChange(Draft draft)
+        protected override async ValueTask DeliverAsync(long sequence, Draft change, CancellationToken ct)
         {
-            if (_ids is { } wanted && !wanted.Contains(draft.Id.Value))
+            if (_ids is { } wanted && !wanted.Contains(change.Id.Value))
             {
                 return;
             }
 
-            // Runs synchronously while the rights check does (in memory), which keeps the deltas in the order of the changes.
-            _ = SendAsync(draft);
-        }
-
-        private async Task SendAsync(Draft draft)
-        {
-            try
-            {
-                Send(draft, await topic.SeesAsync(user, draft, CancellationToken.None).ConfigureAwait(false));
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                ConfigurationLog.DraftTopicFailed(topic._logger, draft.Id.Value, ex);
-            }
-        }
-
-        private void Send(Draft draft, bool sees)
-        {
+            var sees = await topic.SeesAsync(user, change, ct).ConfigureAwait(false);
             if (sees)
             {
-                _sent[draft.Id.Value] = 0;
-            }
-            else if (!_sent.TryRemove(draft.Id.Value, out _))
-            {
-                return;
+                _sent.Add(change.Id.Value);
             }
 
-            topic.Next(sequence => sink.Delta(sequence, DraftSummaryDto.Of(draft), null));
+            if (sees || _sent.Remove(change.Id.Value))
+            {
+                Sink.Delta(sequence, DraftSummaryDto.Of(change), null);
+            }
         }
     }
 }

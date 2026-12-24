@@ -354,7 +354,8 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 
 - **`ci-ok`** fails when a job failed or was cancelled, when a job was skipped although `changes` asked for it
   (`tools/ci/ci_ok.py`), or when the reports of the jobs together do not hold every test exactly once
-  (`tools/ci/shards.py verify-dotnet` / `verify-e2e`).
+  (`tools/ci/shards.py verify-dotnet` / `verify-e2e`). An E2E or UI contract file that is in no Playwright project is in no list
+  either, so the planning step of `e2e` compares the list with the files on disk and fails for it.
 - **Drafts** run the quick jobs only (about 9 of the 60 runner minutes of a full run). Marking the pull request ready for review starts the
   full run, and so does every push after that. `ci-ok` stays red on a draft with code changes and says why: a commit that had only the
   quick jobs is never green. For the full run on a draft, start the workflow by hand on its branch:
@@ -366,6 +367,19 @@ Target: the whole workflow in **8 minutes or less**, with every test running onc
 - **Downloads** from GitHub releases are cached by version and checksum, and the checksum is verified on every use: nats-server
   (`tools/ci/fetch-nats-server.sh`, pins in `deploy/versions.env`) and Electron (its installer, checksums in its package).
 - Tests are never retried.
+
+### 10.2 Packages with known security holes
+
+The .NET build refuses a vulnerable package (`NuGetAudit`). For npm, the job `ui` runs `tools/ci/audit.py` (`pnpm audit`): every
+advisory is listed; severity high or critical in a package that ships fails the job, everything else is a warning. A package ships when
+it is a runtime dependency of a workspace package (the tool packages `testing` and `eslint-plugin-watchpoint` excepted) or Electron. A registry that cannot
+be asked is a warning, never a failure.
+
+To accept one advisory for a limited time, add `{"id": "GHSA-…", "reason": "why it cannot reach us", "until": "YYYY-MM-DD"}` to
+`tools/ci/audit-exceptions.json` (90 days at most). After that date it counts again.
+
+`pnpm audit` sees the packages of the lockfile, not copies that a package ships inside itself. Monaco ships DOMPurify this way:
+`apps/desktop-ui/vite.config.ts` puts the npm package in its place and fails the build if the copy gets in.
 
 ## 11. Git workflow
 

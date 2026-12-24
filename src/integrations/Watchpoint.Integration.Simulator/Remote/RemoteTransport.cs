@@ -17,6 +17,8 @@ public sealed class RemoteTransport : IAsyncDisposable
     private readonly Dictionary<string, TaskCompletionSource<JsonElement>> _pendingCommands = new();
     private readonly object _sync = new();
     private readonly EventCursor _cursor;
+    private readonly SimTrace _trace;
+    private string _peer = string.Empty;
     private TaskCompletionSource<JsonElement>? _pendingInventory;
 
     /// <summary>The server of each device as the last inventory said: known before the platform has imported the devices.</summary>
@@ -28,8 +30,9 @@ public sealed class RemoteTransport : IAsyncDisposable
     /// <summary>How long the server has to answer <c>hello</c> with <c>welcome</c> (C-SIM §7).</summary>
     internal static TimeSpan HandshakeTimeout { get; set; } = TimeSpan.FromSeconds(10);
 
-    internal RemoteTransport(IConnectorContext context, SimulatorSettings settings, EventCursor cursor)
+    internal RemoteTransport(IConnectorContext context, SimulatorSettings settings, EventCursor cursor, SimTrace trace)
     {
+        _trace = trace;
         _cursor = cursor;
         _context = context;
         _settings = settings;
@@ -39,6 +42,7 @@ public sealed class RemoteTransport : IAsyncDisposable
     {
         _webSocket = new ClientWebSocket();
         var uri = new Uri(_settings.Url);
+        _peer = uri.GetComponents(UriComponents.SchemeAndServer | UriComponents.Path, UriFormat.UriEscaped);
         await _webSocket.ConnectAsync(uri, ct);
 
         var helloMsg = new Dictionary<string, object?>
@@ -103,6 +107,7 @@ public sealed class RemoteTransport : IAsyncDisposable
             ms.Write(buffer, 0, result.Count);
         }
         while (!result.EndOfMessage);
+        _trace.Received(_peer, ms.GetBuffer().AsSpan(0, (int)ms.Length));
         return Encoding.UTF8.GetString(ms.ToArray());
     }
 
@@ -132,6 +137,7 @@ public sealed class RemoteTransport : IAsyncDisposable
             }
             while (!result.EndOfMessage);
 
+            _trace.Received(_peer, ms.GetBuffer().AsSpan(0, (int)ms.Length));
             var json = Encoding.UTF8.GetString(ms.ToArray());
             await HandleMessageAsync(json, ct);
         }
@@ -263,6 +269,7 @@ public sealed class RemoteTransport : IAsyncDisposable
 
         string json = JsonSerializer.Serialize(payload);
         var bytes = Encoding.UTF8.GetBytes(json);
+        _trace.Sent(_peer, (ReadOnlySpan<byte>)bytes);
         await _webSocket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
     }
 

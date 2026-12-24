@@ -20,6 +20,7 @@ using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Documents;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Testing.Async;
+using Watchpoint.Testing.Net;
 using ConnectorStatus = Watchpoint.Integration.Abstractions.Context.ConnectionStatus;
 
 namespace Watchpoint.Integrations.Tests;
@@ -405,6 +406,59 @@ public sealed class ConnectorContextTests
             new(ConnectionId.New(), h.Router, secrets, new HashSet<string>(), permitted, enabled, h.Logger);
     }
 
+    [Fact]
+    public async Task IRT_U_084_Inbound_TCP_caps_the_open_connections_of_a_listener()
+    {
+        await using var h = new ConnectionHarness();
+        var secrets = new SecretAccessor(ConnectionId.New(), new Dictionary<string, SecretId>(), h.Vault, new SecretRedaction([]), h.Logger);
+        var refused = 0L;
+        await using var endpoints = new InboundEndpoints(ConnectionId.New(), h.Router, secrets, new HashSet<string>(), true, true, h.Logger,
+            tcpRefused: count => refused = count);
+        var registration = await endpoints.RegisterTcpAsync(0, IPAddress.Loopback, async (stream, ct) =>
+        {
+            await stream.WriteAsync("+"u8.ToArray(), ct);
+            _ = await stream.ReadAsync(new byte[1], ct); // open until the peer closes
+        }, Ct);
+        var port = int.Parse(registration.Address[(registration.Address.LastIndexOf(':') + 1)..], System.Globalization.CultureInfo.InvariantCulture);
+
+        var clients = new List<TcpClient>();
+        try
+        {
+            for (var i = 0; i < InboundTcpLimit.MaxConnections; i++)
+            {
+                (await ServedAsync()).ShouldBeTrue();
+            }
+
+            (await ServedAsync()).ShouldBeFalse();
+            (await ServedAsync()).ShouldBeFalse();
+            refused.ShouldBe(2);
+            h.Logs.WithEventId(1854).ShouldHaveSingleItem();
+
+            // A place is free again once a connection ends; the listener went on.
+            clients[0].Dispose();
+            await Eventually.UntilAsync(async () => await ServedAsync(), TestTimeouts.Default, "a place is free", ct: Ct);
+        }
+        finally
+        {
+            clients.ForEach(c => c.Dispose());
+        }
+
+        async Task<bool> ServedAsync()
+        {
+            var client = new TcpClient();
+            clients.Add(client);
+            await client.ConnectAsync(IPAddress.Loopback, port, Ct);
+            try
+            {
+                return await client.GetStream().ReadAsync(new byte[1], Ct).AsTask().WaitAsync(TestTimeouts.Default, Ct) == 1;
+            }
+            catch (IOException)
+            {
+                return false;
+            }
+        }
+    }
+
     private static ObservationSink Sink(ConnectionHarness h, out ConnectionCounterSource counters)
     {
         var id = ConnectionId.New();
@@ -490,11 +544,6 @@ public sealed class ConnectorContextTests
         var secrets = new SecretAccessor(ConnectionId.New(), new Dictionary<string, SecretId>(), h.Vault, new SecretRedaction([]), h.Logger);
         InboundEndpoints Endpoints(bool permitted) =>
             new(ConnectionId.New(), h.Router, secrets, new HashSet<string>(), false, false, h.Logger, h.Udp, permitted);
-        int FreePort()
-        {
-            using var probe = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
-            return ((IPEndPoint)probe.Client.LocalEndPoint!).Port;
-        }
 
         var received = new[] { new List<string>(), new List<string>() };
         Func<UdpDatagram, CancellationToken, ValueTask> Handler(int index) => async (datagram, ct) =>
@@ -513,7 +562,7 @@ public sealed class ConnectorContextTests
         // Without the inboundUdp permission: refused.
         Should.Throw<UnauthorizedAccessException>(() => Endpoints(permitted: false).RegisterUdpAsync(0, IPAddress.Loopback, "snmp-traps", Handler(0), Ct).AsTask());
 
-        var port = FreePort();
+        var port = TestPorts.Free();
         await using var first = Endpoints(permitted: true);
         await using var second = Endpoints(permitted: true);
         var a = await first.RegisterUdpAsync(port, IPAddress.Loopback, "snmp-traps", Handler(0), Ct);

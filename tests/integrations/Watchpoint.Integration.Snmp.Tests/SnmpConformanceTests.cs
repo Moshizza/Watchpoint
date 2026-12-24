@@ -94,6 +94,8 @@ internal sealed class SnmpAgentSimulator : IVendorSimulator
 
 public sealed class SnmpConformanceTests : ConnectorConformanceTests<SnmpConnector>
 {
+    protected override (string Device, string Property, object NewValue)? RefreshedChange => ("if1", "net.interface.operStatus", "down");
+
     private static readonly string[] _profiles = ["generic-mib2", "if-mib-ports"];
 
     private static ConnectorCommand Disable(string port, DateTimeOffset deadline) =>

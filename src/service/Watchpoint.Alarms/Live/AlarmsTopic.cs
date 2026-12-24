@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Lifecycle;
 using Watchpoint.Alarms.Internal.Service;
@@ -26,19 +27,26 @@ public sealed class AlarmsTopic : ILiveTopic
     private readonly IAlarmNoticeSender _notices;
     private readonly Lock _lock = new();
     private readonly List<Subscription> _subscriptions = [];
-    private long _sequence;
+    private readonly LiveFeed<Change> _changes;
+    private readonly System.Collections.Concurrent.ConcurrentQueue<(long Number, Alarm Alarm)> _popups = new();
+    private readonly ILogger? _logger;
+    private long _popupsRaised;
+    private int _sendingPopups;
 
     private readonly IAlarmViewerDirectory? _viewers;
 
     internal AlarmsTopic(AlarmRuntime runtime, AlarmQuery query, PriorityBands bands, IAlarmNoticeSender notices,
-        Internal.Actions.AlarmPopupChannel? popups = null, IAlarmViewerDirectory? viewers = null)
+        Internal.Actions.AlarmPopupChannel? popups = null, IAlarmViewerDirectory? viewers = null, ILogger<AlarmsTopic>? logger = null)
     {
         _runtime = runtime;
         _query = query;
         _bands = bands;
         _notices = notices;
         _viewers = viewers;
+        _logger = logger;
+        _changes = new LiveFeed<Change>(Name, logger);
         runtime.Transitioned += OnTransition;
+        runtime.Recovered += () => _changes.Publish(new Change(null, null));
         if (popups is not null)
         {
             popups.Requested += OnPopup;
@@ -51,26 +59,83 @@ public sealed class AlarmsTopic : ILiveTopic
     /// </summary>
     private int OnPopup(Internal.Actions.AlarmPopup popup)
     {
-        Subscription[] targets;
+        var groups = popup.Audience.UserGroups;
+        return Notify(popup.Alarm, s => groups.Count == 0 || (_viewers is not null && _viewers.Viewer(s.User).Groups.Overlaps(groups)));
+    }
+
+    /// <summary>One notice per session that sees the alarm, whatever the number of its subscriptions.</summary>
+    private int Notify(Alarm alarm, Func<Subscription, bool>? audience = null)
+    {
+        var sent = new HashSet<SessionId>();
+        foreach (var subscription in Subscriptions())
+        {
+            try
+            {
+                if (!sent.Contains(subscription.Session) && subscription.Matches(alarm) && audience?.Invoke(subscription) != false)
+                {
+                    _notices.Send(subscription.Session, Notice(alarm));
+                    sent.Add(subscription.Session);
+                }
+            }
+#pragma warning disable CA1031 // One session that fails must not keep the popup from the others.
+            catch (Exception ex)
+#pragma warning restore CA1031
+            {
+                if (_logger is not null)
+                {
+                    AlarmsLog.PopupFailed(_logger, alarm.Id.Value, ex);
+                }
+            }
+        }
+
+        return sent.Count;
+    }
+
+    private Subscription[] Subscriptions()
+    {
         lock (_lock)
         {
-            targets = [.. _subscriptions];
+            return [.. _subscriptions];
         }
+    }
 
-        var groups = popup.Audience.UserGroups;
-        var sent = 0;
-        foreach (var subscription in targets.Where(s => s.Matches(popup.Alarm)))
+    /// <summary>Gets a value indicating whether every popup was sent (tests).</summary>
+    internal bool PopupsSent => _popups.IsEmpty && Volatile.Read(ref _sendingPopups) == 0;
+
+    /// <summary>
+    /// Sends the waiting popups, in order, on a pool thread. They do not go through the subscriptions: one that falls behind or
+    /// gets a fresh snapshot skips deltas, and a popup must neither be lost nor shown twice.
+    /// </summary>
+    private async Task SendPopupsAsync()
+    {
+        do
         {
-            if (groups.Count > 0 && (_viewers is null || !_viewers.Viewer(subscription.User).Groups.Overlaps(groups)))
+            while (_popups.TryDequeue(out var popup))
             {
-                continue;
+                var (number, alarm) = popup;
+                foreach (var subscription in Subscriptions())
+                {
+                    try
+                    {
+                        await subscription.ReadScopeAsync(CancellationToken.None).ConfigureAwait(false);
+                    }
+#pragma warning disable CA1031 // The rights of one session must not keep the popup from the others.
+                    catch (Exception ex)
+#pragma warning restore CA1031
+                    {
+                        if (_logger is not null)
+                        {
+                            AlarmsLog.PopupRightsFailed(_logger, subscription.Session.Value, ex);
+                        }
+                    }
+                }
+
+                Notify(alarm, s => s.PopupsBefore < number); // Not to one that came after the alarm: its snapshot holds it.
             }
 
-            _notices.Send(subscription.Session, Notice(popup.Alarm));
-            sent++;
+            Volatile.Write(ref _sendingPopups, 0);
         }
-
-        return sent;
+        while (!_popups.IsEmpty && Interlocked.Exchange(ref _sendingPopups, 1) == 0);
     }
 
     private static NoticeMessage Notice(Alarm alarm) => new("alarm.popup",
@@ -83,6 +148,9 @@ public sealed class AlarmsTopic : ILiveTopic
     public PermissionCode? Permission => PermissionCode.FromTrusted(ViewPermission);
 
     /// <inheritdoc />
+    public bool FiltersByRights => true;
+
+    /// <inheritdoc />
     public bool Coalescable => false;
 
     /// <inheritdoc />
@@ -93,7 +161,7 @@ public sealed class AlarmsTopic : ILiveTopic
     {
         ArgumentNullException.ThrowIfNull(user);
         ArgumentNullException.ThrowIfNull(sink);
-        var scope = await user.GetVisibleScopeAsync(PermissionCode.FromTrusted(ViewPermission), ct).ConfigureAwait(false);
+        var scope = await ScopeAsync(user, ct).ConfigureAwait(false);
         var parsed = Parse(filter, user);
         if (!parsed.TryGetValue(out var f, out var error))
         {
@@ -102,6 +170,8 @@ public sealed class AlarmsTopic : ILiveTopic
 
         return new Subscription(this, user, scope, f, sink);
     }
+
+    private ValueTask<IVisibleScope> ScopeAsync(ICurrentUser user, CancellationToken ct) => user.GetVisibleScopeAsync(Permission!.Value, ct);
 
     internal AlarmDto Dto(Alarm a, bool removed = false) => new(
         a.Id.Value, a.RuleId.Value, a.RuleKey, a.Source.Device?.Value, Camel(a.State), a.Priority, _bands.BandOf(a.Priority), a.Title.Key,
@@ -123,140 +193,137 @@ public sealed class AlarmsTopic : ILiveTopic
         }
     }
 
+    /// <summary>On the partition worker: numbers and queues the transition, nothing else (matching and sending happen elsewhere).</summary>
     private void OnTransition(AlarmTransition t)
     {
-        Subscription[] targets;
-        long sequence;
-        lock (_lock)
-        {
-            targets = [.. _subscriptions];
-            sequence = ++_sequence;
-        }
-
-        foreach (var subscription in targets)
-        {
-            subscription.Deliver(t, sequence);
-        }
-
+        _changes.Publish(new Change(t.Alarm, null));
         if (t.Kind == "alarm.raised" && _runtime.Rule(t.Alarm.RuleId)?.Display.Popup == true)
         {
-            foreach (var subscription in targets.Where(s => s.Matches(t.Alarm)))
+            _popups.Enqueue((Interlocked.Increment(ref _popupsRaised), t.Alarm));
+            if (Interlocked.Exchange(ref _sendingPopups, 1) == 0)
             {
-                _notices.Send(subscription.Session, Notice(t.Alarm));
+                ThreadPool.UnsafeQueueUserWorkItem(static topic => _ = topic.SendPopupsAsync(), this, preferLocal: false);
             }
         }
     }
 
-    private sealed class Subscription(AlarmsTopic topic, ICurrentUser user, IVisibleScope scope, AlarmFilter filter, ILiveSink sink) : ILiveSubscription
+    /// <summary>
+    /// An alarm after a transition, or a new filter of one subscription: the alarms that leave it are announced under a sequence of their own,
+    /// after the changes before it. Neither: a recovery restored alarms without a transition, every subscription gets a fresh snapshot.
+    /// </summary>
+    private sealed record Change(Alarm? Alarm, Subscription? Filtered);
+
+    private sealed class Subscription(AlarmsTopic topic, ICurrentUser user, IVisibleScope scope, AlarmFilter filter, ILiveSink sink) : LiveSubscription<Change>(topic._changes, sink)
     {
-        private readonly Lock _lock = new();
         private readonly HashSet<AlarmId> _sent = [];
-        private AlarmFilter _filter = filter;
+
+        /// <summary>The filter the client asked for last; <see cref="_filter"/> follows when its change is reached.</summary>
+        private volatile AlarmFilter _requested = filter;
+        private volatile AlarmFilter _filter = filter;
+
+        /// <summary>What the user may see, read again before every message: a right taken away also stops the changes already queued.</summary>
+        private volatile IVisibleScope _scope = scope;
 
         public SessionId Session => user.SessionId;
 
         public UserId User => user.UserId;
 
-        public bool Matches(Alarm a)
-        {
-            lock (_lock)
-            {
-                return topic._query.Matches(a, _filter, scope);
-            }
-        }
+        /// <summary>Gets the number of popups raised before the subscription started.</summary>
+        public long PopupsBefore { get; } = Interlocked.Read(ref topic._popupsRaised);
 
-        public void Deliver(AlarmTransition t, long sequence)
-        {
-            var alarm = t.Alarm;
-            lock (_lock)
-            {
-                var matches = alarm.IsOpen && topic._query.Matches(alarm, _filter, scope);
-                if (matches)
-                {
-                    _sent.Add(alarm.Id);
-                    sink.Delta(sequence, topic.Dto(alarm), null);
-                }
-                else if (_sent.Remove(alarm.Id))
-                {
-                    sink.Delta(sequence, topic.Dto(alarm, removed: true), null);
-                }
-            }
-        }
+        public bool Matches(Alarm a) => topic._query.Matches(a, _filter, _scope);
 
-        public ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
+        public async ValueTask ReadScopeAsync(CancellationToken ct) => _scope = await topic.ScopeAsync(user, ct).ConfigureAwait(false);
+
+        public override async ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct)
         {
             lock (topic._lock)
             {
                 topic._subscriptions.Add(this);
             }
 
-            return ValueTask.FromResult(new SubscribeOutcome(false, SendSnapshot()));
+            return await base.StartAsync(ct).ConfigureAwait(false);
         }
 
-        public ValueTask<Result> UpdateFilterAsync(JsonElement newFilter, CancellationToken ct)
+        public override ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
-            var parsed = Parse(newFilter, user);
-            if (!parsed.TryGetValue(out var f, out var error))
+            if (!Parse(filter, user).TryGetValue(out var next, out var error))
             {
-                return ValueTask.FromResult(Result.Failure(error!));
+                return ValueTask.FromResult(Result.Failure(error));
             }
 
-            List<Alarm> before;
-            lock (_lock)
-            {
-                _filter = f;
-                before = [.. topic._query.GetActive(AlarmFilter.All, EverythingScope.Instance).Where(a => _sent.Contains(a.Id))];
-                foreach (var a in before.Where(a => !topic._query.Matches(a, f, scope)))
-                {
-                    _sent.Remove(a.Id);
-                    sink.Delta(topic._sequence, topic.Dto(a, removed: true), null);
-                }
-            }
-
-            var added = topic._query.GetActive(f, scope).Where(a => { lock (_lock) { return _sent.Add(a.Id); } }).Select(a => (object)topic.Dto(a)).ToList();
-            if (added.Count > 0)
-            {
-                sink.SendSnapshot(topic._sequence, added);
-            }
-
+            _requested = next;
+            topic._changes.Publish(new Change(null, this));
             return ValueTask.FromResult(Result.Success());
         }
 
-        public ValueTask ResyncAsync(string reason, CancellationToken ct)
-        {
-            sink.Resync(reason);
-            SendSnapshot();
-            return ValueTask.CompletedTask;
-        }
-
-        public ValueTask DisposeAsync()
+        public override async ValueTask DisposeAsync()
         {
             lock (topic._lock)
             {
                 topic._subscriptions.Remove(this);
             }
 
-            return ValueTask.CompletedTask;
+            await base.DisposeAsync().ConfigureAwait(false);
         }
 
-        private long SendSnapshot()
+        protected override async ValueTask<IReadOnlyList<object>> ReadSnapshotAsync(CancellationToken ct)
         {
-            var sequence = Interlocked.Read(ref topic._sequence);
-            List<object> items;
-            lock (_lock)
-            {
-                var alarms = topic._query.GetActive(_filter, scope);
-                _sent.Clear();
-                foreach (var a in alarms)
-                {
-                    _sent.Add(a.Id);
-                }
+            _filter = _requested;
+            await ReadScopeAsync(ct).ConfigureAwait(false);
+            var alarms = topic._query.GetActive(_filter, _scope);
+            _sent.Clear();
+            _sent.UnionWith(alarms.Select(a => a.Id));
+            return [.. alarms.Select(a => (object)topic.Dto(a))];
+        }
 
-                items = [.. alarms.Select(a => (object)topic.Dto(a))];
+        protected override async ValueTask DeliverAsync(long sequence, Change change, CancellationToken ct)
+        {
+            await ReadScopeAsync(ct).ConfigureAwait(false);
+            if (change.Alarm is { } alarm)
+            {
+                Deliver(sequence, alarm);
+            }
+            else if (change.Filtered == this)
+            {
+                ApplyFilter(sequence);
+            }
+            else if (change.Filtered is null)
+            {
+                await SendFreshSnapshotAsync(ct).ConfigureAwait(false);
+            }
+        }
+
+        private void Deliver(long sequence, Alarm alarm)
+        {
+            if (alarm.IsOpen && Matches(alarm))
+            {
+                _sent.Add(alarm.Id);
+                Sink.Delta(sequence, topic.Dto(alarm), null);
+            }
+            else if (_sent.Remove(alarm.Id))
+            {
+                Sink.Delta(sequence, topic.Dto(alarm, removed: true), null);
+            }
+        }
+
+        /// <summary>The alarms that leave the filter in one delta; when it adds some, then everything it selects as a snapshot (the client replaces its list with it).</summary>
+        private void ApplyFilter(long sequence)
+        {
+            _filter = _requested;
+            var removed = topic._query.GetActive(AlarmFilter.All, EverythingScope.Instance).Where(a => _sent.Contains(a.Id) && !Matches(a)).ToList();
+            if (removed.Count > 0)
+            {
+                _sent.ExceptWith(removed.Select(a => a.Id));
+                Sink.Delta(sequence, new LiveDeltaBatch([.. removed.Select(a => (object)topic.Dto(a, removed: true))]), null);
             }
 
-            sink.SendSnapshot(sequence, items);
-            return sequence;
+            var selected = topic._query.GetActive(_filter, _scope);
+            if (selected.Any(a => !_sent.Contains(a.Id)))
+            {
+                _sent.UnionWith(selected.Select(a => a.Id));
+                Sink.SendSnapshot(sequence, [.. selected.Select(a => (object)topic.Dto(a))]);
+            }
         }
     }
 }

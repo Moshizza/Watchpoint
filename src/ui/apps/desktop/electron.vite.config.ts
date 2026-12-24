@@ -29,6 +29,8 @@ export default defineConfig(({ mode }) => {
       },
     },
     renderer: {
+      // The development server listens on this machine only: never set `host` to another address.
+      server: { host: 'localhost' },
       root: resolve(here, 'src/local'),
       base: './',
       plugins: [react()],

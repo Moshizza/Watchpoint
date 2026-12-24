@@ -7,7 +7,9 @@ using Watchpoint.Configuration.Contracts;
 using Watchpoint.Configuration.Internal.Api;
 using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
+using Watchpoint.Testing.Async;
 using Watchpoint.Testing.Ids;
+using Watchpoint.Testing.Live;
 using Xunit;
 
 namespace Watchpoint.Configuration.Tests;
@@ -41,24 +43,30 @@ public sealed class DraftsTopicTests
 
         // An entry change, then the stored validation result: one delta each.
         mine = await config.SetAsync(mine, "registry.location", 1, EntryOperation.Create, PublishHarness.LocationJson("Hall"));
+        await subscription.SettledAsync();
         sink.Deltas.Last().Id.ShouldBe(mine.Id.Value);
         sink.Deltas.Last().EntryCount.ShouldBe(1);
         sink.Deltas.Last().Version.ShouldBe(mine.Version);
         var before = sink.Deltas.Count;
         await config.Drafts.ValidateAsync(mine.Id, Alice, _ct);
+        await subscription.SettledAsync();
         sink.Deltas.Count.ShouldBeGreaterThanOrEqualTo(before);
 
         // Bob's draft reaches Alice once she collaborates; nothing of it before.
         bobs = await config.SetAsync(bobs, "registry.location", 2, EntryOperation.Create, PublishHarness.LocationJson("Annex"), actor: Bob);
+        await subscription.SettledAsync();
         sink.Deltas.ShouldNotContain(d => d.Id == bobs.Id.Value);
         bobs = (await config.Drafts.AddCollaboratorAsync(bobs.Id, Bob, bobs.Version, Alice, _ct)).Value;
+        await subscription.SettledAsync();
         sink.Deltas.Last().Id.ShouldBe(bobs.Id.Value);
 
         // A draft awaiting approval reaches its approvers (not its requester's own approval list, but the requester owns it).
         var carols = await config.NewDraftAsync(Carol);
         carols = await config.SetAsync(carols, "registry.location", 3, EntryOperation.Create, PublishHarness.LocationJson("Lab"), actor: Carol);
+        await subscription.SettledAsync();
         sink.Deltas.ShouldNotContain(d => d.Id == carols.Id.Value);
         (await h.Publisher.PublishDraftAsync(carols.Id, Carol, carols.Version, "please", null, _ct)).Value.Status.ShouldBe(DraftStatus.AwaitingApproval);
+        await subscription.SettledAsync();
         sink.Deltas.Last().Id.ShouldBe(carols.Id.Value);
         sink.Deltas.Last().Status.ShouldBe(DraftStatus.AwaitingApproval);
 
@@ -74,14 +82,17 @@ public sealed class DraftsTopicTests
 
         // Discarding sends one last delta, then nothing more of that draft.
         (await config.Drafts.DiscardAsync(mine.Id, Alice, _ct)).IsSuccess.ShouldBeTrue();
+        await subscription.SettledAsync();
         sink.Deltas.Last().Id.ShouldBe(mine.Id.Value);
         sink.Deltas.Last().Status.ShouldBe(DraftStatus.Discarded);
 
         // Filter by ids: the snapshot holds only those the user may see.
         await subscription.UpdateFilterAsync(Filter($$"""{"ids":["{{bobs.Id.Value}}","{{Guid.NewGuid()}}"]}"""), _ct);
         sink.Snapshot.Select(s => s.Id).ShouldBe([bobs.Id.Value]);
+        await subscription.SettledAsync();
         var count = sink.Deltas.Count;
         await config.SetAsync(await config.NewDraftAsync(Alice), "registry.location", 5, EntryOperation.Create, PublishHarness.LocationJson("Shed"));
+        await subscription.SettledAsync();
         sink.Deltas.Count.ShouldBe(count);
         await subscription.DisposeAsync();
     }
@@ -95,6 +106,43 @@ public sealed class DraftsTopicTests
         (await topic.CreateAsync(new User(Alice), Filter("""{"ids":["nope"]}"""), null, new Sink(), _ct)).Error.Code.Value.ShouldBe("api.live.filter_invalid");
         (await topic.CreateAsync(new User(Alice, ClientKind.Web), Filter("{}"), null, new Sink(), _ct)).Error.Code.Value.ShouldBe("api.client_kind.not_allowed");
         topic.Name.ShouldBe("drafts");
+    }
+
+    [Fact]
+    public async Task API_U_065_A_draft_changing_during_the_snapshot_is_shown_as_it_is_now()
+    {
+        var config = new ConfigHarness();
+        var topic = new DraftsTopic(config.Feed, config.Stored, config.Types, config.Authorizer);
+        var draft = await config.NewDraftAsync(Alice);
+        var client = new LiveClientModel(i => ((DraftSummaryDto)i).Id.ToString());
+        await using var subscription = (await topic.CreateAsync(new User(Alice), Filter("{}"), null, client, _ct)).Value;
+
+        using var held = client.HoldNextSnapshot();
+        var starting = Task.Run(async () => await subscription.StartAsync(_ct), _ct);
+        await held.ReachedAsync();
+        await config.SetAsync(draft, "registry.location", 1, EntryOperation.Create, PublishHarness.LocationJson("Hall"));
+        held.Release();
+        await starting;
+
+        await Eventually.UntilAsync(() => client.DeltaSizes.Count >= 1, ct: _ct);
+        client.View.Values.Cast<DraftSummaryDto>().Single().EntryCount.ShouldBe(1);
+    }
+
+    [Fact]
+    public async Task API_U_066_A_draft_outside_the_new_filter_leaves_the_client()
+    {
+        var config = new ConfigHarness();
+        var topic = new DraftsTopic(config.Feed, config.Stored, config.Types, config.Authorizer);
+        await config.NewDraftAsync(Alice);
+        var kept = await config.NewDraftAsync(Alice);
+        var client = new LiveClientModel(i => ((DraftSummaryDto)i).Id.ToString());
+        await using var subscription = (await topic.CreateAsync(new User(Alice), Filter("{}"), null, client, _ct)).Value;
+        await subscription.StartAsync(_ct);
+        client.View.Count.ShouldBe(2);
+
+        (await subscription.UpdateFilterAsync(Filter($$"""{"ids":["{{kept.Id.Value}}"]}"""), _ct)).IsSuccess.ShouldBeTrue();
+
+        client.View.Keys.ShouldBe([kept.Id.Value.ToString()]);
     }
 
     private sealed class Sink : ILiveSink

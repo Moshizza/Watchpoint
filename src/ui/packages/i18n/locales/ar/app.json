@@ -1060,6 +1060,8 @@
     },
     "timeline": {
       "title": "التسلسل الزمني",
+      "behind": "قد يكون السجل غير مكتمل.",
+      "reload": "إعادة التحميل",
       "empty": "لا شيء بعد",
       "by": "بواسطة {name}",
       "kinds": {
@@ -1178,6 +1180,7 @@
       "none": "ليس لديك أي صلاحية إعداد."
     },
     "notYet": "هذا المحرر غير متاح بعد.",
+    "accessEnded": "انتهى حقك في الوصول إلى هذه الصفحة.",
     "forbidden": "غير مسموح لك بفتح هذه الصفحة.",
     "drafts": {
       "active": "المسودة النشطة",
@@ -2765,6 +2768,12 @@
       "fileCategory": "الملفات: {category}",
       "fileIntegrity": "سلامة الملفات",
       "gateway": "بوابة الفيديو {name}",
+      "historyAggregates": "تجميعات السجل",
+      "historyAggregatesNode": "تجميعات السجل على {node}",
+      "historyCompression": "ضغط السجل",
+      "historyCompressionNode": "ضغط السجل على {node}",
+      "historyRetention": "الاحتفاظ بالسجل",
+      "historyRetentionNode": "الاحتفاظ بالسجل على {node}",
       "host": "مضيف التكامل {name}",
       "licence": "الترخيص",
       "load": "حِمل {node}",
@@ -2788,6 +2797,12 @@
       "eventLogAtFloor": "تدفق سجل الأحداث في حده الأدنى: مدة الاحتفاظ قصيرة.",
       "eventLogMembersDown": "{up} من {total} من خوادم سجل الأحداث تعمل.",
       "gatewayDown": "البوابة متوقفة.",
+      "historyJobFailing": "فشلت مهمة {table} {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
+      "historyJobPaused": "مهمة {table} متوقفة.",
+      "historyJobsUnreadable": "تتعذر قراءة إحصاءات مهام السجل: قاعدة البيانات غير متاحة أو مستخدمها لا يملك الصلاحية.",
+      "historyNoCompression": "لا يوجد ضغط بدون TimescaleDB.",
+      "historyNoJob": "لم يُعثر في قاعدة البيانات على أي مهمة سجل من هذا النوع.",
+      "historyPassFailing": "فشلت هذه العملية على العقدة {count, plural, one {مرة واحدة} two {مرتين} few {# مرات} other {# مرة}} على التوالي (الخطأ {error}).",
       "hostState": "حالة المضيف: {state, select, connected {متصل} degraded {متدهور} reconnecting {قيد إعادة الاتصال} faulted {معطّل} other {متوقف}} منذ {since}.",
       "licenceGrace": "الترخيص في فترة السماح حتى {until}.",
       "licenceRestricted": "الترخيص يقيّد المنتج.",
@@ -2887,6 +2902,11 @@
       "backups": {
         "ageHours": "العمر (ساعات)",
         "sizeBytes": "الحجم"
+      },
+      "history": {
+        "jobFailures": "الإخفاقات المتتالية",
+        "jobHoursSinceSuccess": "الساعات منذ آخر نجاح",
+        "jobMissedRuns": "عمليات التشغيل الفائتة"
       }
     },
     "ui": {

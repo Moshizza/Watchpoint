@@ -18,7 +18,6 @@ import {
   type Alarm,
   type RunningNode,
   reportFailure,
-  unexpectedM2Errors,
   Wpsim,
   wpsimUrl,
 } from '../../harness/index.ts';
@@ -35,7 +34,7 @@ test.afterEach(async () => {
   await reportFailure(undefined, node);
   await wpsim?.stop();
   // The kill interrupts whatever the node was doing; a remote connection that cannot reach wpsim logs warnings only.
-  const errors = node ? await unexpectedM2Errors(node) : [];
+  const errors = (await node?.unexpectedErrors()) ?? [];
   await node?.dispose();
   expect(errors, 'node logged unexpected errors').toEqual([]);
 });

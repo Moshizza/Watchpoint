@@ -3,6 +3,7 @@
 
 import argparse
 import contextlib
+import datetime
 import importlib
 import io
 import json
@@ -13,6 +14,7 @@ import tempfile
 import unittest
 
 sys.path[:0] = [str(pathlib.Path(__file__).parent), str(pathlib.Path(__file__).parents[1])]
+import audit  # noqa: E402
 import changes  # noqa: E402
 import ci_ok  # noqa: E402
 import shards  # noqa: E402
@@ -92,6 +94,28 @@ class VerifyDotnet(unittest.TestCase):
 
     def test_missing_theory_row_fails(self):
         self.assertIn("1 of 2 test cases", self.verify([case("A"), case("A")], [("A", "M", "Pass")]))
+
+
+class ScenarioFiles(unittest.TestCase):
+    def check(self, *listed, files=("M1/E-001-desktop.spec.ts", "M2/E-015-api.spec.ts")):
+        with tempfile.TemporaryDirectory() as folder:
+            root = pathlib.Path(folder)
+            for file in [*(f"e2e/scenarios/{f}" for f in files), "ui/contract/live.contract.ts", "ui/contract/support.ts"]:
+                path = root / "tests" / file
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.touch()
+            return shards.in_no_project(root, [*listed])
+
+    def test_every_file_in_a_project_passes(self):
+        self.assertEqual([], self.check("M1/E-001-desktop.spec.ts", "M2/E-015-api.spec.ts", "ui-contract/live.contract.ts"))
+
+    def test_file_that_no_project_matches_is_named(self):
+        files = ("M1/E-001-desktop.spec.ts", "M2/DSK-U-029-undock.spec.ts", "M2/E-020-desktop.ts")
+        self.assertEqual(["M2/DSK-U-029-undock.spec.ts", "M2/E-020-desktop.ts"],
+                         self.check("M1/E-001-desktop.spec.ts", "ui-contract/live.contract.ts", files=files))
+
+    def test_contract_file_is_checked_and_its_helpers_are_not(self):
+        self.assertEqual(["ui-contract/live.contract.ts"], self.check("M1/E-001-desktop.spec.ts", "M2/E-015-api.spec.ts"))
 
 
 class Changes(unittest.TestCase):
@@ -227,6 +251,45 @@ class E2ePorts(unittest.TestCase):
         used = {int(port) for port in re.findall(r"(?:port: |127\.0\.0\.1:)(\d+)", harness)}
         self.assertEqual(2, len(used))
         self.assertLessEqual(used, self.ports("tests/e2e/compose/e2e.yml"))
+
+
+class Audit(unittest.TestCase):
+    TODAY = datetime.date(2026, 1, 10)
+
+    def advisory(self, key, severity="high", module="lib", path="src__ui__packages__ui>lib"):
+        return {"github_advisory_id": key, "severity": severity, "module_name": module, "vulnerable_versions": "<2",
+                "patched_versions": ">=2", "findings": [{"paths": [path]}]}
+
+    def judge(self, everything, runtime=(), exceptions=()):
+        report = lambda advisories: {"advisories": {str(i): a for i, a in enumerate(advisories)}}
+        lines, failed = audit.judge(report(everything), report(runtime), list(exceptions), self.TODAY)
+        return "\n".join(lines), failed
+
+    def test_high_fails_in_what_ships_only(self):
+        a = self.advisory("A")
+        self.assertTrue(self.judge([a], [a])[1])
+        self.assertFalse(self.judge([a])[1], "a tool warns")
+        self.assertIn("::warning::high lib", self.judge([a])[0])
+        low = self.advisory("B", "moderate")
+        self.assertFalse(self.judge([low], [low])[1])
+
+    def test_electron_ships_and_tool_workspaces_do_not(self):
+        self.assertTrue(self.judge([self.advisory("A", module="electron")])[1])
+        for path in ("src__ui__packages__testing>happy-dom>ws", "src__ui__packages__eslint-plugin-watchpoint>eslint>cross-spawn"):
+            helper = self.advisory("B", path=path)
+            self.assertFalse(self.judge([helper], [helper])[1], path)
+
+    def test_an_exception_holds_until_its_date(self):
+        a = self.advisory("A")
+        entry = {"id": "A", "reason": "not reachable", "until": "2026-01-10"}
+        self.assertFalse(self.judge([a], [a], [entry])[1])
+        for wrong in ({"until": "2026-01-09"}, {"until": "2026-05-01"}, {"reason": " "}):
+            self.assertTrue(self.judge([a], [a], [entry | wrong])[1], wrong)
+
+    def test_the_file_of_exceptions_is_valid(self):
+        for entry in json.loads(audit.EXCEPTIONS.read_text(encoding="utf-8")):
+            self.assertEqual({"id", "reason", "until"}, set(entry))
+            datetime.date.fromisoformat(entry["until"])
 
 
 if __name__ == "__main__":

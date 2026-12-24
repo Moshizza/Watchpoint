@@ -19,7 +19,8 @@ services:
     volumes:
       - pgdata:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U watchpoint -d watchpoint"]
+      # Over TCP: while the image sets the database up it runs a temporary server, on the socket only, and stops it again.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U watchpoint -d watchpoint"]
       interval: 5s
       timeout: 3s
       retries: 20

@@ -1060,6 +1060,8 @@
     },
     "timeline": {
       "title": "Timeline",
+      "behind": "The history may be incomplete.",
+      "reload": "Reload",
       "empty": "Nothing yet",
       "by": "by {name}",
       "kinds": {
@@ -1178,6 +1180,7 @@
       "none": "You have no configuration permission."
     },
     "notYet": "This editor is not available yet.",
+    "accessEnded": "Your access to this page has ended.",
     "forbidden": "You are not allowed to open this page.",
     "drafts": {
       "active": "Active draft",
@@ -2765,6 +2768,12 @@
       "fileCategory": "Files: {category}",
       "fileIntegrity": "File integrity",
       "gateway": "Video gateway {name}",
+      "historyAggregates": "History aggregates",
+      "historyAggregatesNode": "History aggregates on {node}",
+      "historyCompression": "History compression",
+      "historyCompressionNode": "History compression on {node}",
+      "historyRetention": "History retention",
+      "historyRetentionNode": "History retention on {node}",
       "host": "Integration host {name}",
       "licence": "Licence",
       "load": "Load of {node}",
@@ -2788,6 +2797,12 @@
       "eventLogAtFloor": "The event log stream is at its minimum size: retention is short.",
       "eventLogMembersDown": "{up} of {total} event log servers are up.",
       "gatewayDown": "The gateway is down.",
+      "historyJobFailing": "The job for {table} has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
+      "historyJobPaused": "The job for {table} is switched off.",
+      "historyJobsUnreadable": "The history job statistics cannot be read: the database is unreachable or its user lacks the right.",
+      "historyNoCompression": "No compression without TimescaleDB.",
+      "historyNoJob": "No history job of this kind was found in the database.",
+      "historyPassFailing": "This pass of the node has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
       "hostState": "The host is {state, select, connected {ready} degraded {degraded} reconnecting {restarting} faulted {faulted} other {stopped}} since {since}.",
       "licenceGrace": "The licence is in its grace period until {until}.",
       "licenceRestricted": "The licence restricts the product.",
@@ -2887,6 +2902,11 @@
       "backups": {
         "ageHours": "Age (hours)",
         "sizeBytes": "Size"
+      },
+      "history": {
+        "jobFailures": "Consecutive failures",
+        "jobHoursSinceSuccess": "Hours since the last success",
+        "jobMissedRuns": "Missed runs"
       }
     },
     "ui": {

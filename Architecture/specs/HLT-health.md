@@ -60,6 +60,7 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Node resources | CPU %, memory working set, GC pause p99, thread pool queue, disk free per data volume, open handles | CPU 80/95 %; memory 80/90 % of limit; disk free 15/5 % (or 20/5 GB) immediate |
 | Clock | NTP offset vs peers (cluster) and vs `GET /api/v1/time` peers | 1 s / 2 s (CLU skew limit) |
 | Database | Reachable, latency p95, connections used/max, replication lag (HA), database size, longest transaction, table bloat estimate (weekly) | latency 50/200 ms; connections 80/95 %; lag 5/30 s |
+| History jobs | TimescaleDB policy jobs: one site item each for retention, compression and the aggregates, showing its worst job. The passes a node runs itself (HIS §8–§10, event 3211): one item per node and kind. Consecutive failures, missed runs, hours since the last success, error code | failures 3/20; missed runs 2/4 |
 | Event log | NATS cluster members up, JetStream storage used, stream lag per consumer, R3 health; `log.effectiveRetention` = bytes the stream may hold (`MaxBytes` actually reserved, PIP §5.1) / ingest bytes per second, shown as a duration next to `Log:Retention` | storage 80/90 %; consumer lag 10,000/100,000 records; effective retention < `Log:Retention` → Warning, < 2 × `State:SnapshotInterval` → Error, and `ready` degraded (reason `logRetention`) while the stream is sized at its 64 MB floor |
 | Pipeline | Ingest rate, latency p95 (received → subscribers done), partition backlog, coalesced and quota-dropped counts, side-effect queues depth | latency 300 ms / 1 s; backlog 5,000/50,000 |
 | Integrations | Per connection state, reasons, flooding, silent connector; per host state, restarts | state Faulted → Error; Degraded/Reconnecting > 5 min → Warning |
@@ -70,6 +71,17 @@ public sealed record HealthSnapshot(DateTimeOffset At, HealthStatus Overall, IRe
 | Licence | State, grace, usage vs quotas | Grace → Warning; Restricted → Error |
 | Backups | Last successful backup age, last backup size | > 26 h / > 72 h |
 | Configuration (T3.02f) | `configuration.calendars`: calendars that are used and do not exist, with how many alarm rules and users with scheduled grants use them (SCH §8; which ones: log 2356) | any → Error |
+
+History jobs: **missed runs** is how long a job is behind, divided by its own schedule, so one rule fits a 15-minute
+refresh and a daily retention. A job that does not fail is behind once its next start has passed; a failing one, since
+its last success. For a database job the time is never counted from before the database server started, so a server that
+was off for days is not late while its jobs catch up; a job not due yet (a new installation) is not behind. Three
+failures in a row are a warning (one is often a busy table or a restart). A job switched off is a warning. The database jobs are the
+same on every node (scope `Site`); the passes are each node's own (scope `Node`). Without TimescaleDB only the passes
+count, and compression is reported as not used. Statistics that cannot be read
+(database unreachable, a user without the right) or no job of a kind in the database are Unknown, never Ok. The error is
+the SQLSTATE or exception type only, never a message, which could carry row values; the database shows the code of a
+policy job only to the job's owner. One query on the job views per collection, no lock on a history table.
 
 Labels and messages are K `Message` values (key + arguments, translated by the clients). Each
 collector reads a narrow source interface declared in `Watchpoint.Health` (`INodeResourceSource`,
@@ -90,9 +102,10 @@ the IT group. The kinds are declared at composition (`AddSystemEvents`, EVT §6)
 once, so while the event log is unavailable its event waits (in order, at most 1,000, in memory) and is
 published with a later snapshot, at the time of that snapshot; an event the publisher refuses is logged (3704) and dropped.
 
-Each collector declares its `Scope`: `Site` for items that every node measures alike (Database, Event log, Files, Security,
-Licence, Backups), `Node` (the default) for items that one node alone reports (its resources, the connections it runs). The
-events of node items are raised by their node, those of site items by one node of the cluster (§6). `Site` is only right when
+Each collector declares its `Scope` (a reading can name its own): `Site` for items that every node measures alike (Database,
+Event log, Files, Security, Licence, Backups), `Node` (the default) for items that one node alone reports (its resources),
+`Roaming` for work that runs on one node at a time and moves between them (the connections). The
+events of node items are raised by their node, those of site and roaming items by one node of the cluster (§6). `Site` is only right when
 every node sees the item: what the reporting node does not see raises no event. So a database that one *other* node cannot
 reach raises none; the dashboard shows it on that node.
 
@@ -123,8 +136,23 @@ reach raises none; the dashboard shows it on that node.
     had. Two nodes give the same event the same id, and the log stores an id once within its duplicate window (2 min).
   - A node that knows no report while the cluster has other members listens for 15 s before it starts a new chain. When all
     nodes restarted, the faults present raise their events again, like those of node items.
-- A snapshot is not sent while the NATS connection is not open: the client would wait for the reconnection and stop the
-  node's health loop for the whole outage.
+- **Roaming items raise their events once per site too** (T9.02g), wherever the work runs. Otherwise a connection fault never
+  recovers after a failover (the node that raised it is gone, the next one never saw it), and is raised again when the
+  connection fails on the next node as well.
+  - Each node sends the statuses of the roaming items it has with its snapshot (`Roaming`). The `site-health` node compares
+    them with the same `SiteHealthReport`, so ids, waiting events and the takeover work as above. While an item moves, two
+    nodes can list it: the best status counts. Snapshots older than 30 s do not count.
+  - A state can be **undecided**: it is shown on the dashboard, but neither raises nor ends a fault. A connection is undecided
+    while it starts, reconnects (for at most 5 min, then it is a warning) or stops, so a connector that fails at every
+    restart is one fault, not one per attempt.
+  - An item that no node lists keeps its reported status, because a connection that moves is on no node for a while. Once every
+    member has sent a snapshot in the last 30 s and none has listed the item for 2 min, its fault is over: the connection was
+    disabled or deleted, or no node can run it. This is not known sooner: a node learns of a connection changed on
+    another node only at its next start. While a member is silent, the fault stays.
+  - The statuses are compared once per snapshot: a fault that begins and ends while no node holds the lease raises no event.
+- Publishing a snapshot never waits for NATS: the client holds a send when the connection is lost just before it, or takes
+  no more data, and that would stop the node's health loop. One send runs at a time; meanwhile only the latest snapshot is
+  kept for the next, and the node's own subscribers get every one at once. While the connection is not open nothing is sent.
 - History: 5-minute aggregates (min/avg/max per metric) stored in `wp_health.metrics_5m` for 30
   days (sparkline charts and the capacity advisor).
 
@@ -245,7 +273,17 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | HLT-U-041 | The report survives the JSON of the snapshot channel; the site-wide collectors |
 | HLT-I-001 | On a real cluster (lease, core NATS, `WP_SYS` R3) the events are in the log once, across the isolation and the return of the reporting node |
 | HLT-I-002 | A snapshot does not wait for a lost NATS connection |
+| HLT-U-052 | A send that waits holds no snapshot back; the latest one is sent after it, also when it failed |
 | HLT-U-045 | Objects whose calendar does not exist (T3.02f) |
+| HLT-U-042 | History jobs: thresholds on consecutive failures and missed runs |
+| HLT-U-043 | History jobs: the item shows its worst job, against that job's own schedule |
+| HLT-U-044 | History jobs: node passes are node items; unreadable or missing statistics are Unknown |
+| HLT-U-046 | History jobs: a job not due yet, and one catching up after an outage, are fine |
+| HLT-U-047 | A connection fault recovers on the node that takes the connection over |
+| HLT-U-048 | A connection that is faulted on the next node too raises no second event |
+| HLT-U-050 | A connection that starts, reconnects or stops neither raises nor recovers an event |
+| HLT-U-051 | The fault of a connection that no node has any more ends after 2 min, but not while a member is silent |
+| HLT-U-053 | An open dashboard says that access ended when the right to view it is lost (API §8.6) |
 | X-HLT-EVT-C-001 | The loops run from the start of a real node without failing |
 
 ## 12. Tasks
@@ -256,3 +294,5 @@ preview; unknown or expired bundle), `health.bundle.too_large` (> 2 GB → narro
 | T9.05b | §5, §6, §10 | HLT-U-032…HLT-U-036, EVT-U-030, X-EVT-ALL-C-001, X-HLT-EVT-C-001 |
 | T9.05e | §5, §6 site-wide events once per site | HLT-U-037…HLT-U-041, HLT-I-001, HLT-I-002, EVT-U-031 |
 | T3.02f | §5 (Configuration) | HLT-U-045 |
+| T9.02g | §5, §6 roaming items | HLT-U-047, HLT-U-048, HLT-U-050, HLT-U-051 |
+| T9.05d | §5 | HLT-U-042…HLT-U-044, HLT-U-046, HIS-U-057, HIS-I-025, HIS-I-026 |

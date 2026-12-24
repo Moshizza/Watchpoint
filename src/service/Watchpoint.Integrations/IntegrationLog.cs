@@ -128,6 +128,9 @@ internal static partial class IntegrationLog
     [LoggerMessage(EventId = 1853, Level = LogLevel.Warning, Message = "Connection {ConnectionId} restarts in {Delay} (attempt {Attempt})")]
     public static partial void RestartScheduled(ILogger logger, Guid connectionId, TimeSpan delay, int attempt);
 
+    [LoggerMessage(EventId = 1854, Level = LogLevel.Warning, Message = "Connection {ConnectionId}: inbound TCP connections over the limit of {Limit} are closed (logged once a minute)")]
+    public static partial void InboundTcpRefused(ILogger logger, Guid connectionId, int limit);
+
     [LoggerMessage(EventId = 1860, Level = LogLevel.Error, Message = "Watchdog: command {CommandId} on connection {ConnectionId} hung past its deadline; restarting the connection")]
     public static partial void HungCommand(ILogger logger, Guid connectionId, Guid commandId);
 

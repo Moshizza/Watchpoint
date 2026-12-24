@@ -2,12 +2,15 @@ using Shouldly;
 using Watchpoint.Alarms.Contracts;
 using Watchpoint.Alarms.Internal.Engine;
 using Watchpoint.Alarms.Internal.Lifecycle;
+using Watchpoint.Alarms.Internal.Service;
+using Watchpoint.Alarms.Live;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model.Contracts;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
+using Watchpoint.Testing.Live;
 using Xunit;
 
 namespace Watchpoint.Alarms.Tests;
@@ -64,6 +67,12 @@ public sealed class RecoveryReplayTests : AlarmRig
             _alarms.Restore(_partition, snapshot?.Alarms ?? []);
             _evaluation.Restore(_partition, snapshot?.Evaluation ?? []);
             _alarms.RestoreCheckpoint(_partition, snapshot?.Checkpoint ?? 0);
+            Regain(batchSize);
+        }
+
+        /// <summary>The recovery of the partition from what the node has in memory: the log after its checkpoint.</summary>
+        public void Regain(int batchSize)
+        {
             foreach (var batch in _test._log.Where(r => r.Sequence > _subscriber.GetRecoveryCheckpoint(_partition)).ToList().Chunk(batchSize))
             {
                 var context = new PartitionContext(_partition, null) { IsRecovering = true, Now = _t0.AddHours(1) };
@@ -72,6 +81,7 @@ public sealed class RecoveryReplayTests : AlarmRig
             }
 
             ((IPartitionSubscriber)_subscriber).OnRecoveryCompleted(_partition, _test._log.Count);
+            _subscriber.OnPartitionsRecovered([_partition]);
         }
 
         private void Run(Action<PartitionContext> call, int s = 0)
@@ -252,6 +262,120 @@ public sealed class RecoveryReplayTests : AlarmRig
         node.Open.Select(a => (a.RuleKey, a.Count)).ShouldBe([("test.rule", 2), ("state", 1)]);
         _log.Skip(4).Select(r => r.Envelope.Kind).ShouldBe(["alarm.raised", "alarm.occurred"], ignoreOrder: true);
         Killed(node, batchSize);
+    }
+
+    [Fact]
+    public async Task ALM_U_159_Transitions_applied_after_the_replay_reach_an_open_list_in_order()
+    {
+        Rule(ForcedUntilClosed);
+        Rule(WhileForced, key: "state");
+        var live = new Node(this);
+        live.Input(Forced(1));
+        _loseFollowUps = true;
+        live.Input(Position("forced", 2), Forced(2));
+        _loseFollowUps = false;
+        var node = new Node(this);
+        node.Recover(null, 500);
+        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands, new DiscardingNoticeSender());
+        var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
+        await using var subscription = (await topic.CreateAsync(new LiveOrderTests.User(), System.Text.Json.JsonDocument.Parse("{}").RootElement, null, client, TestContext.Current.CancellationToken)).Value;
+        await subscription.StartAsync(TestContext.Current.CancellationToken);
+        client.View.Count.ShouldBe(1);
+
+        node.Tick(100);
+        node.Tick(101);
+
+        await subscription.SettledAsync();
+        client.Overtaken.ShouldBe(0);
+        client.DeltaSizes.ShouldBe([1, 1]);
+        client.View.Values.Cast<AlarmDto>().Select(a => (a.RuleKey, a.Count)).ShouldBe([("test.rule", 2), ("state", 1)], ignoreOrder: true);
+    }
+
+    /// <summary>A list of all the alarms of a node, opened now.</summary>
+    private async Task<(LiveClientModel Client, Watchpoint.Api.Contracts.Live.ILiveSubscription Subscription)> OpenListAsync(Node node)
+    {
+        var ct = TestContext.Current.CancellationToken;
+        var topic = new AlarmsTopic(node.Runtime, new AlarmQuery(node.Runtime, _h.Facts, _bands), _bands, new DiscardingNoticeSender());
+        var client = new LiveClientModel(i => ((AlarmDto)i).Id.ToString(), i => ((AlarmDto)i).Removed);
+        var subscription = (await topic.CreateAsync(new LiveOrderTests.User(), System.Text.Json.JsonDocument.Parse("{}").RootElement, null, client, ct)).Value;
+        await subscription.StartAsync(ct);
+        return (client, subscription);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ALM_U_164_Alarms_restored_by_a_recovery_reach_a_list_that_is_already_open(bool stored)
+    {
+        Rule(ForcedUntilClosed);
+        Rule(WhileForced, key: "state");
+        var live = new Node(this);
+        live.Input(Forced(1), Position("forced", 1));
+        var node = new Node(this);
+        var (client, subscription) = await OpenListAsync(node);
+        await using var _ = subscription;
+        client.View.ShouldBeEmpty();
+
+        node.Recover(stored ? live.Snapshot() : null, 1);
+
+        await subscription.SettledAsync();
+        client.View.Values.Cast<AlarmDto>().Select(a => a.RuleKey).ShouldBe(["test.rule", "state"], ignoreOrder: true);
+        client.Snapshots.ShouldBe(2, "one when the list was opened, one for the recovery");
+
+        // The list goes on with the changes.
+        node.Input(Forced(200));
+        await subscription.SettledAsync();
+        client.View.Values.Cast<AlarmDto>().Single(a => a.RuleKey == "test.rule").Count.ShouldBe(2);
+        client.Overtaken.ShouldBe(0);
+        client.Snapshots.ShouldBe(2);
+    }
+
+    [Fact]
+    public async Task ALM_U_164_Recoveries_that_wait_together_give_one_snapshot()
+    {
+        Rule(ForcedUntilClosed);
+        var live = new Node(this);
+        live.Input(Forced(1));
+        var node = new Node(this);
+        var (client, subscription) = await OpenListAsync(node);
+        await using var _ = subscription;
+
+        using var held = client.HoldNextSnapshot();
+        node.Recover(null, 500);
+        await held.ReachedAsync();
+        node.Runtime.OnRecovered();
+        node.Input(Forced(200));
+        node.Runtime.OnRecovered();
+        node.Runtime.OnRecovered();
+        held.Release();
+
+        await subscription.SettledAsync();
+        client.Snapshots.ShouldBe(3, "when opened, for the first recovery, and one for the three that waited");
+        client.View.Values.Cast<AlarmDto>().Single().Count.ShouldBe(2);
+        client.Overtaken.ShouldBe(0);
+    }
+
+    [Fact]
+    public async Task ALM_U_165_An_alarm_closed_on_another_node_leaves_the_open_list_when_the_partition_comes_back()
+    {
+        Rule(ForcedUntilClosed);
+        var first = new Node(this);
+        first.Input(Forced(1));
+        var (client, subscription) = await OpenListAsync(first);
+        await using var _ = subscription;
+        client.View.Count.ShouldBe(1);
+
+        // The partition moves to another node, which closes the alarm, then it comes back.
+        var other = new Node(this);
+        other.Recover(null, 500);
+        other.Operator(l => l.Acknowledge(other.Open.Single().Id, _op, _t0.AddSeconds(2)).Value);
+        other.Input(Event("doorPosition.closedAgain", 3));
+        other.Open.ShouldBeEmpty();
+        first.Regain(500);
+
+        await subscription.SettledAsync();
+        first.Open.ShouldBeEmpty();
+        client.View.ShouldBeEmpty();
     }
 
     [Fact]

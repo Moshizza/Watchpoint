@@ -12,6 +12,8 @@ this file only adds what differs for agents that are not Claude Code.
 - **Branch**: `<agent-name>/<task-id>-<slug>` as in CLAUDE.md §2. If your platform forces
   its own branch name, put the forced name in the task's **Owner** field instead and say so
   in the pull request description.
+- **Task files**: your pull request changes your own task's file and no other task's file
+  (CLAUDE.md §2).
 - **Claim when you cannot push early** (e.g. Jules): your branch is invisible until you
   submit, so the person starting you comments `Taken by <agent-name>` on the issue *before*
   you start, and gives you the task id explicitly. Other agents skip tasks with that comment

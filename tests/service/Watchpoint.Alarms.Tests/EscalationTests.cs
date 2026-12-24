@@ -63,6 +63,30 @@ public sealed class EscalationTests : AlarmRig
     }
 
     [Fact]
+    public void ALM_U_163_A_reader_never_sees_half_an_escalation()
+    {
+        // The step's groups are read while the step fires: whoever reads the alarm then sees it before the step or after it.
+        var read = new List<(int Priority, int Level)>();
+        AlarmId id = default;
+        var groups = new ReadHook(() =>
+        {
+            if (id != default)
+            {
+                var alarm = Current(id);
+                read.Add((alarm.Priority, alarm.EscalationLevel));
+            }
+        });
+        var rule = Rule(new EscalationStep(_min, EscalationWhen.NotAcknowledged, 100, groups, true, null));
+        id = Raise(rule, Ids.D1).Id;
+
+        Tick(Ids.D1, 60);
+
+        read.ShouldNotBeEmpty();
+        read.Except([(400, 0), (100, 1)]).ShouldBeEmpty();
+        Current(id).EscalationLevel.ShouldBe(1);
+    }
+
+    [Fact]
     public void ALM_U_080_NotResolved_step_skips_resolved_alarms()
     {
         var rule = Rule(Step(_min, EscalationWhen.NotResolved));
@@ -199,5 +223,20 @@ public sealed class EscalationTests : AlarmRig
         restored.LouderSound.ShouldBeTrue();
         restored.EscalatedSteps.ShouldBe([0, 1]);
         restored.EscalationLevel.ShouldBe(2);
+    }
+
+    private sealed class ReadHook(Action onRead) : IReadOnlyList<UserGroupId>
+    {
+        public int Count => 1;
+
+        public UserGroupId this[int index] => _guards;
+
+        public IEnumerator<UserGroupId> GetEnumerator()
+        {
+            onRead();
+            yield return _guards;
+        }
+
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
     }
 }

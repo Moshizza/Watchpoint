@@ -32,24 +32,38 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     private readonly HeldAcknowledgements _heldAcks = new();
     private MqttCounters _counters = new();
     private DateTimeOffset _heldAckLogged = DateTimeOffset.MinValue;
+    private DateTimeOffset _queueFullLogged = DateTimeOffset.MinValue;
+    private DateTimeOffset _tooLargeLogged = DateTimeOffset.MinValue;
+    private IncomingQueue _incoming = null!;
+    private MqttTrace _trace = null!;
+    private SecretMask _traceMask = new();
 
     private readonly ConcurrentDictionary<string, DateTimeOffset> _lastMessageTime = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, (WpValue Value, DateTimeOffset? Time)> _coalescedProperties = new(StringComparer.Ordinal);
+    /// <summary>Guards the order of property reports between the receive loop and the timers, and the two maps below.</summary>
+    private readonly Lock _reports = new();
+    private readonly Dictionary<(string NativeId, string Path), PropertyValue> _coalescedProperties = [];
+    private readonly Dictionary<(string NativeId, string Path), (PropertyValue Last, DateTimeOffset StaleAt)> _staleAfter = [];
+    private ITimer? _coalescedTimer;
     private readonly ConcurrentDictionary<string, int> _messageCountPerSec = new(StringComparer.Ordinal);
     private DateTimeOffset _lastSecWindow = DateTimeOffset.MinValue;
     private int _burstCount;
     private readonly ConcurrentDictionary<string, TaskCompletionSource<MqttApplicationMessage>> _pendingResponses = new(StringComparer.Ordinal);
 
+    /// <summary>Gets the settings as read (tests).</summary>
+    internal MqttSettings Settings => _settings;
+
     public override async ValueTask<Result> InitializeAsync(IConnectorContext context, CancellationToken ct)
     {
         await base.InitializeAsync(context, ct).ConfigureAwait(false);
 
-        var settingsRes = ParseAndValidateSettings(context.Settings);
+        var settingsRes = MqttSettingsParser.Parse(context.Settings);
         if (!settingsRes.IsSuccess) return Result.Failure(settingsRes.Error);
 
         _settings = settingsRes.Value;
         _rules.Clear();
         _counters = new();
+        _coalescedProperties.Clear();
+        _staleAfter.Clear();
 
         if (context.Settings.TryGetProperty("mappings", out var mappingsEl) && mappingsEl.ValueKind == JsonValueKind.Array)
         {
@@ -71,113 +85,12 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
         _inventory = new DynamicInventory(context, _settings.MaxDevices);
         _session = new MqttSession();
+        _trace = new MqttTrace(Logger, () => _traceMask);
+        _incoming = new IncomingQueue(ProcessApplicationMessageAsync, _settings.MaxQueuedMessages, IncomingQueue.DefaultMaxBytes, OnQueueFull,
+            ex => MqttLog.MqttMessageFailed(Logger, ex));
 
         await _inventory.RestoreAsync(ct).ConfigureAwait(false);
         return Result.Success();
-    }
-
-    private static Result<MqttSettings> ParseAndValidateSettings(JsonElement element)
-    {
-        var errors = new List<FieldError>();
-
-        if (!element.TryGetProperty("host", out var hostEl) || string.IsNullOrWhiteSpace(hostEl.GetString()))
-        {
-            errors.Add(CommonErrors.RequiredAt("/host"));
-        }
-
-        if (!element.TryGetProperty("mappings", out var mapsEl) || mapsEl.ValueKind != JsonValueKind.Array || mapsEl.GetArrayLength() == 0)
-        {
-            errors.Add(CommonErrors.RequiredAt("/mappings"));
-        }
-
-        if (errors.Count > 0)
-        {
-            return Result.Failure<MqttSettings>(CommonErrors.ValidationFailed(errors));
-        }
-
-        var host = hostEl.GetString()!;
-        var port = element.TryGetProperty("port", out var pEl) ? pEl.GetInt32() : 1883;
-        var protoVer = element.TryGetProperty("protocolVersion", out var pvEl) ? pvEl.GetString()! : "5.0";
-        var allowPlain = element.TryGetProperty("allowPlain", out var apEl) && apEl.GetBoolean();
-
-        var tls = new MqttTlsSettings();
-        if (element.TryGetProperty("tls", out var tlsEl) && tlsEl.ValueKind == JsonValueKind.Object)
-        {
-            var en = tlsEl.TryGetProperty("enabled", out var enEl) && enEl.GetBoolean();
-            var mode = tlsEl.TryGetProperty("mode", out var mEl) ? mEl.GetString()! : "system";
-            var ca = tlsEl.TryGetProperty("customCaCertificate", out var caEl) ? caEl.GetString() : null;
-            var pin = tlsEl.TryGetProperty("pinnedCertificateThumbprint", out var pinEl) ? pinEl.GetString() : null;
-            tls = new MqttTlsSettings
-            {
-                Enabled = en,
-                Mode = mode,
-                CustomCaCertificate = ca,
-                PinnedCertificateThumbprint = pin,
-            };
-        }
-
-        if (!tls.Enabled && !allowPlain)
-        {
-            return Result.Failure<MqttSettings>(CommonErrors.ValidationFailed([
-                CommonErrors.InvalidFormatAt("/allowPlain", "Plain text MQTT connection requires allowPlain=true.")
-            ]));
-        }
-
-        var clientId = element.TryGetProperty("clientId", out var cIdEl) ? cIdEl.GetString() : null;
-        var cleanSession = element.TryGetProperty("cleanSession", out var csEl) && csEl.GetBoolean();
-        var keepAlive = element.TryGetProperty("keepAlive", out var kaEl) ? kaEl.GetString()! : "PT30S";
-
-        var auth = new MqttAuthSettings();
-        if (element.TryGetProperty("auth", out var authEl) && authEl.ValueKind == JsonValueKind.Object)
-        {
-            var u = authEl.TryGetProperty("username", out var uEl) ? uEl.GetString() : null;
-            var cert = authEl.TryGetProperty("clientCertificate", out var cEl) && cEl.GetBoolean();
-            auth = new MqttAuthSettings { Username = u, ClientCertificate = cert };
-        }
-
-        MqttAvailabilitySettings? avail = null;
-        if (element.TryGetProperty("availability", out var avEl) && avEl.ValueKind == JsonValueKind.Object)
-        {
-            avail = new MqttAvailabilitySettings
-            {
-                Topic = avEl.GetProperty("topic").GetString()!,
-                OnlinePayload = avEl.GetProperty("onlinePayload").GetString()!,
-                OfflinePayload = avEl.GetProperty("offlinePayload").GetString()!,
-            };
-        }
-
-        var maxMsgs = element.TryGetProperty("maxMessagesPerSecond", out var mmEl) ? mmEl.GetInt32() : 5000;
-        var maxDevices = element.TryGetProperty("maxDevices", out var mdEl) ? mdEl.GetInt32() : 10000;
-
-        TimeSpan? staleAfter = null;
-        if (element.TryGetProperty("staleAfter", out var saEl) && saEl.GetString() is { } saStr && saStr.StartsWith("PT", StringComparison.Ordinal) && int.TryParse(saStr[2..^1], CultureInfo.InvariantCulture, out var saSec))
-        {
-            staleAfter = TimeSpan.FromSeconds(saSec);
-        }
-
-        TimeSpan? devOffAfter = null;
-        if (element.TryGetProperty("deviceOfflineAfter", out var doaEl) && doaEl.GetString() is { } doaStr && doaStr.StartsWith("PT", StringComparison.Ordinal) && int.TryParse(doaStr[2..^1], CultureInfo.InvariantCulture, out var doaSec))
-        {
-            devOffAfter = TimeSpan.FromSeconds(doaSec);
-        }
-
-        return Result.Success(new MqttSettings
-        {
-            Host = host,
-            Port = port,
-            ProtocolVersion = protoVer,
-            AllowPlain = allowPlain,
-            Tls = tls,
-            ClientId = clientId,
-            CleanSession = cleanSession,
-            KeepAlive = keepAlive,
-            Auth = auth,
-            Availability = avail,
-            MaxMessagesPerSecond = maxMsgs,
-            MaxDevices = maxDevices,
-            StaleAfter = staleAfter,
-            DeviceOfflineAfter = devOffAfter,
-        });
     }
 
     public override async ValueTask<ConnectionTestResult> TestAsync(CancellationToken ct)
@@ -195,7 +108,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
                 clientCert,
                 clientKey);
 
-            var connResult = await client.ConnectAsync(options, ct).ConfigureAwait(false);
+            var connResult = await _trace.ConnectAsync(client, options, _settings, ct).ConfigureAwait(false);
 
             if (connResult.ResultCode == MqttClientConnectResultCode.Success)
             {
@@ -207,13 +120,13 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
                 if (filters.Count > 0)
                 {
-                    await client.SubscribeAsync(new MqttClientSubscribeOptions
+                    await _trace.SubscribeAsync(client, new MqttClientSubscribeOptions
                     {
                         TopicFilters = filters,
                     }, ct).ConfigureAwait(false);
                 }
 
-                await client.DisconnectAsync(new MqttClientDisconnectOptions(), ct).ConfigureAwait(false);
+                await _trace.DisconnectAsync(client, ct).ConfigureAwait(false);
 
                 return ConnectionTestResult.Succeeded(new ServerIdentity(
                     Model: "MQTTnet",
@@ -223,24 +136,13 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             }
 
             return ConnectionTestResult.Failed(
-                FailureCategory.AuthenticationFailed,
-                ConnectorMessage.Of("mqtt.connect_failed", ("reason", connResult.ReasonString ?? connResult.ResultCode.ToString())));
+                FailureCategory.ConnectionDown,
+                ConnectorMessage.Of(MqttMessages.ConnectFailed, ("reason", connResult.ResultCode.ToString())));
         }
-        catch (AuthenticationException ex)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
-            return ConnectionTestResult.Failed(FailureCategory.TlsError, ConnectorMessage.Of("mqtt.tls_error", ("reason", ex.Message)));
-        }
-        catch (SocketException ex)
-        {
-            return ConnectionTestResult.Failed(FailureCategory.Unreachable, ConnectorMessage.Of("mqtt.unreachable", ("reason", ex.Message)));
-        }
-        catch (MQTTnet.Exceptions.MqttCommunicationException ex) when (ex.InnerException is SocketException)
-        {
-            return ConnectionTestResult.Failed(FailureCategory.Unreachable, ConnectorMessage.Of("mqtt.unreachable", ("reason", ex.InnerException.Message)));
-        }
-        catch (Exception ex)
-        {
-            return ConnectionTestResult.Failed(FailureCategory.ConnectionDown, ConnectorMessage.Of("mqtt.error", ("reason", ex.Message)));
+            var (category, message) = await DescribeFailureAsync(ex, ct).ConfigureAwait(false);
+            return ConnectionTestResult.Failed(category, message);
         }
     }
 
@@ -253,14 +155,40 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             IsComplete: false));
     }
 
-    protected override (FailureCategory Category, ConnectorMessage Message) MapFailure(Exception exception)
+    protected override (FailureCategory Category, ConnectorMessage Message) MapFailure(Exception exception) =>
+        Explain(exception) ?? base.MapFailure(exception);
+
+    private async Task<(FailureCategory Category, ConnectorMessage Message)> DescribeFailureAsync(Exception exception, CancellationToken ct)
     {
-        if (exception is MQTTnet.Exceptions.MqttCommunicationException commEx && commEx.InnerException is not null)
+        var (category, message) = MapFailure(exception);
+        var mask = await SecretMaskAsync(ct).ConfigureAwait(false);
+        return (category, new ConnectorMessage(message.Key, message.Args.ToDictionary(a => a.Key, a => a.Value is string text ? mask.Apply(text) : a.Value)));
+    }
+
+    /// <summary>The failures of a broker connection an operator can act on; MQTTnet wraps the cause in its own exceptions.</summary>
+    private static (FailureCategory Category, ConnectorMessage Message)? Explain(Exception exception)
+    {
+        for (var cause = exception; cause is not null; cause = cause.InnerException)
         {
-            return base.MapFailure(commEx.InnerException);
+            switch (cause)
+            {
+                case MQTTnet.Adapter.MqttConnectingFailedException
+                {
+                    ResultCode: MqttClientConnectResultCode.BadUserNameOrPassword or MqttClientConnectResultCode.NotAuthorized
+                        or MqttClientConnectResultCode.BadAuthenticationMethod
+                } refused:
+                    return (FailureCategory.AuthenticationFailed,
+                        ConnectorMessage.Of(MqttMessages.AuthenticationFailed, ("reason", refused.ResultCode.ToString())));
+                case AuthenticationException tls:
+                    return (FailureCategory.TlsError, ConnectorMessage.Of(MqttMessages.TlsFailed, ("reason", tls.Message)));
+                case MissingClientCertificateException:
+                    return (FailureCategory.InvalidSettings, ConnectorMessage.Of(MqttMessages.ClientCertificateMissing));
+                case SocketException socket:
+                    return (FailureCategory.Unreachable, ConnectorMessage.Of(MqttMessages.Unreachable, ("reason", socket.Message)));
+            }
         }
 
-        return base.MapFailure(exception);
+        return null;
     }
 
     protected override async ValueTask ConnectOnceAsync(CancellationToken ct)
@@ -275,10 +203,12 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             clientCert,
             clientKey);
 
-        _session!.Client.ApplicationMessageReceivedAsync += OnApplicationMessageReceivedAsync;
+        // What still waits from an earlier link is sent again by the broker (QoS 1/2) or is lost with that link.
+        _incoming.Clear();
+        _session!.Client.ApplicationMessageReceivedAsync += ReceiveAsync;
 
         OnConnecting();
-        var result = await _session.Client.ConnectAsync(options, ct).ConfigureAwait(false);
+        var result = await _trace.ConnectAsync(_session.Client, options, _settings, ct).ConfigureAwait(false);
         OnConnected(result.IsSessionPresent);
         if (result.ResultCode != MqttClientConnectResultCode.Success)
         {
@@ -286,6 +216,10 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
 
         MqttLog.MqttConnected(Logger, _settings.Host, _settings.Port, _settings.ProtocolVersion, result.IsSessionPresent);
+        if (options.SessionExpiryInterval > 0 && result.SessionExpiryInterval is { } granted && granted < options.SessionExpiryInterval)
+        {
+            MqttLog.MqttSessionShortened(Logger, granted, options.SessionExpiryInterval);
+        }
 
         var filters = _rules.Select(r => new MqttTopicFilter
         {
@@ -308,7 +242,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             {
                 TopicFilters = filters,
             };
-            await _session.Client.SubscribeAsync(subOptions, ct).ConfigureAwait(false);
+            await _trace.SubscribeAsync(_session.Client, subOptions, ct).ConfigureAwait(false);
             var topicSummary = filters.Count.ToString(CultureInfo.InvariantCulture);
             MqttLog.MqttSubscribed(Logger, topicSummary);
         }
@@ -344,27 +278,74 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
     protected override async ValueTask DisconnectAsync(CancellationToken ct)
     {
-        if (_session?.Client != null)
+        if (_session?.Client is { } client)
         {
-            _session.Client.ApplicationMessageReceivedAsync -= OnApplicationMessageReceivedAsync;
-            if (_session.Client.IsConnected)
+            client.ApplicationMessageReceivedAsync -= ReceiveAsync;
+            try
             {
-                try
-                {
-                    await _session.Client.DisconnectAsync(new MqttClientDisconnectOptions(), ct).ConfigureAwait(false);
-                }
-                catch (MQTTnet.Exceptions.MqttCommunicationException)
-                {
-                    // The broker dropped the socket between the IsConnected check and the DISCONNECT packet (broken
-                    // pipe): the session is already gone, which is what stopping wants (INT-C-007).
-                }
+                await _incoming.ClearAsync().WaitAsync(ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                // The message being processed takes too long: the link is closed all the same.
+            }
+        }
+
+        // After the message being processed, which may have kept a value back.
+        FlushCoalescedProperties();
+        if (_session?.Client is { IsConnected: true } connected)
+        {
+            // A stop that has run out of time still says goodbye, within a limit of its own.
+            using var bounded = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+            try
+            {
+                await _trace.DisconnectAsync(connected, ct.IsCancellationRequested ? bounded.Token : ct).ConfigureAwait(false);
+            }
+            catch (MQTTnet.Exceptions.MqttCommunicationException)
+            {
+                // The broker dropped the socket between the IsConnected check and the DISCONNECT packet (broken
+                // pipe): the session is already gone, which is what stopping wants (INT-C-007).
             }
         }
     }
 
-    private Task OnApplicationMessageReceivedAsync(MqttApplicationMessageReceivedEventArgs e)
+    /// <summary>
+    /// Takes a message from the client library and returns at once: the library's own queue has no bound, so the wait is here.
+    /// </summary>
+    internal async Task ReceiveAsync(MqttApplicationMessageReceivedEventArgs e)
     {
-        return ProcessApplicationMessageAsync(e);
+        e.AutoAcknowledge = false;
+        _trace.Message("RECEIVED", e.ApplicationMessage);
+        if (e.ApplicationMessage.PayloadSegment.Count <= _settings.MaxPacketBytes)
+        {
+            _incoming.Add(e);
+            return;
+        }
+
+        _counters.TooLarge();
+        var now = Context.Time.GetUtcNow();
+        if (now - _tooLargeLogged >= TimeSpan.FromMinutes(1))
+        {
+            _tooLargeLogged = now;
+            MqttLog.MqttMessageTooLarge(Logger, e.ApplicationMessage.Topic, _settings.MaxPacketBytes);
+        }
+
+        // Acknowledged, or the broker would send it again for ever.
+        if (e.ApplicationMessage.QualityOfServiceLevel != MqttQualityOfServiceLevel.AtMostOnce)
+        {
+            await e.AcknowledgeAsync(CancellationToken.None).ConfigureAwait(false);
+        }
+    }
+
+    private void OnQueueFull()
+    {
+        _counters.DroppedFromQueue();
+        var now = Context.Time.GetUtcNow();
+        if (now - _queueFullLogged >= TimeSpan.FromMinutes(1))
+        {
+            _queueFullLogged = now;
+            MqttLog.MqttQueueFull(Logger);
+        }
     }
 
     internal async Task ProcessApplicationMessageAsync(MqttApplicationMessageReceivedEventArgs e)
@@ -421,7 +402,9 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
         var now = Context.Time.GetUtcNow();
 
-        if (!CheckRateLimit(topic, now))
+        // The limit coalesces property values; an event is never discarded for it (C-MQTT §6.2).
+        var limited = !CheckRateLimit(topic, now);
+        if (limited)
         {
             MqttLog.MqttRateLimitExceeded(Logger, topic);
             var kept = false;
@@ -434,8 +417,8 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
                     if (PayloadDecoder.TryDecode(payloadBytes, rule, out var val, out var srcTime, out _, out _))
                     {
-                        var key = $"{nativeId}:{rule.PropertyPath}";
-                        _coalescedProperties[key] = (val, srcTime);
+                        _lastMessageTime[nativeId] = now;
+                        KeepForLater((nativeId, rule.PropertyPath), new PropertyValue(val, srcTime, rule.Unit), rule, now);
                         kept = true;
                     }
                 }
@@ -445,19 +428,16 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             {
                 _counters.Coalesce();
             }
-            else
+            else if (matchingRules.All(r => string.IsNullOrEmpty(r.EventPath)))
             {
                 _counters.Drop();
             }
-
-            await FlushAndAckAsync(e).ConfigureAwait(false);
-            return;
         }
 
         HashSet<DeviceKey> reported = [];
         foreach (var rule in matchingRules)
         {
-            if (!rule.Pattern.TryMatch(topic, out var captures)) continue;
+            if ((limited && !string.IsNullOrEmpty(rule.PropertyPath)) || !rule.Pattern.TryMatch(topic, out var captures)) continue;
 
             var nativeId = NativeIdOf(rule, captures!);
 
@@ -477,21 +457,17 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
 
             if (!PayloadDecoder.TryDecode(payloadBytes, rule, out var val, out var sourceTime, out var evtPayload, out var decodeError))
             {
-                MqttLog.MqttPayloadDecodeFailed(Logger, topic, decodeError ?? "Decode failed");
-                _counters.DecodeFailed(rule.Id, decodeError ?? "Decode failed");
+                // The error quotes the payload, where a device may echo a secret.
+                var error = _traceMask.Apply(decodeError ?? "Decode failed");
+                MqttLog.MqttPayloadDecodeFailed(Logger, topic, error);
+                _counters.DecodeFailed(rule.Id, error);
                 continue;
             }
 
             reported.Add(devKey);
             if (!string.IsNullOrEmpty(rule.PropertyPath))
             {
-                Context.Sink.ReportProperty(
-                    devKey,
-                    rule.PropertyPath,
-                    val,
-                    Quality.Good,
-                    sourceTime,
-                    rule.Unit);
+                ReportValue((nativeId, rule.PropertyPath), new PropertyValue(val, sourceTime, rule.Unit), rule, now);
             }
             else if (!string.IsNullOrEmpty(rule.EventPath))
             {
@@ -504,6 +480,15 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
 
         await FlushAndAckAsync(e, reported).ConfigureAwait(false);
+    }
+
+    public override async ValueTask DisposeAsync()
+    {
+        await base.DisposeAsync().ConfigureAwait(false);
+        if (_coalescedTimer is { } timer)
+        {
+            await timer.DisposeAsync().ConfigureAwait(false);
+        }
     }
 
     private static string NativeIdOf(MappingRule rule, IReadOnlyDictionary<string, string> captures) =>
@@ -567,6 +552,9 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
     /// <summary>Gets the messages whose acknowledgement waits for the sink (tests).</summary>
     internal int WaitingAcknowledgements => _heldAcks.Waiting;
 
+    /// <summary>Gets the settled messages of an earlier link that the broker has yet to send again (tests).</summary>
+    internal int SettledForRedelivery => _heldAcks.SettledForRedelivery;
+
     /// <summary>A new link is about to open. Before it does: the broker may send again what waits at once.</summary>
     internal void OnConnecting() => _heldAcks.OnConnecting();
 
@@ -591,7 +579,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         _burstCount++;
         if (_burstCount > _settings.MaxMessagesPerSecond * 3)
         {
-            MqttLog.MqttEventFloodDropped(Logger, topic);
+            MqttLog.MqttFlooding(Logger, topic);
             Context.Health.Report(ConnectionStatus.Degraded, ConnectorMessage.Of("mqtt.flood_detected", ("topic", topic)));
             return false;
         }
@@ -600,27 +588,71 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         return current <= _settings.MaxMessagesPerSecond;
     }
 
-    private void FlushCoalescedProperties()
+    private void ReportValue((string NativeId, string Path) key, PropertyValue value, MappingRule rule, DateTimeOffset now)
     {
-        foreach (var kvp in _coalescedProperties)
+        lock (_reports)
         {
-            if (_coalescedProperties.TryRemove(kvp.Key, out var item))
-            {
-                var parts = kvp.Key.Split(':', 2);
-                if (parts.Length == 2)
-                {
-                    var nativeId = parts[0];
-                    var propPath = parts[1];
-                    var devKey = new DeviceKey("broker", nativeId);
-                    Context.Sink.ReportProperty(devKey, propPath, item.Value, Quality.Good, item.Time);
-                }
-            }
+            _coalescedProperties.Remove(key);
+            WatchStaleness(key, value, rule, now);
+            Report(key, value, Quality.Good);
         }
     }
 
-    private void CheckStaleDevices()
+    /// <summary>Keeps the latest value of a rate-limited topic and reports it when the window ends, message or not.</summary>
+    private void KeepForLater((string NativeId, string Path) key, PropertyValue value, MappingRule rule, DateTimeOffset now)
+    {
+        lock (_reports)
+        {
+            _coalescedProperties[key] = value;
+            WatchStaleness(key, value, rule, now);
+            _coalescedTimer ??= Context.Time.CreateTimer(_ => FlushCoalescedProperties(), null, Timeout.InfiniteTimeSpan, Timeout.InfiniteTimeSpan);
+            var left = _lastSecWindow + TimeSpan.FromSeconds(1) - now;
+            _coalescedTimer.Change(left > TimeSpan.Zero ? left : TimeSpan.Zero, Timeout.InfiniteTimeSpan);
+        }
+    }
+
+    /// <summary>The rule's <c>staleAfter</c>, else the connection's (C-MQTT §4). Called with <see cref="_reports"/> held.</summary>
+    private void WatchStaleness((string NativeId, string Path) key, PropertyValue value, MappingRule rule, DateTimeOffset now)
+    {
+        if ((rule.StaleAfter ?? _settings.StaleAfter) is { } after)
+        {
+            _staleAfter[key] = (value, now + after);
+        }
+        else
+        {
+            _staleAfter.Remove(key);
+        }
+    }
+
+    private void Report((string NativeId, string Path) key, PropertyValue value, Quality quality) =>
+        Context.Sink.ReportProperty(new DeviceKey("broker", key.NativeId), key.Path, value.Value, quality, value.Time, value.Unit);
+
+    private void FlushCoalescedProperties()
+    {
+        lock (_reports)
+        {
+            foreach (var (key, value) in _coalescedProperties)
+            {
+                Report(key, value, Quality.Good);
+            }
+
+            _coalescedProperties.Clear();
+        }
+    }
+
+    internal void CheckStaleDevices()
     {
         var now = Context.Time.GetUtcNow();
+
+        lock (_reports)
+        {
+            foreach (var (key, watched) in _staleAfter.Where(w => now >= w.Value.StaleAt).ToList())
+            {
+                // Once: the next message watches the property again.
+                _staleAfter.Remove(key);
+                Report(key, watched.Last, Quality.Uncertain);
+            }
+        }
 
         if (_settings.DeviceOfflineAfter.HasValue)
         {
@@ -661,7 +693,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             var tcs = new TaskCompletionSource<MqttApplicationMessage>(TaskCreationOptions.RunContinuationsAsynchronously);
             _pendingResponses[corrStr] = tcs;
 
-            await _session!.Client.PublishAsync(message, ct).ConfigureAwait(false);
+            await _trace.PublishAsync(_session!.Client, message, ct).ConfigureAwait(false);
 
             try
             {
@@ -679,7 +711,7 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
         }
         else
         {
-            await _session!.Client.PublishAsync(message, ct).ConfigureAwait(false);
+            await _trace.PublishAsync(_session!.Client, message, ct).ConfigureAwait(false);
             return ConnectorCommandResult.Succeeded();
         }
     }
@@ -693,8 +725,16 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
             password = pwdSecret.UseAsString(s => s);
         }
 
+        // Before anything is sent: the trace masks what a peer echoes.
+        _traceMask = new(password);
+
         X509Certificate2? clientCert = null;
         string? clientKey = null;
+
+        if (!_settings.Auth.ClientCertificate)
+        {
+            return (password, null, null);
+        }
 
         using var certSecret = await Context.Secrets.GetAsync("clientCertificate", ct).ConfigureAwait(false);
         if (certSecret != null)
@@ -706,11 +746,33 @@ public sealed partial class MqttConnector : ConnectorBase, ICommandExecutor, IDi
                 clientKey = keySecret.UseAsString(s => s);
             }
 
-            clientCert = clientKey != null
-                ? X509Certificate2.CreateFromPem(certPem, clientKey)
-                : X509Certificate2.CreateFromPem(certPem);
+            _traceMask = new(password, certPem, clientKey);
+
+            if (clientKey != null)
+            {
+                // Read back from PKCS#12: Windows cannot sign with the in-memory key of a PEM import.
+                using var fromPem = X509Certificate2.CreateFromPem(certPem, clientKey);
+                clientCert = X509CertificateLoader.LoadPkcs12(fromPem.Export(X509ContentType.Pkcs12), password: null);
+            }
+        }
+
+        if (clientCert == null)
+        {
+            throw new MissingClientCertificateException();
         }
 
         return (password, clientCert, clientKey);
+    }
+}
+
+/// <summary>A property value as last received.</summary>
+internal readonly record struct PropertyValue(WpValue Value, DateTimeOffset? Time, string? Unit);
+
+/// <summary>A client certificate is asked for but the certificate or its key is not among the secrets.</summary>
+internal sealed class MissingClientCertificateException : Exception
+{
+    public MissingClientCertificateException()
+        : base("The client certificate or its key is missing.")
+    {
     }
 }

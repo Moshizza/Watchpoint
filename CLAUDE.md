@@ -41,6 +41,10 @@ first commit on that branch, set **Owner** in the task's file to that exact bran
 **draft** pull request titled `<task-id> <title>` with `Closes #<issue>`, and comment on the
 issue that you took it (with the branch name).
 
+**A pull request changes its own task file and no other task's file** (it may add your own file in
+`Architecture/agents/`). Never edit a row in `tasks.md`: it holds only the instructions. A new task is
+a new file; whoever assigns it creates it.
+
 People working without an agent follow the same pattern with their GitHub username, e.g.
 `moshizza/T1.04-storage`.
 

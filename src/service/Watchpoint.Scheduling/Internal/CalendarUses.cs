@@ -17,7 +17,7 @@ internal sealed class CalendarUses(CalendarService calendars, Func<IEnumerable<I
 {
     private readonly Lock _gate = new();
     private readonly Dictionary<string, int> _starting = new(StringComparer.Ordinal);
-    private readonly HashSet<string> _going = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, int> _going = new(StringComparer.Ordinal);
     private HashSet<CalendarReference> _reported = [];
 
     /// <inheritdoc />
@@ -41,27 +41,13 @@ internal sealed class CalendarUses(CalendarService calendars, Func<IEnumerable<I
         var keys = calendarKeys.Distinct(StringComparer.Ordinal).ToList();
         lock (_gate)
         {
-            if (keys.Find(k => _going.Contains(k) || !Exists(k, draft)) is { } gone)
+            if (keys.Find(k => _going.ContainsKey(k) || !Exists(k, draft)) is { } gone)
             {
                 return SchedulingErrors.CalendarNotFound(gone);
             }
 
-            foreach (var key in keys)
-            {
-                _starting[key] = _starting.GetValueOrDefault(key) + 1;
-            }
+            return Hold(_starting, keys);
         }
-
-        return new Lease(() =>
-        {
-            foreach (var key in keys)
-            {
-                if (--_starting[key] == 0)
-                {
-                    _starting.Remove(key);
-                }
-            }
-        }, _gate);
     }
 
     /// <summary>
@@ -80,7 +66,7 @@ internal sealed class CalendarUses(CalendarService calendars, Func<IEnumerable<I
             return new Lease(() => { }, _gate);
         }
 
-        List<string> closed;
+        Lease lease;
         lock (_gate)
         {
             if (keys.FirstOrDefault(_starting.ContainsKey) is { } starting)
@@ -88,10 +74,9 @@ internal sealed class CalendarUses(CalendarService calendars, Func<IEnumerable<I
                 return SchedulingErrors.CalendarInUse(starting, _starting[starting]);
             }
 
-            closed = [.. keys.Where(_going.Add)];
+            lease = Hold(_going, [.. keys.Distinct(StringComparer.Ordinal)]);
         }
 
-        var lease = new Lease(() => _going.ExceptWith(closed), _gate);
         var kept = false;
         try
         {
@@ -151,6 +136,28 @@ internal sealed class CalendarUses(CalendarService calendars, Func<IEnumerable<I
         }
 
         return Sorted(faults);
+    }
+
+    /// <summary>
+    /// Counts the holders of each key, so that a key stays held until the last of them lets go. Call it under the lock.
+    /// </summary>
+    private Lease Hold(Dictionary<string, int> held, List<string> keys)
+    {
+        foreach (var key in keys)
+        {
+            held[key] = held.GetValueOrDefault(key) + 1;
+        }
+
+        return new Lease(() =>
+        {
+            foreach (var key in keys)
+            {
+                if (--held[key] == 0)
+                {
+                    held.Remove(key);
+                }
+            }
+        }, _gate);
     }
 
     private static List<CalendarReference> Sorted(IEnumerable<CalendarReference> references) =>

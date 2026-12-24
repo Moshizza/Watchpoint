@@ -30,6 +30,8 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
 
     public PermissionCode? Permission => PermissionCode.FromTrusted(EventPermissions.View);
 
+    public bool FiltersByRights => true;
+
     public bool Coalescable => false;
 
     public int? MaxPerConnection => null;
@@ -149,12 +151,15 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
     {
         private readonly CancellationTokenSource _stop = new();
         private readonly Lock _gate = new();
+
+        /// <summary>One opening at a time: a slower one must not send its older snapshot after the events of a newer one.</summary>
+        private readonly SemaphoreSlim _opening = new(1, 1);
         private EventFilter _filter = filter;
         private EventsSubscription? _inner;
         private Task _pump = Task.CompletedTask;
         private long _sequence;
 
-        public async ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct) => new(false, await OpenAsync(ct).ConfigureAwait(false));
+        public async ValueTask<SubscribeOutcome> StartAsync(CancellationToken ct) => new(false, await OpenAsync(null, ct).ConfigureAwait(false));
 
         public async ValueTask<Result> UpdateFilterAsync(JsonElement filter, CancellationToken ct)
         {
@@ -165,15 +170,13 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
             }
 
             _filter = next;
-            sink.Resync("filterInvalidated");
-            await OpenAsync(ct).ConfigureAwait(false);
+            await OpenAsync("filterInvalidated", ct).ConfigureAwait(false);
             return Result.Success();
         }
 
         public async ValueTask ResyncAsync(string reason, CancellationToken ct)
         {
-            sink.Resync(reason);
-            await OpenAsync(ct).ConfigureAwait(false);
+            await OpenAsync(reason, ct).ConfigureAwait(false);
         }
 
         public async ValueTask DisposeAsync()
@@ -192,7 +195,25 @@ internal sealed partial class EventsLiveTopic(EventsTopic topic, ILogger<EventsL
         }
 
         /// <summary>Subscribes before the snapshot so nothing falls between; the overlap is de-duplicated by id client side.</summary>
-        private async Task<long> OpenAsync(CancellationToken ct)
+        private async Task<long> OpenAsync(string? resync, CancellationToken ct)
+        {
+            await _opening.WaitAsync(ct).ConfigureAwait(false);
+            try
+            {
+                if (resync is not null)
+                {
+                    sink.Resync(resync);
+                }
+
+                return await ReopenAsync(ct).ConfigureAwait(false);
+            }
+            finally
+            {
+                _opening.Release();
+            }
+        }
+
+        private async Task<long> ReopenAsync(CancellationToken ct)
         {
             Close();
             await _pump.ConfigureAwait(false);
