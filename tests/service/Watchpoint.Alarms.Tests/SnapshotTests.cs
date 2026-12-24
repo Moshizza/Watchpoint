@@ -117,4 +117,22 @@ public sealed class SnapshotTests : AlarmRig
         snapshot.StoredPosition(7, stored).ShouldBe(new SnapshotPosition(7, 4));
         snapshot.StoredPosition(0, []).ShouldBe(default);
     }
+
+    [Fact]
+    [Trait("layer", "U")]
+    public void ALM_U_185_After_a_reset_the_alarms_apply_the_records_of_the_new_stream()
+    {
+        var snapshot = new AlarmEvaluationSnapshot(_evaluators);
+        _evaluators.For(3).SystemSequence = 900;
+        _evaluators.Advance(3, 800);
+        var stored = snapshot.Collect(3).Upserts;
+
+        snapshot.Restore(3, stored);
+        snapshot.RestoreCheckpoint(3, 0);
+        snapshot.GoOn(3, new SnapshotPosition(0, 0, 7), reset: true);
+
+        _evaluators.Sequence(3).ShouldBe(0);
+        _evaluators.For(3).SystemSequence.ShouldBe(0, "a system event of the new stream is not skipped");
+        _evaluators.For(3).Export().SystemStream.ShouldBe(7);
+    }
 }

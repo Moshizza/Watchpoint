@@ -387,6 +387,10 @@ Writer rules (ADR-001, amended by T1.09):
   otherwise another writer appended → `cluster.fence.stale_token` (Conflict), `IWorkOwnership.ReportFencedOut`
   (the lease is dropped, the worker stops) and the lane re-reads on its next gain.
 
+**A lost or restored stream** (T9.02k, #469). `GetEndAsync` gives a stream's identity (the ticks of its creation time) and its last
+sequence, as the leader says. A recovery compares the stored positions with it (STA §8.4); when the leader cannot be read, nothing is
+decided.
+
 ### 5.5 Registry outbox publisher (T1.09b)
 
 `RegistryOutboxPublisher` (a hosted service of the module, exactly one per node) publishes the

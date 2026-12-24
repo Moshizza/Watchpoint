@@ -295,6 +295,21 @@ public sealed class LifecycleTests : IDisposable
         snapshot.Position(partition).Log.ShouldBeGreaterThan(0);
     }
 
+    [Fact]
+    public async Task CMD_U_085_After_a_reset_the_commands_start_where_the_new_stream_does()
+    {
+        var partition = Partitioning.Of(_h.Door);
+        var snapshot = new PendingCommandSnapshot(_h.Processor, _h.Time);
+        await _h.AcceptAsync(_h.Request());
+        var stored = snapshot.Collect(partition).Upserts;
+
+        snapshot.Restore(partition, stored);
+        snapshot.GoOn(partition, new SnapshotPosition(0), reset: true);
+
+        _h.Processor.Store(partition).Sequence.ShouldBe(0);
+        _h.Processor.Store(partition).Commands.Count().ShouldBe(1, "the state is kept");
+    }
+
     private static string Serialize<T>(T value) => JsonSerializer.Serialize(value, CommandRecordCodec.Json);
 
     private static CommandState Target(CommandState from, string kind) =>

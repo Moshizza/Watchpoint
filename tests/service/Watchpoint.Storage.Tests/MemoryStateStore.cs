@@ -39,6 +39,9 @@ internal sealed class MemoryStateStore : IStateStore
         }
     }
 
+    public Task<IReadOnlyDictionary<int, long>> ReadStreamsAsync(string consumer, CancellationToken ct) =>
+        Task.FromResult<IReadOnlyDictionary<int, long>>(new Dictionary<int, long>());
+
     public Task<IReadOnlyDictionary<int, long>> ReadCheckpointsAsync(string consumer, CancellationToken ct) =>
         Task.FromResult<IReadOnlyDictionary<int, long>>(_checkpoints.Where(c => c.Key.Item1 == consumer).ToDictionary(c => c.Key.Item2, c => c.Value));
 }

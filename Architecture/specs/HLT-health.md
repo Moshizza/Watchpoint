@@ -93,7 +93,8 @@ The owning modules give small read-only statistics that the host turns into thes
 server metadata or a cached value, never a table or a stream (T9.05c):
 
 - **Event log** (PIP `IEventLogStatistics`): account and stream metadata and the durable consumers, 3 s at most. No
-  answer: `log.cluster`, `log.storage` and `log.retention` are Unknown. Storage is held against the account limit, else
+  answer: `log.cluster`, `log.storage`, `log.retention` and `log.positions` are Unknown. `log.positions` is Warning while a
+  snapshot still holds positions of a lost or restored event log (STA §8.4). Storage is held against the account limit, else
   against the bundled server's `max_file_store` on a single server; otherwise it is Unknown. The ingest rate is what the
   last sequence of `WP_LOG` moved over at most 10 min times the mean message size; before 30 s of it, retention is Unknown.
 - **Pipeline** (PIP `IPipelineStatistics`, node items): counters in memory; the latency is the p95 of the newest

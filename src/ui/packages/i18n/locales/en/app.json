@@ -636,6 +636,11 @@
         "title": "Service process failed"
       }
     },
+    "eventLog": {
+      "recordsLost": {
+        "title": "Records of the event log are missing"
+      }
+    },
     "history": {
       "lagWarning": {
         "title": "History writing is behind"
@@ -2781,6 +2786,7 @@
       "disk": "Disk {volume} of {node}",
       "eventLogCluster": "Event log cluster",
       "eventLogConsumer": "Event log consumer {consumer}",
+      "eventLogPositions": "Event log positions",
       "eventLogRetention": "Event log retention",
       "eventLogStorage": "Event log storage",
       "failedSignIns": "Failed sign-ins on {node}",
@@ -2814,6 +2820,7 @@
       "connectionState": "The connection is {state, select, connected {connected} degraded {degraded} reconnecting {reconnecting} faulted {faulted} other {stopped}} since {since}.",
       "databaseUnreachable": "The database cannot be reached.",
       "eventLogAtFloor": "The event log stream is at its minimum size: retention is short.",
+      "eventLogRecordsLost": "The event log was lost or restored; records may be missing",
       "eventLogMembersDown": "{up} of {total} event log servers are up.",
       "gatewayDown": "The gateway is down.",
       "historyJobFailing": "The job for {table} has failed {count, plural, one {# time} other {# times}} in a row (error {error}).",
