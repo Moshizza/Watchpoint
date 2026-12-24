@@ -947,7 +947,8 @@
     },
     "trigger": {
       "event_unknown": "Aucun équipement du périmètre choisi ne signale l'événement {kind}.",
-      "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation."
+      "scope_empty": "Choisissez quels équipements peuvent démarrer l'automatisation.",
+      "no_property": "Citez au moins une propriété de l'équipement : seul un changement de propriété peut démarrer l'automatisation."
     },
     "flow": {
       "empty": "L'automatisation n'a aucune étape.",
@@ -955,7 +956,8 @@
       "cycle": "Ces étapes reviennent sur elles-mêmes : {steps}.",
       "step_unknown": "L'étape {step} n'existe pas.",
       "branch_twice": "L'étape {step} a deux étapes suivantes pour le même résultat.",
-      "branch_unknown": "L'étape {step} n'a pas ce résultat."
+      "branch_unknown": "L'étape {step} n'a pas ce résultat.",
+      "failed": "L'automatisation s'est terminée en échec, comme le prévoit son déroulement."
     },
     "expression": {
       "invalid": "L'expression n'est pas valide à la position {start}.",
@@ -980,12 +982,19 @@
     },
     "identity": {
       "unusable": "{reason, select, not_script {L'automatisation ne peut agir que comme utilisateur de script, pas comme une personne.} disabled {L'utilisateur de script de l'automatisation est désactivé ou n'est pas valide actuellement.} other {L'utilisateur de script de l'automatisation n'existe pas.}}",
-      "missing_rights": "{identity} n'a pas le droit de faire cela sur {count, plural, one {# équipement} other {# équipements}} : le droit {permission} manque.",
+      "missing_rights": "{identity} n'a pas le droit de faire cela{count, plural, =0 {} one { sur # équipement} other { sur # équipements}} : le droit {permission} manque.",
       "rights_by_calendar": "{identity} ne peut faire cela qu'à certaines heures sur {count, plural, one {# équipement} other {# équipements}}. En dehors, l'étape échoue.",
       "not_delegable": "Vous ne pouvez pas faire agir {identity} : cet utilisateur a des droits que vous n'avez pas."
     },
     "safety": {
-      "not_allowed": "Il vous faut le droit {permission} pour marquer une automatisation comme sécurité des personnes."
+      "not_allowed": "{identity} doit avoir le droit {permission} pour qu'une automatisation soit marquée comme sécurité des personnes."
+    },
+    "limits": {
+      "exceeded": "L'automatisation a atteint sa limite d'étapes ou de durée."
+    },
+    "step": {
+      "target_invalid": "La valeur de la cible ne désigne aucun équipement, emplacement, serveur ni étiquette.",
+      "value_unknown": "La valeur de la variable est inconnue ou d'un autre type."
     }
   }
 }

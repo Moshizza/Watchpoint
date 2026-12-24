@@ -3,11 +3,16 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Time.Testing;
 using Shouldly;
+using Watchpoint.Automations.Contracts;
 using Watchpoint.Automations.Internal.Compile;
 using Watchpoint.Automations.Internal.Configuration;
+using Watchpoint.Automations.Internal.Engine;
 using Watchpoint.Automations.Internal.Storage;
+using Watchpoint.Automations.Internal.Triggers;
+using Watchpoint.Commands.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.Expressions;
 using Watchpoint.Expressions.Contracts;
@@ -15,12 +20,16 @@ using Watchpoint.Identity.Contracts;
 using Watchpoint.Kernel.Ids;
 using Watchpoint.Kernel.Paging;
 using Watchpoint.Kernel.Results;
+using Watchpoint.Kernel.Text;
 using Watchpoint.Kernel.Values;
 using Watchpoint.Model;
 using Watchpoint.Model.Contracts;
+using Watchpoint.Pipeline;
+using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Registry.Contracts;
 using Watchpoint.Rights.Contracts;
 using Watchpoint.Scheduling.Contracts;
+using Watchpoint.State.Contracts;
 using Watchpoint.Storage.Contracts;
 using IdentityChangeContext = Watchpoint.Identity.Contracts.ChangeContext;
 
@@ -48,6 +57,7 @@ internal sealed class Harness : IDisposable
         services.AddSingleton(TimeProvider.System);
         services.AddWatchpointModel();
         services.AddWatchpointExpressions();
+        services.AddWatchpointPipeline(configuration);
         _library = services.BuildServiceProvider();
         var catalog = _library.GetRequiredService<ITypeCatalog>();
         Registry = new FakeRegistry(catalog);
@@ -61,7 +71,14 @@ internal sealed class Harness : IDisposable
         Identities = new IdentityCheck(site, Users, Rights, Rights, Time);
         Documents = new AutomationDocuments(Store, Compiler, Identities, Calendars);
         Uses = new AutomationCalendars(Store, Compiler);
-        Applier = new AutomationApplier(Store, Uses, Calendars);
+        Records = _library.GetRequiredService<ILogRecordTypeRegistry>();
+        AutomationRecords.Register(Records);
+        States = new FakeStates(catalog, Registry);
+        Catalog = new AutomationCatalog(Store, Compiler, NullLogger<AutomationCatalog>.Instance);
+        Applier = new AutomationApplier(Store, Uses, Calendars, Catalog);
+        Positions = new TriggerPositions();
+        Subscriber = new AutomationSubscriber(Catalog, Registry, catalog, States, () => Commands, Rights, Calendars, new SiteZone(Registry), Records, Positions,
+            NullLogger<AutomationSubscriber>.Instance);
     }
 
     public static CancellationToken Ct => Xunit.TestContext.Current.CancellationToken;
@@ -103,6 +120,35 @@ internal sealed class Harness : IDisposable
     public AutomationCalendars Uses { get; }
 
     public AutomationApplier Applier { get; }
+
+    public ILogRecordTypeRegistry Records { get; }
+
+    public FakeStates States { get; }
+
+    public FakeCommands Commands { get; } = new();
+
+    public AutomationCatalog Catalog { get; }
+
+    public TriggerPositions Positions { get; }
+
+    public AutomationSubscriber Subscriber { get; }
+
+    /// <summary>The fields of an event the type library marks as personal.</summary>
+    public IReadOnlyList<string> PersonalFields(string type, string path) =>
+        _library.GetRequiredService<ITypeCatalog>().GetLatest(TypeId.FromTrusted(type), 1).Value.Events[EventPath.FromTrusted(path)].PersonalDataFields;
+
+    public DeviceTypeDefinition TypeOf(DeviceId device) => _library.GetRequiredService<ITypeCatalog>().Get(Registry.GetDevice(device).Value.Type).Value;
+
+    /// <summary>Puts a document in force, checked as a publish does.</summary>
+    public async Task<AutomationId> PublishAsync(JsonObject document)
+    {
+        var id = Guid.NewGuid();
+        var content = Element(document);
+        Compiler.Compile(id, content, _ => true).Problems.Lines().ShouldBeEmpty();
+        Store.Rows[id] = new AutomationRecord { Id = id, Key = document["key"]!.ToString(), Document = content.GetRawText(), Version = 3 };
+        await Catalog.LoadAsync(Ct);
+        return AutomationId.From(id);
+    }
 
     /// <summary>Opens every door of building A when one of them is forced: four steps, no problem.</summary>
     public JsonObject Document() => JsonNode.Parse($$$"""
@@ -146,11 +192,15 @@ internal sealed class Harness : IDisposable
         new(Guid.NewGuid(), new ConfigObjectRef(AutomationDocuments.Type, id ?? Guid.NewGuid()), operation, null, document is null ? null : Element(document), DateTimeOffset.UnixEpoch);
 
     public async Task<IReadOnlyList<Problem>> ValidateAsync(JsonObject document, UserId? actor = null) =>
-        [.. (await Documents.ValidateAsync(Entry(document), new View(actor ?? Alice), Ct)).Where(p => p.Code != Contracts.AutomationErrors.EngineNotAvailable)];
+        [.. (await Documents.ValidateAsync(Entry(document), new View(actor ?? Alice), Ct)).Where(p => p.Code != AutomationErrors.EngineNotAvailable)];
 
     public async Task<bool> StepUpAsync(JsonObject document) => await Documents.RequiresStepUpAsync(Entry(document), new View(Alice), Ct);
 
-    public void Dispose() => _library.Dispose();
+    public void Dispose()
+    {
+        Catalog.Dispose();
+        _library.Dispose();
+    }
 
     internal sealed class View(UserId? actor, params DraftEntry[] entries) : IDraftView
     {
@@ -209,8 +259,12 @@ internal sealed class FakeStore : IAutomationStore
     }
 }
 
-internal sealed class FakeCalendarUsage : ICalendarUsage
+internal sealed class FakeCalendarUsage : ICalendarUsage, IActiveCalendars
 {
+    public HashSet<string> Active { get; } = [];
+
+    public bool IsActive(string calendarKey, DateTimeOffset instant) => Active.Contains(calendarKey);
+
     public HashSet<string> Known { get; } = ["office-hours"];
 
     public List<string> Held { get; } = [];
@@ -309,7 +363,7 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
 
     public long Revision => _devices.Count;
 
-    public Site Site => throw new NotSupportedException();
+    public Site Site { get; } = new(SiteId.New(), LocalizedName.Of("Site"), "UTC", 1);
 
     public DeviceId Add(string type, LocationId location)
     {
@@ -336,7 +390,7 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
 
     public IReadOnlyList<Location> GetLocationTree() => throw new NotSupportedException();
 
-    public IReadOnlyList<Location> GetAncestors(LocationId id) => throw new NotSupportedException();
+    public IReadOnlyList<Location> GetAncestors(LocationId id) => [];
 
     public Result<Server> GetServer(ServerId id) => throw new NotSupportedException();
 
@@ -350,11 +404,58 @@ internal sealed class FakeRegistry(ITypeCatalog catalog) : IRegistryReader
 
     public Page<Server> QueryServers(ServerQuery query, PageRequest page) => throw new NotSupportedException();
 
-    public IReadOnlyList<Tag> GetTags() => throw new NotSupportedException();
+    public IReadOnlyList<Tag> GetTags() => [];
 
     public IReadOnlyList<TagFamily> GetTagFamilies() => throw new NotSupportedException();
 
     public IReadOnlyList<CustomFieldDefinition> GetCustomFields(CustomFieldTarget target) => throw new NotSupportedException();
 
     public DeviceEnrichment GetEnrichment(DeviceId id) => throw new NotSupportedException();
+}
+
+/// <summary>The states of the devices; a test sets what the state module would have applied.</summary>
+internal sealed class FakeStates(ITypeCatalog catalog, FakeRegistry registry) : IStateReader
+{
+    private readonly Dictionary<Guid, Dictionary<PropertyPath, PropertyState>> _properties = [];
+
+    public long CurrentSequence => 0;
+
+    public void Set(DeviceId device, string path, WpValue value) =>
+        (_properties.TryGetValue(device.Value, out var known) ? known : _properties[device.Value] = [])[PropertyPath.FromTrusted(path)] =
+            new PropertyState(PropertyPath.FromTrusted(path), value, Quality.Good, null, new DateTimeOffset(2026, 12, 24, 11, 0, 0, TimeSpan.Zero), null, 1, null);
+
+    public Result<DeviceState> Get(Guid entityId)
+    {
+        var device = registry.GetDevice(DeviceId.From(entityId)).Value;
+        catalog.Get(device.Type).IsSuccess.ShouldBeTrue();
+        return new DeviceState(entityId, EntityKind.Device, device.Type, _properties.GetValueOrDefault(entityId) ?? [], new HealthState(Connectivity.Online, [], null, null, null),
+            new StateSummary(OverallState.Normal, OverallState.Normal, null, new Dictionary<PropertyPath, Severity>()), false, new Dictionary<EventPath, LastEvent>(), 1, DateTimeOffset.UnixEpoch);
+    }
+
+    public IReadOnlyList<DeviceState> GetMany(IReadOnlyCollection<Guid> entityIds) => throw new NotSupportedException();
+
+    public Result<Page<DeviceState>> Query(StateQuery query, PageRequest page) => throw new NotSupportedException();
+}
+
+internal sealed class FakeCommands : ICommandService
+{
+    public Dictionary<CommandId, Command> Known { get; } = [];
+
+    public Result<Command> Get(CommandId id) => Known.TryGetValue(id, out var command) ? command : Error.NotFound("commands.command.not_found");
+
+    public Task<Result<CommandAccepted>> RequestAsync(CommandRequest request, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> CancelAsync(CommandId id, CommandIssuer actor, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> ApproveAsync(CommandId id, UserId approver, SessionId session, CancellationToken ct) => throw new NotSupportedException();
+
+    public Task<Result> RejectAsync(CommandId id, UserId approver, string reason, CancellationToken ct) => throw new NotSupportedException();
+
+    public Result<Page<Command>> List(CommandListQuery query, PageRequest page) => throw new NotSupportedException();
+
+    public IReadOnlyList<AvailableCommand> GetAvailable(DeviceId device, CommandIssuer who) => throw new NotSupportedException();
+
+    public Result<CommandGroup> GetGroup(CommandId id) => throw new NotSupportedException();
+
+    public Task<Result<CommandAccepted>> RetryFailedAsync(CommandId id, CommandIssuer issuer, string? reason, string? stepUpToken, CancellationToken ct) => throw new NotSupportedException();
 }
