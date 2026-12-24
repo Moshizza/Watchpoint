@@ -446,7 +446,7 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
         var device = (await FirstDeviceAsync(admin))["id"]!.GetValue<Guid>();
         var site = JsonNode.Parse(await admin.GetStringAsync("api/v1/site", Ct))!["id"]!.GetValue<Guid>();
         var login = "counts-" + Guid.NewGuid().ToString("N")[..8];
-        var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = "Counts", password = "Counts-Passw0rd!", mustChangePassword = false }, Ct);
+        var created = await admin.PostAsJsonAsync("api/v1/users", new { login, displayName = "Counts", password = "Gr4nted-Only-Devices!", mustChangePassword = false }, Ct);
         created.StatusCode.ShouldBe(HttpStatusCode.Created);
         var userId = JsonNode.Parse(await created.Content.ReadAsStringAsync(Ct))!["id"]!.GetValue<Guid>();
         (await admin.PutAsJsonAsync($"api/v1/users/{userId}/grants",
@@ -454,7 +454,7 @@ public sealed class ApiIntegrationTests(ApiNodeFixture node) : IClassFixture<Api
 
         using var anonymous = node.Client();
         var signIn = await anonymous.PostAsJsonAsync("api/v1/auth/sign-in",
-            new { login, password = "Counts-Passw0rd!", clientKind = "web", clientInstanceId = "api-tests-" + Guid.NewGuid().ToString("N") }, Ct);
+            new { login, password = "Gr4nted-Only-Devices!", clientKind = "web", clientInstanceId = "api-tests-" + Guid.NewGuid().ToString("N") }, Ct);
         using var user = node.Client(JsonNode.Parse(await signIn.Content.ReadAsStringAsync(Ct))!["accessToken"]!.GetValue<string>());
 
         var listed = JsonNode.Parse(await user.GetStringAsync("api/v1/devices?limit=1000", Ct))!["items"]!.AsArray().Count;
