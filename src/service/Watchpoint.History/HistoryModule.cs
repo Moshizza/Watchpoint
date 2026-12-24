@@ -3,6 +3,7 @@ using System.Xml;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
+using Watchpoint.Audit.Contracts;
 using Watchpoint.Configuration.Contracts;
 using Watchpoint.History.Contracts;
 using Watchpoint.History.Internal;
@@ -56,6 +57,11 @@ public static class HistoryModule
         services.AddSingleton<IHistoryQueries, HistoryQueries>();
         services.AddSingleton<Internal.Retention.HistoryPassLog>();
         services.AddSingleton<IHistoryMaintenance, Internal.Retention.HistoryMaintenance>();
+        services.AddLoggingAuditSink(); // AUD replaces it
+        services.AddSingleton<Internal.Privacy.PersonalFields>();
+        services.AddSingleton<Internal.Privacy.PseudonymKeys>();
+        services.AddSingleton<Internal.Privacy.PrivacyPurger>();
+        services.AddSingleton<IHistoryPrivacy>(sp => sp.GetRequiredService<Internal.Privacy.PrivacyPurger>());
         services.AddHostedService<HistoryService>();
 
         // Configuration (CFG §4, §7.1): the history.* documents and their applier, in the configuration database.

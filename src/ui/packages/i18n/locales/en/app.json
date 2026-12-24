@@ -157,6 +157,7 @@
       },
       "privacy": {
         "personalDataViewed": "Personal data viewed",
+        "personalDataPurged": "Personal data of the history purged",
         "subjectExported": "Subject data exported",
         "subjectErased": "Subject data erased",
         "eventsExported": "Events exported"
@@ -2800,6 +2801,7 @@
       "historyAggregatesNode": "History aggregates on {node}",
       "historyCompression": "History compression",
       "historyCompressionNode": "History compression on {node}",
+      "historyPrivacyNode": "Removal of personal data on {node}",
       "historyRetention": "History retention",
       "historyRetentionNode": "History retention on {node}",
       "host": "Integration host {name}",

@@ -1,5 +1,8 @@
+using System.Buffers;
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Watchpoint.History.Internal.Policies;
+using Watchpoint.Kernel.Values;
 using Watchpoint.Pipeline.Contracts;
 using Watchpoint.Storage.Contracts;
 
@@ -11,6 +14,7 @@ internal sealed class PropertyWriter(
     IHistoryEnrichment enrichment,
     PolicyResolver policies,
     LastStoredCache cache,
+    Privacy.PersonalFields personal,
     IHistoryStore store,
     ILogger logger,
     string consumer)
@@ -49,7 +53,7 @@ internal sealed class PropertyWriter(
                 continue;
             }
 
-            var columns = ValueColumns.From(body.Value);
+            var columns = ValueColumns.From(WithoutPersonal(body.Path, body.Value));
             candidates.Add((
                 new HistoryPropertyRow(envelope.Ts, device.Value, body.Path, columns.Num, columns.Text, columns.Bool, columns.Json, (short)body.Quality, envelope.Src, envelope.Id),
                 policy));
@@ -95,5 +99,33 @@ internal sealed class PropertyWriter(
         }
 
         return written;
+    }
+
+    /// <summary>
+    /// An object without its personal members (spec HIS §12): a property row has no place that only readers with the personal data
+    /// permission see. The event that comes with it keeps the name; the state shows the value whole.
+    /// </summary>
+    private WpValue WithoutPersonal(string path, WpValue value)
+    {
+        if (!value.TryAsObject(out var members) || personal.OfProperty(path) is not { Count: > 0 } fields
+            || !members.EnumerateObject().Any(m => fields.Contains(m.Name, StringComparer.Ordinal)))
+        {
+            return value;
+        }
+
+        var buffer = new ArrayBufferWriter<byte>();
+        using (var writer = new Utf8JsonWriter(buffer))
+        {
+            writer.WriteStartObject();
+            foreach (var member in members.EnumerateObject().Where(m => !fields.Contains(m.Name, StringComparer.Ordinal)))
+            {
+                member.WriteTo(writer);
+            }
+
+            writer.WriteEndObject();
+        }
+
+        using var document = JsonDocument.Parse(buffer.WrittenMemory);
+        return WpValue.Object(document.RootElement.Clone());
     }
 }
